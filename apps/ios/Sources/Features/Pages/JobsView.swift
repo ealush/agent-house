@@ -184,7 +184,7 @@ struct JobRow: View {
         HStack(spacing: MacSpace.m) {
             Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(theme.muted).frame(width: 18).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(job.name).font(.ah(.body).weight(.medium)).foregroundStyle(theme.text).lineLimit(1)
+                Text(job.name).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text).lineLimit(1)
                 Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets, machines: machines))")
                     .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
             }
@@ -194,7 +194,7 @@ struct JobRow: View {
                     .padding(.horizontal, MacSpace.s).padding(.vertical, 1)
                     .background(theme.badge(.request).base, in: Capsule())
             } else if job.state != "scheduled" {
-                Text(JobsModel.stateWord(job.state)).font(.ah(.caption).weight(.medium)).foregroundStyle(job.state == "failed" ? theme.danger : theme.muted)
+                Text(JobsModel.stateWord(job.state)).font(.ah(.caption).weight(.rests)).foregroundStyle(job.state == "failed" ? theme.danger : theme.muted)
             } else if let next = job.nextRunAt {
                 Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.muted)
             }
@@ -299,7 +299,7 @@ struct JobDecisionCard: View {
                 Text(option).font(.ah(.callout)).foregroundStyle(theme.text)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(ChoiceSpace())
+                    .modifier(OptionRoom())
             }
             // Drawn here: the Mac's bordered style cuts a label off at one line.
             .buttonStyle(ChoicePress())
@@ -787,6 +787,19 @@ struct JobEditor: View {
             let result: JobDTO? = if let job { await model.update(job.id, draft) } else { await model.create(draft) }
             if let result { done(result) }
             saving = false
+        }
+    }
+}
+
+/// The room of an answer in a job's question: on a Mac a 36 pt row in a column of at most 480,
+/// its words on the question's edge and its lit ground reaching past them.
+private struct OptionRoom: ViewModifier {
+    func body(content: Content) -> some View {
+        if MacCheck.on {
+            content.padding(.horizontal, 10).frame(maxWidth: 480, minHeight: 36, alignment: .leading)
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.leading, -10)
+        } else {
+            content.modifier(ChoiceSpace())
         }
     }
 }

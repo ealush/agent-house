@@ -25,7 +25,7 @@ struct MacStackRow: View {
                 HStack(spacing: MacSpace.m) {
                     VStack(alignment: .leading, spacing: MacSpace.line) {
                         HStack(spacing: 6) {
-                            Text(stack.title).font(.ah(.body).weight(.medium)).foregroundStyle(theme.text).layoutPriority(1)
+                            Text(stack.title).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text).layoutPriority(1)
                             Text("\(stack.repo) → \(stack.trunk)").font(.ah(.caption)).foregroundStyle(theme.muted)
                         }
                         HStack(spacing: MacSpace.s) {
@@ -321,7 +321,7 @@ struct MacRailMenu: View {
             }
         } label: {
             HStack(spacing: MacSpace.xs) {
-                Text(StackWords.progress(stack)).font(.ah(.callout).weight(.medium)).monospacedDigit()
+                Text(StackWords.progress(stack)).font(.ah(.callout).weight(.rests)).monospacedDigit()
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(theme.text2)
@@ -504,7 +504,7 @@ struct MacBarMenu<Items: View>: View {
     var body: some View {
         Menu { items } label: {
             HStack(spacing: MacSpace.xs) {
-                Text(title).font(.ah(.callout).weight(.medium)).monospacedDigit().lineLimit(1)
+                Text(title).font(.ah(.callout).weight(.rests)).monospacedDigit().lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(theme.text2)

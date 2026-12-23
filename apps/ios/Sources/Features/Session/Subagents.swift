@@ -188,7 +188,7 @@ private struct SubagentRowView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         SubagentStateBadge(state: node.state, stale: offline != nil)
-                        Text(node.name).font(.ah(.body).weight(.medium)).foregroundStyle(theme.text).lineLimit(2)
+                        Text(node.name).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text).lineLimit(2)
                         Spacer(minLength: 4)
                         TimelineView(.periodic(from: .now, by: node.state.isActive ? 1 : 3600)) { context in
                             if let time = SubagentChip.duration(node, now: context.date) {
@@ -298,7 +298,7 @@ struct SubagentFooter: View {
             HStack(spacing: 8) {
                 if let node { SubagentStateBadge(state: node.state, stale: scene.connectionNote(session.key) != nil) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(stateLine(node)).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text)
+                    Text(stateLine(node)).font(.ah(.footnote).weight(.rests)).foregroundStyle(theme.text)
                     Text(readOnlyLine(node)).font(.ah(.caption)).foregroundStyle(theme.muted)
                 }
                 .accessibilityElement(children: .combine)

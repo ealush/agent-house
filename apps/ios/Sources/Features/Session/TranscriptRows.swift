@@ -39,6 +39,8 @@ struct MessageRail: View {
     let jump: (RailItem) -> Void
     @State private var hover: Int?
     @State private var scrub: Int?
+    /// The pointer is on the edge it stands at: only then does a Mac draw it.
+    @State private var near = false
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let pitch: CGFloat = 12
@@ -50,8 +52,9 @@ struct MessageRail: View {
             ForEach(Array(range), id: \.self) { i in
                 let isScrubbed = i == scrub
                 Capsule()
-                    .fill(i == active || isScrubbed ? theme.accent : theme.faint.opacity(i == tip ? 0.95 : 0.55))
+                    .fill(i == active || isScrubbed ? theme.mark : theme.faint.opacity(i == tip ? 0.95 : 0.55))
                     .frame(width: isScrubbed ? 18 : (i == active || i == tip ? 14 : 8), height: isScrubbed ? 3.5 : 2.5)
+                    .opacity(!MacCheck.on || near || scrub != nil ? 1 : 0)
                     .frame(width: 26, height: pitch, alignment: .leading)
                     .contentShape(Rectangle())
                     .onHover { inside in
@@ -65,6 +68,7 @@ struct MessageRail: View {
             }
         }
         .padding(.vertical, 4)
+        .onHover { near = $0 }
         .mask {
             LinearGradient(stops: [
                 .init(color: range.lowerBound > 0 ? .clear : .black, location: 0),
@@ -106,6 +110,7 @@ struct MessageRail: View {
         })
         .animation(reduceMotion ? nil : .spring(duration: 0.2, bounce: 0.3), value: scrub)
         .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: active)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: near)
         .padding(.leading, 2)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your messages")
@@ -139,6 +144,8 @@ struct BlockRow: View {
     let scene: SceneModel
     let stepsHidden: Bool
     let isLast: Bool
+    /// What you said next, which may be the answer to a choice in it.
+    var answer: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.messageTapped) private var messageTapped
 
@@ -194,14 +201,14 @@ struct BlockRow: View {
                             // A swipe on a paragraph, a list's item or a code block quotes
                             // that alone (`TranscriptCell`). The row selects (`WideSelection`):
                             // a drag runs on across paragraphs, code and tables, as on the web.
-                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast, answer: answer)
                                 .environment(\.textMenu, wordsMenu)
                                 .environment(\.selectsAcross, true)
                                 .environment(\.quotesBlocks, true)
                                 .accessibilityActions { agentMenu }
                         } else {
                             // Not words (thinking, a picture, a widget): nothing a swipe quotes.
-                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast, answer: answer)
                                 .background { QuoteMark(source: "") }
                                 .contextMenu { agentMenu }
                         }
@@ -545,6 +552,7 @@ private struct PartView: View {
     let stepsHidden: Bool
     /// A turn the conversation has moved past: its choices are history, not buttons.
     var answered = false
+    var answer: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @State private var showReasoning = false
@@ -592,7 +600,7 @@ private struct PartView: View {
         case .media(_, let src, let alt):
             AttachmentStrip(attachments: [.picture(src, alt: alt)])
         case .widget(let widget):
-            WidgetView(model: WidgetModel(widget), answered: answered, reply: { text in Task { await session.reply(text) } })
+            WidgetView(model: WidgetModel(widget), answered: answered, answer: answer, reply: { text in Task { await session.reply(text) } })
         case .notice(_, let text):
             Text(text).font(.ah(.footnote)).foregroundStyle(theme.muted)
         case .toolCall, .toolResult:

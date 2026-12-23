@@ -278,9 +278,9 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   The other sessions are one closed row, "6 quiet"; it starts open while the
   sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
   under their Spaces. Nothing to say, it says "Nothing needs you."
-  - What needs you comes first, with no heading. The first request is open: its card,
+  - What needs you comes first, under "Needs you 3". The first request is open: its card,
     as tall as what it asks, on the one quiet plum surface. The others wait as 48 pt
-    lines, a hairline apart (who, what it asks, *Needs you*); a click, or Return, opens one where it
+    lines, a hairline apart (who, what it asks, since when: the heading says they wait); a click, or Return, opens one where it
     is, and it stays open. Their count, in the sidebar, is all of them: sessions,
     reviews, jobs' decisions and interruptions.
   - Sessions that were cut off are one plain 48 pt line above it, with Dismiss and Restore at
@@ -289,6 +289,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - Every word starts on one edge, 48 pt into the column: headings, titles, a card's
     question, answers and buttons. Marks, circles and flags hang left of it, with no tile. A row
     with words is 48 pt, without them 36.
+  - A row's last words are plain words, in every list: a table in a message isn't read out as bars
+    and dashes, only what stands around it.
   - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
     end it, Esc lets go. While the pointer moves over the list, rows keep their
     places; a change of order waits until it rests.
@@ -321,11 +323,15 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   something is ink, not pink; the palette in use wears a ring of ink. A section's link is in
   its row's right-click menu. Shortcuts has its search as the first row, and every key of a
   shortcut is drawn. An agent the host doesn't have says "Not installed" at the row's end.
+- **Weights.** 600 is for what's new, what asks and headings. Everything else is 400, the answers in
+  a job's question too, which are 36 pt rows in a column of at most 480. No 500 beside a 600.
 - **A menu has about ten entries at its first level.** A session's own menu starts with Rename and
   Pin, then its review, Fork and what's waiting to be sent, then one step further by name:
   Continue In, Open, Copy, Split and More. Terminate is last, on its own. A row's right-click menu
   has the ways to open it under Open In, and another agent or machine under Continue In.
   Every action stays, there and in the palette.
+- **The message rail** is drawn only while the pointer is on the conversation's leading edge, the
+  message in view in the text's color. VoiceOver always has it.
 - **A conversation's rhythm.** 24 where the speaker changes, 16 before a request, 8 between one
   turn's own rows and before its time, none between two steps.
 - **One canvas.** The sidebar has the quieter ground and everything beside it one other, the bar

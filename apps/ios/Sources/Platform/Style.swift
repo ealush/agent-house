@@ -1138,3 +1138,9 @@ struct ConnectionBanner: View {
         }
     }
 }
+
+extension Font.Weight {
+    /// Words at rest, beside a heading's 600: on a Mac regular, since Rubik's 500 and 600 look alike
+    /// there and a whole list read as bold.
+    static var rests: Font.Weight { MacCheck.on ? .regular : .medium }
+}

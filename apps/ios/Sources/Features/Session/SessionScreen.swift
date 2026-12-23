@@ -679,7 +679,7 @@ private struct SessionHeader: View {
                     scene.open(manager.key)
                 } label: {
                     Label(manager.title, systemImage: "crown")
-                        .font(.ah(.caption).weight(.medium))
+                        .font(.ah(.caption).weight(.rests))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(theme.tile, in: Capsule())
@@ -734,7 +734,7 @@ private struct SessionHeader: View {
                         }
                         Text(opening ? "Opening…" : "Review")
                     }
-                    .font(.ah(.caption).weight(.medium))
+                    .font(.ah(.caption).weight(.rests))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(theme.tile, in: Capsule())
@@ -1215,7 +1215,7 @@ private struct ChiefSubSessionsBar: View {
                                             .fill(dotColor(sub.word))
                                             .frame(width: 6, height: 6)
                                         Text(sub.title)
-                                            .font(.ah(.caption).weight(.medium))
+                                            .font(.ah(.caption).weight(.rests))
                                             .foregroundStyle(theme.text)
                                             .lineLimit(1)
                                     }

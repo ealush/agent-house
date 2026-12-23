@@ -742,13 +742,22 @@ struct StackCockpitView: View {
                 }
                 #endif
             } else if let error = model.error {
-                Banner(text: error, tone: .error).padding()
+                if MacCheck.on {
+                    EmptyState(symbol: "exclamationmark.triangle", title: "This Review Didn’t Open", message: error)
+                } else {
+                    Banner(text: error, tone: .error).padding()
+                }
             } else if model.removed {
                 EmptyState(symbol: "trash", title: "Review Deleted", message: "It’s gone from the list too.")
             } else {
                 ProgressView()
             }
         }
+        #if targetEnvironment(macCatalyst)
+        // Loading, gone or failed stands on the page's ground too, not on the window's.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.surface)
+        #endif
         // Deleted from its Manage sheet: back to the list, not a page spinning for a stack
         // that isn't there.
         .onChange(of: model.removed) { _, gone in if gone { scene.reviewPath = [] } }

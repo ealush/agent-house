@@ -160,6 +160,7 @@ struct MacInbox: View {
     @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request]) -> some View {
         if !requests.isEmpty || !inbox.reviews.isEmpty {
             Section {
+                heading("Needs you", requests.count + inbox.reviews.count)
                 ForEach(requests) { request in
                     // Lines are told apart by a hairline; a card's own ground does it.
                     let after = requests.firstIndex { $0.id == request.id }.flatMap { $0 > 0 ? requests[$0 - 1] : nil }
@@ -195,10 +196,10 @@ struct MacInbox: View {
                 MacRecoveryRow(incident: incident, model: interruptions, lit: lit, open: Binding(get: { opened.contains(request.id) }, set: { if $0 { opened.insert(request.id) } else { opened.remove(request.id) } })) { row in scene.open(row.id) }
             }
         case .ask(let row):
-            MacRequestLine(title: row.title, detail: row.dto.ask.map { AskParts($0, detail: row.dto.detail) }.flatMap { $0.question ?? $0.command ?? $0.description }, agent: row.dto.agent, session: true, lit: lit, open: open)
+            MacRequestLine(title: row.title, detail: row.dto.ask.map { AskParts($0, detail: row.dto.detail) }.flatMap { $0.question ?? $0.command ?? $0.description }, agent: row.dto.agent, session: true, at: row.lastActive, lit: lit, open: open)
                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
         case .job(let decision):
-            MacRequestLine(title: decision.title, detail: decision.body, symbol: "flag", lit: lit, open: open)
+            MacRequestLine(title: decision.title, detail: decision.body, symbol: "flag", at: decision.askedAt, lit: lit, open: open)
         }
     }
 
@@ -368,7 +369,8 @@ private struct MacCard: ViewModifier {
     }
 }
 
-/// A request that isn't open: what asks, what it asks, and that it waits on you. A click opens it here.
+/// A request that isn't open: what asks, what it asks and since when. It stands under "Needs you", so
+/// it doesn't say that again. A click opens it here.
 private struct MacRequestLine: View {
     let title: String
     let detail: String?
@@ -376,6 +378,7 @@ private struct MacRequestLine: View {
     /// A session's: its agent's mark, or a shell's.
     var session = false
     var symbol = "flag"
+    var at: Double? = nil
     var lit = false
     let open: () -> Void
     @Environment(\.theme) private var theme
@@ -389,10 +392,7 @@ private struct MacRequestLine: View {
                 Text(title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).layoutPriority(1)
                 if let detail { Text(detail.replacingOccurrences(of: "\n", with: " ")).font(.ah(.callout)).foregroundStyle(theme.muted) }
                 Spacer(minLength: MacSpace.m)
-                Text("Needs you").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.badge(.request).ink)
-                    .padding(.horizontal, MacSpace.s).frame(height: 20)
-                    .background(theme.badge(.request).base, in: Capsule())
-                    .fixedSize()
+                if let at { Elapsed(seconds: at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
             }
             .lineLimit(1)
             .padding(.horizontal, MacSpace.l)
@@ -491,7 +491,7 @@ struct MacInboxRow: View {
                 Spacer(minLength: MacSpace.m)
                 if let from { DeviceMark(name: from) }
                 if row.dto.unsent > 0 {
-                    Text("\(row.dto.unsent) not sent").font(.ah(.caption).weight(.medium)).foregroundStyle(theme.danger).fixedSize()
+                    Text("\(row.dto.unsent) not sent").font(.ah(.caption).weight(.rests)).foregroundStyle(theme.danger).fixedSize()
                 } else if row.dto.queued > 0 {
                     Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
                 }
