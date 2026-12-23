@@ -297,7 +297,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   inside). Only the picked command says what it does. The picked row has the neutral tint.
   The pointer picks a row by moving onto it, not by the list scrolling under it.
 - **A sheet with a Close** has a Mac's bar: its name at the left, on the edge its rows start
-  on; what it does, then Close, at the right. Esc closes it. Usage's period is in its bar. The
+  on; what it does, then Close, at the right. Esc closes it. Usage's period is in its bar, 28 pt high and 13 pt like the rest there. The
   shortcuts' search is their first row. A sheet you fill in keeps Cancel and its one button.
 - **Jobs, Usage, Worktrees and Keyboard Shortcuts** are flat lists on their sheet: one text
   edge, hairlines between rows, quiet headings, no cards. A job says when it runs next, or
