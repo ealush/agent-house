@@ -195,27 +195,9 @@ struct InboxView: View {
                         .ahRow()
                     }
                 }
-                if !inbox.waiting.isEmpty || !inbox.reviews.isEmpty || !decisions.isEmpty || !interrupted.isEmpty {
-                    Section {
-                        if let interruptions {
-                            ForEach(interrupted) { incident in
-                                InterruptedCard(incident: incident, model: interruptions) { row in scene.open(row.id) }
-                            }
-                        }
-                        ForEach(inbox.waiting) { row in
-                            AskCard(row: row, scene: scene, hub: hub)
-                        }
-                        if let jobs {
-                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: jobs).modifier(MacCardInset()) }
-                        }
-                        ForEach(inbox.reviews, id: \.self) { alert in
-                            // On the theme's card, as the cards around it are (it drew the system's grey).
-                            ReviewAlertRow(alert: alert) { scene.openReview(ReviewRoute(stack: alert.stackId, pr: alert.pr)) }
-                                .ahRow()
-                        }
-                    } header: {
-                        AhSectionHeader(title: "Needs you", count: inbox.waiting.count + inbox.reviews.count + decisions.count + interrupted.count)
-                    }
+                let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews)
+                if !needs.isEmpty {
+                    NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions)
                 }
                 if let notices = hub.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
@@ -700,11 +682,159 @@ extension InboxView {
 
 }
 
+extension ReviewStateDTO.Alert {
+    /// Why it's in the Inbox.
+    var said: String {
+        switch kind {
+        case .rereview: return "Changed since your review"
+        case .nopush: return "The agent finished without pushing"
+        case .ready: return "Ready to merge"
+        case .restack: return "Needs a restack"
+        }
+    }
+}
+
 extension ReviewStateDTO.Alert: Hashable {
     func hash(into hasher: inout Hasher) {
         hasher.combine(stackId)
         hasher.combine(pr)
         hasher.combine(kind)
+    }
+}
+
+/// One thing that waits on you, whatever asked.
+enum NeedsYou: Identifiable {
+    case interrupted(InterruptedIncident)
+    case ask(SessionRow)
+    case decision(JobsStateDTO.Waiting)
+    case review(ReviewStateDTO.Alert)
+
+    var id: String {
+        switch self {
+        case .interrupted(let incident): return "interrupted:\(incident.id)"
+        case .ask(let row): return "ask:\(row.key)"
+        case .decision(let decision): return "decision:\(decision.runId)"
+        case .review(let alert): return "review:\(alert.stackId):\(alert.pr):\(alert.kind)"
+        }
+    }
+
+    /// Whether it's answered here; a review is read on its own page.
+    var opens: Bool { if case .review = self { return false } else { return true } }
+
+    static func list(interrupted: [InterruptedIncident], asks: [SessionRow], decisions: [JobsStateDTO.Waiting], reviews: [ReviewStateDTO.Alert]) -> [NeedsYou] {
+        interrupted.map(NeedsYou.interrupted) + asks.map(NeedsYou.ask) + decisions.map(NeedsYou.decision) + reviews.map(NeedsYou.review)
+    }
+}
+
+/// What needs you, one at a time: the open request as a card with its answers, the others as
+/// rows that say who asks and what, each a tap from being the open one. The open one stays open
+/// while others come and go; answered, the next takes its place.
+private struct NeedsYouSection: View {
+    let needs: [NeedsYou]
+    let scene: SceneModel
+    let hub: HubStore
+    let jobs: JobsModel?
+    let interruptions: InterruptionsModel?
+    @State private var chosen: String?
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var open: String? {
+        needs.contains { $0.id == chosen } ? chosen : needs.first(where: \.opens)?.id
+    }
+
+    var body: some View {
+        let open = open
+        Section {
+            ForEach(needs) { need in
+                if need.id == open {
+                    card(need)
+                } else {
+                    row(need)
+                }
+            }
+        } header: {
+            AhSectionHeader(title: "Needs you", count: needs.count)
+        }
+        // Held where it is: a request that comes in above it doesn't close the one being read.
+        .onChange(of: open, initial: true) { _, open in chosen = open }
+    }
+
+    @ViewBuilder private func card(_ need: NeedsYou) -> some View {
+        switch need {
+        case .interrupted(let incident):
+            if let interruptions { InterruptedCard(incident: incident, model: interruptions) { row in scene.open(row.id) } }
+        case .ask(let row):
+            AskCard(row: row, scene: scene, hub: hub)
+        case .decision(let decision):
+            if let jobs { JobDecisionCard(decision: decision, model: jobs) }
+        case .review:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private func row(_ need: NeedsYou) -> some View {
+        switch need {
+        case .interrupted(let incident):
+            NeedsYouRow(title: incident.title, line: incident.next, open: { choose(need) }) { symbol("arrow.clockwise") }
+        case .ask(let row):
+            NeedsYouRow(title: row.title, line: row.dto.ask.map { AskParts($0, detail: row.dto.detail).line } ?? row.dto.project, since: row.lastActive, open: { choose(need) }) {
+                AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
+            }
+            .contextMenu { Button("Open Session", systemImage: "arrow.up.right") { scene.open(row.key) } }
+        case .decision(let decision):
+            NeedsYouRow(title: decision.title, line: decision.from.map { $0.title.isEmpty ? "An agent" : $0.title } ?? decision.name, open: { choose(need) }) { symbol("flag") }
+        case .review(let alert):
+            NeedsYouRow(title: alert.said, line: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", hint: "Opens the review", open: { scene.openReview(ReviewRoute(stack: alert.stackId, pr: alert.pr)) }) {
+                symbol("checkmark.seal")
+            }
+        }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).font(.ah(.body)).foregroundStyle(theme.text2).frame(width: InboxView.rowMark, height: InboxView.rowMark).accessibilityHidden(true)
+    }
+
+    private func choose(_ need: NeedsYou) {
+        Haptics.selection()
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { chosen = need.id }
+    }
+}
+
+/// A request that isn't the open one: who asks, what, and since when.
+private struct NeedsYouRow<Mark: View>: View {
+    let title: String
+    let line: String
+    var since: Double? = nil
+    var hint = "Shows its answers here"
+    let open: () -> Void
+    @ViewBuilder let mark: Mark
+    @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                mark
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    Text(AskParts.keepingPaths(line)).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                }
+                Spacer(minLength: 4)
+                if let since {
+                    Elapsed(seconds: since, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.faint).fixedSize()
+                }
+            }
+            .frame(minHeight: InboxView.waitingRow)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover()
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(hint)
+        // On the page, between hairlines: only the open request is raised.
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
     }
 }
 
@@ -721,15 +851,16 @@ private struct AskCard: View {
             Button {
                 scene.open(row.key)
             } label: {
-                HStack(spacing: 10) {
-                    AgentMark(agent: row.dto.agent)
+                // The mark and the gap of the rows under it, so every name starts on one line.
+                HStack(spacing: 12) {
+                    AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        Text(row.title).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                         Text([row.place(multiHost: hub.multiHost), row.unavailable ? "unavailable" : nil, row.dto.project].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                         if typeSize.isAccessibilitySize { Elapsed(seconds: row.lastActive).font(.ah(.caption)).foregroundStyle(theme.faint) }
                     }
                     Spacer()
-                    if !typeSize.isAccessibilitySize { Elapsed(seconds: row.lastActive).font(.ah(.caption)).foregroundStyle(theme.faint) }
+                    if !typeSize.isAccessibilitySize { Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption)).foregroundStyle(theme.faint) }
                 }
                 // The whole line opens it: a tap between the title and the time did nothing.
                 .contentShape(Rectangle())
@@ -737,10 +868,8 @@ private struct AskCard: View {
             .buttonStyle(.plain)
             .ahHover()
             if let ask = row.dto.ask {
-                if AskParts.isForm(ask) {
-                    // The form below says the question; the card only says what this is.
-                    Text(AskParts.kindLabel(ask.kind)).font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.accent)
-                } else {
+                // A question speaks for itself, in the form below.
+                if !AskParts.isForm(ask) {
                     AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false)
                 }
             }
@@ -749,37 +878,8 @@ private struct AskCard: View {
                 scene.requestFocus(.composer(row.key))
             })
         }
-        .padding(.vertical, 6)
-        // ah's AskCard: what needs you is the one pink-edged thing on the page.
-        .listRowBackground(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accentTint).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.accentLine, lineWidth: 1)))
+        .decisionCard()
         .accessibilityElement(children: .contain)
-    }
-}
-
-private struct ReviewAlertRow: View {
-    let alert: ReviewStateDTO.Alert
-    let open: () -> Void
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark.seal").foregroundStyle(theme.brand).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.ah(.subheadline).weight(.semibold))
-                    Text("\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
-                }
-            }
-        }
-    }
-
-    private var title: String {
-        switch alert.kind {
-        case .rereview: return "Changed since your review"
-        case .nopush: return "The agent finished without pushing"
-        case .ready: return "Ready to merge"
-        case .restack: return "Needs a restack"
-        }
     }
 }
 
@@ -1144,7 +1244,7 @@ struct SessionListView: View {
                 .listRowBackground(Color.clear)
             Section {
                 ForEach(Self.pages, id: \.title) { page in
-                    let waiting = page.route.page == "inbox" ? hub.rows.filter { $0.dto.status == .waiting }.count + hub.reviewAlerts.count : 0
+                    let waiting = page.route.page == "inbox" ? hub.needsYou : 0
                     // Icons rest muted; the current page's in the accent (ah's nav item).
                     Label { Text(page.title).font(.ah(.callout)) } icon: { Image(systemName: page.symbol).foregroundStyle(Self.tag(page.route) == selected ? theme.accent : theme.muted) }
                         .badge(waiting)
@@ -2003,6 +2103,24 @@ extension InboxView {
         #endif
     }
 
+    /// One answer in a list of them: a finger's room, or a pointer's.
+    static var answerRow: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        return 36
+        #else
+        return 48
+        #endif
+    }
+
+    /// A request that waits its turn, under the open one.
+    static var waitingRow: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        return 44
+        #else
+        return 64
+        #endif
+    }
+
     /// A sidebar row's least height: a finger's on an iPad (the list adds its own insets), a
     /// pointer's on a Mac.
     static var sidebarRow: CGFloat {
@@ -2091,26 +2209,6 @@ private struct InboxListStyle: ViewModifier {
     }
 }
 
-
-/// The Mac's Inbox is a plain, full-width list: a card row drew its background edge to edge. On a
-/// Mac the card sits inside the list's margins, as a rounded card, over the row's own ground.
-private struct MacCardInset: ViewModifier {
-    @Environment(\.theme) private var theme
-
-    func body(content: Content) -> some View {
-        #if targetEnvironment(macCatalyst)
-        // In a stack of its own, so the card's own full-row background (set inside it) isn't the row's.
-        VStack(spacing: 0) { content }
-            .padding(.horizontal, 12)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accentTint)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.accentLine, lineWidth: 1)))
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-        #else
-        content
-        #endif
-    }
-}
 
 private struct KeyboardRowKey: EnvironmentKey { static let defaultValue: String? = nil }
 extension EnvironmentValues {

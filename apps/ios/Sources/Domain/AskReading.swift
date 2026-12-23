@@ -157,6 +157,22 @@ struct AskParts: Equatable, Sendable {
         return rest.isEmpty ? trimmed : rest
     }
 
+    /// What's asked, in one line, where the request isn't open: the command, else the question,
+    /// else what kind of thing it is.
+    var line: String {
+        if let command { return "Wants to run \(command)" }
+        return question ?? kind
+    }
+
+    /// Whether an answer says go ahead, this once: the one a permission's card fills in. A "yes"
+    /// that also grants what comes after ("don't ask again", "always", "auto-accept") isn't it:
+    /// the button that stands out never gives more than was asked.
+    static func approves(_ label: String) -> Bool {
+        let words = choiceLabel(label).lowercased().replacingOccurrences(of: "’", with: "'")
+        guard words.range(of: #"^(yes|allow|approve|proceed)\b"#, options: .regularExpression) != nil else { return false }
+        return words.range(of: #"\b(always|auto|all)\b|don't ask|for this session"#, options: .regularExpression) == nil
+    }
+
     /// For display: a path in a choice ("./keys", "src/app") stays on one line when the
     /// choice wraps, instead of breaking after its slash. A word joiner (U+2060) after each
     /// slash that a word follows; it draws nothing and VoiceOver passes over it.

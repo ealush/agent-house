@@ -398,6 +398,10 @@ final class HubStore {
     var jobs: JobsStateDTO? { shownState?.supports("jobs") == true ? shownState?.jobs ?? JobsStateDTO() : nil }
     /// Runs waiting for your decision: the Inbox's decision cards.
     var jobDecisions: [JobsStateDTO.Waiting] { jobs?.waiting ?? [] }
+
+    /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and
+    /// that heading count, so they always agree.
+    var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + jobDecisions.count + interruptedIncidents.count }
     /// What agents want you to know (`features.notices`): nil from a host without it, or with none.
     var notices: NoticesStateDTO? {
         guard shownState?.supports("notices") == true, let notices = shownState?.notices, !notices.open.isEmpty else { return nil }

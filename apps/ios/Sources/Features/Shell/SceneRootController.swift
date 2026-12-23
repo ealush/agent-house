@@ -894,7 +894,7 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         preferredDisplayMode = scene.workspace.sidebarVisible ? .oneBesideSecondary : .secondaryOnly
         syncDetailBar()
         if let hub = scene.hub {
-            let waiting = hub.rows.filter { $0.dto.status == .waiting }.count + hub.reviewAlerts.count
+            let waiting = hub.needsYou
             tabBar.tab(forIdentifier: "inbox")?.badgeValue = waiting > 0 ? "\(waiting)" : nil
         }
         if scene.narrow { syncPhone() }

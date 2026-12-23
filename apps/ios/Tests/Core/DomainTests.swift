@@ -536,6 +536,25 @@ import Testing
     #expect(APIError.shown(URLError(.notConnectedToInternet)) != nil)
 }
 
+@Test func aRequestInOneLineSaysWhatItsFor() {
+    let run = "Bash command\n   ./keys/rotate.sh\n   Rotate the API signing keys\n Do you want to proceed?"
+    #expect(AskParts(AskDTO(kind: .screen, text: run, questions: nil, options: nil, dialog: nil)).line == "Wants to run ./keys/rotate.sh")
+    #expect(AskParts(AskDTO(kind: .choice, text: "Where should sessions be stored?", questions: nil, options: nil, dialog: nil)).line == "Where should sessions be stored?")
+    #expect(AskParts(AskDTO(kind: .choice, text: "", questions: nil, options: nil, dialog: nil)).line == "Asked you")
+}
+
+@Test func onlyAOneTimeYesIsTheFilledAnswer() {
+    #expect(AskParts.approves("Yes"))
+    #expect(AskParts.approves("Yes, I trust this folder"))
+    #expect(AskParts.approves("Allow once"))
+    #expect(!AskParts.approves("Yes, and don’t ask again for ./keys commands"))
+    #expect(!AskParts.approves("Yes, allow all edits (shift+tab)"))
+    #expect(!AskParts.approves("Yes, and auto-accept edits"))
+    #expect(!AskParts.approves("Always allow"))
+    #expect(!AskParts.approves("No, and tell Claude what to do differently (esc)"))
+    #expect(!AskParts.approves("Yesterday’s build"))
+}
+
 @Test func aScreenChoiceDropsTheTerminalsKeyForIt() {
     #expect(AskParts.choiceLabel("No, and tell Claude what to do differently (esc)") == "No, and tell Claude what to do differently")
     #expect(AskParts.choiceLabel("Yes, allow all edits (shift+tab)") == "Yes, allow all edits")

@@ -53,9 +53,7 @@ struct InterruptedCard: View {
             }
             .disabled(busy)
         }
-        .padding(.vertical, 6)
-        // As the Inbox's other cards: what needs you is the pink-edged thing on the page.
-        .listRowBackground(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accentTint).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.accentLine, lineWidth: 1)))
+        .decisionCard()
         .accessibilityElement(children: .contain)
     }
 }

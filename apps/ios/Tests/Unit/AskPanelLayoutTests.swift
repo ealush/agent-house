@@ -5,12 +5,12 @@ import UIKit
 @testable import AgentHubNative
 
 @MainActor
-private func renderChoiceRow(keyLabel: String, label: String, description: String? = nil, sending: Bool, width: CGFloat = 330) -> (CGSize, UIImage) {
+private func renderChoiceRow(key: String?, primary: Bool = false, label: String, description: String? = nil, sending: Bool, width: CGFloat = 330) -> (CGSize, UIImage) {
     let view = ScreenChoiceRow(
-        keyLabel: keyLabel,
         label: label,
         description: description,
-        first: true,
+        key: key,
+        primary: primary,
         sending: sending,
         focused: false
     )
@@ -77,26 +77,29 @@ func sendingAScreenChoiceKeepsTheTextLayoutIdentical() throws {
     let label = "(Recommended) Installable Mac app right away (signed .app installed into /Applications on your Mac + build/DMG script)"
     let width: CGFloat = 330
 
-    let (idleSize, idleImage) = renderChoiceRow(keyLabel: "1", label: label, sending: false, width: width)
-    let (sendingSize, sendingImage) = renderChoiceRow(keyLabel: "1", label: label, sending: true, width: width)
+    let (idleSize, idleImage) = renderChoiceRow(key: "1", label: label, sending: false, width: width)
+    let (sendingSize, sendingImage) = renderChoiceRow(key: "1", label: label, sending: true, width: width)
 
     #expect(idleSize == sendingSize, "sending must not change the row's measured size")
 
-    let keycapArea = CGRect(x: 10, y: 0, width: 22, height: idleSize.height)
+    // The key's place: 22 pt at the row's end, 14 pt in from its edge.
+    let keycapArea = CGRect(x: width - 36, y: 0, width: 22, height: idleSize.height)
     let keycapBefore = try #require(rgbaBytes(of: idleImage, crop: keycapArea))
     let keycapAfter = try #require(rgbaBytes(of: sendingImage, crop: keycapArea))
     #expect(keycapBefore != keycapAfter, "keycap should swap to the spinner while sending")
 
-    // Everything right of the keycap (10pt padding + 22pt keycap + 10pt spacing = 42pt)
-    // is the option's text and trailing background: not a single pixel may shift or re-wrap.
-    let textArea = CGRect(x: 42, y: 0, width: idleSize.width - 42, height: idleSize.height)
+    // Everything left of it is the answer's words: not a single pixel may shift or re-wrap.
+    let textArea = CGRect(x: 0, y: 0, width: width - 36, height: idleSize.height)
     let before = try #require(rgbaBytes(of: idleImage, crop: textArea))
     let after = try #require(rgbaBytes(of: sendingImage, crop: textArea))
     #expect(before == after, "option text moved or re-wrapped when sending started")
 
+    // The filled answer keeps its size too, and so does one with no key to show.
+    #expect(renderChoiceRow(key: nil, primary: true, label: "Yes", sending: false).0 == renderChoiceRow(key: nil, primary: true, label: "Yes", sending: true).0)
+
     // Wider keycaps (like ESC) keep their exact size too when swapped to the spinner.
-    let (escIdle, _) = renderChoiceRow(keyLabel: "ESC", label: label, description: "Stay on this step", sending: false, width: width)
-    let (escSending, _) = renderChoiceRow(keyLabel: "ESC", label: label, description: "Stay on this step", sending: true, width: width)
+    let (escIdle, _) = renderChoiceRow(key: "ESC", label: label, description: "Stay on this step", sending: false, width: width)
+    let (escSending, _) = renderChoiceRow(key: "ESC", label: label, description: "Stay on this step", sending: true, width: width)
     #expect(escIdle == escSending)
 }
 #endif

@@ -244,9 +244,7 @@ struct JobDecisionCard: View {
             if decision.isQuestion { question } else { goAhead }
         }
         .disabled(model.busy.contains(decision.runId))
-        .padding(.vertical, 6)
-        // As the Inbox's ask cards: what needs you is the pink-edged thing on the page.
-        .listRowBackground(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accentTint).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.accentLine, lineWidth: 1)))
+        .decisionCard()
         .accessibilityElement(children: .contain)
     }
 
@@ -254,15 +252,14 @@ struct JobDecisionCard: View {
         // One under another: a label may be a sentence, and each is read whole.
         ForEach(decision.options ?? [], id: \.self) { option in
             Button { answer(.choice(option)) } label: {
-                Text(option).font(.ah(.callout).weight(.medium)).foregroundStyle(theme.text)
+                Text(option).font(.ah(.callout)).foregroundStyle(theme.text)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.surface).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.lineStrong, lineWidth: 1)))
-                    .contentShape(Rectangle())
+                    .modifier(ChoiceSpace())
             }
             // Drawn here: the Mac's bordered style cuts a label off at one line.
-            .buttonStyle(.plain)
+            .buttonStyle(ChoicePress())
+            .ahHover()
         }
         if decision.freeText == true {
             HStack(spacing: 8) {

@@ -11,22 +11,23 @@ struct AskSummaryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(parts.kind).font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.accent)
+            Text(parts.kind).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
             // A screen in front of the prompt is read whole: its words are the instructions.
             if let gate = parts.gate {
                 GateTextView(lines: parts.gateLines, gate: gate)
             }
+            if let description = parts.description {
+                Text(description).font(.ah(.footnote)).foregroundStyle(theme.text2)
+            }
+            // Last, right above the answers: what "Yes" runs.
             if let command = parts.command {
                 CodeBlockView(code: "$ \(command)", tone: .command)
-            }
-            if let description = parts.description {
-                Text(description).font(.ah(.callout)).foregroundStyle(theme.muted)
             }
             if !parts.review.isEmpty {
                 ReviewList(items: parts.review)
             }
             if let question = parts.question {
-                Text(question).font(.ah(.callout).weight(.medium)).foregroundStyle(theme.text)
+                Text(question).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
             }
             if showTerminalText, let context = parts.context, parts.command != nil || context != parts.question {
                 DisclosureGroup("Show terminal text", isExpanded: $showRaw) {
@@ -210,15 +211,14 @@ struct AskPanelView: View {
                 let questions = review ? [] : (ask.questions ?? [])
                 let dialog = !review && ask.kind == .choice && questions.isEmpty ? ask.dialog : nil
                 if !compact {
-                    if !questions.isEmpty || dialog != nil {
-                        Text(AskParts.kindLabel(ask.kind)).font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.accent)
-                    } else {
-                        AskSummaryView(parts: parts)
-                    }
+                    // A question speaks for itself: its form starts with it.
+                    // With a command, nothing comes between it and the answers: the terminal's own text is
+                    // in the terminal, under More ways to answer.
+                    if questions.isEmpty && dialog == nil { AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil) }
                 }
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })
-                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, leave: leave, chat: { await target.chatAbout(question: nil) }, kept: target.forms.map { ($0, id) }) { answers in
+                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
                     .id(id)
@@ -234,6 +234,7 @@ struct AskPanelView: View {
                         keys: keys,
                         leave: leave,
                         chat: { await target.chatAbout(question: dialog.question) },
+                        terminal: onUseTerminal,
                         kept: target.forms.map { ($0, id) }
                     ) { answers in
                         guard let answer = answers.first else { return false }
@@ -245,39 +246,30 @@ struct AskPanelView: View {
                         GateActionsView(target: target, gate: gate)
                     }
                     if let options = ask.options, !options.isEmpty {
-                        ScreenChoicesView(target: target, options: options, keys: keys, leave: leave)
+                        ScreenChoicesView(target: target, options: options, keys: keys, showsKeys: keyboard?.scene.hardwareKeyboard == true, leave: leave)
                             // A new request starts with nothing picked, the same words or not.
                             .id((row.dto.askId ?? "") + ask.text + options.map(\.label).joined(separator: "\n"))
                     } else if ask.gate == nil {
                         ApproveDenyView(target: target, compact: compact, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
                             .id((row.dto.askId ?? "") + ask.text)
                     }
-                }
-                if ask.gate?.back == true || onUseTerminal != nil {
-                    HStack(spacing: 12) {
-                        if ask.gate?.back == true {
-                            GateBackButton(target: target).modifier(AskSecondaryAction())
-                        }
-                        if let onUseTerminal {
-                            Button(action: onUseTerminal) { Label("Answer in terminal", systemImage: "apple.terminal") }
-                                .modifier(AskSecondaryAction())
+                    if ask.gate?.back == true || onUseTerminal != nil {
+                        HStack(spacing: 16) {
+                            if ask.gate?.back == true { GateBackButton(target: target).modifier(AskSecondaryAction()) }
+                            if let onUseTerminal { MoreWaysToAnswer(terminal: onUseTerminal) }
                         }
                     }
                 }
             }
-            .padding(compact ? 0 : 14)
+            .padding(compact ? 0 : 16)
             .background {
                 // The request count goes in as a value, so a new one always reaches the view.
                 if keyboard != nil { AskKeyCatcher(keys: keys, wanted: keys.wanted) }
             }
             .onAppear { target.gate?.shown() }
             .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
-            // ah's AskCard: the tint and edge of what needs you; a stronger ring while the
-            // keyboard answers it.
-            // The composer's corner: the question rises out of it, as its suggestions and queue do.
-            .background(compact ? .clear : theme.accentTint, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .background(compact ? .clear : theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(compact ? .clear : keys.focused ? theme.brand : theme.accentLine, lineWidth: keys.focused ? 1.5 : 1))
+            // The keyboard's place is a ring on the answer it's at, never one around the card.
+            .background { if !compact { DecisionGround(corner: Corner.card) } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(row.title) needs you")
             // The window asks for the answer controls: take the keyboard.
@@ -460,13 +452,76 @@ private struct ReviewList: View {
     }
 }
 
-/// The outline the keyboard's cursor draws around the row it's on.
+/// The keyboard's place: 2 points in the text's color, 2 clear of the answer it's on.
 private struct CursorRing: ViewModifier {
     let on: Bool
+    /// The answer's own corner; nil for a capsule.
+    var corner: CGFloat? = Corner.row
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
-        content.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? theme.accent : .clear, lineWidth: 2))
+        content.overlay {
+            if on {
+                Group {
+                    if let corner {
+                        RoundedRectangle(cornerRadius: corner + 4, style: .continuous).strokeBorder(theme.text, lineWidth: 2)
+                    } else {
+                        Capsule().strokeBorder(theme.text, lineWidth: 2)
+                    }
+                }
+                .padding(-4)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// Answers side by side or one under another: across a phone's card, a column on anything wider,
+/// so none is a bar from edge to edge.
+private let answerColumn: CGFloat = 480
+
+/// A button that answers: the system's, a finger's capsule or a Mac's button.
+private struct AnswerButton: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.buttonBorderShape(.roundedRectangle(radius: Corner.button))
+        #else
+        content.buttonBorderShape(.capsule).controlSize(.large)
+        #endif
+    }
+
+    /// Its corner, for the keyboard's ring.
+    static var corner: CGFloat? {
+        #if targetEnvironment(macCatalyst)
+        Corner.button
+        #else
+        nil
+        #endif
+    }
+}
+
+/// The ways to answer that aren't one of the answers, behind one quiet word: talking it over, and
+/// the terminal.
+private struct MoreWaysToAnswer: View {
+    var chat: (() -> Void)? = nil
+    var terminal: (() -> Void)? = nil
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if chat != nil || terminal != nil {
+            Menu {
+                if let chat { Button("Chat About This", systemImage: "bubble.left.and.text.bubble.right", action: chat) }
+                if let terminal { Button("Answer in Terminal", systemImage: "apple.terminal", action: terminal) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("More ways to answer")
+                    Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold)).accessibilityHidden(true)
+                }
+            }
+            .menuOrder(.fixed)
+            .menuStyle(.button)
+            .modifier(AskSecondaryAction())
+        }
     }
 }
 
@@ -515,7 +570,7 @@ struct ApproveDenyView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(theme.accentStrong)
-                .modifier(CursorRing(on: keys.focused && cursor.index == 0))
+                .modifier(CursorRing(on: keys.focused && cursor.index == 0, corner: AnswerButton.corner))
                 Button(role: .destructive) {
                     answer(false)
                 } label: {
@@ -526,11 +581,14 @@ struct ApproveDenyView: View {
                     .frame(maxWidth: compact ? nil : .infinity)
                 }
                 .buttonStyle(.bordered)
-                .modifier(CursorRing(on: keys.focused && cursor.index == 1))
+                .tint(.primary)
+                .modifier(CursorRing(on: keys.focused && cursor.index == 1, corner: AnswerButton.corner))
             } else if let onReply {
                 Button("Reply", action: onReply).buttonStyle(.borderedProminent).tint(theme.accentStrong)
             }
         }
+        .modifier(AnswerButton())
+        .frame(maxWidth: answerColumn, alignment: .leading)
         .disabled(cursor.sent != nil)
         .background(KeyHandler(keys: keys) { [cursor, target, onReply, leave] key in Self.key(key, cursor: cursor, target: target, onReply: onReply, leave: leave) })
     }
@@ -578,13 +636,17 @@ private struct AnswerKeys: View {
     }
 }
 
-/// One row of a screen choice picker. Swapping the keycap's glyph for the spinner in place
-/// keeps the text's width identical while sending, so multi-line choices never re-wrap or slide.
+/// One answer to a permission, which acts as soon as it's tapped: so it looks like a button, not
+/// a choice. "Yes" is the filled one; the rest are quiet rows the card's whole width. Its key is
+/// at the end when there's a keyboard, and the spinner takes that place while it's sent, so the
+/// words never re-wrap or slide.
 struct ScreenChoiceRow: View {
-    let keyLabel: String
     let label: String
     let description: String?
-    let first: Bool
+    /// The key that picks it; nil with no keyboard.
+    let key: String?
+    /// The filled one.
+    let primary: Bool
     let sending: Bool
     let focused: Bool
     @Environment(\.theme) private var theme
@@ -592,36 +654,76 @@ struct ScreenChoiceRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(keyLabel)
-                .font(.ahMono(.caption).weight(.bold))
-                .foregroundStyle(theme.text)
-                .opacity(sending ? 0 : 1)
-                // Square at any text size: a fixed 22 points cut the digit at the largest.
-                .frame(minWidth: keycap, minHeight: keycap)
-                .overlay {
-                    if sending {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .scaleEffect(0.8)
-                            .tint(theme.muted)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .background(theme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             // Every choice reads in full, even with the keyboard up: the transcript gives way.
             VStack(alignment: .leading, spacing: 2) {
-                Text(AskParts.keepingPaths(AskParts.choiceLabel(label))).foregroundStyle(theme.text)
+                Text(AskParts.keepingPaths(AskParts.choiceLabel(label)))
+                    .fontWeight(primary ? .semibold : .regular)
+                    .foregroundStyle(primary ? .white : theme.text)
                 if let description {
-                    Text(description).font(.ah(.footnote)).foregroundStyle(theme.muted)
+                    Text(description).font(.ah(.footnote)).foregroundStyle(primary ? .white.opacity(0.85) : theme.muted)
                 }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
+            // Beside its words on an answer that hugs them, there's no room kept for a key it hasn't.
+            if !hugs || key != nil || sending {
+                Text(key ?? "")
+                    .font(.ahMono(.caption).weight(.semibold))
+                    .foregroundStyle(primary ? .white.opacity(0.85) : theme.muted)
+                    .opacity(sending ? 0 : 1)
+                    // Square at any text size: a fixed 22 points cut the digit at the largest.
+                    .frame(minWidth: keycap, minHeight: keycap)
+                    .overlay {
+                        if sending {
+                            ProgressView().controlSize(.mini).tint(primary ? .white : theme.muted).accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(10)
-        .background(first ? theme.accent.opacity(0.1) : theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .modifier(CursorRing(on: focused))
+        .padding(.horizontal, hugs && AnswerButton.corner == nil ? 20 : 14)
+        .modifier(ChoiceSpace(tall: description != nil, hugs: hugs))
+        .background { if primary { filled } }
+        .modifier(CursorRing(on: focused, corner: primary ? AnswerButton.corner : Corner.row))
+    }
+
+    /// The filled answer is as wide as its words; on a phone, as its column.
+    private var hugs: Bool { primary && UIDevice.current.userInterfaceIdiom != .phone }
+
+    @ViewBuilder private var filled: some View {
+        if let corner = AnswerButton.corner {
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(theme.accentStrong)
+        } else {
+            Capsule().fill(theme.accentStrong)
+        }
+    }
+}
+
+/// The room each answer in a list of them takes: a finger's height or a pointer's, more where a
+/// description is under it. No box, and no line: they're `spacing` apart.
+struct ChoiceSpace: ViewModifier {
+    var tall = false
+    var hugs = false
+    static let spacing: CGFloat = 8
+
+    func body(content: Content) -> some View {
+        content
+            // An answer that wraps keeps clear of its row's edges.
+            .padding(.vertical, tall ? 4 : 8)
+            .frame(maxWidth: hugs ? nil : .infinity, minHeight: tall ? 48 : InboxView.answerRow, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
+/// An answer under the finger: its row lights at once.
+struct ChoicePress: ButtonStyle {
+    @Environment(\.theme) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(theme.text.opacity(configuration.isPressed ? 0.1 : 0), in: RoundedRectangle(cornerRadius: Corner.row, style: .continuous))
+            .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
 
@@ -630,29 +732,39 @@ private struct ScreenChoicesView: View {
     let target: AskTarget
     let options: [AskDTO.ScreenOption]
     let keys: AskKeyInput
+    /// Whether the rows show their keys: there's a keyboard to press them on.
+    var showsKeys = false
     let leave: () -> Void
     @State private var cursor = RowCursor()
 
+    /// The filled answer: a leading "Yes" (or "Allow"…), which says do it. A picker that asks
+    /// something else has none, so nothing in it looks like the way to go.
+    private var primary: Int? {
+        guard let first = options.first, AskParts.approves(first.label) else { return nil }
+        return 0
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: ChoiceSpace.spacing) {
             ForEach(Array(options.enumerated()), id: \.element.key) { index, option in
                 Button {
                     Self.pick(option, cursor: cursor, target: target)
                 } label: {
                     ScreenChoiceRow(
-                        keyLabel: option.key.hasPrefix("nav:") ? "\(index + 1)" : option.key.uppercased(),
                         label: option.label,
                         description: option.description,
-                        first: index == 0,
+                        key: showsKeys ? (option.key.hasPrefix("nav:") ? "\(index + 1)" : option.key.uppercased()) : nil,
+                        primary: index == primary,
                         sending: cursor.sent == option.key,
                         focused: keys.focused && cursor.index == index
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChoicePress())
                 .ahHover()
                 .disabled(cursor.sent != nil)
             }
         }
+        .frame(maxWidth: answerColumn, alignment: .leading)
         .background(KeyHandler(keys: keys) { [cursor, options, target, leave] key in Self.key(key, cursor: cursor, options: options, target: target, leave: leave) })
         .task(id: cursor.sent) {
             // The same prompt still up a while later: the key didn't take; allow another try.
@@ -796,6 +908,8 @@ struct QuestionFormView: View {
     var leave: () -> Void = {}
     /// The dialog's "Chat about this": decline the questions and talk it over instead.
     var chat: (() async -> Bool)? = nil
+    /// To the session's terminal, where there is one to go to.
+    var terminal: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @FocusState private var typing: Int?
@@ -804,13 +918,14 @@ struct QuestionFormView: View {
 
     /// `kept`: the session's store and this form's identity there, so the form drawn again (a
     /// transcript row scrolled back to) has what was picked.
-    init(form: QuestionForm, progress: String?, keys: AskKeyInput, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
+    init(form: QuestionForm, progress: String?, keys: AskKeyInput, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, terminal: (() -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
         let make = { QuestionFormModel(form: form, submit: submit) }
         _model = State(initialValue: kept.map { $0.0.model($0.1, make: make) } ?? make())
         self.progress = progress
         self.keys = keys
         self.leave = leave
         self.chat = chat
+        self.terminal = terminal
     }
 
     var body: some View {
@@ -820,21 +935,16 @@ struct QuestionFormView: View {
             } else if model.phase == .sent {
                 Label("Answer sent.", systemImage: "checkmark").font(.ah(.callout)).foregroundStyle(theme.muted)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let progress { Text(progress).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                VStack(alignment: .leading, spacing: ChoiceSpace.spacing) {
+                    if let progress { Text(progress).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted) }
                     ForEach(Array(model.form.questions.enumerated()), id: \.offset) { qi, question in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        VStack(alignment: .leading, spacing: ChoiceSpace.spacing) {
+                            VStack(alignment: .leading, spacing: 2) {
                                 if let header = question.header {
-                                    Text(header)
-                                        .font(.ah(.caption).weight(.semibold))
-                                        .foregroundStyle(theme.accent)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(theme.accent.opacity(0.14), in: Capsule())
+                                    Text(header).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted)
                                 }
                                 // The whole question, however long: it's what you're answering.
-                                (Text(question.question).font(.ah(.callout).weight(.medium)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
+                                (Text(question.question).font(.ah(.callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             if question.hasPreviews {
@@ -846,15 +956,18 @@ struct QuestionFormView: View {
                                 otherRow(qi)
                             }
                         }
+                        // Two questions are two groups.
+                        .padding(.top, qi > 0 ? 24 - ChoiceSpace.spacing : 0)
                     }
-                    HStack(spacing: 12) {
+                    HStack(spacing: 16) {
                         if !model.form.instant {
                             Button {
                                 model.tapAnswer()
                             } label: {
-                                Text(model.phase == .sending ? "Sending…" : "Answer").frame(maxWidth: .infinity)
+                                Text(model.phase == .sending ? "Sending…" : "Answer").padding(.horizontal, 12)
                             }
                             .buttonStyle(.borderedProminent)
+                            .modifier(AnswerButton())
                             .tint(theme.accentStrong)
                             .disabled(!model.form.complete || model.phase == .sending)
                             // ⌘Return, from a typed answer too, is a key: held back as the card's
@@ -867,21 +980,18 @@ struct QuestionFormView: View {
                                     .allowsHitTesting(false)
                                     .accessibilityHidden(true)
                             }
-                            .modifier(CursorRing(on: keys.focused && model.cursor == .submit))
+                            .modifier(CursorRing(on: keys.focused && model.cursor == .submit, corner: AnswerButton.corner))
                         }
-                        if let chat {
-                            Button {
+                        MoreWaysToAnswer(chat: chat.map { chat in
+                            {
+                                // Declines the questions and goes back to the conversation.
                                 Task {
                                     chatting = true
                                     chatting = await chat()
                                 }
-                            } label: {
-                                Label("Chat about this", systemImage: "bubble.left.and.text.bubble.right")
                             }
-                            .modifier(AskSecondaryAction())
-                            .disabled(model.phase != .idle)
-                            .accessibilityHint("Declines the questions and goes back to the conversation")
-                        }
+                        }, terminal: terminal)
+                        .disabled(model.phase != .idle)
                     }
                 }
             }
@@ -892,6 +1002,16 @@ struct QuestionFormView: View {
             typing = field
             model.typing = nil
         }
+    }
+
+    /// The key that picks a row, at its end while the keyboard answers this form. Its room is
+    /// always there, so the words don't re-wrap as it comes and goes.
+    private func digit(_ n: Int) -> some View {
+        Text("\(n)")
+            .font(.ahMono(.caption).weight(.semibold))
+            .foregroundStyle(theme.muted)
+            .opacity(keys.focused ? 1 : 0)
+            .accessibilityHidden(true)
     }
 
     private func optionRow(_ qi: Int, _ oi: Int, _ option: AskDTO.Option, multi: Bool) -> some View {
@@ -905,16 +1025,14 @@ struct QuestionFormView: View {
                     .foregroundStyle(on ? theme.accent : theme.faint)
                     .frame(width: AskSecondaryAction.glyphWidth)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(oi + 1). \(option.label)").foregroundStyle(theme.text)
-                    if let d = option.description { Text(d).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                    Text(option.label).foregroundStyle(theme.text)
+                    if let d = option.description { Text(d).font(.ah(.footnote)).foregroundStyle(theme.text2) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                digit(oi + 1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // A finger's worth of row: 4 points each way left a one-line choice 28 high.
-            .padding(.vertical, 8)
-            .padding(.horizontal, 6)
-            .contentShape(Rectangle())
+            .modifier(ChoiceSpace(tall: option.description != nil))
             .modifier(CursorRing(on: keys.focused && model.cursor == .option(qi, oi)))
         }
         .buttonStyle(.plain)
@@ -969,12 +1087,10 @@ struct QuestionFormView: View {
             Button { model.openOther(qi) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "square.and.pencil").foregroundStyle(theme.faint).frame(width: AskSecondaryAction.glyphWidth)
-                    Text("\(model.form.questions[qi].options.count + 1). Something else…").foregroundStyle(theme.text2)
+                    Text("Something else…").foregroundStyle(theme.text2).frame(maxWidth: .infinity, alignment: .leading)
+                    digit(model.form.questions[qi].options.count + 1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-                .padding(.horizontal, 6)
-                .contentShape(Rectangle())
+                .modifier(ChoiceSpace())
             }
             .buttonStyle(.plain)
             .ahHover()
@@ -1011,8 +1127,7 @@ private struct PreviewBox: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.line, lineWidth: 0.5))
+        .background(theme.sunken, in: RoundedRectangle(cornerRadius: Corner.code, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text.flatMap { $0.isEmpty ? nil : "Preview of \(label): \($0)" } ?? "No preview of \(label) here")
     }
@@ -1029,11 +1144,11 @@ private struct AskSecondaryAction: ViewModifier {
     func body(content: Content) -> some View {
         content
             .labelStyle(AskActionLabel())
-            .padding(.horizontal, 6)
-            .font(.ah(.footnote).weight(.medium))
-            .foregroundStyle(theme.muted)
+            .font(.ah(.footnote).weight(.regular))
+            .foregroundStyle(theme.text2)
             .buttonStyle(.borderless)
-            .frame(minHeight: 32)
+            .tint(theme.text2)
+            .frame(minHeight: InboxView.answerRow)
             .contentShape(Rectangle())
     }
 }

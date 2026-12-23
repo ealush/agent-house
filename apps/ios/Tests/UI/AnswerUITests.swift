@@ -57,6 +57,8 @@ final class AnswerUITests: XCTestCase {
     func testYesOnTheInboxCard() async throws {
         try launch(touch: true)
         try await ask("/rotate")
+        // Another request may be the open one: this one is a row then, and a tap opens its card.
+        if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
         try tap(answer("Yes"))
         try await answered("Yes, tapped on the Inbox's card", .once)
     }
@@ -174,10 +176,21 @@ final class AnswerUITests: XCTestCase {
         element.tap()
     }
 
+    /// The session's request in the Inbox: its card's title, or its row.
+    private var request: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Self.session)).firstMatch
+    }
+
     private func open() throws {
         let row = app.descendants(matching: .any).matching(identifier: "session:\(Self.session)").firstMatch
-        // One that waits on you is a card in the Inbox, whose title opens it.
-        try tap(row.waitForExistence(timeout: 5) ? row : app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Self.session)).firstMatch)
+        if row.waitForExistence(timeout: 5) {
+            try tap(row)
+        } else {
+            // One that waits on you is in the Inbox under "Needs you". As the open request, its title
+            // opens it; as a row under another one, the first tap opens its card.
+            try tap(request)
+            if !app.textViews["composer"].waitForExistence(timeout: 5) { try tap(request) }
+        }
         guard app.textViews["composer"].waitForExistence(timeout: 15) else { throw Failure("\(Self.session) didn't open") }
     }
 
