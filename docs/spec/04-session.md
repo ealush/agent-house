@@ -83,6 +83,17 @@ older pages on demand). Same live session; switching views restarts nothing.
   the conversation, as is any file opened there.
   Several sit in a pile (the first on top, two more askew under it, and how
   many), which opens from the first; or side by side as tiles (SET-2).
+- **One column** (`--col`, a line of prose wide) for what's said, what's asked and
+  the box you answer in: they share both edges, and the agent's mark stands in the
+  margin beside the first line. Messages are 24 px apart, parts of one 12. What a
+  message offers (copy, more, restore, its time) shows in the gap under it on a
+  pointer's rest or the keyboard's focus, so nothing moves; a finger has it, and the
+  time, in the message's menu. A turn ends with one line: "Done in 14s" and when.
+- **Tables** wrap; one still too wide scrolls inside itself. On a phone, one whose
+  columns don't fit side by side is stacked: each row a block, each cell with its
+  column's name (`TableBox.tsx`), so no column is ever cut off. Where the names stand over their
+  cells, a row's first cell is its heading, and its column is named once.
+- **Steps** are quiet lines with no box; opened, one is a card.
 - **Agent prose** as markdown (GFM tables, code with copy, links; local paths
   and `file://` URLs open through Files). A link into an agent's own artifact
   folder (`files.artifacts`: Gemini's ~/.gemini/antigravity-cli/brain, where it
@@ -174,7 +185,7 @@ edit, a question) marks the call it is about.
   closing (a laptop that slept, a tunnel gone) is opened again within 40 s.
 - **Widgets** (generative UI): an agent's ```` ```ah-widget ```` block renders as
   card, choices, table, checklist, stats, bar chart, progress, links, image,
-  code or diff ([docs/gui.md](../gui.md)). Choices are the same numbered
+  code or diff ([docs/gui.md](../gui.md)). Choices are the same
   option rows as an agent's own question; digits pick.
 - **Answered questions** fold to one line.
 - **What stopped a turn**: an error the agent showed you in its own window
@@ -186,17 +197,25 @@ edit, a question) marks the call it is about.
   thinking.
 - **A step** is a row: what the agent did in words ("Running a command", "Edited"),
   what it was for (its own description, else the command or the file), and how it
-  stands: a shape (✓, ×, a dot while it runs, a ring when it never finished) and
-  words ("Done in 6s", "Failed after 2s", "Waiting for you"). A tap shows the command
-  and its output. One command is one row: the script Codex wraps it in is read for what
+  stands: a shape (a grey ✓, a red ×, a dot while it runs, a ring when it never finished), with a
+  word where the shape needs one ("Failed", "Waiting for you"). A tap shows the command,
+  its output and how long it took. It's a flat line, quieter than the answer.
+  Finished steps in a row fold into one line that says what they came to ("Ran 3
+  commands, read 2 files"); one that failed, is running, waits for you, or that you
+  opened stays a row of its own, and so does the newest step of a turn still going.
+  What the agent thought on the way is inside that line (one step's, first in its
+  details); thinking that no step follows shows its first words. One command is one row: the script Codex wraps it in is read for what
   it runs (and shown under *As the agent called it*), and the `wait` calls it makes on a
   slow one join that command, running until it ends. A script whose command is made at
   run time is "Ran a script".
 - **Hide steps** (per device): tool calls and thinking fold to one line per
   run, so the conversation reads as prose.
 - **Message rail**: a tick per message you sent on the left edge; the lit one
-  is the turn in view; press and slide to jump. Hidden on a phone.
-- **Jump to latest**, **Browse messages**, **Copy the agent's last reply**.
+  is the turn in view; press and slide to jump. On a phone it
+  keeps to the gutter.
+- **Jump to latest**: a round arrow at the column's end, over the box; "New" beside it when
+  something came in below, and "Question", in the accent, when one waits there.
+- **Browse messages**, **Copy the agent's last reply**.
 - **Unavailable** states say which: no transcript yet, or no adapter.
 - **Instant paint**: the newest page of each conversation is cached in
   IndexedDB, AES-GCM encrypted with a key bound to this sign-in.

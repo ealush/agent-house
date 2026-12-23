@@ -84,12 +84,12 @@ async function open(steps: 'hidden' | 'shown') {
   return { page, errors };
 }
 
-test('steps hidden: the read folds to one line, the questions you answered stay with your answers', { skip, timeout: 60_000 }, async () => {
+test('steps hidden: the read folds to one line, in words, the questions you answered stay with your answers', { skip, timeout: 60_000 }, async () => {
   const { page, errors } = await open('hidden');
   await page.getByText('Answer: Warn, don’t block').waitFor({ timeout: 5_000 });
   await page.getByText('Answer: Only ones ah created').waitFor({ timeout: 5_000 });
   // The fold counts the read alone; the question isn't a step inside it.
-  assert.deepEqual(await page.locator('.tool-fold').allInnerTexts().then((t) => t.map((s) => s.replace(/\s+/g, ' ').replace('›', '').trim())), ['1 step']);
+  assert.deepEqual(await page.locator('.tool-fold').allInnerTexts().then((t) => t.map((s) => s.replace(/\s+/g, ' ').replace('›', '').trim())), ['Read a file']);
   assert.deepEqual(errors, []);
 });
 

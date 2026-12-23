@@ -6248,10 +6248,10 @@ ul.queue-items {
   margin: 0 8px calc(6px + var(--safe-pad));
 }
 
-/* The composer lines up with the conversation it writes into: the feed's
-   column (gui.css .gui-feed, 860px less its padding), not the pane's edges. */
+/* The composer lines up with the conversation it writes into, not the pane's edges: one column for
+   both (gui.css .gui-feed), a line of prose wide. */
 .session-main {
-  --col: min(828px, calc(100% - 28px));
+  --col: min(var(--measure-prose), calc(100% - 48px));
 }
 
 .session-main > .composer {
@@ -7296,6 +7296,10 @@ ul.queue-items {
   --faint: var(--glass-secondary);
 }
 
+.app:not(.narrow) .mobile-composer-dock {
+  padding-inline: 24px;
+}
+
 .mobile-composer-dock.floating {
   position: absolute;
   inset: auto 0 0;
@@ -7309,7 +7313,7 @@ ul.queue-items {
 
 .mobile-composer-dock > .composer.mobile {
   z-index: 0;
-  width: min(804px, 100%);
+  width: min(var(--measure-prose), 100%);
   margin: 0;
   --muted: var(--glass-secondary);
   --faint: var(--glass-secondary);
@@ -7318,7 +7322,7 @@ ul.queue-items {
 .mobile-composer-dock > .queue-tray {
   flex: 0 1 auto;
   min-height: 40px;
-  width: min(780px, calc(100% - 24px));
+  width: min(calc(var(--measure-prose) - 24px), calc(100% - 24px));
   margin: 0 auto -12px;
   max-height: min(25dvh, 180px);
   background: var(--glass-sheet-fill);
@@ -7338,7 +7342,7 @@ ul.queue-items {
 }
 
 .session-main > .composer.mobile {
-  width: min(804px, calc(100% - 20px));
+  width: min(var(--measure-prose), calc(100% - 20px));
   margin: 8px auto max(8px, var(--safe-bottom));
 }
 
