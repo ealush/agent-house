@@ -11,7 +11,9 @@ change to the server.
 
 ## Reporting
 
-Please report vulnerabilities privately, by email to **code@ealush.com**. Don't open a public issue.
+Please report vulnerabilities privately:
+[report one on GitHub](https://github.com/ealush/agent-house/security/advisories/new), or email
+**code@ealush.com**. Don't open a public issue.
 Fixes go to `main`, and `ah update` installs them.
 
 ## How it's protected
