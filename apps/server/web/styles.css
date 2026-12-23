@@ -57,7 +57,7 @@ a {
 }
 
 /* Tab reached it and then it was clicked: the browser still calls that :focus-visible. */
-:root[data-pressed] :focus-visible {
+:root [data-clicked]:focus-visible {
   outline: none !important;
 }
 
@@ -68,7 +68,7 @@ a {
 }
 
 /* A sidebar's row has it whole, inside its edge: the row's buttons come with the keyboard and lie within. */
-:root:not([data-pressed]) .side-row:has(> .side-session:focus-visible)::after {
+:root .side-row:has(> .side-session:focus-visible:not([data-clicked]))::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -82,7 +82,7 @@ a {
   outline: none;
 }
 /* Lit as under the pointer: its buttons have that fill. */
-:root:not([data-pressed]) .side-row > .side-session:focus-visible:not(.on) {
+:root .side-row > .side-session:focus-visible:not(.on, [data-clicked]) {
   background: var(--raised);
 }
 

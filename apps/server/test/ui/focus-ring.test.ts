@@ -79,6 +79,25 @@ for (const colorScheme of ['dark', 'light'] as const)
     await ctx.close();
   });
 
+test('a session just opened does not take the keyboard back from someone who tabs past its last control', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`);
+  await page.waitForFunction(() => document.activeElement?.matches('textarea[aria-label=Message]'));
+  // All in the page, a frame after each key: well within the second and a half a session claims the keyboard for.
+  const left = async () => page.evaluate(() => new Promise<boolean>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(document.activeElement === document.body)))));
+  const box = () => page.evaluate(() => document.activeElement!.matches('textarea[aria-label=Message]'));
+  let out = false;
+  for (let i = 0; i < 12 && !out; i++) {
+    await page.keyboard.press('Tab');
+    out = await left();
+    assert.equal(await box(), false, `Tab ${i + 1}: back in the box`);
+  }
+  assert.ok(out, 'past the last control');
+  await ctx.close();
+});
+
 test('a click leaves no ring, on any control', { skip, timeout: 120_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
