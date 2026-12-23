@@ -295,6 +295,12 @@ test('desktop: toasts stack four at most, wait while the pointer is on them, and
   await page.locator('.toast', { hasText: 'Toast number 5' }).waitFor();
   assert.deepEqual(await toasts.allInnerTexts(), ['Toast number 2', 'Toast number 3', 'Toast number 4', 'Toast number 5']);
 
+  // Small, in the window's bottom corner.
+  const stack = (await page.locator('.toast-stack').boundingBox())!;
+  assert.equal(stack.width, 320);
+  assert.equal(Math.round(stack.x + stack.width), 1424);
+  assert.equal(Math.round(stack.y + stack.height), 884);
+
   // The pointer on them: none goes, however long it rests there.
   await page.locator('.toast', { hasText: 'Toast number 5' }).hover();
   await page.waitForTimeout(3500);
