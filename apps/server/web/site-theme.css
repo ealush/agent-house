@@ -1108,12 +1108,15 @@ a.card-title {
 :where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 32px; }
 :where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session {
   container-type: inline-size;
+  --row-says: 0;
 }
 :where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session > .side-text {
   /* Where the buttons begin, from the title's own start: its mark (20) and gap (10) before it, the buttons (64) less the row's inset (10) after. */
   --row-acts: calc(100cqw - 84px);
   mask-image: linear-gradient(to right, #000 calc(var(--row-acts) - 16px), transparent var(--row-acts));
 }
-:where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session > .side-text ~ * {
-  opacity: 0;
+/* Read from the row, not asked of the page: "* in a row while Tab was used" would have the browser look at every
+   element's styles again each time that changes, a long conversation's too. */
+.side-session > .side-text ~ * {
+  opacity: var(--row-says, 1);
 }
