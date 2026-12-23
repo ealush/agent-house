@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
-import { cleanup } from '../helpers.ts';
-import { launch, say, startBed } from '../fake-agents.ts';
+import { cleanup, http, until } from '../helpers.ts';
+import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { menuEntries, openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -158,6 +158,67 @@ test('a finger after a mouse lands on the line it aims at: a menu keeps its rows
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await page.getByRole('menuitem', { name: 'Continue in Codex' }).waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('a menu keeps its lines where they stood when it opened: one that comes meanwhile is there the next time', { skip, timeout: 90_000 }, async () => {
+  for (const [device, opts] of [['phone', devices['iPhone 15 Pro']], ['tablet', { viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true }]] as const) {
+    const parent = (await launch(ah, 'claude', ah.project, `Forked on a ${device}`)).uid;
+    await say(ah, parent, 'Say something');
+    // Another device has it open too: the menu says so in a heading above its lines.
+    const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await (await other.newPage()).goto(`http://localhost:${ah.port}/#${parent}`, { waitUntil: 'networkidle' });
+    const ctx = await browser.newContext({ ...opts });
+    const page = await ctx.newPage();
+    // When the page has been told of the fork: nothing it shows says so.
+    await page.addInitScript(() => {
+      const parse = JSON.parse;
+      JSON.parse = (text, reviver) => {
+        if (/"forks":1\b/.test(text)) (window as unknown as { told: boolean }).told = true;
+        return parse(text, reviver);
+      };
+    });
+    await page.goto(`http://localhost:${ah.port}/#${parent}`, { waitUntil: 'networkidle' });
+    const more = page.getByRole('button', { name: 'More', exact: true }).first();
+    await more.tap();
+    const into = page.getByRole('menuitem', { name: 'Continue in' });
+    await into.waitFor();
+    await page.locator('.menu-section-label', { hasText: 'Also open on' }).waitFor();
+    const still = () => page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'));
+    await still();
+    const lines = () => page.locator('[role=menu]').first().evaluate((m) => [...m.querySelectorAll<HTMLElement>('[role^=menuitem]')].map((e) => `${e.innerText.split('\n')[0]} at ${Math.round(e.getBoundingClientRect().top)}`));
+    const stood = await lines();
+    assert.ok(!stood.some((l) => l.startsWith('Forks')), `${stood}`);
+    const box = (await into.boundingBox())!;
+    // That device closes it, and the session is forked: a line above goes, and one comes.
+    await other.close();
+    await until(async () => ((await windows(ah)).find((w) => w.uid === parent)?.devices ?? []).length < 2, 10_000, 'the host knows the other device left');
+    const forked = await http(ah, 'POST', `/api/sessions/${parent}/fork`, { body: { name: `A copy on a ${device}` } });
+    assert.ok(forked.status < 300, forked.body);
+    await page.waitForFunction(() => (window as unknown as { told?: boolean }).told, null, { timeout: 10_000 });
+    await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+    assert.deepEqual(await lines(), stood, `${device}: nothing moved`);
+    // Nor when the page settles around the button, scrolls, or the keyboard goes.
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.session-head')!.style.marginTop = '26px';
+      document.querySelector('.session-body')!.dispatchEvent(new Event('scroll', { bubbles: true }));
+      visualViewport!.dispatchEvent(new Event('resize'));
+      visualViewport!.dispatchEvent(new Event('scroll'));
+    });
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: size.width, height: size.height + 40 });
+    await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+    if (device === 'tablet') assert.deepEqual(await lines(), stood, 'the menu stands where it stood');
+    await page.setViewportSize(size);
+    await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+    // The finger that was on its way to a line lands on that line.
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.getByRole('menuitem', { name: 'Continue in Codex' }).waitFor({ timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await more.tap();
+    await into.waitFor();
+    assert.ok((await lines()).some((l) => l.startsWith('Forks')), `${device}: there the next time`);
     await ctx.close();
   }
 });
