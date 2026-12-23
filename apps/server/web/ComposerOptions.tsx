@@ -125,6 +125,7 @@ export const ComposerOptions = memo(function ComposerOptions({ launch, settings,
   );
 });
 
-function Setting({ icon, label, value, onClick }: { icon: string; label: string; value: string; onClick: () => void }) {
+/** One setting in the list of them: what it is, what it's at, and its page behind it. */
+export function Setting({ icon, label, value, onClick }: { icon: string; label: string; value: string; onClick: () => void }) {
   return <button type="button" className="composer-option-row" onClick={onClick}><Icon name={icon} size={20} /><span><strong>{label}</strong><span>{value}</span></span><Icon name="chevron-right" size={16} /></button>;
 }

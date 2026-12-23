@@ -597,17 +597,30 @@ test('desktop: ↓ then a choice key answers a prompt from the inbox, and focus 
   await ctx.close();
 });
 
-test('desktop: New session\'s More chip opens a sheet of the rarer choices, and closes with Escape', { skip, timeout: 60_000 }, async () => {
+test('desktop: New session\'s options are behind one button in the box, each with its value; only a changed one is named under it', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
   await page.keyboard.press('Control+Shift+Enter');
-  await page.locator('.ns-chips').getByRole('button', { name: /More/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'More settings' });
+  const box = page.locator('.ns-prompt');
+  const options = box.getByRole('button', { name: 'Session settings' });
+  await options.waitFor();
+  assert.equal(await page.locator('.ns-said').count(), 0, 'nothing changed, nothing said');
+  assert.ok((await box.boundingBox())!.height <= 48, 'the box is one line');
+  await options.click();
+  const sheet = page.getByRole('dialog', { name: 'Session settings' });
+  assert.match((await sheet.locator('.composer-option-row', { hasText: 'Permissions' }).textContent()) ?? '', /Permissions\s*\S+/, 'its value is beside it');
+  await sheet.locator('.composer-option-row', { hasText: 'Permissions' }).click();
+  await sheet.locator('.picker').getByRole('button', { name: /^Plan/ }).click();
   await sheet.getByLabel('Name').waitFor();
   await sheet.getByLabel('Additional arguments').waitFor();
   await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'detached' });
   assert.equal(await page.locator('.ns-screen').count(), 1, 'New session stays open under it');
+  // The changed one, by its value; it opens its own choices, not the list.
+  await page.locator('.ns-said', { hasText: 'Plan' }).click();
+  await sheet.locator('.picker').getByRole('button', { name: /^Plan/ }).waitFor();
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await ctx.close();

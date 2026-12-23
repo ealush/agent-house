@@ -81,6 +81,9 @@ async function device(cwd: string, o: BrowserContextOptions = { viewport: { widt
 }
 const url = (hash = '') => `http://localhost:${house.hub.port}/${hash}`;
 const form = (page: Page) => page.locator('.new-session');
+/** New session's options, behind the box's one button. */
+const settingsOf = (page: Page) => page.getByRole('dialog', { name: 'Session settings', exact: true });
+const openSettings = (page: Page) => form(page).getByRole('button', { name: 'Session settings', exact: true }).click();
 // "in proj ⌄ on far ⌄". (By place: a tooltip on show has the button's title.)
 const folder = (page: Page) => form(page).locator('.ns-where > .popover-wrap:nth-child(1) > button');
 const machine = (page: Page) => form(page).locator('.ns-where > .popover-wrap:nth-child(2) > button');
@@ -174,19 +177,29 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   await openNew(page);
   await pick(page, 'desk');
   await form(page).getByRole('radio', { name: 'Codex' }).click();
-  const chip = (name: string) => form(page).locator('.ns-chips button.tool-chip', { hasText: name });
+  const settings = settingsOf(page);
+  const setting = (name: string) => settings.locator('.composer-option-row', { hasText: name });
   const choose = async (at: string, what: string) => {
-    await chip(at).click();
-    await form(page).locator('.ns-chips .picker').getByRole('button', { name: new RegExp(`^${what}`) }).click();
+    await openSettings(page);
+    await setting(at).click();
+    await settings.locator('.picker').getByRole('button', { name: new RegExp(`^${what}`) }).click();
+    await setting(at).filter({ hasText: what }).waitFor();
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
   };
   await choose('Model', 'GPT X');
   await choose('Effort', 'High');
-  assert.equal(await chip('Permissions').count(), 0, 'this one has none');
+  assert.deepEqual(await form(page).locator('.ns-said').allTextContents(), ['GPT X', 'High effort'], 'what you changed, under the box');
+  await openSettings(page);
+  assert.equal(await setting('Permissions').count(), 0, 'this one has none');
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached' });
 
   await pick(page, 'far');
   await form(page).getByText("Codex on far doesn't have GPT X or high effort: its own default is used.").waitFor();
-  await chip('Model').click();
-  const models = (await form(page).locator('.ns-chips .picker').textContent()) ?? '';
+  await openSettings(page);
+  await setting('Model').click();
+  const models = (await settings.locator('.picker').textContent()) ?? '';
   assert.match(models, /GPT Far/);
   assert.doesNotMatch(models, /GPT X/);
   await shot(page, 'catalog-desktop');
@@ -195,7 +208,9 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
     await shot(page, 'catalog-phone');
     await page.setViewportSize({ width: 1280, height: 860 });
   }
-  await form(page).locator('.ns-chips .picker').getByRole('button', { name: /^GPT Far/ }).click();
+  await settings.locator('.picker').getByRole('button', { name: /^GPT Far/ }).click();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached' });
   assert.equal(await form(page).getByText(/doesn't have/).count(), 0, 'said until you choose');
   await choose('Permissions', 'Plan');
   await form(page).getByRole('textbox', { name: 'Message' }).fill('count the gulls');
@@ -215,8 +230,9 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   await openNew(old);
   await pick(old, 'far');
   await form(old).getByRole('radio', { name: 'Codex' }).click();
-  await form(old).locator('.ns-chips button.tool-chip', { hasText: 'Model' }).click();
-  await form(old).locator('.ns-chips .picker').getByRole('button', { name: /^GPT X/ }).waitFor();
+  await openSettings(old);
+  await settingsOf(old).locator('.composer-option-row', { hasText: 'Model' }).click();
+  await settingsOf(old).locator('.picker').getByRole('button', { name: /^GPT X/ }).waitFor();
   await old.context().close();
 });
 
