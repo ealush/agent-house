@@ -273,10 +273,13 @@ test('novelty adoption waits when only known transcripts exist', () => {
   assert.equal(windows[0].harnessId, null);
 });
 
-test('tmux output parses with raw (≥3.5) and escaped (3.4) separators', async () => {
-  const { fields } = await import('./tmux.ts');
-  assert.deepEqual(fields('agents\x1f@1\x1f/home/u'), ['agents', '@1', '/home/u']);
-  assert.deepEqual(fields('agents\\037@1\\037/home/u'), ['agents', '@1', '/home/u']);
+test('no value in a tmux list can be taken for what parts them', async () => {
+  const { fields, SEP, END } = await import('./tmux.ts');
+  // Control characters as tmux prints them (3.5 and later) and as it writes them out (3.4).
+  const row = ['agents', '@1', '/home/u/a\x1fb\x1e\nc', '/home/u/a\\037b\\036', ''];
+  assert.deepEqual(fields(row.join(SEP)), row);
+  // Only what any tmux prints as it is, and nothing its formats read.
+  assert.match(SEP + END, /^[\w~.]+$/);
 });
 
 test("a shell's one-liner is the command it last ran, never its prompt", () => {

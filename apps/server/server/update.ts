@@ -326,11 +326,15 @@ export type LastUpdate = {
   log: string | null;
 };
 
-export function lastUpdate(stateDir: string): LastUpdate | null {
-  const rec = readRecord(updateRecordFile(stateDir));
+export function lastUpdate(stateDir: string, lives: (pid: number | undefined) => boolean = alive): LastUpdate | null {
+  const file = updateRecordFile(stateDir);
+  let rec = readRecord(file);
   if (!rec) return null;
+  const watched = ended(rec.phase) || lives(rec.watchdog);
+  // A watchdog writes how it went and exits: one that did between the read and the look left its word in the file.
+  if (!watched) rec = readRecord(file) ?? rec;
   return {
-    phase: ended(rec.phase) || alive(rec.watchdog) ? rec.phase : 'interrupted',
+    phase: watched || ended(rec.phase) ? rec.phase : 'interrupted',
     from: rec.from,
     to: rec.to,
     startedAt: rec.startedAt,

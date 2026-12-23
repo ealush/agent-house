@@ -3,7 +3,7 @@
 // the app can crash or restart without losing anything.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -11,16 +11,31 @@ import { tmpdir } from 'node:os';
 import { imagePieces } from './imagePaths.ts';
 
 const run = promisify(execFile);
-const SEP = '\x1f';
+/**
+ * What parts the fields of a `-F` list, and what ends each row before its line break. New for
+ * each run of ah, so no value can hold them: a folder's name, a title or a user option may
+ * have any character in it, control characters and line breaks too, and one odd window must
+ * not spoil the list of all the others. In plain letters, since tmux before 3.5 writes control
+ * characters out as "\037".
+ */
+const mark = randomBytes(6).toString('hex');
+export const SEP = `~${mark}~`;
+export const END = `~${mark}.`;
+
+/** Splits one row of a list asked for with SEP between its fields. */
+export const fields = (row: string): string[] => row.split(SEP);
 
 /**
- * Splits one line of `-F` output. tmux ≥ 3.5 prints the separator raw (with `-u`,
- * whatever the locale); older releases (3.4, as shipped by Ubuntu LTS) escape
- * control characters in output, so it arrives as the four characters "\037". Values
- * are escaped the same way, so splitting on the escaped form is unambiguous there too.
+ * The rows of a list asked for as `<fields joined by SEP><END>`, or null unless every one is
+ * whole. tmux's answer sometimes comes back with the end of a line, or of everything, missing
+ * (a Mac, tmux 3.8a, 2026-12-23; why isn't known).
  */
-export function fields(line: string): string[] {
-  return line.includes(SEP) ? line.split(SEP) : line.split('\\037');
+export function wholeRows(out: string, width: number): string[][] | null {
+  const parts = out.split(`${END}\n`);
+  // Nothing after the last row; tmux never answers with no rows (an empty server is an error).
+  if (parts.pop() !== '' || !parts.length) return null;
+  const rows = parts.map(fields);
+  return rows.every((r) => r.length === width) ? rows : null;
 }
 
 export const VIEWER_PREFIX = 'ah-v-';
@@ -110,7 +125,18 @@ const WINDOW_FIELDS = [
   '@ah-done-at',
   // The server's own pid (any row says it): a new one means the old server died.
   'pid',
+  // How many rows there should be: a list cut between two of them has only whole ones.
+  'session_windows',
+  'server_sessions',
 ];
+
+/** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
+export function allRows(rows: string[][]): boolean {
+  const at = (name: string) => WINDOW_FIELDS.indexOf(name);
+  const windows = new Map<string, number>();
+  for (const r of rows) windows.set(r[at('session_id')], (windows.get(r[at('session_id')]) ?? 0) + 1);
+  return rows.every((r) => Number(r[at('session_windows')]) === windows.get(r[at('session_id')]) && ['', String(windows.size)].includes(r[at('server_sessions')]));
+}
 
 /**
  * The tmux server as ah last listed it (server/interruptions.ts). `gone`: no server
@@ -141,11 +167,27 @@ export function livePath(path: string): string {
   return path.endsWith(' (deleted)') ? path.slice(0, -' (deleted)'.length) : path;
 }
 
+/**
+ * Every window, or an error when tmux's answer isn't whole twice in a row: a window or a uid
+ * that's missing because the answer was cut must never read as one that's gone.
+ */
 export async function listWindows(): Promise<RawWindow[]> {
-  let out: string;
+  let whole: string[][] | null;
   try {
     // list-windows reports the active pane's fields for pane_* formats.
-    out = await tmux('list-windows', '-a', '-F', WINDOW_FIELDS.map((f) => `#{${f}}`).join(SEP));
+    const list = () => tmux('list-windows', '-a', '-F', WINDOW_FIELDS.map((f) => `#{${f}}`).join(SEP) + END);
+    const read = (text: string) => {
+      const rows = wholeRows(text, WINDOW_FIELDS.length);
+      return rows && allRows(rows) ? rows : null;
+    };
+    let out = await list();
+    whole = read(out);
+    if (!whole) whole = read((out = await list()));
+    if (!whole) {
+      // Only counts: names, folders and what agents are asked are in it.
+      const n = out.split(`${END}\n`).filter(Boolean).map((row) => fields(row).length).find((n) => n !== WINDOW_FIELDS.length);
+      throw new Error(`tmux's window list came back cut short, twice: ${n === undefined ? 'rows are missing' : `${n} fields in a row of ${WINDOW_FIELDS.length}`}, ${out.length} characters in all`);
+    }
   } catch (err) {
     if (!isNoServer(err)) throw err;
     if (!/no current target/.test(String((err as { stderr?: string }).stderr ?? err))) server = { pid: 0, gone: true, empty: false };
@@ -159,9 +201,7 @@ export async function listWindows(): Promise<RawWindow[]> {
   }
   const rows: RawWindow[] = [];
   let pid = 0;
-  for (const line of out.split('\n')) {
-    if (!line) continue;
-    const f = fields(line);
+  for (const f of whole) {
     pid ||= Number(f[25]) || 0;
     if (f[0].startsWith(VIEWER_PREFIX)) continue;
     rows.push({

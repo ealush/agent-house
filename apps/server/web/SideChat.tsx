@@ -250,9 +250,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
       >
         {showEmpty && (
           <div className="sidechat-empty">
-            <Icon name="chat" size={28} />
-            <p className="title">Ask about this change</p>
-            <p className="hint">A review, an explanation, or a plan. Nothing here reaches the agent unless you send it over.</p>
+            <p>Ask about this change. The agent doesn’t see it.</p>
           </div>
         )}
         {messages.length > 0 && <div className="sidechat-spacer" aria-hidden />}
