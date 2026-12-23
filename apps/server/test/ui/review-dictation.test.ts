@@ -50,7 +50,7 @@ test('desktop: the reviewer’s box is dictated through the host; ✓ in it empt
     return route.fulfill({ json: { asked: msg(1, 'user', body.text), message: msg(2, 'assistant', 'It returns 2 now.'), followups: [], findings: [] } });
   });
   const side = page.getByRole('complementary', { name: 'Reviewer' });
-  await side.getByRole('button', { name: 'Show the reviewer' }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Reviewer', exact: true }).click({ timeout: 20_000 });
   await side.getByRole('textbox').waitFor({ timeout: 20_000 });
   await side.getByRole('button', { name: 'Dictate' }).click();
   // The session box's foot: ✕, the waves, ✓; Ask steps aside.
@@ -91,7 +91,7 @@ test('screenshots for the PR: dictating in Review', { skip: skip || (!shots && '
     for (const width of [1440]) {
       const { ctx, page } = await host.open({ viewport: { width, height: 900 }, permissions: ['microphone'] }, `review/${host.stackId}/2`, theme);
       const side = page.getByRole('complementary', { name: 'Reviewer' });
-      await side.getByRole('button', { name: 'Show the reviewer' }).click({ timeout: 20_000 });
+      await page.getByRole('button', { name: 'Reviewer', exact: true }).click({ timeout: 20_000 });
       await side.getByRole('textbox').waitFor({ timeout: 20_000 });
       await side.getByRole('textbox').fill('Why does c return 1 here,');
       await side.getByRole('button', { name: 'Dictate' }).click();

@@ -38,12 +38,18 @@ change a stack later; nothing on GitHub changes. → A-34 (fixed)
 
 ## REV-3 · The stack — shipped
 
-On the web a column of the layers' labels stays at the left, on the overview and on every layer.
+On the web one rail stays at the left, on the overview and on every layer: the overview, then the
+layers with the top one first and the trunk at the bottom, so review goes upwards. Each has its
+title (two lines at most), its number and what's wrong or still to do; where there's little room
+it's a strip of marks. ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt off a Mac) go the way they point, up to the next layer
+and down to the one before; j and k are next and previous. The shortcuts table lists them.
 The overview has **Up next** (the one thing to do, ⌘↵ on its button: what came back or needs you,
 then findings to send, then the next layer to read; a layer ready to merge is up next only once
-none above it is unread, so a stack is reviewed through before any of it lands), the **merge
-order** (a row per layer: its name, title, failing checks, size and what it waits on), what the
-stack is for, and its details: **Made in** (the session that built the stack), **Fixes go to**,
+none above it is unread, so a stack is reviewed through before any of it lands), what the stack is
+for, and **Before it merges**: what still holds it, one line each (failing or
+running checks, open findings, drafts; how many are reviewed is said above it), a press from the layer it's on, with *Merge the stack…*.
+On a phone, which has no rail, the layers are listed there instead, in the rail's order. The rest
+folds into **Stack details**: **Made in** (the session that built the stack), **Fixes go to**,
 **Plan** (a plan file, else the first PR's description) and **Decisions** (pinned statements the
 reviewer and agent are held to). While layers are drafts on GitHub, the stack's ··· offers *Ready
 for review (all n)…*: one confirm takes every draft out of draft, bottom up, and says any GitHub
@@ -66,23 +72,29 @@ checked against the head you read first, as always.
 
 ## REV-4 · A layer — shipped
 
-Header: breadcrumb (with the PR's number, a link to GitHub), previous / next, ···,
-*Feedback to <agent>* and the one primary action (*Mark reviewed*, *Send*, *Accept fixes* or
-*Merge & next*); under them, on a row of its own, the layer's role and its whole title (two
-lines at most), so the actions never squeeze it out. The send button names the agent
-(*Claude Code*); its session's title, which can be a sentence, is the tooltip. A band says
-what's new. The diff reads **This PR**, **Since review** or **From
-<trunk>**, at a pinned revision. Two cards sit behind toggles on the diff bar, one at a
-time: the PR's **description**, read from GitHub when opened and shown as
-GitHub shows it (REV-7), and the **briefing** (written by the briefing
-subscription: what it does, how it fits, what to look at, tests). The merge gates are a row of marks under the diff. The layer's
-findings sit above the diff and fold to one line; each has *Discuss*. On a
-phone: Overview and Diff tabs and a glass bar with a Reviewer button (a Mac's page is in
-PLT-8). Overview
-opens on what the layer changes (files, +/−, its branches) and its Description
-and Briefing cards, then its findings and gates. The findings chip at the top (*2 open*,
-*1 proposed*, *1 blocking*) takes you to them, past the whole diff. *Queue* that can't save
-says why in its own sheet, not on the page under it.
+A layer opens on its code, which starts within 200px of the top of its page. The header is one bar:
+its title, and under it who opened it, its number (a link to GitHub), its branches, its size and,
+once they all pass, its checks; then its session's logo, ···, *Feedback to <agent>* when there is
+something to send, and the one primary action (*Mark reviewed*, *Send*, *Accept fixes* or *Merge &
+next*). Under it one toolbar: **Changes**, **Conversation**, **History** and **Architecture**, and
+over the changes what the diff shows (**Since review**, **This PR** or **From trunk**, at a pinned
+revision) and *Files* with how many you've viewed. The header's ··· has the diff's own too:
+*Briefing*, *Wrap long lines*, *Add a finding…* and *Bring in GitHub threads*. Between them and the code, only what's notable: failing or
+running checks, open findings, a draft with *Mark ready*, what its merge waits on; nothing about
+what's empty or fine. The PR's **description** (REV-7) is its first line, which opens the rest. The
+findings chip (*2 open*, *1 proposed*, *1 blocking*) opens the list over the diff; each finding has
+*Discuss*.
+
+A Mac's page is in PLT-8.
+
+On a phone a layer opens on **Changes** too, with **Overview**, **Conversation** and **History**
+beside it. Over its title, where it is in the stack ("#103 · 3 of 3 · on #102") opens the layers to
+go to another. One bar is at the bottom, the layer's own, with a Reviewer button; the app's tabs
+are a Back away. Overview has what the layer changes (files, +/−, its branches), its Description and
+Briefing, then its findings and Architecture. *Queue* that can't save says why in its own sheet, not
+on the page under it.
+What the diff compares, its files and *Wrap long lines* are in the bar's ··· there: code scrolls
+sideways in its file, its numbers staying put, until you ask for it wrapped.
 
 *Reject* (a layer's ···) asks what you want for it: *Request changes* (it
 stays; you write what should change in the send dialog, REV-8), *Take it out
@@ -99,7 +111,7 @@ whole stack) and anything you brought with *Discuss* on a finding. On a phone
 it's a sheet over the overview or the layer (the Reviewer button in the
 layer's bar, or *Discuss*): half the screen, so what you're asking about stays
 in view above it, pulled up to full height, dragged down to put away, and above
-the keyboard while you type. The layer's tabs are Overview and Diff. In the diff, a
+the keyboard while you type. In the diff, a
 clicked line (Shift+click for a range, removed lines too) offers *Ask the
 reviewer* beside *Add finding*, taking the lines as the diff shows them and
 what you wrote; each file's header has *Discuss* for the file's whole change. By

@@ -79,7 +79,7 @@ test('desktop: rejecting asks what you want for it; out of the stack leaves its 
 
 test('phone: close on GitHub is the third way out, with a comment', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
-  await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
+  await page.locator('header.layer-head h2', { hasText: 'Add c' }).waitFor({ timeout: 20_000 });
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().tap();
   await page.getByRole('menuitem', { name: 'Reject #2…' }).tap();
   const dialog = page.locator('dialog.review-reject');

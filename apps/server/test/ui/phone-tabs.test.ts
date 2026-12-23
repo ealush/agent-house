@@ -116,28 +116,28 @@ test("phone: Search's tap puts the keyboard in its field within the tap; its tit
   await ctx.close();
 });
 
-test("phone: each tab keeps what was pushed on it (Review's layer); the tab tapped again pops to its top, then scrolls up", { skip, timeout: 120_000 }, async () => {
-  // A stack in review, on a stand-in GitHub (reviewHost.ts): its third layer is pushed on Review's tab.
+test("phone: each tab keeps what was pushed on it (Review's stack); the tab tapped again pops to its top, then scrolls up", { skip, timeout: 120_000 }, async () => {
+  // A stack in review, on a stand-in GitHub (reviewHost.ts): it is pushed on Review's tab. (A layer has a bar of its own there, with the tabs a Back away.)
   const host = await reviewHost();
   try {
-    const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+    const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}`);
     const tab = (name: string) => page.locator('.tabbar').getByRole('button', { name });
-    await page.locator('.layer.phone').waitFor({ timeout: 20_000 });
+    await page.locator('.review-stack.phone').waitFor({ timeout: 20_000 });
     await settled(page);
 
-    // To the Inbox and back: the layer is still on Review's tab.
+    // To the Inbox and back: the stack is still on Review's tab.
     await tab('Inbox').tap();
     await title(page).filter({ hasText: 'Inbox' }).waitFor();
     await settled(page);
     await tab('Review').tap();
-    await page.locator('.layer.phone').waitFor();
-    assert.match(await page.evaluate(() => location.hash), new RegExp(`^#review/${host.stackId}/3$`), 'the layer it was on');
+    await page.locator('.review-stack.phone').waitFor();
+    assert.match(await page.evaluate(() => location.hash), new RegExp(`^#review/${host.stackId}$`), 'the stack it was on');
     await settled(page);
 
     // Tapped again: back to Review's top.
     await tab('Review').tap();
     await until(async () => (await page.evaluate(() => location.hash)) === '#review', 10_000, "back at Review's top");
-    await page.locator('.layer.phone').waitFor({ state: 'detached' });
+    await page.locator('.review-stack.phone').waitFor({ state: 'detached' });
     await settled(page);
     assert.deepEqual(errors, []);
     await ctx.close();

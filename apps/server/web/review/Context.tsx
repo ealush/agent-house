@@ -1,17 +1,16 @@
 // A layer beyond its diff, so deciding on it never needs GitHub: who opened it, when and why,
-// where it sits in the stack, what was said on it, and what happened to it.
+// what was said on it, and what happened to it.
 import { useEffect, useState } from 'react';
-import { toneOf, type ContextEvent, type ReviewApi, type Layer, type LayerContext, type PrRef, type ReviewThread, type Stack } from '../reviewApi.ts';
+import { type ContextEvent, type ReviewApi, type Layer, type LayerContext, type PrRef, type ReviewThread, type Stack } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
 import { dayYear, stamp } from '../dates.ts';
 import { age } from '../agents.ts';
 import { commenter, GitHubText, type ImageUrl } from './GitHubText.tsx';
-import { Dot, layerLine } from './Spine.tsx';
 
 const ms = (iso: string) => Date.parse(iso);
-/** "Nov 10, 2026", or nothing for a date GitHub didn't give (a bad one must not break the page). */
 /** Someone GitHub still names: a deleted account answers as "ghost", which says nothing. */
 const known = (login: string) => !!login && login !== 'ghost';
+/** "Nov 10, 2026", or nothing for a date GitHub didn't give (a bad one must not break the page). */
 const dayOf = (iso: string) => (Number.isFinite(ms(iso)) ? dayYear(ms(iso)) : '');
 
 /** "3h ago", "yesterday", "Oct 3", for a line that also says what happened. */
@@ -39,63 +38,6 @@ const Time = ({ iso, text }: { iso: string; text?: string }) => (
   </time>
 );
 
-/** The layer under this one and the ones on it: the path to the trunk, and what's built on top. */
-export function neighbours(stack: Stack, layer: Layer) {
-  const byHead = new Map(stack.layers.map((l) => [l.headRef, l]));
-  const below: Layer[] = [];
-  for (let l = byHead.get(layer.baseRef); l && !below.includes(l); l = byHead.get(l.baseRef)) below.push(l);
-  const above = stack.layers.filter((l) => l.baseRef === layer.headRef && l.pr !== layer.pr);
-  const after: Layer[] = [];
-  const walk = (l: Layer) => stack.layers.filter((x) => x.baseRef === l.headRef).forEach((x) => (after.push(x), walk(x)));
-  above.forEach(walk);
-  return { below, above, after };
-}
-
-function PositionRow({ l, on, onNavigate }: { l: Layer; on?: boolean; onNavigate: (pr: number) => void }) {
-  return (
-    <li>
-      <button className={`pos-row ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => onNavigate(l.pr)} disabled={on}>
-        <Dot tone={toneOf(l.status)} size="sm" />
-        <span className="role-chip">{l.role || `#${l.pr}`}</span>
-        <span className="pos-text">
-          <span className="t">{l.title}</span>
-          <span className="sub">{on ? 'You are here' : layerLine(l)}</span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
-/** Where the layer sits: the trunk at the top, as the spine draws it, then what merges first, this one, and what's built on it. */
-export function StackPosition({ stack, layer, onNavigate }: { stack: Stack; layer: Layer; onNavigate: (pr: number) => void }) {
-  const { below, above, after } = neighbours(stack, layer);
-  const under = below[0];
-  const more = below.length - 1;
-  const later = after.length - above.length;
-  const order = stack.layers.filter((l) => l.state !== 'closed');
-  const at = order.findIndex((l) => l.pr === layer.pr);
-  return (
-    <aside className="stack-pos" aria-label="Where this layer sits in the stack">
-      <p className="card-label">
-        In the stack{at >= 0 ? ` · ${at + 1} of ${order.length}` : ''}
-      </p>
-      <ol>
-        <li className="pos-trunk">
-          <Icon name="branch" size={13} /> <span className="mono">{stack.trunk}</span>
-          {more > 0 && <span className="hint">{` · ${more} layer${more === 1 ? '' : 's'} merge before ${under.role || `#${under.pr}`}`}</span>}
-        </li>
-        {under && <PositionRow l={under} onNavigate={onNavigate} />}
-        <PositionRow l={layer} on onNavigate={onNavigate} />
-        {above.map((l) => (
-          <PositionRow key={l.pr} l={l} onNavigate={onNavigate} />
-        ))}
-        {later > 0 && <li className="pos-more hint">{`${later} more built on ${above.length === 1 ? above[0].role || `#${above[0].pr}` : 'those'}`}</li>}
-        {!above.length && <li className="pos-more hint">Nothing is built on it</li>}
-      </ol>
-    </aside>
-  );
-}
-
 function RefChip({ r, stack, short, onNavigate }: { r: PrRef; stack: Stack; short?: boolean; onNavigate: (pr: number) => void }) {
   const inStack = r.kind === 'pr' ? stack.layers.find((l) => l.pr === r.number) : undefined;
   const state = r.state.toLowerCase();
@@ -114,6 +56,25 @@ function RefChip({ r, stack, short, onNavigate }: { r: PrRef; stack: Stack; shor
     </a>
   );
 }
+
+function Refs({ word, refs, stack, short, onNavigate }: { word: string; refs: PrRef[]; stack: Stack; short?: boolean; onNavigate: (pr: number) => void }) {
+  if (!refs.length) return null;
+  return (
+    <span className="ref-group">
+      <span className="ref-word">{word}</span>
+      {refs.map((r) => (
+        <RefChip key={r.number} r={r} stack={stack} short={short} onNavigate={onNavigate} />
+      ))}
+    </span>
+  );
+}
+
+/** A description's first line, without its Markdown: what the folded one says. */
+const firstLine = (body: string) =>
+  (body.split('\n').find((l) => l.trim() && !/^\s*(#+|<!--|!\[|---|\|)/.test(l)) ?? '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^[\s>*+-]+|[*_`]/g, '')
+    .trim();
 
 /** The description, read in place: its first screen, and the rest a tap away. */
 export function Description({ body, image, empty = 'No description on GitHub.' }: { body: string; image: ImageUrl; empty?: string }) {
@@ -134,9 +95,22 @@ export function Description({ body, image, empty = 'No description on GitHub.' }
   );
 }
 
+/** Who opened it and when, on a desktop's header line; when it last changed is the tooltip. */
+export function OpenedBy({ ctx, fallback }: { ctx: LayerContext | null; fallback: string | null }) {
+  const g = ctx?.github;
+  const who = g ? g.author.login : (fallback ?? '');
+  if (!known(who) && !g?.createdAt) return null;
+  return (
+    <span className="opened-by" title={g?.updatedAt ? `Updated ${stamp(ms(g.updatedAt))}` : undefined}>
+      {known(who) ? commenter(who) : 'Opened'}
+      {g?.createdAt ? `${known(who) ? ' opened it' : ''} ${dayOf(g.createdAt)}` : ''}
+    </span>
+  );
+}
+
 /**
  * The top of a layer: who opened it and when, what it closes and names, its labels, then its
- * description, with where it sits in the stack beside it.
+ * description. Where it sits in the stack is the column of labels' beside it (a phone's strip).
  */
 export function ContextCard({
   stack,
@@ -145,6 +119,8 @@ export function ContextCard({
   failure,
   image,
   narrow,
+  open,
+  onOpen,
   onNavigate,
   onTalk,
 }: {
@@ -155,6 +131,9 @@ export function ContextCard({
   failure?: React.ReactNode;
   image: ImageUrl;
   narrow: boolean;
+  /** Over a diff, whether its description is unfolded: the page keeps it, since another tab takes this card away. */
+  open: boolean;
+  onOpen: (open: boolean) => void;
   onNavigate: (pr: number) => void;
   onTalk: () => void;
 }) {
@@ -163,8 +142,45 @@ export function ContextCard({
   const stackRefs = g?.refs.filter((r) => !r.closes && r.kind === 'pr' && stack.layers.some((l) => l.pr === r.number)) ?? [];
   const other = g?.refs.filter((r) => !r.closes && !stackRefs.includes(r)) ?? [];
   const said = g ? g.comments + g.threads.total + g.reviews.length : 0;
+  const refs = (closes.length > 0 || stackRefs.length > 0 || other.length > 0) && (
+    <div className="ctx-refs">
+      <Refs word="Closes" refs={closes} stack={stack} onNavigate={onNavigate} />
+      <Refs word="Names in this stack" refs={stackRefs} stack={stack} short={stackRefs.length > 3} onNavigate={onNavigate} />
+      <Refs word="Mentions" refs={other} stack={stack} onNavigate={onNavigate} />
+    </div>
+  );
+  const labels = g?.labels.map((l) => (
+    <span key={l.name} className="gh-label" style={{ '--label': `#${l.color}` } as React.CSSProperties}>
+      {l.name}
+    </span>
+  ));
+  // Over a diff: its first line, which opens the rest and what it closes. Who and when are in the header, what was said has its tab.
+  if (!narrow) {
+    const body = g?.body.trim() ?? '';
+    if (!failure && !body && !refs && !labels?.length) return null;
+    return (
+      <section className="ctx-card" aria-label="About this pull request">
+        {failure}
+        {(body || refs || !!labels?.length) && (
+          <button className="ctx-line" aria-expanded={open} onClick={() => onOpen(!open)} title={open ? 'Hide the description' : 'Read the description'}>
+            <span className="fold-mark" aria-hidden>
+              <Icon name="chevron-down" size={12} />
+            </span>
+            <span className="ellipsis">{open ? 'Description' : firstLine(body) || (closes.length ? `Closes ${closes.map((r) => `#${r.number}`).join(', ')}` : 'Links and labels')}</span>
+          </button>
+        )}
+        {open && (
+          <div className="ctx-open">
+            {body && <Description key={layer.pr} body={g!.body} image={image} />}
+            {!!labels?.length && <div className="ctx-labels">{labels}</div>}
+            {refs}
+          </div>
+        )}
+      </section>
+    );
+  }
   return (
-    <section className={`ctx-card ${narrow ? 'narrow' : ''}`} aria-label="About this pull request">
+    <section className="ctx-card narrow" aria-label="About this pull request">
         {g ? (
           <p className="ctx-meta">
             {known(g.author.login) && (
@@ -186,50 +202,20 @@ export function ContextCard({
               </span>
             )}
             {g.draft && <span className="glance-pill warn">Draft</span>}
-            {g.labels.map((l) => (
-              <span key={l.name} className="gh-label" style={{ '--label': `#${l.color}` } as React.CSSProperties}>
-                {l.name}
-              </span>
-            ))}
+            {labels}
             <span className="spacer" />
-            <button className="btn ghost small" onClick={onTalk} title="What was said on it">
-              <Icon name="chat" size={14} /> {said ? `${g.comments} comment${g.comments === 1 ? '' : 's'}${g.threads.total ? ` · ${g.threads.open} of ${g.threads.total} threads open` : ''}${g.reviews.length ? ` · ${g.reviews.length} review${g.reviews.length === 1 ? '' : 's'}` : ''}` : 'No comments on GitHub'}
-            </button>
+            {said > 0 && (
+              <button className="btn ghost small" onClick={onTalk} title="What was said on it">
+                <Icon name="chat" size={14} /> {`${g.comments} comment${g.comments === 1 ? '' : 's'}${g.threads.total ? ` · ${g.threads.open} of ${g.threads.total} threads open` : ''}${g.reviews.length ? ` · ${g.reviews.length} review${g.reviews.length === 1 ? '' : 's'}` : ''}`}
+              </button>
+            )}
           </p>
         ) : failure ? null : (
           <p className="ctx-meta hint">{ctx ? 'GitHub had nothing to say about it.' : 'Reading it on GitHub…'}</p>
         )}
         {failure}
-        {(closes.length > 0 || stackRefs.length > 0 || other.length > 0) && (
-          <div className="ctx-refs">
-            {closes.length > 0 && (
-              <span className="ref-group">
-                <span className="ref-word">Closes</span>
-                {closes.map((r) => (
-                  <RefChip key={r.number} r={r} stack={stack} onNavigate={onNavigate} />
-                ))}
-              </span>
-            )}
-            {stackRefs.length > 0 && (
-              <span className="ref-group">
-                <span className="ref-word">Names in this stack</span>
-                {stackRefs.map((r) => (
-                  <RefChip key={r.number} r={r} stack={stack} short={stackRefs.length > 3} onNavigate={onNavigate} />
-                ))}
-              </span>
-            )}
-            {other.length > 0 && (
-              <span className="ref-group">
-                <span className="ref-word">Mentions</span>
-                {other.map((r) => (
-                  <RefChip key={r.number} r={r} stack={stack} onNavigate={onNavigate} />
-                ))}
-              </span>
-            )}
-          </div>
-        )}
-        {g && <Description key={layer.pr} body={g.body} image={image} />}
-      {stack.layers.length > 1 && <StackPosition stack={stack} layer={layer} onNavigate={onNavigate} />}
+        {refs}
+        {g?.body.trim() && <Description key={layer.pr} body={g.body} image={image} />}
     </section>
   );
 }
@@ -506,10 +492,7 @@ export function StackAbout({ api, stack, plan, image, onPlan }: { api: ReviewApi
         </span>
       </p>
       {purpose.trim() && (
-        <div className="stack-purpose">
-          <p className="card-label">
-            What it's for <span className="purpose-src">· {stack.planPath ? `from ${stack.planPath.split('/').pop()}` : `from ${root.role || `#${root.pr}`}'s description`}</span>
-          </p>
+        <div className="stack-purpose" title={stack.planPath ? `From ${stack.planPath.split('/').pop()}` : `From ${root.role || `#${root.pr}`}'s description`}>
           <Description body={purpose} image={image} />
           {stack.planPath && (
             <button className="btn ghost small" onClick={onPlan}>

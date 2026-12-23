@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
+import { SectionLabel } from '../PageHead.tsx';
 import { Popover } from '../ModelPicker.tsx';
 import { Icon } from '../icons.tsx';
 import { Markdown } from '../Markdown.tsx';
@@ -14,15 +15,17 @@ import { ReviewDiff } from './Diff.tsx';
 import { FindingsList } from './Findings.tsx';
 import { DispatchDialog } from './Dispatch.tsx';
 import { RejectDialog, type Rejection } from './Reject.tsx';
-import { ContextCard, Conversation, History } from './Context.tsx';
+import { ContextCard, Conversation, History, OpenedBy } from './Context.tsx';
 import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
 import { ReadFailed, failed } from './ReadFailed.tsx';
-import { LayerStrip } from './Spine.tsx';
-import { FileInventory, FilesMenu, ViewedProgress, useViewed } from './Files.tsx';
+import { LayerPicker } from './Spine.tsx';
+import { FileInventory, FilesMenu, useViewed } from './Files.tsx';
 import { parsePatch } from '../patch.ts';
 import { ArchitectureSection } from './Architecture.tsx';
 import type { Evidence } from './architecture.ts';
 import { toast } from '../toast.tsx';
+import { MOD } from '../shortcuts.tsx';
+import { returnKey } from '../shortcuts.ts';
 
 type Mode = 'this' | 'since' | 'cumulative';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
@@ -59,16 +62,48 @@ export function stored<T extends string>(key: string, fallback: T): [T, (v: T) =
   ];
 }
 
-function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, React.ReactNode][]; onChange: (v: T) => void; label: string }) {
+/** Views of one thing: a finger's capsule, or (`flat`) words with a line under the one you're on. */
+function Seg<T extends string>({ value, options, onChange, label, flat = false }: { value: T; options: [T, React.ReactNode][]; onChange: (v: T) => void; label: string; flat?: boolean }) {
   return (
-    <div className="seg" role="tablist" aria-label={label}>
-      <Glide match=".on" className="thumb" />
+    <div className={flat ? 'view-tabs' : 'seg'} role="tablist" aria-label={label}>
+      {!flat && <Glide match=".on" className="thumb" />}
       {options.map(([k, text]) => (
         <button key={k} role="tab" aria-selected={value === k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>
           {text}
         </button>
       ))}
     </div>
+  );
+}
+
+const SCOPES: [Mode, string][] = [['since', 'Since review'], ['this', 'This PR'], ['cumulative', 'From trunk']];
+
+/** What the diff is against: one button that says it, and the three to pick from. */
+function ScopePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
+  return (
+    <Popover
+      label={
+        <>
+          {SCOPES.find(([m]) => m === value)?.[1]} <Icon name="chevron-down" size={12} />
+        </>
+      }
+      className="btn small scope-btn"
+      align="right"
+      up={false}
+      title="What the diff shows"
+      menu="What the diff shows"
+    >
+      {(close) => (
+        <div className="review-menu">
+          {SCOPES.map(([m, text]) => (
+            <button key={m} role="menuitemradio" aria-checked={m === value} onClick={() => (close(), onChange(m))}>
+              {text}
+              {m === value && <Icon name="check" size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </Popover>
   );
 }
 
@@ -210,31 +245,7 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
         </button>
       </div>
     );
-  if (layer.draft)
-    return (
-      <div className="layer-band">
-        <span className="grow">Draft on GitHub.</span>
-        <button className="btn small" disabled={!!busy} onClick={() => act(() => api.ready(stack.id, layer.pr), "Couldn't mark it ready", 'Marking ready…')}>
-          {busy === 'Marking ready…' ? 'Marking ready…' : 'Mark ready'}
-        </button>
-      </div>
-    );
   return null;
-}
-
-/** What merging waits on, as a row of marks: green when it holds. */
-function Gates({ layer }: { layer: Layer }) {
-  if (!layer.gates.length) return null;
-  return (
-    <ul className="gates" aria-label="Before merging">
-      {layer.gates.map((g) => (
-        <li key={g.key} className={g.ok ? 'ok' : 'no'} title={g.detail ?? g.label}>
-          <span className="g-mark" aria-hidden />
-          <span>{g.detail ?? g.label}</span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /**
@@ -253,6 +264,7 @@ export function LayerView({
   notice,
   narrow,
   menu,
+  reviewerButton,
   onBack,
   onStack,
   onRemoved,
@@ -278,6 +290,8 @@ export function LayerView({
   narrow: boolean;
   /** The layer's own menu items (label, order, skip, take out), from the stack page. */
   menu: (close: () => void) => React.ReactNode;
+  /** Opens and folds the reviewer beside the page; a phone has its own in the bar. */
+  reviewerButton?: React.ReactNode;
   onBack: () => void;
   onStack: (s?: Stack) => void;
   onRemoved?: () => void;
@@ -294,10 +308,13 @@ export function LayerView({
   // Kept with what it's the diff of: moving to another layer (or mode, or revision) shows it
   // loading, never the last one's diff under the new one's name and line actions.
   const [loaded, setDiff] = useState<{ key: string; diff: DiffOut } | { key: string; error: string } | null>(null);
-  const [findingsOpen, setFindingsOpen] = stored<'open' | 'closed'>('ah.review.findings', 'open');
-  // A phone starts a first read on its overview, and a layer that came back on what changed.
-  const firstTab = (): PhoneTab => (layer.status === 'rereview' ? 'diff' : 'findings');
-  const [tab, setTab] = useState<PhoneTab>(firstTab);
+  // A desktop opens on the code: the findings are at their lines in it, and as a list when you ask.
+  /** The pull request whose description is unfolded over its diff. */
+  const [describing, setDescribing] = useState<number | null>(null);
+  const [findingsOpen, setFindingsOpen] = stored<'open' | 'closed'>('ah.review.findings', 'closed');
+  const [adding, setAdding] = useState(false);
+  // Every layer opens on its code, on a phone too: what it's for and its briefing are a tap away, in Overview.
+  const [tab, setTab] = useState<PhoneTab>('diff');
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [sending, setSending] = useState<{ ids: number[]; extra: string; kind?: 'restack' } | null>(null);
   const [rejecting, setRejecting] = useState(false);
@@ -312,9 +329,8 @@ export function LayerView({
     api.settings().then((s) => setSummaryId(s.summaryId), () => {});
   }, []);
   const [importing, setImporting] = useState(false);
-  // The briefing opens on a first read; on a re-review, what changed comes first. The description
-  // is always on show, in the context card.
-  const firstCard = (): 'briefing' | null => (layer.status === 'unreviewed' || layer.status === 'changes' ? 'briefing' : null);
+  // A phone's overview opens with the briefing on a first read; a desktop opens on the code, with it in the diff's ···.
+  const firstCard = (): 'briefing' | null => (narrow && (layer.status === 'unreviewed' || layer.status === 'changes') ? 'briefing' : null);
   const [card, setCard] = useState(firstCard);
   const briefOpen = card === 'briefing';
   const [view, setView] = useState<View>('changes');
@@ -339,8 +355,8 @@ export function LayerView({
     ro.observe(bar);
     return () => ro.disconnect();
   }, [bar, narrow]);
-  // Expandable CI checks detail tray (auto-opens when checks fail; loads on demand).
-  const [checksOpen, setChecksOpen] = useState(layer.checks.fail > 0);
+  // The checks, each with its log: opened from what the page says about them, and read then.
+  const [checksOpen, setChecksOpen] = useState(false);
   const [checksDetail, setChecksDetail] = useState<{ key: string; data: LayerChecksDetail } | { key: string; error: string } | null>(null);
   const [checksLoading, setChecksLoading] = useState(false);
   const [rerunning, setRerunning] = useState(false);
@@ -360,9 +376,10 @@ export function LayerView({
     setCard(firstCard());
     setView('changes');
     setSelected(new Set());
-    setTab(firstTab());
+    setTab('diff');
     setJump(null);
-    setChecksOpen(layer.checks.fail > 0);
+    setChecksOpen(false);
+    setAdding(false);
     fileJumpRef.current = -1;
     findingJumpRef.current = -1;
   }, [layer.pr]);
@@ -420,7 +437,8 @@ export function LayerView({
     if (layer.status === 'rereview' && layer.reviewed) setMode('since');
   }, [layer.status]);
 
-  const [wrapLines, setWrapLines] = stored<'on' | 'off'>('ah.review.wrap', 'on');
+  // A phone's code scrolls sideways in its file: wrapped, six lines take eight and lose their indentation.
+  const [wrapLines, setWrapLines] = stored<'on' | 'off'>(narrow ? 'ah.review.wrap.phone' : 'ah.review.wrap', narrow ? 'off' : 'on');
   const diffMode = mode === 'since' && !layer.reviewed ? 'this' : mode;
   const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
@@ -718,7 +736,7 @@ export function LayerView({
   // Second to the main action: on the bar beside it on a desktop, in the ··· menu on a phone.
   const secondaryItems = (close: () => void) => (
     <>
-      {narrow && !chosen.length && layer.state === 'open' && (
+      {!chosen.length && layer.state === 'open' && (narrow || !second) && (
         <button role="menuitem" disabled={busy} onClick={() => (close(), setSending({ ids: [...openIds], extra: '' }))}>
           {openIds.size ? `Send ${openIds.size} comment${openIds.size === 1 ? '' : 's'} to ${agent}` : `Send feedback to ${agent}`}
         </button>
@@ -763,166 +781,224 @@ export function LayerView({
       </a>
     </>
   );
+  const secondText = toAuthor
+    ? own ? 'Comment on GitHub' : openIds.size ? `Request changes (${openIds.size})` : 'Review on GitHub'
+    : openIds.size ? `Send ${openIds.size} to ${agentShort}` : `Feedback to ${agentShort}`;
+  // In a narrow header it's its icon and how many it would send: the title keeps the width.
+  const secondLabel = (
+    <>
+      <span className="second-text">{secondText}</span>
+      {openIds.size > 0 && <span className="second-n" aria-hidden>{openIds.size}</span>}
+    </>
+  );
   const secondary =
     layer.state === 'open' &&
     !chosen.length &&
     (toAuthor ? (
-      <button className="btn" disabled={busy || !rev} onClick={() => reviewOnGitHub([...openIds])} title={`No session here made #${layer.pr}: review it on GitHub, to its author`}>
+      <button className="btn ghost second" aria-label={secondText} disabled={busy || !rev} onClick={() => reviewOnGitHub([...openIds])} title={`No session here made #${layer.pr}: review it on GitHub, to its author`}>
         <Icon name="pull" size={14} />
-        {own ? 'Comment on GitHub' : openIds.size ? `Request changes (${openIds.size})` : 'Review on GitHub'}
+        {secondLabel}
       </button>
     ) : (
-      <button className="btn" disabled={busy} onClick={() => setSending({ ids: openIds.size ? [...openIds] : [], extra: '' })} title={`Send feedback directly to ${agent}`}>
+      <button className="btn second" aria-label={secondText} disabled={busy} onClick={() => setSending({ ids: openIds.size ? [...openIds] : [], extra: '' })} title={`Send feedback directly to ${agent}`}>
         <Icon name="send" size={14} />
-        {openIds.size ? `Send ${openIds.size} to ${agentShort}` : `Feedback to ${agentShort}`}
+        {secondLabel}
       </button>
     ));
 
-  const nav = (l: Layer | null, dir: 'prev' | 'next', round = false) => (
-    <button className={round ? 'icon-btn round' : `btn nav-btn ${dir}`} disabled={!l} onClick={() => onNavigate(l?.pr ?? null)} aria-label={l ? `${dir === 'prev' ? 'Previous' : 'Next'} layer, ${l.role || `#${l.pr}`}` : dir === 'prev' ? 'No earlier layer' : 'No later layer'} title={l ? `${l.role || `#${l.pr}`} · ${l.title} (${dir === 'prev' ? 'k' : 'j'})` : undefined}>
+  const { fail, pending, pass } = layer.checks;
+  const checksButton = fail + pending + pass > 0 && (
+    <button type="button" className={`glance-pill clickable ${fail ? 'bad' : pending ? 'run' : 'ok'} ${checksOpen ? 'on' : ''}`} aria-expanded={checksOpen} onClick={() => (setView('changes'), setChecksOpen((v) => !v))} title={checksOpen ? 'Hide the checks' : 'Show the checks'}>
+      {fail ? `${fail} check${fail === 1 ? '' : 's'} failing` : pending ? `${pending} check${pending === 1 ? '' : 's'} running` : `${pass} check${pass === 1 ? '' : 's'} pass`}
+    </button>
+  );
+  // Nothing found, nothing left from a merged layer: the diff's ··· has Add a finding, and there's no empty list.
+  const noFindings = findingsRead.read && !findingsRead.error && !followups.length && !findings.some((f) => f.ownerPr === layer.pr || f.foundOnPr === layer.pr);
+  const findingsShown = !!findingsRead.error || adding || (findingsOpen === 'open' && !noFindings);
+  const hideFindings = () => {
+    setAdding(false);
+    setFindingsOpen('closed');
+  };
+
+  const nav = (l: Layer | null, dir: 'prev' | 'next') => (
+    <button className="icon-btn round" disabled={!l} onClick={() => onNavigate(l?.pr ?? null)} aria-label={l ? `${dir === 'prev' ? 'Previous' : 'Next'} layer, ${l.role || `#${l.pr}`}` : dir === 'prev' ? 'No earlier layer' : 'No later layer'} title={l ? `${l.role || `#${l.pr}`} · ${l.title} (${dir === 'prev' ? 'k' : 'j'})` : undefined}>
       <span className={dir === 'next' ? 'fwd' : ''} aria-hidden>
         <Icon name="back" size={16} />
       </span>
-      {!round && l && <span className="mono">{l.role || `#${l.pr}`}</span>}
     </button>
   );
 
   const more = (close: () => void) => (
     <div className="review-menu">
+      {narrow && tab === 'diff' && (
+        <>
+          <h3 className="section-label">What the diff shows</h3>
+          {SCOPES.map(([m, text]) => (
+            <button key={m} role="menuitemradio" aria-checked={m === mode} onClick={() => (close(), setMode(m))}>
+              {text}
+              {m === mode && <Icon name="check" size={14} />}
+            </button>
+          ))}
+          <hr />
+          {files.length > 1 && (
+            <button role="menuitem" onClick={() => (close(), setTab('findings'))}>
+              Files, {files.filter((f) => viewed.has(f.path)).length} of {files.length} viewed
+            </button>
+          )}
+          <button role="menuitemcheckbox" aria-checked={wrapLines === 'on'} onClick={() => (close(), setWrapLines(wrapLines === 'on' ? 'off' : 'on'))}>
+            Wrap long lines
+            {wrapLines === 'on' && <Icon name="check" size={14} />}
+          </button>
+          <hr />
+        </>
+      )}
+      {!narrow && view === 'changes' && (
+        <>
+          <button role="menuitemcheckbox" aria-checked={briefOpen} onClick={() => (close(), setCard(briefOpen ? null : 'briefing'))}>
+            Briefing{summarizing && !rev?.summary ? '…' : ''}
+            {briefOpen && <Icon name="check" size={14} />}
+          </button>
+          <button role="menuitemcheckbox" aria-checked={wrapLines === 'on'} onClick={() => (close(), setWrapLines(wrapLines === 'on' ? 'off' : 'on'))}>
+            Wrap long lines
+            {wrapLines === 'on' && <Icon name="check" size={14} />}
+          </button>
+          <button role="menuitem" onClick={() => (close(), setAdding(true))}>
+            Add a finding…
+          </button>
+          <button role="menuitem" disabled={importing} onClick={() => (close(), void importThreads())}>
+            Bring in GitHub threads
+          </button>
+          <hr />
+        </>
+      )}
       {secondaryItems(close)}
       {menu(close)}
     </div>
   );
 
-  // Its own row on a desktop, under the actions, so they never squeeze it out.
   const title = (
     <div className="layer-title">
       {layer.role && <span className="role-chip">{layer.role}</span>}
       <h2 title={layer.title}>{layer.title}</h2>
-      {narrow && (
-        <a className="pr-link" href={layer.url} target="_blank" rel="noreferrer">
-          Open on GitHub
-        </a>
-      )}
-      {(layer.author || layer.headSha) && (
-        <p className="layer-by">
-          {layer.author ? `by ${layer.author}` : ''}
-          {layer.author && layer.headSha ? ' · ' : ''}
-          {layer.headSha ? (
-            <>
-              head <span className="mono">{(rev?.headSha ?? layer.headSha).slice(0, 7)}</span>
-            </>
-          ) : null}
-        </p>
-      )}
     </div>
   );
-  const head = (
+  const onGitHubLink = (
+    <a className="crumb-link" href={layer.url} target="_blank" rel="noreferrer" aria-label={`#${layer.pr}, open on GitHub`} title="Open on GitHub">
+      #{layer.pr} <Icon name="external" size={12} />
+    </a>
+  );
+  // Findings to send, or someone else's pull request: that's a button here. With neither, sending a word is in the ···.
+  const second = openIds.size > 0 || toAuthor ? secondary : null;
+  const head = narrow ? (
     <header className="layer-head">
       <button className="icon-btn round" onClick={onBack} aria-label="Stack overview" data-back>
         <Icon name="back" size={20} />
       </button>
       <div className="grow layer-id">
-        <p className="crumb">
-          {narrow ? (
-            <span>
-              {at >= 0 ? `${at + 1} of ${order.length} · ` : ''}#{layer.pr}
-            </span>
-          ) : (
-            <>
-              <span className="ellipsis">{stack.title}</span>
-              {at >= 0 && <span className="faint">{` / ${at + 1} of ${order.length} · `}</span>}
-              <a className="crumb-link mono" href={layer.url} target="_blank" rel="noreferrer" title="Open on GitHub">
-                #{layer.pr} <Icon name="external" size={12} />
-              </a>
-            </>
-          )}
-        </p>
-        {narrow && title}
+        <LayerPicker stack={stack} layer={layer} onNavigate={onNavigate} />
+        {title}
       </div>
-      {!narrow && (
-        <>
-          <div className="nav-pair">
-            {nav(prev, 'prev')}
-            {nav(next, 'next')}
-          </div>
-          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="Layer" menu="Layer">
-            {more}
-          </Popover>
-          <span className="head-sep" aria-hidden />
-          {secondary}
-          {main &&
-            (send ? (
-              <button className="btn primary" disabled={busy} onClick={main.act}>
-                {busyLabel ?? main.text}
-              </button>
-            ) : (
-              <ConfirmButton className="btn primary" disabled={busy} onClick={main.act}>
-                {busyLabel ?? main.text}
-              </ConfirmButton>
-            ))}
-        </>
+    </header>
+  ) : (
+    <header className="layer-head">
+      <button className="icon-btn" onClick={onBack} aria-label="Stack overview" title="Stack overview" data-back>
+        <Icon name="back" size={18} />
+      </button>
+      <div className="grow layer-id">
+        {title}
+        <div className="layer-sub">
+          <OpenedBy ctx={context} fallback={layer.author} />
+          {onGitHubLink}
+          <span className="mono branchline" title={`${layer.headRef} at ${(rev?.headSha ?? layer.headSha ?? '').slice(0, 7)}, into ${layer.baseRef}`}>
+            {layer.headRef} → {layer.baseRef}
+          </span>
+          {rev && (
+            <span className="mono">
+              <span className="add-n">+{rev.additions}</span> <span className="del-n">−{rev.deletions}</span>
+            </span>
+          )}
+          {layer.checks.pass > 0 && !layer.checks.fail && !layer.checks.pending && checksButton}
+        </div>
+      </div>
+      {/* First: it comes once GitHub says whose pull request this is, and moves none of the others. */}
+      {second}
+      {linkedSession && (
+        <button type="button" className="icon-btn" onClick={() => onOpenSession(linkedSession.uid)} aria-label={`Open its session, ${linkedSession.title}`} title={`Open its session, ${linkedSession.title}`}>
+          <AgentLogo id={linkedSession.agent} size={16} />
+        </button>
       )}
-      {!narrow && title}
+      {reviewerButton}
+      <Popover label={<Icon name="more" size={18} />} className="icon-btn" align="right" up={false} title="Layer" menu="Layer">
+        {more}
+      </Popover>
+      {main &&
+        (send ? (
+          <button className="btn primary" disabled={busy} onClick={main.act}>
+            {busyLabel ?? main.text}
+          </button>
+        ) : (
+          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`}>
+            {busyLabel ?? main.text}
+          </ConfirmButton>
+        ))}
     </header>
   );
 
-  // At-a-glance verdict strip above the diff: linked session, CI checks, findings, merge readiness.
-  // The checks and findings have their own chips; this one says what else holds it.
-  const firstBlocker = layer.gates.find((g) => !g.ok && g.key !== 'reviewed' && g.key !== 'checks' && g.key !== 'findings');
-  const verdictBar = (
-    <div className="layer-verdict-bar" aria-label="Review status at a glance">
-      {linkedSession && (
-        <button type="button" className="session-link-chip" onClick={() => onOpenSession(linkedSession.uid)} title={`Jump to session "${linkedSession.title}"`}>
-          <AgentLogo id={linkedSession.agent} size={13} />
-          <span className="ellipsis">{linkedSession.title}</span>
-          <span className={`dot-mini ${linkedSession.live ? 'live' : 'off'}`} aria-hidden />
-        </button>
-      )}
-      {layer.checks.fail > 0 ? (
-        <button type="button" className={`glance-pill bad clickable ${checksOpen ? 'on' : ''}`} aria-expanded={checksOpen} onClick={() => setChecksOpen((v) => !v)} title="Inspect failing CI checks and logs">
-          {layer.checks.fail} check{layer.checks.fail === 1 ? '' : 's'} failing
-        </button>
-      ) : layer.checks.pending > 0 ? (
-        <button type="button" className={`glance-pill run clickable ${checksOpen ? 'on' : ''}`} aria-expanded={checksOpen} onClick={() => setChecksOpen((v) => !v)} title="Inspect running CI checks">
-          {layer.checks.pending} check{layer.checks.pending === 1 ? '' : 's'} running
-        </button>
-      ) : layer.checks.pass > 0 ? (
-        <button type="button" className={`glance-pill ok clickable ${checksOpen ? 'on' : ''}`} aria-expanded={checksOpen} onClick={() => setChecksOpen((v) => !v)} title="Inspect CI checks">
-          {layer.checks.pass} check{layer.checks.pass === 1 ? '' : 's'} pass
-        </button>
-      ) : (
-        <span className="glance-pill">No CI checks</span>
-      )}
-      {layer.blocking > 0 ? (
-        <button type="button" className="glance-pill bad clickable" onClick={showFindings} title="Show the findings">
-          {layer.blocking} blocking
-        </button>
-      ) : layer.open > 0 ? (
-        <button type="button" className="glance-pill warn clickable" onClick={showFindings} title="Show the findings">
-          {layer.open} open finding{layer.open === 1 ? '' : 's'}
-        </button>
-      ) : (
-        <span className="glance-pill">No open findings</span>
-      )}
-      {layer.state === 'open' &&
-        (gatesOk ? (
-          <span className="glance-pill ok">Ready for {stack.trunk}</span>
-        ) : onlyNeedsReview ? (
-          <span className="glance-pill ok">Clean · Needs your review</span>
-        ) : firstBlocker ? (
-          <span className="glance-pill warn">{firstBlocker.detail ?? firstBlocker.label}</span>
-        ) : null)}
-      {!narrow && rev && (
-        <>
-          <span className="spacer" />
-          <span className="glance-stat mono">
-            {rev.files} file{rev.files === 1 ? '' : 's'} <span className="add-n">+{rev.additions}</span> <span className="del-n">−{rev.deletions}</span>
-          </span>
-        </>
-      )}
-    </div>
+  // What merging waits on, once, over the diff: its checks and findings (each opens), then whatever
+  // else holds it. That you haven't marked it reviewed is the page's one button. Nothing for what's fine.
+  // A draft has its own line with *Mark ready*, and a layer under it that holds it already says it merges first.
+  const holds = layer.gates.filter((g) => !g.ok && g.key !== 'reviewed' && g.key !== 'checks' && g.key !== 'findings' && !(g.key === 'mergeable' && layer.draft));
+  const waits = holds.filter((g) => g.key !== 'order' || !holds.some((x) => x.key === 'below'));
+  const findingsPill = (text: string, tone: string) => (
+    <button type="button" className={`glance-pill clickable ${tone} ${!narrow && findingsShown ? 'on' : ''}`} aria-expanded={narrow ? undefined : findingsShown} onClick={() => (!narrow && findingsShown ? hideFindings() : showFindings())} title={narrow ? 'Show the findings' : findingsShown ? 'Hide the findings' : 'Show the findings'}>
+      {text}
+    </button>
   );
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const says = [
+    narrow && linkedSession && (
+      <button key="session" type="button" className="session-link-chip" onClick={() => onOpenSession(linkedSession.uid)} title={`Open its session, ${linkedSession.title}`}>
+        <AgentLogo id={linkedSession.agent} size={13} />
+        <span className="ellipsis">{linkedSession.title}</span>
+        <span className={`dot-mini ${linkedSession.live ? 'live' : 'off'}`} aria-hidden />
+      </button>
+    ),
+    (layer.checks.fail > 0 || layer.checks.pending > 0) && checksButton,
+    layer.blocking > 0
+      ? findingsPill(`${layer.blocking} blocking`, 'bad')
+      : layer.open > 0
+        ? findingsPill(plural(layer.open, 'open finding'), 'warn')
+        : !narrow && count > 0
+          ? findingsPill(proposed ? plural(proposed, 'proposed finding') : plural(followups.length, 'follow-up'), '')
+          : !narrow && !noFindings && findingsPill('Findings', ''),
+    layer.state === 'open' && layer.draft && (
+      <span key="draft" className="glance-pill">
+        {narrow ? 'Draft' : 'Draft on GitHub'}
+        {!narrow && (
+          <button type="button" className="btn small" disabled={busy} onClick={() => void readyOne()}>
+            {busyLabel === 'Marking ready…' ? busyLabel : 'Mark ready'}
+          </button>
+        )}
+      </span>
+    ),
+    ...(layer.state !== 'open'
+      ? []
+      : gatesOk
+        ? []
+        : waits.map((g) => (
+            <span key={g.key} className="glance-pill">
+              {narrow ? (g.detail ?? g.label).replace(' merges with it: ', ': ') : (g.detail ?? g.label)}
+            </span>
+          ))),
+  ].filter(Boolean);
+  const verdictBar = () =>
+    says.length > 0 && (
+      <div className="layer-verdict-bar" aria-label="What it waits on">
+        {says.map((x, n) => (
+          <Fragment key={n}>{x}</Fragment>
+        ))}
+      </div>
+    );
 
   const rerunFailedJobs = async () => {
     if (rerunning) return;
@@ -1055,13 +1131,6 @@ export function LayerView({
   const ctxError = ctx?.key === ctxKey ? (ctx.error ?? ctx.data?.githubError ?? null) : null;
   const ctxFailed = (what: string) => ctxError && <ReadFailed what={what} error={ctxError} stale={!!context?.github} busy={ctxLoading} onRetry={() => setCtxTry((n) => n + 1)} />;
   const image = (src: string) => api.imageUrl(stack.id, src);
-  const viewsRef = useRef<HTMLDivElement>(null);
-  // From the comment count in the context card: the conversation, brought up to read.
-  const talk = () => {
-    if (narrow) return setTab('talk');
-    setView('talk');
-    requestAnimationFrame(() => viewsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-  };
   const contextCard = (
     <ContextCard
       stack={stack}
@@ -1070,8 +1139,10 @@ export function LayerView({
       failure={ctxFailed("Couldn't read it on GitHub.")}
       image={image}
       narrow={narrow}
+      open={describing === layer.pr}
+      onOpen={(open) => setDescribing(open ? layer.pr : null)}
       onNavigate={onNavigate}
-      onTalk={talk}
+      onTalk={() => setTab('talk')}
     />
   );
   const said = context?.github ? context.github.comments + context.github.threads.total : 0;
@@ -1132,6 +1203,7 @@ export function LayerView({
           <span className="mono faint branchline">
             {layer.headRef} → {layer.baseRef}
           </span>
+          {layer.checks.pass > 0 && !layer.checks.fail && !layer.checks.pending && checksButton}
         </p>
       )}
       {toggles}
@@ -1159,7 +1231,7 @@ export function LayerView({
       layers={stack.layers}
       findings={findings}
       read={findingsRead.read}
-      failure={findingsRead.error && <ReadFailed what="Couldn't read the findings." error={findingsRead.error} stale={findingsRead.read} onRetry={onRetryFindings} />}
+      failure={findingsRead.error && <ReadFailed what="Couldn't read the findings." error={findingsRead.error} stale={findingsRead.read} onRetry={() => (setFindingsOpen('open'), onRetryFindings())} />}
       followups={followups}
       selected={selected}
       setSelected={setSelected}
@@ -1168,13 +1240,14 @@ export function LayerView({
         onStack();
       }}
       onImport={importThreads}
+      adding={adding}
       importing={importing}
       onDiscuss={discuss}
       onShowLocation={showLocation}
     />
   );
 
-  // Above the diff on a desktop: the layer's findings, folded to a line when you want the room, and sending the ones you picked.
+  // Above the diff on a desktop, when you ask for them: the layer's findings, and sending the ones you picked. Each is at its line in the diff too.
   const sendFoot = chosen.length > 0 && (
     <footer className="send-foot">
       <span className="side-why">
@@ -1192,55 +1265,29 @@ export function LayerView({
       )}
     </footer>
   );
-  const findingsSection = (
-    <section ref={findingsRef} className={`layer-findings ${findingsOpen === 'open' ? 'open' : ''}`} aria-label="Findings">
-      <button className="findings-fold" aria-expanded={findingsOpen === 'open'} onClick={() => setFindingsOpen(findingsOpen === 'open' ? 'closed' : 'open')}>
-        <span className="fold-mark" aria-hidden>
-          <Icon name="back" size={14} />
-        </span>
-        <span className="findings-word">Comments & Findings</span>
-        {count > 0 && <span className="count">{count}</span>}
-        <span className="hint grow">{findingsOpen === 'open' ? '' : count ? (layer.open ? `${layer.open} open` : proposed ? `${proposed} proposed` : `${followups.length} follow-up${followups.length === 1 ? '' : 's'}`) : 'None yet'}</span>
-      </button>
-      {findingsOpen === 'open' && (
-        <>
-          {findingsPane}
-          {sendFoot}
-        </>
-      )}
+  const findingsSection = findingsShown && (
+    <section ref={findingsRef} className="layer-findings" aria-label="Findings">
+      <SectionLabel
+        first
+        count={count || undefined}
+        action={
+          !findingsRead.error && (
+            <button className="btn ghost small" onClick={hideFindings}>
+              Hide
+            </button>
+          )
+        }
+      >
+        Findings
+      </SectionLabel>
+      {findingsPane}
+      {sendFoot}
     </section>
   );
 
-  const diffPane = (
-    <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${!narrow && wrapLines === 'off' ? ' no-wrap' : ''}`} style={barH ? ({ '--bar-h': `${barH}px` } as React.CSSProperties) : undefined}>
-      {!narrow && findingsSection}
-      <div className="diff-bar" ref={setBar}>
-        <Seg<Mode>
-          label="Diff"
-          value={mode}
-          onChange={setMode}
-          options={[['since', 'Since review'], ['this', 'This PR'], ['cumulative', 'From trunk']]}
-        />
-        {diffLoading && <span className="diff-loading-note">Loading diff…</span>}
-        {rev && !narrow && !diffLoading && (
-          <span className="diff-meta">
-            <span className="mono faint branchline" title={`${layer.headRef} into ${layer.baseRef}`}>
-              {layer.headRef} → {layer.baseRef}
-            </span>
-          </span>
-        )}
-        <span className="spacer" />
-        <ViewedProgress files={files} viewed={viewed} />
-        <FilesMenu files={files} viewed={viewed} onOpen={openFile} />
-        {!narrow && files.length > 0 && (
-          <button className={`btn ghost small wrap-toggle${wrapLines === 'on' ? ' on' : ''}`} aria-pressed={wrapLines === 'on'} title="Wrap long lines, or scroll them sideways" onClick={() => setWrapLines(wrapLines === 'on' ? 'off' : 'on')}>
-            Wrap
-          </button>
-        )}
-        {diff?.truncated && <span className="hint">First 400 KB</span>}
-        {!narrow && toggles}
-      </div>
-      {!narrow && summary}
+  const scopes = <ScopePicker value={mode} onChange={setMode} />;
+  const patch = (
+    <>
       {diffError ? (
         <ReadFailed what="Couldn't read the diff." error={diffError} busy={diffLoading} onRetry={() => setDiffTry((n) => n + 1)} />
       ) : !diff ? (
@@ -1277,6 +1324,14 @@ export function LayerView({
           }}
         />
       )}
+    </>
+  );
+  const phoneDiff = narrow && (
+    <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${wrapLines === 'off' ? ' no-wrap' : ''}`}>
+      {(mode !== 'this' || diff?.truncated) && (
+        <p className="hint phone-scope">{[mode !== 'this' && SCOPES.find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
+      )}
+      {patch}
     </div>
   );
 
@@ -1323,52 +1378,44 @@ export function LayerView({
     return (
       <div ref={layerBoxRef} className="layer phone">
         {head}
-        <LayerStrip stack={stack} layer={layer} onNavigate={onNavigate} />
         {notice}
-        {verdictBar}
-        {checksTray}
         <Seg<PhoneTab>
+          flat
           label="Layer"
           value={tab}
           onChange={setTab}
           options={[
-            ['findings', <>Overview{count ? <span className="count"> {count}</span> : null}</>],
             ['diff', 'Changes'],
+            ['findings', <>Overview{count ? <span className="count"> {count}</span> : null}</>],
             ['talk', <>Conversation{said ? <span className="count"> {said}</span> : null}</>],
             ['history', 'History'],
           ]}
         />
+        {(tab === 'findings' || tab === 'diff') && verdictBar()}
+        {checksTray}
         <div className="layer-tab">
           {tab === 'findings' && (
             <>
-              {banner}
-              <div className="layer-actions">
-                <button type="button" className="btn" onClick={(e) => onReviewer(e.currentTarget)}>
-                  <Icon name="sparkle" size={14} /> Ask Reviewer{attached > 0 ? ` (${attached})` : ''}
-                </button>
-                {secondary}
-              </div>
               {contextCard}
               {about}
-              <h3 ref={(el) => void (findingsRef.current = el)} className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>
+              {!noFindings && <h3 ref={(el) => void (findingsRef.current = el)} className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>}
               {findingsPane}
               {architecture}
-              <Gates layer={layer} />
             </>
           )}
           {tab === 'diff' && (
             <>
-              {layer.status === 'rereview' && banner}
-              {diffPane}
+              {banner}
+              {phoneDiff}
             </>
           )}
           {tab === 'talk' && <Conversation ctx={context} failure={ctxFailed("Couldn't read the conversation on GitHub.")} image={image} />}
           {tab === 'history' && <History ctx={context} failure={ctxFailed("Couldn't read its history.")} stack={stack} onNavigate={onNavigate} />}
         </div>
         <footer className="merge-bar layer-bar">
-          {nav(prev, 'prev', true)}
+          {nav(prev, 'prev')}
           {send ?? main ? (
-            <button className="btn primary" disabled={busy} onClick={(send ?? main)!.act}>
+            <button className={`btn primary ${(send ?? main)!.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={(send ?? main)!.act}>
               {busyLabel ?? (send ?? main)!.text}
             </button>
           ) : (
@@ -1381,7 +1428,7 @@ export function LayerView({
           <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up title="More" menu="More">
             {more}
           </Popover>
-          {nav(next, 'next', true)}
+          {nav(next, 'next')}
         </footer>
         {dialog}
         {rejectDialog}
@@ -1393,14 +1440,10 @@ export function LayerView({
     <div ref={layerBoxRef} className="layer">
       {head}
       {notice}
-      {verdictBar}
-      {banner}
-      <div className="layer-main">
-        {checksTray}
-        <div className="layer-scroll">
-        {contextCard}
-        <div className="layer-views" ref={viewsRef}>
+      <div className={`layer-scroll ${view === 'changes' ? `layer-diff${diffLoading ? ' is-loading' : ''}${wrapLines === 'off' ? ' no-wrap' : ''}` : ''}`} style={barH ? ({ '--bar-h': `${barH}px` } as React.CSSProperties) : undefined}>
+        <div className="diff-bar layer-tools" ref={setBar}>
           <Seg<View>
+            flat
             label="Layer"
             value={view}
             onChange={setView}
@@ -1411,13 +1454,29 @@ export function LayerView({
               ['architecture', 'Architecture'],
             ]}
           />
+          <span className="spacer" />
+          {view === 'changes' && (
+            <>
+              {diff?.truncated && <span className="hint">First 400 KB</span>}
+              {scopes}
+              <FilesMenu files={files} viewed={viewed} onOpen={openFile} />
+            </>
+          )}
         </div>
-        {view === 'changes' && diffPane}
+        {view === 'changes' && (
+          <>
+            {verdictBar()}
+            {checksTray}
+            {banner}
+            {contextCard}
+            {findingsSection}
+            {summary}
+            {patch}
+          </>
+        )}
         {view === 'talk' && <Conversation ctx={context} failure={ctxFailed("Couldn't read the conversation on GitHub.")} image={image} />}
         {view === 'history' && <History ctx={context} failure={ctxFailed("Couldn't read its history.")} stack={stack} onNavigate={onNavigate} />}
         {view === 'architecture' && architecture}
-        </div>
-        {layer.state === 'open' && <Gates layer={layer} />}
       </div>
       {dialog}
         {rejectDialog}

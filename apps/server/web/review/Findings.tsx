@@ -352,8 +352,11 @@ function ResolveDialog({ f, api, stackId, onClose, onResolved }: { f: Finding; a
 }
 
 /** A finding about the layer as a whole (no line): a small form under the list. */
-function NewFinding({ api, stackId, pr, onAdded }: { api: ReviewApi; stackId: string; pr: number; onAdded: () => void }) {
-  const [open, setOpen] = useState(false);
+function NewFinding({ api, stackId, pr, start, onAdded }: { api: ReviewApi; stackId: string; pr: number; start: boolean; onAdded: () => void }) {
+  const [open, setOpen] = useState(start);
+  useEffect(() => {
+    if (start) setOpen(true);
+  }, [start]);
   const [text, setText] = useState('');
   const [sev, setSev] = useState<Severity>('should');
   const [busy, setBusy] = useState(false);
@@ -436,6 +439,7 @@ export function FindingsList({
   onChanged,
   onImport,
   importing,
+  adding = false,
   onDiscuss,
   onShowLocation,
 }: {
@@ -454,6 +458,8 @@ export function FindingsList({
   onChanged: () => void;
   onImport: () => void;
   importing: boolean;
+  /** Asked for from the diff's menu: the form for a new one is open. */
+  adding?: boolean;
   onDiscuss?: (f: Finding) => void;
   onShowLocation?: (f: Finding) => void;
 }) {
@@ -486,7 +492,6 @@ export function FindingsList({
         </div>
       )}
       {failure}
-      {!mine.length && !followups.length && read && <p className="panel-msg">No findings yet. Click a line in the diff, ask the reviewer, or bring in GitHub's threads.</p>}
       {!read && !failure && <p className="panel-msg">Reading the findings…</p>}
       {proposed.length > 0 && (
         <section>
@@ -522,7 +527,7 @@ export function FindingsList({
         </section>
       )}
       <div className="findings-add">
-        <NewFinding api={api} stackId={stackId} pr={layer.pr} onAdded={onChanged} />
+        <NewFinding api={api} stackId={stackId} pr={layer.pr} start={adding} onAdded={onChanged} />
         <button className="btn ghost small import" onClick={onImport} disabled={importing} title="Bring in review threads from GitHub, bots included">
           <Icon name="reply" size={14} /> {importing ? 'Reading GitHub…' : 'Bring in GitHub threads'}
         </button>
