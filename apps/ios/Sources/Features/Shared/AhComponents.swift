@@ -113,7 +113,37 @@ extension View {
     }
 }
 
+extension View {
+    /// The other answers beside the filled one. The system's bordered button; drawn here on the Mac,
+    /// whose own is a grey that goes muddy on the decision's plum.
+    @ViewBuilder func ahQuiet() -> some View {
+        #if targetEnvironment(macCatalyst)
+        buttonStyle(MacQuietStyle())
+        #else
+        buttonStyle(.bordered).tint(.primary)
+        #endif
+    }
+}
+
 #if targetEnvironment(macCatalyst)
+private struct MacQuietStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        configuration.label
+            .font(.ah(.body))
+            .foregroundStyle(enabled ? theme.text : theme.faint)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(theme.surface.opacity(configuration.isPressed ? 0.6 : 1), in: shape)
+            .overlay(shape.strokeBorder(theme.lineStrong, lineWidth: 0.5))
+            .contentShape(shape)
+            .ahHover(mac: shape)
+    }
+}
+
 private struct MacFilledStyle: ButtonStyle {
     @Environment(\.theme) private var theme
     @Environment(\.isEnabled) private var enabled
@@ -122,10 +152,11 @@ private struct MacFilledStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         configuration.label
             .font(.ah(.body).weight(.medium))
-            .foregroundStyle(theme.accentInk)
+            // Not to be pressed yet: neutral, never a dim pink that still looks like the answer.
+            .foregroundStyle(enabled ? theme.accentInk : theme.muted)
             .padding(.horizontal, 12)
-            .frame(height: 24)
-            .background(theme.accentStrong.opacity(enabled ? configuration.isPressed ? 0.8 : 1 : 0.4), in: shape)
+            .frame(height: 28)
+            .background(enabled ? theme.accentStrong.opacity(configuration.isPressed ? 0.8 : 1) : theme.text.opacity(0.08), in: shape)
             .contentShape(shape)
             .ahHover(mac: shape)
     }

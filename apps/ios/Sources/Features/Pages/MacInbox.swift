@@ -16,6 +16,8 @@ struct MacInbox: View {
     /// Opened or closed by hand; nil goes by the sidebar.
     @State private var quietOpen: Bool?
     @State private var keyRow: String?
+    /// The requests opened by hand, besides the first.
+    @State private var opened: Set<String> = []
     /// The rows' order while the pointer moves over them (`HeldOrder`).
     @State private var heldOrder: [String]?
     @State private var lastMove = Date.distantPast
@@ -30,6 +32,8 @@ struct MacInbox: View {
         let inbox = InboxAttention(sections)
         let quietShown = quietOpen ?? !scene.workspace.sidebarVisible
         let groups = groups(inbox)
+        let requests = requests(sections)
+        let folded = requests.filter { !isOpen($0, in: requests) }.map(\.id)
         let order = groups.flatMap { $0.rows.map(\.key) }
         ScrollViewReader { proxy in
             List {
@@ -41,8 +45,7 @@ struct MacInbox: View {
                 if let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
-                elsewhere
-                needsYou(sections)
+                needsYou(sections, requests)
                 if let notices = hub.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
@@ -66,7 +69,7 @@ struct MacInbox: View {
             .listStyle(.plain)
             .environment(\.plainRows, true)
             .environment(\.defaultMinListRowHeight, 0)
-            .listSectionSpacing(MacSpace.l)
+            .listSectionSpacing(MacSpace.xl)
             .contentMargins(.horizontal, max(MacSpace.l, (width - Self.measure) / 2), for: .scrollContent)
             .contentMargins(.top, MacSpace.s, for: .scrollContent)
             .contentMargins(.bottom, MacSpace.xl, for: .scrollContent)
@@ -83,17 +86,17 @@ struct MacInbox: View {
                     return .handled
                 }
                 let key: InboxKeyNav.Key = press.key == .upArrow ? .up : press.key == .downArrow ? .down : press.key == .return ? .return : .delete
-                let keys = order + (quietShown ? inbox.quiet.map(\.key) : [])
+                let keys = folded + order + (quietShown ? inbox.quiet.map(\.key) : [])
                 switch InboxKeyNav.action(for: key, command: press.modifiers.contains(.command)) {
                 case .up, .down:
                     move(keys, by: key == .up ? -1 : 1, proxy)
                     return .handled
                 case .open:
                     guard let keyRow, keys.contains(keyRow) else { return .ignored }
-                    scene.openClicked(keyRow)
+                    if folded.contains(keyRow) { opened.insert(keyRow) } else { scene.openClicked(keyRow) }
                     return .handled
                 case .terminate:
-                    guard let keyRow, keys.contains(keyRow) else { return .ignored }
+                    guard let keyRow, keys.contains(keyRow), hub.row(keyRow) != nil else { return .ignored }
                     scene.sheet = .confirmTerminate(keyRow)
                     return .handled
                 case nil: return .ignored
@@ -102,12 +105,12 @@ struct MacInbox: View {
             #if DEBUG
             // `cmd:inbox-key:down` / `up` in the debug route hook: the arrow keys' move, for a snapshot.
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.inboxKey"))) { note in
-                move(order + (quietShown ? inbox.quiet.map(\.key) : []), by: (note.object as? String) == "up" ? -1 : 1, proxy)
+                move(folded + order + (quietShown ? inbox.quiet.map(\.key) : []), by: (note.object as? String) == "up" ? -1 : 1, proxy)
             }
             #endif
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: order)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: sections.waiting.map(\.key))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: requests.map(\.id))
         .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: quietShown)
         .ahPage(project?.title ?? "Inbox")
         .toolbar(.hidden, for: .navigationBar)
@@ -122,50 +125,67 @@ struct MacInbox: View {
 
     // MARK: Parts
 
-    /// Another device's place, on one quiet line.
-    @ViewBuilder private var elsewhere: some View {
-        if let (row, device) = scene.elsewhere {
-            Button { scene.open(row.key) } label: {
-                Label("Continue “\(row.title)” from \(device)", systemImage: "arrow.turn.down.right")
-                    .font(.ah(.callout)).foregroundStyle(theme.text2).lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: MacSidebar.row, alignment: .leading)
-                    .contentShape(Rectangle())
+    /// One thing that waits on you: open, its card; else a line that says what it is.
+    private enum Request: Identifiable {
+        case interrupted(InterruptedIncident), ask(SessionRow), job(JobsStateDTO.Waiting)
+
+        var id: String {
+            switch self {
+            case .interrupted(let incident): return "interrupted:\(incident.id)"
+            case .ask(let row): return row.key
+            case .job(let decision): return "job:\(decision.runId)"
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("continue-from-device")
-            .modifier(Plain())
         }
     }
 
-    @ViewBuilder private func needsYou(_ inbox: InboxSections) -> some View {
-        let decisions = hub.jobDecisions, interrupted = hub.interruptedIncidents
-        let count = inbox.waiting.count + inbox.reviews.count + decisions.count + interrupted.count
-        if count > 0 {
+    private func requests(_ inbox: InboxSections) -> [Request] {
+        (interruptions == nil ? [] : hub.interruptedIncidents.map(Request.interrupted))
+            + inbox.waiting.map(Request.ask)
+            + (jobs == nil ? [] : hub.jobDecisions.map(Request.job))
+    }
+
+    /// The first is open, and any you opened: only those are on the plum, so one answer at a time asks
+    /// for the eye. What you opened stays open (folding it would move the page under the pointer).
+    private func isOpen(_ request: Request, in all: [Request]) -> Bool {
+        request.id == all.first?.id || opened.contains(request.id)
+    }
+
+    @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request]) -> some View {
+        if !requests.isEmpty || !inbox.reviews.isEmpty {
             Section {
-                heading("Needs you", count)
-                if let interruptions {
-                    ForEach(interrupted) { incident in
-                        InterruptedCard(incident: incident, model: interruptions) { row in scene.open(row.id) }.modifier(MacCard())
-                    }
-                }
-                ForEach(inbox.waiting) { row in AskCard(row: row, scene: scene, hub: hub).modifier(MacCard()) }
-                if let jobs {
-                    ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: jobs).modifier(MacCard()) }
+                ForEach(requests) { request in
+                    if isOpen(request, in: requests) { card(request).modifier(MacCard()) } else { line(request).modifier(Plain()) }
                 }
                 ForEach(inbox.reviews, id: \.self) { alert in
-                    Button { scene.openReview(ReviewRoute(stack: alert.stackId, pr: alert.pr)) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(alert.said).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
-                            Text("\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)").font(.ah(.caption)).foregroundStyle(theme.text2).lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                    MacRequestLine(title: alert.said, detail: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", symbol: "checkmark.rectangle.stack") {
+                        scene.openReview(ReviewRoute(stack: alert.stackId, pr: alert.pr))
                     }
-                    .buttonStyle(.plain)
-                    .decisionCard()
-                    .modifier(MacCard())
+                    .modifier(Plain())
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func card(_ request: Request) -> some View {
+        switch request {
+        case .interrupted(let incident):
+            if let interruptions { InterruptedCard(incident: incident, model: interruptions) { row in scene.open(row.id) } }
+        case .ask(let row): AskCard(row: row, scene: scene, hub: hub)
+        case .job(let decision):
+            if let jobs { JobDecisionCard(decision: decision, model: jobs) }
+        }
+    }
+
+    @ViewBuilder private func line(_ request: Request) -> some View {
+        let lit = keyRow == request.id, open = { _ = opened.insert(request.id) }
+        switch request {
+        case .interrupted(let incident):
+            MacRequestLine(title: incident.title, detail: nil, symbol: "arrow.clockwise", lit: lit, open: open)
+        case .ask(let row):
+            MacRequestLine(title: row.title, detail: row.dto.ask.map { AskParts($0, detail: row.dto.detail) }.flatMap { $0.question ?? $0.command ?? $0.description }, agent: row.dto.agent, session: true, lit: lit, open: open)
+                .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
+        case .job(let decision):
+            MacRequestLine(title: decision.title, detail: decision.body, symbol: "flag", lit: lit, open: open)
         }
     }
 
@@ -197,7 +217,7 @@ struct MacInbox: View {
         Section {
             heading(group.title, group.rows.count)
             ForEach(group.rows) { row in
-                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.workers[row.key] ?? [], lit: keyRow == row.key) { scene.openClicked(row.key) }
+                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.workers[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
                     .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                     .sessionSwipes(row: row, scene: scene, hub: hub)
                     .modifier(Plain())
@@ -208,31 +228,31 @@ struct MacInbox: View {
     private func quiet(_ rows: [SessionRow], open: Bool) -> some View {
         Section {
             Button { quietOpen = !open } label: {
-                HStack(spacing: MacSpace.s) {
+                HStack(spacing: 10) {
                     Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(open ? 90 : 0))
-                        .frame(width: 18)
+                        .frame(width: 22)
                     Text("\(rows.count) quiet").font(.ah(.callout))
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(theme.muted)
+                .padding(.horizontal, MacSpace.l)
                 .frame(height: MacSidebar.row)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .ahHover()
+            .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityLabel("\(rows.count) quiet session\(rows.count == 1 ? "" : "s")")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("inbox-quiet")
             .modifier(Plain())
             if open {
                 ForEach(rows) { row in
-                    Button { scene.openClicked(row.key) } label: { MacSessionRow(row: row, section: "", multiHost: hub.multiHost, isOpen: false, when: true) }
+                    Button { scene.openClicked(row.key) } label: { MacSessionRow(row: row, section: "", multiHost: hub.multiHost, isOpen: false, when: true, from: scene.from(row)) }
                         .buttonStyle(.plain)
-                        .padding(.horizontal, MacSpace.s)
+                        .padding(.horizontal, MacSpace.l)
                         .background { if keyRow == row.key { MacInboxRow.lit(theme) } }
                         .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .padding(.horizontal, -MacSpace.s)
                         .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                         .sessionSwipes(row: row, scene: scene, hub: hub)
                         .modifier(Plain())
@@ -259,7 +279,8 @@ struct MacInbox: View {
             Text(title).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text2)
             if let count { Text("\(count)").font(.ah(.callout)).foregroundStyle(theme.muted).monospacedDigit() }
         }
-        .padding(.bottom, 6)
+        .padding(.leading, MacSpace.l)
+        .padding(.bottom, MacSpace.s)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
         .modifier(Plain())
@@ -313,6 +334,45 @@ private struct MacCard: ViewModifier {
     }
 }
 
+/// A request that isn't open: what asks, what it asks, and that it waits on you. A click opens it here.
+private struct MacRequestLine: View {
+    let title: String
+    let detail: String?
+    var agent: String? = nil
+    /// A session's: its agent's mark, or a shell's.
+    var session = false
+    var symbol = "flag"
+    var lit = false
+    let open: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                if session { AgentMark(agent: agent, size: 22) } else {
+                    Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(theme.text2).frame(width: 22)
+                }
+                Text(title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).layoutPriority(1)
+                if let detail { Text(detail.replacingOccurrences(of: "\n", with: " ")).font(.ah(.callout)).foregroundStyle(theme.muted) }
+                Spacer(minLength: MacSpace.m)
+                Text("Needs you").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.badge(.request).ink)
+                    .padding(.horizontal, MacSpace.s).frame(height: 20)
+                    .background(theme.badge(.request).base, in: Capsule())
+                    .fixedSize()
+            }
+            .lineLimit(1)
+            .padding(.horizontal, MacSpace.l)
+            .frame(height: 44)
+            .background { if lit { MacInboxRow.lit(theme) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 /// A session with news, on the Mac's Inbox: its name and project, the last thing said, and its one
 /// mark at the end.
 struct MacInboxRow: View {
@@ -321,14 +381,15 @@ struct MacInboxRow: View {
     let shownSpace: String?
     var workers: [SessionRow] = []
     var lit = false
+    var from: String? = nil
     let open: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
         let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace) {}
         Button(action: open) {
-            HStack(spacing: MacSpace.m) {
-                AgentMark(agent: row.dto.agent, size: 28)
+            HStack(spacing: 10) {
+                AgentMark(agent: row.dto.agent, size: 22)
                 VStack(alignment: .leading, spacing: MacSpace.line) {
                     HStack(spacing: 6) {
                         Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text).layoutPriority(1)
@@ -338,6 +399,7 @@ struct MacInboxRow: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: MacSpace.m)
+                if let from { DeviceMark(name: from) }
                 if row.dto.unsent > 0 {
                     Text("\(row.dto.unsent) not sent").font(.ah(.caption).weight(.medium)).foregroundStyle(theme.danger).fixedSize()
                 } else if row.dto.queued > 0 {
@@ -348,8 +410,8 @@ struct MacInboxRow: View {
                 }
                 MacStatusMark(row: row)
             }
-            .padding(.horizontal, MacSpace.s)
-            .frame(minHeight: 52)
+            .padding(.horizontal, MacSpace.l)
+            .frame(minHeight: said == nil ? 36 : 48)
             .background { if lit { Self.lit(theme) } }
             .contentShape(Rectangle())
         }
@@ -359,8 +421,6 @@ struct MacInboxRow: View {
         .accessibilityLabel(words.spoken)
         .accessibilityIdentifier("session:\(row.title)")
         .accessibilityAddTraits(.isButton)
-        // The mark on the page's left edge, the highlight reaching past it.
-        .padding(.horizontal, -MacSpace.s)
     }
 
     /// The last thing said in it, and how a Chief of Staff's workers are doing.

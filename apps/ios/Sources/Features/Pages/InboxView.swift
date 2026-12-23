@@ -1324,7 +1324,7 @@ struct SessionBlocks: View {
     @ViewBuilder private func sessionRow(_ row: SessionRow, in section: SessionOrdering.Section) -> some View {
         #if targetEnvironment(macCatalyst)
         if sidebar {
-            MacSessionRow(row: row, section: section.id, multiHost: hub.multiHost, isOpen: row.key == openKey).macSidebarRow()
+            MacSessionRow(row: row, section: section.id, multiHost: hub.multiHost, isOpen: row.key == openKey, from: scene.from(row)).macSidebarRow()
         } else {
             SessionRowView(row: row, multiHost: false, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }.equatable()
         }

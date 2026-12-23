@@ -56,6 +56,8 @@ final class SceneModel {
               let row = hub.row(focus.key), Date().timeIntervalSince1970 * 1000 - focus.at < 15 * 60_000 else { return nil }
         return (row, focus.device)
     }
+    /// The other device that's at this session.
+    func from(_ row: SessionRow) -> String? { elsewhere.flatMap { $0.row.key == row.key ? $0.device : nil } }
 
     /// The Inbox lists the notes instead of the sessions.
     var inboxShowsNotes = false
