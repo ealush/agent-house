@@ -1059,6 +1059,10 @@
 }
 
 /* Folded, what it thought on one line. */
+.gui .reasoning {
+  max-width: 100%;
+}
+
 .gui .reasoning-head .reasoning-peek {
   min-width: 0;
   overflow: hidden;
@@ -1618,6 +1622,10 @@
   background: var(--ask-ground);
 }
 
+:root[data-touch] .gui .approval {
+  border-radius: 20px;
+}
+
 .gui .approval .actions {
   justify-content: flex-start;
   flex-wrap: wrap;
@@ -1850,7 +1858,8 @@
   position: absolute;
   left: 38px;
   transform: translateY(-50%);
-  max-width: min(320px, 60vw);
+  /* Between the edge and the column's words, however wide the pane is. */
+  max-width: clamp(140px, calc((100cqw - var(--measure-prose)) / 2 - 78px), 320px);
   padding: 4px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -1944,7 +1953,7 @@
 
 .session-main.mobile-chat > .gui .gui-latest {
   right: 10px;
-  bottom: calc(var(--mobile-composer-height, 112px) + 8px);
+  bottom: calc(var(--mobile-composer-height, 112px) + 16px);
 }
 
 .gui .msg.user.pending .bubble {

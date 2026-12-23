@@ -1075,8 +1075,11 @@ a.card-title {
 
 .message-box .send-btn { animation: none; }
 .message-box .send-btn:active { opacity: 0.75; }
+/* Over the conversation, on the page's own ground: the words that scroll under it don't show through. */
 .mobile-composer-dock > .queue-tray {
-  margin-bottom: 0;
+  margin: 0;
+  padding-inline: 16px;
+  background: var(--bg);
   max-height: min(32dvh, 260px);
   scroll-padding-block: 12px;
   padding-bottom: 10px;

@@ -60,9 +60,9 @@ import { GATE_LABEL, GateActions, GateBack, GateText } from './GateView.tsx';
 /**
  * What a waiting agent asks, the same everywhere (the Inbox card, the GUI, the bar
  * under the terminal): what it wants, then the command it wants to run (as code,
- * with its own description) or its question, and the screen text only on request.
+ * with its own description) or its question.
  */
-export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalText?: boolean; id?: string }) {
+export function AskSummary({ w, id }: { w: Win; id?: string }) {
   if (!w.ask) return null;
   // A screen in front of the prompt is read whole: its words are the instructions.
   if (w.ask.gate)
@@ -75,7 +75,8 @@ export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalTex
   const parts = readAsk(w.ask, w.detail);
   return (
     <div className="ask-summary" id={id}>
-      <span className="card-kind">{parts.kind}</span>
+      {/* The question says it all when it asks to send what's listed under it. */}
+      {!parts.review && <span className="card-kind">{parts.kind}</span>}
       {parts.description && <span className="ask-desc" dir="auto">{parts.description}</span>}
       {parts.question && <p className="ask-asked" dir="auto">{parts.question}</p>}
       {parts.review && (
@@ -95,13 +96,21 @@ export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalTex
           Part of this may be missing. Read it in the terminal before you answer.
         </p>
       )}
-      {terminalText && parts.context && (
-        <details className="ask-raw">
-          <summary>Show terminal text</summary>
-          <pre className="ask-box ask-context code">{parts.context}</pre>
-        </details>
-      )}
     </div>
+  );
+}
+
+const terminalTextOf = (w: Win) => (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail).context : undefined);
+
+/** Everything else the screen says, on request, under the answers: what they approve stays right above them. */
+export function TerminalText({ w }: { w: Win }) {
+  const context = terminalTextOf(w);
+  if (!context) return null;
+  return (
+    <details className="ask-raw">
+      <summary>Show terminal text</summary>
+      <pre className="ask-box ask-context code">{context}</pre>
+    </details>
   );
 }
 
@@ -235,10 +244,10 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
               </div>
             )
           )}
-          {ask.gate?.back || onUseTerminal ? (
+          {ask.gate?.back || onUseTerminal || !compact ? (
             <div className="actions">
               {ask.gate?.back && <GateBack w={w} client={client} />}
-              <MoreWays onUseTerminal={onUseTerminal} />
+              <MoreWays onUseTerminal={onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
             </div>
           ) : null}
         </>
@@ -285,6 +294,9 @@ function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May
     </div>
   );
 }
+
+/** The key its own window takes for an answer ("No, and tell Claude what to do differently (esc)"): Escape does something else here. */
+const TERMINAL_KEY = /\s*\(esc\)$/i;
 
 /** An answer that lets the agent go ahead ("Yes", "Allow once", "Submit answers"), as its picker words it. */
 const AGREES = /^(yes|allow|approve|accept|proceed|continue|run|trust|submit)\b/i;
@@ -335,7 +347,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
         <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} onClick={() => void pick(o.key)}>
           <kbd>{o.key.startsWith('nav:') ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
-            <span className="ask-label" dir="auto">{o.label}</span>
+            <span className="ask-label" dir="auto">{o.label.replace(TERMINAL_KEY, '')}</span>
             {o.description && <span className="ask-desc" dir="auto">{o.description}</span>}
           </span>
         </button>
@@ -355,22 +367,27 @@ type Draft = { picked: number[]; text: string; other: boolean };
 
 /** The agent's questions as one form. One single-choice question answers on the pick, like the dialog itself. */
 /** The second ways out of a question, behind one quiet button: the answers are what the card is for. */
-function MoreWays({ onChat, onUseTerminal }: { onChat?: () => void; onUseTerminal?: () => void }) {
+function MoreWays({ onChat, onUseTerminal, text }: { onChat?: () => void; onUseTerminal?: () => void; /** What else the agent's screen says, shown under the button. */ text?: string }) {
   const [open, setOpen] = useState(false);
+  const [read, setRead] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const items: MenuAction[] = [
     ...(onChat ? [{ id: 'chat', label: 'Chat about this', icon: <Icon name="reply" size={16} />, onAction: onChat }] : []),
     ...(onUseTerminal ? [{ id: 'terminal', label: 'Answer in terminal', icon: <Icon name="terminal" size={16} />, onAction: onUseTerminal }] : []),
+    ...(text ? [{ id: 'read', label: read ? 'Hide terminal text' : 'Show terminal text', icon: <Icon name="file" size={16} />, onAction: () => setRead(!read) }] : []),
   ];
   if (!items.length) return null;
   return (
-    // Its keys are its own: a digit or an arrow in it never reaches the answers.
-    <span className="ask-more" onKeyDown={(e) => open && e.stopPropagation()}>
-      <button ref={button} type="button" className="ask-more-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        More ways to answer
-      </button>
-      <AhMenu label="More ways to answer" trigger={button} align="start" open={open} onOpenChange={setOpen} sheet={matchMedia('(max-width: 760px)').matches} items={items} />
-    </span>
+    <>
+      {/* Its keys are its own: a digit or an arrow in it never reaches the answers. */}
+      <span className="ask-more" onKeyDown={(e) => open && e.stopPropagation()}>
+        <button ref={button} type="button" className="ask-more-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+          More ways to answer
+        </button>
+        <AhMenu label="More ways to answer" trigger={button} align="start" open={open} onOpenChange={setOpen} sheet={matchMedia('(max-width: 760px)').matches} items={items} />
+      </span>
+      {read && text && <pre className="ask-box ask-context code">{text}</pre>}
+    </>
   );
 }
 

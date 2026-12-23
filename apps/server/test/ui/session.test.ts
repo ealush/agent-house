@@ -721,9 +721,9 @@ test('desktop: the queue tray says what is up next, shows two of five until aske
   await page.reload({ waitUntil: 'domcontentloaded' });
   await tray.locator('.queue-title', { hasText: 'Up next' }).waitFor({ timeout: 15_000 });
   assert.equal(await tray.locator('.queue-fold').getAttribute('aria-expanded'), 'false');
-  // Send Now: the next one, at once.
+  // Send now: the next one, at once.
   const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 10_000 });
-  await tray.getByRole('button', { name: /Send Now/ }).click();
+  await tray.getByRole('button', { name: 'Send now' }).click();
   await now;
   await tray.locator('.queue-title', { hasText: 'Up next · 4' }).waitFor({ timeout: 20_000 });
   await tray.locator('.queue-fold').click();

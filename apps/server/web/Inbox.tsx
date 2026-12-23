@@ -8,7 +8,7 @@ import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { landing, mayAnswer, useAskShown, useMayAnswer } from './askGuard.ts';
-import { AskPanel, AskSummary } from './AskPanel.tsx';
+import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
@@ -786,7 +786,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
-      {ask && !form && <AskSummary w={w} terminalText={!narrow} />}
+      {ask && !form && <AskSummary w={w} />}
       {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact />}
       {!inline && (
         <div className="card-foot">
@@ -806,6 +806,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
           )}
         </div>
       )}
+      {ask && !form && !narrow && <TerminalText w={w} />}
     </article>
   );
 }

@@ -253,12 +253,13 @@ It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description
 (the hook's detail when there is one, so a wrapped command reads whole), or
-the question; "Show terminal text" discloses the screen. The card is a quiet plum
+the question; "Show terminal text", under "More ways to answer", discloses the screen. The card is a quiet plum
 surface as tall as what it asks, with no outline, the same colour in a session, over a
 terminal and in the Inbox: "Question 1 of 2" when there are more, the question, then the
 answers in one column. An answer looks like what a click on it does. One that acts at once
 (a permission, a lone question) is a button: the "Yes" is the card's one filled one, the rest
-quiet full-width rows with a hairline between them. Radios and checkboxes are for what you pick and then submit, or move on
+quiet rows with a hairline between them. The filled one hugs its word. Wider than a
+phone the answers are a column of at most 480 px. Radios and checkboxes are for what you pick and then submit, or move on
 from; Submit is grey until it can be pressed. The description is under the label, and no
 answer has a box around it. One with a description is 48 px high and "Something else…" 36 (48 and up
 under a finger), 8 apart. The digit that picks one shows at its end only while the keyboard is in the

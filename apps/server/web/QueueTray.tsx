@@ -185,7 +185,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           </button>
           {next && (
             <button type="button" className="queue-now" title={shortcutTitle('Stop the current turn and send the next one now', 'send-now')} onClick={() => void steer(next)}>
-              <Icon name="send" size={12} /> Send Now
+              <Icon name="send" size={12} /> Send now
             </button>
           )}
         </li>
