@@ -52,7 +52,8 @@ export type HostLastUpdate = { phase: string; from: string; to: string; at: numb
 export type Hello = { t: 'hello'; protocol: Range; info: HostInfo };
 /** What it says of itself has changed since its hello (a CLI installed or updated): all of it again. A hub too old for this ignores it. */
 export type InfoFrame = { t: 'info'; info: HostInfo };
-export type Welcome = { t: 'welcome'; protocol: number; hostId: string; generation: number; pingMs: number };
+/** `run`: this run of the hub, new each time it starts. Absent from a hub too old for one. */
+export type Welcome = { t: 'welcome'; protocol: number; hostId: string; generation: number; pingMs: number; run?: string };
 /** One operation asked of a host. `args` is the operation's own shape, checked by whoever runs it. */
 export type Call = { t: 'call'; id: string; op: string; args: unknown };
 export type Result = { t: 'result'; id: string; status: number; body: unknown };
@@ -70,8 +71,11 @@ export type Said = { size: number; user: string[]; replies: Array<{ text: string
 export type Past = Pick<HistoryItem, 'worktree' | 'fork' | 'continued'> & { uid: string; interrupted: (Interrupted & { queued: number; reviving: boolean }) | null };
 
 /** What a session there asks of the hub (asks.ts), and its answer. `stream`: the socket to open for it instead. */
-/** `again`: asked before under this id, this many milliseconds ago, and the answer didn't come. */
-export type AskFrame = { t: 'ask'; id: string; uid: string; method: string; path: string; body: string | null; again?: number };
+/**
+ * `again`: asked before under this id, this many milliseconds ago, and the answer didn't come. `under`:
+ * the hub's `run` it was first asked under, empty when that hub had none; absent from a host too old to say.
+ */
+export type AskFrame = { t: 'ask'; id: string; uid: string; method: string; path: string; body: string | null; again?: number; under?: string };
 export type Answer = { t: 'answer'; id: string; status: number; body: unknown; stream?: string };
 
 export type ToRunner = Welcome | Call | Answer;
