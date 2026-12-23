@@ -246,6 +246,66 @@ test('a message being typed as the agent asks is not its answer, and stays in th
   await page.context().close();
 });
 
+test('words being composed (Japanese, a phone) as the agent asks are not its answer either', { skip, timeout: 60_000 }, async () => {
+  const gate = join(scratch, 'go-ime');
+  const { page, answers } = await asking('zz-composing', { gate });
+  const box = page.locator('.composer textarea');
+  await box.click({ timeout: 30_000 });
+  // As an input method writes: the page hears of the text, and of no key.
+  const ime = await page.context().newCDPSession(page);
+  const compose = (text: string) => ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await compose('1');
+  writeFileSync(gate, '');
+  for (let i = 0; !(await on(page, 1).isVisible()); i++) {
+    assert.ok(i < 150, 'it never asked');
+    await compose(i % 2 ? '1' : '1 ');
+    await page.waitForTimeout(100);
+  }
+  await ime.send('Input.insertText', { text: '1' });
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  assert.deepEqual(answers(), []);
+  await page.locator('.toast', { hasText: 'just asked something' }).waitFor();
+  assert.equal((await box.inputValue()).trim(), '1');
+  await page.keyboard.press('Enter');
+  await until(async () => answers().length > 0, 10_000, 'the answer');
+  assert.deepEqual(answers(), ['1:1']);
+  await page.context().close();
+});
+
+test('Space held while another prompt takes its place answers neither; held long on one, it answers that one as it is let go', { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-holding', { view: 'terminal', plain: true });
+  const approve = page.locator('.ask-banner').getByRole('button', { name: 'Approve', exact: true });
+  const asks = (n: number) => until(async () => ah.tmux('capture-pane', '-p', '-t', 'it:zz-holding').includes(`build-${n}`), 20_000, `prompt ${n}`);
+  const second = () => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.name === 'zz-holding' && w.askId && w.ask?.text?.includes('build-2')), 10_000, 'the host reads the second');
+  await asks(1);
+  await approve.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(700);
+  await approve.focus();
+  await page.keyboard.down(' ');
+  // Answered from somewhere else meanwhile. (Its button is drawn anew, and the browser forgets the key;
+  // where one stays, test/askGuard.test.ts has it.)
+  ah.tmux('send-keys', '-t', 'it:zz-holding', 'x');
+  await asks(2);
+  await second();
+  await page.waitForTimeout(900);
+  await approve.focus();
+  await page.keyboard.up(' ');
+  await page.waitForTimeout(700);
+  assert.deepEqual(answers(), ['1:x'], 'that press was not for this prompt');
+  await approve.focus();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.down(' ');
+    await page.waitForTimeout(80);
+  }
+  assert.equal(answers().length, 1, 'nothing while it is down');
+  await page.keyboard.up(' ');
+  await until(async () => answers().length > 1, 10_000, 'let go, it is a press');
+  await page.waitForTimeout(500);
+  assert.equal(answers().length, 2, 'and one press');
+  await page.context().close();
+});
+
 // Two questions at once, as a form or one after another: the number held for the first is the first's.
 const QUESTIONS = [
   { question: 'Pick a color', header: 'Color', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }] },
