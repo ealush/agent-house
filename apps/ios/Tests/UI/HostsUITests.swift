@@ -71,6 +71,13 @@ final class HostsUITests: XCTestCase {
     func testASessionOnTheOtherMachineHasWhatOneHereHas() throws {
         let (app, name) = try openDemo()
         let row = app.descendants(matching: .any)["session:Landing page"].firstMatch
+        // Finished shows its three newest sessions: this one can be behind "2 more", or further down.
+        let more = app.buttons["inbox-more-finished"].firstMatch
+        if !row.waitForExistence(timeout: 5), more.exists {
+            app.reach(more)
+            more.tap()
+        }
+        app.reach(row)
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the session on \(name)")
         row.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.waitForExistence(timeout: 10), "its machine, under its title")
