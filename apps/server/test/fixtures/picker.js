@@ -7,6 +7,7 @@
 //              over (input from elsewhere), so the rest must not be typed
 //   question2  the same dialog as Claude Code 2.1.346 draws it: an "Ask" header, lower-case
 //              keys in its footer; → only moves the cursor, Enter on "Next" moves on
+//   rows       the same dialog; SIGUSR2 changes its first question's rows and nothing else
 //   multi2     2.1.346's one multi-select question (Toppings): "Submit" sends it, no review
 //   permission / push / plain   static screens (push: a forced push, which the guardrail leaves to you)
 //   trust   a folder-trust prompt; any key brings the permission prompt, as a session's start does
@@ -37,7 +38,7 @@ const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}
 if (STATIC[mode]) console.log(STATIC[mode].join('\n'));
 
 // The dialog's state.
-const COLORS = ['Red', 'Green', 'Blue'];
+let COLORS = ['Red', 'Green', 'Blue'];
 const TOPPINGS = ['Cheese', 'Olives', 'Basil'];
 const v2 = mode === 'question2' || mode === 'multi2';
 let q = mode === 'multi2' ? 1 : 0;
@@ -75,7 +76,7 @@ function screen() {
   const tab = (done, name) => `${done ? '☒' : '☐'} ${name}`;
   const bar = `←  ${tab(q > 0, mode === 'hijacked' && q > 0 ? 'Planet' : 'Color')}  ${tab(q > 1, 'Toppings')}  ✔ Submit  →`;
   if (q === 0)
-    return [bar, replaced ? 'Pick a background' : 'Pick a color', ...COLORS.map((c, i) => `${cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${c}`), `${cursor === 4 ? '❯' : ' '} 4. ${typing ? other : 'Type something.'}`, '────────────', '  5. Chat about this', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel'];
+    return [bar, replaced && mode !== 'rows' ? 'Pick a background' : 'Pick a color', ...COLORS.map((c, i) => `${cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${c}`), `${cursor === 4 ? '❯' : ' '} 4. ${typing ? other : 'Type something.'}`, '────────────', '  5. Chat about this', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel'];
   if (q === 1 && mode === 'hijacked')
     return [bar, 'Pick a planet', '❯ 1. Mars', '  2. Venus', '  3. Type something.', '────────────', '  4. Chat about this', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel'];
   if (q === 1)
@@ -97,6 +98,7 @@ if (!STATIC[mode]) draw(screen());
 
 process.on('SIGUSR2', () => {
   replaced = true;
+  if (mode === 'rows') COLORS = ['Blue', 'Red', 'Green'];
   draw(STATIC[mode] ? AFTER : screen());
 });
 

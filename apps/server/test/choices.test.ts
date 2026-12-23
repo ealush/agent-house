@@ -391,6 +391,60 @@ test("a whole form's answers go only to the form they were given for", async () 
   }
 });
 
+/** One question, asked again in the same words with its rows in another order: "2" is another colour. */
+for (const hooked of [true, false])
+  test(`an answer for a question's old rows is refused once it has others (${hooked ? 'from the hook' : 'read off the screen'})`, async () => {
+    const { ah, id, uid, log, window } = await dialogSession('rows', hooked ? { kind: 'choice', text: 'Pick a color', questions: QUESTIONS } : undefined);
+    try {
+      const shows = (first: string) =>
+        until(async () => {
+          const w = await window();
+          return w?.ask?.dialog?.options[0].label === first && !!w.ask.questions === hooked && w.askId ? w : null;
+        }, 10000, `${first} is the first row`);
+      const w = await shows('Red');
+      const after = [{ ...QUESTIONS[0], options: ['Blue', 'Red', 'Green'].map((label) => ({ label })) }, QUESTIONS[1]];
+      if (hooked) ah.tmux('set-option', '-w', '-t', id, '@ah-ask', JSON.stringify({ kind: 'choice', text: 'Pick a color', questions: after }));
+      replaceAsk(ah, id);
+      const next = await shows('Blue');
+      assert.equal(next.ask.text, w.ask.text, 'the same words');
+      const question = 'Pick a color';
+      const whole = { answers: [{ picked: [1] }, { picked: [0] }] };
+      const one = { current: { question, answer: { picked: [1] } } };
+      for (const body of [whole, one, { chat: true, question }]) {
+        const late = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { ...body, prompt: w.askId } });
+        assert.deepEqual([late.status, late.json().code], [409, 'prompt_changed'], late.body);
+      }
+      await sleep(300);
+      assert.equal(keys(log), '', 'nothing typed');
+      const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { ...(hooked ? whole : one), prompt: next.askId } });
+      assert.equal(ok.status, 200, ok.body);
+      await until(() => keys(log).startsWith('2'), 5000, 'the row it was for');
+    } finally {
+      await cleanup(ah);
+    }
+  });
+
+test('ticking boxes and moving the cursor in a question leaves it the same prompt', async () => {
+  const { ah, id, log, window } = await dialogSession('multi2', { kind: 'choice', text: 'Pick toppings', questions: [QUESTIONS[1]] });
+  try {
+    const w = await until(async () => {
+      const w = await window();
+      return w?.ask?.questions && w.askId ? w : null;
+    }, 10000, 'the question, untouched');
+    ah.tmux('send-keys', '-t', id, '2', 'Down');
+    const ticked = await until(async () => {
+      const w = await window();
+      return w?.ask?.dialog?.options[1].checked ? w : null;
+    }, 10000, 'a box ticked in the terminal');
+    assert.ok(keys(log), 'typed there');
+    assert.notEqual(ticked.ask.dialog.cursor, w.ask.dialog.cursor, 'and the cursor moved');
+    assert.equal(ticked.ask.questions, undefined, 'answered from the screen now');
+    assert.equal(ticked.askId, w.askId);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a hook stuck on "waiting" over a screen with no prompt does not hold "needs you"', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   const ah = await startAh({
