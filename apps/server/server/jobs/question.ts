@@ -1,6 +1,7 @@
 // A decision that asks more than go or stop: one of a few options, or an answer in your own
 // words (docs/spec/13-conductor.md, CND-4). Pure: what may be asked, and what an answer means.
 import { JobError } from './error.ts';
+import { ahSays, type MessageFrom } from '../envelope.ts';
 
 export type Question = {
   /** What you choose from, as short labels. */
@@ -71,11 +72,16 @@ export function answerTo(q: Question, said: AnswerInput): Answered {
 /** The answer as a follow-up quotes it (`{{answer}}`): what you chose or wrote, and your note. */
 export const answerWords = (a: Partial<Answered>): string | null => (a.answer ? [a.answer, a.note].filter(Boolean).join('\n') : null);
 
-/** What the session that asked is told, by ah: typed into it, or queued behind its turn. */
-export function tellAsker(runId: string, title: string, a: Partial<Answered>): string {
-  const q = `question ${runId} ("${title}")`;
-  const note = a.note ? `\nThey added: ${a.note}` : '';
-  if (a.decision === 'expired') return `[ah] No answer to your ${q}: the time you gave it ran out. Go on with your best judgment, and say what you assumed.`;
-  if (a.decision === 'declined') return `[ah] The user closed your ${q} without choosing.${note}\nGo on with your best judgment, or leave out what depended on it.`;
-  return a.choice ? `[ah] The user answered your ${q}: ${a.choice}${note}` : `[ah] The user answered your ${q}:\n${a.answer ?? ''}${note}`;
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/**
+ * What the session that asked is told, by ah: typed into it, or queued behind its turn. An answer
+ * is your words alone; which question it's to goes in its tag (server/envelope.ts).
+ */
+export function tellAsker(asker: string, runId: string, title: string, a: Partial<Answered>): { text: string; from: MessageFrom } {
+  const about = { question: oneLine(title), run: runId };
+  if (a.decision === 'expired') return { text: `Your question "${about.question}" got no answer in the time you gave it. Go on with your best judgment, and say what you assumed.`, from: ahSays(asker, { kind: 'event', event: 'expired', ...about }) };
+  const note = a.note ? `\n\nNote: ${a.note}` : '';
+  if (a.decision === 'declined') return { text: `Your question "${about.question}" was closed without an answer. Go on with your best judgment, or leave out what depended on it.${note}`, from: ahSays(asker, { kind: 'event', event: 'closed', ...about }) };
+  return { text: `${a.answer ?? a.choice ?? ''}${note}`, from: ahSays(asker, { kind: 'answer', ...about }) };
 }

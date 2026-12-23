@@ -270,6 +270,7 @@ test("a conversation that opens with another session's message in ah's tag is a 
   assert.equal(promptTitle(`\n\n<pasted_content id="075c">\n${message}\n</pasted_content>`), 'Fix the flickering lamp.', 'as Claude Code has it: pasted');
   assert.equal(promptTitle(`${tag}\n<system-reminder>x</system-reminder>\n</ah-message>`), null, 'its words are still what counts');
   assert.equal(promptTitle('<ah-message-ish>x'), null, 'not our tag');
+  assert.equal(promptTitle('<ah-message kind="answer" session="eb1be01e" title="Agent House" by="ah" question="Which &quot;db&quot;?" run="jr-0a1b2c3d" sig="x">\nSQLite\n</ah-message>'), 'Which "db"?', 'your answer is no prompt: what it answers names the conversation, which is still found');
   const dir = await mkdtemp(join(tmpdir(), 'ah-claude-'));
   const file = join(dir, 'worker1.jsonl');
   const lines = [

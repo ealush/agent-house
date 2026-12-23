@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { causeOf, Interruptions, INTERRUPTED, lastStep, noteFor, stepOf, type Interrupted, type InterruptionDeps } from './interruptions.ts';
+import { unwrapMessage } from './envelope.ts';
 import type { QueueItem } from './queue.ts';
 import type { SessionRecord } from './registry.ts';
 
@@ -29,7 +30,7 @@ test('what cut a session off: the server, a restart, a closed window, or nothing
 test('the note says what happened, when, and the last step; it asks to check before going on', () => {
   const i: Interrupted = { cause: 'tmux_server', at: 1_794_663_485, lastSeenAt: 1_794_663_484, incident: 'x', lastStatus: 'busy', midTurn: true };
   const note = noteFor(i, 'you called Bash ("npm test")');
-  assert.match(note, /^\[ah\] This session was interrupted at \w{3} \w{3} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}: the tmux server it ran in stopped while you were working/);
+  assert.match(note, /^This session was interrupted at \w{3} \w{3} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}: the tmux server it ran in stopped while you were working/);
   assert.match(note, /The last step recorded: you called Bash \("npm test"\)\./);
   assert.match(note, /Check the state of whatever you were in the middle of/);
   assert.ok(!note.includes('\n'), 'one line');
@@ -194,7 +195,9 @@ test('restoring: mid-turn ones first, told before their queued prompts; idle one
   assert.deepEqual(b.resumed, ['a', 'b'], 'mid-turn first');
   assert.deepEqual(out.restored.map((r) => [r.uid, r.noted]), [['a', true], ['b', false]]);
   assert.deepEqual(b.queues.get('a')!.map((q) => q.id.startsWith('interrupted-') ? 'note' : q.id), ['note', 'q1'], 'the note goes before your prompt; your prompt is kept');
-  assert.match(b.queues.get('a')![0].text, /^\[ah\] This session was interrupted/);
+  const note = unwrapMessage(b.queues.get('a')![0].text)!;
+  assert.deepEqual(note.from, { kind: 'event', event: 'interrupted', session: 'a', title: 'Agent House', by: 'ah' }, 'said by ah, not by you');
+  assert.match(note.body, /^This session was interrupted/);
   assert.equal(b.queues.get('b'), undefined, 'nothing typed into a session that had finished');
   assert.deepEqual(b.settled, ['a', 'b'], 'recovery stops waiting on them');
   assert.deepEqual(x.list(), []);

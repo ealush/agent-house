@@ -24,6 +24,7 @@ import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
 import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
+import { ahSays } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
@@ -773,8 +774,8 @@ export class Scheduler {
     // Typed into a prompt it would answer that instead: it goes in once the prompt is gone.
     if (windows.find((w) => w.uid === asker)?.status === 'waiting') return this.later(run, 'the session that asked is waiting on a prompt');
     const { decision, choice, answer, note } = parse<Partial<Answered>>(run.outcomeJson, {});
-    const text = tellAsker(run.id, putTo(run, actionOf(job.actionJson))!.title, { decision, choice, answer, note });
-    const asked: Asked = { name: job.name, createdBy: job.createdBy, action: { kind: 'send', target: asker, text } };
+    const { text, from } = tellAsker(asker, run.id, putTo(run, actionOf(job.actionJson))!.title, { decision, choice, answer, note });
+    const asked: Asked = { name: job.name, createdBy: job.createdBy, action: { kind: 'send', target: asker, text }, from };
     try {
       await this.act(await this.setRun(run.id, { deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), asked }) }), job, undefined, windows);
     } catch (err) {
@@ -905,7 +906,15 @@ export class Scheduler {
     // it the message still goes, as the host's plain text.
     const about = action.about && (job.createdBy.startsWith('system:') || job.createdBy === `session:${uid}`) ? await this.fill(action.about, run).then((ref) => this.deps.resolveTarget(ref)).catch(() => null) : null;
     const event = about && action.event ? await this.fill(action.event, run).catch(() => null) : null;
-    return { ...by, action: { kind: 'send', target: uid, text }, ...(about ? { from: { kind: 'event', session: about, ...(event ? { event } : {}) } } : {}) };
+    const from: Sender | null = about ? { kind: 'event', session: about, ...(event ? { event } : {}) } : this.ownWords(run, job, uid);
+    return { ...by, action: { kind: 'send', target: uid, text }, ...(from ? { from } : {}) };
+  }
+
+  /** What a session (or a Chief's own watch) set to be said to itself comes from ah, on time or after your decision: you didn't type it. */
+  private ownWords(run: RunRow, job: JobRow, target: string): Sender | null {
+    if (jobSession(job.createdBy) !== target) return null;
+    const put = decided(run) ? putTo(run, actionOf(job.actionJson)) : null;
+    return ahSays(target, put ? { kind: 'event', event: 'decided', question: put.title, run: run.id } : { kind: 'event', event: 'scheduled' });
   }
 
   /** Asks for what the run is to do: `action`, or what it already asked for, when it did. */
@@ -922,12 +931,12 @@ export class Scheduler {
       await this.accepted(run, { launchedAt: now(), queuedAt: now(), outcome: 'queued' });
     } else {
       const { target: uid, text } = asked.action;
+      const from = asked.from;
       const again = before.unsureAt !== undefined;
       // Asked again: what it looks for may have come since it was first asked.
       const mark = again ? (before.mark ?? 0) : ((await this.deps.readTranscript(uid, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0);
-      run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark, text: needle(text) }) });
+      run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark, text: from?.run ?? needle(text) }) });
       const jobActor = jobSession(asked.createdBy);
-      const from = asked.from;
       // The same "finished" as the last one told about that session, and nothing said there since
       // (an agent pausing for its own subagents, a wake ah can't tell from a turn): not told again.
       const told = from?.kind === 'event' && from.event === 'idle' ? `${uid}\0${from.session}` : null;
@@ -1534,7 +1543,8 @@ export class Scheduler {
         // The session started but its prompt is nowhere: not queued, not typed, not in the
         // transcript. Queue it again under the same id (a second copy can't be queued).
         await adopt();
-        await this.deps.send(uid!, asked ? act.prompt : await this.fill(act.prompt, run), run.id).catch(() => {});
+        const by = jobSession(job.createdBy);
+        await this.deps.send(uid!, asked ? act.prompt : await this.fill(act.prompt, run), run.id, null, by ? { kind: 'message', session: by } : undefined).catch(() => {});
         await this.setDelivery(run, { acceptedAt: now(), outcome: 'queued' });
         resumed++;
         continue;

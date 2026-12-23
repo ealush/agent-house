@@ -126,7 +126,7 @@ const claudeLine = (type, content, extra = {}) => {
 const codexLine = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: now(), type, payload }) + '\n');
 
 function prompt(text) {
-  if (process.env.FAKE_HARNESS_LOG) appendFileSync(process.env.FAKE_HARNESS_LOG, `${kind} ${id} ${JSON.stringify(text.split('\n')[0].slice(0, 120))}\n`);
+  if (process.env.FAKE_HARNESS_LOG) appendFileSync(process.env.FAKE_HARNESS_LOG, `${kind} ${id} ${JSON.stringify(firstLine(text).slice(0, 120))}\n`);
   if (kind === 'claude') claudeLine('user', text);
   else codexLine('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 }
@@ -237,15 +237,19 @@ let eatEnter = !!process.env.FAKE_HARNESS_EAT_ENTER;
 let busy = false;
 const queue = [];
 
+/** A message ah typed for another session, or for itself (server/envelope.ts), opens with its tag: its words are what it says. */
+function firstLine(text) {
+  const lines = text.trim().split('\n');
+  return (/^<ah-message[\s>]/.test(lines[0]) ? lines[1] ?? '' : lines[0]).trim();
+}
+
 function submit(text) {
   if (!text.trim()) return;
   if (busy) return void queue.push(text);
   busy = true;
   state('working');
   prompt(text);
-  // A message ah typed for another session (server/envelope.ts) opens with its tag: its words are what it says.
-  const lines = text.trim().split('\n');
-  const first = (/^<ah-message[\s>]/.test(lines[0]) ? lines[1] ?? '' : lines[0]).trim();
+  const first = firstLine(text);
   const slow = first.match(/^SLOW (\d+)/);
   const limit = first.match(/^RATELIMIT (\d+)/);
   const crash = first.match(/^CRASH(?: (\d+))?/);

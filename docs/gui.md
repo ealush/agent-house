@@ -68,6 +68,17 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   agent mark and name (a chip that opens it), events folded to a line, never as
   your bubble, your prompts' rail or your recent prompts. Only a tag carrying
   this host's HMAC counts; one typed by hand stays your message, as typed.
+- **What ah says itself is ah's.** The same tag with `by="ah"` (`messageFrom` v2, title "Agent
+  House"):
+  - `kind="answer"`: your answer to the session's question (`question`, `run`). To the agent it's the one tag that is your word: its `means` says so, and so do the
+    playbooks. A session can't make one: its own tags are defused before they're typed, and the feed
+    believes only a signed one.
+  - `kind="event"` is ah's own word: a question that `expired` or that you `closed`,
+    a session `interrupted` and restarted or told to `continue`, a message it `scheduled` to itself or
+    that you `decided` on, `mail` of yours waiting.
+
+  None is a prompt of yours: not in the rail, recent prompts, titles, or your side of search. A
+  machine whose ah is older gets answers as an event it can sign.
 - **A turn nobody sent isn't yours**: Claude Code's background-task notices, other agents' reports and
   its own scheduled prompts are left out by the origin it records with each (`origin`, `turnOrigin`),
   never by how they read. A turn that doesn't say, or says something unknown, stays your message.

@@ -6,6 +6,7 @@ import { checkMailSend, hierarchyRelation, isAncestor, siblingGroupOf, type Supe
 import type { MailboxStore } from './mailbox.ts';
 import type { TaskStore } from './tasks.ts';
 import type { Sender } from '../core.ts';
+import { ahSays } from '../envelope.ts';
 
 /** How much of a mail its wake-up note carries: the rest is a command away. */
 const MAIL_PREVIEW = 600;
@@ -132,8 +133,8 @@ export async function fleetApi(
         ? msg.body.length > MAIL_PREVIEW
           ? `${clip(msg.body, MAIL_PREVIEW)}\n\n(It goes on: ah mail show ${msg.id})`
           : msg.body || `(No words: ah mail show ${msg.id})`
-        : `[ah mail ${msg.id}${msg.subject ? ` · ${msg.subject}` : ''}] Read with: ah mail inbox self`;
-      const from: Sender | undefined = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : undefined;
+        : `You have mail${msg.subject ? `: ${msg.subject}` : ''}. Read it with: ah mail show ${msg.id}`;
+      const from: Sender | undefined = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : ahSays(msg.toUid, { kind: 'event', event: 'mail', mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) });
       await o.wake(msg.toUid, note, actor, from).catch(() => {});
     }
     return send(res, 201, msg);

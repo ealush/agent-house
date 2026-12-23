@@ -134,8 +134,8 @@ export const FEATURES: Record<string, number> = {
   houseUpdate: 1,
   /** POST /api/sessions/:uid/move: the plan's `prepare` (what the other machine would make for it when it has no folder: its checkout, cloned from its remote; its worktree, on its branch at its commit; or a folder) and `prepare: true`, which makes it before the session stops and takes it back when the move doesn't happen (server/migrate/prepare.ts). */
   movePrepare: 1,
-  /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). */
-  messageFrom: 1,
+  /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. */
+  messageFrom: 2,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
 };

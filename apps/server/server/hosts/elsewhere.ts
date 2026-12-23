@@ -13,7 +13,7 @@ import { type Registry, type SessionRecord } from '../registry.ts';
 import type { HistoryItem, WindowView } from '../sessions.ts';
 import type { ControlAction } from '../supervision.ts';
 import { answerOf, fingerprint, NotAsked, type Launches, type LaunchRow } from './launches.ts';
-import { wrapMessage, type MessageFrom } from '../envelope.ts';
+import { forOlderHost, wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
 import { lacking } from './offers.ts';
@@ -837,6 +837,7 @@ export class Elsewhere {
   async say(uid: string, m: { text: string; from: MessageFrom | null; enter: boolean; id?: string } & Decided): Promise<Record<string, unknown>> {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
+    if (m.from && (this.d.hosts.get(rec.hostId!)?.info?.features.messageFrom ?? 0) < 2) m = { ...m, ...forOlderHost(m.from, m.text) };
     const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);

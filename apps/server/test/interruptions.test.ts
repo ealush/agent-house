@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { cleanup, http, until } from './helpers.ts';
 import { launch, say, startBed, transcriptFile, windows } from './fake-agents.ts';
 
-const NOTE = 'Got: [ah] This session was interrupted';
+const NOTE = 'Got: This session was interrupted';
 const textOf = (ah: { dir: string }, harnessId: string) => {
   const f = transcriptFile(ah, harnessId);
   return f ? readFileSync(f, 'utf8') : '';

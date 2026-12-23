@@ -66,11 +66,12 @@ export type Widget = { type: string; [key: string]: unknown };
  * Who a message is from, as an entry carries it (`Entry.from`, written by server/envelope.ts):
  * - `event`: the host, about `session` (it finished its turn, it's waiting);
  * - `message`: `session` sent it (`session_send`, `ah send`, a job it scheduled);
- * - `mail`: `session` left mail; this is its wake-up note.
+ * - `mail`: `session` left mail; this is its wake-up note;
+ * - `answer`: your answer to a question `session` asked, typed in by ah: your words, not a prompt.
  */
 export type MessageFrom = {
-  kind: 'event' | 'message' | 'mail';
-  /** The session it's from (`message`, `mail`) or about (`event`). */
+  kind: 'event' | 'message' | 'mail' | 'answer';
+  /** The session it's from (`message`, `mail`) or about (`event`); the one it was typed into, for ah's own (`by`). */
   session: string;
   /** That session's title when it was sent. */
   title?: string;
@@ -80,12 +81,20 @@ export type MessageFrom = {
   role?: string;
   /** The Space it's in. */
   space?: string;
-  /** What happened, for an `event`: `idle` (finished its turn), `waiting`, … */
+  /** What happened, for an `event`: `idle` (finished its turn), `waiting`, … ah's own (`by`):
+   *  `expired`, `closed` (its question), `interrupted`, `continue` (recovery), `scheduled` (a job
+   *  it set itself), `decided` (what it set to follow a decision of yours), `mail`. */
   event?: string;
   /** A mail's subject. */
   subject?: string;
   /** A mail's id. */
   mail?: string;
+  /** `ah`: Agent House says this itself, not another session. Then `title` is "Agent House". */
+  by?: 'ah';
+  /** The question it's about (`answer`, `expired`, `closed`, `decided`), on one line. */
+  question?: string;
+  /** That question's run (GET /api/jobs/runs/:id). */
+  run?: string;
 };
 
 /** Server → client stream messages (SSE event name = `type`). */

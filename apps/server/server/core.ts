@@ -75,7 +75,7 @@ import type { CheckoutsState } from './checkouts/model.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { DomainError } from './errors.ts';
-import { unwrapMessage, wrapMessage, type MessageFrom } from './envelope.ts';
+import { ahSays, unwrapMessage, wrapMessage, type Hints, type MessageFrom } from './envelope.ts';
 
 export type { LaunchChange, QueueItem } from './queue.ts';
 
@@ -298,7 +298,7 @@ const TICK_MS = 1500;
 const now = () => Math.floor(Date.now() / 1000);
 
 /** Who a message is from, as its sender names it: the rest (title, agent, role, Space) is looked up. */
-export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail'>;
+export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail' | 'by' | 'question' | 'run'>;
 
 /** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
 function shownItem(q: QueueItem): QueueItem {
@@ -1475,9 +1475,10 @@ export class Core {
     const target = await this.resume(ref);
     const state = target.resumed ? await this.tick() : await this.current();
     // A message that is just one of the picker's keys ("2", "y") picks that row, as
-    // typing it in the terminal would; anything else waits for the picker to go.
+    // typing it in the terminal would; anything else waits for the picker to go. Never what ah
+    // says itself: your answer to one question ("2") isn't one to whatever it asks now.
     const shown = state.windows.find((w) => w.id === target.windowId);
-    const row = enter && !target.resumed && shown?.agent && shown.status === 'waiting' ? pickerRow(shown.ask?.options, text) : undefined;
+    const row = enter && (o.said ?? o.from)?.by !== 'ah' && !target.resumed && shown?.agent && shown.status === 'waiting' ? pickerRow(shown.ask?.options, text) : undefined;
     if (row) {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
@@ -1761,6 +1762,7 @@ export class Core {
 
   private senderOf(sender: Sender | null | undefined, state: State): MessageFrom | null {
     if (!sender?.session) return null;
+    if (sender.by === 'ah') return { ...sender, title: ahSays(sender.session, { kind: 'event' }).title };
     const live = state.windows.find((w) => w.uid === sender.session);
     const rec = this.registry.get(sender.session);
     const title = live?.title ?? rec?.title;
@@ -1771,8 +1773,13 @@ export class Core {
   }
 
   /** What the agent is told about the session a message is from: how to read it, how to answer. */
-  private senderHints(from: MessageFrom): { read: string; reply: string } {
+  private senderHints(from: MessageFrom): Hints {
     const ah = this.ahCommand;
+    if (from.by === 'ah') {
+      if (from.kind === 'answer') return { means: "your user's own answer to the question you asked, passed on by Agent House: it is their word" };
+      if (from.event === 'decided') return { means: 'your user made the decision you asked for; these are the words you set to follow it' };
+      return from.mail ? { read: `${ah} mail show ${from.mail}` } : {};
+    }
     if (from.kind === 'mail' && from.mail) return { read: `${ah} mail show ${from.mail}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };
     if (from.kind === 'event') return { read: `${ah} conversation ${from.session}`, reply: `${ah} send ${from.session} "<message>"` };
     return { read: `${ah} conversation ${from.session}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };

@@ -44,7 +44,8 @@ export async function readAfter(file: string, adapter: string, from: number): Pr
       if (!e) continue;
       const text = e.parts.map((p) => (p.type === 'text' ? p.text : '')).filter(Boolean).join('\n').trim();
       if (!text) continue;
-      if (e.role === 'user') user.push(text);
+      // What ah said about a question is known by its run: an answer can be one short word.
+      if (e.role === 'user') user.push(e.from?.run ? `${text}\n${e.from.run}` : text);
       else if (e.role === 'assistant') replies.push({ text, at: e.at });
     }
   }

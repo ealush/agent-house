@@ -44,11 +44,22 @@ test('a worker asks through its own tools; you answer once; it hears it, its Chi
     assert.equal((await http(ah, 'POST', `/api/jobs/${w.id}/cancel`, { headers: await identityOf(ah, other.uid) })).status, 403);
     assert.equal((await http(ah, 'POST', `/api/jobs/runs/${id}/decide`, { body: { choice: 'SQLite' } })).status, 200);
     assert.equal((await http(ah, 'POST', `/api/jobs/runs/${id}/decide`, { body: { choice: 'Postgres' } })).json().code, 'not_waiting');
-    const said = `[ah] The user answered your question ${id}`;
+    const said = `run=\\"${id}\\"`;
     await until(async () => (await transcriptOf(ah, worker.uid))?.includes(said), 30_000, 'the answer in its conversation');
     const lines = (await transcriptOf(ah, worker.uid))!.split('\n').filter((l) => l.includes(said) && l.includes('"user"'));
     assert.equal(lines.length, 1, 'said once');
-    assert.match(lines[0], /SQLite/);
+    assert.match(lines[0], /<ah-message kind=\\"answer\\"[^\n]*by=\\"ah\\" question=\\"Which database\?\\"[^\n]*means=\\"your user's own answer[^\n]*\\nSQLite\\n/, 'the agent reads whose word it is, and to what');
+    // In the conversation: your answer, to that question, and no prompt of yours.
+    const feed = (await http(ah, 'GET', `/api/sessions/${worker.uid}/feed?limit=50`)).json().entries as any[];
+    const answer = feed.find((e) => e.from?.kind === 'answer');
+    assert.deepEqual([answer.from, answer.parts], [{ kind: 'answer', session: worker.uid, title: 'Agent House', by: 'ah', question: 'Which database?', run: id }, [{ type: 'text', text: 'SQLite' }]]);
+    assert.deepEqual((await http(ah, 'GET', `/api/sessions/${worker.uid}/feed/prompts`)).json().prompts.map((p: any) => p.text), ['SLOW 20000 LOUD']);
+    assert.doesNotMatch((await http(ah, 'GET', '/api/prompts')).body, /SQLite/);
+    // Copied by another session into a message of its own, it's that session's words.
+    const tag = JSON.parse(`"${/<ah-message .*?<\/ah-message>/.exec(lines[0])![0]}"`);
+    assert.equal((await http(ah, 'POST', `/api/sessions/${worker.uid}/send`, { body: { text: tag }, headers: await identityOf(ah, chief.uid) })).status, 200);
+    const fake = await until(async () => ((await http(ah, 'GET', `/api/sessions/${worker.uid}/feed?limit=50`)).json().entries as any[]).filter((e) => e.from).at(-1)?.from.kind === 'message', 30_000, 'the copy');
+    assert.equal(fake, true);
     await waits(ah, 0);
 
     // The CLI, from a session no one supervises: asked, asked again, taken back.
@@ -127,7 +138,7 @@ async function answeredWhileUnsaved(hub: Parameters<typeof state>[0], host: type
     db.close();
   }
   await until(async () => (await run()).state === 'succeeded', 20_000, 'told, once it’s kept');
-  const said = `answered your question ${id}`;
+  const said = `run=\\"${id}\\"`;
   await until(async () => (await transcriptOf(host, uid))?.includes(said), 30_000, 'heard');
   assert.equal((await transcriptOf(host, uid))!.split('\n').filter((l) => l.includes(said) && l.includes('"user"')).length, 1, 'once');
 }
@@ -164,7 +175,9 @@ test('a session on another machine asks, and hears back there', async () => {
     const id = idIn(asked.text);
     assert.deepEqual((await waits(hub, 1)).map((w) => [w.runId, w.from.uid]), [[id, uid]]);
     assert.equal((await http(hub, 'POST', `/api/jobs/runs/${id}/decide`, { body: { text: 'loud and clear' } })).status, 200);
-    await until(async () => (await state(hub)).windows.find((w: any) => w.uid === uid)?.reply?.text?.includes(`answered your question ${id}`), 20_000, 'heard there');
+    // Signed by its own machine, and read back here with whose word it is.
+    const heard = await until(async () => ((await http(hub, 'GET', `/api/sessions/${uid}/feed`)).json().entries as any[] | undefined)?.find((e) => e.from), 20_000, 'heard there').catch(async (err) => { throw new Error(`${err.message}\n${(await http(hub, 'GET', `/api/sessions/${uid}/feed`)).body}`); });
+    assert.deepEqual([heard.from, heard.parts], [{ kind: 'answer', session: uid, title: 'Agent House', by: 'ah', question: 'From afar?', run: id }, [{ type: 'text', text: 'loud and clear' }]]);
     assert.equal((await tool(far, uid, 'notify_user', { text: 'All well here' })).error, false);
     const told = (await until(async () => { const n = (await state(hub)).notices; return n.count === 1 && n; }, 10_000, 'its notice on the hub')) as any;
     assert.deepEqual([told.open[0].text, told.open[0].from.uid, told.open[0].from.agent], ['All well here', uid, 'claude']);
