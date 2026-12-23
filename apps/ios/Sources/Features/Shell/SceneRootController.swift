@@ -1399,7 +1399,9 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         guard let row = session.row else {
             return AttributedString(session.isLive ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
         }
-        var word = AttributedString(row.word.said ?? "")
+        // What it asks is on its card, and the button at the foot says so when that's out of sight.
+        let onCard = row.word == .needsYou && session.surface == .gui && session.hasGUI && AskRow.shows(session)
+        var word = AttributedString(onCard ? "" : row.word.said ?? "")
         if let note = scene.connectionNote(session.key) {
             // Its status is as of the last word from the host: say that instead.
             word = AttributedString(note)
