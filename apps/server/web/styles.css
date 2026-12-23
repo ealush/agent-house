@@ -2016,12 +2016,8 @@ a.side-session {
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: 8px 0 0 10px;
-  background: var(--surface);
-}
-
-/* The terminal itself stays dark in both UI themes, so its gutter does too. */
-:root[data-theme='light'] .term-wrap {
+  padding: 12px 0 0 12px;
+  /* The terminal's own ground, dark in both themes, to every edge: no frame round it. */
   background: var(--term-bg, var(--sunken));
 }
 
@@ -2029,7 +2025,6 @@ a.side-session {
 .narrow .term-wrap {
   margin: 0;
   padding: 4px 2px 0 6px;
-  background: var(--term-bg, var(--sunken));
   border-top: 1px solid var(--line);
 }
 
@@ -2331,8 +2326,9 @@ a.side-session {
 .keybar {
   flex: none;
   display: flex;
-  gap: 6px;
-  padding: 8px 8px calc(6px + var(--safe-pad));
+  gap: 4px;
+  padding: 8px 8px calc(8px + var(--safe-pad));
+  background: var(--term-bg, var(--sunken));
   overflow-x: auto;
   scrollbar-width: none;
   touch-action: pan-x pinch-zoom;
@@ -2344,11 +2340,12 @@ a.side-session {
 
 .key {
   flex: none;
-  min-width: 42px;
-  height: 40px;
-  padding: 0 11px;
+  /* As tall as a finger, and narrow enough that esc to ^C fit a phone without sliding. */
+  min-width: 40px;
+  height: 44px;
+  padding: 0 10px;
   border-radius: 10px;
-  border: 1px solid var(--line);
+  border: 0;
   background: var(--raised);
   font: 500 var(--type-13) var(--mono);
   font-variant-ligatures: none;
