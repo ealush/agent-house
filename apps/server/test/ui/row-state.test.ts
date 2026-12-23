@@ -4,7 +4,7 @@
 // it's back when nobody is at the row, also when a click left the focus there.
 // AH_UI_SHOTS=<dir> saves screenshots.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -69,6 +69,36 @@ const look = (row: Locator) => row.evaluate((r) => {
     silent: says.filter((e) => getComputedStyle(e).visibility === 'hidden').length,
     ground: box(r),
   };
+});
+
+test('Tab, a press and a finger have only what they change styled again, however long the page', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const css = readdirSync(join(dist, 'assets')).filter((f) => f.endsWith('.css')).map((f) => readFileSync(join(dist, 'assets', f), 'utf8'));
+  await page.setContent(`<!doctype html><html><head>${css.map((c) => `<style>${c}</style>`).join('')}</head><body><div class="side-row"><a class="side-session" href="#"><span class="side-text">One</span><span class="status-mark"></span></a><button class="row-more" aria-expanded="false">More</button></div>${'<div class="msg"><p>Words <code>x</code></p></div>'.repeat(1000)}</body></html>`);
+  const cdp = await ctx.newCDPSession(page);
+  /** How many elements the browser styled again for this. */
+  const styled = async (change: () => void) => {
+    const events: Array<{ name: string; args: { elementCount?: number } }> = [];
+    const more = (e: { value: unknown[] }) => void events.push(...(e.value as typeof events));
+    cdp.on('Tracing.dataCollected', more);
+    const over = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
+    await cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
+    await page.evaluate(change);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await cdp.send('Tracing.end');
+    await over;
+    cdp.off('Tracing.dataCollected', more);
+    return events.filter((e) => e.name === 'UpdateLayoutTree').reduce((n, e) => n + (e.args.elementCount ?? 0), 0);
+  };
+  assert.ok((await styled(() => document.body.style.setProperty('font-size', '15px'))) > 3000, 'the count sees a change of everything');
+  const counts = {
+    'Tab was used': await styled(() => void (document.documentElement.dataset.tabbed = '')),
+    'a press after it': await styled(() => void delete document.documentElement.dataset.tabbed),
+    'a menu opens': await styled(() => document.querySelector('.row-more')!.setAttribute('aria-expanded', 'true')),
+  };
+  for (const [what, n] of Object.entries(counts)) assert.ok(n < 100, `${what}: ${n} elements styled again`);
+  await ctx.close();
 });
 
 for (const [width, scheme] of [[224, 'dark'], [264, 'light'], [264, 'dark'], [420, 'light']] as const) {
