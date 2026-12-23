@@ -1,0 +1,92 @@
+# Command line
+
+`ah` does what the apps do, from a terminal. `ah help` lists every command and option. The full reference
+is in the [CLI spec](spec/09-cli.md).
+
+**A target** is a session's title or the start of it, its ID, its tmux window ID (`@12`), or `self` for the
+session you're in. Most commands take `--json`.
+
+## Every day
+
+```bash
+ah list                                  # live sessions
+ah new claude --cwd ~/code/app --prompt "Fix the flaky login test"
+ah attach "flaky login"                  # open it in this terminal
+ah send "flaky login" "Also check Safari"   # typed now, or queued if it's busy
+ah read "flaky login" --last             # its last reply
+ah answer "flaky login" yes              # allow what it's asking
+ah stop "flaky login"                    # stop this turn
+ah resume "flaky login"                  # bring back one that ended
+ah terminate "flaky login"               # end it. The conversation stays in history
+```
+
+`ah new` takes an [agent's](agents.md#built-in) ID, such as `claude`, `codex`, `gemini` or `shell`.
+`ah harnesses` lists them with their models and permission modes.
+
+| Option of `ah new` | What it does |
+|---|---|
+| `--worktree`, `--no-worktree` | its own branch and folder, or not |
+| `--mode plan\|ask\|edits\|auto\|bypass` | how much it may do without asking |
+| `--model M`, `--effort E` | which model, and how hard it thinks |
+| `--on HOST` | run it on [another computer](features.md#several-computers) |
+
+## See what's going on
+
+```bash
+ah show <target>          # everything about a session
+ah conversation <target>  # what was said and done
+ah diff <target>          # uncommitted changes
+ah queue <target>         # waiting messages
+ah search "rate limit"    # every session and chat
+ah usage --days 7         # tokens and estimated cost
+ah watch                  # live events from all sessions
+```
+
+## Schedule work
+
+```bash
+# every weekday at 9
+ah job add --name triage --launch claude --cwd ~/code/app \
+  --prompt "Sort the new issues" --cron "0 9 * * 1-5"
+
+# when a session finishes its turn
+ah job add --name review --send reviewer --text "Review the diff" --when-idle "flaky login"
+
+ah jobs                   # what's next, running or waiting for you
+ah job pause <id>         # also: show, resume, run, cancel, edit
+```
+
+## Let agents drive agents
+
+An agent in a session can run `ah` too. These are the building blocks:
+
+```bash
+ah new codex --name reviewer --cwd ~/code/app
+ah send reviewer "Review the diff on this branch" && ah wait reviewer && ah read reviewer --last
+
+ah ask "Ship it?" --option "Yes" --option "Wait"    # a question in your Inbox. The answer comes back
+ah notify "The release is out"                      # tells you, and needs no answer
+```
+
+- `ah wait <target>` returns when the session finishes, needs input or ends.
+- `ah mail` leaves messages for other sessions, and `ah tasks` keeps a shared task list.
+- `ah supervise` sets which session manages which.
+- Claude Code, Codex and others get the same abilities as tools, through a built-in MCP server.
+
+## Look after the host
+
+| Command | What it does |
+|---|---|
+| `ah doctor` | says what's missing, and the command that fixes it |
+| `ah setup` | does what `ah doctor` found missing |
+| `ah update` | updates Agent House, and goes back if the new version fails |
+| `ah auth code` | makes a one-time code for a new device |
+| `ah auth status` | lists passkeys, signed-in devices and recent activity |
+| `ah auth password` | sets an optional master password |
+| `ah hooks install` | connects Claude Code and Codex |
+| `ah hosts` | other computers. `ah hosts pair` adds one |
+| `ah move <target> --to HOST` | moves a session to another computer |
+| `ah checkouts` | branches and folders agents are using, and their size |
+| `ah recovery`, `ah restore` | sessions that hit a limit or were cut off |
+
+`--host <peer>` runs any command on [another computer](configuration.md#peers).
