@@ -274,13 +274,17 @@ struct APIClient: Sendable {
     func files(_ uid: String, query: String) async throws -> [String] { try await call("GET", "\(s(uid))/files", query: [URLQueryItem(name: "q", value: query)]) }
     /// The @ completion's files under a folder, relative to it (`folderFiles`): a note's Space, which has no session to ask.
     func folderFiles(_ dir: String, query: String) async throws -> [String] { try await call("GET", "/api/fs/complete", query: there([URLQueryItem(name: "dir", value: dir), URLQueryItem(name: "q", value: query)])) }
-    func answerQuestions(_ uid: String, _ answers: [QuestionAnswer]) async throws { try await perform("POST", "\(s(uid))/questions", json: ["answers": answers]) }
-    func answerQuestion(_ uid: String, question: String, answer: QuestionAnswer) async throws {
-        try await perform("POST", "\(s(uid))/questions", json: CurrentQuestion(current: .init(question: question, answer: answer)))
+    /// Every question at once. The answers are row numbers, so `prompt` matters here as it does in
+    /// `answer`, and in the two below; a host that doesn't know it here ignores it.
+    func answerQuestions(_ uid: String, _ answers: [QuestionAnswer], prompt: String? = nil) async throws {
+        try await perform("POST", "\(s(uid))/questions", json: AllQuestions(answers: answers, prompt: prompt))
+    }
+    func answerQuestion(_ uid: String, question: String, answer: QuestionAnswer, prompt: String? = nil) async throws {
+        try await perform("POST", "\(s(uid))/questions", json: CurrentQuestion(current: .init(question: question, answer: answer), prompt: prompt))
     }
     /// The dialog's "Chat about this": declines its questions and hands the conversation back.
-    func chatAboutQuestions(_ uid: String, question: String?) async throws {
-        try await perform("POST", "\(s(uid))/questions", json: ChatAboutQuestions(question: question))
+    func chatAboutQuestions(_ uid: String, question: String?, prompt: String? = nil) async throws {
+        try await perform("POST", "\(s(uid))/questions", json: ChatAboutQuestions(question: question, prompt: prompt))
     }
     func queue(_ uid: String) async throws -> [QueueItem] { try await call("GET", "\(s(uid))/queue") }
     /// The queue after what the agent never took (`unsent` 1); positions in it aren't the queue's.
@@ -718,13 +722,16 @@ struct PreviewCookie: Codable, Equatable, Sendable {
 // MARK: - Request bodies
 
 private struct SendBody: Encodable { let text: String; let enter: Bool }
+private struct AllQuestions: Encodable { let answers: [QuestionAnswer]; let prompt: String? }
 private struct CurrentQuestion: Encodable {
     struct Current: Encodable { let question: String; let answer: QuestionAnswer }
     let current: Current
+    let prompt: String?
 }
 private struct ChatAboutQuestions: Encodable {
     let chat = true
     let question: String?
+    let prompt: String?
 }
 private struct LaunchChange: Encodable { let model: String?; let effort: String?; let mode: String?; var interrupt: Bool? = nil }
 private struct ModelsQuery: Encodable { let baseUrl: String; let apiKey: String?; let id: String? }

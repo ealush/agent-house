@@ -1501,6 +1501,11 @@ struct DemoHost {
     let token: String
 
     private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Any {
+        let data = try await read(method, path, body)
+        return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
+    }
+
+    private func read(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Data {
         var request = URLRequest(url: origin.appendingPathComponent(path))
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1511,7 +1516,7 @@ struct DemoHost {
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw NSError(domain: "DemoHost", code: status, userInfo: [NSLocalizedDescriptionKey: "\(method) \(path): \(status) \(String(decoding: data, as: UTF8.self))"]) }
-        return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
+        return data
     }
 
     func uid(_ title: String) async throws -> String {
@@ -1538,6 +1543,11 @@ struct DemoHost {
             try await Task.sleep(for: .milliseconds(250))
         }
         return false
+    }
+
+    /// What its terminal shows now.
+    func screen(_ title: String) async throws -> String {
+        String(decoding: try await read("GET", "/api/sessions/\(try await uid(title))/capture"), as: UTF8.self)
     }
 
     /// Each line as a message; while the first one's turn runs, the rest wait in the queue.

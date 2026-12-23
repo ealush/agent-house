@@ -1,7 +1,7 @@
 import XCTest
 
 /// Answering what an agent asks, by every way in, against a demo host (scripts/demo/host.mjs): what
-/// counts is that the agent got it, so each test asks the host whether it still waits.
+/// counts is which answer the agent got, so each test reads what the agent did with it.
 ///
 /// Skipped unless a demo host is given, as `ConversationLayoutUITests` (same variables):
 ///
@@ -43,7 +43,7 @@ final class AnswerUITests: XCTestCase {
         try await ask("/rotate")
         try open()
         try tap(answer("Yes"))
-        try await answered("Yes, tapped in the session")
+        try await answered("Yes, tapped in the session", .once)
     }
 
     func testNoInTheSession() async throws {
@@ -51,14 +51,14 @@ final class AnswerUITests: XCTestCase {
         try await ask("/rotate")
         try open()
         try tap(answer("No, and tell"))
-        try await answered("No, tapped in the session")
+        try await answered("No, tapped in the session", .declined)
     }
 
     func testYesOnTheInboxCard() async throws {
         try launch(touch: true)
         try await ask("/rotate")
         try tap(answer("Yes"))
-        try await answered("Yes, tapped on the Inbox's card")
+        try await answered("Yes, tapped on the Inbox's card", .once)
     }
 
     /// Two questions, one that takes one answer and one that takes several, then the check before they go.
@@ -70,7 +70,7 @@ final class AnswerUITests: XCTestCase {
         try tap(answer("Sign-ins"))
         try tap(app.buttons["Answer"].firstMatch)
         try tap(answer("Submit answers"))
-        try await answered("both questions answered")
+        try await answered("both questions answered", .questions("Postgres", "Sign-ins"))
     }
 
     // With a keyboard. XCUITest's Return and Esc never reach the app as key presses in a simulator
@@ -80,7 +80,14 @@ final class AnswerUITests: XCTestCase {
     func testADigitOnTheCard() async throws {
         try await askWithKeyboard()
         app.typeKey("1", modifierFlags: [])
-        try await answered("1 on the card")
+        try await answered("1 on the card", .once)
+    }
+
+    /// The middle one, which grants more than this once.
+    func testTheSecondDigitOnTheCard() async throws {
+        try await askWithKeyboard()
+        app.typeKey("2", modifierFlags: [])
+        try await answered("2 on the card", .always)
     }
 
     /// Space answers with the row the arrows are on, and there's none until one is pressed.
@@ -91,7 +98,7 @@ final class AnswerUITests: XCTestCase {
         guard try await host.isWaiting(Self.session) else { throw Failure("Space answered with no row picked") }
         app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey(.space, modifierFlags: [])
-        try await answered("Space on the card's first row")
+        try await answered("Space on the card's first row", .once)
     }
 
     /// Tapped, the box has the keyboard, and a digit in it still picks an answer.
@@ -100,7 +107,7 @@ final class AnswerUITests: XCTestCase {
         app.textViews["composer"].tap()
         try await Task.sleep(for: .seconds(1))
         app.typeKey("3", modifierFlags: [])
-        try await answered("3 in the empty box")
+        try await answered("3 in the empty box", .declined)
     }
 
     // MARK: Helpers
@@ -120,8 +127,39 @@ final class AnswerUITests: XCTestCase {
         guard try await host.waits(Self.session, true) else { throw Failure("\(command) asked nothing") }
     }
 
-    private func answered(_ what: String) async throws {
+    /// What the demo's agent does with each answer, as its terminal says it.
+    private enum Got: Equatable {
+        case once, always, declined, questions(String, String)
+
+        /// Read off its terminal, after the last request's rows: what's above them is an earlier
+        /// answer's. Nil: none yet.
+        init?(_ terminal: String) {
+            let last = ["No, and tell Claude what to do differently (esc)", "2. Cancel"].compactMap { terminal.range(of: $0, options: .backwards)?.upperBound }.max()
+            let screen = terminal[(last ?? terminal.startIndex)...]
+            if screen.contains("Declined. Tell me what to do instead.") {
+                self = .declined
+            } else if screen.contains("Rotated:") {
+                self = screen.contains("won’t ask again") ? .always : .once
+            } else if let line = screen.split(separator: "\n").first(where: { $0.contains("Sessions: ") }), let audit = line.range(of: " · Audit: "), let sessions = line.range(of: "Sessions: ") {
+                self = .questions(String(line[sessions.upperBound..<audit.lowerBound]), line[audit.upperBound...].trimmingCharacters(in: .whitespaces))
+            } else {
+                return nil
+            }
+        }
+    }
+
+    private func answered(_ what: String, _ expected: Got) async throws {
         guard try await host.waits(Self.session, false) else { throw Failure("\(what): the agent still waits") }
+        var screen = ""
+        for _ in 0..<20 {
+            screen = try await host.screen(Self.session)
+            if let got = Got(screen) {
+                guard got == expected else { throw Failure("\(what): the agent got \(got), not \(expected)") }
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw Failure("\(what): the agent says nothing of an answer:\n\(screen)")
     }
 
     /// An answer on a card, by how its words begin (a number may stand before them).

@@ -18,15 +18,22 @@ private final class MovingOnHost: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var asking = "a1"
     private var typedInto: [String] = []
+    private var sent: [String?] = []
+    private var up = true
+    /// The request each answer said it was for.
+    var prompts: [String?] { lock.withLock { sent } }
+    func show(_ on: Bool) { lock.withLock { up = on } }
     /// The requests an answer was typed into.
     var answered: [String] { lock.withLock { typedInto } }
     func moveOn() { lock.withLock { asking = "a2" } }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let path = request.url?.path ?? ""
-        guard path.hasSuffix("/answer") || path.hasSuffix("/choose") else { return respond(request, 404, #"{"error":"not found"}"#) }
-        let prompt = request.httpBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }?["prompt"]
+        guard ["/answer", "/choose", "/questions"].contains(where: path.hasSuffix) else { return respond(request, 404, #"{"error":"not found"}"#) }
+        let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let prompt = body?["prompt"] as? String
         return lock.withLock {
+            sent.append(prompt)
             if let prompt, prompt != asking { return respond(request, 409, #"{"error":"it is asking something else now","code":"prompt_changed"}"#) }
             typedInto.append(asking)
             return respond(request, 200, #"{"ok":true,"label":"Yes"}"#)
@@ -34,9 +41,10 @@ private final class MovingOnHost: HTTPTransport, @unchecked Sendable {
     }
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
         guard request.url?.path == "/api/events" else { throw URLError(.unsupportedURL) }
-        let id = lock.withLock { asking }
+        let (id, up) = lock.withLock { (asking, self.up) }
         let command = id == "a1" ? "ls" : "rm -rf build"
-        let state = #"{"api":28,"hostname":"box","windows":[{"id":"@1","uid":"s","name":"s","title":"Build","statusSource":"hook","project":"app","projectPath":"~/app","status":"waiting","activity":1,"agent":"claude","feed":"claude","branch":"main","askId":"\#(id)","answerable":true,"ask":{"kind":"command","text":"\#(command)","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}}],"history":[],"presets":[],"features":{}}"#
+        let window = #"{"id":"@1","uid":"s","name":"s","title":"Build","statusSource":"hook","project":"app","projectPath":"~/app","status":"waiting","activity":1,"agent":"claude","feed":"claude","branch":"main","askId":"\#(id)","answerable":true,"ask":{"kind":"command","text":"\#(command)","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}}"#
+        let state = #"{"api":28,"hostname":"box","windows":[\#(up ? window : "")],"history":[],"presets":[],"features":{}}"#
         return (respond(request, 200, "").1, AsyncThrowingStream { $0.yield(Data("event: state\ndata: \(state)\n\n".utf8)) })
     }
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
@@ -107,4 +115,58 @@ func anAnswerIsForTheRequestThatWasOnScreenWhenItWasPressed(_ how: Answered) asy
     try await soon("the app has the new one already") { session.row?.dto.askId == "a2" }
     try await answer(how, session, prompt: pressed)
     #expect(host.answered.isEmpty)
+}
+
+/// A question's answers are row numbers: every shape of them says which request it's for.
+@MainActor
+@Test(arguments: 0..<3)
+func aQuestionsAnswerSaysWhichRequestItIsFor(_ shape: Int) async throws {
+    let host = MovingOnHost()
+    let (hub, _) = try await watching(host)
+    defer { hub.stop() }
+    let picked = QuestionAnswer(picked: [0])
+    func send(_ prompt: String) async throws {
+        switch shape {
+        case 0: try await hub.api.answerQuestions("s", [picked], prompt: prompt)
+        case 1: try await hub.api.answerQuestion("s", question: "Which?", answer: picked, prompt: prompt)
+        default: try await hub.api.chatAboutQuestions("s", question: nil, prompt: prompt)
+        }
+    }
+    try await send("a1")
+    #expect(host.answered == ["a1"])
+    host.moveOn()
+    await #expect(throws: APIError.promptChanged("it is asking something else now")) { try await send("a1") }
+    #expect(host.prompts == ["a1", "a1"])
+    #expect(host.answered == ["a1"])
+}
+
+/// The session drops off the list and is back, asking the same: nobody has read it since.
+@MainActor
+@Test func aRequestThatComesBackWithItsSessionTakesAMomentAgain() async throws {
+    let host = MovingOnHost()
+    let (hub, session) = try await watching(host)
+    defer { hub.stop() }
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(session.keyAnswers())
+    host.show(false)
+    hub.resync()
+    try await soon("its row is gone") { session.row == nil }
+    try await Task.sleep(for: .milliseconds(100))
+    host.show(true)
+    hub.resync()
+    try await soon("it's back") { session.row != nil }
+    #expect(!session.keyAnswers(), "it has only just come up")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(session.keyAnswers())
+}
+
+/// Asked again in the same words, a question starts with nothing picked and nothing sent.
+@MainActor
+@Test func aRequestThatIsOverTakesItsFormWithIt() async throws {
+    final class Form {}
+    let store = AskFormStore()
+    let first = store.model("a") { Form() }
+    #expect(store.model("a") { Form() } === first, "drawn again, it's the same one")
+    store.forget()
+    #expect(store.model("a") { Form() } !== first)
 }
