@@ -973,7 +973,7 @@ export function App({ onLock }: { onLock: () => void }) {
   );
 
   /**
-   * A note in a pane beside the session open last (the app's Open as New Pane), or beside the
+   * A note in a pane beside the session open last (the app's Open as new pane), or beside the
    * first one in the sidebar; with no session at all, beside a pane that asks what goes there.
    */
   function openNoteAsPane(id: string) {

@@ -170,20 +170,21 @@ code,
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
   gap: 8px;
 }
-/* On a phone fifteen of them are two rows to slide along, so what's under them stays in reach. */
+/* On a phone, two whole columns. */
 .narrow .palettes {
-  grid: repeat(2, auto) / auto-flow 9.5rem;
-  margin-inline: -20px;
-  padding-inline: 20px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  align-self: stretch;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings .palettes-all.palettes-all {
+  margin: 0 0 8px;
+  padding-inline: 0;
 }
 .palette {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: var(--hit);
-  padding: 8px 10px;
+  height: 48px;
+  padding: 0 10px;
   border: 1px solid var(--line-2);
   border-radius: var(--corner-button);
   background: var(--p-bg);
@@ -2927,7 +2928,7 @@ a.btn {
 .field input,
 .field select,
 .field textarea,
-.job-line > :is(input, select) {
+.job-line > :is(input, select, textarea) {
   width: 100%;
   padding: 9px 10px;
   border-radius: var(--corner-field);
@@ -2951,7 +2952,7 @@ a.btn {
 
 /* A field with the caret in it: its own edge, a little stronger. The ring is the keyboard's (:focus-visible, above). */
 .field :is(input, select, textarea):focus-visible,
-.job-line > :is(input, select):focus-visible {
+.job-line > :is(input, select, textarea):focus-visible {
   border-color: var(--faint);
 }
 
@@ -2971,7 +2972,7 @@ a.btn {
   .field input,
   .field select,
   .field textarea,
-  .job-line > :is(input, select),
+  .job-line > :is(input, select, textarea),
   .path-tail {
     font-size: var(--type-13);
   }
@@ -4387,16 +4388,6 @@ a.btn {
   flex-direction: column;
   gap: 10px;
   align-items: flex-start;
-  padding: 16px 18px;
-  border-radius: var(--corner-block);
-  border: 1px solid var(--line);
-  background: var(--raised);
-}
-
-/* A phone's section is a page of its own, on the sheet's ground: its cards are the list's
-   white (surface), as iOS Settings' groups are, not --raised, which all but vanished on it. */
-.settings-page .sec-card {
-  background: var(--surface);
 }
 
 /* A card lines its contents up at the start without stretching them; none may grow past it. */
@@ -4483,19 +4474,6 @@ label:has(> input[type='checkbox'][switch]) small {
   }
 }
 
-/* A desktop's sections are flat groups on the page, a line between them. */
-.settings:not(.settings-page) .sec-card {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
-.settings:not(.settings-page) .sec-card + .sec-card {
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
-}
-
 /* A row's action reads as text at its trailing edge, in line with the times and the
    hairlines, its button padding hanging past. */
 .sec-row > .btn.ghost:last-child {
@@ -4511,21 +4489,47 @@ label:has(> input[type='checkbox'][switch]) small {
   width: 100%;
 }
 
-/* A phone's are cards of their own, closer together. */
-.settings-page :is(.security, .system-panels, .env-panels) {
-  gap: 16px;
-}
-
-/* Settings → Voice: each card's pickers side by side where there's room, one under another on a phone. */
-.voice-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
-  gap: 12px;
-  align-self: stretch;
-}
-
-.voice-settings a.btn {
+/* A setting picked from a list, at the end of its row. */
+.set-pick {
+  flex: none;
+  width: 224px;
+  max-width: 100%;
+  height: var(--control);
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--corner-row);
+  background: var(--sunken);
   color: var(--text);
+  font: inherit;
+  font-size: var(--type-14);
+  text-overflow: ellipsis;
+}
+.set-pick:focus-visible {
+  border-color: var(--faint);
+}
+/* On a phone the pick is its value at the end of the row; only what you type in keeps a box. */
+.narrow .set-pick {
+  width: 176px;
+  font-size: var(--type-16);
+}
+.narrow select.set-pick {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 62%;
+  margin-right: -4px;
+  padding-inline: 8px 22px;
+  border-color: transparent;
+  background-color: transparent;
+  background-position: right 4px center;
+  text-align: right;
+  text-align-last: right;
+  field-sizing: content;
+}
+.settings-page .set-row {
+  min-height: 48px;
+}
+.voice-sample {
+  margin-left: -10px;
 }
 
 .voice-error {
@@ -4562,21 +4566,8 @@ label:has(> input[type='checkbox'][switch]) small {
   height: 28px;
 }
 
-.voice-word {
-  align-self: stretch;
-  max-width: 320px;
-}
-
 .voice-toggle {
   margin: 0;
-}
-
-.voice-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  align-self: stretch;
-  min-height: 36px;
 }
 
 .system-actions {
@@ -4586,6 +4577,7 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .keymap {
+  container: keymap / inline-size;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -4627,6 +4619,7 @@ label:has(> input[type='checkbox'][switch]) small {
 
 .keymap-table td:first-child {
   width: 100%;
+  max-width: 0;
   padding-left: 0;
 }
 
@@ -4636,11 +4629,22 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .keymap-table .hint {
-  margin: 2px 0 0;
+  max-width: none;
+  margin: 0;
+}
+
+/* What a command does, up to its keys and on two lines at most; all of it in the tooltip. */
+.keymap-table td:first-child > .hint {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 18px;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .keymap-name {
-  font-weight: 500;
+  font-size: var(--type-14);
 }
 
 .keymap-group td {
@@ -4651,15 +4655,15 @@ label:has(> input[type='checkbox'][switch]) small {
   color: var(--muted);
 }
 
-.keymap-table tr.recording td {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+.keymap-table tr.recording {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .keymap-bind {
   display: inline-flex;
-  flex-wrap: nowrap;
-  gap: 6px 10px;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
   padding: 0;
   border: 0;
   background: none;
@@ -4683,6 +4687,7 @@ label:has(> input[type='checkbox'][switch]) small {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  text-align: left;
   gap: 4px;
 }
 
@@ -4760,7 +4765,6 @@ label:has(> input[type='checkbox'][switch]) small {
 .settings-content {
   flex: 1;
   min-width: 0;
-  container: keymap / inline-size;
 }
 
 /* The settings page is the size container, so an iPad with the sidebar open
@@ -9334,74 +9338,25 @@ li:first-child > .palette-section {
   }
 }
 
-/* The shortcut table on a phone, or in a settings column too narrow for four
-   columns (an iPad beside the sidebar): one block per command. "when" and
-   "source" stay on the wide layout. The viewport query matches `narrow`. */
-@media (max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px)) {
-  .keymap-scroll {
-    max-height: none;
-  }
-
-  .keymap-table thead {
-    display: none;
-  }
-
-  .keymap-table,
-  .keymap-table tbody {
-    display: block;
-  }
-
-  .keymap-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px 10px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .keymap-table td {
-    display: block;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-
-  .keymap-table td:first-child,
-  .keymap-group td {
-    grid-column: 1 / -1;
-  }
-
-  .keymap-table tr.keymap-group {
-    padding: 14px 0 2px;
-    border-bottom: 0;
-  }
-
-  .keymap-bind {
-    flex-wrap: wrap;
-  }
-}
-
+/* The shortcut table where it's narrow: a phone, or a settings column beside the sidebar. */
 @container keymap (max-width: 640px) {
   .keymap-scroll {
     max-height: none;
   }
 
-  .keymap-table thead {
-    display: none;
-  }
-
   .keymap-table,
   .keymap-table tbody {
     display: block;
   }
 
+  /* A command is one line: its name, and its keys at the end. */
   .keymap-table tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 6px 10px;
-    padding: 10px 0;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 0;
     border-bottom: 1px solid var(--line);
   }
 
@@ -9412,18 +9367,23 @@ li:first-child > .palette-section {
     min-width: 0;
   }
 
-  .keymap-table td:first-child,
-  .keymap-group td {
+  .keymap-table td:first-child {
+    max-width: none;
+  }
+
+  .keymap-table td:first-child > .hint {
+    display: none;
+  }
+
+  .keymap-group td,
+  .keymap-table .recording .keymap-keys {
     grid-column: 1 / -1;
   }
 
   .keymap-table tr.keymap-group {
-    padding: 14px 0 2px;
+    min-height: 0;
+    padding: 24px 0 4px;
     border-bottom: 0;
-  }
-
-  .keymap-bind {
-    flex-wrap: wrap;
   }
 }
 
@@ -12842,15 +12802,71 @@ label:has(> input[type='checkbox'][switch]) {
   align-items: center;
   gap: 8px 12px;
 }
-/* New and Edit Job (web/JobEditor.tsx): what it does, when, how it runs, a section each. It
+/* New and Edit Job (web/JobEditor.tsx): a sentence, every word at one edge and every field at another. It
    scrolls inside (taller than a laptop's screen), its answer always in reach at its foot. */
 .dialog.job-editor {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.app:not(.narrow) .dialog.job-editor {
+  width: min(560px, calc(100vw - 24px));
+}
+/* On a phone it's as tall as what's in it, up to the screen, and stands on the keyboard. */
+.narrow .dialog.job-editor {
+  --sheet-safe: 0px;
+  inset: auto 0 calc(100% - var(--keyboard-vh, 100%) - var(--keyboard-top, 0px));
+  height: auto;
+  max-height: calc(var(--vh) - var(--safe-top) - 8px);
+}
+.narrow .job-editor form {
+  gap: 8px;
+  padding: 4px 16px 16px;
+}
+.narrow .job-editor textarea {
+  resize: none;
+}
+/* A pick is its value at the row's end; what's typed keeps its box. */
+.narrow .job-line > select {
+  min-height: 44px;
+  padding-inline: 8px 22px;
+  border-color: transparent;
+  background-color: transparent;
+  background-position: right 4px center;
+  text-align-last: right;
+}
+.narrow .job-line > .job-word:first-child + select {
+  margin-inline: auto -4px;
+}
+.narrow .job-kind select {
+  color: var(--text);
+  font-size: var(--type-16);
+  font-weight: 500;
+}
+/* Options opens like the rows over it: its word at their edge, its mark at the end. */
+.narrow .job-more-options summary {
+  min-height: 44px;
+  font-size: inherit;
+  font-weight: 400;
+}
+.narrow .job-more-options summary svg {
+  order: 1;
+  margin-inline-start: auto;
+}
+/* The bar's × is the way out. */
+.narrow .job-editor .actions > .ghost {
+  display: none;
+}
+.narrow .job-editor .actions > .primary {
+  flex: 1;
+  justify-content: center;
+  min-height: 48px;
+}
 .job-editor form {
   display: grid;
-  gap: 16px;
+  gap: 12px;
+}
+.app:not(.narrow) .job-editor form {
+  padding: 24px;
 }
 /* More under the foot shows as the fields fade into it; the last one stands clear of the fade. */
 .job-editor .actions::before {
@@ -12867,7 +12883,7 @@ label:has(> input[type='checkbox'][switch]) {
 .job-editor .actions {
   position: sticky;
   bottom: 0;
-  margin: 0 -20px -20px;
+  margin: 12px -20px -20px;
   padding: 12px 20px max(12px, var(--safe-bottom, 0px));
   border-top: 1px solid var(--line);
   background: var(--surface);
@@ -12885,7 +12901,13 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .job-line > .job-word:first-child {
   flex: none;
-  width: 48px;
+  width: 60px;
+}
+.job-line > textarea {
+  flex: 1 1 200px;
+}
+.job-line:has(> textarea) {
+  align-items: baseline;
 }
 .job-line > :is(select, input) {
   width: auto;
@@ -12897,12 +12919,15 @@ label:has(> input[type='checkbox'][switch]) {
 .job-line > select {
   field-sizing: content;
 }
+.app:not(.narrow) .job-line > select {
+  max-width: 17rem;
+}
 .job-line > input:not([type='time'], [type='datetime-local']) {
   flex: 1 1 200px;
 }
 .job-line > .hint {
   flex-basis: 100%;
-  margin-inline-start: 56px;
+  margin-inline-start: 68px;
 }
 /* What it does, beside the title: quiet, since it's nearly always the first. */
 .job-kind {
@@ -13036,12 +13061,13 @@ label:has(> input[type='checkbox'][switch]) {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
-  margin: 32px 0;
+  margin: 24px 0;
 }
+/* The label is over its number, 4px off. */
 .stat-tile {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .stat-label {
   color: var(--muted);
@@ -13049,16 +13075,23 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .stat-value {
   margin: 0;
-  font-size: var(--type-24);
+  font-size: var(--type-20);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.narrow .stat-value {
+  font-size: var(--type-22);
+}
 .usage-section {
-  margin: 0 0 32px;
+  margin: 0 0 24px;
 }
 /* The section's own margin is the gap before it; its heading sits close to what it heads. */
 .usage-section .section-label {
   margin: 0 0 8px;
+}
+/* Its words end where the page does; the button's room is outside. */
+.usage-section .section-label > .btn.ghost:last-child {
+  margin-inline-end: -11px;
 }
 .usage-section-head {
   display: flex;
@@ -13069,6 +13102,11 @@ label:has(> input[type='checkbox'][switch]) {
   position: relative;
   margin: 8px 0 0;
 }
+/* A tap gives it focus too, which a browser rings on an svg by itself. */
+.usage-chart svg:focus {
+  outline: none;
+}
+
 .usage-chart svg:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
@@ -13078,18 +13116,17 @@ label:has(> input[type='checkbox'][switch]) {
   /* A finger drawn across reads the days; up and down still scrolls the page. */
   touch-action: pan-y;
   width: 100%;
-  height: auto;
   display: block;
 }
 /* Quiet bars: pink is for what needs you. The day being read stands out. */
 .usage-chart .mark {
-  fill: color-mix(in srgb, var(--text) 34%, transparent);
+  fill: color-mix(in srgb, var(--text) 60%, transparent);
 }
 .usage-chart .mark.on {
   fill: var(--text);
 }
 .usage-chart .grid {
-  stroke: var(--line);
+  stroke: color-mix(in srgb, var(--text) 8%, transparent);
   stroke-width: 1;
 }
 .usage-chart .axis {
@@ -13105,10 +13142,10 @@ label:has(> input[type='checkbox'][switch]) {
   font-size: var(--type-12);
   font-variant-numeric: tabular-nums;
 }
-/* What the chart's top line stands for, just over its end. */
+/* What the chart's top line stands for, standing on its end. */
 .usage-top {
   position: absolute;
-  top: 8px;
+  top: 14px;
   right: 0;
   color: var(--muted);
   font-size: var(--type-12);
@@ -13116,13 +13153,26 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .usage-tip {
   min-height: 20px;
-  margin: 0 0 8px;
+  margin: 0 56px 8px 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-2);
   font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
+}
+/* A phone's is two lines, always: the chart stays put as the day changes. */
+.usage-tip.two {
+  display: grid;
+  align-content: start;
+  min-height: 36px;
+  line-height: 18px;
+}
+.narrow .usage-top {
+  top: 34px;
+}
+.usage-section .section-row > .btn {
+  margin-inline-end: -10px;
 }
 .usage-table {
   width: 100%;
@@ -13230,6 +13280,12 @@ label:has(> input[type='checkbox'][switch]) {
   }
   .usage-page .page-head > .grow {
     flex: 1 1 100%;
+  }
+  .usage-page .page-acts {
+    max-width: 100%;
+  }
+  .usage-page .page-acts > .seg {
+    flex: none;
   }
   .stat-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -13534,26 +13590,19 @@ label:has(> input[type='checkbox'][switch]) {
   padding: 0;
   border: 0;
 }
-/* A phone's bar: back and the title on one line, the controls under them. */
-.narrow .note-bar {
-  flex-wrap: wrap;
-}
-.narrow .note-title {
-  flex: 1 1 calc(100% - 52px);
-}
-.narrow .note-bar .seg {
-  margin-right: auto;
-}
 .note-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 0 8px;
 }
-.note-title {
+/* Over the text, only when it has one: a note is named by its first line until then. */
+.note-bar > .grow {
   flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
+}
+.note-title {
+  width: 100%;
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--corner-field);
   background: none;

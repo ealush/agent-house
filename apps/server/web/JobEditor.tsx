@@ -1,5 +1,5 @@
-// New and Edit Job, read as a sentence: what to ask, in which project, when. What it's named
-// comes from what it says; the agent, how it runs and the rest wait in one Options row, which says
+// New and Edit Job, read as a sentence: what to ask, in which project, when. Its
+// name (from what it says unless you give one), the agent, how it runs and the rest wait in one Options row, which says
 // only what differs from the defaults. It can also message a session, or ask you first and then
 // do one of those (the choice beside the title).
 import { useEffect, useId, useRef, useState } from 'react';
@@ -38,7 +38,7 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
   // On what it asks: the first thing to say, not the choice beside the title.
   useEffect(() => {
     dialog.current?.showModal();
-    dialog.current?.querySelector<HTMLElement>('form .field :is(textarea, input)')?.focus();
+    dialog.current?.querySelector<HTMLElement>('form .job-line :is(textarea, input)')?.focus();
   }, []);
   const sessions = state.windows.filter((w) => w.agent && (!w.host || w.host === state.hostname));
   const others = jobs.filter((j) => j.id !== job?.id);
@@ -167,6 +167,7 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   // What isn't as it would be by itself, for the closed Options row.
   const chosen = [
+    d.name.trim() && `“${d.name.trim()}”`,
     ...(needsLaunch
       ? [
           d.preset !== agents[0]?.id && preset?.name,
@@ -200,27 +201,30 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
 
         {d.kind === 'decide' && (
           <>
-            <div className="field">
-              <label htmlFor={`${ids}What to ask you`}>What to ask you</label>
-              <input id={`${ids}What to ask you`} value={d.title} onChange={(e) => set({ title: e.target.value })} placeholder="Deploy to staging?" />
+            <div className="job-line">
+              <span className="job-word">Question</span>
+              <input aria-label="What to ask you" autoFocus value={d.title} onChange={(e) => set({ title: e.target.value })} placeholder="Deploy to staging?" />
             </div>
-            <div className="field">
-              <label htmlFor={`${ids}More about it`}>More about it</label>
-              <textarea id={`${ids}More about it`} value={d.body} onChange={(e) => set({ body: e.target.value })} rows={2} placeholder="Optional" />
+            <div className="job-line">
+              <span className="job-word">Details</span>
+              <textarea aria-label="More about it" value={d.body} onChange={(e) => set({ body: e.target.value })} rows={2} placeholder="Optional" />
             </div>
-            {choose('If you go ahead', d.followUp, (v) => set({ followUp: v as JobDraft['followUp'] }), [
-              ['launch', 'Start an agent'],
-              ['send', 'Message a session'],
-              ['none', 'Nothing else'],
-            ])}
+            <div className="job-line">
+              <span className="job-word">Then</span>
+              {pick('If you go ahead', d.followUp, (v) => set({ followUp: v as JobDraft['followUp'] }), [
+                ['launch', 'start an agent'],
+                ['send', 'message a session'],
+                ['none', 'nothing else'],
+              ])}
+            </div>
           </>
         )}
 
         {needsLaunch && (
           <>
-            <div className="field">
-              <label htmlFor={`${ids}What to ask`}>What to ask</label>
-              <textarea id={`${ids}What to ask`} value={d.prompt} onChange={(e) => set({ prompt: e.target.value })} rows={3} placeholder="Run the test suite and fix what fails." />
+            <div className="job-line">
+              <span className="job-word">Ask</span>
+              <textarea aria-label="What to ask" value={d.prompt} onChange={(e) => set({ prompt: e.target.value })} rows={3} placeholder="Run the test suite and fix what fails." />
             </div>
             <div className="job-line">
               <span className="job-word">In</span>
@@ -238,10 +242,13 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
 
         {needsSend && (
           <>
-            {choose('Session', d.target, (v) => set({ target: v }), sessionOptions(d.target))}
-            <div className="field">
-              <label htmlFor={`${ids}Message`}>Message</label>
-              <textarea id={`${ids}Message`} value={d.text} onChange={(e) => set({ text: e.target.value })} rows={2} placeholder="Pull main and rerun the checks." />
+            <div className="job-line">
+              <span className="job-word">To</span>
+              {pick('Session', d.target, (v) => set({ target: v }), sessionOptions(d.target))}
+            </div>
+            <div className="job-line">
+              <span className="job-word">Say</span>
+              <textarea aria-label="Message" value={d.text} onChange={(e) => set({ text: e.target.value })} rows={2} placeholder="Pull main and rerun the checks." />
             </div>
           </>
         )}
@@ -285,20 +292,17 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
           )}
         </div>
 
-        {/* It names itself by what it says unless you do. */}
-        <div className="job-line">
-          <label className="job-word" htmlFor={`${ids}Name`}>
-            Name
-          </label>
-          <input id={`${ids}Name`} value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder={shownName(d) === 'Job' ? 'From what you ask' : shownName(d)} dir="auto" maxLength={120} />
-        </div>
-
         <details className="job-more-options">
           <summary>
             <Icon name="chevron-right" size={14} /> Options
             {chosen.length > 0 && <span className="job-chosen">{chosen.join(' · ')}</span>}
           </summary>
           <fieldset className="job-section" aria-label="Options">
+            {/* It names itself by what it says unless you do. */}
+            <div className="field">
+              <label htmlFor={`${ids}Name`}>Name</label>
+              <input id={`${ids}Name`} value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder={shownName(d) === 'Job' ? 'From what you ask' : shownName(d)} dir="auto" maxLength={120} />
+            </div>
             {needsLaunch && (
               <>
                 <div className="job-counts">

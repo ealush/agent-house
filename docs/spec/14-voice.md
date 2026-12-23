@@ -183,9 +183,10 @@ recording may take four minutes to arrive.
   words as the speech subscription heard them; if that fails too, the device's own
   hearing. A toast says when it fell back. There's no undo for a cleanup.
 - **Web app**: Settings → Voice (`web/Voice.tsx`) sets the same host settings as the app's
-  page, its labels in sentence case: Hears you, Tidy up and Style, Language, Words to spell right,
-  the microphone, and Read aloud (Read by, Model, Voice, Narration, Hear a sample, playing the app's shipped
-  samples from `web/public/voice-samples`). A host without `voice` gets a line saying the
+  page, a row each with its pick at the end: Speech to text, Text cleanup (its model and style once
+  it's on), Language, Custom vocabulary, the microphone, and Read aloud (Read by, Reading model, Voice,
+  Speed, Narration, Hear a sample, playing the app's shipped samples from `web/public/voice-samples`).
+  With no key to pick, a provider's list ends in *Add a Groq key…*. A host without `voice` gets a line saying the
   browser writes dictation down. With a speech subscription, the composer's microphone
   records for the host as the app does (`web/hostDictation.ts`, loaded at the first press):
   16 kHz WAV batches cut at pauses by the app's cutter (`web/voiceBatches.ts`), each sent

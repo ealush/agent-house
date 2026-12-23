@@ -1,5 +1,5 @@
 // The stack drawn as a line, each layer with one dot in the shared status vocabulary: a rail beside
-// the overview and a layer, with the trunk at the bottom; a phone's list of them over a layer's title; a bar on the list.
+// the overview and a layer, with the trunk at the bottom; a phone's list of them over a layer's title.
 import { useEffect, useRef } from 'react';
 import { reviewHash, toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
@@ -114,17 +114,6 @@ export function StackRail({ stack, pr, onPick }: { stack: Stack; pr: number | nu
 export function forkUnder(stack: Stack, i: number): Layer | null {
   const under = stack.layers.find((x) => x.headRef === stack.layers[i].baseRef);
   return i > 0 && under && under.pr !== stack.layers[i - 1].pr ? under : null;
-}
-
-/** On the list: one segment per layer, so a stack's progress reads at a glance. */
-export function SpineBar({ spine }: { spine: { pr: number; role: string; status: LayerStatus }[] }) {
-  return (
-    <span className="spine-bar" style={{ '--n': Math.max(1, spine.length) } as React.CSSProperties} aria-hidden>
-      {spine.map((x) => (
-        <span key={x.pr} className={`seg-${toneOf(x.status)}`} />
-      ))}
-    </span>
-  );
 }
 
 /** A phone's place in the stack, over the layer's title: which one, of how many, on what. It opens them all, trunk at the bottom. */
