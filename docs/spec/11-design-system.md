@@ -157,7 +157,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   limit, or its machine gone: the word on its tint. Idle: no mark. The ring becomes the dot in
   140 ms where it stood; Reduce Motion fades it.
 - **No idle, in words either**: a session's subtitle, menus and the palette say what it's doing
-  only when it's doing something. VoiceOver still says every row's state.
+  only when it's doing something. VoiceOver still says every row's state, and "idle" still finds
+  a session in the palette.
 - **The sidebar's rows are one line**, the name and the mark; what was last said is in the Inbox.
   Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
 - **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count.
