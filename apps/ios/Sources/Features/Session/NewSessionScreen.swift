@@ -954,11 +954,9 @@ struct NewSessionScreen: View {
     /// Model, effort, permissions and More, centered under the rest: as many to a row as fit,
     /// each at its own width, never squeezed into a cut-off or wrapped label.
     private func settings(_ preset: PresetDTO) -> some View {
-        GlassEffectContainer {
-            FlowLayout(alignment: Self.isMac ? .leading : .center, spacing: 8) {
-                if !preset.isShell { settingChips(preset) }
-                if !Self.isMac { moreChip }
-            }
+        FlowLayout(alignment: Self.isMac ? .leading : .center, spacing: 8) {
+            if !preset.isShell { settingChips(preset) }
+            if !Self.isMac { moreChip }
         }
         // A Mac drew each menu's chip as its own pull-down, squat and boxed beside More's glass
         // capsule: the label as written, as the folder line's.

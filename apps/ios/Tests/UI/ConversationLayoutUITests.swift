@@ -611,8 +611,12 @@ final class ConversationLayoutUITests: XCTestCase {
         let layer = app.buttons["Review #101"].firstMatch
         XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
         layer.tap()
-        let send = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send ' AND label CONTAINS ' to '")).firstMatch
-        XCTAssertTrue(send.waitForExistence(timeout: 10), "no Send to the session on the layer")
+        // Somebody else's pull request: the foot has its review on GitHub, the page's menu its session.
+        let more = app.buttons["More for #101"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
+        more.tap()
+        let send = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send to '")).firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "no Send to the session in the layer's menu")
         send.tap()
         let message = app.textViews["review-message"]
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the message to the agent isn't the composer's box")
@@ -620,8 +624,53 @@ final class ConversationLayoutUITests: XCTestCase {
         settle()
         paste(into: message)
         XCTAssertTrue(app.descendants(matching: .any)["composer-snippets"].waitForExistence(timeout: 5), "a long paste into the message to the agent made no chip")
+        // And it goes: the demo's stack has no session yet, so to a new agent. GitHub isn't asked for.
+        message.tap()
+        message.typeText("Look at this first.")
         keep("dispatch-chip")
-        app.buttons["Cancel"].firstMatch.tap()
+        let go = app.navigationBars.buttons["Send"].firstMatch
+        XCTAssertTrue(go.isEnabled, "the message can't be sent")
+        go.tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to ' OR label BEGINSWITH 'Queued for '")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 15), "nothing says the message was sent")
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5), "the message's sheet stayed after sending")
+    }
+
+    /// 43. Every line of a pull request's menu does what it says, those that lie over the page's foot
+    /// too: they opened the menu again (the foot's buttons shared one glass container).
+    func test43EveryLineOfAPullRequestsMenuIsMade() throws {
+        guard isPhone else { throw XCTSkip("on a phone the menu lies over the foot") }
+        app.open(URL(string: "agenthub://local/review")!)
+        let stack = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cache the users query'")).firstMatch
+        XCTAssertTrue(stack.waitForExistence(timeout: 15), "no demo stack in Review")
+        stack.tap()
+        let layer = app.buttons["Review #101"].firstMatch
+        XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
+        layer.tap()
+        var over = 0
+        for words in ["Send to ", "Approve & Merge ", "Reject ", "Next Layer: ", "Previous Layer: "] {
+            let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More for #'")).firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the page")
+            let foot = more.frame.minY - 60
+            more.tap()
+            let link = app.buttons["Copy Link"].firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 5), "the menu didn't open")
+            let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+            guard line.exists, line.isEnabled else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+                XCTAssertTrue(link.waitForNonExistence(timeout: 5), "the menu didn't close")
+                continue
+            }
+            if line.frame.maxY > foot { over += 1 }
+            line.tap()
+            XCTAssertTrue(link.waitForNonExistence(timeout: 5), "'\(words)' opened the menu again")
+            settle()
+            // What asks first is left again: nothing is sent, merged or rejected here.
+            let cancel = app.navigationBars.buttons["Cancel"].firstMatch
+            if cancel.exists { cancel.tap(); XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "its sheet stayed") }
+            settle()
+        }
+        XCTAssertGreaterThan(over, 0, "no line lay over the foot, so this shows nothing")
     }
 
     /// 27. A chip in the box is still a chip after the app is closed and opened again: the host keeps

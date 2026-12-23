@@ -163,6 +163,14 @@ def check(port_kit: Path | None) -> list[str]:
             if numbered.search(line):
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: interpolate the number as String(…) so it isn't grouped (\"#1,356\")")
 
+    # A menu whose button stands in a GlassEffectContainer opens again on a choice that lies over the
+    # container, and the choice is lost ("Approve & Merge" on a pull request). The menu is often in
+    # another function or file than the container, so none is allowed: glass stands on its own.
+    for swift in sorted((ROOT / "Sources").rglob("*.swift")):
+        for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+            if "GlassEffectContainer" in line.split("//")[0]:
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: a menu in a GlassEffectContainer loses choices; give each piece its own glassEffect")
+
     # Package.swift compiles these on Linux too, where Apple's frameworks aren't. A Mac builds a
     # stray one without a word, so it's named here. What only an Apple platform has goes under #if.
     portable = {"Foundation", "Testing", "Observation", "GRDB", "SwiftTerm"}

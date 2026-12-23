@@ -2054,7 +2054,8 @@ struct LayerView: View {
 
     @ViewBuilder
     private func bar(_ layer: Layer, _ confidence: LayerConfidence, _ proxy: ScrollViewProxy) -> some View {
-        GlassEffectContainer(spacing: 10) {
+        // Each button is glass of its own, in no shared container (`check-workspace.py`).
+        ZStack {
             if let selected = selectedLines, let line = selected.lines.first, let number = line.number {
                 lineBar(layer, selected.path, number, line)
                     .transition(.blurReplace)

@@ -449,15 +449,13 @@ private struct NoteBar: View {
                     .padding(.horizontal, 4)
                     .transition(.opacity)
             }
-            GlassEffectContainer {
-                HStack(spacing: 8) {
-                    tools
-                    if !MacCheck.on {
-                        Spacer(minLength: 4)
-                        ViewThatFits(in: .horizontal) {
-                            actions(words: true)
-                            actions(words: false)
-                        }
+            HStack(spacing: 8) {
+                tools
+                if !MacCheck.on {
+                    Spacer(minLength: 4)
+                    ViewThatFits(in: .horizontal) {
+                        actions(words: true)
+                        actions(words: false)
                     }
                 }
             }
