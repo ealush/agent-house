@@ -4,6 +4,8 @@ import { toolDetail, toolDuration, testTarget } from '../toolWords.ts';
 // server already carries name, id, args and result, so nothing else changes.
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ToolCall, ToolResult } from '../../server/feed/schema.ts';
+import { Coded } from '../Coded.tsx';
+import { uncoded } from '../codeSpans.ts';
 import { DiffView } from './DiffView.tsx';
 import { patchLines, replaceLines, structuredLines } from './diff.ts';
 import { Checklist } from './widgets.tsx';
@@ -229,12 +231,12 @@ const Todos: ToolView = {
 };
 
 /** While open, the questions are answered in the form under the feed; afterwards this shows the answers. */
-const answersOf = (r?: ToolResult) => Object.values((r?.data?.answers ?? {}) as Record<string, unknown>).map(s).filter(Boolean);
+const answersOf = (r?: ToolResult) => Object.values((r?.data?.answers ?? {}) as Record<string, unknown>).map((a) => (Array.isArray(a) ? a.map(s).join(', ') : s(a))).filter(Boolean);
 
 const Question: ToolView = {
   label: 'Asked',
   // Answered, what you said is the line; what it asked and the other options are a click away.
-  summary: (c, r) => answersOf(r).join(', ') || firstLine(s((c.args.questions as any[] | undefined)?.[0]?.question), 80),
+  summary: (c, r) => uncoded(answersOf(r).join(', ')) || firstLine(uncoded(s((c.args.questions as any[] | undefined)?.[0]?.question)), 80),
   own: true,
   Body: ({ call, result }) => {
     if (!result) return <p className="muted small">Waiting for your answer below.</p>;
@@ -244,16 +246,16 @@ const Question: ToolView = {
       <div className="questions">
         {qs.map((q, i) => (
           <div key={i} className="question">
-            <strong>{s(q?.question)}</strong>
+            <strong><Coded text={s(q?.question)} /></strong>
             <ul>
               {(q?.options ?? []).map((o: any, j: number) => (
                 <li key={j} className={s(answers[s(q?.question)]).split(', ').includes(s(o?.label)) ? 'picked' : ''}>
-                  {s(o?.label)}
-                  {o?.description && <span className="muted"> — {s(o.description)}</span>}
+                  <Coded text={s(o?.label)} />
+                  {o?.description && <span className="muted"> — <Coded text={s(o.description)} /></span>}
                 </li>
               ))}
             </ul>
-            {answers[s(q?.question)] !== undefined && <p className="small">Answer: {s(answers[s(q?.question)])}</p>}
+            {answers[s(q?.question)] !== undefined && <p className="small">Answer: <Coded text={s(answers[s(q?.question)])} /></p>}
           </div>
         ))}
       </div>
@@ -423,7 +425,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   // How long it took is a detail: in the line once it's open. Nothing at all is not a time.
   const took = (status === 'done' || status === 'error') && result?.ms != null && result.ms >= 100 ? toolDuration(result.ms) : null;
   const testLabel = tests && (status === 'running' ? 'Testing' : status === 'done' || status === 'error' ? 'Ran tests' : null);
-  const summary = tests ?? toolDetail(view.summary(call, result));
+  const summary = tests ?? toolDetail(view.summary(call, result), view === Question);
   const Body = view.Body ?? Default.Body!;
   // A command that waits for your yes isn't running, and its card says all of it.
   if (awaiting && view === Shell) return null;

@@ -80,8 +80,9 @@ test('desktop: a question is answered with a click or in words, or closed, and t
   await heard(w.uid, 'Which database should the job queue use?\\"): SQLite');
 
   const name = card('What should the package');
-  assert.equal(await name.getByRole('button', { name: 'Answer' }).isDisabled(), true);
+  assert.equal(await name.getByRole('button', { name: 'Answer' }).count(), 0, 'nothing to send yet');
   await name.getByRole('textbox', { name: /What should the package/ }).fill('ah-queue');
+  await name.getByRole('button', { name: 'Answer' }).waitFor();
   await name.getByRole('textbox').press('Enter');
   await name.waitFor({ state: 'detached' });
   await heard(w.uid, 'ah-queue');

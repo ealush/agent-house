@@ -18,12 +18,12 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
   const one = state.windows[0];
-  state.jobs = more.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'job-1', runId: 'run-1', name: 'Nightly', title: more.decision, body: 'It would go out to everyone.', askedAt: now - 60 }] } : null;
+  state.jobs = more.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'job-1', runId: 'run-1', name: 'Nightly', title: more.decision, body: 'It would go out to everyone.', askedAt: now - 60, ...(more.answers ? { options: more.answers, freeText: true } : {}) }] } : null;
   state.review = null;
   state.notices = null;
   state.interruptions = null;
@@ -35,7 +35,7 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
     activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
     askId: status === 'waiting' ? askId(title) : null,
-    ask: status !== 'waiting' ? null : more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] },
+    ask: status !== 'waiting' ? null : more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: more.choices ?? [{ key: '1', label: 'Postgres' }] },
   }));
   return state;
 }
@@ -130,6 +130,59 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await reads(page, [...closed, 'Rests', 'Sleeps'], 'and still open after a reload');
     assert.deepEqual(errors, []);
     await ctx.close();
+  });
+
+  // "individual buttons are indistinguishable", said of the plain rows they were.
+  for (const phone of [true, false]) await t.test(`${phone ? 'phone' : 'desktop'}: every answer looks like a button, closing a question doesn't`, async () => {
+    const size = phone ? { width: 393, height: 852 } : desktop;
+    type Look = { name: string; x: number; y: number; width: number; height: number; ground: string; edge: number; round: number; text: number };
+    const looks = (page: Page, css: string) => page.locator(css).evaluateAll((all) => all.map((el): Look => {
+      const [r, cs] = [el.getBoundingClientRect(), getComputedStyle(el)];
+      const words = document.createRange();
+      words.selectNodeContents(el.querySelector('.ask-label') ?? el);
+      return { name: el.textContent!.trim(), x: r.x, y: r.y, width: r.width, height: r.height, ground: cs.backgroundColor, edge: parseFloat(cs.borderTopWidth), round: Math.min(parseFloat(cs.borderTopLeftRadius), r.height / 2), text: words.getBoundingClientRect().x - r.x };
+    }));
+    const [one, block] = phone ? [24, 14] : [10, 10];
+    const clear = 'rgba(0, 0, 0, 0)';
+
+    const long = 'No, pin `better-sqlite3` to the last version that builds, and look at it again when Node 26 has been out for a month';
+    const asked = await open(browser, dist, size, { Rests: 'idle' }, { decision: 'Drop `node:sqlite`?', answers: ['Yes, drop it', long, 'Wait for me'] });
+    const card = asked.page.locator('.card-decision');
+    await card.waitFor();
+    const answers = await looks(asked.page, '.card-decision .ask-option');
+    assert.deepEqual(answers.map((a) => a.name), ['Yes, drop it', long.replaceAll('`', ''), 'Wait for me']);
+    assert.deepEqual([await card.locator('.card-title code').innerText(), await card.locator('.ask-option code').innerText()], ['node:sqlite', 'better-sqlite3'], 'code, without its ticks');
+    const [field] = await looks(asked.page, '.decision-text input');
+    for (const a of [...answers, field]) {
+      assert.ok(a.edge >= 1 && Math.abs(a.x - answers[0].x) < 1 && Math.abs(a.width - field.width) < 1, `an edge, in one column: ${JSON.stringify(a)}`);
+      assert.ok(phone ? a.height >= 48 : a.height >= 36, `${a.name}: ${a.height} high`);
+    }
+    for (const a of answers) {
+      assert.ok(a.ground !== clear && a.ground === answers[0].ground, `${a.name}: a ground, and none leads (${a.ground})`);
+      assert.ok(Math.abs(a.text - 16) <= 1, `${a.name}: its words start ${a.text} in`);
+    }
+    assert.deepEqual(answers.map((a) => a.round), [one, block, one], 'a capsule on one line, a block when it wraps');
+    const down = [...answers, field].slice(1).map((a, i) => Math.round(a.y - answers[i].y - answers[i].height));
+    assert.deepEqual(down, [8, 8, 8], 'one group');
+    // Closing it: words only, smaller, further off; Answer comes with something to send.
+    const [out] = await looks(asked.page, '.card-decision .card-foot button');
+    assert.deepEqual([out.name, out.ground], ['Dismiss', clear]);
+    assert.ok(out.y - field.y - field.height >= 12 && (!phone || out.height >= 44), `${JSON.stringify(out)} under ${JSON.stringify(field)}`);
+    const answer = card.getByRole('button', { name: 'Answer', exact: true });
+    assert.equal(await answer.count(), 0);
+    await card.getByRole('textbox', { name: 'Your answer to “Drop node:sqlite?”' }).fill('Next week');
+    const [send] = await looks(asked.page, '.decision-text .btn');
+    assert.ok(send.height === field.height && Math.abs(send.x + send.width - field.x - field.width) < 1, 'beside the words, as tall');
+    assert.deepEqual(asked.errors, []);
+    await asked.ctx.close();
+
+    const wants = await open(browser, dist, size, { A: 'waiting' }, { choices: [{ key: '1', label: 'Yes' }, { key: '2', label: 'Yes, and always', description: 'For this folder' }, { key: '3', label: 'No' }] });
+    await wants.page.locator('.need-open .ask-option').first().waitFor();
+    const [yes, always, no] = await looks(wants.page, '.need-open .ask-option');
+    assert.ok(yes.ground !== always.ground && always.ground === no.ground && no.ground !== clear, 'one filled, the others alike');
+    assert.deepEqual([yes.round, always.round, no.round], [one, block, one], 'a description makes a block');
+    assert.deepEqual(wants.errors, []);
+    await wants.ctx.close();
   });
 
   await t.test('phone: nothing else lists them, so the quiet ones start open', async () => {

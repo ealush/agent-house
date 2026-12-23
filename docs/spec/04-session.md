@@ -273,13 +273,15 @@ to run a command"), then the command as code with the agent's own description
 the question; "Show terminal text", under "More ways to answer", discloses the screen. The card is a quiet plum
 surface as tall as what it asks, with no outline, the same colour in a session, over a
 terminal and in the Inbox: "Question 1 of 2" when there are more, the question, then the
-answers in one column. An answer looks like what a click on it does. One that acts at once
-(a permission, a lone question) is a button: the "Yes" is the card's one filled one, the rest
-quiet rows with a hairline between them. The filled one hugs its word. Wider than a
-phone the answers are a column of at most 480 px. Radios and checkboxes are for what you pick and then submit, or move on
-from; Submit is grey until it can be pressed. The description is under the label, and no
-answer has a box around it. One with a description is 48 px high and "Something else…" 36 (48 and up
-under a finger), 8 apart. The digit that picks one shows at its end only while the keyboard is in the
+answers in one column. Every answer looks like a button: a ground of its own, lighter than the
+card's, an edge you can see, its words 16 px in ([DS-11](11-design-system.md)). The "Yes" is the card's
+one filled one; a question's options are alike, and none is filled. Under a pointer the filled one hugs
+its word. Wider than a phone the answers are a column of at most 480 px. Radios and checkboxes are for
+what you pick and then submit, or move on from: the same buttons with a mark, and a stronger edge once
+picked; Submit is grey until it can be pressed. The description is under the label. An answer on one
+line is 36 px high (48 under a finger), 8 apart, "Something else…" too; pressed, that is a field, with
+Answer beside it once there are words in it. What an agent sets in `backticks` is drawn as code, never
+with the ticks. The digit that picks one shows at its end only while the keyboard is in the
 card, and the answer the keyboard is on has a 2 px ring in the text's colour: the ring is never around
 the card. A waiting
 command has no row of its own in the conversation, since the card shows it. The ways out that aren't an

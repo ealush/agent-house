@@ -50,5 +50,8 @@ test('tool headings only describe simple tests and leave raw arguments for discl
   assert.equal(toolDetail('{"command":"false"}'), '');
   assert.equal(toolDetail('tools.run("false")'), '');
   assert.equal(toolDetail('payments.ts'), 'payments.ts');
+  // What someone answered is never taken for a command.
+  assert.equal(toolDetail('getUser()', true), 'getUser()');
+  assert.equal(toolDetail('[a, b]', true), '[a, b]');
   assert.deepEqual([123, 1400, 6000, 42180, 91000].map(toolDuration), ['123ms', '1.4s', '6s', '42s', '1m 31s']);
 });

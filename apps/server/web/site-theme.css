@@ -619,8 +619,15 @@ button.pill {
 .requests .card-needs > * + * {
   margin-top: 12px;
 }
-.requests .card-needs > .card-head + * {
+.requests .card-needs > .card-head + :not(.ask-options, .decision-text) {
   margin-top: 4px;
+}
+/* Your own words are one group with the answers above them; closing it stands apart from them. */
+.requests .card-needs > .decision-options + .decision-text {
+  margin-top: 8px;
+}
+.requests .card-needs > .card-foot:has(> .ask-way-out) {
+  margin-top: 16px;
 }
 .requests .glow::before {
   content: none;

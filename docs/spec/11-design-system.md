@@ -264,10 +264,18 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **A control looks like what it does.** Circles and squares, at the left, only where you pick
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
-  capsule under a finger, a button under a pointer, as wide as its word but on a phone. The others
-  are plain rows, 8 pt apart, with no box or line. They're as wide as a phone's card, else a column
-  of 480 at most.
-  Rows are 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
+  capsule under a finger, a button under a pointer, where it's as wide as its word.
+- **Every answer looks like a button.** Each has a ground of its own (light: white; dark: the card's
+  plum, a tenth of the way to the text's color) and an edge of at least 1.5:1 against the card in
+  every palette, stronger with Increase Contrast; its words start 16 in. A question's options are
+  alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a
+  block with 14 pt corners. 8 apart, as wide as a phone's card, else a column of 480 at most. Pressed,
+  it sinks towards the card, its words as readable as before (4.5:1); picked, before you submit, its mark is filled and its edge stronger. "Or in your
+  own words" has the same height, corner and edge, and Answer beside it once there's something to send.
+- **A way out isn't an answer**: *Dismiss* and *More ways to answer* are words without a ground,
+  smaller, quieter and further off.
+- **`Backticks` are code**: in a question's title, its text and its answers, never drawn as ticks.
+- **Heights**: 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
   the end only with a keyboard.
 - **One way to the rest**: talking it over and the terminal are under *More ways to answer*.
 - **A question isn't introduced**: no "Asked you" over it.

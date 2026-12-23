@@ -212,6 +212,7 @@
   /* a control's height and a list row's: a pointer's here, a finger's under (pointer: coarse) */
   --control: 32px;
   --row: 36px;
+  --answer: 36px; /* an answer to a request, on one line */
 
   /* materials: what glass a surface is, each resolving Reduce Transparency, Increase
      Contrast and browsers without backdrop compositing (below) in one place. Chrome is
@@ -381,6 +382,7 @@
   :root {
     --control: 44px;
     --row: 60px;
+    --answer: 48px;
   }
 }
 
