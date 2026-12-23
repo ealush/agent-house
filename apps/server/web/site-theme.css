@@ -78,7 +78,7 @@ body,
 .section-label.busy {
   width: fit-content;
   margin: var(--space-24) 0 var(--space-8);
-  font-size: var(--type-13);
+  font-size: var(--type-12);
   font-weight: 600;
   color: var(--muted);
 }
@@ -110,7 +110,7 @@ body,
 .side-label {
   padding-top: var(--space-16);
   font-size: var(--type-12);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
 }
 
@@ -415,7 +415,11 @@ button.pill {
 
 .nav-item,
 .side-session {
-  border-radius: var(--radius-sm);
+  border-radius: var(--corner-row);
+}
+/* A list's marks stand on the list's own ground. */
+:is(.row, .side-session, .need-line) > .chip {
+  background: none;
 }
 .nav-item.on {
   background: color-mix(in srgb, var(--text) 10%, transparent);
@@ -612,26 +616,41 @@ button.pill {
 .requests .glow::before {
   content: none;
 }
-/* One text edge down the page: a card's title, its question and its answers start where every row's
-   title does. The mark is in the column before them, on the headings' edge. */
-.requests .card-head {
-  gap: 12px;
+/* One text edge down a wide page: the title, the headings, every row, question and answer start on it,
+   and the marks hang in 32 px before it. A phone has no room for that: its card keeps the page's 16 px
+   margins, with the mark on the title's line only. */
+.app:not(.narrow) .page.mission-inbox {
+  padding-inline-start: max(56px, calc((100% - var(--page-measure, var(--measure-list))) / 2));
 }
-.app:not(.narrow) .requests {
+.requests .card-head {
+  gap: 8px;
+}
+.requests {
   gap: 0;
 }
+.requests .card-needs {
+  border-radius: var(--corner-card);
+}
 .app:not(.narrow) .requests .card-needs {
-  margin: 0 -16px;
+  margin: 0 -16px 0 -48px;
 }
-.narrow .requests .card-needs {
-  margin-inline: -12px;
-  padding-inline: 12px;
+.app:not(.narrow) .requests .card-needs > :not(.card-head) {
+  margin-inline-start: 32px;
 }
-.app:not(.narrow) .requests .need-open + .need-open {
+.requests .need-open + .need-open {
   margin-top: 12px;
 }
-.requests .card-needs > :not(.card-head) {
-  margin-inline-start: 36px;
+/* A pointer's answers: 48 with a line under them, 36 without, 8 apart. */
+@media not (pointer: coarse) {
+  .requests :is(.ask-rows, .ask-options) {
+    gap: 8px;
+  }
+  .requests :is(.ask-row, .ask-option):has(.ask-desc) {
+    padding-block: 4px;
+  }
+  .requests :is(.ask-options, .ask-rows.acts) > :is(.ask-row, .ask-option) + :is(.ask-row, .ask-option)::before {
+    top: -4px;
+  }
 }
 /* The mark sits on the title's own line, with no plate round it. */
 .requests .card-head .chip {
@@ -642,7 +661,7 @@ button.pill {
   box-shadow: none;
 }
 .requests .card-title {
-  font-size: var(--type-16);
+  font-size: var(--type-14);
   font-weight: 600;
   min-height: 24px;
   line-height: 24px;
@@ -661,14 +680,19 @@ button.pill {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: var(--type-13);
+  font-size: var(--type-12);
+  line-height: 24px;
+}
+.requests .card-age {
+  font-size: var(--type-12);
+  line-height: 24px;
 }
 .card-from .linkish {
   font-size: inherit;
 }
 .card-until {
   color: var(--muted);
-  font-size: var(--type-13);
+  font-size: var(--type-12);
   margin-inline-start: auto;
 }
 a.card-title {
@@ -695,7 +719,7 @@ a.card-title {
   align-items: flex-start;
 }
 /* A finger's list is read further off: titles as iOS sets them, what's under them a step down. */
-:is(.narrow, [data-touch]) .mission-inbox :is(.row .name, .need-title) {
+:is(.narrow, [data-touch]) .mission-inbox :is(.row .name, .need-title, .card-title) {
   font-size: var(--type-16);
 }
 /* The next ones: a plain line each between hairlines, until you open it or answer the one before. */
@@ -729,8 +753,7 @@ a.card-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* Lighter than the open request over it, which is the one to answer. */
-  font-weight: 500;
+  font-weight: 600;
 }
 .need-ask {
   flex: 1;
@@ -746,7 +769,7 @@ a.card-title {
 }
 .narrow .need-line {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: 0 12px;
   min-height: 64px;
   padding: 8px 0;
@@ -773,8 +796,11 @@ a.card-title {
   border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
-  font-size: var(--type-13);
-  font-weight: 500;
+  font-size: var(--type-12);
+  font-weight: 600;
+}
+.inbox-lists .quiet-toggle.finished-more {
+  margin-top: 0;
 }
 :where(:root:not([data-touch])) .quiet-toggle:hover {
   background: color-mix(in srgb, var(--text) 5%, transparent);
@@ -786,7 +812,7 @@ a.card-title {
 /* A pointer's row: what it is and what it last said; at the end, where it is, its one mark and time. */
 .app:not(.narrow) .rows .session-entry-link {
   grid-template-columns: 24px minmax(0, 1fr) auto auto;
-  column-gap: 12px;
+  column-gap: 8px;
   min-height: 48px;
   padding: 4px 10px;
 }
@@ -800,9 +826,10 @@ a.card-title {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: var(--type-13);
+  font-size: var(--type-12);
 }
 .session-entry-link .when {
+  font-size: var(--type-12);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -825,20 +852,46 @@ a.card-title {
 [data-touch] .quiet-toggle + .rows {
   margin-top: -8px;
 }
-/* Its hairline runs from the headings' edge to the times', as the requests' do. */
-.app:not(.narrow) .rows .session-entry-link {
+/* A hairline runs from the text's edge to the times'. */
+.app:not(.narrow) :is(.rows .session-entry-link, .need-line, .mission-inbox .history-row) {
   position: relative;
   border-bottom-color: transparent;
 }
-.app:not(.narrow) .rows .session-entry-link::after {
+.app:not(.narrow) :is(.rows .session-entry-link, .need-line, .mission-inbox .history-row)::after {
   content: '';
   position: absolute;
-  inset: auto 10px -1px;
+  inset: auto 10px -1px 42px;
   border-bottom: 1px solid var(--line);
 }
-/* The marks start on the headings' edge; the row's own ground reaches past it. */
-.app:not(.narrow) .inbox-lists .rows {
-  margin-inline: -10px;
+/* The marks hang before the headings' edge; the row's own ground reaches past them. */
+.app:not(.narrow) .mission-inbox :is(.inbox-lists .rows:not(.team-rows), .search-lists .rows) {
+  margin-inline: -42px -10px;
+}
+/* What you type into is lit by the page's ink: pink is for what needs you. */
+.inbox-search input {
+  border-radius: var(--corner-field);
+}
+.inbox-search input:focus-visible {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--text);
+}
+/* Past conversations found by a search stand on the same two edges. */
+.app:not(.narrow) .mission-inbox .history-row {
+  column-gap: 8px;
+}
+.narrow .mission-inbox .history-row {
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+  padding-inline: 0;
+}
+.narrow .mission-inbox .history-row > .chip {
+  width: 16px;
+}
+.app:not(.narrow) .need-line {
+  gap: 8px;
+  width: calc(100% + 52px);
+  margin-inline: -42px -10px;
+  padding-inline: 10px;
 }
 :where(:root:not([data-touch])) .session-entry-link:hover {
   background: var(--raised);
@@ -894,13 +947,14 @@ a.card-title {
 }
 /* Its mark and title are on the requests' own two edges. */
 .narrow .session-entry-link {
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   min-height: 60px;
   padding: 8px 16px;
   gap: 12px;
 }
-.narrow .session-entry-link > .chip {
-  width: 24px;
+.narrow :is(.session-entry-link, .need-line) > .chip,
+.narrow .requests .card-head .chip {
+  width: 16px;
   height: 24px;
 }
 .narrow .team-disclosure {

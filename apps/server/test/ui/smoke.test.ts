@@ -1392,8 +1392,10 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
       if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: AXE });
       const v = await page.evaluate(async (sel) => {
         const root = sel === 'document' ? document : document.querySelector(sel)!;
-        const r = await (window as unknown as { axe: { run: (n: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[] }> }> }> } }).axe.run(root, { resultTypes: ['violations'] });
-        return r.violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`);
+        const r = await (window as unknown as { axe: { run: (n: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[]; any: Array<{ data?: { fgColor?: string; bgColor?: string; contrastRatio?: number } }> }> }> }> } }).axe.run(root, { resultTypes: ['violations'] });
+        // A contrast says which colors it saw: a page still changing shows in them.
+        const colors = (d?: { fgColor?: string; bgColor?: string; contrastRatio?: number }) => (d?.contrastRatio ? ` (${d.fgColor} on ${d.bgColor}, ${d.contrastRatio}:1)` : '');
+        return r.violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(' ') + colors(n.any[0]?.data)).slice(0, 3).join(', ')}`);
       }, scope);
       found.push(...v.map((x) => `${device} ${where}: ${x}`));
     };

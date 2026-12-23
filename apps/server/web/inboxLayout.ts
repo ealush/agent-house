@@ -6,6 +6,9 @@ import { statusWord } from './status.ts';
 export type InboxPlace = 'needs' | 'working' | 'finished' | 'quiet';
 export type Placed = { key: string; place: InboxPlace };
 
+/** How many finished sessions show before the rest is one line. */
+export const FINISHED_SHOWN = 3;
+
 /** What the Inbox is for: what needs you, what's working, what finished that you haven't seen. The rest is quiet. */
 export function placeOf(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>): InboxPlace {
   if (w.status === 'waiting') return 'needs';
@@ -91,9 +94,10 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
   }, [box]);
   const follow = useCallback(() => {
     if (!on.current || document.activeElement !== document.body) return;
-    const to = box.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(on.current)}"]`);
-    // A row, a card's title, or a request's one line, which is itself the button.
-    const stop = to?.matches('.need-line') ? to : to?.querySelector<HTMLElement>('a.row, .card-title');
+    // Its row, or the closed line it went into.
+    const to = box.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(on.current)}"], [data-holds~="${CSS.escape(on.current)}"]`);
+    // A row, a card's title, or a line that is itself the button.
+    const stop = to?.matches('button') ? to : to?.querySelector<HTMLElement>('a.row, .card-title');
     stop?.focus({ preventScroll: true });
   }, [box]);
   useLayoutEffect(follow, [follow, order]);

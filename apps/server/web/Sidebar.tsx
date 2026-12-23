@@ -556,9 +556,9 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
           e.preventDefault();
           api.nudge(w, e.key === 'ArrowUp' ? -1 : 1);
-        }} aria-current={active ? true : undefined} title={[w.title, lineText(said).slice(0, 160), w.queued > 0 && `${w.queued} queued`, [machine, w.cwd, modelLabel].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}>
+        }} aria-current={active ? true : undefined} title={[w.title, lineText(said).slice(0, 160), w.queued > 0 && `${w.queued} queued`, [spaceName, machine, w.cwd, modelLabel].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}>
         <span className="chip sm">
-          <AgentLogo id={w.agent} size={13} />
+          <AgentLogo id={w.agent} size={14} />
         </span>
 
         <span className="side-text">
@@ -567,7 +567,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
             <bdi>{w.agent ? w.title : w.title === 'shell' ? w.command : w.title}</bdi>
           </span>
         </span>
-        {/* In the one list nothing groups them: the Space (or project) it belongs to is beside the title. */}
+        {/* In the one list nothing groups them: a pointer has the Space (or project) in the tooltip, a finger beside the title. */}
         {spaceName && <span className="side-space">{spaceName}</span>}
         {w.supervision?.role === 'chief' && (
           <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>
