@@ -5365,14 +5365,14 @@ a.btn {
   display: inline-flex;
 }
 
-.side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .from-device) {
+.side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
 /* The actions take the model's place, like History's times, so the title
    keeps its width under the pointer. */
-:where(:root:not([data-touch])) .side-row:hover :is(.side-model, .from-device),
-.side-row:focus-within :is(.side-model, .from-device) {
+:where(:root:not([data-touch])) .side-row:hover :is(.side-model, .side-machine, .from-device),
+.side-row:focus-within :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
