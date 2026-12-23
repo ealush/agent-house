@@ -97,6 +97,9 @@ const owner = (target: EventTarget | null) => (target instanceof Element ? targe
 
 /** Where the pointer last was: a control that arrives under a still pointer (a page changed by a key) wasn't pointed at. */
 let resting = '';
+/** A menu, dialog or palette that had focus: when it closes and gives focus back, you didn't go to that control. */
+const FLOATING = '[role="menu"], dialog, [role="dialog"], [role="listbox"]';
+let fromFloating = false;
 
 export function installTooltips() {
   if (typeof document === 'undefined') return;
@@ -122,7 +125,9 @@ export function installTooltips() {
   document.addEventListener('focusin', (e) => {
     const el = owner(e.target);
     hideTooltip();
-    if (el && el === e.target && el.matches(':focus-visible')) show(el);
+    const back = fromFloating;
+    fromFloating = !!(e.target as Element | null)?.closest?.(FLOATING);
+    if (el && el === e.target && !(back && !fromFloating) && el.matches(':focus-visible')) show(el);
   });
   document.addEventListener('focusout', () => hideTooltip());
   document.addEventListener(
