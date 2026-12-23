@@ -311,7 +311,7 @@ export function SaveAsFile({ note, state, client, book, onClose }: { note: Note;
             {projects.length === 0 && <option value="">No Spaces on {state.hostname}</option>}
             {projects.map((p) => (
               <option key={p.path} value={p.path}>
-                {folder(p.path)} · {p.path}
+                {placeName(p, projects)}
               </option>
             ))}
           </select>
@@ -345,6 +345,12 @@ export function SaveAsFile({ note, state, client, book, onClose }: { note: Note;
       </form>
     </dialog>
   );
+}
+
+/** A Space's folder in a list of them: its name, and its path only when another has the same name. */
+function placeName(p: NoteProject, all: NoteProject[], withHost = false): string {
+  const twin = all.some((o) => o !== p && folder(o.path) === folder(p.path) && (!withHost || o.host === p.host));
+  return [folder(p.path), withHost && p.host, twin && p.path].filter(Boolean).join(' · ');
 }
 
 /** File under a project (metadata only: nothing is written into the folder), or none. */
@@ -382,8 +388,7 @@ export function FileUnder({ note, state, client, book, onClose }: { note: Note; 
             <option value="">No Space</option>
             {projects.map((p) => (
               <option key={keyOf(p)} value={keyOf(p)}>
-                {folder(p.path)}
-                {multiHost ? ` · ${p.host}` : ''} · {p.path}
+                {placeName(p, projects, multiHost)}
               </option>
             ))}
           </select>

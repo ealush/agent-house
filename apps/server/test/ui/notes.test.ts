@@ -72,7 +72,9 @@ test('desktop: a note written in the page is kept on the host; one from another 
   await page.getByText('No notes yet').waitFor();
   await shot(page, 'notes-1-empty.png');
 
-  await page.locator('.page-head').getByRole('button', { name: 'New note' }).click();
+  // With no notes the one New note is the empty page's own.
+  assert.equal(await page.locator('.page-head').getByRole('button', { name: 'New note' }).count(), 0);
+  await page.locator('.empty-state').getByRole('button', { name: 'New note' }).click();
   const text = page.getByRole('textbox', { name: 'Note', exact: true });
   await text.waitFor();
   await text.pressSequentially('# Release plan\n\n- cut the branch');
@@ -178,7 +180,7 @@ test('desktop: a note filed under a project, sent to its agent, put in a box, sa
   await shot(page, 'notes-8-menu.png');
   await page.getByRole('menuitem', { name: /File Under a Space/ }).click();
   const filing = page.getByRole('dialog', { name: 'Space' });
-  await filing.getByRole('combobox').selectOption({ label: `proj · ${ah.project}` });
+  await filing.getByRole('combobox').selectOption({ label: 'proj' });
   await filing.getByRole('button', { name: 'Done' }).click();
   await page.locator('.notes-group', { hasText: 'proj' }).locator('.note-row', { hasText: 'Parser fix' }).waitFor();
   const note = await until(async () => (await hostNotes()).find((n) => n.markdown.startsWith('# Parser fix') && n.project?.path === ah.project), 10_000, 'filed on the host');
@@ -537,6 +539,11 @@ test("desktop: the list doesn't reorder while you write; each note opens with it
   await page.reload({ waitUntil: 'networkidle' });
   await text.waitFor();
   assert.deepEqual(await text.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]), [8, 13]);
+  // An address to another page leaves Notes, and nothing brings you back to a note.
+  await page.evaluate(() => (location.hash = 'usage'));
+  await page.locator('h1.page-title', { hasText: 'Usage' }).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#usage');
   await ctx.close();
 });
 

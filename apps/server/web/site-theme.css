@@ -407,7 +407,7 @@ button.pill {
   border-color: var(--accent-strong);
   color: var(--accent-ink);
 }
-:where(:root:not([data-touch])) .btn.primary:hover {
+:where(:root:not([data-touch])) .btn.primary:where(:not(:disabled)):hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }

@@ -1438,6 +1438,10 @@ a.side-session {
   margin: 0 0 8px;
 }
 
+/* Its button is one to press, not part of the quiet words around it. */
+.empty-state .new-btn {
+  color: var(--text);
+}
 .empty-state .btn .keycaps {
   margin-left: 8px;
 }
@@ -2452,7 +2456,7 @@ a.side-session {
   border-color: var(--faint);
 }
 
-:where(:root:not([data-touch])) .btn.primary:hover {
+:where(:root:not([data-touch])) .btn.primary:where(:not(:disabled)):hover {
   filter: brightness(1.06);
 }
 
@@ -2815,7 +2819,7 @@ a.btn {
   padding: 20px;
 }
 
-.dialog:not(.sheet-view) h2 {
+.dialog:not(.sheet-view) h2:not(.section-label) {
   margin: 0;
   font-size: var(--type-16);
   font-weight: 600;
@@ -4149,6 +4153,43 @@ a.btn {
 }
 
 /* ---------- worktrees */
+
+/* The Worktrees dialog (Git.tsx): what's on disk in a line, then a list a repository. */
+.wt-body {
+  padding: 16px;
+}
+/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. */
+@media (min-width: 761px) {
+  .worktrees-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+  .worktrees-dialog .wt-body {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+.wt-disk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  margin-bottom: 16px;
+  color: var(--muted);
+}
+.wt-warn {
+  color: var(--limited);
+}
+.wt-bad {
+  color: var(--danger);
+}
+.wt-gone > summary {
+  padding: 8px 0;
+  color: var(--muted);
+  cursor: pointer;
+}
 
 .worktrees {
   list-style: none;
@@ -11648,7 +11689,11 @@ a:active {
 
   .sheet-bar .sheet-title {
     grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
     text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--type-17);
     font-weight: 600;
   }
@@ -11688,8 +11733,20 @@ a:active {
 
   /* The sheet's bar has its title (SheetBar's `title`): not said again under it. */
   .sheet-bar:has(.sheet-title) ~ * .in-bar,
-  .sheet-bar:has(.sheet-title) ~ .in-bar {
+  .sheet-bar:has(.sheet-title) ~ .in-bar,
+  .capture-head:not(:has(> :not([data-in-bar], .desk-close))) {
     display: none;
+  }
+  /* The bar took it from here: still the dialog's heading to a screen reader. */
+  .dialog:not(.ask) [data-in-bar] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* The sheet's own close button stands in for each dialog's. */
@@ -13420,33 +13477,24 @@ label:has(> input[type='checkbox'][switch]) {
 .notes-body {
   display: grid;
   grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-  gap: 24px;
+  gap: 32px;
   align-items: start;
 }
 .narrow .notes-body,
 .notes-page:not(.has-note) .notes-body {
   grid-template-columns: minmax(0, 1fr);
 }
-.notes-list .section-label {
-  margin-top: 0;
-}
 .notes-group + .notes-group {
-  margin-top: 18px;
+  margin-top: 24px;
 }
-.row.note-row {
-  grid-template-columns: 16px minmax(0, 1fr);
-  border-radius: var(--corner-row);
-  border-bottom: 0;
-  color: var(--muted);
+/* A note that has more to say than its name (not saved yet, where it went) says it under it. */
+.note-row.two .list-row-text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
 }
-.row.note-row .name {
-  color: var(--text);
-}
-.row.note-row.on {
-  background: var(--accent-bg);
-}
-.row.note-row.on svg {
-  color: var(--accent);
+.note-row.two .list-row-sub {
+  flex: none;
 }
 .note-sync.pending {
   color: var(--muted);
@@ -13458,12 +13506,9 @@ label:has(> input[type='checkbox'][switch]) {
 .note-editor {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - 190px);
-  border: 1px solid var(--line);
-  border-radius: var(--corner-block);
-  background: var(--surface);
-  box-shadow: var(--elev-0);
-  overflow: hidden;
+  min-height: calc(100dvh - 120px);
+  padding-inline-start: 20px;
+  border-inline-start: 1px solid var(--line);
 }
 /* A note in a pane beside sessions (Workspace.tsx): it fills the pane, which is its frame. */
 .pane.note-pane {
@@ -13474,9 +13519,8 @@ label:has(> input[type='checkbox'][switch]) {
 .note-pane .note-editor {
   flex: 1;
   min-height: 0;
+  padding: 0;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
 }
 .pane-note-gone {
   display: grid;
@@ -13486,6 +13530,8 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .narrow .note-editor {
   min-height: calc(100dvh - 120px);
+  padding: 0;
+  border: 0;
 }
 /* A phone's bar: back and the title on one line, the controls under them. */
 .narrow .note-bar {
@@ -13501,8 +13547,7 @@ label:has(> input[type='checkbox'][switch]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
+  padding: 0 0 8px;
 }
 .note-title {
   flex: 1;
@@ -13526,7 +13571,7 @@ label:has(> input[type='checkbox'][switch]) {
   flex: 1;
   width: 100%;
   min-height: 320px;
-  padding: 18px 20px;
+  padding: 8px;
   border: 0;
   background: none;
   resize: none;
@@ -13557,8 +13602,9 @@ label:has(> input[type='checkbox'][switch]) {
   flex: 1;
   flex-direction: column;
 }
-/* Dictation into a note (composerCore.tsx): in the corner, out of the text's way. */
-.note-mic {
+/* Dictation into a note (composerCore.tsx): in the corner, out of the text's way (a phone's icon
+   buttons are position: relative, which had it at the left). */
+.note-box .note-mic.icon-btn {
   position: absolute;
   right: 8px;
   bottom: 8px;
@@ -13595,15 +13641,15 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .note-preview {
   flex: 1;
-  padding: 18px 20px;
+  max-width: var(--measure-prose);
+  padding: 8px;
   overflow-wrap: anywhere;
 }
 .note-foot {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--line);
+  padding: 8px;
   color: var(--muted);
   font-size: var(--type-12);
 }
@@ -14078,7 +14124,7 @@ button.note-went {
   align-items: center;
   gap: 2px;
 }
-.space-note-row > .note-row,
+.space-note-row > .list-row,
 .space-note-row > .swipe {
   flex: 1;
   min-width: 0;

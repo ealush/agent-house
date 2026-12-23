@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { calm, DUR, EASE_SHEET as EASE, SPRINGS } from './motion.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { left } from './askGuard.ts';
@@ -213,17 +213,39 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
  * The top of a phone sheet: a grabber to drag it down by, and a close button.
  * A sheet with levels (the command palette) also gets a back button.
  * Desktop dialogs have their own Cancel, so it shows only on a phone (styles.css).
+ *
+ * It names the sheet: with `title`, or with the dialog's own first heading, which is then for a
+ * screen reader only on a phone (`data-in-bar`), so no sheet has an empty bar over its title.
  */
 export function SheetBar({ onClose, title, onBack, backLabel }: { onClose: () => void; title?: string; onBack?: () => void; backLabel?: string }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [heading, setHeading] = useState('');
+  // After every draw: a dialog's heading may come once it has loaded, or change with its step.
+  useLayoutEffect(() => {
+    if (title) return;
+    const own = bar.current?.closest('dialog, [role="dialog"]')?.querySelector<HTMLElement>('h1, h2, h3');
+    // One with something to press in it is more than a name.
+    if (!own || own.querySelector('button, input, a')) return setHeading('');
+    own.dataset.inBar = '';
+    setHeading(own.textContent?.trim() ?? '');
+  });
   return (
-    <div className="sheet-bar">
+    <div className="sheet-bar" ref={bar}>
       <span className="grabber" aria-hidden />
       {onBack && (
         <button type="button" className="icon-btn sheet-back" onClick={onBack} aria-label={backLabel ? `Back to ${backLabel}` : 'Back'}>
           <Icon name="back" size={22} />
         </button>
       )}
-      {title && <span className="sheet-title" role="heading" aria-level={2}>{title}</span>}
+      {title ? (
+        <span className="sheet-title" role="heading" aria-level={2}>{title}</span>
+      ) : (
+        heading && (
+          <span className="sheet-title" dir="auto" aria-hidden>
+            {heading}
+          </span>
+        )
+      )}
       <button type="button" className="icon-btn sheet-x" onClick={onClose} aria-label="Close">
         <Icon name="close" size={18} />
       </button>
