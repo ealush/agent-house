@@ -355,10 +355,10 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => onOpenSpace(section.name, ws[0]?.host ?? state?.hostname ?? '')}
                   >
-                    {section.name}
+                    <span dir="auto">{section.name}</span>
                   </button>
                 ) : (
-                  <span className="grow" title={section.name}>{section.name}</span>
+                  <span className="grow" dir="auto" title={section.name}>{section.name}</span>
                 )}
                 {section.kind === 'project' && (
                   <button
@@ -568,13 +568,13 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         </span>
 
         <span className="side-text">
-          <span className="name">
+          <span className="name" dir="auto">
             {w.pinned ? '★ ' : ''}
-            <bdi>{w.agent ? w.title : w.title === 'shell' ? w.command : w.title}</bdi>
+            {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}
           </span>
         </span>
         {/* In the one list nothing groups them: a pointer has the Space (or project) in the tooltip, a finger beside the title. */}
-        {spaceName && <span className="side-space">{spaceName}</span>}
+        {spaceName && <span className="side-space" dir="auto">{spaceName}</span>}
         {w.supervision?.role === 'chief' && (
           <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>
             CoS
