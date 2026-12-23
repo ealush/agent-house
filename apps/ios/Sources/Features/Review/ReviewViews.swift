@@ -1266,6 +1266,8 @@ struct LayerView: View {
         return model.context.entry(stack: stack.id, pr: layer.pr)?.value?.othersPR(author: layer.author) == false
     }
     private var hostChecks: Bool { scene.hub?.state(host: nil)?.supports("reviewChecks") == true }
+    /// A Mac's briefing, open past what the layer does.
+    @State private var briefed = false
     /// Files folded shut in the diff, by path.
     @State private var folded: Set<String> = []
     /// Files shown whole (past the first 300 lines): a line was asked for further down.
@@ -1649,15 +1651,47 @@ struct LayerView: View {
     }
 
     private func section<Content: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !title.isEmpty { Label(title, systemImage: symbol).font(.ah(.headline)).accessibilityAddTraits(.isHeader) }
+        VStack(alignment: .leading, spacing: MacCheck.on ? 8 : 12) {
+            if !title.isEmpty { Label(title, systemImage: symbol).font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader) }
             content()
         }
     }
 
+    /// A Mac's: what the layer does, the rest of it a click away, and whose words they are.
+    private func briefing(_ briefing: ReviewBriefing) -> some View {
+        VStack(alignment: .leading, spacing: MacSpace.s) {
+            MarkdownView(briefing.lead, compact: true)
+            if !briefing.rest.isEmpty {
+                Button { briefed.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.forward").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(briefed ? 90 : 0))
+                        Text(briefing.restWords)
+                    }
+                    .font(.ah(.callout)).foregroundStyle(theme.text2)
+                    .frame(height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(briefed ? "Expanded" : "Collapsed")
+                if briefed { MarkdownView(briefing.rest, compact: true) }
+            }
+            HStack(spacing: MacSpace.s) {
+                Text("Written by a model from this diff").font(.ah(.caption)).foregroundStyle(theme.muted)
+                if model.summarizing {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Button("Write Again") { Task { await model.brief(force: true) } }
+                        .buttonStyle(.plain).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
+                        .help("Write the briefing again")
+                }
+            }
+        }
+    }
+
     private func understand(_ layer: Layer) -> some View {
-        section("Intent", "lightbulb") {
-            if let summary = layer.current?.summary, !summary.isEmpty {
+        section(MacCheck.on ? "Briefing" : "Intent", "lightbulb") {
+            if MacCheck.on, let summary = layer.current?.summary, !summary.isEmpty {
+                briefing(ReviewBriefing(summary))
+            } else if let summary = layer.current?.summary, !summary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Model briefing — a summary, not evidence").font(.ah(.caption)).foregroundStyle(theme.faint)
@@ -2672,7 +2706,7 @@ extension LayerView {
             .help("Findings").accessibilityLabel("Findings menu")
         }
         .padding(.horizontal, MacSpace.s)
-        .frame(height: 40)
+        .frame(height: 36)
         .background(theme.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1) }
         .accessibilityIdentifier("review-context-tabs")
@@ -2770,7 +2804,7 @@ extension LayerView {
                 MacSessionLink(words: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes go to" : "Made in", owner: linked) { scene.open(linked.key) }.frame(height: 20)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, MacSpace.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -2977,7 +3011,7 @@ private struct InlineFinding: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "flag.fill").font(.ah(.caption2))
-                    Text(finding.severity.label).font(.ah(.caption2).weight(.bold)).textCase(.uppercase)
+                    Text(finding.severity.label).font(.ah(.caption2).weight(.bold)).textCase(MacCheck.on ? nil : .uppercase)
                     Spacer(minLength: 4)
                     Text(finding.state.label).font(.ah(.caption2)).foregroundStyle(theme.faint)
                 }
@@ -2988,10 +3022,11 @@ private struct InlineFinding: View {
                     Text(finding.body.replacingOccurrences(of: "\n", with: " ")).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
                 }
             }
-            .padding(10)
+            .padding(MacCheck.on ? 6 : 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Self.color(finding.severity, theme).opacity(0.5), lineWidth: 1))
+            // On a Mac it's words under its lines, whose edge has its color: no box.
+            .background(MacCheck.on ? .clear : theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(MacCheck.on ? .clear : Self.color(finding.severity, theme).opacity(0.5), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -4475,4 +4510,11 @@ private struct StarterEdge: ViewModifier {
         content
         #endif
     }
+}
+
+/// A Review part's heading: a Mac's is small and quiet, its words are what's read.
+@MainActor
+enum ReviewHeading {
+    static var font: Font { MacCheck.on ? .ah(.caption).weight(.semibold) : .ah(.headline) }
+    static func color(_ theme: Theme) -> Color { MacCheck.on ? theme.text2 : theme.text }
 }

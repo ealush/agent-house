@@ -35,7 +35,7 @@ struct ReviewContextCard: View {
                     .buttonStyle(.plain).foregroundStyle(theme.accent)
                 }
                 references(g.refs ?? [])
-                ReviewDescription(bodyText: g.body ?? "")
+                if !MacCheck.on || g.body?.isEmpty == false { ReviewDescription(bodyText: g.body ?? "") }
             } else {
                 ReviewContextUnavailable(entry: entry, retry: retry)
             }
@@ -289,13 +289,13 @@ struct ReviewConversationView: View {
                         .foregroundStyle(review.state == "CHANGES_REQUESTED" ? theme.danger : theme.muted)
                 }
                 if !context.discussions.isEmpty {
-                    Text("Threads on its lines").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                    Text("Threads on its lines").font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                     ForEach(Array(context.discussions.enumerated()), id: \.offset) { _, thread in
                         ReviewDiscussionView(thread: thread)
                     }
                 }
                 if !context.conversation.isEmpty {
-                    Text("Comments and reviews · \(context.conversation.count)").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                    Text("Comments and reviews · \(context.conversation.count)").font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                     ForEach(Array(context.conversation.enumerated()), id: \.offset) { _, event in
                         ReviewContextComment(who: event.who, at: event.at, bot: event.bot == true, bodyText: event.body ?? "", state: event.kind == "review" ? event.text : nil, url: event.url)
                     }
@@ -418,7 +418,7 @@ struct ReviewHistoryView: View {
                 if events.isEmpty { Text("No history was returned by the host.").font(.ah(.callout)).foregroundStyle(theme.muted) }
                 ForEach(Array(days.enumerated()), id: \.offset) { _, group in
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(group.0).font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                        Text(group.0).font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                         ForEach(Array(group.1.enumerated()), id: \.offset) { _, event in
                             historyRow(event)
                         }
@@ -612,7 +612,7 @@ struct ReviewWhatChanged: View {
         let shown = all ? folders : Array(folders.prefix(4))
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Label("What changed", systemImage: "square.stack").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                Label("What changed", systemImage: "square.stack").font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("\(files.count) file\(files.count == 1 ? "" : "s") +\(add) −\(del)").font(.ahMono(.caption)).foregroundStyle(theme.muted)
             }

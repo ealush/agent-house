@@ -61,7 +61,7 @@ struct MacStackRow: View {
             Menu { actions } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .regular)).foregroundStyle(theme.text2)
                     .frame(width: 28, height: 28).contentShape(Rectangle())
-                    .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .menuStyle(.button).buttonStyle(.plain).fixedSize()
             .opacity(hovering ? 1 : 0)
@@ -71,7 +71,7 @@ struct MacStackRow: View {
         .padding(.trailing, MacSpace.s)
         .frame(minHeight: 52)
         .opacity(removing ? 0.55 : 1)
-        .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onHover { hovering = $0 }
         .contextMenu { actions }
         .disabled(removing)
@@ -116,20 +116,19 @@ struct MacStackRail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Button { scene.reviewAbout = true } label: {
-                    VStack(alignment: .leading, spacing: MacSpace.line) {
-                        Text(stack.title).font(.ah(.body).weight(scene.reviewAbout ? .semibold : .medium)).foregroundStyle(theme.text).lineLimit(2).multilineTextAlignment(.leading)
-                        Text(StackWords.progress(stack)).font(.ah(.caption)).monospacedDigit().foregroundStyle(theme.muted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, MacSpace.s).padding(.vertical, 6)
+                    Text("Stack · \(StackWords.progress(stack))").font(.ah(.caption).weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(scene.reviewAbout ? theme.text : theme.text2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, MacSpace.s).frame(height: 28)
                     .background { if scene.reviewAbout { MacInboxRow.lit(theme) } }
                     .contentShape(Rectangle())
-                    .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help("Stack details: what it’s for, its sessions, decisions and plan")
+                .help("\(stack.title)\nWhat it’s for, its sessions, decisions and plan")
+                .accessibilityLabel("\(stack.title), \(StackWords.progress(stack))")
                 .accessibilityHint("Shows the stack’s details")
-                .padding(.bottom, MacSpace.s)
+                .padding(.bottom, MacSpace.xs)
                 ForEach(Array(layers.enumerated()), id: \.element.pr) { index, layer in
                     MacRailRow(layer: layer, first: index == 0, selected: !scene.reviewAbout && model.selectedPR == layer.pr) { pick(layer) }
                         .contextMenu {
@@ -267,7 +266,7 @@ private struct MacRailRow: View {
             .frame(minHeight: 48)
             .background { if selected { MacInboxRow.lit(theme) } }
             .contentShape(Rectangle())
-            .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -328,7 +327,7 @@ struct MacRailMenu: View {
             .foregroundStyle(theme.text2)
             .padding(.horizontal, MacSpace.s).frame(height: 28)
             .contentShape(Rectangle())
-            .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain).fixedSize()
         .help("The stack’s layers")
@@ -397,7 +396,7 @@ struct MacStackDetails: View {
                     TextField("Pin a decision the whole stack follows", text: $decision)
                         .textFieldStyle(.plain).font(.ah(.body))
                         .padding(.horizontal, 10).frame(height: 32)
-                        .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .onSubmit {
                             let text = decision.trimmingCharacters(in: .whitespacesAndNewlines)
                             decision = ""
@@ -440,7 +439,7 @@ struct MacStackDetails: View {
 
     private func part<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: MacSpace.s) {
-            Text(title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).accessibilityAddTraits(.isHeader)
+            Text(title).font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
             content()
         }
     }
@@ -471,7 +470,7 @@ struct MacSessionLink: View {
 
 // MARK: The layer's page
 
-/// A tab: its word over a line when it's the one shown, with no capsule round it.
+/// A tab: its word, on the neutral ground of whatever is picked when it's the one shown.
 struct MacTab: View {
     let title: String
     let on: Bool
@@ -485,9 +484,10 @@ struct MacTab: View {
                 .foregroundStyle(on ? theme.text : theme.text2)
                 .fixedSize()
                 .padding(.horizontal, MacSpace.s)
-                .frame(height: 40)
-                .overlay(alignment: .bottom) { if on { Rectangle().fill(theme.text).frame(height: 2).padding(.horizontal, MacSpace.s) } }
+                .frame(height: 28)
+                .background { if on { MacInboxRow.lit(theme) } }
                 .contentShape(Rectangle())
+                .ahHover(mac: MacInboxRow.shape)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -510,7 +510,7 @@ struct MacBarMenu<Items: View>: View {
             .foregroundStyle(theme.text2)
             .padding(.horizontal, MacSpace.s).frame(height: 28)
             .contentShape(Rectangle())
-            .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain).fixedSize()
         .help(help)

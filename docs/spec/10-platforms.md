@@ -307,14 +307,16 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   the bottom, the newest layer on top, a hollow ring to review, a check once reviewed, the
   merge glyph once merged. Reading goes up it, and so do ⌥⌘↑, ↑ and K (⌥⌘↓, ↓ and J go
   down). Under 760 pt of room the rail is a menu, "0 of 3 reviewed".
-  - The stack's title in the rail opens its details: what it's for, who made it and where
+  - *Stack · 0 of 3 reviewed*, over the rail, opens its details: what it's for, who made it and where
     fixes go, decisions, plan, drafts, and *Review #101*, the next to read (⌘↩).
   - A layer's name, number, branches and author are in the window's bar. Under it, one row:
-    Changes (where it opens), Overview, Conversation, History and Architecture, flat, the one
-    shown underlined; which diff (*This PR*), and *Files · 0/2*. Then one line of only what
+    Changes (where it opens), Overview, Conversation, History and Architecture, the one shown
+    on the neutral tint; which diff (*This PR*), and *Files · 0/2*. Then one line of only what
     holds it: a failing check, a draft, a conflict, what it waits for. Each is said once.
-  - A diff runs edge to edge, its first line at most 200 pt from the window's top. The other
-    pages are flat on the page; words are at most 752 pt wide.
+  - A diff runs edge to edge on the page's own ground, its first line at most 200 pt from the
+    window's top: a change is a band, a finding is words under its lines, and nothing is a box.
+  - Overview says what the layer does; the rest of the model's briefing is a click away, by its
+    parts' names. The other pages are flat on the page; words are at most 752 pt wide.
   - The foot has the reviewer and the feedback on its left, the next layer and the one thing
     to do on its right. Mark Reviewed is raised, not pink; sending, accepting and merging are
     pink.
