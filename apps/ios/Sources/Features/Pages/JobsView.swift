@@ -47,6 +47,8 @@ struct JobsView: View {
                         Section {
                             ForEach(model.jobs) { job in
                                 NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? []) }
+                                    // The whole row opens it, and says so under the pointer: no arrows on a Mac.
+                                    .navigationLinkIndicatorVisibility(MacCheck.on ? .hidden : .automatic)
                                     .swipeActions(edge: .trailing) { swipes(job) }
                                     .contextMenu { menu(job) }
                             }
@@ -58,16 +60,17 @@ struct JobsView: View {
                 .ahRow()
             }
             .modifier(SheetList())
-            .navigationTitle("Jobs")
+            .sheetTitle("Jobs")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
                 JobDetailView(model: model, id: id, scene: scene, hub: hub, edit: { editing = JobEditing(job: $0) }, cancel: { cancelling = $0 })
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                     .macFlat()
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .ahActions) {
                     Button { editing = JobEditing(job: nil) } label: { Image(systemName: "plus") }
+                        .tint(.primary)
                         .accessibilityLabel("New Job")
                         .help("New Job")
                 }
@@ -196,7 +199,7 @@ struct JobRow: View {
                 Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.muted)
             }
         }
-        .frame(minHeight: 34)
+        .frame(minHeight: 32)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(job.name), \(JobsModel.stateWord(job.state)), \(JobsModel.triggerWords(job.trigger, jobs: jobs))")
     }

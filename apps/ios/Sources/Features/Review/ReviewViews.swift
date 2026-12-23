@@ -3905,24 +3905,26 @@ private struct ReviewerChatSheet: View {
                                     Text("Ask about risks, edge cases, or whether this is ready to land. You can send any answer straight back to \(sessionTitle).")
                                         .font(.ah(.callout))
                                         .foregroundStyle(theme.muted)
-                                    VStack(alignment: .leading, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: MacCheck.on ? 0 : 8) {
                                         ForEach(Self.starters, id: \.self) { prompt in
                                             Button {
                                                 Haptics.tap()
                                                 Task { _ = await model.ask(prompt, wholeStack: wholeStack) }
                                             } label: {
                                                 HStack {
-                                                    Image(systemName: "sparkles").foregroundStyle(theme.accent)
+                                                    if !MacCheck.on { Image(systemName: "sparkles").foregroundStyle(theme.accent) }
                                                     Text(prompt).foregroundStyle(theme.text)
                                                     Spacer()
-                                                    Image(systemName: "arrow.up.right").font(.ah(.caption2)).foregroundStyle(theme.faint)
+                                                    if !MacCheck.on { Image(systemName: "arrow.up.right").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                                                 }
-                                                .font(.ah(.subheadline))
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 10)
-                                                .background(theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                .font(MacCheck.on ? .ah(.body) : .ah(.subheadline))
+                                                .padding(.horizontal, MacCheck.on ? 8 : 12)
+                                                .padding(.vertical, MacCheck.on ? 8 : 10)
+                                                .background(MacCheck.on ? .clear : theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                .contentShape(Rectangle())
                                             }
                                             .buttonStyle(.plain)
+                                            .modifier(StarterEdge())
                                             .disabled(busy)
                                         }
                                     }
@@ -4084,14 +4086,16 @@ private struct ReviewerChatSheet: View {
                 .padding(.vertical, 10)
                 .background(theme.background)
             }
-            .navigationTitle("Reviewer")
+            // Its own ground: a Mac's sheet has none, and the words were light on white.
+            .background(theme.surface.ignoresSafeArea())
+            .sheetTitle("Reviewer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .ahClose) {
                     Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary)
                 }.macFlat()
                 if !model.thread.isEmpty {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .ahActions) {
                         Button("Clear", systemImage: "trash", role: .destructive) {
                             confirmingClear = true
                         }
@@ -4400,14 +4404,14 @@ private struct ChecksDetailSheet: View {
                 }
             }
             .ahFormGround()
-            .navigationTitle("CI · \(layer.name)")
+            .sheetTitle("CI · \(layer.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .ahClose) {
                     Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary)
                 }.macFlat()
                 if hasRerunnable {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .ahActions) {
                         Button(rerunning ? "Rerunning…" : "Rerun Failed") { rerun() }
                             .disabled(rerunning)
                             .buttonStyle(.glassProminent)
@@ -4459,5 +4463,16 @@ private struct LineActionLabelStyle: LabelStyle {
         } else {
             configuration.icon
         }
+    }
+}
+
+/// A Mac's starters are flat rows whose words start on the sheet's edge; the pointer's tint runs past it.
+private struct StarterEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.horizontal, -8)
+        #else
+        content
+        #endif
     }
 }

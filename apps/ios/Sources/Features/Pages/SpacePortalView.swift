@@ -107,10 +107,10 @@ struct SpacePortalSheet: View {
                     EmptyState(symbol: "square.stack.3d.up.slash", title: "Not Connected", message: "Its host isn’t reachable.")
                 }
             }
-            .navigationTitle("\(project.name) \(tab.label)")
+            .sheetTitle("\(project.name) \(tab.label)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
             }
         }
     }

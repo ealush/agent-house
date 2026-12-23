@@ -28,21 +28,17 @@ struct UsageView: View {
                             .accessibilityIdentifier("usage-machine")
                     }
                     Section {
-                        Picker("Period", selection: $model.period) {
-                            ForEach(UsageModel.Period.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        #if targetEnvironment(macCatalyst)
-                        .labelsHidden().fixedSize()
-                        .listRowSeparator(.hidden)
+                        #if !targetEnvironment(macCatalyst)
+                        period
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
                         #endif
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(MacCheck.on ? EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16) : EdgeInsets())
                         tiles
                             .listRowSeparator(MacCheck.on ? .hidden : .automatic)
                             .listRowBackground(Color.clear)
-                            .listRowInsets(MacCheck.on ? EdgeInsets(top: 12, leading: 16, bottom: 0, trailing: 16) : EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
+                            .listRowInsets(MacCheck.on ? EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16) : EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                     }
+                    .sheetTop()
                     if !model.loaded && model.error == nil {
                         ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).afterABeat(.milliseconds(300))
                     } else if model.loaded {
@@ -57,11 +53,14 @@ struct UsageView: View {
                 .ahRow()
             }
             .modifier(SheetList())
-            .navigationTitle("Usage")
+            .sheetTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                #if targetEnvironment(macCatalyst)
+                ToolbarItem(placement: .ahActions) { period.controlSize(.small).labelsHidden().fixedSize() }.macFlat()
+                #endif
+                ToolbarItemGroup(placement: .ahActions) {
                     // The export is the host's own numbers, whichever machine is shown.
                     if model.machine == nil {
                         Menu {
@@ -79,6 +78,7 @@ struct UsageView: View {
                     Button { Task { await model.refresh() } } label: {
                         if model.refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise") }
                     }
+                    .tint(.primary)
                     .accessibilityLabel("Read the Transcripts Again")
                     .help("Read the Transcripts Again")
                     .disabled(model.refreshing)
@@ -98,6 +98,13 @@ struct UsageView: View {
     /// `Task.init` it means ("ambiguous use of 'init(name:priority:operation:)'").
     private func retry() {
         Task { await model.load() }
+    }
+
+    private var period: some View {
+        Picker("Period", selection: $model.period) {
+            ForEach(UsageModel.Period.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
     }
 
     // MARK: Totals
@@ -189,7 +196,8 @@ struct UsageView: View {
 
     private func readout(_ series: [UsageModel.DayPoint]) -> String {
         guard let picked, let point = series.first(where: { Calendar.current.isDate($0.date, inSameDayAs: picked) }) else {
-            return "Most in a day: \(UsageModel.short(series.map(\.total).max() ?? 0)). \(MacCheck.on ? "Point at" : "Touch") a day for its numbers."
+            let most = "Most in a day: \(UsageModel.short(series.map(\.total).max() ?? 0))"
+            return MacCheck.on ? most : "\(most). Touch a day for its numbers."
         }
         guard let row = point.row else { return "\(point.day): nothing recorded" }
         return "\(point.day): \(UsageModel.short(row.tokens.total)) tokens · in \(UsageModel.short(row.tokens.sent)) · out \(UsageModel.short(row.tokens.output)) · cache reads \(UsageModel.short(row.tokens.cacheRead))"
@@ -454,9 +462,9 @@ struct SessionUsageSheet: View {
                 .ahRow()
             }
             .ahFormGround()
-            .navigationTitle("Usage")
+            .sheetTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             .task {
                 guard let uid = session.row?.uid else { return }
                 let m = SessionUsageModel(api: session.api, uid: uid)

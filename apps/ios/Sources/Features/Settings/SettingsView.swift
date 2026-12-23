@@ -31,7 +31,7 @@ struct SettingsView: View {
             .settingsListGround(sizeClass == .compact)
             .macSettingsSidebar(windowed)
             .navigationTitle("Settings")
-            .toolbar { if !windowed { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() } }
+            .toolbar { if !windowed { ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() } }
         } detail: {
             NavigationStack {
                 if let section, let account = scene.account {
@@ -814,12 +814,14 @@ private struct ShortcutsSection: View {
     }
 }
 
-private struct BarSearch: ViewModifier {
+/// The bar's own search, where there's a bar for it.
+struct BarSearch: ViewModifier {
     let on: Bool
     @Binding var query: String
+    var prompt = "Name or keys"
 
     func body(content: Content) -> some View {
-        if on { content.searchable(text: $query, prompt: "Name or keys") } else { content }
+        if on { content.searchable(text: $query, prompt: prompt) } else { content }
     }
 }
 

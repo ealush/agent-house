@@ -271,10 +271,10 @@ private struct AddMachineSheet: View {
                     command
                 }
             }
-            .navigationTitle("Add a Machine")
+            .sheetTitle("Add a Machine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
             }
         }
         .task(id: hosts.address) {

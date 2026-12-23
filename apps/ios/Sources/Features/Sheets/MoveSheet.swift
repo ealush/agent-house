@@ -18,7 +18,7 @@ struct MoveSheet: View {
         } else {
             NavigationStack {
                 EmptyState(symbol: "desktopcomputer", title: "No Other Machine", message: "No machine is joined to this host now.")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
+                    .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
             }
         }
     }

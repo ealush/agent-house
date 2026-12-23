@@ -56,7 +56,7 @@ struct SceneSheet: View {
         } else {
             NavigationStack {
                 EmptyState(symbol: "questionmark.square.dashed", title: "That Session Is Gone", message: "It ended or moved while this was opening.")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+                    .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             }
         }
     }
@@ -700,11 +700,11 @@ struct ForksSheet: View {
                 }
             }
             .ahFormGround()
-            .navigationTitle("Forks")
+            .sheetTitle("Forks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss(); scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss(); scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahActions) {
                     if session.isLive, session.reach.actions { Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(session.key) } }
                 }
             }
@@ -1177,14 +1177,14 @@ struct WorktreesView: View {
                 .ahRow()
             }
             .modifier(SheetList())
-            .navigationTitle("Worktrees")
+            .sheetTitle("Worktrees")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom, spacing: 0) { if model.cleaningUp { cleanupBar } }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .ahClose) {
                     if model.cleaningUp { Button(role: .cancel) { model.endCleanup() }.keyboardShortcut(.cancelAction).tint(.primary) } else { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 }.macFlat()
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .ahActions) {
                     if !model.cleaningUp {
                         Menu {
                             Picker("Sort", selection: $model.bySize) {
@@ -1198,6 +1198,7 @@ struct WorktreesView: View {
                         .help("Sort")
                         if !MacCheck.on || !model.orphans.isEmpty {
                             Button("Clean Up…") { model.startCleanup() }
+                                .tint(.primary)
                                 .disabled(model.orphans.isEmpty)
                         }
                     }
@@ -1367,11 +1368,11 @@ struct DraftSheet: View {
                 .background(theme.surface)
                 .focused($focused)
                 .onAppear { focused = true }
-                .navigationTitle("Message")
+                .sheetTitle("Message")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                    ToolbarItem(placement: .ahActions) {
                         Button("Send", systemImage: "arrow.up") {
                             if session.composer.submit(working: session.working) { scene.sheet = nil }
                         }
@@ -1402,11 +1403,11 @@ struct ScrollbackSheet: View {
                 .background(theme.surface)
                 .onAppear { proxy.scrollTo("end", anchor: .bottomLeading) }
             }
-            .navigationTitle("Scrollback")
+            .sheetTitle("Scrollback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItem(placement: .primaryAction) { ShareLink(item: text) }
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahActions) { ShareLink(item: text) }
             }
         }
     }
@@ -1441,10 +1442,10 @@ struct LaunchPickerSheet: View {
                 .ahRow()
             }
             .ahFormGround()
-            .navigationTitle(setting == .model ? "Model" : "Reasoning Effort")
+            .sheetTitle(setting == .model ? "Model" : "Reasoning Effort")
             .navigationBarTitleDisplayMode(.inline)
             // A pick applies at once: there's nothing to cancel, only to close.
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
         }
         .presentationDetents([.medium, .large])
     }
@@ -1493,9 +1494,9 @@ struct SessionMenuSheet: View {
                 }
             }
             .ahFormGround()
-            .navigationTitle(session.title)
+            .sheetTitle(session.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
         }
         .presentationDetents([.medium, .large])
     }

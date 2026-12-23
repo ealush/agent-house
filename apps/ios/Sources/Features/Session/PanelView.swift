@@ -584,11 +584,11 @@ private struct FileTextSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(theme.surface)
-            .navigationTitle((file.path as NSString).lastPathComponent)
+            .sheetTitle((file.path as NSString).lastPathComponent)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItemGroup(placement: .ahActions) {
                     // Says it worked: a check for a moment, and a tap under the finger.
                     Button {
                         UIPasteboard.general.string = file.text
@@ -793,9 +793,9 @@ private struct PastChatsView: View {
             }
             .ahFormGround()
             .searchable(text: $query)
-            .navigationTitle("Past Chats")
+            .sheetTitle("Past Chats")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             .task(id: query) {
                 // A pause while typing; the first list asks at once.
                 if answered != nil { try? await Task.sleep(for: .milliseconds(250)) }

@@ -1403,12 +1403,12 @@ struct NewSessionMore: View {
                     TextField("Extra arguments", text: $draft.extraArgs).font(.ahMono(.body)).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
             }
-            .navigationTitle("New Session")
+            .sheetTitle("New Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // What's set here applies as it's set: a close, as Settings has, not a "Done"
                 // that reads as if nothing counted until it was pressed.
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
             }
         }
         .presentationDetents([.medium, .large])
