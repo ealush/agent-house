@@ -182,13 +182,12 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
   return (
     <dialog ref={ref} className="dialog switcher" aria-label="Search or jump" {...dialogProps}>
       <SheetBar onClose={dismiss} />
-      <input
+      <input data-unsent="search"
         autoFocus
         aria-label="Search or jump"
         {...cb.input}
         value={q}
-        // The filter syntax is a keyboard hint; a phone's narrow field shows just the purpose.
-        placeholder={tile ? 'Open as a new pane…' : matchMedia('(hover: none)').matches ? 'Jump, resume or search…' : 'Jump, resume, or search conversations  ·  h:claude p:space in:chats'}
+        placeholder={tile ? 'Open as a new pane…' : 'Jump, resume or search conversations…'}
         enterKeyHint="go"
         autoCapitalize="off"
         autoCorrect="off"
@@ -204,7 +203,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
           e.preventDefault();
         }}
       />
-      {navCount === 0 && <p className="switch-empty">Nothing matches. Try h:claude or p:ah.</p>}
+      {navCount === 0 && <p className="switch-empty">Nothing matches. You can narrow by agent, project or place: h:claude, p:ah, in:chats.</p>}
       {contentNote && <p className="switch-note">{contentNote}</p>}
       <div {...cb.list}>
       {liveRows.length > 0 && (
@@ -329,9 +328,6 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
       )}
       <div className="switch-foot" aria-hidden>
         <span>
-          <Keycaps keys={['↑', '↓']} /> move
-        </span>
-        <span>
           <Keycaps keys={['↵']} /> {tile ? 'open as a new pane' : `open${onSplit ? ' or resume' : ''}`}
         </span>
         {onSplit && !tile && (
@@ -339,9 +335,6 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
             <Keycaps keys={[MOD(), '↵']} /> open as a new pane
           </span>
         )}
-        <span>
-          <Keycaps keys={['Esc']} /> close
-        </span>
       </div>
     </dialog>
   );

@@ -1,7 +1,7 @@
-import { memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { triggerAt, type Trigger } from './Suggest.tsx';
 import { clipboardFiles } from './clipboard.ts';
-import { useDictation, type MicBox, type VoiceHost } from './dictation.ts';
+import { useDictation, type Levels, type MicBox, type VoiceHost } from './dictation.ts';
 import { Icon } from './icons.tsx';
 import { haptic } from './haptic.ts';
 import { lazyRetry } from './hostReach.ts';
@@ -166,8 +166,10 @@ export const ComposerMic = memo(function ComposerMic({ mic, className = 'icon-bt
 });
 
 // The waves and the halo are drawn from the microphone's loudness (voiceWaves.tsx): loaded when a dictation starts.
-const Waves = lazyRetry(() => import('./voiceWaves.tsx').then((m) => ({ default: m.Waves })));
-const Halo = lazyRetry(() => import('./voiceWaves.tsx').then((m) => ({ default: m.Halo })));
+// A picture only: without it you dictate on, never a page that broke while you spoke.
+const none = { default: (_: { levels: Levels }): ReactNode => null };
+const Waves = lazyRetry(() => import('./voiceWaves.tsx').then((m): typeof none => ({ default: m.Waves })).catch(() => none));
+const Halo = lazyRetry(() => import('./voiceWaves.tsx').then((m): typeof none => ({ default: m.Halo })).catch(() => none));
 
 /**
  * The box's foot while it listens, as the app's (ComposerBox's dictation row): ✕ (nothing goes in),

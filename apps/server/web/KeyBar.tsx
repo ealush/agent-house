@@ -52,6 +52,8 @@ export function KeyBar({ ctrl, alt, shift, pasting, setCtrl, setAlt, setShift, s
   const keep = (e: React.MouseEvent | React.PointerEvent) => e.preventDefault();
 
   return (
+    // The strip's own ground is behind it: its end fades to that, whatever the page's is.
+    <div className="keybar-ground">
     <div className="keybar" onMouseDown={keep}>
       {[...FIRST, ...THEN].map((k) => {
         if (k === 'paste')
@@ -78,6 +80,7 @@ export function KeyBar({ ctrl, alt, shift, pasting, setCtrl, setAlt, setShift, s
       <button className="key" title="Show keyboard" onClick={onKeyboard}>
         ⌨
       </button>
+    </div>
     </div>
   );
 }

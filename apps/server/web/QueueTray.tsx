@@ -162,7 +162,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   if (!listed.length && !pendingRows.length) {
     if (!slot && !queued) return null;
     const hint = <div className="queue-placeholder" role="status">
-      {!queued ? 'Nothing queued. Send a message while the agent works to queue it.' :
+      {!queued ? 'Nothing queued.' :
         readFailed ? <button className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button> : 'Loading queue…'}
     </div>;
     return slot ? createPortal(hint, slot) : hint;
@@ -185,7 +185,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           </button>
           {next && (
             <button type="button" className="queue-now" title={shortcutTitle('Stop the current turn and send the next one now', 'send-now')} onClick={() => void steer(next)}>
-              <Icon name="send" size={12} /> Send Now
+              <Icon name="send" size={12} /> Send now
             </button>
           )}
         </li>

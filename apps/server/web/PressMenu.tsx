@@ -12,6 +12,7 @@ import { elsewhere } from './sessionKeys.ts';
 import { canShare, shareLink } from './share.ts';
 import { sessionLink } from './sessionKeys.ts';
 import type { SwipeAction } from './Swipe.tsx';
+import type { Handoff } from './Handoff.tsx';
 
 export type PressItem = { label: string; icon?: IconName; danger?: boolean; run: () => void };
 
@@ -188,7 +189,7 @@ export type SessionActions = {
 export const SessionActionsContext = createContext<SessionActions | null>(null);
 
 /** A session row's menu: the desktop sidebar row's choices, in its words (Sidebar.tsx). */
-export function sessionItems(w: Win, a: SessionActions): PressItem[] {
+export function sessionItems(w: Win, a: SessionActions, handoff: Handoff | null = null): PressItem[] {
   const away = elsewhere();
   const there = a.works(w, SESSION_THERE);
   const thenRun = (id: Parameters<typeof runCommandSoon>[0]) => () => {
@@ -196,21 +197,23 @@ export function sessionItems(w: Win, a: SessionActions): PressItem[] {
     runCommandSoon(id);
   };
   return [
+    // In the row menu's order: what you'd come for first, the rest after, the one that ends it last.
     { label: 'Open', icon: 'terminal', run: () => a.open(w) },
-    ...(there ? [{ label: 'Terminal', icon: 'terminal' as const, run: thenRun('panel-terminal') }] : []),
     { label: commandLabel('rename'), icon: 'edit', run: thenRun('rename') },
-    { label: w.pinned ? 'Unpin' : commandLabel('pin'), icon: 'pin', run: () => a.pin(w) },
-    ...(away ? [{ label: away.label, icon: 'external' as const, run: () => away.open(w.key) }] : []),
-    // To paste into another session's box.
-    { label: 'Copy Link', icon: 'copy', run: () => copySessionLink(w.key) },
-    // To another device or person: the device's share sheet, where it has one.
-    ...(canShare ? [{ label: 'Share…', icon: 'share' as const, run: () => shareLink(sessionLink(w.key, location.origin), w.title) }] : []),
     ...(w.agent
       ? [
-          { label: commandLabel('send-to'), icon: 'send' as const, run: thenRun('send-to') },
           ...(there ? [{ label: commandLabel('fork'), icon: 'fork' as const, run: () => a.fork(w) }] : []),
+          { label: commandLabel('send-to'), icon: 'send' as const, run: thenRun('send-to') },
         ]
       : []),
+    { label: w.pinned ? 'Unpin' : commandLabel('pin'), icon: 'pin', run: () => a.pin(w) },
+    // To paste into another session's box.
+    { label: 'Copy link', icon: 'copy', run: () => copySessionLink(w.key) },
+    // To another device or person: the device's share sheet, where it has one.
+    ...(canShare ? [{ label: 'Share…', icon: 'share' as const, run: () => shareLink(sessionLink(w.key, location.origin), w.title) }] : []),
+    ...(handoff?.key === w.key ? [{ label: `Hide “From ${handoff.device}”`, icon: 'close' as const, run: handoff.dismiss }] : []),
+    ...(there ? [{ label: 'Terminal', icon: 'terminal' as const, run: thenRun('panel-terminal') }] : []),
+    ...(away ? [{ label: away.label, icon: 'external' as const, run: () => away.open(w.key) }] : []),
     ...(a.movable(w.host, w.agent) ? [{ label: commandLabel('move-machine'), icon: 'reload' as const, run: () => a.move(w) }] : []),
     {
       label: commandLabel('terminate'),
