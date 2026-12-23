@@ -183,7 +183,10 @@ final class AnswerUITests: XCTestCase {
 
     private func open() throws {
         let row = app.descendants(matching: .any).matching(identifier: "session:\(Self.session)").firstMatch
-        if row.waitForExistence(timeout: 5) {
+        // A quiet one's row may be further down, where the list hasn't made it yet.
+        if !request.waitForExistence(timeout: 5) { app.reach(row) }
+        if row.exists {
+            app.reach(row)
             try tap(row)
         } else {
             // One that waits on you is in the Inbox under "Needs you". As the open request, its title
