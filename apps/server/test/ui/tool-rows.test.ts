@@ -82,7 +82,11 @@ test('a Codex command is one row in words, from running to done; its time, what 
   await rows.first().locator('.tool-head').click();
   await rows.first().getByText('$ xcrun simctl list runtimes').waitFor();
   await rows.first().getByText('iOS 27.0').waitFor();
-  await rows.first().getByText('Done in 6s').waitFor();
+  // Opened, it's one ground: neither what ran nor what it printed is a box of its own.
+  const boxes = await rows.first().locator('.tool-body .code-block').evaluateAll((els) => els.map((el) => { const c = getComputedStyle(el); return `${c.borderTopWidth} ${c.backgroundColor}`; }));
+  assert.deepEqual([...new Set(boxes)], ['0px rgba(0, 0, 0, 0)']);
+  assert.ok(boxes.length >= 2, 'the command and its output');
+  await rows.first().locator('.tool-head').getByText('6s', { exact: true }).waitFor();
   assert.equal(await rows.first().getByText('tools.exec_command').isVisible(), false);
   if (shots) await page.screenshot({ path: join(shots, 'tools-done.png') });
   await rows.first().getByText('As the agent called it').click();
@@ -98,7 +102,7 @@ test('a Codex command is one row in words, from running to done; its time, what 
   const fold = page.locator('.tool-fold');
   await fold.filter({ hasText: 'Ran 2 commands' }).waitFor();
   assert.equal(await rows.count(), 2, 'the one opened and the one that failed');
-  await rows.first().getByText('Done in 6s').waitFor();
+  await rows.first().locator('.tool-head').getByText('6s', { exact: true }).waitFor();
   await fold.click();
   assert.equal(await rows.count(), 4);
   await rows.nth(2).getByText('echo c3').waitFor();
