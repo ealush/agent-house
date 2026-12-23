@@ -751,12 +751,12 @@
 }
 
 .up-next.bare {
-  flex-direction: row-reverse;
-  justify-content: flex-end;
   gap: 12px;
 }
 
+/* A size alone comes after the buttons. */
 .up-next.bare .grow {
+  order: 1;
   flex: 0 1 auto;
 }
 
@@ -777,8 +777,12 @@
   -webkit-box-orient: vertical;
 }
 
-.up-next .btn.primary {
+.up-next .btn {
   flex: none;
+}
+
+.up-next .merge-all {
+  color: var(--text);
 }
 
 .card-label {

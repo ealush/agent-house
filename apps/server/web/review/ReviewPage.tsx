@@ -208,7 +208,7 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
   return { tone: 'done', title: 'Every layer is merged or closed', body: `${stack.layers.filter((l) => l.state === 'merged').length} merged into ${stack.trunk}.`, pr: null, action: null };
 }
 
-function UpNext({ next, onOpen, onMerge }: { next: Next; onOpen: (pr: number) => void; onMerge: () => void }) {
+function UpNext({ next, onOpen, onMerge, onMergeAll }: { next: Next; onOpen: (pr: number) => void; onMerge: () => void; /** Merge the whole stack, beside what's next: on a wide page. */ onMergeAll?: () => void }) {
   return (
     <section className={`up-next ${next.tone}${next.bare ? ' bare' : ''}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
       <div className="grow">
@@ -219,6 +219,11 @@ function UpNext({ next, onOpen, onMerge }: { next: Next; onOpen: (pr: number) =>
         <ConfirmButton className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
           {next.action}
         </ConfirmButton>
+      )}
+      {onMergeAll && (
+        <button type="button" className="btn ghost merge-all" onClick={onMergeAll}>
+          Merge the stack…
+        </button>
       )}
     </section>
   );
@@ -316,6 +321,8 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
     }
   };
   const next = upNext(stack, alerts);
+  // Not beside its own button, when merging is what's next.
+  const mergeAll = stack.layers.some((l) => l.state === 'open') && !next.merge ? onMerge : undefined;
   return (
     <div className="cockpit">
       {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
@@ -326,10 +333,9 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
         image={(src) => api.imageUrl(stack.id, src)}
         onPlan={() => setReading(true)}
         narrow={narrow}
-        // Not beside its own button, when merging is what's next.
-        onMerge={stack.layers.some((l) => l.state === 'open') && !next.merge ? onMerge : undefined}
+        onMerge={narrow ? mergeAll : undefined}
       >
-        <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
+        <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} onMergeAll={narrow ? undefined : mergeAll} />
         {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} />}
       </StackAbout>
       <details className="stack-details">

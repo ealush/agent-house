@@ -223,6 +223,11 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   const about = page.getByRole('region', { name: 'About this stack' });
   await about.getByText('started it').waitFor({ timeout: 20_000 });
   assert.match(await about.locator('.ctx-meta').innerText(), /robin started it Oct 3, 2026[\s\S]*\d+ files \+\d+ −\d+[\s\S]*\d of 3 reviewed/);
+  // Merging the stack stands with what's next, not across the page from it.
+  const [first, merge] = await page.locator('section.up-next .btn').evaluateAll((all) => all.map((b) => ({ words: (b as HTMLElement).innerText, ...b.getBoundingClientRect().toJSON() })));
+  assert.equal(merge.words, 'Merge the stack…');
+  assert.ok(merge.left - first.right <= 24 && Math.abs(merge.y + merge.height / 2 - (first.y + first.height / 2)) < 2, JSON.stringify({ first, merge }));
+  assert.equal(await page.getByRole('button', { name: 'Merge the stack…' }).count(), 1);
   const layers = page.getByRole('navigation', { name: 'Layers', exact: true }).getByRole('listitem');
   assert.equal(await layers.count(), 3);
   if (shots) await page.screenshot({ path: join(shots, 'desktop-stack-about.png') });
