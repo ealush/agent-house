@@ -47,7 +47,7 @@ export function SectionLabel({ children, count, first = false, flip, action }: {
  * The page's New button: the same one on every page. A pointer gets the word and a plus, its
  * shortcut in the tooltip; `round` is a phone's, the plus alone in a circle a thumb can reach.
  */
-export function NewButton({ label, command, onClick, round = false }: { label: string; command?: CommandId; onClick: () => void; round?: boolean }) {
+export function NewButton({ label, command, onClick, round = false, here = false }: { label: string; command?: CommandId; onClick: () => void; round?: boolean; /** What it opens is on screen. */ here?: boolean }) {
   if (round)
     return (
       <button type="button" className="icon-btn round light" onClick={onClick} aria-label={label}>
@@ -55,7 +55,7 @@ export function NewButton({ label, command, onClick, round = false }: { label: s
       </button>
     );
   return (
-    <button type="button" className="btn new-btn" onClick={onClick} title={command ? shortcutTitle(label, command) : undefined}>
+    <button type="button" className={`btn new-btn${here ? ' on' : ''}`} aria-current={here ? 'page' : undefined} onClick={onClick} title={command ? shortcutTitle(label, command) : undefined}>
       <Icon name="plus" size={14} />
       {label}
     </button>

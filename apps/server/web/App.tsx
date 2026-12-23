@@ -1559,8 +1559,9 @@ export function App({ onLock }: { onLock: () => void }) {
           onWorkspace={switchWorkspace}
           state={state}
           error={error}
-          page={page}
-          selected={focusKey ?? selected}
+          page={creating ? null : page}
+          selected={creating ? null : (focusKey ?? selected)}
+          starting={!!creating}
           visibleKeys={visibleKeys}
           device={deviceName()}
           onCollapse={tight ? () => setSideOver(false) : toggleSide}
