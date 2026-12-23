@@ -111,7 +111,7 @@ enum NotificationResponses {
             guard let error else { return nil }
             let verb = approve ? "approved" : "denied"
             switch error {
-            case .conflict(let message) where message.contains("asking something else"):
+            case .promptChanged:
                 return Failure(title: "Not \(verb)", body: "It’s asking something else now. Open it to see what.")
             case .conflict, .notFound:
                 return Failure(title: "Not \(verb)", body: "It’s no longer waiting on that: answered elsewhere, or it moved on.")

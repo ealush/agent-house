@@ -299,6 +299,8 @@ private struct PaletteRow: View {
         .padding(.horizontal, 6)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        // On screen only a session that's doing something says so; VoiceOver hears every one's state.
+        .accessibilityValue(node.atRest ? "Idle" : "")
         .accessibilityHint(node.isCategory ? "Opens \(node.label)" : sessionKey != nil ? "Session" : "")
     }
 
@@ -549,7 +551,7 @@ private struct SwitcherRow: View {
                 AgentMark(agent: row.agent, size: 22)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title + (row.fork ? " ⑂" : "")).font(.ah(.callout)).lineLimit(1).foregroundStyle(theme.text)
+                Text(row.title + (row.fork ? " ⑂" : "")).font(.ah(.callout).weight(row.status?.unseen == true ? .semibold : .regular)).lineLimit(1).foregroundStyle(theme.text)
                 Text(row.subtitle(multiHost)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                 if let snippet = row.snippet { HighlightedSnippet(snippet: snippet) }
             }

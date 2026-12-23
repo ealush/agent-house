@@ -966,7 +966,7 @@ struct SessionRowView: View, Equatable {
                     titleLine(onAccent: onAccent)
                     if !dense { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2) }
                     mark(onAccent)
-                    QueueCount(count: row.dto.queued)
+                    QueueCount(count: row.dto.queued, onAccent: onAccent)
                 }
                 Spacer(minLength: 0)
             }
@@ -976,7 +976,7 @@ struct SessionRowView: View, Equatable {
                 AgentMark(agent: row.dto.agent)
                 titleLine(onAccent: onAccent)
                 Spacer(minLength: 4)
-                QueueCount(count: row.dto.queued)
+                QueueCount(count: row.dto.queued, onAccent: onAccent)
                 mark(onAccent)
             }
             .frame(minHeight: InboxView.sidebarRow)
@@ -995,7 +995,7 @@ struct SessionRowView: View, Equatable {
                         // Two lines, as a chat list shows a conversation's last message.
                         detailText(onAccent, empty: " ").font(.ah(.footnote)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.muted).lineLimit(2)
                         Spacer(minLength: 0)
-                        QueueCount(count: row.dto.queued)
+                        QueueCount(count: row.dto.queued, onAccent: onAccent)
                     }
                 }
             }
@@ -1012,7 +1012,7 @@ struct SessionRowView: View, Equatable {
             if row.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(tertiary(onAccent)) }
             // Bold for what you haven't seen, plain once read: what to open next reads from the
             // names alone, without pinning a session to keep track of it.
-            Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+            Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : dense ? 1 : 2)
             // The one session that reaches down to others, by its name. Its workers are
             // sessions like any other.
             if row.dto.supervision?.role == .chief {
