@@ -183,7 +183,7 @@ struct BlockRow: View {
                     LinkButtons(place: messagePlace, scene: scene)
                 }
         case .agent(_, _, _, let items):
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: MacCheck.on ? 8 : 12) {
                 ForEach(items) { item in
                     switch item {
                     case .part(_, let part):
@@ -616,7 +616,8 @@ private struct ToolGroupView: View {
 
     var body: some View {
         let summary = ToolGroupSummary(calls: calls, results: session.feed.results, awaitingCall: session.awaitingCall, turnLive: session.turnLive)
-        VStack(alignment: .leading, spacing: 6) {
+        // A Mac's step is a line of 32: a run of them needs no gaps.
+        VStack(alignment: .leading, spacing: MacCheck.on ? 0 : 6) {
             if stepsHidden && !summary.asking {
                 let said = calls.filter { ToolKind(name: $0.name) == .question }
                 let steps = calls.filter { ToolKind(name: $0.name) != .question }
@@ -699,21 +700,26 @@ struct ToolRowView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     statusMark
                     Text(view.label).font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.text)
-                    Text(view.summary).font(.ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
-                    Spacer(minLength: 0)
-                    Group {
+                    // A command waiting for a yes is described in its request, below: once is enough.
+                    if !(MacCheck.on && view.status == .awaiting && view.kind == .shell) {
+                        Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
+                    }
+                    if !MacCheck.on { Spacer(minLength: 0) }
+                    // A Mac's finished step says how long it took in its details.
+                    if !(MacCheck.on && view.status == .done) {
                         Text(view.state ?? view.status.accessibilityLabel)
                             .font(.ah(.caption2))
-                            .foregroundStyle(view.status == .awaiting ? theme.accent : theme.faint)
+                            .foregroundStyle(MacCheck.on ? theme.muted : view.status == .awaiting ? theme.accent : theme.faint)
                             .lineLimit(1)
                             .fixedSize()
                     }
                     if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                     Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
+                    if MacCheck.on { Spacer(minLength: 0) }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(minHeight: 44)
+                .padding(.horizontal, MacCheck.on ? 0 : 10)
+                .padding(.vertical, MacCheck.on ? 4 : 8)
+                .frame(minHeight: MacCheck.on ? 32 : 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -721,8 +727,11 @@ struct ToolRowView: View {
             .accessibilityLabel("\(view.label) \(view.summary), \(view.state ?? view.status.accessibilityLabel)")
             .accessibilityHint(open ? "Collapses the details" : "Shows the details")
             if open {
+                if MacCheck.on, view.status == .done, let state = view.state {
+                    Text(state).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.leading, 22).padding(.bottom, 8)
+                }
                 ToolBodyView(body: view.body)
-                    .padding(.horizontal, 10)
+                    .padding(.leading, MacCheck.on ? 22 : 10).padding(.trailing, MacCheck.on ? 0 : 10)
                     .padding(.bottom, 10)
             }
             // A delegated task is a session of its own: its whole conversation, one tap away.
@@ -745,10 +754,11 @@ struct ToolRowView: View {
         }
         // The details fold up inside the card: unclipped, they slid up over its header and out
         // past its edge as it closed.
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        // ah's ToolRow: a raised card with a hairline; what waits on you is pink-edged.
-        .background(view.status == .awaiting ? theme.accentTint : theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(view.status == .awaiting ? theme.accentLine : theme.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: MacCheck.on ? 0 : 12, style: .continuous))
+        // ah's ToolRow: a raised card with a hairline; what waits on you is pink-edged. On a Mac a
+        // step is a line of the conversation, without a ground: the request itself is raised.
+        .background(MacCheck.on ? .clear : view.status == .awaiting ? theme.accentTint : theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(MacCheck.on ? .clear : view.status == .awaiting ? theme.accentLine : theme.line, lineWidth: 1))
     }
 
     /// The row's state as a shape of its own: a green check done, a cyan ring running, pink waiting on you, red
@@ -758,7 +768,7 @@ struct ToolRowView: View {
         Group {
             switch view.status {
             case .running: Circle().strokeBorder(theme.run, lineWidth: 2).overlay { PulseRing(color: theme.run) }
-            case .awaiting: Circle().fill(theme.brand)
+            case .awaiting: if MacCheck.on { Circle().strokeBorder(theme.muted, lineWidth: 1.5) } else { Circle().fill(theme.brand) }
             case .stopped: Circle().strokeBorder(theme.faint, lineWidth: 1.5)
             // Failed has a shape of its own: red against green is the pair color blindness
             // takes away.
@@ -907,14 +917,20 @@ struct TurnFooter: View {
     var body: some View {
         let clock = end.clock()
         HStack(alignment: .firstTextBaseline) {
-            Label("Done in \(WorkingRow.elapsed(end.seconds))", systemImage: "checkmark.circle")
-            Spacer(minLength: 12)
-            Text(clock).monospacedDigit()
+            if MacCheck.on {
+                // One quiet time a turn; how long it took is in the tooltip.
+                Text(clock).monospacedDigit().help("The agent took \(WorkingRow.elapsed(end.seconds))")
+                Spacer(minLength: 0)
+            } else {
+                Label("Done in \(WorkingRow.elapsed(end.seconds))", systemImage: "checkmark.circle")
+                Spacer(minLength: 12)
+                Text(clock).monospacedDigit()
+            }
         }
         .font(.ah(.caption2))
-        .foregroundStyle(theme.faint)
+        .foregroundStyle(MacCheck.on ? theme.muted : theme.faint)
         .lineLimit(1)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, MacCheck.on ? 0 : 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The agent took \(WorkingRow.elapsed(end.seconds)), finished at \(clock)")
     }
@@ -1105,9 +1121,9 @@ struct StartConversation: View {
     }
 
     #if targetEnvironment(macCatalyst)
-    /// Flat rows on one edge: what to start with, then earlier conversations here to pick up.
+    /// Flat rows on one edge: what to start with, then the way to the sessions before this one.
     private var startingPoints: some View {
-        VStack(alignment: .leading, spacing: MacSpace.xl) {
+        VStack(alignment: .leading, spacing: MacSpace.s) {
             VStack(spacing: 0) {
                 ForEach(Self.starters, id: \.text) { starter in
                     row(starter.symbol, starter.text) {
@@ -1117,29 +1133,20 @@ struct StartConversation: View {
                     .help("Puts it in the box")
                 }
             }
+            // The rest is Search's: every session, running or past.
             if !recent.isEmpty {
-                VStack(alignment: .leading, spacing: MacSpace.s) {
-                    Text("Pick up where you left off").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
-                        .padding(.leading, 44)
-                        .accessibilityAddTraits(.isHeader)
-                    VStack(spacing: 0) {
-                        ForEach(recent, id: \.id) { item in
-                            row("clock.arrow.circlepath", item.dto.title, when: item.dto.at) { Task { await scene.resume(item) } }
-                                .help("Resume \(item.dto.title)")
-                        }
-                    }
-                }
+                row("clock.arrow.circlepath", "Pick up an earlier session…", quiet: true) { scene.perform("go-search") }
+                    .help("Search every session, running or past")
             }
         }
     }
 
-    private func row(_ symbol: String, _ words: String, when: Double? = nil, act: @escaping () -> Void) -> some View {
+    private func row(_ symbol: String, _ words: String, quiet: Bool = false, act: @escaping () -> Void) -> some View {
         Button(action: act) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted).frame(width: 22)
-                Text(words).font(.ah(.body)).foregroundStyle(theme.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text(words).font(.ah(.body)).foregroundStyle(quiet ? theme.muted : theme.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: MacSpace.s)
-                if let when { Text(ElapsedWords.date(epoch: when).formatted(.relative(presentation: .named))).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).fixedSize() }
             }
             .padding(.horizontal, MacSpace.m).padding(.vertical, 6)
             .frame(minHeight: 36)

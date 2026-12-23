@@ -6,11 +6,17 @@ import SwiftUI
 struct MacStatusMark: View {
     let row: SessionRow
     var words = false
+    /// No room for "Needs you" beside the title: a pink circle with a question mark says it.
+    var tight = false
     @Environment(\.theme) private var theme
 
     var body: some View {
         if words, row.word == .limited, let limit = row.dto.limit {
             word("Limited: \(limit)", theme.danger)
+        } else if tight, row.word == .needsYou {
+            Image(systemName: "questionmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 16, height: 16).background(theme.accentStrong, in: Circle())
+                .help("Needs you").accessibilityLabel("Needs you")
         } else {
             HStack(spacing: 5) {
                 StatusMark(word: row.word, since: row.word == .working ? row.dto.workingSince : nil)

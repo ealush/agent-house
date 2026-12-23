@@ -205,7 +205,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   Over the sidebar: Show/Hide Sidebar. Past the divider: what the window shows,
   then that page's own actions, and New Session last, the same on every page (a
   note, a review, a Space and a window are in the File menu and the palette). A
-  button is its symbol on the bar, 14 pt, with no capsule round it; only a choice
+  button is its symbol on the bar, 13 pt at the text's weight, with no capsule round it; only a choice
   (Messages or Terminal) and a word (Start a Review, Cancel) have a shape.
   - A page says its name. A session says its agent, title and state, with its
     project and branch in one quiet line; idle says nothing. A note says where
@@ -238,8 +238,20 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   the session's subagents and commits; there's no handle to pull. Panels are the
   window bar's.
 - **A session with nothing said** has its suggestions, flat 36 pt rows without a box, and
-  the conversations to pick up, one line each with when at its end. Whose it is and where
-  it works are in the bar.
+  one quiet row that opens Search for an earlier one. Whose it is and where it works are in
+  the bar.
+- **The conversation** is flat: a finished step is one 32 pt line (its mark, what it did, a
+  chevron) and says how long it took in its details. A finding, a table and a verdict are
+  headings, words and a small button on the page's ground; a verdict's tone is a dot before
+  its title. A turn has one quiet time under it, with how long it took in the tooltip.
+- **Answers.** The filled "Yes" is a 36 pt button as wide as its word. The others are rows,
+  36 pt or 48 with a description, 8 apart, in a column at most 480 pt wide with their keys
+  at its end. The terminal and talking it over are under "More ways to answer". The ring is
+  on the answer the keys are on.
+- **Needs you is said once.** While the request is on screen the session's header leaves it
+  out; scrolled away, the round button at the foot says "Question" and goes there. In the
+  sidebar the title comes first: without room for both, the label is a 16 pt pink circle
+  with a question mark.
 - **A permission** says what it wants in the text's color: the plum says it's yours to
   answer, and the pink is the answer's alone. Its command is one flat block, and in the
   Inbox its answers start where the command does.
@@ -309,6 +321,15 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   something is ink, not pink; the palette in use wears a ring of ink. A section's link is in
   its row's right-click menu. Shortcuts has its search as the first row, and every key of a
   shortcut is drawn. An agent the host doesn't have says "Not installed" at the row's end.
+- **A menu has about ten entries at its first level.** A session's own menu starts with Rename and
+  Pin, then its review, Fork and what's waiting to be sent, then one step further by name:
+  Continue In, Open, Copy, Split and More. Terminate is last, on its own. A row's right-click menu
+  has the ways to open it under Open In, and another agent or machine under Continue In.
+  Every action stays, there and in the palette.
+- **A conversation's rhythm.** 24 where the speaker changes, 16 before a request, 8 between one
+  turn's own rows and before its time, none between two steps.
+- **One canvas.** The sidebar has the quieter ground and everything beside it one other, the bar
+  too: opening a session, or one that has ended, never changes the shade.
 - **The Review menu** holds what Review's page does: start a review, all stacks, next and
   previous layer (⌥⌘↑ and ⌥⌘↓, the way the rail reads), stack details, mark reviewed, ask
   the reviewer, merge, manage, sync, open on GitHub. An item that does nothing now is dimmed.

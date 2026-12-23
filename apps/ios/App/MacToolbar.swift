@@ -284,10 +284,9 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     /// The session's actions; where it is and who manages it, which its header's chips said; and
     /// the window's panes.
     private func sessionMenu(_ session: SessionModel, _ scene: SceneModel) -> UIMenu {
-        var parts = SessionAction.sections(session, scene).map { actions in
-            section("", actions.map { action in
-                UIAction(title: action.title, subtitle: action.subtitle, image: TerminalGlyph.menuImage(action.symbol, active: action.active), attributes: action.destructive ? .destructive : []) { _ in action.run() }
-            })
+        let sections = SessionAction.sections(session, scene)
+        func entry(_ action: SessionAction) -> UIAction {
+            UIAction(title: action.title, subtitle: action.subtitle, image: TerminalGlyph.menuImage(action.symbol, active: action.active), attributes: action.destructive ? .destructive : []) { _ in action.run() }
         }
         var place: [UIMenuElement] = []
         if let row = session.row {
@@ -298,13 +297,22 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
                 place.append(UIAction(title: "Open “\(manager.title)”", subtitle: "Its Chief of Staff", image: UIImage(systemName: "crown")) { [weak scene] _ in scene?.open(manager.key) })
             }
         }
+        if let window = command("open-in-new-window") { place.append(window) }
         if !session.otherDevices.isEmpty {
             place.append(UIAction(title: "Also Open on \(session.otherDevices.joined(separator: ", "))", attributes: .disabled) { _ in })
         }
-        place.append(UIMenu(title: "Split", image: UIImage(systemName: "rectangle.split.2x1"), children: ["split-right", "split-below", "split-left", "split-above", "open-in-pane"].compactMap { command(CommandID(rawValue: $0)) }))
-        if let window = command("open-in-new-window") { place.append(window) }
-        // Terminate stays last, on its own.
-        parts.insert(section("", place), at: max(0, parts.count - 1))
+        // About ten at the first level: what's used most, and the rest one step further by name.
+        var parts = sections.map { actions in section("", actions.filter { $0.step == nil }.map(entry)) }
+        var further: [UIMenuElement] = SessionAction.Step.allCases.compactMap { step in
+            let inside = sections.joined().filter { $0.step == step }.map(entry) + (step == .open ? place : [])
+            return inside.isEmpty ? nil : UIMenu(title: step.rawValue, image: UIImage(systemName: step.symbol), children: inside)
+        }
+        let splits = ["split-right", "split-below", "split-left", "split-above", "open-in-pane"].compactMap { command(CommandID(rawValue: $0)) }
+        if !splits.isEmpty { further.insert(UIMenu(title: "Split", image: UIImage(systemName: "rectangle.split.2x1"), children: splits), at: max(0, further.count - 1)) }
+        // Terminate stays last, on its own; an ended session has none.
+        let ends = sections.last?.contains(where: \.destructive) == true
+        parts.insert(section("", further), at: ends ? parts.count - 1 : parts.count)
+        parts.removeAll { $0.children.isEmpty }
         return UIMenu(children: parts)
     }
 
@@ -432,7 +440,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     /// A symbol centered on one canvas, so a wide one, a tall one and three dots all stand on one
     /// line at one weight.
     private static func glyph(_ name: String) -> UIImage? {
-        guard let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)) else { return nil }
+        guard let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .regular)) else { return nil }
         let canvas = CGSize(width: 22, height: 20)
         return UIGraphicsImageRenderer(size: canvas).image { _ in
             symbol.draw(at: CGPoint(x: (canvas.width - symbol.size.width) / 2, y: (canvas.height - symbol.size.height) / 2))
@@ -528,7 +536,7 @@ private struct MacBarTitle: View {
     @ViewBuilder private func state(_ session: SessionModel) -> some View {
         if let note = scene.connectionNote(session.key) {
             Text(note).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.danger)
-        } else if let row = session.row {
+        } else if let row = session.row, !(row.word == .needsYou && session.requestShown) {
             MacStatusMark(row: row, words: true)
         }
     }

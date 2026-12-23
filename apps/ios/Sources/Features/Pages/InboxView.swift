@@ -1402,37 +1402,20 @@ struct SessionRowMenu: View {
 
     var body: some View {
         Button("Open", systemImage: "arrow.up.right") { scene.open(row.key) }
-        if hub.reach(row).actions, hub.state(host: row.isLocal ? nil : row.host)?.supports("attachedTerminal") == true {
-            Button("Terminal", systemImage: "terminal") {
-                scene.open(row.key)
-                scene.session(row.key)?.panel = .terminal
-            }
-        }
-        if !scene.narrow {
-            Button("Open as New Pane", systemImage: "rectangle.split.2x1") { scene.run(.openAsPane(row.key)) }
-        }
-        if scene.openWindow != nil {
-            Button("Open in New Window", systemImage: "macwindow.badge.plus") { scene.openInNewWindow(row.key) }
-        }
-        Button(row.dto.pinned ? "Unpin" : "Pin", systemImage: row.dto.pinned ? "pin.slash" : "pin") { SessionPin.toggle(row, scene: scene, hub: hub) }
-        // To paste into another session's box, as the session's own menu has it.
-        if scene.link(to: Place(.session(row.key))) != nil {
-            Button("Copy Link", systemImage: "link") { scene.copyLink(to: Place(.session(row.key))) }
-        }
-        // Its folder, when it's on this Mac's disk, as the Session menu has it for the one in front.
-        if scene.localFolder(for: row) != nil {
-            Button("Show in Finder", systemImage: CommandCatalog.icon("reveal-in-finder")) { scene.open(folderOf: row, in: .finder) }
+        if MacCheck.on {
+            // About ten entries at the first level; the rest one step further, by name.
+            pinAndLink
             Menu("Open In", systemImage: "arrow.up.forward.app") {
-                ForEach(scene.app.folderOpeners) { opener in
-                    Button(opener.title, systemImage: opener.symbol) { scene.open(folderOf: row, in: opener) }
-                }
+                places
+                Divider()
+                folder
             }
-        }
-        if row.dto.agent != nil && row.dto.feed != nil && hub.reach(row).actions {
-            Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: row.key, preset: nil) }
-        }
-        if MoveRules.offered(row, machines: hub.machines) {
-            Button("Move to Another Machine…", systemImage: "desktopcomputer") { scene.sheet = .move(row.key) }
+            if continues { Menu("Continue In", systemImage: SessionAction.Step.next.symbol) { next } }
+        } else {
+            places
+            pinAndLink
+            folder
+            next
         }
         if hub.placesSpaces(host: row.isLocal ? nil : row.host) {
             MoveToSpaceMenu(row: row, scene: scene, hub: hub)
@@ -1540,6 +1523,57 @@ struct SessionRowMenu: View {
         }
         Divider()
         Button("Terminate…", systemImage: "xmark.octagon", role: .destructive) { scene.sheet = .confirmTerminate(row.key) }
+    }
+
+    @ViewBuilder private var places: some View {
+        if hub.reach(row).actions, hub.state(host: row.isLocal ? nil : row.host)?.supports("attachedTerminal") == true {
+            Button("Terminal", systemImage: "terminal") {
+                scene.open(row.key)
+                scene.session(row.key)?.panel = .terminal
+            }
+        }
+        if !scene.narrow {
+            Button("Open as New Pane", systemImage: "rectangle.split.2x1") { scene.run(.openAsPane(row.key)) }
+        }
+        if scene.openWindow != nil {
+            Button("Open in New Window", systemImage: "macwindow.badge.plus") { scene.openInNewWindow(row.key) }
+        }
+    }
+
+    @ViewBuilder private var pinAndLink: some View {
+        Button(row.dto.pinned ? "Unpin" : "Pin", systemImage: row.dto.pinned ? "pin.slash" : "pin") { SessionPin.toggle(row, scene: scene, hub: hub) }
+        // To paste into another session's box, as the session's own menu has it.
+        if scene.link(to: Place(.session(row.key))) != nil {
+            Button("Copy Link", systemImage: "link") { scene.copyLink(to: Place(.session(row.key))) }
+        }
+    }
+
+    @ViewBuilder private var folder: some View {
+        // Its folder, when it's on this Mac's disk, as the Session menu has it for the one in front.
+        if scene.localFolder(for: row) != nil {
+            Button("Show in Finder", systemImage: CommandCatalog.icon("reveal-in-finder")) { scene.open(folderOf: row, in: .finder) }
+            // On a Mac they're in Open In already.
+            if MacCheck.on { openers } else { Menu("Open In", systemImage: "arrow.up.forward.app") { openers } }
+        }
+    }
+
+    private var openers: some View {
+        ForEach(scene.app.folderOpeners) { opener in
+            Button(opener.title, systemImage: opener.symbol) { scene.open(folderOf: row, in: opener) }
+        }
+    }
+
+    private var continues: Bool {
+        row.dto.agent != nil && row.dto.feed != nil && hub.reach(row).actions || MoveRules.offered(row, machines: hub.machines)
+    }
+
+    @ViewBuilder private var next: some View {
+        if row.dto.agent != nil && row.dto.feed != nil && hub.reach(row).actions {
+            Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: row.key, preset: nil) }
+        }
+        if MoveRules.offered(row, machines: hub.machines) {
+            Button("Move to Another Machine…", systemImage: "desktopcomputer") { scene.sheet = .move(row.key) }
+        }
     }
 }
 

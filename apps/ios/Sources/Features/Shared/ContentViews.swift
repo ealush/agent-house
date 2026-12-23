@@ -324,7 +324,7 @@ private struct ParagraphView: View {
                 let direction = Bidi.direction(inlines)
                 InlineText.text(inlines, theme: theme, direction: direction)
                     .foregroundStyle(theme.text2)
-                    .textRenderer(MentionChipRenderer(font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft))
+                    .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft)
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))
                     .textSelection(.enabled)
@@ -505,6 +505,9 @@ enum InlineText {
         return out
     }
 
+    /// Whether any of it needs `MentionChipRenderer`.
+    static func hasChips(_ inlines: [MarkdownInline]) -> Bool { inlines.contains(where: marked) }
+
     /// Whether a chip, or a link with a mark (`LinkMark`), is in it, at any depth.
     private static func marked(_ inline: MarkdownInline) -> Bool {
         switch inline {
@@ -609,7 +612,7 @@ private struct TableBlock: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            TableLayout(room: width > 0 ? width - 20 : 480, alignments: header.indices.map(alignment)) {
+            TableLayout(room: width > 0 ? width - (MacCheck.on ? 0 : 20) : 480, alignments: header.indices.map(alignment)) {
                 ForEach(header.indices, id: \.self) { i in
                     cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: i))
                 }
@@ -620,11 +623,12 @@ private struct TableBlock: View {
                 }
                 Divider()
             }
-            .padding(10)
+            // On a Mac it's part of the page, without a ground of its own.
+            .padding(.vertical, MacCheck.on ? 4 : 10).padding(.horizontal, MacCheck.on ? 0 : 10)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .scrollEdgeFade()
-        .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(theme.sunken.opacity(MacCheck.on ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     /// A cell's words: its chips drawn as a paragraph's are, each link led by its mark (`LinkMark`).
@@ -632,7 +636,7 @@ private struct TableBlock: View {
         let direction = Bidi.direction(inlines)
         let font = AhType.uiFont(.callout)
         return InlineText.text(inlines, theme: theme, style: .callout, direction: direction)
-            .textRenderer(MentionChipRenderer(font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft))
+            .chips(InlineText.hasChips(inlines), font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
     }
 

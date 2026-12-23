@@ -17,13 +17,15 @@ struct WidgetView: View {
 
     var body: some View {
         content
-            .padding(12)
+            // On a Mac it's part of the page: no ground or outline of its own.
+            .padding(.vertical, MacCheck.on ? 8 : 12).padding(.horizontal, MacCheck.on ? 0 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(MacCheck.on ? .clear : theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(border, lineWidth: 1))
     }
 
     private var border: Color {
+        if MacCheck.on { return .clear }
         if case .card(_, _, let tone, _) = model {
             switch tone {
             case .success: return theme.done.opacity(0.5)
@@ -35,12 +37,23 @@ struct WidgetView: View {
         return .clear
     }
 
+    private var toneDot: Color? {
+        guard case .card(_, _, let kind, _) = model, kind != .info else { return nil }
+        return tone(kind)
+    }
+
     @ViewBuilder
     private var content: some View {
         switch model {
         case .card(let title, let body, _, let actions):
             VStack(alignment: .leading, spacing: 10) {
-                if !title.isEmpty { Text(title).font(.ah(.headline)) }
+                if !title.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        // Without the card's outline, its tone is a dot before its title.
+                        if MacCheck.on, let dot = toneDot { Circle().fill(dot).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+                        Text(title).font(.ah(.headline))
+                    }
+                }
                 if !body.isEmpty { MarkdownView(body, compact: true) }
                 if !actions.isEmpty {
                     HStack {
