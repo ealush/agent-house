@@ -69,8 +69,12 @@ process.stdin.on('data', (chunk) => {
       text = '';
       state('working');
       console.log(`RECEIVED:${prompt}`);
-      // --modes: "PICKER" draws a permission prompt over the footer, as a turn can.
-      if (modes && prompt === 'PICKER') console.log(` Do you want to proceed?\n ❯ 1. Yes\n   2. No\n  ⏸ ${MODES[mode]}`);
+      // --modes: "PICKER" draws a permission prompt over the footer, as a turn can. The turn
+      // stays open on it, as an agent's does until it's answered.
+      if (modes && prompt === 'PICKER') {
+        console.log(` Do you want to proceed?\n ❯ 1. Yes\n   2. No\n  ⏸ ${MODES[mode]}`);
+        continue;
+      }
       if (tasks && prompt === 'TASK') {
         background.push(spawn('sh', ['-c', 'sleep 120; :'], { stdio: 'ignore' }));
         console.log('started');
