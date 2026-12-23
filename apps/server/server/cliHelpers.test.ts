@@ -166,3 +166,10 @@ test('answer yes on a list picked with the arrows names its one row that says ye
   for (const l of ['Yes', 'yes, and don’t ask again', 'Allow once', 'Proceed', 'Trust and continue']) assert.ok(readsAsYes(l), l);
   for (const l of ['No, exit', 'Exit', 'Cancel', "Don't trust", 'Yesterday’s plan']) assert.ok(!readsAsYes(l), l);
 });
+
+test('formatAsk shows a long prompt whole, and says when its beginning is missing', () => {
+  const text = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n');
+  assert.match(formatAsk({ kind: 'screen', text, cut: false }).join('\n'), /line 1\n[\s\S]*line 20$/);
+  assert.doesNotMatch(formatAsk({ kind: 'screen', text, cut: false }).join('\n'), /scrolled/);
+  assert.match(formatAsk({ kind: 'screen', text, cut: true }).join('\n'), /beginning has scrolled off/);
+});

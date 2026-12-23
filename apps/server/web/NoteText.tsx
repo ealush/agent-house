@@ -9,7 +9,6 @@ import { shellQuote, type HostApi } from './api.ts';
 import { AttachmentTiles, attachmentChips, thumbnail, type Attachment } from './attachments.tsx';
 import { FilePreview } from './FilePreview.tsx';
 import { Pictures } from './gui/Gallery.tsx';
-import './gui/gui.css';
 import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
 import { MentionLayer, TEXT_LAYOUT, type Chip } from './MentionLayer.tsx';
@@ -254,7 +253,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
         }}
       />
       <div className="note-box">
-        <textarea
+        <textarea data-unsent="kept"
           ref={area}
           className={`note-text ${chips.length ? 'has-mentions' : ''}`}
           aria-label="Note"

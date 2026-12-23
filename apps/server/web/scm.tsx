@@ -15,23 +15,20 @@ export function scmWords(scm: Scm | null | undefined): string {
 }
 
 /**
- * A session's source control at a glance, faint beside its other marks: a dot for uncommitted
- * changes, and its pull request's glyph (open, draft, failing checks, merged). Nothing for a
- * clean checkout with no pull request, or a closed one.
+ * A session's pull request at a glance, faint beside its other marks: its glyph (open, draft,
+ * failing checks, merged). Uncommitted changes are said in words where you can act on them (the
+ * session's branch and diff), not as a dot in a list nobody can read.
  */
 export function ScmMark({ scm, size = 13 }: { scm: Scm | null | undefined; size?: number }) {
+  const p = scm?.pull && scm.pull.state !== 'closed' ? scm.pull : null;
+  if (!p) return null;
   const words = scmWords(scm);
-  if (!scm || !words) return null;
-  const p = scm.pull && scm.pull.state !== 'closed' ? scm.pull : null;
-  const tone = !p ? '' : p.state === 'merged' ? 'merged' : p.checks === 'fail' ? 'fail' : p.state;
+  const tone = p.state === 'merged' ? 'merged' : p.checks === 'fail' ? 'fail' : p.state;
   return (
     <span className="scm-mark" title={words} aria-label={words} role="img">
-      {scm.dirty > 0 && <span className="scm-dirty" />}
-      {p && (
-        <span className={`scm-pull ${tone}`}>
-          <Icon name={p.state === 'merged' ? 'merge' : p.state === 'draft' ? 'pull-draft' : 'pull'} size={size} />
-        </span>
-      )}
+      <span className={`scm-pull ${tone}`}>
+        <Icon name={p.state === 'merged' ? 'merge' : p.state === 'draft' ? 'pull-draft' : 'pull'} size={size} />
+      </span>
     </span>
   );
 }

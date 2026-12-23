@@ -84,16 +84,18 @@ export function ModelPicker({ preset, value, onPick, footer, disabled = false }:
   );
 }
 
+/** An effort as a person says it: agents call one "xhigh". */
+export const effortName = (effort: string) => (effort.toLowerCase() === 'xhigh' ? 'Extra high' : effort.charAt(0).toUpperCase() + effort.slice(1));
+
 export function EffortPicker({ levels, value, onPick, disabled = false, footer }: { levels: string[]; value?: string; onPick: (level?: string) => void; disabled?: boolean; footer?: React.ReactNode }) {
   return (
     <div className="picker" aria-label="Reasoning effort">
       <div className="picker-title">Reasoning effort</div>
       {[undefined, ...levels].map((level) => (
         <button type="button" key={level ?? 'default'} className="picker-name" disabled={disabled}
-          title={level ? EFFORT_HINT[level] : 'Use the agent’s default effort'}
           onClick={() => onPick(level)}>
           <span className="picker-label">
-            {level ? level.charAt(0).toUpperCase() + level.slice(1) : 'Default'}
+            {level ? effortName(level) : 'Default'}
             {/* A phone shows no title tooltip: its sheet shows what each level means. */}
             <span className="picker-hint">{level ? EFFORT_HINT[level] : 'The agent’s own default'}</span>
           </span>
@@ -106,7 +108,7 @@ export function EffortPicker({ levels, value, onPick, disabled = false, footer }
 }
 
 /** A button that opens a popover; closes on outside click or Escape. */
-export function Popover({ label, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false, menu }: { label: React.ReactNode; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean; /** A menu of actions (its name): a menu to a screen reader, its buttons role="menuitem". */ menu?: string }) {
+export function Popover({ label, name, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false, menu }: { label: React.ReactNode; /** What a screen reader calls it, when its label is a value (a branch). */ name?: string; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean; /** A menu of actions (its name): a menu to a screen reader, its buttons role="menuitem". */ menu?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -145,7 +147,7 @@ export function Popover({ label, className, children, up = true, align = 'left',
   }, [open]);
   return (
     <div className="popover-wrap" ref={ref}>
-      <button ref={button} type="button" className={className} tabIndex={tabIndex} aria-expanded={open} aria-haspopup={menu ? 'menu' : undefined} title={command ? shortcutTitle(title ?? '', command) : title} onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className={className} tabIndex={tabIndex} aria-label={name} aria-expanded={open} aria-haspopup={menu ? 'menu' : undefined} title={command ? shortcutTitle(title ?? '', command) : title} onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={() => setOpen(!open)}>
         {label}
       </button>
       {open && (

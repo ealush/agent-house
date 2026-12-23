@@ -12,6 +12,7 @@ import type { HostDictation, Phase } from './hostDictation.ts';
 import type { Box, LiveSpan } from './liveWords.ts';
 import type { VoiceSettings } from './voice.ts';
 import { voiceBus } from './voiceBus.ts';
+import { useUnsent } from './unsent.ts';
 import { holdAwake } from './wakeLock.ts';
 
 type Recognition = { start(): void; stop(): void; abort(): void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
@@ -140,6 +141,7 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     return () => voiceBus.listen(-1);
   }, [phase === 'listening']);
 
+  useUnsent(phase !== 'idle');
   // The screen stays on while it listens and writes: a pause to think mustn't put the phone to sleep mid-sentence.
   useEffect(() => (phase !== 'idle' ? holdAwake() : undefined), [phase !== 'idle']);
 
