@@ -108,8 +108,9 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     await page.locator('.composer .send-btn.stop').waitFor();
     assert.equal(await page.locator('.session-head :is(.stop-btn, .queue-link)').count(), 0);
     if (width > 500) {
-      await page.locator('.session-head').getByRole('button', { name: 'More' }).click();
-      await page.getByRole('menuitem', { name: /^Queue/ }).click();
+      // With a message waiting, Queue stands among the side panel's tabs, with its count.
+      await page.getByRole('button', { name: 'Toggle panel' }).click();
+      await page.locator('.side-panel').getByRole('tab', { name: /^Queue/ }).click();
       await page.locator('.queue-dock .queue-text').waitFor();
       assert.equal(await page.locator('.queue-text').count(), 1);
       await page.getByRole('button', { name: 'Close panel' }).click();

@@ -172,7 +172,7 @@ export function BranchPicker({ client, uid, current, onSwitched }: { client: Hos
   }, [client, uid, current]);
   const title = dirty > 0 ? `Switch branch · ${dirty} uncommitted change${dirty === 1 ? '' : 's'}` : 'Switch branch';
   return (
-    <Popover up={false} className="pill mono" title={title} label={<><Icon name="branch" size={13} /> <span className="branch-name">{current}</span>{dirty > 0 && <span className="dirty-marker" aria-hidden="true" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`}>*</span>}</>}>
+    <Popover up={false} className="pill mono" title={title} name={`Switch branch, now ${current}`} label={<><Icon name="branch" size={13} /> <span className="branch-name">{current}</span>{dirty > 0 && <span className="dirty-marker" aria-hidden="true" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`}>*</span>}</>}>
       {(close) => <BranchMenu client={client} uid={uid} close={close} onSwitched={onSwitched} />}
     </Popover>
   );

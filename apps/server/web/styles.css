@@ -1918,7 +1918,6 @@ a.side-session {
   flex: none;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--line);
   min-height: 0;
 }
 
@@ -1942,20 +1941,18 @@ a.side-session {
 .terminal-indicator { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); flex-shrink: 0; }
 .terminal-indicator.busy { color: var(--red, #e56b6f); }
 
-/* Drag handle on the side panel's edge; the shared divider brings the look. */
-.panel-divider {
+/* Drag handle on the side panel's edge: one hairline, with room on both sides of it to take hold. */
+.panel-divider.divider.v {
+  z-index: 2;
+  width: 9px;
+  margin-inline: -4px;
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
   touch-action: none;
 }
 
-/* Slim rail left behind by a collapsed panel; the tab is remembered. */
-.panel-rail {
-  flex: none;
-  width: 30px;
-  border-left: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 8px;
+:where(:root:not([data-touch])) .panel-divider.divider.v:hover,
+.panel-divider.divider.v:focus-visible {
+  background: linear-gradient(var(--accent-line), var(--accent-line)) center / 3px 100% no-repeat;
 }
 
 .tabs {
@@ -2627,6 +2624,11 @@ a.btn {
 .menu .ah-item {
   cursor: default;
   outline: none;
+}
+
+:root:not([data-touch]) .menu .ah-item {
+  min-height: 32px;
+  padding-block: 4px;
 }
 
 .menu-agents > .menu-section-label {
@@ -3740,7 +3742,7 @@ a.btn {
 }
 
 .diff-file {
-  padding: 12px 14px 6px;
+  padding: 12px 16px 6px;
   font: var(--type-13) var(--mono);
   font-variant-ligatures: none;
   color: var(--muted);
@@ -3855,7 +3857,7 @@ a.btn {
 }
 
 .panel-msg {
-  padding: 20px 14px;
+  padding: 12px 16px;
   color: var(--muted);
 }
 
@@ -3891,10 +3893,6 @@ a.btn {
 
 /* A phone: the path gets the room (the folder picker gives up its width), and a
    file is a finger's row. */
-.narrow .roots {
-  max-width: 92px;
-}
-
 @media (pointer: coarse) {
   .fs-name {
     min-height: 44px;
@@ -3962,6 +3960,7 @@ a.btn {
 }
 
 .fs-icon {
+  flex: none;
   width: 1ch;
   color: var(--faint);
 }
@@ -3975,8 +3974,8 @@ a.btn {
 }
 
 .fs-size {
-  color: var(--faint);
-  font-size: var(--type-11);
+  color: var(--muted);
+  font-size: var(--type-12);
 }
 
 .fs-preview {
@@ -4672,7 +4671,7 @@ a.btn {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px 0;
+  padding: 12px 16px 0;
 }
 
 .sidechat-where {
@@ -4700,7 +4699,7 @@ a.btn {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 12px 14px;
+  padding: 12px 16px;
 }
 
 /* Pushes a short thread down against the composer; shrinks away once it scrolls. */
@@ -4710,30 +4709,11 @@ a.btn {
 }
 
 .sidechat-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 28px 32px;
-  text-align: center;
-  color: var(--faint);
+  color: var(--muted);
 }
 
 .sidechat-empty p {
   margin: 0;
-  max-width: 34ch;
-}
-
-.sidechat-empty .title {
-  color: var(--text);
-  font-size: var(--type-15);
-  font-weight: 600;
-}
-
-.sidechat-empty .hint {
-  line-height: 1.5;
 }
 
 /* A reply on its way: the bubble sits slightly dimmed until the server
@@ -5270,16 +5250,6 @@ a.btn {
   flex: 1;
 }
 
-.roots {
-  max-width: 140px;
-  padding: 4px 6px;
-  border-radius: 8px;
-  border: 1px solid var(--line-2);
-  background: var(--sunken);
-  font: var(--type-12) var(--mono);
-  font-variant-ligatures: none;
-}
-
 /* ---------- launch choices (F42) */
 
 .choices {
@@ -5380,12 +5350,17 @@ a.btn {
   grid-template-columns: minmax(0, 1fr);
 }
 @media (hover: hover) {
+  /* They take the place of the size, which otherwise ends at the edge. */
   .fs-row > .btn {
-    visibility: hidden;
+    display: none;
   }
   :where(:root:not([data-touch])) .fs-row:hover > .btn,
   .fs-row:focus-within > .btn {
-    visibility: visible;
+    display: inline-flex;
+  }
+  :where(:root:not([data-touch])) .fs-row:hover .fs-size,
+  .fs-row:focus-within .fs-size {
+    display: none;
   }
 }
 
@@ -5818,6 +5793,10 @@ a.btn {
 .queue-body .queue-clear-all,
 .queue-panel .queue-clear-all {
   align-self: flex-start;
+}
+
+.queue-panel > .queue-placeholder {
+  padding: 0;
 }
 
 .snapshots-panel .snapshot-row {
@@ -9325,9 +9304,6 @@ li:first-child > .palette-section {
   min-width: 0;
   display: flex;
   align-items: center;
-  /* Share whatever width the panel has, instead of a fixed gap that either
-     bunches the labels or clips the last one. */
-  justify-content: space-between;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -9754,17 +9730,10 @@ li:first-child > .palette-section {
 .preview-empty {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  margin: auto;
-  padding: 24px 20px;
-  max-width: 34em;
-  text-align: center;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
   color: var(--muted);
-}
-
-.preview-empty > svg {
-  color: var(--faint);
 }
 
 .preview-empty p {
@@ -9774,16 +9743,13 @@ li:first-child > .palette-section {
 .preview-pick {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   align-items: flex-end;
   gap: 8px;
-  margin-top: 6px;
 }
 
 .preview-ports {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   gap: 6px;
   flex-basis: 100%;
 }
@@ -9791,6 +9757,10 @@ li:first-child > .palette-section {
 .preview-port {
   flex: none;
   width: 8em;
+}
+
+.preview-pick > .btn {
+  align-self: flex-end;
 }
 
 .preview-port input {
@@ -10552,17 +10522,72 @@ select:not([multiple]) {
   mask-image: linear-gradient(90deg, transparent, #000 8px);
 }
 
-/* Six labels in a 420px panel don't fit as tracked capitals without touching.
-   Sentence case, as the same tabs read on a phone, with a floor under the
-   space between them. */
-.side-panel .tabs-scroll {
-  gap: 8px;
+/* The panels by name, 36 px over their contents and quieter than the session's title. The names,
+   and everything under them, start 16 px in. */
+.side-panel .tabs {
+  flex: none;
+  height: 36px;
+  gap: 0;
+  padding: 0 8px;
 }
 
-.side-panel .tab-underline {
+:root[data-touch] .side-panel .tabs {
+  height: 44px;
+}
+
+.side-panel .tabs-scroll {
+  gap: 0;
+}
+
+.panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
   font-size: var(--type-13);
-  letter-spacing: 0;
-  text-transform: none;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+:root[data-touch] .panel-tab {
+  height: 44px;
+}
+
+:where(:root:not([data-touch])) .panel-tab:hover,
+.panel-tab[aria-selected='true'] {
+  color: var(--text);
+}
+
+.side-panel .tabs-scroll > .glide {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.panel-count {
+  font-size: var(--type-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.panel-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.panel-menu > button .keycaps {
+  margin-inline-start: auto;
 }
 
 /* The design system's PanelTabs: an icon per panel, the open one with its name. */
@@ -10580,26 +10605,6 @@ select:not([multiple]) {
   display: inline;
 }
 .seg-tabs .tab-icon .badge {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  font-size: var(--type-11);
-}
-.side-panel .tab-icon {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 32px;
-  min-height: 32px;
-  justify-content: center;
-}
-.side-panel .tab-icon .tab-label {
-  display: none;
-}
-.side-panel .tab-icon[aria-selected='true'] .tab-label {
-  display: inline;
-}
-.side-panel .tab-icon .badge {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -11163,11 +11168,10 @@ a:active {
   padding: 8px 14px 6px;
 }
 
-/* A finger has no tooltips: under each mark, its name. The marks share one
-   row evenly, however many agents there are. */
+/* A finger has no tooltips: under each mark, its name in full, in as many rows as that takes. */
 .menu.sheet .menu-agents {
   display: grid;
-  grid-template-columns: repeat(var(--agents, 6), minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   gap: 4px;
 }
 
@@ -11190,7 +11194,7 @@ a:active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   color: var(--muted);
 }
 

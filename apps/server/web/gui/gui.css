@@ -1961,21 +1961,6 @@
   color: var(--muted);
 }
 
-.gui .gui-blank > .chip {
-  margin-bottom: 10px;
-}
-
-.gui .gui-blank-title {
-  margin: 0;
-  font-size: var(--type-17);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.gui .gui-blank .hint {
-  margin: 0;
-}
-
 .gui .gui-blank .empty-recent {
   margin-top: 24px;
 }
@@ -2390,7 +2375,7 @@
 }
 
 .gui .gui-starter .icon {
-  color: var(--accent);
+  color: var(--muted);
 }
 
 :where(:root:not([data-touch])) .gui .gui-starter:hover {

@@ -32,14 +32,17 @@ branch is in review), as icons with the open one named, so they all fit.
 ··· or ⌃⌥. Desktop: a popover; phone: an iOS action sheet (grouped, 48 px rows,
 Cancel apart, drag down to close). Rows, each with its chord:
 
-- Rename session · Switch branch… · Open in Review (or Start a review) · Open on GitHub · Fork session… · Send to… · **Continue in** (a row
-  of agent marks; names under them on a phone) · Pin
-- Diff · Files · Side chat · Queue (n) · Send next queued now ·
-  Snapshots · Preview
+- Rename session · Pin · Move to Space… · Usage… · Forks (n) (phone)
+- Switch branch… (phone) · Open in Review (or Start a review) · Open on GitHub · Fork session… · Move to Another Machine…
+- Send next queued now · Send later… · Send to… · **Continue in** (agent marks; on a phone each with its name)
+- Terminal · Diff · Files · Preview · Stack · Side chat · Queue (n) · Snapshots (phone)
 - Split right · Split below · Flip split · Replace pane… · Close pane
   (desktop, in a split)
-- Scrollback as text · Hide/Show steps · Show/Hide on-screen keys · Copy attach command (
-  `ah attach <id>`) · All commands…
+- Hide/Show steps · Show/Hide on-screen keys · Scrollback as text · Copy attach command (
+  `ah attach <id>`) · Keep going after limits and crashes · All commands…
+
+  On a desktop the branch and its review are in the header and the panels are tabs beside the
+  session, so the menu doesn't say them again; the palette and the shortcuts have them everywhere.
 - **Terminate session** (danger)
 
 ## Terminal surface
@@ -315,11 +318,17 @@ An ended session stays in place: its conversation (GUI) or last screen, and
 
 ## Side panels
 
-One panel at a time beside the session (desktop: resizable, collapsible,
-closable, ⌃⌥1–7; phone: tabs). Stack (REV-11) sits beside Diff in a git
-checkout. The tabs are the same set in the same order
-everywhere (agent-only ones absent for a shell), drawn as icons with the open
-one named; each tab's tooltip has its chord, and Queue carries its count.
+One panel at a time beside the session (desktop: resizable, ⌃⌥1–7; phone: a
+sheet from the session's menu). The panels you go between are tabs by name,
+in one order everywhere: Diff, Files, Terminal, Preview. Stack (REV-11), Side
+chat, Queue and Snapshots are in the **···** beside them, each with its
+shortcut, and stand with the tabs while open; Queue does so with its count
+whenever something waits. × closes the panel, and the header's panel button
+opens it again where it was. The two are parted by one hairline that drags.
+Agent-only panels are absent for a shell. The header is 36 px (44 for a
+finger), quieter than the session's title, the open one on a neutral tint; the
+names and everything under them start on one line, 16 px in. A panel with
+nothing in it says so in one line at the top.
 
 ### VIEW-9 · Diff — shipped
 
