@@ -1096,7 +1096,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         {/* The conversation has its own clock, on the line where it works. */}
         {since && inTerminal ? <WorkingTime since={since} /> : null}
       </span>
-    ) : word === 'limited' || word === 'unavailable' || word === 'needs you' ? (
+    ) : word === 'limited' || word === 'offline' || word === 'needs you' ? (
       <StatusPill w={w} />
     ) : null;
 
