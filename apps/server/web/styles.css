@@ -1935,6 +1935,31 @@ a.side-session {
   color: var(--text);
 }
 
+/* A session's: one flat surface a finger high. The header under it is the glass. */
+.session-head .nav-group {
+  height: 44px;
+  border: 0;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+@media (pointer: coarse) {
+  .session-head .nav-group {
+    gap: 0;
+  }
+
+  .session-head .nav-group .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .session-head .nav-group .view-toggle button {
+    height: 40px;
+  }
+}
+
 /* Beside a desktop's title: flat controls a pointer's size, nothing floating over nothing. */
 @media (pointer: fine) {
   .app:not(.narrow) .session-head .nav-group {
@@ -1951,25 +1976,19 @@ a.side-session {
   .app:not(.narrow) .session-head .nav-group .view-toggle {
     margin-right: 4px;
     padding: 2px;
-    border-radius: 8px;
     background: color-mix(in srgb, var(--text) 6%, transparent);
   }
 
   .app:not(.narrow) .session-head .nav-group .view-toggle button {
-    height: 26px;
-    min-height: 26px;
-    padding: 0 10px;
-    border-radius: 6px;
-  }
-
-  .app:not(.narrow) .session-head .nav-group .view-toggle > .glide {
-    border-radius: 6px;
+    height: 24px;
+    min-height: 24px;
+    padding: 0 12px;
   }
 
   .app:not(.narrow) .session-head .nav-group .icon-btn {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 10px;
     color: var(--muted);
   }
 
@@ -7263,7 +7282,6 @@ ul.queue-items {
   position: relative;
 }
 
-.mobile-session-chrome.floating .nav-group,
 .mobile-session-chrome.floating .seg-tabs {
   background: color-mix(in srgb, var(--text) 5%, transparent);
   -webkit-backdrop-filter: none;
@@ -11847,14 +11865,10 @@ a:active {
     border-radius: 999px;
   }
 
-  /* The navigation bar, as iOS 26 and 27 draw it: Back is a glass circle, and
-     the trailing buttons share one glass capsule, a lens marking the view. */
+  /* The navigation bar: Back is a circle and the trailing buttons share a capsule, each one flat surface. */
   .session-head > .icon-btn {
-    border: 1px solid transparent;
-    background: var(--glass-fill);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    box-shadow: var(--glass-depth), var(--elev-0);
+    border: 0;
+    background: color-mix(in srgb, var(--text) 8%, transparent);
     color: var(--text);
   }
 

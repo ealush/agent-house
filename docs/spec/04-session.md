@@ -23,8 +23,8 @@ header doesn't repeat them.
 
 ### VIEW-2 · Phone header — shipped
 
-56 px. Back (glass circle) · the title, then how it stands (or, with nothing to say, what its review
-waits for), over one line with its project and branch alone · one glass capsule: the view you aren't in
+56 px. Back (a flat circle, 44) · the title, then how it stands (or, with nothing to say, what its review
+waits for), over one line with its project and branch alone · one flat capsule: the view you aren't in
 (chat or terminal), and ···. Below it, the session's **tabs** pick what you look at:
 Session, Diff, Files, Chat, Queue, Snapshots, Preview (and Stack while the
 branch is in review), as icons with the open one named, so they all fit.
