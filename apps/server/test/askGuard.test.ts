@@ -1,0 +1,194 @@
+// Which key presses may answer a question that just appeared (web/askGuard.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { answersAsk, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+
+test('a burst of keys that began before the question never answers it; one after a pause does', () => {
+  pressed('1', 1000);
+  assert.equal(mayAnswer(900), true, 'shown before it was pressed');
+  pressed('1', 1250);
+  assert.equal(mayAnswer(1100), false, 'pressed twice, the next question in between');
+  for (let t = 1300; t < 4000; t += 50) pressed('1', t, true);
+  assert.equal(mayAnswer(1100), false, 'held down');
+  assert.equal(mayAnswer(900), false, 'a held key answers once, by its first press');
+  pressed('1', 4000 + PAUSE_MS);
+  assert.equal(mayAnswer(1100), true, 'pressed again, later');
+});
+
+test('Enter and Space answer only where the keyboard already was; a digit names its choice', () => {
+  pressed('Enter', 10_000);
+  assert.equal(mayAnswer(9000, 9000, 9500), true);
+  pressed('Enter', 10_200);
+  assert.equal(mayAnswer(9000, 9000, 10_100), false, 'focus moved on under it');
+  pressed('2', 10_400);
+  assert.equal(mayAnswer(9000, 9000, 10_300), true, 'digits through a form on screen all along');
+  assert.equal(mayAnswer(9000, 10_300), false, 'being typed elsewhere as the keyboard came to the card');
+});
+
+test('words being typed are a burst too; arrows are not; a press of the pointer is always meant', () => {
+  for (const [i, k] of [...'fix it 1'].entries()) pressed(k, 20_000 + i * 200);
+  pressed('Enter', 21_600);
+  assert.equal(mayAnswer(21_000), false);
+  pressed('ArrowDown', 30_000);
+  pressed('Enter', 30_100);
+  assert.equal(mayAnswer(29_900, 29_900, 30_000), true);
+  pointed(30_200);
+  assert.equal(mayAnswer(30_150), true);
+  assert.equal(mayAnswer(30_150, 30_210), true, 'pressing a choice brings the keyboard to its card, just after');
+  assert.equal(mayAnswer(30_250), false, 'replaced under the finger');
+});
+
+test('a repeating key never starts a burst, however late its first repeat comes', () => {
+  pressed('1', 40_000);
+  pressed('1', 40_000 + PAUSE_MS + 100, true);
+  pressed('1', 40_000 + PAUSE_MS + 150);
+  assert.equal(mayAnswer(40_300), false, 'a keyboard slow to repeat: still the first press');
+  // Held since before the page listened, or through a press of the pointer: older than any question.
+  pointed(50_000);
+  pressed('1', 50_100, true);
+  pressed('1', 50_150);
+  assert.equal(mayAnswer(49_000), false);
+  pressed('1', 50_150 + PAUSE_MS + 1);
+  assert.equal(mayAnswer(50_200), true, 'let go, then pressed again');
+});
+
+test("a press that ended without a click leaves the next click its own: a screen reader's", async () => {
+  const page = new EventTarget();
+  listen(page);
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const send = (...types: string[]) => types.forEach((t) => page.dispatchEvent(new Event(t)));
+  const shown = async () => {
+    await wait(20);
+    const at = performance.now();
+    await wait(20);
+    return at;
+  };
+  for (const [what, ...ends] of [['a scroll', 'pointercancel'], ['a drag or words selected', 'pointerup']]) {
+    send('pointerdown', ...ends);
+    await wait(450);
+    const at = await shown();
+    send('click');
+    assert.equal(mayAnswer(at), true, `after ${what}`);
+  }
+  // The click that belongs to a press is as old as the press, however slowly it's let go.
+  send('pointerdown');
+  const at = await shown();
+  send('pointerup', 'click');
+  assert.equal(mayAnswer(at), false, 'replaced under the finger');
+});
+
+/** A page that hears events at times of its own, and what was pressed on it. */
+function pageAt() {
+  const page = new EventTarget();
+  listen(page);
+  const send = (type: string, at: number, props: object = {}) => {
+    const e = new Event(type);
+    Object.defineProperty(e, 'timeStamp', { value: at });
+    page.dispatchEvent(Object.assign(e, props));
+  };
+  const key = (k: string, at: number, more: object = {}) => send('keydown', at, { key: k, repeat: false, ...more });
+  return { send, key, up: (k: string, at: number) => send('keyup', at, { key: k }), edit: (at: number, inputType: string) => send('input', at, { inputType }) };
+}
+
+test('any change to what is written is part of the typing: deleting, composing, pasting, a phone keyboard', () => {
+  const { key, edit } = pageAt();
+  let t = 1_000_000;
+  for (const [what, change] of [
+    ['Delete', (at: number) => key('Delete', at)],
+    ['composing, by its keys', (at: number) => key('Process', at)],
+    ['composing, by its key 229', (at: number) => key('a', at, { isComposing: true })],
+    ["a phone's keyboard, by its keys", (at: number) => key('Unidentified', at)],
+    ['composing, with no key at all', (at: number) => edit(at, 'insertCompositionText')],
+    ['a word cut from the menu', (at: number) => edit(at, 'deleteByCut')],
+    ['dictation', (at: number) => edit(at, 'insertText')],
+  ] as const) {
+    t += 100_000;
+    for (let i = 0; i < 6; i++) change(t + i * 200);
+    key('Enter', t + 1200);
+    assert.equal(mayAnswer(t + 700), false, `${what}: the question came while it was going on`);
+    key('Enter', t + 1200 + PAUSE_MS + 1);
+    assert.equal(mayAnswer(t + 700), true, `${what}: pressed again, after a pause`);
+  }
+});
+
+test('what a finger on Send changes on its way (a word being composed is finished) is part of that press', () => {
+  const { send, edit } = pageAt();
+  const t = 2_000_000;
+  send('pointerdown', t);
+  edit(t + 5, 'insertCompositionText');
+  send('pointerup', t + 80);
+  send('click', t + 81);
+  assert.equal(mayAnswer(t - 100), true, 'aimed at what was there');
+  assert.equal(mayAnswer(t + 2), false, 'replaced under the finger');
+});
+
+test('Space let go is the press it began as, however long it was held and whatever came in between', () => {
+  const { send, key, up } = pageAt();
+  let t = 3_000_000;
+  const release = (at: number) => (up(' ', at), send('click', at));
+  key(' ', t);
+  release(t + 700);
+  assert.equal(mayAnswer(t + 300), false, 'the next question came while it was down');
+  assert.equal(mayAnswer(t - 300), true, 'the same question all along: a slow press is a press');
+  t += 100_000;
+  key(' ', t);
+  for (let i = 500; i <= 1500; i += 33) key(' ', t + i, { repeat: true });
+  release(t + 1520);
+  assert.equal(mayAnswer(t + 800), false, 'held and repeating');
+  t += 100_000;
+  key(' ', t);
+  key('a', t + 900);
+  release(t + 1000);
+  assert.equal(mayAnswer(t + 500), false, 'another key in between is not its beginning');
+});
+
+test("a screen reader's press is a new one, right after a key too; Enter's click is Enter's", () => {
+  const { send, key, up } = pageAt();
+  let t = 4_000_000;
+  key('ArrowDown', t);
+  key('b', t + 100);
+  up('b', t + 150);
+  send('click', t + 400);
+  assert.equal(mayAnswer(t + 200), true, 'read, then pressed');
+  t += 100_000;
+  key('a', t);
+  key('Enter', t + 400);
+  send('click', t + 401);
+  assert.equal(mayAnswer(t + 200), false, 'the click a key makes is as old as its burst');
+  up('Enter', t + 450);
+  send('click', t + 450 + PAUSE_MS);
+  assert.equal(mayAnswer(t + 900), true, 'long after it was let go');
+});
+
+test('a key right after the Escape that left a dialog answers nothing where the keyboard went; after a pause it does', () => {
+  const shown = performance.now() - 5000;
+  left();
+  const landed = landing();
+  for (const key of ['Enter', ' ', '1']) {
+    pressed(key, performance.now() + 40);
+    assert.equal(mayAnswer(shown, landed, landed), false, `${key} right after`);
+  }
+  assert.equal(mayAnswer(shown), true, 'what never lost its place, a message in the box, is as it was');
+  pressed('Enter', performance.now() + 40 + PAUSE_MS + 1);
+  assert.equal(mayAnswer(shown, landed, landed), true, 'after a pause');
+});
+
+test('which messages a waiting agent would take as its answer', () => {
+  const ask = (x: object) => ({ kind: 'command', text: '', ...x }) as never;
+  const rows = ask({ options: [{ key: '1', label: 'Yes' }, { key: 'y', label: 'Always' }, { key: 'nav:2', label: 'No' }] });
+  for (const t of ['1', ' Y ', '3']) assert.equal(answersAsk(rows, t), true, t);
+  for (const t of ['2', '1.', 'yes', 'also run the tests']) assert.equal(answersAsk(rows, t), false, t);
+  assert.equal(answersAsk(ask({}), 'anything'), true, 'a prompt read as words');
+  assert.equal(answersAsk(ask({ kind: 'choice', questions: [] }), 'anything'), false, 'a form of its own');
+});
+
+test('a sign-in is the same one while its words move, and another with another code; a prompt is what the host calls it', () => {
+  const signin = (text: string, code: string, askId: string) => nameOf({ ask: { kind: 'screen', text, gate: { kind: 'signin', code } }, askId });
+  assert.equal(signin('Waiting for approval..', 'AB-1', 'x'), signin('Waiting for approval...', 'AB-1', 'y'));
+  assert.notEqual(signin('Waiting for approval...', 'AB-1', 'x'), signin('Waiting for approval...', 'CD-2', 'x'));
+  const from = (label: string) => nameOf({ ask: { kind: 'screen', text: 'Sign in', gate: { kind: 'signin' }, options: [{ key: '1', label }] }, askId: 'x' });
+  assert.notEqual(from('Sign in with ChatGPT'), from('Sign in with GitHub'), 'another provider');
+  assert.equal(nameOf({ ask: { kind: 'permission', text: 'Run it?' }, askId: 'z' }), 'z');
+  assert.equal(nameOf({ ask: { kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, askId: 't' }), 't');
+  assert.equal(nameOf(undefined), null);
+});
