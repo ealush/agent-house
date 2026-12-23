@@ -301,7 +301,12 @@ final class ReviewModel {
         // The stack and its findings together, then the layer and the reviewer's thread
         // together: four round trips one after another held the page on its spinner.
         await load("stack") {
-            try await reload(id)
+            do {
+                try await reload(id)
+            } catch APIError.notFound {
+                // The host's own words ("stack not found") say neither what it means nor why.
+                throw APIError.notFound("Your host doesn’t have it any more. It may have been deleted.")
+            }
         }
         let threading = Task { await loadThread() }
         await withTaskCancellationHandler {

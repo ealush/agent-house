@@ -160,7 +160,7 @@ final class JobsModel {
             if let daily = Cron.daily(expr) {
                 return "\(daily.weekdays ? "Weekdays" : "Every day") at \(String(format: "%02d:%02d", daily.hour, daily.minute))\(zone)"
             }
-            return "On schedule \(expr)\(zone)"
+            return "\(Cron.words(expr) ?? "On schedule \(expr)")\(zone)"
         case .after(let job, let on):
             let name = jobs.first { $0.id == job }?.name ?? job
             switch on {
@@ -245,6 +245,43 @@ enum Cron {
         let f = expr.split(separator: " ").map(String.init)
         guard f.count == 5, let minute = Int(f[0]), let hour = Int(f[1]), (0..<60).contains(minute), (0..<24).contains(hour), f[2] == "*", f[3] == "*", f[4] == "*" || f[4] == "1-5" else { return nil }
         return (hour, minute, f[4] == "1-5")
+    }
+
+    /// The schedules people write most, as you'd say them: "Mondays at 10:00", "Every 15 minutes".
+    /// Nil: one with no short sentence, which shows as it was written.
+    static func words(_ expr: String) -> String? {
+        let f = expr.split(separator: " ").map(String.init)
+        guard f.count == 5, f[2] == "*", f[3] == "*" else { return nil }
+        if f[1] == "*", f[4] == "*" {
+            if f[0] == "*" || f[0] == "*/1" { return "Every minute" }
+            if f[0] == "0" { return "Every hour" }
+            // Only a step the hour divides by comes round evenly.
+            guard f[0].hasPrefix("*/"), let step = Int(f[0].dropFirst(2)), (2..<60).contains(step), 60 % step == 0 else { return nil }
+            return "Every \(step) minutes"
+        }
+        guard let minute = Int(f[0]), let hour = Int(f[1]), (0..<60).contains(minute), (0..<24).contains(hour), let days = days(f[4]) else { return nil }
+        let names = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"]
+        let said: String
+        switch days {
+        case Array(1...7): said = "Every day"
+        case Array(1...5): said = "Weekdays"
+        default:
+            let chosen = days.map { names[$0 - 1] }
+            said = chosen.count == 1 ? chosen[0] : "\(chosen.dropLast().joined(separator: ", ")) and \(chosen[chosen.count - 1])"
+        }
+        return "\(said) at \(String(format: "%02d:%02d", hour, minute))"
+    }
+
+    /// A day-of-week field's days, Monday 1 to Sunday 7 (cron's Sunday is 0 or 7).
+    private static func days(_ field: String) -> [Int]? {
+        if field == "*" { return Array(1...7) }
+        var days = Set<Int>()
+        for part in field.split(separator: ",", omittingEmptySubsequences: false) {
+            let ends = part.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+            guard (1...2).contains(ends.count), let first = ends[0], let last = ends[ends.count - 1], first <= last, first >= 0, last <= 7 else { return nil }
+            for day in first...last { days.insert(day == 0 ? 7 : day) }
+        }
+        return days.sorted()
     }
 
     static func expr(hour: Int, minute: Int, weekdays: Bool) -> String { "\(minute) \(hour) * * \(weekdays ? "1-5" : "*")" }

@@ -1119,7 +1119,12 @@ struct EmptyState: View {
             if !message.isEmpty { Text(message) }
         } actions: {
             if let action {
+                #if targetEnvironment(macCatalyst)
+                // The system's came out 16 pt high here, and grey.
+                Button(action.title, action: action.run).buttonStyle(MacRaisedStyle())
+                #else
                 Button(action.title, action: action.run).buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                #endif
             }
         }
     }
