@@ -959,7 +959,7 @@ struct WorkingTime: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let value = WorkingRow.elapsed(context.date.timeIntervalSince1970 - since)
             Text(verbatim: value)
-                .font(.ahMono(.caption).monospacedDigit())
+                .font(.ah(.caption).monospacedDigit())
                 .foregroundStyle(theme.run)
                 .accessibilityLabel("Working for \(value)")
         }

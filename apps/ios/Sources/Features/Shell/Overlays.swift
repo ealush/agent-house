@@ -69,9 +69,9 @@ struct PaletteView: View {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if let section = item.section {
-                                Text(section.uppercased())
-                                    .font(.ah(.caption2).weight(.semibold))
-                                    .foregroundStyle(theme.faint)
+                                Text(section)
+                                    .font(.ah(.caption).weight(.semibold))
+                                    .foregroundStyle(theme.muted)
                                     .padding(.horizontal, 18)
                                     .padding(.top, index == 0 ? 6 : 12)
                                     .padding(.bottom, 4)
@@ -299,6 +299,8 @@ private struct PaletteRow: View {
         .padding(.horizontal, 6)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        // On screen only a session that's doing something says so; VoiceOver hears every one's state.
+        .accessibilityValue(node.atRest ? "Idle" : "")
         .accessibilityHint(node.isCategory ? "Opens \(node.label)" : sessionKey != nil ? "Session" : "")
     }
 
@@ -402,7 +404,7 @@ struct SwitcherView: View {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(all.enumerated()), id: \.element.id) { index, row in
                             if let head = heading(row, index: index - lead.count, found: found) {
-                                Text(head.uppercased()).font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint)
+                                Text(head).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.muted)
                                     .padding(.horizontal, 18).padding(.top, index == 0 ? 6 : 12).padding(.bottom, 4)
                                     .accessibilityAddTraits(.isHeader)
                             }
@@ -549,13 +551,13 @@ private struct SwitcherRow: View {
                 AgentMark(agent: row.agent, size: 22)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title + (row.fork ? " ⑂" : "")).font(.ah(.callout)).lineLimit(1).foregroundStyle(theme.text)
+                Text(row.title + (row.fork ? " ⑂" : "")).font(.ah(.callout).weight(row.status?.unseen == true ? .semibold : .regular)).lineLimit(1).foregroundStyle(theme.text)
                 Text(row.subtitle(multiHost)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                 if let snippet = row.snippet { HighlightedSnippet(snippet: snippet) }
             }
             Spacer(minLength: 8)
             if let word = row.status {
-                StatusPill(word: word, compact: true)
+                StatusMark(word: word)
             } else if let tag = row.tag {
                 Text(tag).font(.ah(.caption2).weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2).background(theme.raised, in: Capsule()).foregroundStyle(theme.muted)
             }

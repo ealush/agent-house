@@ -35,6 +35,9 @@ final class ConversationLayoutUITests: XCTestCase {
         }
         continueAfterFailure = false
         host = DemoHost(origin: origin, token: token)
+        // The last test's app ends first: still running, it could save its draft after the reset
+        // that empties it, and this test would open on the other's words.
+        XCUIApplication().terminate()
         // Each test starts from a quiet session: no turn running, nothing queued.
         try await host.reset(Self.main)
         try await host.reset(Self.other)

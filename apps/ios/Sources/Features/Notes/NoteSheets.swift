@@ -110,6 +110,8 @@ struct NoteSendSheet: View {
                             }
                         }
                         .accessibilityAddTraits(target == d.key ? .isSelected : [])
+                        // At rest its line says nothing of how it stands: said aloud, as in the palettes.
+                        .accessibilityValue(scene.hub?.row(d.key).map { $0.word.said == nil ? "Idle" : "" } ?? "")
                     }
                 } header: {
                     Text(insert ? "Which Session’s Box" : "Send To")
@@ -171,7 +173,7 @@ struct NoteSendSheet: View {
 
     private func detail(_ d: NoteHandoff.Destination) -> String {
         var parts: [String] = []
-        if let row = scene.hub?.row(d.key) { parts.append(row.word.rawValue); parts.append(row.dto.project) } else { parts.append("Ended: resumes to take it") }
+        if let row = scene.hub?.row(d.key) { parts.append(contentsOf: [row.word.said, row.dto.project].compactMap { $0 }) } else { parts.append("Ended: resumes to take it") }
         if let host = d.reach.machine?.name ?? d.host { parts.append(host) }
         if !reachable(d) { parts.append("offline") }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")

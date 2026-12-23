@@ -135,7 +135,7 @@ struct InboxView: View {
                 }
                 // Sessions or notes on the title's line.
                 HStack(spacing: 12) {
-                    InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary)
+                    InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
                     if switches && !searching {
                         InboxListSwitch(showsNotes: $showsNotes, sessions: rows.count, notes: notes.count)
                             .transition(.opacity)
@@ -565,6 +565,9 @@ struct InboxTitle: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 2)
         .padding(.bottom, 2)
+        // Alone in its row (no line beside it, no notes), the list made the row and the title one
+        // element, and activating it by its middle opened nothing: as a container it opens.
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -792,7 +795,7 @@ struct SessionRowView: View, Equatable {
     }
     let row: SessionRow
     let multiHost: Bool
-    /// The sidebar uses a compact state label under the title.
+    /// The sidebar's row: one line, its name and its mark.
     var dense = false
     /// In a list that selects (the sidebar): the list opens it, and the row is plain content,
     /// so a selected row in a focused list gets the list's white-on-accent treatment.
@@ -854,56 +857,46 @@ struct SessionRowView: View, Equatable {
 
     @ViewBuilder
     private var content: some View {
-        // At accessibility text sizes the status goes under the title, so the title keeps the
-        // row's width instead of a few letters.
-        let stacked = typeSize.isAccessibilitySize
         let onAccent = prominence == .increased
-        if dense || stacked {
+        if typeSize.isAccessibilitySize {
+            // At accessibility text sizes the mark goes under the words, so the title keeps the
+            // row's width instead of a few letters.
+            HStack(alignment: .top, spacing: 10) {
+                AgentMark(agent: row.dto.agent)
+                VStack(alignment: .leading, spacing: 4) {
+                    titleLine(onAccent: onAccent)
+                    if !dense { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2) }
+                    mark(onAccent)
+                    QueueCount(count: row.dto.queued, onAccent: onAccent)
+                }
+                Spacer(minLength: 0)
+            }
+        } else if dense {
+            // The sidebar's: the name and the mark. What was said is in the Inbox and the session.
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent)
-                VStack(alignment: .leading, spacing: 2) {
-                    titleLine(onAccent: onAccent)
-                    if stacked {
-                        detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2)
-                        status(compact: false)
-                    } else {
-                        HStack(spacing: 6) {
-                            detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(1)
-                            Spacer(minLength: 4)
-                            status(compact: !row.unavailable && !row.word.asksForAttention).fixedSize()
-                        }
-                    }
-                }
-                .layoutPriority(1)
+                titleLine(onAccent: onAccent)
                 Spacer(minLength: 4)
+                QueueCount(count: row.dto.queued, onAccent: onAccent)
+                mark(onAccent)
             }
+            .frame(minHeight: InboxView.sidebarRow)
         } else {
-            // A page's row, with room: a larger mark, the title with when it last moved
-            // beside it, and under them what it's doing with its status at the line's end.
+            // A page's row, with room: a larger mark, the title with how it stands and when it
+            // last moved at the line's end, and the last thing said the whole width under them.
             HStack(spacing: 12) {
                 AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        titleLine(onAccent: onAccent, scmMark: false)
-                        Spacer(minLength: 6)
-                        // Where its checkout stands, faint beside when it last moved.
-                        if let scm { SourceControlGlyph(mark: scm, onAccent: onAccent) }
-                        if let since = row.dto.workingSince {
-                            WorkingTime(since: since)
-                        } else {
-                            Elapsed(seconds: row.lastActive, short: true)
-                                .font(.ah(.caption).monospacedDigit())
-                                .foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint)
-                        }
+                    HStack(alignment: .center, spacing: 8) {
+                        titleLine(onAccent: onAccent)
+                        Spacer(minLength: 4)
+                        mark(onAccent)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         // Two lines, as a chat list shows a conversation's last message.
                         detailText(onAccent, empty: " ").font(.ah(.footnote)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.muted).lineLimit(2)
-                        Spacer(minLength: 6)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            if row.unavailable { unavailable(compact: false) } else { StatusPill(word: row.word, detail: row.dto.detail) }
-                            QueueCount(count: row.dto.queued)
-                        }
+                        Spacer(minLength: 0)
+                        QueueCount(count: row.dto.queued, onAccent: onAccent)
                     }
                 }
             }
@@ -911,38 +904,24 @@ struct SessionRowView: View, Equatable {
         }
     }
 
-    /// Where its checkout stands (uncommitted changes, its pull request); nil when there's nothing to say.
+    /// Where its checkout stands, for VoiceOver; on screen it's by the session's composer and in
+    /// its Commits, where it can be acted on.
     private var scm: SourceControlMark? { SourceControlMark(row.dto.scm) }
 
-    /// `scmMark`: the source control glyph by the name (the sidebar's rows, which have no time).
-    private func titleLine(onAccent: Bool, scmMark: Bool = true) -> some View {
+    private func titleLine(onAccent: Bool) -> some View {
         HStack(spacing: 6) {
             if row.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(tertiary(onAccent)) }
             // Bold for what you haven't seen, plain once read: what to open next reads from the
             // names alone, without pinning a session to keep track of it.
-            Text(row.title).font(Font.ah(.body).weight(row.dto.status.unseen ? (dense ? .semibold : .bold) : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : (dense ? 2 : 1))
-            // The one session that reaches down to others: a small crown by its name, and no
-            // more. Its workers are sessions like any other.
+            Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : dense ? 1 : 2)
+            // The one session that reaches down to others, by its name. Its workers are
+            // sessions like any other.
             if row.dto.supervision?.role == .chief {
                 Text("Chief")
-                    .font(.ah(.caption2).weight(.semibold))
+                    .font(.ah(.caption).weight(.semibold))
                     .foregroundStyle(onAccent ? .white : theme.text2)
                     .accessibilityLabel("Chief of Staff")
             }
-            if let terminal = row.dto.terminal {
-                TerminalActivityGlyph(terminal: terminal, idle: tertiary(onAccent))
-            }
-            if let fork = row.dto.fork {
-                // A fork (or a session others were forked from): its lineage at a glance.
-                HStack(spacing: 2) {
-                    Image(systemName: "arrow.branch")
-                    if fork.forks > 0 { Text("\(fork.forks)") }
-                }
-                .font(.ah(.caption2).weight(.semibold))
-                .foregroundStyle(tertiary(onAccent))
-                .accessibilityLabel(fork.parentTitle.isEmpty ? "\(fork.forks) forks" : "Fork of \(fork.parentTitle)")
-            }
-            if scmMark, let scm { SourceControlGlyph(mark: scm, onAccent: onAccent) }
         }
     }
 
@@ -961,17 +940,22 @@ struct SessionRowView: View, Equatable {
         onAccent ? AnyShapeStyle(.white.opacity(0.8)) : selectable ? AnyShapeStyle(.tertiary) : AnyShapeStyle(theme.faint)
     }
 
-    private func status(compact: Bool) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            if row.unavailable { unavailable(compact: compact) } else { StatusPill(word: row.word, compact: compact, detail: row.dto.detail) }
-            if !row.unavailable, let since = row.dto.workingSince { WorkingTime(since: since) }
-            QueueCount(count: row.dto.queued)
+    /// The row's one mark, at its end: that its machine isn't there (its status is only as last
+    /// seen), else what it's doing, else, on a page, when it last moved.
+    @ViewBuilder private func mark(_ onAccent: Bool) -> some View {
+        if row.unavailable {
+            StateLabel(state: .unavailable).fixedSize()
+        } else {
+            HStack(spacing: 6) {
+                StatusMark(word: row.word, since: row.dto.workingSince)
+                if !dense, row.word == .idle || row.word == .done || row.word == .newOutput {
+                    Elapsed(seconds: row.lastActive, short: true)
+                        .font(.ah(.caption).monospacedDigit())
+                        .foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint)
+                        .fixedSize()
+                }
+            }
         }
-    }
-
-    /// In its status's place while its machine isn't there: the status is only as last seen.
-    private func unavailable(compact: Bool) -> some View {
-        StateLabel(state: .unavailable, compact: compact)
     }
 
     /// Where it is (host, Space/project) and the last thing said in it (`SessionSnippet`).
@@ -1044,10 +1028,8 @@ private struct GroupHeader: View {
                         .font(.ah(.caption2).weight(.bold))
                         .foregroundStyle(theme.faint)
                         .rotationEffect(.degrees(collapsed ? -90 : 0))
-                    // ah's SectionHeader overline: the project in small tracked capitals.
-                    Text(section.id.uppercased())
-                        .font(.ah(.caption).weight(.semibold))
-                        .tracking(1)
+                    Text(section.id)
+                        .font(.ah(.footnote).weight(.semibold))
                         .foregroundStyle(theme.muted)
                         .lineLimit(1)
                     if collapsed {
@@ -1234,7 +1216,8 @@ struct SessionBlocks: View {
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
                     ForEach(rows) { row in
-                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, isOpen: row.key == openKey) { scene.openClicked(row.key) }
+                        // Under a Space's name, its rows say their project alone.
+                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }
                             .equatable()
                             .tag(row.key)
                             .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
@@ -1937,7 +1920,7 @@ struct SearchResults: View {
                             .ahRow()
                         }
                     } header: {
-                        AhSectionHeader(title: "Said in Conversations", count: response.total)
+                        AhSectionHeader(title: "Said in conversations", count: response.total)
                     }
                 }
                 if found.isEmpty && live.isEmpty && past.isEmpty && notes.isEmpty && response.enabled && !model.searching {
@@ -2020,7 +2003,17 @@ extension InboxView {
         #endif
     }
 
-    /// The count beside the title ("6 idle."): 15 pt, the Mac's body size on a Mac.
+    /// A sidebar row's least height: a finger's on an iPad (the list adds its own insets), a
+    /// pointer's on a Mac.
+    static var sidebarRow: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        return 24
+        #else
+        return 32
+        #endif
+    }
+
+    /// The line beside the title ("Nothing needs you."): 15 pt, the Mac's body size on a Mac.
     static var summaryFont: Font {
         #if targetEnvironment(macCatalyst)
         return .ah(.body)

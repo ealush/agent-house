@@ -257,7 +257,8 @@ struct InboxSections: Equatable, Sendable {
     let running: [SessionRow]
     let rest: [SessionRow]
     let reviews: [ReviewStateDTO.Alert]
-    let summary: String
+    /// "1 of 2 hosts online." when some aren't: a phone has no sidebar to say it.
+    private let hosts: String
 
     init(rows: [SessionRow], reviews: [ReviewStateDTO.Alert], hostsOnline: Int, hostsTotal: Int, narrow: Bool) {
         // Pins on top of each section, as in every other list.
@@ -279,9 +280,16 @@ struct InboxSections: Equatable, Sendable {
         running = pinsFirst(topLevel.filter { $0.dto.status == .busy })
         rest = pinsFirst(topLevel.filter { $0.dto.status == .attention || $0.dto.status == .idle }.sorted { $0.lastActive > $1.lastActive })
         self.reviews = reviews
-        let hosts = narrow && hostsTotal > 1 ? "\(hostsOnline) of \(hostsTotal) hosts online. " : ""
-        let queued = rows.reduce(0) { $0 + $1.dto.queued }
-        summary = hosts + StatusWord.summary(rows.map(\.word)) + (queued > 0 ? " \(queued) queued." : "")
+        hosts = narrow && hostsOnline < hostsTotal ? "\(hostsOnline) of \(hostsTotal) hosts online." : ""
+    }
+
+    /// The line by the Inbox's title. What needs you, works or finished is right under it, each
+    /// under its own heading with its count, so this says only what those don't: that nothing
+    /// needs you, and hosts that aren't there. `asked`: what else waits on you (a job's
+    /// decision, sessions cut off together).
+    func summary(asked: Int) -> String {
+        let quiet = waiting.isEmpty && reviews.isEmpty && asked == 0 && !(running.isEmpty && rest.isEmpty)
+        return [hosts, quiet ? "Nothing needs you." : ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     func visibleKeys(expanded: Set<String>) -> [String] {

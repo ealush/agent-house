@@ -1350,7 +1350,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         guard let row = session.row else {
             return AttributedString(session.isLive ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
         }
-        var word = AttributedString(row.word.label)
+        var word = AttributedString(row.word.said ?? "")
         if let note = scene.connectionNote(session.key) {
             // Its status is as of the last word from the host: say that instead.
             word = AttributedString(note)
@@ -1362,7 +1362,9 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         let origin = row.dto.continued.map { c in "↪\u{FE0E} " + (scene.hub?.presets(host: row.isLocal ? nil : row.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness) }
         // The joined machine it runs on; unavailable, the word before has said which.
         let place = [row.unavailable ? nil : row.dto.host?.name, row.dto.project, row.dto.branch, origin].compactMap { $0 }.filter { !$0.isEmpty }
-        return place.isEmpty ? word : word + AttributedString(" · " + place.joined(separator: " · "))
+        let line = place.joined(separator: " · ")
+        // At rest, where alone: nothing to say about what it's doing.
+        return word.characters.isEmpty || line.isEmpty ? word + AttributedString(line) : word + AttributedString(" · " + line)
     }
 
     /// The menu's first row, in the medium size (a glyph over its word): the other view of the

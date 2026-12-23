@@ -436,8 +436,7 @@ private struct SessionHeader: View {
                         .fixedSize()
                         .transition(.opacity)
                 } else if let row = session.row {
-                    StatusPill(word: row.word, compact: tight, toolKind: session.activeToolKind, detail: row.dto.detail).fixedSize()
-                    if let since = row.dto.workingSince { WorkingTime(since: since) }
+                    StatusMark(word: row.word, since: row.dto.workingSince)
                 }
                 if desktopSingleRow, let row = session.row {
                     Text("·").foregroundStyle(theme.faint)
@@ -593,7 +592,7 @@ private struct SessionHeader: View {
                                 Button {
                                     scene.open(worker.key)
                                 } label: {
-                                    Label("\(worker.title) · \(worker.word.rawValue)", systemImage: "person")
+                                    Label([worker.title, worker.word.said].compactMap { $0 }.joined(separator: " · "), systemImage: "person")
                                 }
                             }
                         }

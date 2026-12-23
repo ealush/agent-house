@@ -200,3 +200,21 @@ Web: `web/bidi.ts` (`test/bidi.test.ts`, `test/ui/rtl.test.ts`).
 App: `Sources/Markdown/TextDirection.swift` (`Tests/Core/TextDirectionTests.swift`), the
 same rules in the transcript's text (`SelectableProse`, `ContentViews`), your bubbles, the
 chips and the composer (`ComposerView`); `/rtl` in the demo agent draws them all.
+
+## DS-10 · The app's lists: one mark each — shipped
+
+iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowView` and
+`StatusMark` (`apps/ios/Sources/Platform/Style.swift`):
+
+- **One mark a row, at its end.** Needs you: the filled pink label. Working: a small turning
+  cyan ring and how long. Finished and not yet seen: a green dot and a bolder name. Stopped on a
+  limit, or its machine gone: the word on its tint. Idle: no mark. The ring becomes the dot in
+  140 ms where it stood; Reduce Motion fades it.
+- **No idle, in words either**: a session's subtitle, menus and the palette say what it's doing
+  only when it's doing something. VoiceOver still says every row's state, and "idle" still finds
+  a session in the palette.
+- **The sidebar's rows are one line**, the name and the mark; what was last said is in the Inbox.
+  Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
+- **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count.
+- **The line by the Inbox's title** says only what the sections under it don't: "Nothing needs
+  you.", and hosts that are offline.

@@ -267,6 +267,11 @@ final class SessionModel: Identifiable {
     var hostReadsAloud: Bool { hub.state(host: host)?.supports("voice", version: 2) ?? false }
     /// Its host can open a pull request for a branch this session committed on, and the review of it.
     var hostOpensPulls: Bool { hub.state(host: host)?.supports("reviewPulls") ?? false }
+    /// Whether there's a Commits entry for it: once it has committed something, or changed files
+    /// before its first one, which nothing else here says.
+    var hasCommitsEntry: Bool {
+        !commits.commits.isEmpty || (reach.reviews && commits.phase != .unsupported && (row?.dto.scm?.dirty ?? 0) > 0)
+    }
     /// Whether there's a Subagents entry for it: a host that reads them, and an agent it reads
     /// them of (a live row says so by carrying a summary; an ended one, by not being a shell;
     /// a child by being one). The host names the harnesses. An entry with none yet still opens.
