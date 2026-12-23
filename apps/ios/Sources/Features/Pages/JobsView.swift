@@ -296,10 +296,10 @@ struct JobDecisionCard: View {
         // One under another: a label may be a sentence, and each is read whole.
         ForEach(decision.options ?? [], id: \.self) { option in
             Button { answer(.choice(option)) } label: {
-                Text(option).font(.ah(.callout).weight(.medium)).foregroundStyle(theme.text)
+                Text(option).font(.ah(.callout)).foregroundStyle(theme.text)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(ChoiceSpace(first: option == decision.options?.first))
+                    .modifier(ChoiceSpace())
             }
             // Drawn here: the Mac's bordered style cuts a label off at one line.
             .buttonStyle(ChoicePress())

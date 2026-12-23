@@ -666,8 +666,8 @@ function writtenReport() {
   next();
 }
 
-/** The permission prompt's answer: run it (1, 2 or Enter) or not (3 or Esc). */
-function answer(yes) {
+/** The permission prompt's answer: run it (1 or Enter), run it and stop asking (2), or not (3 or Esc). */
+function answer(yes, always = false) {
   clock = Math.max(clock, Date.now());
   const call = pending;
   pending = null;
@@ -677,6 +677,7 @@ function answer(yes) {
     line('user', [{ type: 'tool_result', tool_use_id: call, content: out, is_error: false }], { toolUseResult: { stdout: out, stderr: '', interrupted: false } }, 6);
     say(`Rotated. The new signing key is **k_2026_10_25**; two old keys are revoked.\n\n${widget({ type: 'table', title: 'Signing keys', columns: ['Key', 'State', 'Age'], rows: [['k_2026_10_25', 'active', 'today'], ['k_2026_07_12', 'revoked', '105 days'], ['k_2026_06_30', 'revoked', '117 days']] })}`, 3);
     process.stdout.write(`${accent('⏺')} Rotated: k_2026_10_25 is active, 2 old keys revoked.\n`);
+    if (always) process.stdout.write(`${dim('  ⎿  ./keys commands won’t ask again.')}\n`);
   } else {
     line('user', [{ type: 'tool_result', tool_use_id: call, content: 'The user doesn\'t want to proceed with this tool use.', is_error: true }], {}, 3);
     line('user', '[Request interrupted by user for tool use]', {}, 1);
@@ -965,7 +966,8 @@ function keys(chunk) {
   }
   for (const char of chunk) {
     if (pending) {
-      if (char === '\r' || char === '\n' || char === '1' || char === '2') answer(true);
+      if (char === '\r' || char === '\n' || char === '1') answer(true);
+      else if (char === '2') answer(true, true);
       else if (char === '\x1b' || char === '3') answer(false);
       continue;
     }

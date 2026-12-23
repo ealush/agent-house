@@ -192,7 +192,10 @@ squash, rebase: the stack keeps it). It stops at the first layer you haven't
 marked reviewed at its current head, in both clients, and lands what's below
 it. On the web, marking them as it merges is an explicit choice in the same
 dialog (*Mark these reviewed and merge them*), which lists each layer and the
-head it would mark; only then does the button read *Mark reviewed & merge*.
+head it would mark; only then does the button read *Mark reviewed & merge*. The
+merge names each head as it was shown: if one has moved on since, nothing is
+marked or merged, the dialog says which, and a new head takes the tick off.
+Marking one layer reviewed, and a verdict posted to GitHub, name theirs too.
 The app has no such choice: there you review each layer first. A blocking
 finding, a failing check or a conflict still holds the layer, and the merge
 lands what's below it. Squash or rebase on a chain lands one step:
