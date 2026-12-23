@@ -198,7 +198,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   Over the sidebar: Show/Hide Sidebar. Past the divider: what the window shows,
   then that page's own actions, and New Session last, the same on every page (a
   note, a review, a Space and a window are in the File menu and the palette). A
-  button is its symbol on the bar, 14 pt, with no capsule round it; only a choice
+  button is its symbol on the bar, 13 pt at the text's weight, with no capsule round it; only a choice
   (Messages or Terminal) and a word (Start a Review, Cancel) have a shape.
   - A page says its name. A session says its agent, title and state, with its
     project and branch in one quiet line; idle says nothing. A note says where

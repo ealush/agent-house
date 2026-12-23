@@ -432,7 +432,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     /// A symbol centered on one canvas, so a wide one, a tall one and three dots all stand on one
     /// line at one weight.
     private static func glyph(_ name: String) -> UIImage? {
-        guard let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)) else { return nil }
+        guard let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .regular)) else { return nil }
         let canvas = CGSize(width: 22, height: 20)
         return UIGraphicsImageRenderer(size: canvas).image { _ in
             symbol.draw(at: CGPoint(x: (canvas.width - symbol.size.width) / 2, y: (canvas.height - symbol.size.height) / 2))
