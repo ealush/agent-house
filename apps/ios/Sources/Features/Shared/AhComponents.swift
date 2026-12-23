@@ -101,6 +101,42 @@ struct AhSectionHeader: View {
     }
 }
 
+extension View {
+    /// The one filled answer on a card. The system's prominent button; drawn here on the Mac, whose
+    /// own is grey (and, tinted, showed its grey corners round the accent).
+    @ViewBuilder func ahFilled() -> some View {
+        #if targetEnvironment(macCatalyst)
+        buttonStyle(MacFilledStyle())
+        #else
+        modifier(AhFilledTint())
+        #endif
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+private struct MacFilledStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        configuration.label
+            .font(.ah(.body).weight(.medium))
+            .foregroundStyle(theme.accentInk)
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+            .background(theme.accentStrong.opacity(enabled ? configuration.isPressed ? 0.8 : 1 : 0.4), in: shape)
+            .contentShape(shape)
+            .ahHover(mac: shape)
+    }
+}
+#else
+private struct AhFilledTint: ViewModifier {
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View { content.buttonStyle(.borderedProminent).tint(theme.accentStrong) }
+}
+#endif
+
 /// A round control that gives under the finger, as the system's own do: a touch shrinks it a
 /// little, and letting go springs it back.
 struct AhPressStyle: ButtonStyle {

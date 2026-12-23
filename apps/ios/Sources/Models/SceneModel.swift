@@ -46,6 +46,17 @@ final class SceneModel {
     /// The one project the Inbox shows (the chevron by its title); nil for every project.
     var inboxProject: InboxProject? { didSet { if inboxProject != oldValue { scheduleSave() } } }
 
+    /// The session another device is at, to continue here. Not this one's from an earlier launch
+    /// (window ids are per launch, so the name tells this device apart too). Told apart by what the
+    /// host was sent as well (this launch's client and the system's name): with a name of its own
+    /// set here, this device's own session was offered back to it.
+    var elsewhere: (row: SessionRow, device: String)? {
+        guard let hub, let focus = hub.focus, focus.client != device.client, focus.client != app.services.device.client,
+              focus.device != device.name, focus.device != app.services.device.name,
+              let row = hub.row(focus.key), Date().timeIntervalSince1970 * 1000 - focus.at < 15 * 60_000 else { return nil }
+        return (row, focus.device)
+    }
+
     /// The Inbox lists the notes instead of the sessions.
     var inboxShowsNotes = false
 

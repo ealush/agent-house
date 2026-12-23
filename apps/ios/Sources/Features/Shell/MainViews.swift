@@ -261,8 +261,15 @@ struct PageView: View {
         if let hub = scene.hub {
             switch route {
             case .inbox, .settings, .worktrees, .session:
+                #if targetEnvironment(macCatalyst)
+                // Its search and its notes are the page every device has.
+                if let search, scene.searchOpen || scene.inboxShowsNotes { InboxView(scene: scene, hub: hub, search: search) } else {
+                    MacInbox(scene: scene, hub: hub).onAppear { if search == nil { search = SearchModel(api: hub.api) } }
+                }
+                #else
                 // The Inbox's search keeps its query and results while the page comes and goes.
                 if let search { InboxView(scene: scene, hub: hub, search: search) } else { Color.clear.onAppear { search = SearchModel(api: hub.api) } }
+                #endif
             case .review(let target):
                 let review = scene.review(for: hub)
                 if target.stack != nil {

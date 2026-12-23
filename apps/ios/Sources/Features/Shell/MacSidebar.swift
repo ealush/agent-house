@@ -104,6 +104,8 @@ struct MacSessionRow: View {
     let section: String
     let multiHost: Bool
     let isOpen: Bool
+    /// When it last moved, on a page (the Inbox's quiet ones).
+    var when = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -115,6 +117,7 @@ struct MacSessionRow: View {
             }
             Spacer(minLength: MacSpace.xs)
             marks
+            if when { Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
         }
         .lineLimit(1)
         .frame(height: MacSidebar.row)
