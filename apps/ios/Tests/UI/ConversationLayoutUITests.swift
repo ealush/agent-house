@@ -157,7 +157,7 @@ final class ConversationLayoutUITests: XCTestCase {
         try await host.focus(Self.other, device: "Desk Mac")
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
         let row = app.buttons["session:\(Self.other)"].firstMatch
-        for _ in 0..<8 where !row.isHittable { app.swipeUp() }
+        app.reach(row)
         let said = expectation(for: NSPredicate(format: "label CONTAINS 'Open on Desk Mac'"), evaluatedWith: row)
         await fulfillment(of: [said], timeout: 15)
         keep("open-elsewhere")
