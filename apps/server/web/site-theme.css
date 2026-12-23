@@ -10,7 +10,7 @@ html,
 body,
 #root {
   font-family: var(--ui);
-  line-height: 1.5;
+  line-height: calc(20 / 14);
 }
 
 ::selection {
@@ -57,8 +57,8 @@ body,
 
 .page-title {
   margin: 0;
-  font-size: clamp(calc(36rem / 14), 4vw, calc(52rem / 14));
-  line-height: 1.05;
+  font-size: var(--type-24);
+  line-height: 1.2;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -66,36 +66,50 @@ body,
 .tagline {
   max-width: 64ch;
   margin: 4px 0 0;
-  font-size: var(--type-17);
+  font-size: var(--type-14);
   font-weight: 400;
-  letter-spacing: -0.01em;
   color: var(--muted);
 }
 
-/* Section headings: the site's CODE / TALKS treatment. State lives in the
-   count and the rows, so every heading keeps the same pink underline. */
+/* Section headings: small, semibold and quiet, in sentence case. The rows under one carry the
+   state, so no heading has a colour of its own. A heading sits nearer its list than the list above. */
 .section-label,
 .section-label.waiting,
 .section-label.busy {
   width: fit-content;
-  margin: 40px 0 14px;
-  padding-bottom: 5px;
-  border-bottom: 2px solid var(--brand);
-  font-size: var(--type-15);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text);
+  margin: var(--space-24) 0 var(--space-8);
+  font-size: var(--type-13);
+  font-weight: 600;
+  color: var(--muted);
 }
 .section-label.first {
   margin-top: 0;
 }
+.section-label .count {
+  font: inherit;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+/* A heading with something to do at its end (PageHead.tsx SectionLabel's action). */
+.section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-height: var(--control);
+  margin: var(--space-16) 0 var(--space-4);
+}
+.section-row.first {
+  margin-top: 0;
+}
+.section-row > .section-label {
+  margin: 0;
+}
 
 .side-label {
   font-size: var(--type-12);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
   color: var(--muted);
 }
 
@@ -107,10 +121,8 @@ body,
   padding: 0 2px;
   border: 0;
   background: none;
-  font-size: var(--type-12);
+  font-size: var(--type-13);
   font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 .tab-underline[aria-selected='true'],
@@ -119,35 +131,138 @@ body,
   box-shadow: inset 0 -2px 0 var(--brand);
 }
 
-/* List rows: hairline divider, pink tint and a 4px nudge on hover. */
+/* List rows (ListRow.tsx): one line for a pointer, two for a finger. No rules between them: the
+   space and the tint under the pointer tell them apart. A row's own inset is let out of the list,
+   so its words start on the page's text edge, under the title and the headings. */
+.list-rows {
+  --row-inset: 10px;
+  list-style: none;
+  margin: 0 calc(-1 * var(--row-inset));
+  padding: 0;
+}
 .list-row {
+  position: relative;
+  border-radius: var(--radius);
+}
+.list-row-main {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  gap: var(--space-12);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--row);
+  padding: 4px var(--row-inset, 10px);
+  border: 0;
+  border-radius: inherit;
+  background: none;
   color: var(--text);
+  text-align: start;
   text-decoration: none;
-  transition: background-color var(--dur-2), transform var(--dur-2);
+}
+.list-row-main:focus-visible {
+  outline-offset: -2px;
 }
 :where(:root:not([data-touch])) .list-row:hover {
-  background: var(--accent-bg);
-  transform: translateX(4px);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
-.list-row .title {
-  font-size: var(--type-16);
-  font-weight: 500;
+.list-row.on {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
 }
-.list-row .extra {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: var(--type-13);
+.list-row-lead {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
   color: var(--muted);
-  white-space: nowrap;
+}
+.list-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+}
+.list-row-title {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-row-main.unseen .list-row-title {
+  font-weight: 600;
+}
+.list-row-sub {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-13);
+  color: var(--muted);
+}
+.list-row-trail {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--type-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+/* Over the row's end, so they never take the title's room; the trail gives way to them. */
+.list-row-acts {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+:where(:root:not([data-touch])) .list-row:hover > .list-row-acts,
+.list-row:focus-within > .list-row-acts,
+.list-row > .list-row-acts:has([aria-expanded='true']) {
+  opacity: 1;
+  pointer-events: auto;
+}
+:where(:root:not([data-touch])) .list-row:hover:has(> .list-row-acts) .list-row-trail,
+.list-row:focus-within:has(> .list-row-acts) .list-row-trail,
+.list-row:has(> .list-row-acts [aria-expanded='true']) .list-row-trail {
+  visibility: hidden;
+}
+@media (pointer: coarse) {
+  .list-row-main {
+    padding-block: 8px;
+  }
+  .list-row-text {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .list-row-title {
+    font-size: var(--type-16);
+  }
+  .list-row-sub {
+    flex: none;
+    font-size: var(--type-14);
+  }
+  .list-row-acts > :not(.list-row-more) {
+    display: none;
+  }
+  .list-row > .list-row-acts:has(> .list-row-more) {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .list-row:has(> .list-row-acts > .list-row-more) {
+    display: flex;
+    align-items: center;
+  }
+  .list-row:has(> .list-row-acts > .list-row-more) .list-row-trail {
+    visibility: visible;
+  }
 }
 
 /* Tags: quiet facts beside a title (agent, model, project, a PR number). Names
@@ -336,7 +451,7 @@ button.pill {
 
 /* Page titles sit inside .page-head, whose h1 rule would otherwise win. */
 .page-head .page-title {
-  font-size: clamp(2.25rem, 4vw, 3.25rem);
+  font-size: var(--type-24);
 }
 
 /* Session rows get the design's hover tint. They don't move under the pointer:
@@ -359,8 +474,6 @@ button.pill {
   padding: 0 10px 6px;
   font-size: var(--type-12);
   font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -392,19 +505,12 @@ button.pill {
   gap: 0.25rem 1.25rem;
 }
 
-/* Narrow (phone): smaller title, pink active tab, calmer waiting card. */
+/* Narrow (phone): a large title, pink active tab, calmer waiting card. */
 .narrow .page-head .page-title {
-  font-size: clamp(1.75rem, 8vw, 2.25rem);
+  font-size: var(--type-28);
 }
 .narrow .card-needs {
   padding: 1rem;
-}
-/* A phone's sections sit closer: the underline already separates them. */
-.narrow .section-label {
-  margin-top: 28px;
-}
-.narrow .section-label.first {
-  margin-top: 0;
 }
 .tabbar button.on {
   background: var(--accent-bg);
@@ -418,12 +524,10 @@ button.pill {
   .pulse-dot {
     animation: none;
   }
-  .list-row,
   .row,
   .tag {
     transition: none;
   }
-  :where(:root:not([data-touch])) .list-row:hover,
   :where(:root:not([data-touch])) .row:hover {
     transform: none;
   }
@@ -439,6 +543,31 @@ button.pill {
   font-variant-numeric: tabular-nums;
   border: 0;
   flex: none;
+}
+/* A word is lowercase in the code (status.ts) and a sentence's on the page. */
+.state-label,
+.status-word {
+  display: inline-block;
+}
+.state-label::first-letter,
+.status-word::first-letter {
+  text-transform: uppercase;
+}
+/* A session's one mark at a row's end (states.tsx StatusMark). */
+.status-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.status-word {
+  flex: none;
+  font-size: var(--type-12);
+  font-weight: 500;
+  color: var(--muted);
+}
+.status-word[data-tone='limited'] {
+  color: var(--status-limited-ink, var(--limited));
 }
 .state-label[data-tone="request"] {
   color: var(--status-request-ink, var(--accent-ink));
@@ -509,26 +638,6 @@ button.pill {
   align-items: center;
   margin-bottom: 14px;
 }
-.mission-inbox .page-head .page-title {
-  font-size: var(--type-28);
-}
-.mission-inbox .tagline {
-  font-size: var(--type-14);
-}
-.mission-inbox .section-label {
-  letter-spacing: normal;
-  text-transform: none;
-  border: none;
-  padding: 0;
-  margin: 18px 0 8px;
-  font-weight: 600;
-}
-.mission-inbox .section-label.waiting {
-  color: var(--accent);
-}
-.mission-inbox .section-label.busy {
-  color: var(--run);
-}
 .mission-inbox .requests {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
   gap: 10px;
@@ -573,11 +682,6 @@ button.pill {
 .app:not(.narrow) .rows .session-entry-link {
   grid-template-columns: var(--session-columns);
   column-gap: 12px;
-}
-.mission-inbox .list-head {
-  font-size: var(--type-13);
-  letter-spacing: normal;
-  text-transform: none;
 }
 .mission-inbox .session-entry-link .where {
   overflow: hidden;
@@ -658,19 +762,10 @@ button.pill {
   .session-entry-link .where { grid-area: where; }
   .session-entry-link .message-count { grid-area: queued; }
 }
-.side-session .side-state {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.side-state .dot { display: block; }
-.side-state .state-label,
-.side-state .queue-count {
+.side-session .working-time,
+.side-session .queue-count {
   font-size: var(--type-12);
-  padding: 1px 6px;
 }
-.side-state .working-time { font-size: var(--type-12); }
 .requests .ask-panel.compact .ask-option {
   min-height: 44px;
 }
@@ -749,6 +844,18 @@ button.pill {
   gap: 4px;
 }
 .narrow .session-title .eyebrow .pill { margin-right: 0; }
+/* Its status and where it works share the line: on a line of its own, the status took the header's
+   height with it whenever the session finished. */
+.narrow .session-title .eyebrow:has(> .state-label) {
+  flex-wrap: nowrap;
+}
+.narrow .session-title .eyebrow > :is(.state-label, .working-time) {
+  flex: none;
+}
+.narrow .session-title .eyebrow > .state-label {
+  min-height: 0;
+  padding-block: 0;
+}
 .narrow .session-location {
   overflow: hidden;
   white-space: nowrap;

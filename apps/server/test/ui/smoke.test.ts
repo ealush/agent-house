@@ -103,7 +103,10 @@ test('desktop: the inbox boots clean and reads status one way', { skip, timeout:
   const busy = page.locator('.rows .row', { hasText: 'zz-busy' });
   await busy.waitFor();
   await page.locator('.section-label', { hasText: 'Working' }).waitFor();
-  assert.equal((await busy.locator('.pill').innerText()).trim(), 'working');
+  // One mark: the ring and its time, "working" for a screen reader; no pill beside it.
+  assert.equal(await busy.locator('.status-mark .dot.busy').count(), 1);
+  assert.match((await busy.locator('.status-mark').textContent()) ?? '', /^working/);
+  assert.equal(await busy.locator('.pill').count(), 0);
   assert.match(await page.locator('.tagline').first().innerText(), /working\./);
   assert.deepEqual(errors, []);
   await ctx.close();

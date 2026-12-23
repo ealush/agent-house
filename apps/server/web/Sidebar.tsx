@@ -21,9 +21,7 @@ import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { unseen } from './status.ts';
-import { StatusDot, StatusPill, QueueCount } from './states.tsx';
-import { workingSince } from './activity.ts';
-import { WorkingTime } from './WorkingTime.tsx';
+import { StatusMark, QueueCount } from './states.tsx';
 import { snippet } from './sessionLine.tsx';
 
 export type Page = 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
@@ -521,7 +519,6 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         },
       ]
     : [];
-  const since = workingSince(w);
   return (
     <div
       data-flip={w.key}
@@ -580,12 +577,6 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
             {w.pinned ? '★ ' : ''}
             <bdi>{w.agent ? w.title : w.title === 'shell' ? w.command : w.title}</bdi>
           </span>
-          <span className="side-state">
-            <span aria-hidden><StatusDot key={w.status} w={w} pop={pop} /></span>
-            <StatusPill w={w} />
-            {since ? <WorkingTime since={since} /> : null}
-            <QueueCount count={w.queued} />
-          </span>
           {/* Under the title, what it last said (sessionLine.tsx); its draft only once it's not the one open. */}
           {/* In the one list nothing groups them: the Space (or project) it belongs to leads the line. */}
           {(said !== null || machine || spaceName) && (
@@ -613,7 +604,8 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           </span>
         )}
         <ScmMark scm={w.scm} />
-
+        <QueueCount count={w.queued} />
+        <StatusMark key={w.status} w={w} pop={pop} dense />
         {w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} title={w.terminal.busy ? `Attached terminal running ${w.terminal.command}` : 'Terminal attached'} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Terminal attached'}><Icon name="terminal" size={13} /></span>}
       </a>
       <button

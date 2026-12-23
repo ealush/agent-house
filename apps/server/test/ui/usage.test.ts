@@ -177,6 +177,8 @@ test('phone: a finger drawn across the chart reads each day it passes', { skip, 
   await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
   const svg = page.locator('.usage-chart svg');
   await svg.waitFor();
+  // Scrolled to, clear of the tab bar.
+  await svg.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   // Where the chart is once the page has stopped moving it: measured mid-layout, its right edge
   // falls days short of today.
   let b = (await svg.boundingBox())!;
