@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -158,6 +158,19 @@ test("a screen reader's press is a new one, right after a key too; Enter's click
   up('Enter', t + 450);
   send('click', t + 450 + PAUSE_MS);
   assert.equal(mayAnswer(t + 900), true, 'long after it was let go');
+});
+
+test('a key right after the Escape that left a dialog answers nothing where the keyboard went; after a pause it does', () => {
+  const shown = performance.now() - 5000;
+  left();
+  const landed = landing();
+  for (const key of ['Enter', ' ', '1']) {
+    pressed(key, performance.now() + 40);
+    assert.equal(mayAnswer(shown, landed, landed), false, `${key} right after`);
+  }
+  assert.equal(mayAnswer(shown), true, 'what never lost its place, a message in the box, is as it was');
+  pressed('Enter', performance.now() + 40 + PAUSE_MS + 1);
+  assert.equal(mayAnswer(shown, landed, landed), true, 'after a pause');
 });
 
 test('which messages a waiting agent would take as its answer', () => {

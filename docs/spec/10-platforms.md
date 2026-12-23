@@ -136,7 +136,9 @@ itself, but never with a dialog open or a draft the host hasn't got.
 **Leaving a dialog by Escape.** Focus is back where it was at once and the
 dialog's motion goes on without it, so the letters typed right after Escape are
 all in the message. Another Escape before the motion's end does nothing: it was
-meant for the dialog, and in a terminal it would interrupt the agent.
+meant for the dialog, and in a terminal it would interrupt the agent. When focus
+goes back to an answer of what a session asks, a key pressed right after Escape
+doesn't give it: only one after a pause of 0.6 s does (SES-7's rule for keys).
 
 **Without the host.** The service worker keeps the page and the build's files
 (`/assets/`), never anything from `/api`: a launch with the host out of reach

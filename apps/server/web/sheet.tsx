@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { calm, DUR, EASE_SHEET as EASE, SPRINGS } from './motion.ts';
 import { Drag, project, settle } from './gesture.ts';
+import { left } from './askGuard.ts';
 import { letGo } from './letGo.ts';
 import { Icon } from './icons.tsx';
 
@@ -54,7 +55,10 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     const away = Math.max(el.getBoundingClientRect().height, innerHeight - el.getBoundingClientRect().top);
     const at = new DOMMatrix(getComputedStyle(el).transform).m42;
     // After where it stands was read, before its motion: the dim that fades is a new one.
-    if (byKey) free.current = letGo(el, opener.current);
+    if (byKey) {
+      left();
+      free.current = letGo(el, opener.current);
+    }
     if (!phone() || calm()) {
       const out = el.animate([{ opacity: 1, transform: 'none' }, calm() ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.97)' }], { duration: DUR.fade, easing: EASE, fill: 'forwards' });
       fadeDim(el, DUR.fade);
