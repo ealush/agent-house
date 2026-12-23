@@ -8,6 +8,10 @@
 // never sets it.
 
 let installed = false;
+let last = -Infinity;
+
+/** When you last pressed or let go of anything on this page; -Infinity since it loaded: no finger is on its way to something then. */
+export const lastPress = (): number => last;
 
 export function installPointer() {
   if (installed || typeof window === 'undefined') return;
@@ -27,15 +31,18 @@ export function installPointer() {
     marked?.setAttribute('data-clicked', '');
   };
   window.addEventListener('keydown', (e) => {
+    last = performance.now();
     if (e.key === 'Tab') root.dataset.tabbed = '';
     pressed = false;
     mark(null);
   }, { capture: true });
   window.addEventListener('pointerdown', () => {
+    last = performance.now();
     delete root.dataset.tabbed;
     pressed = true;
     mark(document.activeElement);
   }, { capture: true, passive: true });
+  window.addEventListener('pointerup', () => void (last = performance.now()), { capture: true, passive: true });
   window.addEventListener('focusin', (e) => pressed && mark(e.target as Element), { capture: true });
   const touchDevice = navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches);
   if (!touchDevice) return;
