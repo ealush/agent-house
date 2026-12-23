@@ -1,0 +1,38 @@
+# Agent House
+
+> Agent House (`ah`) is a self-hosted server that runs coding agents (Claude Code, Codex, Gemini and 13 more) in tmux on your own computer, and lets you watch and answer them from a browser, iPhone, iPad, Mac or terminal. Linux and macOS hosts. Node 23.6+, pnpm 11+.
+
+Key facts:
+
+- Install: `git clone --single-branch https://github.com/ealush/agent-house.git ~/code/ah && cd ~/code/ah && node bin/ah.js setup`. `ah setup --yes` doesn't ask. `ah doctor --json` reports what is missing.
+- The server listens only on `127.0.0.1:7681`. Other devices reach it through Tailscale Serve. Never expose it another way, and never use Tailscale Funnel.
+- Each device signs in with a one-time code from `ah auth code`. On the host, open `http://localhost:7681`, not `127.0.0.1`.
+- tmux owns the sessions, so restarting or updating `ah` never ends them. Stopping the `ah-tmux` service does.
+- `node bin/ah.js` with no command, or with only `--port`, starts a server. Use `ah help` for help.
+- Inside a session, an agent can run `ah` to start, message, wait for and read other sessions, and `ah ask` to ask the user.
+
+## Use it
+
+- [Install](https://raw.githubusercontent.com/ealush/agent-house/main/docs/install.md): tools, host setup, devices, updating, fixing problems, uninstalling
+- [Features](https://raw.githubusercontent.com/ealush/agent-house/main/docs/features.md): what each part does
+- [Agents](https://raw.githubusercontent.com/ealush/agent-house/main/docs/agents.md): supported agents and their commands, hooks, adding one
+- [iPhone, iPad and Mac](https://raw.githubusercontent.com/ealush/agent-house/main/docs/apps.md): native apps, web app, notifications
+- [Command line](https://raw.githubusercontent.com/ealush/agent-house/main/docs/cli.md): common commands, scheduling, agents driving agents
+- [Configuration](https://raw.githubusercontent.com/ealush/agent-house/main/docs/configuration.md): every key in `~/.config/ah/config.json` with its default
+- [Keyboard](https://raw.githubusercontent.com/ealush/agent-house/main/docs/keyboard.md): shortcuts
+- [Security](https://raw.githubusercontent.com/ealush/agent-house/main/SECURITY.md): threat model, tested guarantees, reporting
+- [Privacy](https://raw.githubusercontent.com/ealush/agent-house/main/PRIVACY.md): where data goes
+
+## Change it
+
+- [AGENTS.md](https://raw.githubusercontent.com/ealush/agent-house/main/AGENTS.md): rules for changing the code. Read this first
+- [Contributing](https://raw.githubusercontent.com/ealush/agent-house/main/CONTRIBUTING.md): build, test, send a pull request
+- [Architecture](https://raw.githubusercontent.com/ealush/agent-house/main/docs/architecture.md): how the server is built
+- [Protocol](https://raw.githubusercontent.com/ealush/agent-house/main/packages/protocol/README.md): the contract between the server and the app
+- [Native app](https://raw.githubusercontent.com/ealush/agent-house/main/apps/ios/README.md): building the iPhone, iPad and Mac app
+
+## Optional
+
+- [Product spec](https://raw.githubusercontent.com/ealush/agent-house/main/docs/spec/README.md): exact behavior, feature by feature
+- [Full CLI reference](https://raw.githubusercontent.com/ealush/agent-house/main/docs/spec/09-cli.md): every command and option
+- [All documentation](https://raw.githubusercontent.com/ealush/agent-house/main/docs/README.md)

@@ -1,13 +1,55 @@
 # Security
 
-ah hands out shells. A single authorization mistake is remote code execution as your
-user, so it's built to fail closed and is tested adversarially on every commit
-(`pnpm test:security`, its own CI job).
+Agent House (`ah`) hands out shells. A single authorization mistake is remote code execution as your
+user, so it's built to fail closed, and a suite of attacks (`pnpm test:security`) runs in CI on every
+change to the server.
+
+**On this page:** [reporting](#reporting) · [how it's protected](#how-its-protected) ·
+[lost devices](#if-you-lose-a-device) · [threat model](#threat-model) ·
+[invariants](#invariants-and-the-tests-that-pin-them) · [state on disk](#sensitive-state-on-disk) ·
+[hardening](#hardening-checklist)
 
 ## Reporting
 
-Please report vulnerabilities privately: open a GitHub security advisory on this
-repository, or email the maintainer. Don't file a public issue.
+Please report vulnerabilities privately, by email to **code@ealush.com**. Don't open a public issue.
+Fixes go to `main`, and `ah update` installs them.
+
+## How it's protected
+
+There are two locks. A device needs both.
+
+**1. The network: Tailscale.** `ah` listens only on the computer itself, and no setting changes that.
+Other devices reach it through `tailscale serve`, never Funnel. Serve says who is asking, and `ah` lets in
+only the computer's owner. Tagged devices, other users and unknown owners get 403.
+
+**2. The person: a passkey.** Nothing but the lock screen loads until a device signs in.
+
+- **Passkeys** (Face ID, Touch ID, Windows Hello, security keys) resist phishing, and the server stores no
+  secret. The native app uses a key in the Secure Enclave instead.
+- **A new device** needs a one-time code. Make one with `ah auth code` on the host, or in Settings →
+  Security on a device that's signed in. The server also prints one when it starts and nobody is enrolled.
+  Codes last 10 minutes and work once.
+- **A master password** is optional, for browsers without passkeys. Set it on the host with
+  `ah auth password`.
+- **Sign-ins end** after 24 hours unused, and after 30 days in any case
+  ([change it](docs/configuration.md#sign-in)). On https they are HttpOnly, `SameSite=Strict`, `__Host-`
+  cookies.
+- **The `ah` command** uses a token only your user can read. Other hosts get tokens of their own, which
+  you can revoke.
+
+Approve and Deny check that the session is still asking the same thing before they type anything.
+
+> [!WARNING]
+> `"auth": { "mode": "off" }` removes the second lock. Anyone who gets past the first has a shell. The
+> server warns you each time it starts.
+
+## If you lose a device
+
+1. On a device that's signed in, open **Settings → Security** and remove the lost one. That closes its
+   terminals and streams at once.
+2. Remove it from your Tailscale network too.
+3. If you have no other device, run `ah auth code` on the host and sign in there. If you've lost every
+   passkey, this is also how you get back in.
 
 ## Threat model
 
@@ -48,6 +90,11 @@ repository, or email the maintainer. Don't file a public issue.
 - **A compromised Tailscale account or tailscaled.** Tailscale is the network trust
   root.
 - **What your agents do.** ah relays your approvals; it doesn't sandbox agents.
+
+## What leaves your machine
+
+Nothing goes to the developer. Your agents talk to their own providers, and some features use services you
+choose, such as an AI or speech provider. [PRIVACY.md](PRIVACY.md) covers where data goes.
 
 ## Invariants (and the tests that pin them)
 
@@ -93,6 +140,10 @@ All under `~/.local/state/ah/` (mode 0700 directory, 0600 files):
 | `server.lock` | nothing: the running server holds a lock on it, so a second one on this folder is refused |
 | `push.json`, `vapid.json` | Web Push subscriptions and keys |
 | `apns.json` | the native app's APNs device tokens, each tied to the native sign-in that registered it (dropped when that sign-in ends). The APNs signing key itself is wherever `apns.keyFile` points |
+| `runner.json` | on a joined host only: its hub's address, and this machine's token for it |
+| `backups/` | copies of `ah.db` from before migrations. They hold the same secrets |
+| `logs/` | the developer log, off by default: requests and the words of messages you send. Kept 3 days |
+| `portable/`, `migrations/`, `outgoing/`, `moved/`, `snapshots/` | conversations and file snapshots kept for hand-offs, moves and going back |
 | `drafts.json` | unsent composer text per session (may contain anything you typed or pasted), so it follows you between devices; cleared when sent or emptied, dropped after 14 days untouched |
 
 Uploads go to `~/.cache/ah/uploads/` (0600), streamed to disk: by default up to 4 GB a
@@ -118,8 +169,17 @@ encrypted with a key the server derives from that device's sign-in (`cacheSecret
 stored. Signing out deletes the cache; a revoked or expired sign-in leaves only
 ciphertext nobody can read, and the next sign-in clears it.
 
-## Hardening checklist for your tailnet
+## Hardening checklist
 
-- Restrict who can reach port 443 on the host in your tailnet policy (see README).
-- Keep `peers` empty unless you use multi-host; prefer explicit peers over `"auto"`.
-- Keep `files.roots` narrow; add `"~"` only if you really want your whole home browsable.
+- Limit who can reach the host in your Tailscale policy (admin console → Access controls). Port 443 is
+  `ah`, and 47600–47699 are previews:
+
+  ```jsonc
+  "grants": [
+    { "src": ["you@example.com"], "dst": ["my-host"], "ip": ["443", "47600-47699"] }
+  ]
+  ```
+
+- Keep `files.roots` narrow. Add `"~"` only if you want your whole home browsable. The default list
+  includes `/tmp`.
+- Leave `peers` empty unless you use several computers, and prefer a list to `"auto"`.
