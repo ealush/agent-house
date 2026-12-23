@@ -268,3 +268,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   size. What's in its way and the session it came from follow, with no box; then the code. Its
   branches and commit are in Overview, its page on GitHub in the menu. Its place in the stack is a
   row of segments, and only where the stack's rail isn't beside it.
+
+## DS-15 · The app's grounds: one canvas — shipped
+
+- **A phone** stands on the ground, every page and every session: opening one never changes it. A
+  sheet is the surface. **An iPad** and a Mac have the ground in the sidebar and the surface beside it,
+  whatever is open, with one hairline between them. The terminal keeps its theme's own ground.
+- **What's raised off a phone's ground** (your message, code) takes the card's tone (`Theme.onPage`):
+  the raised and sunken tones are a step off the surface, and vanish on the ground.

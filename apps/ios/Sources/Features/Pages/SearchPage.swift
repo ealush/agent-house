@@ -21,7 +21,7 @@ struct SearchPage: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(theme.background.ignoresSafeArea())
+        .background(theme.page.ignoresSafeArea())
     }
 }
 

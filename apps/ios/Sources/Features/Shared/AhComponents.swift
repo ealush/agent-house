@@ -379,8 +379,7 @@ struct AhPage: ViewModifier {
             // Rows fade out under the bar's buttons and the status bar, as iOS 26 pages do:
             // unasked, a page's list ran its text straight through them.
             .scrollEdgeEffectStyle(.soft, for: .top)
-            // A phone's page is the ground; an iPad's sits in the main panel.
-            .background(sizeClass == .compact ? theme.background : theme.surface)
+            .background(theme.page)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             // The title lives in the page (with its full stop); the bar keeps only its buttons.
