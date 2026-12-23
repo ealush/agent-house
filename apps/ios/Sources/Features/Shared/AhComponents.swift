@@ -527,7 +527,7 @@ private struct DecisionCard: ViewModifier {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { DecisionGround(corner: 16) }
+            .background { DecisionGround(corner: Corner.card) }
             .listRowBackground(Color.clear)
             .listRowInsets(insets)
             .listRowSeparator(.hidden)
