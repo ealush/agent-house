@@ -457,7 +457,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     // yours: the claim stands down, so a menu opened by a chord or the next row in the sidebar
     // isn't pulled back. Typing in the session keeps it watching for a remounting composer.
     let acted = false;
-    const act = () => (acted = true);
+    // Tab goes somewhere on purpose, past the page's last control too, where focus is on nothing.
+    let tabbed = false;
+    const act = (e: Event) => {
+      acted = true;
+      tabbed = e instanceof KeyboardEvent && e.key === 'Tab';
+    };
     window.addEventListener('keydown', act, true);
     window.addEventListener('pointerdown', act, true);
     const release = () => {
@@ -475,6 +480,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       const mine = body.current;
       const landed = !!mine && !!a && mine.contains(a) && a.getClientRects().length > 0;
       if (!landed) {
+        if (tabbed) return release();
         if (acted && a && a !== document.body && a.isConnected) return release();
         const elsewhere = a && a !== document.body && a.isConnected && (a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
         if (elsewhere) return release();
