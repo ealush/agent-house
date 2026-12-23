@@ -116,7 +116,7 @@ export function surfaceFor(view: View): Surface {
   return LazyTerminal;
 }
 
-export const VIEW_LABEL: Record<View, string> = { terminal: 'Terminal', gui: 'GUI' };
+export const VIEW_LABEL: Record<View, string> = { terminal: 'Terminal', gui: 'Chat' };
 
 /** The GUI needs a transcript adapter; everything can be a terminal. */
 export function viewsFor(w: Win): View[] {

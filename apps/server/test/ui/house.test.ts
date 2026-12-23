@@ -81,6 +81,9 @@ async function device(cwd: string, o: BrowserContextOptions = { viewport: { widt
 }
 const url = (hash = '') => `http://localhost:${house.hub.port}/${hash}`;
 const form = (page: Page) => page.locator('.new-session');
+/** New session's options, behind the box's one button. */
+const settingsOf = (page: Page) => page.getByRole('dialog', { name: 'Session settings', exact: true });
+const openSettings = (page: Page) => form(page).getByRole('button', { name: 'Session settings', exact: true }).click();
 // "in proj ⌄ on far ⌄". (By place: a tooltip on show has the button's title.)
 const folder = (page: Page) => form(page).locator('.ns-where > .popover-wrap:nth-child(1) > button');
 const machine = (page: Page) => form(page).locator('.ns-where > .popover-wrap:nth-child(2) > button');
@@ -174,19 +177,29 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   await openNew(page);
   await pick(page, 'desk');
   await form(page).getByRole('radio', { name: 'Codex' }).click();
-  const chip = (name: string) => form(page).locator('.ns-chips button.tool-chip', { hasText: name });
+  const settings = settingsOf(page);
+  const setting = (name: string) => settings.locator('.composer-option-row', { hasText: name });
   const choose = async (at: string, what: string) => {
-    await chip(at).click();
-    await form(page).locator('.ns-chips .picker').getByRole('button', { name: new RegExp(`^${what}`) }).click();
+    await openSettings(page);
+    await setting(at).click();
+    await settings.locator('.picker').getByRole('button', { name: new RegExp(`^${what}`) }).click();
+    await setting(at).filter({ hasText: what }).waitFor();
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
   };
   await choose('Model', 'GPT X');
   await choose('Effort', 'High');
-  assert.equal(await chip('Permissions').count(), 0, 'this one has none');
+  assert.deepEqual(await form(page).locator('.ns-said').allTextContents(), ['GPT X', 'High effort'], 'what you changed, under the box');
+  await openSettings(page);
+  assert.equal(await setting('Permissions').count(), 0, 'this one has none');
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached' });
 
   await pick(page, 'far');
   await form(page).getByText("Codex on far doesn't have GPT X or high effort: its own default is used.").waitFor();
-  await chip('Model').click();
-  const models = (await form(page).locator('.ns-chips .picker').textContent()) ?? '';
+  await openSettings(page);
+  await setting('Model').click();
+  const models = (await settings.locator('.picker').textContent()) ?? '';
   assert.match(models, /GPT Far/);
   assert.doesNotMatch(models, /GPT X/);
   await shot(page, 'catalog-desktop');
@@ -195,7 +208,9 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
     await shot(page, 'catalog-phone');
     await page.setViewportSize({ width: 1280, height: 860 });
   }
-  await form(page).locator('.ns-chips .picker').getByRole('button', { name: /^GPT Far/ }).click();
+  await settings.locator('.picker').getByRole('button', { name: /^GPT Far/ }).click();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached' });
   assert.equal(await form(page).getByText(/doesn't have/).count(), 0, 'said until you choose');
   await choose('Permissions', 'Plan');
   await form(page).getByRole('textbox', { name: 'Message' }).fill('count the gulls');
@@ -204,7 +219,9 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   const w = await until(async () => { const x = await windowOf(hub, uid); return x?.host && x; }, 15_000, 'listed on far');
   assert.deepEqual([w.host.id, w.launchModel, w.launchMode], [farId, 'gpt-far', 'plan']);
   // Running there, it's still that machine's models.
-  await page.getByPlaceholder(/^Message Codex.*GPT Far/).waitFor();
+  await page.getByPlaceholder('Message Codex', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Model.*GPT Far/ }).waitFor();
   await page.context().close();
 
   // An ah there from before it said them: this one's, for the agents it has.
@@ -213,8 +230,9 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   await openNew(old);
   await pick(old, 'far');
   await form(old).getByRole('radio', { name: 'Codex' }).click();
-  await form(old).locator('.ns-chips button.tool-chip', { hasText: 'Model' }).click();
-  await form(old).locator('.ns-chips .picker').getByRole('button', { name: /^GPT X/ }).waitFor();
+  await openSettings(old);
+  await settingsOf(old).locator('.composer-option-row', { hasText: 'Model' }).click();
+  await settingsOf(old).locator('.picker').getByRole('button', { name: /^GPT X/ }).waitFor();
   await old.context().close();
 });
 
@@ -610,6 +628,25 @@ const menu = async (page: Page) => {
   return items.map((t) => t.trim());
 };
 
+/** What a session offers on a desktop: its menu's items (left open), its side panel's, and its header's branch. */
+const offered = async (page: Page) => {
+  const panel = page.locator('.side-panel');
+  if (!(await panel.count())) await page.getByRole('button', { name: 'Toggle panel' }).click();
+  const names: string[] = [];
+  if (await panel.count()) {
+    names.push(...(await panel.getByRole('tab').allInnerTexts()));
+    const more = panel.getByRole('button', { name: 'More panels' });
+    if (await more.count()) {
+      await more.click();
+      names.push(...(await panel.getByRole('menuitem').locator('span:first-of-type').allInnerTexts()));
+      await page.keyboard.press('Escape');
+      await panel.getByRole('menuitem').first().waitFor({ state: 'detached' });
+    }
+  }
+  if (await page.locator('.session-head').getByRole('button', { name: /^Switch branch/ }).count()) names.push('Switch branch…');
+  return [...new Set([...names.map((t) => t.trim()), ...(await menu(page))])];
+};
+
 test('Settings → Hosts: what keeps a machine out of step is said, and its agents are checked again from here', { skip, timeout: 90_000 }, async () => {
   const { hub, farBin, project } = house;
   // This ah's own versions: a running one asks its CLIs by itself, a test's doesn't.
@@ -683,8 +720,8 @@ test('a session elsewhere: below what its ah can do there, the control isn’t s
   // Its picture isn't this ah's to show: a file, by its name.
   await before.locator('.msg.user .user-file', { hasText: 'chart.png' }).first().waitFor({ timeout: 20_000 });
   assert.equal(await before.locator('.msg.user .user-file').first().getAttribute('href'), null);
-  const there = ['Switch branch…', 'Fork session…', 'Usage…', 'Terminal', 'Chat', 'Snapshots', 'Preview', 'Keep going after limits and crashes'];
-  const old = await menu(before);
+  const there = ['Switch branch…', 'Fork session…', 'Usage…', 'Terminal', 'Side chat', 'Snapshots', 'Preview', 'Keep going after limits and crashes'];
+  const old = await offered(before);
   for (const item of [...there, 'Files', 'Stack', 'Copy attach command']) assert.ok(!old.includes(item), `${item} is hidden: ${old}`);
   assert.ok(!old.some((item) => item.startsWith('Continue in')), `nothing to continue in: ${old}`);
   // Escape closes the menu from inside it, and it takes focus a moment after it opens (longer on
@@ -702,7 +739,7 @@ test('a session elsewhere: below what its ah can do there, the control isn’t s
   await withState(five, version(5));
   await five.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
   await five.locator('.msg.user .user-file', { hasText: 'chart.png' }).first().waitFor({ timeout: 20_000 });
-  const mid = await menu(five);
+  const mid = await offered(five);
   for (const item of there) assert.ok(mid.includes(item), `${item} is shown: ${mid}`);
   assert.ok(!mid.includes('Files'));
   await five.context().close();
@@ -712,11 +749,13 @@ test('a session elsewhere: below what its ah can do there, the control isn’t s
   const asked = await standIn(page, farId);
   await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
   await page.locator('.msg.user .user-images img').first().waitFor({ timeout: 20_000 });
-  const all = await menu(page);
+  const all = await offered(page);
   for (const item of [...there, 'Files']) assert.ok(all.includes(item), `${item} is shown: ${all}`);
   assert.ok(!all.includes('Copy attach command'), 'ah attach has no way there');
   assert.ok(!all.includes('Stack'), 'nor has a host that can’t tell which clone of its own it works in');
-  await page.locator('[role=menu]').getByText('Files', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('[role=menu]').waitFor({ state: 'detached' });
+  await page.locator('.side-panel').getByRole('tab', { name: 'Files' }).click();
   await page.getByText('only-on-far.md').first().waitFor();
   await shot(page, 'far-files-desktop');
 
@@ -731,7 +770,7 @@ test('a session elsewhere: below what its ah can do there, the control isn’t s
   await withState(nine, version(9));
   await nine.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
   await nine.locator('.msg.user').first().waitFor({ timeout: 20_000 });
-  assert.ok((await menu(nine)).includes('Stack'), 'one that can shows its stack');
+  assert.ok((await offered(nine)).includes('Stack'), 'one that can shows its stack');
   await nine.context().close();
 
   // The palette has the move too, for the session that's open.

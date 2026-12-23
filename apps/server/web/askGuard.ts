@@ -19,7 +19,10 @@ let repeat = false;
 /** What a key says: letters, digits, Enter and Space act or type; arrows, Tab and Escape only move you. */
 export function pressed(key: string, at: number, repeating = false): void {
   if (key.length !== 1 && key !== 'Enter' && key !== 'Backspace') return;
-  if (at - last > PAUSE_MS || began === Infinity) began = at;
+  // A repeating key goes on with what it began, however late its first repeat; one held since before
+  // anything here was pressed is older than any question.
+  if (repeating) began = last === -Infinity ? -Infinity : began;
+  else if (at - last > PAUSE_MS || began === Infinity) began = at;
   last = at;
   by = /^\d$/.test(key) ? 'digit' : 'key';
   repeat = repeating;
@@ -73,22 +76,40 @@ export function answersAsk(ask: Ask, text: string): boolean {
   return ask.kind !== 'choice' && !ask.gate;
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', (e) => {
+/** How long after a finger or button is lifted its click may still come. */
+const CLICK_MS = 400;
+
+export function listen(target: EventTarget): void {
+  target.addEventListener('keydown', (event) => {
+    const e = event as KeyboardEvent;
     pressed(e.key, e.timeStamp, e.repeat);
     handling = e.timeStamp;
     // Over once every listener has had it; the timer is for one that stops it on its way.
     setTimeout(() => handling === e.timeStamp && (handling = null));
   }, true);
-  window.addEventListener('keydown', () => (handling = null));
+  target.addEventListener('keydown', () => (handling = null));
   let down = false;
-  window.addEventListener('pointerdown', (e) => {
+  let lifted: ReturnType<typeof setTimeout> | undefined;
+  const over = () => {
+    clearTimeout(lifted);
+    down = false;
+  };
+  target.addEventListener('pointerdown', (e) => {
+    clearTimeout(lifted);
     down = true;
     pointed(e.timeStamp);
   }, true);
+  // A press that ends without a click (a scroll, a drag, words selected) is over too.
+  target.addEventListener('pointerup', () => {
+    clearTimeout(lifted);
+    lifted = setTimeout(over, CLICK_MS);
+  }, true);
+  target.addEventListener('pointercancel', over, true);
   // A screen reader's press is a click with nothing before it: one of its own.
-  window.addEventListener('click', (e) => {
+  target.addEventListener('click', (e) => {
     if (!down && e.timeStamp - last > PAUSE_MS) pointed(e.timeStamp);
-    down = false;
+    over();
   }, true);
 }
+
+if (typeof window !== 'undefined') listen(window);

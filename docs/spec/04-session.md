@@ -7,16 +7,23 @@ with a shared header and side panels (`web/surface.ts`).
 
 ### VIEW-1 · Desktop header — shipped
 
-Agent mark · breadcrumb (project · Agent · Model) over the **title** (click to
-rename) · **status pill** · **branch chip** (branch, `*` when dirty; opens the
-branch switcher, SES-15) · **View** segmented control (GUI | Terminal; agents
-with a GUI adapter only) · side panel toggle · **···** session menu.
+One bar, at most 56 px. Agent mark (its name on hover) · the **title** (click to rename), **how it stands** right
+after it (a working ring, with its clock and **Stop** in the terminal; needs you; limited,
+unavailable; never idle), over **one quiet line** · **View** segmented
+control (Chat | Terminal; agents with a transcript adapter only) · the branch's **pull request** · side panel toggle · **···** session menu.
+
+The line says only what the page can't, as words, not pills: what it belongs to (Space,
+project, Chief, machine, fork), the **branch** (`*` when dirty; opens the branch switcher, SES-15). The pull request is
+one link: what its review waits for ("2 comments · #101"), else its number; it opens the review. GitHub,
+and starting a review, are in the menu, as is who else has the session open. A tablet's line is the same, a finger
+tall. In the chat view the clock, Stop and the queue are at the end of the conversation, so the
+header doesn't repeat them.
 
 ### VIEW-2 · Phone header — shipped
 
-Back (glass circle) · title over a subtitle that leads with the status pill
-(then project ⌥ branch · agent) · a glass capsule with the view (GUI or
-terminal) and ···. Below it, the session's **tabs** pick what you look at:
+Back (glass circle) · title over one line (how it stands, what its review
+waits for, then project ⎇ branch) · one glass capsule: the view you aren't in
+(chat or terminal), and ···. Below it, the session's **tabs** pick what you look at:
 Session, Diff, Files, Chat, Queue, Snapshots, Preview (and Stack while the
 branch is in review), as icons with the open one named, so they all fit.
 
@@ -25,14 +32,17 @@ branch is in review), as icons with the open one named, so they all fit.
 ··· or ⌃⌥. Desktop: a popover; phone: an iOS action sheet (grouped, 48 px rows,
 Cancel apart, drag down to close). Rows, each with its chord:
 
-- Rename session · Switch branch… · Fork session… · Send to… · **Continue in** (a row
-  of agent marks; names under them on a phone) · Pin
-- Diff · Files · Chat · Queue (n) · Send next queued now ·
-  Snapshots · Preview
+- Rename session · Pin · Move to Space… · Usage… · Forks (n) (phone)
+- Switch branch… (phone) · Open in Review (or Start a review) · Open on GitHub · Fork session… · Move to Another Machine…
+- Send next queued now · Send later… · Send to… · **Continue in** (agent marks; on a phone each with its name)
+- Terminal · Diff · Files · Preview · Stack · Side chat · Queue (n) · Snapshots (phone)
 - Split right · Split below · Flip split · Replace pane… · Close pane
   (desktop, in a split)
-- Scrollback as text · Hide/Show steps · Show/Hide on-screen keys · Copy attach command (
-  `ah attach <id>`) · All commands…
+- Hide/Show steps · Show/Hide on-screen keys · Scrollback as text · Copy attach command (
+  `ah attach <id>`) · Keep going after limits and crashes · All commands…
+
+  On a desktop the branch and its review are in the header and the panels are tabs beside the
+  session, so the menu doesn't say them again; the palette and the shortcuts have them everywhere.
 - **Terminate session** (danger)
 
 ## Terminal surface
@@ -76,6 +86,17 @@ older pages on demand). Same live session; switching views restarts nothing.
   the conversation, as is any file opened there.
   Several sit in a pile (the first on top, two more askew under it, and how
   many), which opens from the first; or side by side as tiles (SET-2).
+- **One column** (`--col`, a line of prose wide) for what's said, what's asked and
+  the box you answer in: they share both edges, and the agent's mark stands in the
+  margin beside the first line. Messages are 24 px apart, parts of one 12. What a
+  message offers (copy, more, restore, its time) shows in the gap under it on a
+  pointer's rest or the keyboard's focus, so nothing moves; a finger has it, and the
+  time, in the message's menu. A turn ends with one line: "Done in 14s" and when.
+- **Tables** wrap; one still too wide scrolls inside itself. On a phone, one whose
+  columns don't fit side by side is stacked: each row a block, each cell with its
+  column's name (`TableBox.tsx`), so no column is ever cut off. Where the names stand over their
+  cells, a row's first cell is its heading, and its column is named once.
+- **Steps** are quiet lines with no box; opened, one is a card.
 - **Agent prose** as markdown (GFM tables, code with copy, links; local paths
   and `file://` URLs open through Files). A link into an agent's own artifact
   folder (`files.artifacts`: Gemini's ~/.gemini/antigravity-cli/brain, where it
@@ -167,7 +188,7 @@ edit, a question) marks the call it is about.
   closing (a laptop that slept, a tunnel gone) is opened again within 40 s.
 - **Widgets** (generative UI): an agent's ```` ```ah-widget ```` block renders as
   card, choices, table, checklist, stats, bar chart, progress, links, image,
-  code or diff ([docs/gui.md](../gui.md)). Choices are the same numbered
+  code or diff ([docs/gui.md](../gui.md)). Choices are the same
   option rows as an agent's own question; digits pick.
 - **Answered questions** fold to one line.
 - **What stopped a turn**: an error the agent showed you in its own window
@@ -179,17 +200,25 @@ edit, a question) marks the call it is about.
   thinking.
 - **A step** is a row: what the agent did in words ("Running a command", "Edited"),
   what it was for (its own description, else the command or the file), and how it
-  stands: a shape (✓, ×, a dot while it runs, a ring when it never finished) and
-  words ("Done in 6s", "Failed after 2s", "Waiting for you"). A tap shows the command
-  and its output. One command is one row: the script Codex wraps it in is read for what
+  stands: a shape (a grey ✓, a red ×, a dot while it runs, a ring when it never finished), with a
+  word where the shape needs one ("Failed", "Waiting for you"). A tap shows the command,
+  its output and how long it took. It's a flat line, quieter than the answer.
+  Finished steps in a row fold into one line that says what they came to ("Ran 3
+  commands, read 2 files"); one that failed, is running, waits for you, or that you
+  opened stays a row of its own, and so does the newest step of a turn still going.
+  What the agent thought on the way is inside that line (one step's, first in its
+  details); thinking that no step follows shows its first words. One command is one row: the script Codex wraps it in is read for what
   it runs (and shown under *As the agent called it*), and the `wait` calls it makes on a
   slow one join that command, running until it ends. A script whose command is made at
   run time is "Ran a script".
 - **Hide steps** (per device): tool calls and thinking fold to one line per
   run, so the conversation reads as prose.
 - **Message rail**: a tick per message you sent on the left edge; the lit one
-  is the turn in view; press and slide to jump. Hidden on a phone.
-- **Jump to latest**, **Browse messages**, **Copy the agent's last reply**.
+  is the turn in view; press and slide to jump. On a phone it
+  keeps to the gutter.
+- **Jump to latest**: a round arrow at the column's end, over the box; "New" beside it when
+  something came in below, and "Question", in the accent, when one waits there.
+- **Browse messages**, **Copy the agent's last reply**.
 - **Unavailable** states say which: no transcript yet, or no adapter.
 - **Instant paint**: the newest page of each conversation is cached in
   IndexedDB, AES-GCM encrypted with a key bound to this sign-in.
@@ -227,18 +256,29 @@ terminal" switches view when ah can't drive the picker.
 
 ### VIEW-7 · Composer — shipped
 
-GUI only (the terminal is its own input). One box whose placeholder says what
-Send will do now:
+GUI only (the terminal is its own input). One slim field, 48 px high for a pointer and 56 for a finger: **+** in its leading corner, the
+words, then (with a pointer) the options, the microphone and Send. Its placeholder is one short
+line at every size and says only what Send does now; the model is in the options, the keys are in
+the buttons' tooltips. While the agent works the box keeps still: the header's ring and the
+conversation's "Working" line say so.
 
 | State | Placeholder | Main button |
 |---|---|---|
-| idle / done | "Send a follow-up · / commands · @ files" | Send ↑ |
-| working | "Add to this… (queued until it's free · Esc stops)" | Stop ■ (Send while typing) |
+| idle / done | "Message Claude Code" | Send ↑ |
+| working | "Add to the queue" | Stop ■ (Queue while typing) |
 | waiting | a reply answers the prompt | Send |
 | ended | typing resumes it | Send (resumes) |
 
-- **Chips**: Model, Effort, Permissions (SES-11).
-- **Recent prompts** (↺): sent messages from every device, newest first.
+- **+** (`AddMenu.tsx`): attach files, mention a file (`@`), the agent's commands (`/`), the
+  session's actions, the previous message (↑), and **recent messages**, sent from every device,
+  newest first.
+- **Options**: one button at the box's end, and one menu: Model, Effort, Permissions (SES-11) and
+  the session's commits, each with what it's at, over the button (a sheet on a phone); the box
+  stays where it is. On an upright phone one line of
+  words takes the button's room, and it's in **+** meanwhile; past a line the words have the box's
+  whole width, over a row of all its buttons, until it's empty.
+- **Send** is the box's one pink thing; **Stop** stands in its place, neutral, while there's
+  nothing to send.
 - **Attach** (paperclip), paste a screenshot, or drop files: uploaded to the
   host and inserted as paths.
 - **Dictation** (mic).
@@ -278,11 +318,17 @@ An ended session stays in place: its conversation (GUI) or last screen, and
 
 ## Side panels
 
-One panel at a time beside the session (desktop: resizable, collapsible,
-closable, ⌃⌥1–7; phone: tabs). Stack (REV-11) sits beside Diff in a git
-checkout. The tabs are the same set in the same order
-everywhere (agent-only ones absent for a shell), drawn as icons with the open
-one named; each tab's tooltip has its chord, and Queue carries its count.
+One panel at a time beside the session (desktop: resizable, ⌃⌥1–7; phone: a
+sheet from the session's menu). The panels you go between are tabs by name,
+in one order everywhere: Diff, Files, Terminal, Preview. Stack (REV-11), Side
+chat, Queue and Snapshots are in the **···** beside them, each with its
+shortcut, and stand with the tabs while open; Queue does so with its count
+whenever something waits. × closes the panel, and the header's panel button
+opens it again where it was. The two are parted by one hairline that drags.
+Agent-only panels are absent for a shell. The header is 36 px (44 for a
+finger), quieter than the session's title, the open one on a neutral tint; the
+names and everything under them start on one line, 16 px in. A panel with
+nothing in it says so in one line at the top.
 
 ### VIEW-9 · Diff — shipped
 
@@ -297,7 +343,7 @@ root), go up, the session folder, show hidden files, new folder; download a file
 **Upload here** from this device into any folder; **Insert** a file or folder
 path into the session (as an `@mention` for agents, quoted for shells).
 
-### VIEW-11 · Chat (side chat) — shipped
+### VIEW-11 · Side chat — shipped
 
 Talk about the session's change with a chat subscription (SET-6) without
 touching the agent's context; the server attaches the working diff, branch and

@@ -292,7 +292,7 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
   {
     id: 'toggle-view',
     group: 'Session',
-    label: 'GUI or terminal',
+    label: 'Chat or terminal',
     scopes: session,
   },
   {
@@ -435,7 +435,7 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
   {
     id: 'panel-chat',
     group: 'Session',
-    label: 'Chat',
+    label: 'Side chat',
     scopes: act,
     terms: ['panel'],
   },

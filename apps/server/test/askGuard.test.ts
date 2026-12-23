@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, mayAnswer, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, listen, mayAnswer, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -36,6 +36,45 @@ test('words being typed are a burst too; arrows are not; a press of the pointer 
   assert.equal(mayAnswer(30_150), true);
   assert.equal(mayAnswer(30_150, 30_210), true, 'pressing a choice brings the keyboard to its card, just after');
   assert.equal(mayAnswer(30_250), false, 'replaced under the finger');
+});
+
+test('a repeating key never starts a burst, however late its first repeat comes', () => {
+  pressed('1', 40_000);
+  pressed('1', 40_000 + PAUSE_MS + 100, true);
+  pressed('1', 40_000 + PAUSE_MS + 150);
+  assert.equal(mayAnswer(40_300), false, 'a keyboard slow to repeat: still the first press');
+  // Held since before the page listened, or through a press of the pointer: older than any question.
+  pointed(50_000);
+  pressed('1', 50_100, true);
+  pressed('1', 50_150);
+  assert.equal(mayAnswer(49_000), false);
+  pressed('1', 50_150 + PAUSE_MS + 1);
+  assert.equal(mayAnswer(50_200), true, 'let go, then pressed again');
+});
+
+test("a press that ended without a click leaves the next click its own: a screen reader's", async () => {
+  const page = new EventTarget();
+  listen(page);
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const send = (...types: string[]) => types.forEach((t) => page.dispatchEvent(new Event(t)));
+  const shown = async () => {
+    await wait(20);
+    const at = performance.now();
+    await wait(20);
+    return at;
+  };
+  for (const [what, ...ends] of [['a scroll', 'pointercancel'], ['a drag or words selected', 'pointerup']]) {
+    send('pointerdown', ...ends);
+    await wait(450);
+    const at = await shown();
+    send('click');
+    assert.equal(mayAnswer(at), true, `after ${what}`);
+  }
+  // The click that belongs to a press is as old as the press, however slowly it's let go.
+  send('pointerdown');
+  const at = await shown();
+  send('pointerup', 'click');
+  assert.equal(mayAnswer(at), false, 'replaced under the finger');
 });
 
 test('which messages a waiting agent would take as its answer', () => {

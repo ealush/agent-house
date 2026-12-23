@@ -632,14 +632,15 @@ test("desktop: a file that doesn't upload brings the message back to the box", {
   await ctx.close();
 });
 
-test('desktop: Ctrl+Enter sends now while the agent works, and the box says so', { skip, timeout: 120_000 }, async () => {
+test('desktop: Ctrl+Enter sends now while the agent works, and Queue’s tooltip says so', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Send now');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
   await say(uid, 'SLOW refactor');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
-  await until(async () => /Ctrl\+↵ sends now/.test((await box.getAttribute('placeholder')) ?? ''), 10_000, `the keys in the placeholder (${await box.getAttribute('placeholder')})`);
+  await until(async () => (await box.getAttribute('placeholder')) === 'Add to the queue', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
   await box.fill('Stop that and do this instead');
+  assert.match((await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title')) ?? '', /Ctrl\+↵ sends now/);
   const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 15_000 });
   await box.press('Control+Enter');
   await now;
@@ -810,13 +811,19 @@ test('phone: a tap on a reply opens its menu; words selected in it are quoted by
 });
 
 for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
-  test(`iPad ${width}x${height}: the header is the title row and one quiet line under it, as the app's; a desktop pointer keeps its one row`, { skip, timeout: 90_000 }, async () => {
-    // On a branch (its own, made from its name), so its line has a chip: an idle session has no word for its state.
+  test(`iPad ${width}x${height}: the header is the title and one quiet line under it, as the app's; with a pointer too, slimmer`, { skip, timeout: 90_000 }, async () => {
+    // In a git folder, so its line has a chip (its own worktree's branch): an idle session has no word for its state.
     const folder = `${ah.dir}/files/iPad-header`;
     mkdirSync(folder, { recursive: true });
     execFileSync('git', ['init', '-q', '-b', 'quiet-line', folder]);
     execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'start']);
     const uid = await session('iPad header');
+    // Just finished, and it stays so: its reply is on the page, so the header has no "Done" to add.
+    const { id } = await windowOf(uid);
+    ah.tmux('set-option', '-w', '-t', id, '@ah-harness', 'claude');
+    ah.tmux('set-option', '-w', '-t', id, '@ah-state', 'done');
+    ah.tmux('set-option', '-w', '-t', id, '@ah-state-at', String(Math.floor(Date.now() / 1000) + 3600));
+    await until(async () => (await windowOf(uid))?.status === 'attention', 10_000, 'just finished');
     const geometry = () =>
       page.evaluate(() => {
         const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
@@ -824,14 +831,12 @@ for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
         const title = box('.session-title .name')!;
         const meta = box('.session-head .session-meta')!;
         const nav = box('.session-head .nav-group')!;
-        const eyebrow = document.querySelector('.session-title .eyebrow');
         const pill = document.querySelector('.session-meta .pill');
         const style = pill && getComputedStyle(pill);
         return {
           head: head.height,
           below: meta.top >= title.bottom - 1,
           clear: meta.right <= nav.left + 1,
-          eyebrowShown: !!eyebrow && getComputedStyle(eyebrow).display !== 'none',
           pillBackground: style ? style.backgroundColor : null,
           pillBorder: style ? style.borderTopWidth : null,
           overflow: document.documentElement.scrollWidth > innerWidth,
@@ -843,21 +848,22 @@ for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
     const tablet = await geometry();
     assert.equal(tablet.below, true, 'the quiet line is under the title');
     assert.equal(tablet.clear, true, 'and clear of the controls');
-    assert.equal(tablet.eyebrowShown, false, 'the eyebrow moved into that line');
     assert.equal(tablet.pillBackground, 'rgba(0, 0, 0, 0)', 'chips are words');
     assert.equal(tablet.pillBorder, '0px');
     assert.equal(tablet.overflow, false);
     assert.ok(tablet.head < 100, `a two-line header, ${tablet.head}px`);
     assert.deepEqual(errors, []);
     await ctx.close();
-    // A pointer keeps the desktop header: its chips are chips, the eyebrow above the name.
+    // A pointer has the same two lines, at a pointer's size.
     const desk = await open({ viewport: { width, height } }, uid);
     await desk.page.locator('.session-head .session-meta').waitFor();
     const mouse = await desk.page.evaluate(() => {
-      const eyebrow = document.querySelector('.session-title .eyebrow');
-      return { eyebrowShown: !!eyebrow && getComputedStyle(eyebrow).display !== 'none', metaDisplay: getComputedStyle(document.querySelector('.session-meta')!).display };
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      return { below: box('.session-head .session-meta').top >= box('.session-title .name').bottom - 1, head: box('.session-head').height, idle: /\bidle\b/.test(document.querySelector('.session-head')!.textContent!) };
     });
-    assert.deepEqual(mouse, { eyebrowShown: true, metaDisplay: 'contents' });
+    assert.equal(mouse.below, true, 'the quiet line is under the title');
+    assert.ok(mouse.head <= 60, `a slim header, ${mouse.head}px`);
+    assert.equal(mouse.idle, false, 'idle says nothing');
     await desk.ctx.close();
   });
 }
@@ -1072,18 +1078,18 @@ test('phone: a finger swiping down on the box puts the keyboard away', { skip, t
   await ctx.close();
 });
 
-test('desktop: New session is the stage the conversation will be on: who and where, the box at the foot, the first message in place while it starts', { skip, timeout: 90_000 }, async () => {
+test('desktop: New session is who and where, then the box; the first message is in place while it starts', { skip, timeout: 90_000 }, async () => {
   const uid = await quiet();
   const { ctx, page, errors } = await open(desktop, uid);
   await page.keyboard.press('Control+Shift+Enter');
   const screen = page.getByRole('region', { name: 'New session' });
   await screen.locator('.ns-tile', { hasText: 'Starter' }).click();
-  await screen.getByRole('heading', { name: 'Starter is ready' }).waitFor({ timeout: 15_000 });
-  await screen.getByText('Send starts it, with a message or without.').waitFor();
   const box = screen.locator('.ns-dock textarea#ns-prompt');
   await box.waitFor();
-  const stage = (await screen.locator('.ns-stage').boundingBox())!;
-  assert.ok((await box.boundingBox())!.y > stage.y + stage.height, 'the box is at the foot, under the stage');
+  // Who and where, then the box: nothing says what you can see.
+  assert.equal(await screen.getByText(/is ready|Send starts it/).count(), 0);
+  const where = (await screen.locator('.ns-where').boundingBox())!;
+  assert.ok((await box.boundingBox())!.y >= where.y + where.height, 'the box is under who and where');
   // Held a moment on its way, to see it in place.
   await page.route('**/api/windows', async (route) => {
     if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1500));
@@ -1092,7 +1098,7 @@ test('desktop: New session is the stage the conversation will be on: who and whe
   await box.fill('Hello there, start with the tests');
   await screen.getByRole('button', { name: /^Start Starter/ }).click();
   await screen.locator('.ns-first', { hasText: 'Hello there, start with the tests' }).waitFor({ timeout: 3000 });
-  await screen.getByRole('heading', { name: 'Starting Starter…' }).waitFor();
+  await screen.locator('.ns-stage').getByText('Starting Starter…').waitFor();
   await page.locator('.gui-feed .msg.user', { hasText: 'Hello there, start with the tests' }).waitFor({ timeout: 30_000 });
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1233,7 +1239,7 @@ test('desktop: a turn that ended says how long it took; a failed step is an ×; 
   await ctx.close();
 });
 
-test('desktop: while the agent works, a light runs round the box and Working shows what it is at; Reduce Motion: the edge breathes', { skip, timeout: 90_000 }, async () => {
+test('desktop: while the agent works, Working shows what it is at, and the box keeps still', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Works');
   await say(uid, 'SLOW long job');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1242,8 +1248,7 @@ test('desktop: while the agent works, a light runs round the box and Working sho
     await page.emulateMedia({ reducedMotion: motion });
     const box = page.locator('form.composer.thinking');
     await box.waitFor({ timeout: 10_000 });
-    const anim = await box.evaluate((el) => getComputedStyle(el, '::after').animationName);
-    assert.equal(anim, motion === 'reduce' ? 'thinking-breathe' : 'thinking-lap');
+    assert.equal(await box.evaluate((el) => getComputedStyle(el, '::after').content), 'none', 'one working mark, not a second round the box');
     await page.locator('.working .activity.generic').waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();
