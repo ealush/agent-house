@@ -43,5 +43,6 @@ private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark
     #expect(percent(.reading) == ["gruvbox-light": 21, "solarized-light": 24])
     #expect(percent(.bubble) == ["catppuccin-latte": 13, "gruvbox-light": 30, "solarized-light": 34, "solarized-dark": 23, "dracula": 19, "one-dark": 16])
     #expect(percent(.box) == ["catppuccin-latte": 51, "gruvbox-light": 35, "solarized-light": 34, "solarized-dark": 40, "dracula": 44, "one-dark": 49, "everforest": 52, "nord": 19, "kanagawa": 10, "tokyo-night": 3])
+    #expect(percent(.card) == ["gruvbox-light": 12, "solarized-light": 18, "solarized-dark": 27])
     #expect(percent(.wideBubble) == ["catppuccin-latte": 51, "gruvbox-light": 35, "solarized-light": 34, "solarized-dark": 23, "dracula": 19, "one-dark": 16])
 }

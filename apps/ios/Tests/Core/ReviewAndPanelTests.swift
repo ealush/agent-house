@@ -266,6 +266,10 @@ private func snap(_ id: Int, turn: Int, kind: String = "turn", prompt: String = 
     #expect(summary.statusLine == "2 to review · 1 reviewed · next up #1357")
     let reviewed = StackSummary(id: "s1", title: "Schema", repo: "o/v", trunk: "latest", state: "open", source: "manual", ghStack: nil, layers: 1, merged: 0, needsYou: 1, next: 1351, syncedAt: 0, spine: [.init(pr: 1351, role: "H0", status: .approved)])
     #expect(reviewed.statusLine == "1 reviewed · next up H0")
+    // A row says only where to go on, and how a stack stands once there's nowhere left to go.
+    #expect(summary.nextLine == "next up #1357")
+    let done = StackSummary(id: "s1", title: "Schema", repo: "o/v", trunk: "latest", state: "merged", source: "manual", ghStack: nil, layers: 1, merged: 1, needsYou: 0, next: nil, syncedAt: 0, spine: [.init(pr: 1351, role: "H0", status: .merged)])
+    #expect(done.nextLine == "1 merged")
 }
 
 @Test func aReCheckVerdictAsksToBeAcceptedOnlyWhileTheFixesStillWait() {

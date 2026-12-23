@@ -29,6 +29,7 @@ import UIKit
                 (reading.inOther, .phone, .other, reading.other), (plain.inOther, .pad, .wideOther, nil),
                 (reading.inRequest, .phone, .request, reading.request), (plain.inRequest, .pad, .wideRequest, nil),
                 (plain.inBox, .phone, .box, plain.tile), (plain.inBox, .pad, .box, plain.tile),
+                (plain.onCard, .phone, .card, plain.cards(\.card)), (plain.onCard, .pad, .card, plain.cards(\.card)),
                 // Your message on a review's page isn't the box's.
                 (plain.inBox.inBubble, .pad, .wideBubble, plain.bubble),
             ]

@@ -2131,6 +2131,9 @@ struct SearchResults: View {
             #if targetEnvironment(macCatalyst)
             // The first chip starts where the rows do.
             .contentMargins(.leading, MacSpace.l, for: .scrollContent)
+            #else
+            // The first chip starts where the title and the rows do; they still scroll off the edges.
+            .contentMargins(.horizontal, 16, for: .scrollContent)
             #endif
     }
 

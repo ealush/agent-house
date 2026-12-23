@@ -77,6 +77,10 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
         #expect(ThemePalette.luminance(tones.card) > ThemePalette.luminance(tones.ground), "\(name): raised, not sunken")
         #expect(ThemePalette.contrast(tones.said, tones.card) >= CardTones.read - 0.01, "\(name): the second line")
         #expect(ThemePalette.contrast(palette.text, tones.card) >= CardTones.read - 0.01, "\(name): the names")
+        // `code` in what's read on a card: seen, and never as far off as the card itself is.
+        let code = ThemePalette.contrast(tones.code, tones.card)
+        #expect(code >= CardTones.small && code < 1.2, "\(name): code \(tones.code) on \(tones.card) is \(code)")
+        #expect(ThemePalette.contrast(palette.text, tones.code) >= 4.5, "\(name): words in code")
         #expect(ThemePalette.contrast(tones.said, tones.ground) >= 4.5, "\(name): the headings' counts")
         // Increase Contrast: the edge is seen from the card and from the page.
         #expect(min(ThemePalette.contrast(tones.edge, tones.card), ThemePalette.contrast(tones.edge, tones.ground)) >= CardTones.edges, "\(name): the edge")

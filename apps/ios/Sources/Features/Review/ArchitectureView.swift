@@ -14,6 +14,7 @@ struct ArchitectureSection: View {
     @State private var picked: String?
     @State private var zoom: CGFloat = 1
     @Environment(\.theme) private var theme
+    @Environment(\.inboxCards) private var cards
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -47,6 +48,7 @@ struct ArchitectureSection: View {
                     }
                     .buttonStyle(.borderless)
                     DependencyDiagram(overview: overview, after: after, picked: $picked, zoom: $zoom)
+                        .modifier(ReviewBox(padding: 0, elsewhere: .init(color: theme.sunken.opacity(0.4), padding: 0)))
                     legend
                 }
             }
@@ -131,8 +133,21 @@ struct ArchitectureSection: View {
         ForEach(shown, id: \.0) { title, symbol, items in
             VStack(alignment: .leading, spacing: 8) {
                 Label(title, systemImage: symbol).font(.ah(.subheadline).weight(.semibold))
-                ForEach(items.filter { picked == nil || $0.evidence.contains { $0.path == picked } }) { claim in
-                    ClaimRow(claim: claim, show: show)
+                let rows = items.filter { picked == nil || $0.evidence.contains { $0.path == picked } }
+                if cards, !rows.isEmpty {
+                    // What belongs together is on one card.
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(rows) { claim in
+                            if claim.id != rows.first?.id { Rectangle().fill(theme.line).frame(height: 1) }
+                            ClaimRow(claim: claim, show: show)
+                        }
+                    }
+                    .modifier(ReviewBox())
+                } else {
+                    ForEach(rows) { claim in
+                        ClaimRow(claim: claim, show: show)
+                            .modifier(ReviewBox(elsewhere: .init(color: theme.sunken.opacity(0.5), padding: 10, corner: 12)))
+                    }
                 }
             }
         }
@@ -147,6 +162,7 @@ private struct ClaimRow: View {
     let claim: ArchitectureOverview.Claim
     let show: (ArchitectureOverview.Evidence) -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.inboxCards) private var cards
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -178,11 +194,9 @@ private struct ClaimRow: View {
                         }
                     }
                 }
-                .scrollClipDisabled()
+                .scrollClipDisabled(!cards)
             }
         }
-        .padding(10)
-        .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -253,7 +267,6 @@ private struct DependencyDiagram: View {
             .frame(width: canvas.width * scale, height: canvas.height * scale, alignment: .topLeading)
         }
         .frame(maxHeight: min(360, canvas.height * scale + 24))
-        .background(theme.sunken.opacity(0.4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .gesture(MagnifyGesture().updating($pinch) { value, state, _ in state = value.magnification }.onEnded { value in zoom = min(2, max(0.5, zoom * value.magnification)) })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Self.spoken(graph.edges, nodes: graph.nodes))

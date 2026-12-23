@@ -40,6 +40,30 @@ struct AhLargeTitle: View {
     }
 }
 
+/// A menu's red line (`role: .destructive`) in a menu with a tint of its own: the tint colors every icon,
+/// this one's too, and iOS has the icon red with its words. A Mac's menu keeps its icons as they are.
+struct RedMenuLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        #if targetEnvironment(macCatalyst)
+        Label(title, systemImage: systemImage)
+        #else
+        Label {
+            Text(title)
+        } icon: {
+            if let icon = UIImage(systemName: systemImage)?.withTintColor(.systemRed, renderingMode: .alwaysOriginal) { Image(uiImage: icon) }
+        }
+        #endif
+    }
+}
+
 /// A large title's word and its full stop, as every page's title draws them.
 struct AhTitleWord: View {
     let word: String

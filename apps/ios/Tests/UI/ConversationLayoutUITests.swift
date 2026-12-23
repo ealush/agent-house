@@ -614,6 +614,10 @@ final class ConversationLayoutUITests: XCTestCase {
         // Somebody else's pull request: the foot has its review on GitHub, the page's menu its session.
         let more = app.buttons["More for #101"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
+        settle()
+        // On a phone its foot stands alone: the tabs make way, and are back on the page above it.
+        let tab = app.tabBars.buttons["Inbox"].firstMatch
+        if isPhone { XCTAssertFalse(tab.exists && tab.isHittable, "the tab bar is over the pull request's foot") }
         more.tap()
         let send = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send to '")).firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 10), "no Send to the session in the layer's menu")
@@ -634,6 +638,11 @@ final class ConversationLayoutUITests: XCTestCase {
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to ' OR label BEGINSWITH 'Queued for '")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 15), "nothing says the message was sent")
         XCTAssertTrue(message.waitForNonExistence(timeout: 5), "the message's sheet stayed after sending")
+        if isPhone {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            settle(1.5)
+            XCTAssertTrue(tab.exists && tab.isHittable, "the tab bar didn't come back with the stack's page")
+        }
     }
 
     /// 43. Every line of a pull request's menu does what it says, those that lie over the page's foot
@@ -653,23 +662,37 @@ final class ConversationLayoutUITests: XCTestCase {
             XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the page")
             let foot = more.frame.minY - 60
             more.tap()
-            let link = app.buttons["Copy Link"].firstMatch
-            XCTAssertTrue(link.waitForExistence(timeout: 5), "the menu didn't open")
+            let share = app.buttons["Share"].firstMatch
+            XCTAssertTrue(share.waitForExistence(timeout: 5), "the menu didn't open")
+            settle(0.6)
+            XCTAssertTrue(share.isHittable, "the menu's last line is out of sight: it's longer than the screen")
             let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
             guard line.exists, line.isEnabled else {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-                XCTAssertTrue(link.waitForNonExistence(timeout: 5), "the menu didn't close")
+                XCTAssertTrue(share.waitForNonExistence(timeout: 5), "the menu didn't close")
                 continue
             }
             if line.frame.maxY > foot { over += 1 }
             line.tap()
-            XCTAssertTrue(link.waitForNonExistence(timeout: 5), "'\(words)' opened the menu again")
+            XCTAssertTrue(share.waitForNonExistence(timeout: 5), "'\(words)' opened the menu again")
             settle()
             // What asks first is left again: nothing is sent, merged or rejected here.
             let cancel = app.navigationBars.buttons["Cancel"].firstMatch
             if cancel.exists { cancel.tap(); XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "its sheet stayed") }
             settle()
         }
+        // The links are one level down, and do what they say too.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More for #'")).firstMatch.tap()
+        let share = app.buttons["Share"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 5), "the menu didn't open")
+        settle(0.6)
+        share.tap()
+        let link = app.buttons["Copy Link"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "no Copy Link under Share")
+        XCTAssertTrue(app.buttons["Share Link…"].firstMatch.exists && app.buttons["Share the PR"].firstMatch.exists, "Share lacks a line")
+        settle(0.6)
+        link.tap()
+        XCTAssertTrue(link.waitForNonExistence(timeout: 5), "Copy Link opened the menu again")
         XCTAssertGreaterThan(over, 0, "no line lay over the foot, so this shows nothing")
     }
 

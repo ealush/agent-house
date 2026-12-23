@@ -10,8 +10,8 @@ enum LinkTones {
         case reading, bubble, other, request
         /// A phone's other pages: their ground, the cards on it, and a sheet's.
         case lists
-        /// A box on a review's page.
-        case box
+        /// A box on a review's page, and a card there in a phone's layout.
+        case box, card
         /// A page beside a sidebar (iPad, Mac), your message there, another session's, a request's card.
         case surface, wideBubble, wideOther, wideRequest
     }
@@ -32,6 +32,7 @@ enum LinkTones {
         case .bubble: tones.bubbleCode
         case .other: tones.otherCode
         case .request: tones.requestCode
+        case .card: CardTones(palette).code
         case .lists, .box, .surface, .wideBubble, .wideOther, .wideRequest: palette.sunken
         }
         return under.map { ThemePalette.mix($0, set, 0.5) }
@@ -45,6 +46,7 @@ enum LinkTones {
         case .request: [ReadingTones(palette).request]
         case .lists: [palette.background, palette.card, palette.surface]
         case .box: [palette.tile]
+        case .card: [CardTones(palette).card]
         case .surface: [palette.surface]
         case .wideBubble: [palette.raised]
         case .wideOther: [ThemePalette.mix(palette.surface, palette.raised, 0.45)]

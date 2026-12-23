@@ -168,7 +168,7 @@ struct JobRow: View {
     let jobs: [JobDTO]
     let presets: [PresetDTO]
     let machines: [ExecutionHostDTO]
-    /// Its question stands on the page already, over the list: a Mac's row doesn't repeat it.
+    /// Its question stands on the page already, over the list: the row doesn't repeat it.
     var asked = false
     @Environment(\.theme) private var theme
 
@@ -213,20 +213,22 @@ struct JobRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 22).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(job.name).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(2)
+                Text(job.name).font(.ah(.body)).foregroundStyle(theme.text).lineLimit(2)
                 Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets, machines: machines))")
                     .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
                 if let next = job.nextRunAt, job.state == "scheduled" {
                     Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.faint)
-                } else if let last = job.lastRun {
+                } else if let last = job.lastRun, !asked {
                     Text("Last: \(JobsModel.runWord(last.state).lowercased())\(last.startedAt.map { ", \(JobsModel.ago($0))" } ?? "")").font(.ah(.caption)).foregroundStyle(theme.faint)
                 }
             }
             Spacer(minLength: 4)
-            StatusTag(text: JobsModel.stateWord(job.state), color: tint)
+            // "Next …" says it's scheduled, and its question stands over the list.
+            if job.state != "scheduled", !asked { StatusTag(text: JobsModel.stateWord(job.state), color: tint) }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(asked ? "Needs you" : "")
     }
 
     private var symbol: String {

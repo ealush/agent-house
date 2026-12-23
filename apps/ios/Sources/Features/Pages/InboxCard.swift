@@ -6,6 +6,11 @@ extension EnvironmentValues {
     @Entry var inboxCards = false
 }
 
+extension SceneModel {
+    /// Its lists' groups, and the parts of a pull request, stand on cards.
+    var standsOnCards: Bool { narrow && !MacCheck.on }
+}
+
 extension InboxView {
     /// From the page's edge to a card, and from the card's to what's on it.
     static let cardSide: CGFloat = 16
