@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, listen, mayAnswer, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -167,4 +167,15 @@ test('which messages a waiting agent would take as its answer', () => {
   for (const t of ['2', '1.', 'yes', 'also run the tests']) assert.equal(answersAsk(rows, t), false, t);
   assert.equal(answersAsk(ask({}), 'anything'), true, 'a prompt read as words');
   assert.equal(answersAsk(ask({ kind: 'choice', questions: [] }), 'anything'), false, 'a form of its own');
+});
+
+test('a sign-in is the same one while its words move, and another with another code; a prompt is what the host calls it', () => {
+  const signin = (text: string, code: string, askId: string) => nameOf({ ask: { kind: 'screen', text, gate: { kind: 'signin', code } }, askId });
+  assert.equal(signin('Waiting for approval..', 'AB-1', 'x'), signin('Waiting for approval...', 'AB-1', 'y'));
+  assert.notEqual(signin('Waiting for approval...', 'AB-1', 'x'), signin('Waiting for approval...', 'CD-2', 'x'));
+  const from = (label: string) => nameOf({ ask: { kind: 'screen', text: 'Sign in', gate: { kind: 'signin' }, options: [{ key: '1', label }] }, askId: 'x' });
+  assert.notEqual(from('Sign in with ChatGPT'), from('Sign in with GitHub'), 'another provider');
+  assert.equal(nameOf({ ask: { kind: 'permission', text: 'Run it?' }, askId: 'z' }), 'z');
+  assert.equal(nameOf({ ask: { kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, askId: 't' }), 't');
+  assert.equal(nameOf(undefined), null);
 });

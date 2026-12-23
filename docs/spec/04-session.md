@@ -212,7 +212,9 @@ host refuses them for another.
 or a mouse for its first 400 ms, in the conversation and under the terminal as in the Inbox, so the second
 of two quick taps isn't a yes to the next command, nor to "Submit answers". The next part of the same
 question counts from your last press. A press on what has stood answers at once, and a key's or a screen
-reader's press isn't held back by this. The decisions on the Jobs page hold the same when one moves up.
+reader's press isn't held back by this. Until then nothing in it shrinks or lights up under a pointer, so
+no press looks taken that wasn't. A sign-in stays the same request while the words around its link, code or
+choices move. The decisions on the Jobs page hold the same when one moves up.
 
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants

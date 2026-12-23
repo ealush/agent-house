@@ -457,7 +457,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
                 <h2 className="section-label waiting first" data-flip="h:waiting">
                   Needs you <span className="count">{needs}</span>
                 </h2>
-                <div className="cards requests" onClickCapture={steady}>
+                <div className="cards requests" {...steady}>
                   {incidents.map((i) => (
                     <InterruptedCard key={i.id} incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />
                   ))}
