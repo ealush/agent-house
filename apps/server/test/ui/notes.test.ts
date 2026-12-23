@@ -19,6 +19,12 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 const SHOTS = process.env.AH_UI_SHOTS;
 
+/** A phone has no sidebar: Notes is in the tab bar's More. */
+async function openNotes(page: Page) {
+  await page.locator('.tabbar').getByRole('button', { name: 'More', exact: true }).tap();
+  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Notes' }).tap();
+}
+
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 3000 }).catch(() => {});
@@ -139,8 +145,7 @@ test('phone: the list, a note, and back to the list', { skip, timeout: 60_000 },
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  // No sidebar on a phone: the Inbox's header has the way in.
-  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await openNotes(page);
   await page.locator('.note-row', { hasText: 'Release plan' }).first().waitFor();
   await shot(page, 'notes-6-phone-list.png');
   await page.locator('.note-row', { hasText: 'Release plan' }).first().click();
@@ -601,7 +606,7 @@ test('phone: a note says Saving… then Saved, Offline while the host is away, a
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await openNotes(page);
   await page.locator('.note-row', { hasText: 'Packing list' }).click();
   const text = page.getByRole('textbox', { name: 'Note', exact: true });
   await text.waitFor();
