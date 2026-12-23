@@ -8,11 +8,42 @@
 // never sets it.
 
 let installed = false;
+let last = -Infinity;
+
+/** When you last pressed or let go of anything on this page; -Infinity since it loaded: no finger is on its way to something then. */
+export const lastPress = (): number => last;
 
 export function installPointer() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
   const root = document.documentElement;
+  // A click puts a caret in a text box and :focus-visible holds there too; the ring is for when Tab
+  // brought the keyboard (styles.css, data-tabbed).
+  // And a control Tab reached keeps :focus-visible when it's then clicked: no ring from a press to the
+  // next key. The mark (data-clicked) is on the one control that has focus, never on the page: there it
+  // had every element of a long conversation styled anew at the first key you typed (~90 ms on a phone).
+  let pressed = false;
+  let marked: Element | null = null;
+  const mark = (el: Element | null) => {
+    if (el === marked) return;
+    marked?.removeAttribute('data-clicked');
+    marked = el && el !== document.body ? el : null;
+    marked?.setAttribute('data-clicked', '');
+  };
+  window.addEventListener('keydown', (e) => {
+    last = performance.now();
+    if (e.key === 'Tab') root.dataset.tabbed = '';
+    pressed = false;
+    mark(null);
+  }, { capture: true });
+  window.addEventListener('pointerdown', () => {
+    last = performance.now();
+    delete root.dataset.tabbed;
+    pressed = true;
+    mark(document.activeElement);
+  }, { capture: true, passive: true });
+  window.addEventListener('pointerup', () => void (last = performance.now()), { capture: true, passive: true });
+  window.addEventListener('focusin', (e) => pressed && mark(e.target as Element), { capture: true });
   const touchDevice = navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches);
   if (!touchDevice) return;
   if (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches) root.dataset.touch = '';
