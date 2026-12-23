@@ -215,11 +215,11 @@ export function SearchResults({
         <div className="search-range">
           <label className="field">
             <span>From</span>
-            <input type="date" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value })} />
+            <input type="date" data-unsent="search" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value })} />
           </label>
           <label className="field">
             <span>To</span>
-            <input type="date" value={to} min={from || undefined} onChange={(e) => set({ to: e.target.value })} />
+            <input type="date" data-unsent="search" value={to} min={from || undefined} onChange={(e) => set({ to: e.target.value })} />
           </label>
         </div>
       )}

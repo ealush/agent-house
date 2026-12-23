@@ -172,6 +172,29 @@ test('a page put down after a deploy reloads by itself, its draft saved first', 
   }
 });
 
+test('words in a box the host doesn’t keep hold the reload of a page put down', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, loads } = await open();
+  try {
+    deploy('next-build');
+    await visibility(page, 'visible');
+    await page.getByText('ah was updated').waitFor({ timeout: 10_000 });
+    // Any box: a new one counts without anyone having listed it (web/unsent.ts).
+    await page.evaluate(() => document.body.append(Object.assign(document.createElement('textarea'), { id: 'mine' })));
+    await page.locator('#mine').pressSequentially('not sent');
+    await visibility(page, 'hidden');
+    await page.waitForTimeout(2000);
+    assert.equal(loads(), 1, 'no reload over them');
+    // Saved where they stand (`data-saved`), they're nobody's to lose.
+    await page.locator('#mine').evaluate((el) => (el.dataset.saved = 'not sent'));
+    await visibility(page, 'visible');
+    await visibility(page, 'hidden');
+    await until(() => loads() === 2, 10_000, 'the reload once they’re saved');
+  } finally {
+    deploy();
+    await ctx.close();
+  }
+});
+
 test('an open dialog holds the reload until it closes: what it holds is nobody else’s', { skip, timeout: 90_000 }, async () => {
   const { ctx, page, loads } = await open();
   try {
@@ -293,6 +316,7 @@ test('the service worker keeps the page and its files, never what /api says', { 
     });
     assert.ok(kept.includes('/'), 'the page');
     assert.ok(kept.some((u) => /^\/assets\/index-.+\.js$/.test(u)), 'its entry script');
+    assert.ok(kept.some((u) => /^\/assets\/gui-.+\.css$/.test(u)), "a conversation's styles, which load apart");
     assert.deepEqual(kept.filter((u) => !(u === '/' || u.startsWith('/assets/'))), [], 'nothing else, /api least of all');
   } finally {
     await ctx.close();
@@ -640,7 +664,7 @@ test('where the browser can’t share there’s no Share item', { skip, timeout:
     await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
     const row = page.locator('.side-session', { hasText: 'PWA test' }).first();
     await row.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Copy Link' }).waitFor();
+    await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
     assert.equal(await page.getByRole('menuitem', { name: 'Share…' }).count(), 0);
   } finally {
     await ctx.close();

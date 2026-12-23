@@ -71,6 +71,8 @@ test("desktop: the Inbox's search finds a stopped session in History and moves i
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${a.port}/`, { waitUntil: 'networkidle' });
+  // There is no field until you ask for one.
+  await page.keyboard.press('/');
   await page.getByLabel('Search sessions and conversations').fill('parser');
   const row = page.locator('.history-row', { hasText: 'Ship the parser' }).first();
   await row.hover();

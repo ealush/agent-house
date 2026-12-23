@@ -69,7 +69,7 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   your bubble, your prompts' rail or your recent prompts. Only a tag carrying
   this host's HMAC counts; one typed by hand stays your message, as typed.
 - **Some things exist only in the terminal**: other pickers the agent draws
-  (`/model`) and raw keys. The GUI offers "Answer in terminal" for those.
+  (`/model`) and raw keys. The GUI offers "More ways to answer → Answer in terminal" for those.
 
 The two views are separate component trees: `web/TerminalSurface.tsx` and
 `web/gui/` (loaded on first use). `web/surface.ts` is the only place that knows

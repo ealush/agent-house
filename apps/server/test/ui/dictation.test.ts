@@ -261,10 +261,18 @@ test('desktop: the browser’s own hearing, without a speech subscription: what 
       (window as unknown as { SpeechRecognition: unknown }).SpeechRecognition = FakeRecognition;
     });
   const { ctx, page, errors } = await openSession(SHORT, fake);
+  // Once, in CI, the press on Cancel met a bare <html> and then no button at all: the page went somewhere by itself. If it does again, this says where.
+  const did: string[] = [];
+  page.on('framenavigated', (f) => did.push(`went to ${f.url()}`));
+  page.on('requestfailed', (r) => did.push(`no answer: ${r.url()} ${r.failure()?.errorText ?? ''}`));
+  page.on('response', (r) => r.status() >= 400 && did.push(`${r.status()} ${r.url()}`));
   await dictateInto(page, 'Say', ' now');
   await page.locator('.dictation-heard').filter({ hasText: 'hello wor' }).waitFor({ timeout: 5000 });
   await until(async () => (await box(page).inputValue()) === 'Say hello world now', 5000, 'the settled words at the caret');
-  await page.getByRole('button', { name: 'Cancel Dictation' }).click();
+  await page.getByRole('button', { name: 'Cancel Dictation' }).click().catch(async (e: Error) => {
+    const shows = await page.evaluate(() => `${location.href}: ${document.body.innerText.slice(0, 600)}`).catch(String);
+    throw new Error(`${e.message}\nwhat the page did since it opened:\n${did.join('\n') || 'nothing'}\nwhat it shows: ${shows}`);
+  });
   await until(async () => (await box(page).inputValue()) === 'Say now', 5000, 'taken back');
   assert.deepEqual(errors, []);
   await ctx.close();

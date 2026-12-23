@@ -101,7 +101,7 @@ export function PanePicker({
           {replacing ? 'Keep it' : 'Close pane'}
         </button>
       </header>
-      <input
+      <input data-unsent="search"
         ref={input}
         className="pane-picker-filter"
         value={q}
