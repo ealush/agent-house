@@ -2161,6 +2161,72 @@ a.side-session {
   --ask-ground: color-mix(in srgb, var(--brand) 7%, var(--surface));
 }
 
+/* What you can answer with stands on that ground as a button does: a lighter one of its own and an edge
+   you can see (1.5:1 or more on the card, in every palette: test/answers.test.ts). An agent's choices in
+   the conversation stand on the page. */
+:is(.ask-banner, .approval, .card-needs, .widget-choices) {
+  --answer-on: var(--ask-ground, var(--surface));
+  --answer-ground: color-mix(in srgb, var(--text) 10%, var(--answer-on));
+  --answer-hover: color-mix(in srgb, var(--text) 16%, var(--answer-on));
+  --answer-press: color-mix(in srgb, var(--text) 24%, var(--answer-on));
+  --answer-edge: color-mix(in srgb, var(--text) 28%, var(--answer-on));
+  /* A description on it: the quiet greys are too quiet there. */
+  --answer-quiet: color-mix(in srgb, var(--text) 30%, var(--text-2));
+}
+
+:root[data-theme='light'] :is(.ask-banner, .approval, .card-needs, .widget-choices) {
+  --answer-ground: var(--surface);
+  --answer-hover: color-mix(in srgb, var(--text) 6%, var(--surface));
+  --answer-press: color-mix(in srgb, var(--text) 12%, var(--surface));
+}
+
+@media (prefers-contrast: more) {
+  :root :is(.ask-banner, .approval, .card-needs, .widget-choices) {
+    --answer-edge: color-mix(in srgb, var(--text) 70%, var(--answer-on));
+  }
+}
+
+/* The answers that are buttons with words: Deny, Stop here, a sign-in page's link. */
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot, .decision-text, .ask-own, .gate-input) > .btn:not(.ghost) {
+  min-height: var(--answer);
+  padding-inline: 16px;
+}
+
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary) {
+  border-color: var(--answer-edge);
+  background: var(--answer-ground);
+}
+
+:where(:root:not([data-touch])) :is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary):hover {
+  background: var(--answer-hover);
+}
+
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled):active {
+  background: var(--answer-press);
+}
+
+/* What an agent set in `backticks` in what it asks. */
+.coded {
+  font: 0.9em var(--mono);
+  font-variant-ligatures: none;
+  padding: 0.1em 0.35em;
+  border-radius: var(--corner-mark);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.coded.block {
+  display: block;
+  white-space: pre-wrap;
+  margin: 8px 0;
+  padding: 12px;
+  border-radius: var(--corner-code);
+  line-height: 1.5;
+}
+
 .ask-banner {
   flex: none;
   margin: 12px;
@@ -8572,8 +8638,9 @@ ul.queue-items {
   display: none;
 }
 
-/* The way out of the card, its icon in the choices' column. */
-.ask-more-btn {
+/* A way out of the card (Dismiss, More ways to answer): not an answer, so words without a ground,
+   smaller, quieter and further off. */
+.ask-way-out {
   min-height: var(--control);
   margin: -4px -8px;
   padding: 0 8px;
@@ -8590,8 +8657,8 @@ ul.queue-items {
   margin-inline-start: 8px;
 }
 
-:where(:root:not([data-touch])) .ask-more-btn:hover,
-.ask-more-btn[aria-expanded='true'] {
+:where(:root:not([data-touch])) .ask-way-out:hover,
+.ask-way-out[aria-expanded='true'] {
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
@@ -8642,66 +8709,54 @@ ul.queue-items {
   gap: 8px;
 }
 
-/* Answers that act on a click have no control to tell them from words: a hairline parts them, in the
-   middle of their gap. */
-:is(.ask-options, .ask-rows.acts) > :is(.ask-row, .ask-option) + :is(.ask-row, .ask-option)::before {
-  content: '';
-  position: absolute;
-  inset: -4px 8px auto;
-  height: 1px;
-  background: var(--line);
-}
-
-.ask-options > .ask-option.lead + .ask-option::before {
-  content: none;
-}
-
-/* Wider than a phone the answers are a column on the card's text edge, not bars across it; the filled one
-   hugs its word. */
+/* Wider than a phone the answers are a column on the card's text edge, not bars across it; under a
+   pointer the filled one hugs its word. */
 .app:not(.narrow) :is(.ask-rows, .ask-options) {
   max-width: 480px;
 }
 
-.app:not(.narrow) .ask-option.lead {
-  align-self: flex-start;
-}
-
 /* Every "choose one" in ah (the design system's OptionList): a permission picker, an agent's
-   question, a widget's choices. The control, the label, its description under it: space parts
-   them, not a box round each. The tint reaches past the words, so the controls keep the card's edge. */
+   question, a widget's choices. Each is a button to look at: its own ground, an edge, its words 16 in.
+   A capsule under a finger while they're on one line, a rounded block once they wrap or have a
+   description (answerShape.ts). */
 .ask-row,
 .ask-option {
   position: relative;
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  min-height: 36px;
-  margin: 0 -8px;
-  padding: 8px;
+  min-height: var(--answer);
+  /* With the edge, 36 on one line. */
+  padding: 7px 15px;
   text-align: start;
   font: inherit;
   line-height: 20px;
   color: var(--text);
-  background: none;
-  border: 0;
-  border-radius: var(--corner-row);
+  background: var(--answer-ground);
+  border: 1px solid var(--answer-edge);
+  border-radius: var(--corner-button);
   cursor: pointer;
+  transition: background-color var(--dur-1), border-color var(--dur-1), transform var(--dur-1) var(--ease);
 }
 
-/* With its description, 48. */
-:is(.ask-row, .ask-option):has(.ask-desc) {
-  padding-block: 4px;
+:is(.ask-row, .ask-option):is([data-tall], :has(.ask-desc)) {
+  border-radius: var(--corner-row);
 }
 
 :where(:root:not([data-touch])) .ask-row:hover,
-:where(:root:not([data-touch])) .ask-option:hover,
-.ask-row.on,
-.ask-option.on {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+:where(:root:not([data-touch])) .ask-option:hover {
+  background: var(--answer-hover);
 }
 
-:is(.ask-row, .ask-option):active:not([aria-disabled='true'], .ask-other) {
-  background: color-mix(in srgb, var(--text) 11%, transparent);
+/* The one picked, or on its way: the edge says it, in the colour of its mark. */
+:is(.ask-row, .ask-option).on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+:is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, .ask-other) {
+  background: var(--answer-press);
+  transform: scale(0.985);
 }
 
 .ask-row:focus-visible,
@@ -8744,36 +8799,46 @@ ul.queue-items {
   font-weight: 600;
 }
 .ask-option.lead {
-  align-self: flex-start;
-  align-items: center;
-  justify-content: center;
-  min-width: 80px;
-  margin: 0;
-  padding: 8px 32px;
   background: var(--accent-strong);
+  border-color: var(--accent-strong);
   color: var(--accent-ink);
 }
 
 :where(:root:not([data-touch])) .ask-option.lead:hover,
 .ask-option.lead.on {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.ask-option.lead.on {
+  box-shadow: none;
+}
+
+.ask-option.lead:active:not([aria-disabled='true']) {
+  background: color-mix(in srgb, #000 16%, var(--accent-strong));
 }
 
 .ask-option.lead:focus-visible {
   outline-offset: 2px;
 }
 
-.ask-option.lead .ask-row-text {
-  flex: none;
-}
-
-/* Beside the word, which stands in the middle with it or without. */
 .ask-option.lead kbd {
-  position: absolute;
-  inset-inline-end: 6px;
   border-color: color-mix(in srgb, currentColor 40%, transparent);
   background: none;
   color: inherit;
+}
+
+@media not (pointer: coarse) {
+  .ask-option.lead {
+    align-self: flex-start;
+    padding-inline: 31px;
+  }
+
+  /* Beside the word, which stands in the middle with it or without. */
+  .ask-option.lead kbd {
+    position: absolute;
+    inset-inline-end: 5px;
+  }
 }
 
 /* Nothing to submit yet: grey, not a dim pink that looks pressable. */
@@ -8790,6 +8855,10 @@ ul.queue-items {
   font-size: var(--type-13);
   font-weight: 400;
   line-height: 18px;
+}
+
+:is(.ask-row, .ask-option) .ask-desc {
+  color: var(--answer-quiet);
 }
 
 /* What a waiting agent asks (AskSummary), the same in the Inbox, the GUI and under
@@ -8927,11 +8996,25 @@ ul.queue-items {
   box-shadow: inset 0 0 0 3px var(--raised);
 }
 
-/* "Something else": the row's own button until it's pressed, then the words you type. */
+/* "Something else": the row's own button until it's pressed, then the words you type, on the card's own
+   ground, and Answer beside them once there are any. */
+.ask-own {
+  display: flex;
+  gap: 8px;
+}
+
 .ask-other {
+  flex: 1;
+  min-width: 0;
   cursor: default;
   padding: 0;
   align-items: center;
+}
+
+.ask-other.on {
+  background: none;
+  border-color: var(--faint);
+  box-shadow: none;
 }
 
 .ask-other-row {
@@ -8939,20 +9022,38 @@ ul.queue-items {
   align-items: center;
   gap: 12px;
   align-self: stretch;
-  padding: 8px;
+  padding: 7px 15px;
   background: none;
   border: 0;
   color: inherit;
   font: inherit;
   text-align: start;
   cursor: pointer;
-  border-radius: var(--corner-row);
+  border-radius: inherit;
   flex: none;
 }
 
 .ask-other-row .icon {
   flex: none;
-  color: var(--faint);
+  color: var(--muted);
+}
+
+/* Typed in, only its pencil is left, or nothing when it had none: the words start where the answers' do. */
+.ask-other.on .ask-other-row:has(.icon) {
+  padding-inline-end: 0;
+}
+
+.ask-other.on .ask-other-row:not(:has(.icon)) {
+  padding-inline: 0;
+}
+
+.ask-other.on .ask-other-row:focus-visible {
+  outline: none;
+}
+
+.ask-other.on:has(> .ask-other-row:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 .ask-other:not(.on) .ask-other-row {
@@ -8961,7 +9062,6 @@ ul.queue-items {
 
 .ask-other:not(.on) .ask-label {
   flex: 1;
-  color: var(--muted);
 }
 
 .ask-other.on kbd {
@@ -8978,7 +9078,17 @@ ul.queue-items {
   background: transparent;
   border: 0;
   outline: none;
-  padding: 6px 8px 6px 4px;
+  padding: 6px 15px 6px 3px;
+}
+
+@media (pointer: fine) {
+  .ask-input {
+    font-size: inherit;
+  }
+}
+
+.ask-other-row:has(.icon) + .ask-input {
+  padding-inline-start: 0;
 }
 
 .ask-sent {
@@ -11615,32 +11725,22 @@ a:active {
   /* A finger's answers: 48 tall and 8 apart, so a tap between two is nobody's. */
   .ask-row,
   .ask-option {
-    min-height: 48px;
-    padding-block: 14px;
-    border-radius: var(--corner-row);
+    padding-block: 13px;
   }
 
   :is(.ask-row, .ask-option):has(.ask-desc) {
-    padding-block: 8px;
+    padding-block: 11px;
   }
 
   .ask-other {
     padding-block: 0;
   }
 
-  .ask-option.lead {
-    align-self: stretch;
-    border-radius: var(--radius-full);
-    justify-content: center;
-    text-align: center;
-  }
-
   .ask-other-row {
-    min-height: 48px;
+    min-height: 46px;
   }
 
   .ask-form .btn.ask-submit {
-    min-height: 44px;
     border-radius: var(--radius-full);
   }
 
@@ -13126,26 +13226,28 @@ label:has(> input[type='checkbox'][switch]) {
 .job-more-options[open] summary {
   margin-bottom: 8px;
 }
-/* A job's answers are the rows of every request, no wider than they're read; a phone's are its card's. */
+/* A job's answers are the ones of every request, no wider than they're read; a phone's are its card's. */
 .decision-options {
-  gap: 8px;
   max-width: 480px;
-  margin: 12px 0;
-}
-.decision-options .ask-option {
-  overflow-wrap: anywhere;
-}
-.decision-options .ask-option + .ask-option::before {
-  top: -4px;
 }
 .decision-options .ask-option:disabled {
   opacity: 0.5;
   cursor: default;
 }
+/* Your own words: as tall and as round as the answers, its ground the card's, since you type in it. */
 .decision-text {
   display: flex;
   gap: 8px;
-  margin: 12px 0;
+}
+.app:not(.narrow) .decision-text {
+  max-width: 480px;
+}
+.decision-text .field input {
+  min-height: var(--answer);
+  padding: 5px 15px;
+  border-color: var(--answer-edge);
+  border-radius: var(--corner-button);
+  background: transparent;
 }
 .notices {
   list-style: none;

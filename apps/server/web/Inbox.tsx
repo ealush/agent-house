@@ -3,6 +3,7 @@ import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
+import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
 import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
@@ -698,7 +699,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
             }}
           >
             <span className="chip">{n.mark}</span>
-            <span className="need-title"><bdi>{n.title}</bdi></span>
+            <span className="need-title"><bdi><Coded text={n.title} /></bdi></span>
             {n.line && <span className="need-ask" dir="auto">{n.line}</span>}
             <span className="card-age">{n.at ? age(n.at) : ''}</span>
           </button>

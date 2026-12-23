@@ -2,7 +2,10 @@
 // (vocabulary in docs/gui.md). Adding a widget is adding an entry to WIDGETS; the
 // server and the data layer don't change. Unknown types render generically.
 import { TableBox } from '../TableBox.tsx';
-import { useState, type ReactNode } from 'react';
+import { useAnswerShape } from '../answerShape.ts';
+import { Coded } from '../Coded.tsx';
+import { uncoded } from '../codeSpans.ts';
+import { useRef, useState, type ReactNode } from 'react';
 import type { Widget } from '../../server/feed/schema.ts';
 import { CodeBlock } from './CodeBlock.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -62,12 +65,15 @@ const Card: Renderer = ({ w }) => (
 const Choices: Renderer = ({ w }) => {
   const gui = useGui();
   const [picked, setPicked] = useState<number | null>(null);
+  const group = useRef<HTMLDivElement>(null);
+  useAnswerShape(group);
   return (
-    <Frame kind="choices" title={str(w.prompt ?? w.title)}>
+    <Frame kind="choices" title={uncoded(str(w.prompt ?? w.title))}>
       <div
         className="ask-options widget-choices"
+        ref={group}
         role="group"
-        aria-label={str(w.prompt ?? w.title) || 'Choices'}
+        aria-label={uncoded(str(w.prompt ?? w.title)) || 'Choices'}
         onKeyDown={(e) => {
           // The digits drawn on the rows pick, as on an agent's own question.
           if (e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
@@ -95,8 +101,8 @@ const Choices: Renderer = ({ w }) => {
             >
               {i < 9 && <kbd>{i + 1}</kbd>}
               <span className="ask-row-text">
-                <span className="ask-label">{label}</span>
-                {description && <span className="ask-desc">{description}</span>}
+                <span className="ask-label"><Coded text={label} /></span>
+                {description && <span className="ask-desc"><Coded text={description} /></span>}
               </span>
             </button>
           );

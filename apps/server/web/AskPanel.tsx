@@ -1,8 +1,11 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
+import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, useAskShown } from './askGuard.ts';
+import { Coded } from './Coded.tsx';
+import { uncoded } from './codeSpans.ts';
 import { haptic } from './haptic.ts';
 import { Icon } from './icons.tsx';
 import { Pressable } from './Pressable.tsx';
@@ -82,14 +85,14 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
     <div className="ask-summary" id={id}>
       {/* The question says it all when it asks to send what's listed under it. */}
       {!parts.review && <span className="card-kind">{parts.kind}</span>}
-      {parts.description && <span className="ask-desc" dir="auto">{parts.description}</span>}
-      {parts.question && <p className="ask-asked" dir="auto">{parts.question}</p>}
+      {parts.description && <span className="ask-desc" dir="auto"><Coded text={parts.description} /></span>}
+      {parts.question && <p className="ask-asked" dir="auto"><Coded text={parts.question} /></p>}
       {parts.review && (
         <dl className="ask-review">
           {parts.review.map((r, i) => (
             <div key={i}>
-              <dt dir="auto">{r.question}</dt>
-              <dd dir="auto">{r.answer}</dd>
+              <dt dir="auto"><Coded text={r.question} /></dt>
+              <dd dir="auto"><Coded text={r.answer} /></dd>
             </div>
           ))}
         </dl>
@@ -348,14 +351,15 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     }
   };
   useAskKeys(keys, onKey);
+  useAnswerShape(group);
   return (
     <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
         <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} onClick={() => void pick(o.key)}>
           <kbd>{o.key.startsWith('nav:') ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
-            <span className="ask-label" dir="auto">{o.label.replace(TERMINAL_KEY, '')}</span>
-            {o.description && <span className="ask-desc" dir="auto">{o.description}</span>}
+            <span className="ask-label" dir="auto"><Coded text={o.label.replace(TERMINAL_KEY, '')} /></span>
+            {o.description && <span className="ask-desc" dir="auto"><Coded text={o.description} /></span>}
           </span>
         </button>
       ))}
@@ -388,7 +392,7 @@ function MoreWays({ onChat, onUseTerminal, text }: { onChat?: () => void; onUseT
     <>
       {/* Its keys are its own: a digit or an arrow in it never reaches the answers. */}
       <span className="ask-more" onKeyDown={(e) => open && e.stopPropagation()}>
-        <button ref={button} type="button" className="ask-more-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={button} type="button" className="ask-way-out" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
           More ways to answer
         </button>
         <AhMenu label="More ways to answer" trigger={button} align="start" open={open} onOpenChange={setOpen} sheet={matchMedia('(max-width: 760px)').matches} items={items} />
@@ -511,6 +515,7 @@ export function QuestionForm({ keys, may = () => true, labelId, questions, initi
     }
   };
   useAskKeys(keys, onKey);
+  useAnswerShape(form);
 
   if (state === 'sent') return <p className="muted small ask-sent">Answer sent.</p>;
 
@@ -531,11 +536,11 @@ export function QuestionForm({ keys, may = () => true, labelId, questions, initi
           <fieldset key={qi} className="ask-question" data-q={qi}>
             <legend>
               <span className="ask-text" dir="auto" id={labelId && `${labelId}-q${qi}`}>
-                {q.question}
+                <Coded text={q.question} />
               </span>
               {q.multiSelect && <span className="muted small"> Pick any.</span>}
             </legend>
-            <div role={q.multiSelect || acts ? 'group' : 'radiogroup'} aria-label={q.question} className={`ask-rows ${acts ? 'acts' : ''}`}>
+            <div role={q.multiSelect || acts ? 'group' : 'radiogroup'} aria-label={uncoded(q.question)} className={`ask-rows ${acts ? 'acts' : ''}`}>
               {q.options.map((o, oi) => {
                 const on = d.picked.includes(oi);
                 return (
@@ -552,37 +557,45 @@ export function QuestionForm({ keys, may = () => true, labelId, questions, initi
                     <kbd>{oi + 1}</kbd>
                     {!acts && <span className={`ask-mark ${q.multiSelect ? 'box' : ''}`} aria-hidden />}
                     <span className="ask-row-text">
-                      <span className="ask-label" dir="auto">{o.label}</span>
-                      {o.description && <span className="ask-desc" dir="auto">{o.description}</span>}
+                      <span className="ask-label" dir="auto"><Coded text={o.label} /></span>
+                      {o.description && <span className="ask-desc" dir="auto"><Coded text={o.description} /></span>}
                     </span>
                   </button>
                 );
               })}
-              <div className={`ask-row ask-other ${d.other ? 'on' : ''}`}>
-                <button
-                  type="button"
-                  data-row
-                  className="ask-other-row"
-                  aria-expanded={d.other}
-                  disabled={state !== 'idle'}
-                  onClick={() => {
-                    update(qi, (x) => ({ ...x, other: true, picked: q.multiSelect ? x.picked : [] }));
-                    requestAnimationFrame(() => (form.current?.querySelector(`[data-q="${qi}"] input`) as HTMLInputElement | null)?.focus());
-                  }}
-                >
-                  <kbd>{q.options.length + 1}</kbd>
-                  {!acts && <Icon name="edit" size={16} />}
-                  {!d.other && <span className="ask-label">Something else…</span>}
-                </button>
-                {d.other && (
-                  <input
-                    className="ask-input"
-                    value={d.text}
-                    placeholder="Type your answer"
-                    aria-label={`Your answer to: ${q.question}`}
+              <div className="ask-own">
+                <div className={`ask-row ask-other ${d.other ? 'on' : ''}`}>
+                  <button
+                    type="button"
+                    data-row
+                    className="ask-other-row"
+                    aria-expanded={d.other}
                     disabled={state !== 'idle'}
-                    onChange={(e) => update(qi, (x) => ({ ...x, text: e.target.value.replace(/[\r\n]+/g, ' ') }))}
-                  />
+                    onClick={() => {
+                      update(qi, (x) => ({ ...x, other: true, picked: q.multiSelect ? x.picked : [] }));
+                      requestAnimationFrame(() => (form.current?.querySelector(`[data-q="${qi}"] input`) as HTMLInputElement | null)?.focus());
+                    }}
+                  >
+                    <kbd>{q.options.length + 1}</kbd>
+                    {!acts && <Icon name="edit" size={16} />}
+                    {!d.other && <span className="ask-label">Something else…</span>}
+                  </button>
+                  {d.other && (
+                    <input
+                      className="ask-input"
+                      value={d.text}
+                      placeholder="Type your answer"
+                      aria-label={`Your answer to: ${uncoded(q.question)}`}
+                      disabled={state !== 'idle'}
+                      onChange={(e) => update(qi, (x) => ({ ...x, text: e.target.value.replace(/[\r\n]+/g, ' ') }))}
+                    />
+                  )}
+                </div>
+                {/* A lone question is sent by its answer: your own words have a button once there are any. */}
+                {acts && d.other && d.text.trim() && (
+                  <button type="submit" className="btn primary" disabled={state !== 'idle'}>
+                    Answer
+                  </button>
                 )}
               </div>
             </div>
