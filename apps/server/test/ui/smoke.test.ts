@@ -875,7 +875,7 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
   await page.getByRole('button', { name: 'Show sidebar' }).waitFor();
   const over = page.locator('.side-over');
   const cdp = await ctx.newCDPSession(page);
-  const touch = (type: string, x?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 500, id: 1 }] });
+  const touch = (type: string, x?: number, timestamp?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 500, id: 1 }], ...(timestamp && { timestamp }) });
   // Slowly to x, held there (no flick), and left down.
   const to = async (from: number, x: number) => {
     await touch('touchStart', from);
@@ -886,6 +886,8 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
     await page.waitForTimeout(150);
   };
   const shift = () => over.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).m41);
+  // Let go, a spring takes it the rest of the way, then its place is the stylesheet's again (or it's gone).
+  const settled = () => page.waitForFunction(() => !document.querySelector<HTMLElement>('.side-over')?.style.transform);
   // In from the edge: its right edge stays under the finger, over a page dimmed as far.
   await to(4, 90);
   const w = await over.evaluate((e) => (e as HTMLElement).offsetWidth);
@@ -898,21 +900,20 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
   // Most of the way out: it opens, and stays put.
   await to(4, w - 40);
   await touch('touchEnd');
-  await page.waitForTimeout(400);
+  await settled();
   assert.equal(await over.count(), 1);
   assert.equal(await shift(), 0);
   // Pushed back a little and let go: still open. A flick: gone.
   await to(200, 150);
   assert.ok((await shift()) < -40);
   await touch('touchEnd');
-  await page.waitForTimeout(400);
+  await settled();
   assert.equal(await shift(), 0);
-  await touch('touchStart', 200);
-  for (const x of [190, 170, 140]) {
-    await touch('touchMove', x);
-    await page.waitForTimeout(16);
-  }
-  await touch('touchEnd');
+  // Each touch says when it was, 16 ms apart: on a busy machine a pause before the last one would make it a hold.
+  const start = Date.now() / 1000;
+  await touch('touchStart', 200, start);
+  for (const [i, x] of [190, 170, 140].entries()) await touch('touchMove', x, start + 0.016 * (i + 1));
+  await touch('touchEnd', undefined, start + 0.064);
   await over.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await ctx.close();
