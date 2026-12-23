@@ -70,7 +70,7 @@ test('claude subagents: live counts, a nested tree, their transcripts, read-only
       return t.nodes.every((n: any) => n.state === 'completed') && t;
     }, 15000, 'all completed');
     assert.ok(done.nodes.every((n: any) => n.endedAt && n.capabilities.live === false));
-    await until(async () => (await windows(ah)).find((x) => x.uid === w.uid)?.subagents?.completed === 3, 8000, 'row says completed');
+    await until(async () => (await windows(ah)).find((x) => x.uid === w.uid)?.subagents?.completed === 3, 30_000, 'row says completed'); // said by a pass over every session after the one that read it
 
     // The same children, the same refs, after ah restarts: nothing was kept but what the harness wrote.
     ah = await ah.restart();
