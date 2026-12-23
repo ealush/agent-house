@@ -210,7 +210,7 @@ export function SheetBar({ onClose, title, onBack, backLabel }: { onClose: () =>
           <Icon name="back" size={22} />
         </button>
       )}
-      {title && <span className="sheet-title">{title}</span>}
+      {title && <span className="sheet-title" role="heading" aria-level={2}>{title}</span>}
       <button type="button" className="icon-btn sheet-x" onClick={onClose} aria-label="Close">
         <Icon name="close" size={18} />
       </button>
