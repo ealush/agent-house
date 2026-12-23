@@ -162,6 +162,9 @@ test('a finger after a mouse lands on the line it aims at: a menu keeps its rows
   }
 });
 
+/** The host knows a device shows this session, so a page opened from now on has it in its first menu: one that comes later is there the next time. */
+const shownElsewhere = (uid: string) => until(async () => ((await windows(ah)).find((w) => w.uid === uid)?.devices ?? []).length > 0, 10_000, 'the host knows the other device is there');
+
 test('a menu keeps its lines where they stood when it opened: one that comes meanwhile is there the next time', { skip, timeout: 90_000 }, async () => {
   for (const [device, opts] of [['phone', devices['iPhone 15 Pro']], ['tablet', { viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true }]] as const) {
     const parent = (await launch(ah, 'claude', ah.project, `Forked on a ${device}`)).uid;
@@ -169,6 +172,7 @@ test('a menu keeps its lines where they stood when it opened: one that comes mea
     // Another device has it open too: the menu says so in a heading above its lines.
     const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await (await other.newPage()).goto(`http://localhost:${ah.port}/#${parent}`, { waitUntil: 'networkidle' });
+    await shownElsewhere(parent);
     const ctx = await browser.newContext({ ...opts });
     const page = await ctx.newPage();
     // When the page has been told of the fork: nothing it shows says so.
@@ -230,6 +234,7 @@ test('desktop: an open second level stays open, and in its place, when a heading
   const url = `http://localhost:${ah.port}/#${parent}`;
   const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await (await other.newPage()).goto(url, { waitUntil: 'networkidle' });
+  await shownElsewhere(parent);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   // When the page has been told that nobody else has it open: a menu that holds still doesn't say so.
