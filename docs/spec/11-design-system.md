@@ -100,8 +100,10 @@ The parts every page is made of, one component each:
   page, its shortcut in the tooltip; a round plus on a phone.
 - **Status mark** (`StatusMark`): one per session per row, at the row's end. Idle:
   nothing. Working: the moving cyan ring and the time. Finished and unseen: a green
-  dot and a bolder title. Needs you: the filled pink pill. Limited and offline (its
-  machine can't be reached; the row is dimmed): a quiet word. In the sidebar needs you is a small pink label with its words. Uncommitted changes are said where they can be acted on, not as a dot.
+  dot and a bolder title. Needs you: the filled pink pill; in a
+  sidebar without room for it and the title, a round pink "?" with the same name, because a title
+  is never cut for its label. Limited and offline (its
+  machine can't be reached; the row is dimmed): a quiet word. Uncommitted changes are said where they can be acted on, not as a dot.
 - **Focus**: one ring, 2 px in the page's ink and 2 px clear, on the thing itself; inside its
   edge where something clips it. Never pink, never round a whole card. A click leaves none: a
   text box then has its caret, and is ringed only when Tab brought the keyboard. In an open
