@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeUpTo, planStackMerge } from '../web/review/stackMerge.ts';
+import { headsOf, mergeUpTo, planStackMerge } from '../web/review/stackMerge.ts';
 import type { Gate, Layer, Stack } from '../web/reviewApi.ts';
 
 const ok = (key: Gate['key']): Gate => ({ key, ok: true, label: key });
@@ -79,4 +79,9 @@ test('merging only the next layer: it lands, and the rest stays in review', () =
 test('stopping at a layer that cannot land changes nothing', () => {
   const p = planStackMerge(stack([layer(1, 'a', 'main'), layer(2, 'b', 'a', {}, [no('findings', '1 blocking')])]), 'merge');
   assert.equal(mergeUpTo(p, 2), p);
+});
+
+test('the merge names the head each layer is shown at, fetched or not', () => {
+  const s = stack([layer(1, 'a', 'main', { headSha: 'newer', current: { headSha: 'shown' } } as Partial<Layer>), layer(2, 'b', 'a', { headSha: 'bbb', current: null } as Partial<Layer>)]);
+  assert.deepEqual(headsOf(s.layers), { 1: 'shown', 2: 'bbb' });
 });

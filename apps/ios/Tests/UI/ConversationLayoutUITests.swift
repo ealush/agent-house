@@ -35,6 +35,9 @@ final class ConversationLayoutUITests: XCTestCase {
         }
         continueAfterFailure = false
         host = DemoHost(origin: origin, token: token)
+        // The last test's app ends first: still running, it could save its draft after the reset
+        // that empties it, and this test would open on the other's words.
+        XCUIApplication().terminate()
         // Each test starts from a quiet session: no turn running, nothing queued.
         try await host.reset(Self.main)
         try await host.reset(Self.other)
@@ -1179,7 +1182,12 @@ final class ConversationLayoutUITests: XCTestCase {
             settle(0.5)
             let bar = app.tabBars.firstMatch
             func inReach() -> Bool { row.exists && row.frame.height > 0 && row.frame.minY >= topEdge && (!bar.exists || row.frame.maxY <= bar.frame.minY) }
-            for _ in 0..<4 where !inReach() { app.swipeUp() }
+            // By short drags that end at rest: a swipe flings a row that's just out of reach past the top.
+            for _ in 0..<12 where !inReach() {
+                let above = row.exists && row.frame.height > 0 && row.frame.minY < topEdge
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.4 : 0.65))
+                from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: above ? 200 : -200)), withVelocity: .default, thenHoldForDuration: 0.15)
+            }
         }
         // An iPad in portrait may have put its sidebar away behind the session.
         if !isPhone, !row.waitForExistence(timeout: 3), app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
@@ -1498,6 +1506,11 @@ struct DemoHost {
     let token: String
 
     private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Any {
+        let data = try await read(method, path, body)
+        return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
+    }
+
+    private func read(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Data {
         var request = URLRequest(url: origin.appendingPathComponent(path))
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1508,7 +1521,7 @@ struct DemoHost {
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw NSError(domain: "DemoHost", code: status, userInfo: [NSLocalizedDescriptionKey: "\(method) \(path): \(status) \(String(decoding: data, as: UTF8.self))"]) }
-        return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
+        return data
     }
 
     func uid(_ title: String) async throws -> String {
@@ -1518,6 +1531,28 @@ struct DemoHost {
             throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "no live session titled \(title)"])
         }
         return uid
+    }
+
+    /// Whether its agent waits on an answer.
+    func isWaiting(_ title: String) async throws -> Bool {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let windows = state?["windows"] as? [[String: Any]] ?? []
+        return windows.first { $0["title"] as? String == title }?["status"] as? String == "waiting"
+    }
+
+    /// Waits until its agent asks (or no longer does).
+    func waits(_ title: String, _ waiting: Bool, for seconds: Double = 15) async throws -> Bool {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while Date() < end {
+            if try await isWaiting(title) == waiting { return true }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
+    /// What its terminal shows now.
+    func screen(_ title: String) async throws -> String {
+        String(decoding: try await read("GET", "/api/sessions/\(try await uid(title))/capture"), as: UTF8.self)
     }
 
     /// Each line as a message; while the first one's turn runs, the rest wait in the queue.

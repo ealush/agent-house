@@ -103,8 +103,8 @@ struct ReviewAPI: Sendable {
     }
     /// `postToGitHub` and `attachments` only reach a host with `reviewPost`; they're left out otherwise.
     /// A review straight to the PR's author on GitHub (`reviewVerdict`): APPROVE, REQUEST_CHANGES or COMMENT.
-    func githubReview(_ id: String, pr: Int, event: String, body: String, findings: [Int]) async throws -> GitHubReviewResult {
-        try await api.call("POST", "\(l(id, pr))/github-review", json: GitHubReviewBody(event: event, body: body, findingIds: findings))
+    func githubReview(_ id: String, pr: Int, event: String, body: String, findings: [Int], head: String?) async throws -> GitHubReviewResult {
+        try await api.call("POST", "\(l(id, pr))/github-review", json: GitHubReviewBody(event: event, body: body, findingIds: findings, head: head))
     }
     func dispatch(_ id: String, pr: Int, findings: [Int], text: String?, targetUid: String?, newSessionPreset: String?, kind: String? = nil, comment: InlineComment? = nil, postToGitHub: Bool = false, attachments: [String] = []) async throws -> DispatchResult {
         try await api.call("POST", "\(l(id, pr))/dispatch", json: DispatchBody(findingIds: findings, text: text, targetUid: targetUid, newSession: newSessionPreset.map { ["preset": $0] }, kind: kind, comment: comment, postToGitHub: postToGitHub ? true : nil, attachments: attachments.isEmpty ? nil : attachments))
@@ -241,6 +241,8 @@ struct GitHubReviewBody: Encodable, Sendable {
     let event: String
     let body: String
     let findingIds: [Int]
+    /// The head you were shown: a host that checks it refuses a verdict on any other.
+    let head: String?
 }
 
 struct GitHubReviewResult: Decodable, Sendable {

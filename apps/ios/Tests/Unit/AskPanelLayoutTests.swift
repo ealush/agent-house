@@ -11,7 +11,6 @@ private func renderChoiceRow(key: String?, primary: Bool = false, label: String,
         description: description,
         key: key,
         primary: primary,
-        divided: false,
         sending: sending,
         focused: false
     )
