@@ -48,7 +48,14 @@ final class SceneModel {
     /// changes: a launch reopens a search left open, and not one put away.
     var searchOpen = false { didSet { if searchOpen != oldValue { scheduleSave() } } }
     /// The one project the Inbox shows (the chevron by its title); nil for every project.
-    var inboxProject: InboxProject? { didSet { if inboxProject != oldValue { scheduleSave() } } }
+    var inboxProject: InboxProject? {
+        didSet {
+            guard inboxProject != oldValue else { return }
+            // Another Space starts on its sessions; coming back to the same one leaves the list as it was.
+            inboxShowsNotes = false
+            scheduleSave()
+        }
+    }
 
     /// The session another device is at, to continue here. Not this one's from an earlier launch
     /// (window ids are per launch, so the name tells this device apart too). Told apart by what the

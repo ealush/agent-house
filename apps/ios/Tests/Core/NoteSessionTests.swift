@@ -278,3 +278,18 @@ private func scene(_ name: String) throws -> SceneModel {
     #expect(doc.box.attachFilesRequest == 1)
     #expect(!doc.preview, "back in the words, where the file's chip goes")
 }
+
+/// A phone builds the Inbox's page again on the way back from a note: the list you left is the
+/// one you come back to. Another Space starts on its sessions.
+@MainActor
+@Test func aSpaceStaysOnItsNotesUntilAnotherIsChosen() throws {
+    let scene = try scene("notes list")
+    let orbit = InboxProject(host: "box", name: "Orbit"), other = InboxProject(host: "box", name: "Other")
+    scene.openSpace(orbit)
+    #expect(!scene.inboxShowsNotes)
+    scene.inboxShowsNotes = true
+    scene.openSpace(orbit)
+    #expect(scene.inboxShowsNotes)
+    scene.openSpace(other)
+    #expect(!scene.inboxShowsNotes)
+}

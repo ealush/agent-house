@@ -21,7 +21,7 @@ struct InboxView: View {
     /// The interrupted cards' Restore and Dismiss (`interruptions`).
     @State private var interruptions: InterruptionsModel?
     /// The notes instead of the sessions: a tap apart, so a note isn't under every session.
-    private var showsNotes: Bool { get { scene.inboxShowsNotes } nonmutating set { scene.inboxShowsNotes = newValue } }
+    private var showsNotes: Bool { scene.inboxShowsNotes }
     /// Space Portal state (Chief adoption, its wakes, promoting a note).
     @State private var portal = SpacePortalModel()
     /// Whether the search is folded away (not to be tapped or read out), and how far its row is
@@ -328,7 +328,6 @@ struct InboxView: View {
         // What the index finds, the chosen project's too.
         .onChange(of: project, initial: true) { _, project in
             portal.reset()
-            showsNotes = false
             let term = hub.searchTerm(project)
             if search.query.project != term { search.query.project = term }
         }
