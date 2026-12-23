@@ -216,8 +216,7 @@ Opening the row continues it here; "Hide “From iPad”" in the row's menu stop
 
 A floating glass capsule above the home indicator: **Inbox** (needs-you
 badge; its search field holds every session and past conversation, ATT-5)
-and **Review** (badge: layers waiting on you), and apart from them a round
-**Commands** button (the palette). Slide a finger along it to
-choose. Settings is reached from the Inbox's gear and opens as a sheet over
+**Review** and **More** (Notes, Jobs, Usage, Commands and the rest), and apart
+from them a round **Search**. Slide a finger along it to choose. Settings is reached from the Inbox's gear and opens as a sheet over
 the current page; the Inbox's header has the gear and **+** (New session),
 and no search button: the field is under it.

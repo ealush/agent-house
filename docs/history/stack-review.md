@@ -1,3 +1,6 @@
+> **Historical record**, October–November 2026. Statuses and “next” lists are from then. What the product does
+> today is in the [spec](../spec/README.md).
+
 # Stack review
 
 Reviewing, fixing and merging your own pull requests in ah, one layer at a

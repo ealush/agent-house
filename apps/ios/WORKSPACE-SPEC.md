@@ -1,3 +1,6 @@
+> **Historical record** of the app's port from the web, October–December 2026. Not current. Start with the
+> [app's README](README.md) and [ARCHITECTURE](docs/native/ARCHITECTURE.md).
+
 # Command-Driven Workspace & Tiling UI
 
 > The owner's product and interaction specification for the workspace, supplied on 24 October 2026. It refines the keyboard, palette and tiling parts of [SPEC.md](SPEC.md); where they differ, this one wins for the workspace. Status per requirement is tracked in [docs/native/PARITY.md](docs/native/PARITY.md#keyboard-first-workspace) (KW- rows).

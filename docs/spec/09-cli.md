@@ -32,10 +32,12 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `list [--status S] [--agent A] [--space P] [--role R] [--managed-by TARGET] [--tag T] [--waiting\|--busy\|--idle] [--exclude-self] [--json]` | live sessions (with optional status/agent/space/supervision filters) | sidebar, Inbox |
 | `show <target> [--json]` (also `inspect`, `status`) | full session state, supervision metadata, busy duration, permission mode + harness capabilities, queue, last reply and pending prompt | Session header, Inbox card |
 | `whoami [--json]` | the current session's uid and state (when run inside an `ah` session) | — |
-| `hosts [--json]` | configured peer hosts and their online/auth status | Host switcher |
+| `hosts [--json]`, `hosts pair`, `hosts rename <host> <name>`, `hosts drain\|undrain\|test\|revoke <host>` | peers, and the machines that joined this ah: whether they're online, pairing one, and managing it ([20](20-one-house.md)) | Host switcher, Settings → Hosts |
+| `join <hub address> <code> [--name N] [--root DIR]…` | make this machine a host of another ah | — |
+| `checkouts [--json] [--repo DIR]`, `checkouts gc [--dry-run]`, `checkouts check <id>`, `checkouts pin <id> [--unpin]` | concurrent checkouts, their overlaps and storage ([18](18-checkouts.md)) | Worktrees |
 | `harnesses [--json]` | configured harnesses, availability, permission modes (with canonical levels), models and capabilities | New session, Settings → Agents |
 | `history [--json]` | ended and saved conversations | History |
-| `new <agent> [--cwd] [--name] [--session] [--continue] [--worktree\|--no-worktree] [--mode] [--model] [--effort] [--trust] [--prompt] [--role R] [--managed-by TARGET] [--mute-alerts] [--escalate-after DUR] [--tag T] [--args] [--json]` | start a session (accepts harness mode ids or canonical levels `plan\|ask\|edits\|auto\|bypass` and optional supervision metadata) | New session |
+| `new <agent> [--cwd] [--name] [--session] [--continue] [--worktree\|--no-worktree] [--mode] [--model] [--effort] [--trust] [--prompt] [--role R] [--managed-by TARGET] [--mute-alerts] [--escalate-after DUR] [--tag T] [--on HOST] [--request-id ID] [--args] [--json]` | start a session (accepts harness mode ids or canonical levels `plan\|ask\|edits\|auto\|bypass` and optional supervision metadata) | New session |
 | `attach <target>` | open a session in this terminal | — |
 | `send <target> <text\|-> [--no-enter] [--id ID] [--now\|--urgent] [--wait [--timeout]] [--json]` (also `write`) | type now, queue if busy (or interrupt & send with `--now`), resume if ended; `--id` deduplicates retries | composer, Send now |
 | `read <target> [-n LINES] [--screen] [--last] [--feed [--before SEQ]] [--conversation] [--json]` | the screen and scrollback, visible screen only, last reply, structured transcript feed, or portable conversation | Scrollback, GUI feed |
@@ -64,12 +66,12 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `audit [--session TARGET] [--event NAME] [-n N] [--json]` | inspect recent audited host and cross-session actions (with `actorUid` attribution) | Security → Activity |
 | `mail send <target\|siblings\|*> <body\|-> [--subject S] [--kind message\|directive\|report\|blocker\|handoff] [--thread ID] [--wake]`, `mail broadcast <body\|-> [--fleet]`, `mail inbox [target\|*] [--all]`, `mail show\|ack\|delete <id>` | durable cross-session asynchronous mailbox (SQLite-backed; enforces unidirectional hierarchy: child sessions communicate up or broadcast to siblings) | — |
 | `tasks [--status S] [--assigned TARGET] [--owner TARGET] [--space P] [--json]`, `task add\|show\|update\|delete …` | durable fleet task ledger (status, priority, assignee, dependencies, verification command & result) | — |
-| `diff <target> [--file PATH] [--all] [--json]` (also `changes`) | git status, changed files and diff in a session's workspace | Changes drawer |
-| `branches <target> [--json]` | git branches in a session's workspace | Branch picker |
+| `diff <target> [--stat] [--json]` (also `changes`) | git status, changed files and diff in a session's workspace | Changes drawer |
+| `branches <target> [branch] [--json]` | list the git branches in a session's workspace, or switch to one | Branch picker |
 | `pr <target> [--json]` | open pull request for a session's branch (via `gh`) | PR pill |
-| `terminal <target> [--open\|--close\|--send CMD\|--read\|--resize C R] [--json]` | manage and inspect a session's attached sidecar terminal | Sidecar terminal |
+| `terminal <target> [cmd…] [--no-run] [--read] [--close] [--json]` | run a command in, read or close a session's sidecar terminal | Sidecar terminal |
 | `verify <target> <command…> [--timeout S] [--task TASK_ID] [--json]` | run a verification command in a session's sidecar terminal, capture exit code & output, and optionally record it on a fleet task | Sidecar terminal |
-| `subagents <target> [--tree\|--read CHILD_REF] [--json]` | list subagent tree or read a subagent's transcript | Subagents drawer |
+| `subagents <target> [--json]` | the tree of subagents a session spawned | Subagents drawer |
 | `spaces [--json]`, `space new\|rename\|chief\|show\|prefs\|memory\|remove\|restore …` | the Spaces, the projects in none and where this session is (`--json` has them as `projects` and `you`); make one from a project (`space new <name> --project <folder>`), rename it, launch a Space Chief of Staff (`space chief <space> [--adopt] [--global] [--on <host> --cwd <folder>]`), preferences and memory | Space Portal, Spaces |
 | `notes [--space SPACE] [--json]`, `note show\|new [--space SPACE]\|edit\|handoff\|export\|delete …` | inspect, edit, export and hand off scratchpad notes (global or scoped to a Space) | Space Portal → Notes, Notes |
 | `search <query> [--all] [--host H] [--space P] [--role R] [--in transcripts\|chats] [--lineage REF] [-n N] [--json]` | full-text search across transcripts and chats (local or all peers) | Search |

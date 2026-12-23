@@ -1,7 +1,6 @@
 # 02 · Sessions
 
-Everything you can do *to* a session. Where each action is reachable is in the
-[parity matrix](audit.md#parity-matrix).
+Everything you can do *to* a session. The CLI's names for them are in [09](09-cli.md).
 
 ## SES-1 · Agents and shells — shipped
 
@@ -24,7 +23,7 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    **New folder**. A bare project name resolves to that project. A path that doesn't exist says
    what Start will create (one level, inside `files.roots`, optional `git init`). Once a host has
    joined this ah ([HSE-7](20-one-house.md#hse-7-clients)), "on *mac*" beside it: it opens on the
-   one last used for the project (web only so far). With peers alone, they're the buttons beside
+   one last used for the project. With peers alone, they're the buttons beside
    the title. Then, in words, whether it gets its own worktree or shares the main checkout.
 3. **The box**, the same as a session's: + for files, the options, the microphone, Send. The
    message is optional and goes once the session starts. While it starts, the message stands where
@@ -153,7 +152,7 @@ or `resume` (continue last) for agents without ids. Concurrent resumes share
 one launch. From the ended session's own view (⌘↵), History (tap a row), the
 switcher, a recent conversation offered by an empty Inbox or a blank GUI,
 typing a message into it (SES-5), `ah resume`.
-→ F7 open: only on the host that holds the conversation.
+It resumes on the host that holds the conversation; move it first to resume it elsewhere.
 
 ## SES-10 · Relaunch — shipped
 
@@ -241,7 +240,7 @@ same project, then any agent, then New session; never preselects a shell.
 
 Kills the tmux window, after a confirmation naming the session. The record and
 conversation stay (History, resumable). Sidebar row ✕ and menu, session menu,
-palette. Revoking a device also closes its terminals. → A-09: no CLI command.
+palette. `ah terminate`. Revoking a device also closes its terminals.
 
 ## SES-20 · Forget — shipped
 

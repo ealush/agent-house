@@ -1,9 +1,8 @@
-# Feed adapter research: Grok, Gemini (agy), Muse, opencode
+# Transcript adapters
 
-Per-harness notes for the adapters in `server/feed/adapters/`, written for
-BACKLOG F47 (issue #7). Honesty marker, stated once and true of every section
-but Gemini's: none of these formats was verified against a local install of
-the harness. Each
+Per-harness notes for the adapters in `server/feed/adapters/` and
+where each format is documented. Claude Code, Codex and Hermes have no section yet; read
+their adapters. Unless a section says it was checked against a local install, it wasn't. Each
 was documented from third-party readers and reverse-engineering reports that
 were themselves written against real installs (late 2026), and each adapter
 ships with a synthetic fixture built to that documented shape. Where a
@@ -11,7 +10,7 @@ report said "verified on a real corpus", the shape is marked documented-
 verified; where a shape was inferred or unpublished, it is marked
 documented-unverified and the adapter tolerates its absence.
 
-## Grok (xAI Grok Build CLI): priority 1
+## Grok (xAI Grok Build CLI)
 
 - Store: `~/.grok/sessions/<percent-encoded-cwd>/<session-id>/` with
   `chat_history.jsonl` (transcript), `summary.json` (metadata: `info.id`,
@@ -56,7 +55,7 @@ real conversation trimmed to the fields the adapter reads.
 - Resume: `agy --conversation <id>` (the file name), `agy -c` for the latest
   in the folder.
 
-## Muse (Meta Muse Code CLI): priority 4 in the spec's order, built third
+## Muse (Meta Muse Code CLI)
 
 The spec named "Muse"; in this repo the `muse` preset is Meta's Muse
 Code, and it does have a durable per-conversation transcript, so it is not
@@ -85,7 +84,7 @@ descoped:
 - Resume: `muse resume --last` and `muse resume <session-ref>`, verified against
   local Muse Code 1.4.28 (`muse resume --help`).
 
-## opencode: priority 3
+## opencode
 
 - Store, current (v1.2+): one SQLite database at
   `~/.local/share/opencode/opencode.db` (WAL). Tables `session` (typed

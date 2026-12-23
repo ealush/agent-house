@@ -15,7 +15,7 @@ Run this directly in Terminal on your Mac (with your Apple Account signed in to 
 
 ## 2. One-time Developer ID + notarization setup
 
-1. **Developer ID Application certificate** (team `8C85FBA6H7`):
+1. **Developer ID Application certificate** (your team):
    - In Xcode → Settings → Accounts → Manage Certificates → **+** → **Developer ID Application** (or create one on [developer.apple.com](https://developer.apple.com/account/resources/certificates/list)).
 2. **Mac Catalyst Developer ID provisioning profile** (needed for `keychain-access-groups` / Secure Enclave):
    - On developer.apple.com → Profiles → **+** → **Distribution → Developer ID** → select **Mac Catalyst** and App ID `dev.ealush.ah.native`, download the `.provisionprofile`.
@@ -56,11 +56,11 @@ This archives `Release` for Mac Catalyst, exports with Developer ID + Hardened R
 
 ## 4. Automated GitHub Actions release
 
-`.github/workflows/mac-release.yml` runs only by hand: never on a pull request or a push to `main`, so `ci.yml` stays green without any of these secrets. Push a tag matching `mac/v*` on the commit to release (or run the **mac-release** workflow manually via `workflow_dispatch`):
+`.github/workflows/mac-release.yml` runs only when you ask for it: never on a pull request or a push to `main`, so `ci.yml` stays green without any of these secrets. Push a tag matching `mac/v*` on the commit to release (or run the **mac-release** workflow manually via `workflow_dispatch`):
 
 ```bash
-git tag mac/v1.1.3
-git push origin mac/v1.1.3
+git tag mac/v<version>          # the app's version in project.yml, or publishing is refused
+git push origin mac/v<version>
 ```
 
 Configure these six repository secrets in GitHub Settings → Secrets and variables → Actions:

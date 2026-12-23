@@ -13,7 +13,7 @@ decides what a session is doing.
   fields** over one SSE stream per host (`/api/events`).
 - Restarting ah never touches a session. The tmux server is owned by
   `contrib/ah-tmux.service` (`exit-empty off`); ah also enforces that on boot.
-- `API_VERSION` (now 23): a page newer than the running server shows a
+- `API_VERSION` (28, and it stays 28: [13](13-conductor.md)): a page newer than the running server shows a
   "restart ah" banner instead of misbehaving (CON-9).
 
 ## FND-2 · tmux as the source of truth — shipped
@@ -154,20 +154,19 @@ refused (`not_a_yes`) and nothing is typed. On a list picked with the arrows,
   (continue last), `resumeId` (`claude --resume {id}`), `match` (detection
   regex on the process), `waitingPatterns`, `approveKeys` / `denyKeys`,
   modes, models, effort flags, and `feed` (GUI adapter).
-- Built in: Shell, Claude Code, Codex, Gemini, Grok, Muse, Hermes, opencode,
-  Cursor Agent, Copilot, Crush, pi. Presets whose command is not on the PATH
+- Built in: Shell, Claude Code, Codex, Gemini (through agy), Grok, Muse, Hermes, opencode,
+  Cursor Agent, Copilot, Crush, pi, Kimi, Qwen Code, Goose, Droid, Mistral Vibe. Presets whose command is not on the PATH
   sessions have (tmux's, and what the user's own shell profile adds, asked at start and
   whenever agents are checked: `server/shellPath.ts`) are hidden. Hosts can hide any agent and add any CLI (SET-5).
-- **Detection:** the window's process tree (`/proc`), so `node …/claude`
+- **Detection:** the window's process tree (`/proc`; `ps` on a Mac), so `node …/claude`
   reads as Claude; agents that `exec` over their shell are still found.
 - **Settings follow the CLI** (`server/harnesses.ts`): each installed CLI's
   `--version` is checked at start and hourly; a new version's `--help` is read
   and its mode and effort choices replace the written ones.
 - **Live model catalogs** (`server/catalog.ts`): each agent's models and
   configured defaults, read from the CLI's own files and commands.
-- **Transcript adapters** (`server/feed/adapters`): Claude Code, Codex,
-  Gemini, Grok, Muse, opencode, Hermes. Cursor, Copilot, Crush and pi are
-  terminal-only (no GUI).
+- **Transcript adapters** (`server/feed/adapters`): every built-in agent except Crush
+  and Qwen Code, which are terminal-only (no chat view).
 
 ## FND-11 · Discovery — shipped
 
@@ -184,7 +183,7 @@ what the agent is doing, and what it is blocked on into the window's options.
 It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
 
-## FND-13 · Hosts — shipped (F31 open)
+## FND-13 · Hosts — shipped
 
 - Every machine runs the same daemon. The one you open (the hub) proxies the
   others under `/h/<host>/`; the browser talks to one origin.
@@ -194,16 +193,15 @@ It works with ah down and never fails loudly. Any CLI can report:
   `ah peers trust <peer> <token>` on the hub.
 - The Inbox, sidebar, switcher and History merge every host; keys are
   `host/uid` for peers.
-- Open: resuming a conversation on another host, and moving a session between
-  hosts (F7, F31).
+- A session moves to another host with `ah move` or *Move to another machine*
+  ([CND-3](13-conductor.md), [HSE-8](20-one-house.md#hse-8-moving-a-session)).
 - A machine that runs sessions for this ah, rather than one of its own, is a joined
   host, not a peer: [20 One House](20-one-house.md).
 
 ## FND-14 · Configuration and state — shipped
 
-- `~/.config/ah/config.json`: port, host (loopback only), defaultSession,
-  projectRoots, spaces.root, peers, auth, files.roots, promptHistory, idleAfter,
-  preview.ports, presets.
+- `~/.config/ah/config.json`: every key and its default is in
+  [Configuration](../configuration.md).
 - `~/.local/state/ah/` (owner-only): `ah.db` (registry, prompts, chats,
   subscriptions, environment, snapshots index, search index), `auth.json`,
   `local-token`, `peer-tokens.json`, `push.json`, `vapid.json`, `drafts.json`,

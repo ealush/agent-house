@@ -30,4 +30,5 @@ New here? [Install Agent House](install.md), then look through [what it does](fe
 | [Protocol](../packages/protocol/README.md) | The contract between the server and the app |
 | [Native app](../apps/ios/README.md) | The iPhone, iPad and Mac app's source |
 | [Product spec](spec/README.md) | Exact behavior, feature by feature |
+| [History](history/README.md) | Old plans and audits, for the reasons behind decisions |
 

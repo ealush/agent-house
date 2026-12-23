@@ -1,3 +1,6 @@
+> **Historical record**, October–November 2026. Statuses and “next” lists are from then. What the product does
+> today is in the [spec](../spec/README.md).
+
 # Mobile chat composer
 
 The mobile composer is a writing surface with a stable action row. Session
@@ -76,7 +79,7 @@ Combined release evidence (2026-10-26): typecheck and all 43 Chromium browser
 checks pass, including the seventh composer case for the real conversation
 behind the mobile overlays. The same release's backend passed 552 tests and
 the native Swift client passed 33 integration tests against a disposable host.
-See [release evidence](releases/2026-10-26-mobile-native.md) and screenshots.
+See [release evidence](2026-10-26-mobile-native.md) and screenshots.
 
 Browser emulation is not a physical iPhone/iPad check. Before shipping, verify
 Safari and the home-screen app with the actual keyboard: dictation/autocorrect,

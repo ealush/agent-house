@@ -31,7 +31,7 @@ mise run conformance -- --agents claude --only reply,queue
 ## On every agent update
 
 ah reads each installed CLI's version (Settings → Agents → Check Versions, and on its own every
-few hours). When one differs from the version the suite last saw, ah runs the suite for that agent
+hour). When one differs from the version the suite last saw, ah runs the suite for that agent
 in the background (one run at a time) and keeps the result beside the version in
 `$XDG_STATE_HOME/ah/conformance/versions.json`. A failure is an alert: which version, which checks,
 where the report is. The first version ah sees of an agent is only noted.

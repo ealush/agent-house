@@ -10,8 +10,8 @@ message for an agent (a send, its draft, a fork's prompt) takes up to 131,072 ch
 (`MESSAGE_MAX`, `server/http.ts`).
 
 Each context documents its own codes beside its routes (portable, migrations, jobs,
-recovery, interruptions, usage, notes, uploads, voice, spaces in `13-conductor.md`,
-`14-voice.md`, `15-scratchpads.md`, `17-spaces.md`). The sessions' codes (`server/core.ts`):
+recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](../../docs/spec/README.md): 13,
+14, 15 and 17). The sessions' codes (`server/core.ts`):
 
 | Code | Status | Means | A client should |
 |---|---|---|---|

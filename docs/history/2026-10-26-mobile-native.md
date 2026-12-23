@@ -1,3 +1,6 @@
+> **Historical record**, October–November 2026. Statuses and “next” lists are from then. What the product does
+> today is in the [spec](../spec/README.md).
+
 # Mobile web and native-client release — 26 October 2026
 
 The hub supports the native iPhone/iPad app and the updated mobile web conversation in one build. The server remains on loopback behind Tailscale Serve; the existing web client and CLI remain supported.

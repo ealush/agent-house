@@ -1,8 +1,8 @@
 # 12 · Review
 
 Reviewing, fixing and merging your own pull requests, one layer at a time.
-Written back from `main` at fefea5f (18 October 2026). The design, its
-reasons and the data model are in [docs/stack-review.md](../stack-review.md);
+The original design, its reasons and the data model are in
+[history](../history/stack-review.md);
 this file is the list of what Review does, with IDs, so changes and findings
 can point at it.
 
@@ -23,8 +23,7 @@ swipe, and *Merge into <trunk>* where its status said "Ready for <trunk>"). Stac
 fold under *Done*. *New stack* is the one way in to another: the picker (REV-2), with a field for
 a pull request's link or a folder, and your repositories. With nothing in review the page lists
 those with open pull requests itself, by name, one row however many checkouts there are. Reached from the
-sidebar (a stack icon), the palette and Ctrl+Shift+4; on a phone from the
-Inbox, a session and Search (no tab). → A-33, A-36 (fixed)
+sidebar (a stack icon), the palette and Ctrl+Shift+4; on a phone it's a tab. → A-33, A-36 (fixed)
 
 ## REV-2 · Making a stack — shipped
 
