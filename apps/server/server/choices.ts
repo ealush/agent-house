@@ -141,13 +141,29 @@ function parseHotkeyList(lines: string[], max: number): { options: ScreenOption[
       end = start;
       continue;
     }
-    return { options: rows.map((r) => ({ key: r[3], label: r[2] })), ...contextAbove(lines, start, max), end };
+    const options = rows.map((r) => ({ key: r[3], label: r[2] }));
+    return { options, ...contextAbove(lines, start, max, approving(options)), end };
   }
   return null;
 }
 
-/** A prompt that isn't a list ("Overwrite notes.txt? (y/n)"): what the end of the screen asks about. */
-export const promptAbove = (lines: string[], max = 8) => contextAbove(lines, lines.length, max);
+/** A line that asks: its question mark, or the letters it takes, end it. */
+const ASKS = /\?\s*$|[([]\s*y(?:es)?\s*\/\s*n(?:o)?\s*[)\]]\s*:?\s*$/i;
+
+/**
+ * A prompt that isn't a list ("Overwrite notes.txt? (y/n)"): the last question on screen with what's
+ * over it, and whatever words stand under it, past the edges and the box the agent draws there. With no
+ * question in the last `max` lines it's those lines, and `cut` says something may be missing.
+ */
+export function promptAbove(lines: string[], max = 8): { context: string; cut: boolean } {
+  const words = lines.map((l) => (/^\s*[─━╭╮╰╯][^\p{L}\p{N}]*$/u.test(l) ? '' : (l.match(BOXED)?.[1] ?? l).trimEnd()));
+  const last = words.flatMap((l, i) => (l.trim() ? [i] : [])).slice(-max);
+  const asks = last.findLast((i) => ASKS.test(words[i]));
+  if (asks === undefined) return { context: dedent(last.map((i) => words[i])).join('\n'), cut: true };
+  const { context, cut } = contextAbove(lines, asks + 1, max, true);
+  const under = dedent(last.filter((i) => i > asks).map((i) => words[i]));
+  return { context: [context, ...under].join('\n'), cut };
+}
 
 /** A permission prompt's own first line: nothing over it is part of it. */
 const PROMPT_TOP = /^(?:(?:bash|shell|run) command|(?:edit|create|write|overwrite|read) file|edit notebook|fetch|web search|tool use|would you like to (?:run the following command|make the following edits)\?)$/i;
@@ -158,9 +174,10 @@ const ASKS_LEAVE = /^do you want to (?:proceed|make this edit|create|overwrite|a
  * Lines above row `start`: what the picker is about, whole, from the rule or box edge at the screen's
  * left, else from its heading, down. An edge or a heading further in may be the command's own words,
  * so it ends nothing by itself. With no beginning on screen it's the last `max` lines, and `cut` says
- * something may be missing: nobody should approve that without knowing.
+ * something may be missing: always when an answer `approves` it, since what is left can't say what
+ * scrolled off, and nobody should approve that without knowing.
  */
-function contextAbove(lines: string[], start: number, max: number): { context: string; cut: boolean } {
+function contextAbove(lines: string[], start: number, max: number, approves: boolean): { context: string; cut: boolean } {
   const above: string[] = [];
   let edge = false;
   /** How many lines from the end the topmost heading, and the lowest set-in edge, begin. */
@@ -181,7 +198,7 @@ function contextAbove(lines: string[], start: number, max: number): { context: s
   const whole = edge || heading > 0;
   const kept = edge ? above.length : heading || Math.min(inner || max, max);
   const shown = kept ? above.slice(-kept) : [];
-  return { context: dedent(shown).join('\n'), cut: !whole && ((!inner && above.length > max) || shown.some((l) => ASKS_LEAVE.test(l.trim()))) };
+  return { context: dedent(shown).join('\n'), cut: !whole && (approves || (!inner && above.length > max) || shown.some((l) => ASKS_LEAVE.test(l.trim()))) };
 }
 
 /**
@@ -213,13 +230,16 @@ function parseCursorList(lines: string[], max: number): { options: ScreenOption[
   const rows = lines.slice(start, end + 1).map(row);
   if (rows.length < 2 || rows.some((r) => !r)) return null;
   const options = rows.map((r, j) => ({ key: `nav:${j}`, label: r!.label }));
-  return { options, ...contextAbove(lines, start, max), cursor: rows.findIndex((r) => r!.cursor), end };
+  return { options, ...contextAbove(lines, start, max, approving(options)), cursor: rows.findIndex((r) => r!.cursor), end };
 }
 
 /** A picker row that says yes ("Yes, I trust this repository", "Allow", "Trust and continue"): what approving may pick, or press Enter on. */
 export function readsAsYes(label: string): boolean {
   return /^(yes|allow|approve|accept|proceed|continue|trust|ok|run)\b/i.test(label.trim());
 }
+
+/** Whether one of a list's answers lets the agent go ahead. */
+const approving = (options: ScreenOption[]) => options.some((o) => readsAsYes(o.label));
 
 /** Keys that pick row `target` of a cursor list whose cursor is on `cursor`. */
 export function cursorKeys(cursor: number, target: number): string[] {
@@ -294,7 +314,7 @@ function parseNumbered(lines: string[], max: number): { options: ScreenOption[];
     return { key: hot ? hot[1].toLowerCase() : String(o.n), label, ...(o.description ? { description: o.description } : {}) };
   });
   const cursor = best.findIndex((o) => o.cursor);
-  return { options, ...contextAbove(lines, bestStart, max), ...(cursor >= 0 ? { cursor } : {}), end: bestEnd };
+  return { options, ...contextAbove(lines, bestStart, max, approving(options)), ...(cursor >= 0 ? { cursor } : {}), end: bestEnd };
 }
 
 /** Whether the lines after `i` go on, without a blank line, to row `n + 1`. */

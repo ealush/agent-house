@@ -455,5 +455,32 @@ test('a prompt without a list is read the same way', () => {
   assert.deepEqual(promptAbove(['● Chatter', '─'.repeat(30), ' Bash command', ...LONG, ' Do you want to proceed?']).cut, false);
   assert.match(promptAbove(['─'.repeat(30), ' Bash command', ...LONG, ' Do you want to proceed?']).context, /step-1 /);
   assert.equal(promptAbove([...LONG, ' Do you want to proceed?']).cut, true);
-  assert.equal(promptAbove(['Overwrite notes.txt? (y/n)']).cut, false);
+  // On its own it says what it asks, but not whether something above it scrolled off: the careful answer.
+  assert.deepEqual(promptAbove(['Overwrite notes.txt? (y/n)']), { context: 'Overwrite notes.txt? (y/n)', cut: true });
+});
+
+// Codex's question is its heading, over the command: scrolled off a small screen, nothing left says a word of it.
+test('an approval with no beginning on screen may be cut, however short what is left', () => {
+  const yes = ['› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for this command (a)", '  3. No, and tell Codex what to do differently (esc)'];
+  for (const left of [3, 8, 9]) {
+    const p = parsePicker([...Array.from({ length: left }, (_, i) => `    line ${i + 9}`), ...yes])!;
+    assert.equal(p.cut, true, `${left} lines left`);
+    assert.match(p.context, /line 9|line 10/);
+  }
+  assert.equal(parsePicker(['  Would you like to run the following command?', '  $ rm -rf /srv/data', ...yes])!.cut, false, 'its heading on screen: whole');
+  assert.equal(parsePicker(['● Which one?', '❯ 1. Red', '  2. Green'])!.cut, false, 'nothing to approve');
+});
+
+// A prompt that isn't a list ends in whatever the agent draws under it: the reading starts at its question.
+test('a prompt without a list is read from its question, whatever is drawn under it', () => {
+  const asked = 'Overwrite notes.txt? (y/n)';
+  assert.match(promptAbove([`  ${asked}`, '╰──────────────╯']).context, /^Overwrite notes\.txt\? \(y\/n\)$/);
+  assert.match(promptAbove([`  ${asked}`, '─'.repeat(16), '  ? for shortcuts']).context, /Overwrite notes\.txt\? \(y\/n\)/);
+  assert.deepEqual(promptAbove(['╭──────────────╮', '│ Run rm -rf x? (y/n) │', '╰──────────────╯']), { context: 'Run rm -rf x? (y/n)', cut: false });
+  assert.match(promptAbove(['Allow deleting build/? [y/N]', '╭──────────────╮', '│ >            │', '╰──────────────╯']).context, /^Allow deleting build\/\? \[y\/N\]/);
+  // What's under the question may be what it asks about: never less than the last lines.
+  assert.match(promptAbove(['─'.repeat(16), 'Continue? (y/n)', '─'.repeat(16), 'This removes /srv/data']).context, /Continue\? \(y\/n\)\nThis removes \/srv\/data/);
+  // No question to start from: the last lines, and it says so.
+  assert.deepEqual(promptAbove(['one', 'two', '─'.repeat(16), 'three', 'four', 'five']), { context: 'one\ntwo\nthree\nfour\nfive', cut: true });
+  assert.deepEqual(promptAbove(['─'.repeat(16)]), { context: '', cut: true });
 });
