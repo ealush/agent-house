@@ -2114,7 +2114,7 @@ final class SceneModel {
                 if !narrow && !here { choices.append(PaletteNode(key: "pane", label: "Open as a new pane", icon: "plus.rectangle.on.rectangle", detail: "Beside the focused pane", action: .openAsPane(row.key))) }
                 let host = row.place(multiHost: hub.multiHost)
                 let detail = [row.word.said, row.dto.project, row.dto.branch, host, here ? "on screen" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                return PaletteNode(key: "session:\(row.key)", label: row.title, agent: row.dto.agent, detail: detail, terms: [row.dto.branch, row.host, row.dto.host?.name].compactMap { $0 }, action: .openSession(row.key), children: choices)
+                return PaletteNode(key: "session:\(row.key)", label: row.title, agent: row.dto.agent, detail: detail, terms: [row.dto.branch, row.host, row.dto.host?.name, row.word == .idle ? row.word.rawValue : nil].compactMap { $0 }, atRest: row.word == .idle, action: .openSession(row.key), children: choices)
             } + notes.summaries.map { note in
                 let here = visible.contains(note.key)
                 var choices = [PaletteNode(key: "go", label: here ? "Focus its pane" : "Open it", icon: "arrow.right.circle", action: .openSession(note.key))]
@@ -2125,7 +2125,7 @@ final class SceneModel {
         case .tiles:
             let visible = Set(workspace.visibleKeys)
             return sidebarOrder.filter { !visible.contains($0.key) }.map { row in
-                PaletteNode(key: "tile:\(row.key)", label: row.title, agent: row.dto.agent, detail: [row.word.said, row.dto.project].compactMap { $0 }.joined(separator: " · "), action: .openAsPane(row.key))
+                PaletteNode(key: "tile:\(row.key)", label: row.title, agent: row.dto.agent, detail: [row.word.said, row.dto.project].compactMap { $0 }.joined(separator: " · "), terms: row.word == .idle ? [row.word.rawValue] : [], atRest: row.word == .idle, action: .openAsPane(row.key))
             } + notes.summaries.filter { !visible.contains($0.key) }.map { note in
                 PaletteNode(key: "tile:\(note.key)", label: note.title, icon: "note.text", detail: ["Note", note.project?.name].compactMap { $0 }.joined(separator: " · "), action: .openAsPane(note.key))
             }
