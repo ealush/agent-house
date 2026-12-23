@@ -157,10 +157,7 @@ final class JobsModel {
         case .at(let at): return "At \(when(at, timeZone: timeZone, locale: locale))"
         case .cron(let expr, let tz):
             let zone = TimeZone(identifier: tz) == timeZone || tz == timeZone.identifier ? "" : " (\(tz))"
-            if let daily = Cron.daily(expr) {
-                return "\(daily.weekdays ? "Weekdays" : "Every day") at \(String(format: "%02d:%02d", daily.hour, daily.minute))\(zone)"
-            }
-            return "\(Cron.words(expr) ?? "On schedule \(expr)")\(zone)"
+            return "\(Cron.words(expr, locale: locale) ?? "On schedule \(expr)")\(zone)"
         case .after(let job, let on):
             let name = jobs.first { $0.id == job }?.name ?? job
             switch on {
@@ -211,8 +208,18 @@ final class JobsModel {
         let f = DateFormatter()
         f.locale = locale
         f.timeZone = timeZone
-        f.setLocalizedDateFormatFromTemplate("EEE d MMM HH:mm")
+        // `j`: the hour as this device writes it, 12 or 24 (`HH` is 24 everywhere).
+        f.setLocalizedDateFormatFromTemplate("EEE d MMM jmm")
         return f.string(from: Date(timeIntervalSince1970: at))
+    }
+
+    /// A time of day as this device writes it, the same way as `when`: "2:30 PM" or "14:30".
+    nonisolated static func clock(hour: Int, minute: Int, locale: Locale = .current) -> String {
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.setLocalizedDateFormatFromTemplate("jmm")
+        return f.string(from: Date(timeIntervalSince1970: Double(hour * 3600 + minute * 60)))
     }
 
     nonisolated static func ago(_ at: Double, now: Date = Date(), locale: Locale = .current) -> String {
@@ -249,7 +256,7 @@ enum Cron {
 
     /// The schedules people write most, as you'd say them: "Mondays at 10:00", "Every 15 minutes".
     /// Nil: one with no short sentence, which shows as it was written.
-    static func words(_ expr: String) -> String? {
+    static func words(_ expr: String, locale: Locale = .current) -> String? {
         let f = expr.split(separator: " ").map(String.init)
         guard f.count == 5, f[2] == "*", f[3] == "*" else { return nil }
         if f[1] == "*", f[4] == "*" {
@@ -269,7 +276,7 @@ enum Cron {
             let chosen = days.map { names[$0 - 1] }
             said = chosen.count == 1 ? chosen[0] : "\(chosen.dropLast().joined(separator: ", ")) and \(chosen[chosen.count - 1])"
         }
-        return "\(said) at \(String(format: "%02d:%02d", hour, minute))"
+        return "\(said) at \(JobsModel.clock(hour: hour, minute: minute, locale: locale))"
     }
 
     /// A day-of-week field's days, Monday 1 to Sunday 7 (cron's Sunday is 0 or 7).

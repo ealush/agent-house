@@ -203,12 +203,13 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
 
 @Test func jobsReadAsTheWebSaysThem() throws {
     let utc = TimeZone(identifier: "UTC")!
+    let british = Locale(identifier: "en_GB")
     let jobs = [try decode(JobDTO.self, nightlyJSON)]
-    #expect(JobsModel.triggerWords(.cron(expr: "0 9 * * 1-5", tz: "UTC"), jobs: jobs, timeZone: utc) == "Weekdays at 09:00")
-    #expect(JobsModel.triggerWords(.cron(expr: "30 2 * * *", tz: "Europe/London"), jobs: jobs, timeZone: utc) == "Every day at 02:30 (Europe/London)")
-    #expect(JobsModel.triggerWords(.cron(expr: "*/15 * * * *", tz: "UTC"), jobs: jobs, timeZone: utc) == "Every 15 minutes")
-    #expect(JobsModel.triggerWords(.cron(expr: "0 10 * * 1", tz: "Europe/London"), jobs: jobs, timeZone: utc) == "Mondays at 10:00 (Europe/London)")
-    #expect(JobsModel.triggerWords(.cron(expr: "0 9 1 * *", tz: "UTC"), jobs: jobs, timeZone: utc) == "On schedule 0 9 1 * *", "no short sentence: as it was written")
+    #expect(JobsModel.triggerWords(.cron(expr: "0 9 * * 1-5", tz: "UTC"), jobs: jobs, timeZone: utc, locale: british) == "Weekdays at 09:00")
+    #expect(JobsModel.triggerWords(.cron(expr: "30 2 * * *", tz: "Europe/London"), jobs: jobs, timeZone: utc, locale: british) == "Every day at 02:30 (Europe/London)")
+    #expect(JobsModel.triggerWords(.cron(expr: "*/15 * * * *", tz: "UTC"), jobs: jobs, timeZone: utc, locale: british) == "Every 15 minutes")
+    #expect(JobsModel.triggerWords(.cron(expr: "0 10 * * 1", tz: "Europe/London"), jobs: jobs, timeZone: utc, locale: british) == "Mondays at 10:00 (Europe/London)")
+    #expect(JobsModel.triggerWords(.cron(expr: "0 9 1 * *", tz: "UTC"), jobs: jobs, timeZone: utc, locale: british) == "On schedule 0 9 1 * *", "no short sentence: as it was written")
     #expect(JobsModel.triggerWords(.after(job: "jb-0a1b2c3d", on: "failure"), jobs: jobs) == "After Nightly tests fails")
     #expect(JobsModel.triggerWords(.after(job: "jb-gone", on: "any"), jobs: jobs) == "After jb-gone")
     #expect(JobsModel.triggerWords(.manual, jobs: jobs) == "When you run it")
@@ -260,16 +261,32 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
 }
 
 @Test func aScheduleIsSaidInWordsOnlyWhenTheyAreExact() {
-    #expect(Cron.words("0 10 * * 1") == "Mondays at 10:00")
-    #expect(Cron.words("5 7 * * 5,1,3") == "Mondays, Wednesdays and Fridays at 07:05")
-    #expect(Cron.words("0 10 * * 0") == "Sundays at 10:00")
-    #expect(Cron.words("0 10 * * 6,7") == "Saturdays and Sundays at 10:00", "cron's Sunday is 0 or 7")
-    #expect(Cron.words("0 10 * * 1-5") == "Weekdays at 10:00")
-    #expect(Cron.words("0 10 * * 0-6") == "Every day at 10:00")
-    #expect(Cron.words("0 * * * *") == "Every hour")
-    #expect(Cron.words("*/30 * * * *") == "Every 30 minutes")
+    let british = Locale(identifier: "en_GB")
+    #expect(Cron.words("0 10 * * 1", locale: british) == "Mondays at 10:00")
+    #expect(Cron.words("5 7 * * 5,1,3", locale: british) == "Mondays, Wednesdays and Fridays at 07:05")
+    #expect(Cron.words("0 10 * * 0", locale: british) == "Sundays at 10:00")
+    #expect(Cron.words("0 10 * * 6,7", locale: british) == "Saturdays and Sundays at 10:00", "cron's Sunday is 0 or 7")
+    #expect(Cron.words("0 10 * * 1-5", locale: british) == "Weekdays at 10:00")
+    #expect(Cron.words("0 10 * * 0-6", locale: british) == "Every day at 10:00")
+    #expect(Cron.words("0 * * * *", locale: british) == "Every hour")
+    #expect(Cron.words("*/30 * * * *", locale: british) == "Every 30 minutes")
     // 7 doesn't divide the hour: :56 is followed by :00, four minutes on.
     for odd in ["*/7 * * * *", "0 9 1 * *", "0 9 * 6 *", "0 9,17 * * *", "0 9 * * 5-1", "0 9 * * MON", "0 9 * * 1,", "61 9 * * *", "0 9 * *"] {
         #expect(Cron.words(odd) == nil, "\(odd)")
     }
+}
+
+/// A schedule and the run it leads to stand on one row: both say the time as the device does.
+@Test func aJobsTimesAreAllWrittenTheDevicesWay() {
+    let utc = TimeZone(identifier: "UTC")!
+    // Some systems put a narrow space before AM.
+    func plain(_ s: String) -> String { s.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{A0}", with: " ") }
+    let half2 = 1_766_543_400.0 // 24 December 2025, 02:30 UTC
+    for (locale, time) in [("en_US", "2:30 AM"), ("en_GB", "02:30")] {
+        let locale = Locale(identifier: locale)
+        #expect(plain(JobsModel.clock(hour: 2, minute: 30, locale: locale)) == time)
+        #expect(plain(JobsModel.triggerWords(.cron(expr: "30 2 * * *", tz: "UTC"), jobs: [], timeZone: utc, locale: locale)) == "Every day at \(time)")
+        #expect(plain(JobsModel.when(half2, timeZone: utc, locale: locale)).hasSuffix(time))
+    }
+    #expect(plain(JobsModel.clock(hour: 14, minute: 5, locale: Locale(identifier: "en_US"))) == "2:05 PM")
 }

@@ -303,7 +303,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   edge, hairlines between rows, quiet headings, no cards. A job says when it runs next, or
   what stops it; being scheduled says nothing more. One whose question stands over the list, under
   "Needs you", doesn't ask again in its row. A schedule is in words where they're exact ("Mondays
-  at 10:00", "Every 15 minutes"), else as it was written. Usage's totals are four numbers in a
+  at 10:00", "Every 15 minutes"), else as it was written; its time, like every other in the app's
+  Jobs and Usage, has the device's own 12 or 24 hours. Usage's totals are four numbers in a
   row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
