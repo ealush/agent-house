@@ -863,21 +863,20 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         super.init(style: .doubleColumn)
         delegate = self
         preferredSplitBehavior = .tile
-        // The sidebar draws its own ground: a floating glass panel (iPhone, iPad) or the window's
-        // edge-to-edge sidebar (Mac), in ah's colors either way. The system's `.sidebar` style lays
-        // the detail out under the sidebar on a Mac, which every page's margins would have to undo.
+        // The sidebar has a ground of its own, edge to edge. The system's `.sidebar` style lays the
+        // detail out under the sidebar, on an iPad too, which every page's margins would have to undo.
         primaryBackgroundStyle = .none
         #if targetEnvironment(macCatalyst)
         preferredPrimaryColumnWidth = 260
         #else
-        preferredPrimaryColumnWidthFraction = 0.28
+        preferredPrimaryColumnWidth = 320
         #endif
         minimumPrimaryColumnWidth = Self.sidebarWidth.lowerBound
         maximumPrimaryColumnWidth = Self.sidebarWidth.upperBound
         #if targetEnvironment(macCatalyst)
         setViewController(root.host(MacSidebar(scene: root.scene)), for: .primary)
         #else
-        setViewController(root.host(SidebarView(scene: root.scene)), for: .primary)
+        setViewController(root.host(PadSidebar(scene: root.scene)), for: .primary)
         #endif
         let detail = root.host(DetailView(scene: root.scene))
         setViewController(detail, for: .secondary)
@@ -943,10 +942,12 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
     /// height. Pages keep it for their titles and toolbars. Also run on layout: on restore the
     /// split view wraps the detail in its navigation controller after the first update.
     private func syncDetailBar() {
+        #if targetEnvironment(macCatalyst)
         // The sidebar's head is its own: no bar above the panel.
         if let nav = viewController(for: .primary)?.navigationController, !nav.isNavigationBarHidden {
             nav.setNavigationBarHidden(true, animated: false)
         }
+        #endif
         let showsSessions: Bool = {
             if scene.workspace.layout != nil { return true }
             if case .session = scene.route { return true }
@@ -955,13 +956,14 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         if let nav = viewController(for: .secondary)?.navigationController, nav.isNavigationBarHidden != showsSessions {
             nav.setNavigationBarHidden(showsSessions, animated: false)
         }
-        // A session's header has its own sidebar button; the split's went into the first bar
-        // it found below it, a side panel's, beside the panel's close. Pages keep it on iPad;
-        // on Mac the native unified NSToolbar carries the sidebar toggle.
+        // The split's own button is in the sidebar's bar while it's out, and in a page's once it's
+        // hidden. A session's header has its own then: the split's went into the first bar it found
+        // below it, a side panel's, beside the panel's close. On a Mac the native unified NSToolbar
+        // carries the sidebar toggle.
         #if targetEnvironment(macCatalyst)
         let button: UISplitViewController.DisplayModeButtonVisibility = .never
         #else
-        let button: UISplitViewController.DisplayModeButtonVisibility = showsSessions ? .never : .automatic
+        let button: UISplitViewController.DisplayModeButtonVisibility = showsSessions && !scene.workspace.sidebarVisible ? .never : .automatic
         #endif
         if displayModeButtonVisibility != button { displayModeButtonVisibility = button }
     }
@@ -997,7 +999,11 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
             maximumPrimaryColumnWidth = max(maximumPrimaryColumnWidth, range.upperBound)
             minimumPrimaryColumnWidth = range.lowerBound
             maximumPrimaryColumnWidth = range.upperBound
+            #if targetEnvironment(macCatalyst)
             preferredPrimaryColumnWidth = width ?? UISplitViewController.automaticDimension
+            #else
+            preferredPrimaryColumnWidth = width ?? 320
+            #endif
         }
         if let detail, detail.additionalSafeAreaInsets != inset { detail.additionalSafeAreaInsets = inset }
     }
@@ -1006,7 +1012,7 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
     #if targetEnvironment(macCatalyst)
     private static let sidebarWidth: ClosedRange<CGFloat> = 220...380
     #else
-    private static let sidebarWidth: ClosedRange<CGFloat> = 280...380
+    private static let sidebarWidth: ClosedRange<CGFloat> = 300...380
     #endif
 
     /// The phone's tab bar's top in the window, while it's on screen (a pushed session hides it).

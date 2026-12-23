@@ -11,25 +11,29 @@ struct InterruptedCard: View {
     var body: some View {
         let busy = model.busy.contains(incident.id) || incident.sessions.contains { model.busy.contains($0.dto.ref) }
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "arrow.clockwise").foregroundStyle(theme.accent).accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: InboxView.markGap) {
+                Image(systemName: "arrow.clockwise").font(.system(size: 17)).foregroundStyle(theme.accent).frame(width: InboxView.rowMark).accessibilityHidden(true)
                 Text(incident.title).font(.ah(.headline)).foregroundStyle(theme.text)
             }
-            Text("\(incident.line { $0.formatted(date: .omitted, time: .shortened) }) \(incident.next)")
-                .font(.ah(.callout)).foregroundStyle(theme.text2)
-                .frame(maxWidth: 740, alignment: .leading)
-            InterruptedFailures(incident: incident)
-            if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: open) }
-            InterruptedFailures(incident: nil, error: model.errors[incident.id])
-            HStack(spacing: 10) {
-                Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }
-                    .ahFilled()
-                    .lineLimit(1).fixedSize()
-                Button("Dismiss") { Task { await model.dismiss(incident.id) } }
-                    .ahQuiet()
-                    .lineLimit(1).fixedSize()
+            VStack(alignment: .leading, spacing: 10) {
+                Text("\(incident.line { $0.formatted(date: .omitted, time: .shortened) }) \(incident.next)")
+                    .font(.ah(.callout)).foregroundStyle(theme.text2)
+                    .frame(maxWidth: 740, alignment: .leading)
+                InterruptedFailures(incident: incident)
+                if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: open) }
+                InterruptedFailures(incident: nil, error: model.errors[incident.id])
+                HStack(spacing: 10) {
+                    Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }
+                        .ahFilled()
+                        .lineLimit(1).fixedSize()
+                    Button("Dismiss") { Task { await model.dismiss(incident.id) } }
+                        .ahQuiet()
+                        .lineLimit(1).fixedSize()
+                }
+                .modifier(AnswerButton())
+                .disabled(busy)
             }
-            .disabled(busy)
+            .modifier(InboxTextEdge())
         }
         .settles(as: incident.id)
         .decisionCard()

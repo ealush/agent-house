@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The iPad sidebar, as ah's design system draws it: one floating glass panel over the ground
-/// holding its own head (the wordmark, the host, its menus), Search or jump, the pages, every
+#if targetEnvironment(macCatalyst)
+/// The Mac's sidebar (an iPad's is `PadSidebar`), holding its own head (the wordmark, the host, its menus), Search or jump, the pages, every
 /// session in the web's order and groups, and New session.
 struct SidebarView: View {
     @Bindable var scene: SceneModel
@@ -115,21 +115,14 @@ struct SidebarView: View {
             MoreMenu(scene: scene, settings: true, square: 32)
                 .labelStyle(.iconOnly)
                 .tint(.primary)
-            #if !targetEnvironment(macCatalyst)
-            Button { scene.perform("toggle-sidebar") } label: {
-                Image(systemName: "sidebar.left").frame(width: 32, height: 32).contentShape(Rectangle())
-            }
-                .buttonStyle(.plain)
-                .foregroundStyle(theme.muted)
-                .accessibilityLabel("Hide Sidebar")
-                .help("Hide Sidebar")
-            #endif
         }
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 10)
     }
 }
+
+#endif
 
 /// ah's wordmark: the prompt mark and "ah" with its pink full stop.
 struct AhWordmark: View {
@@ -183,6 +176,8 @@ struct MoreMenu: View {
     var settings = false
     /// A square to take touches in, where the label isn't a bar's (which sizes its own).
     var square: CGFloat? = nil
+    /// The host this window is on, said over the entries where nothing else on screen names it.
+    var host: String? = nil
     /// A phone's Inbox: how it's grouped leads the menu.
     var inbox = false
 
@@ -193,9 +188,11 @@ struct MoreMenu: View {
                 Divider()
             }
             if settings {
-                Button("Settings…", systemImage: "gearshape") { scene.perform("go-settings") }
-                Divider()
+                Section(host.map { "Connected to \($0)" } ?? "") {
+                    Button("Settings…", systemImage: "gearshape") { scene.perform("go-settings") }
+                }
             }
+            if inbox { Button("New Note", systemImage: "note.text.badge.plus") { scene.perform("new-note") } }
             Button("New Space…", systemImage: "folder.badge.plus") { scene.perform("new-project") }
             // What the host runs on its own: shown when it has them (an older host has neither).
             if scene.isAvailable("go-jobs") {
@@ -368,7 +365,8 @@ struct DetailView: View {
         .background(theme.surface.ignoresSafeArea())
         .overlay(alignment: .leading) { MacColumnDivider() }
         #else
-        .background(theme.background)
+        // Panes are panels on the ground, with it between them; anything alone is the page itself.
+        .background((kind == 0 ? theme.background : theme.surface).ignoresSafeArea())
         #endif
     }
 }
@@ -1053,28 +1051,13 @@ private struct ScrollWhenTall: ViewModifier {
     }
 }
 
-/// What the sidebar stands on. iPhone and iPad: glass that floats over the ground, tinted,
-/// blurred, with a lit rim. The Mac: the window's own sidebar, edge to edge and under the
-/// window's buttons (the split's `.sidebar` background), as a Mac app's is.
+#if targetEnvironment(macCatalyst)
+/// What the Mac's sidebar stands on: ah's ground, edge to edge and up under the title bar, where the
+/// window's buttons sit in its corner; the detail beside it is the raised surface, a hairline
+/// between them.
 private struct SidebarGround: ViewModifier {
     @Environment(\.theme) private var theme
 
-    func body(content: Content) -> some View {
-        #if targetEnvironment(macCatalyst)
-        // ah's ground, edge to edge and up under the title bar, where the window's buttons sit
-        // in its corner; the detail beside it is the raised surface, a hairline between them.
-        content.background(theme.background.ignoresSafeArea())
-        #else
-        content
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(theme.glassTint)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .white.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
-                    .shadow(color: theme.shadow, radius: 20, y: 10)
-            }
-            .padding(8)
-            .background(theme.background.ignoresSafeArea())
-        #endif
-    }
+    func body(content: Content) -> some View { content.background(theme.background.ignoresSafeArea()) }
 }
+#endif

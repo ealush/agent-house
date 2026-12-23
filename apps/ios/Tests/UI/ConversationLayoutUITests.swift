@@ -152,16 +152,17 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("the box tapped after the menus")
     }
 
-    /// 29. "Continue … from <device>" over the Inbox, where another device has a session open,
-    /// opens that session when tapped (it was there and did nothing; the session's row did).
+    /// 29. A session another device has open says so on its own row, and opens from it.
     func test29ContinueFromAnotherDeviceOpensTheSession() async throws {
         try await host.focus(Self.other, device: "Desk Mac")
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
-        let banner = app.buttons["Continue “\(Self.other)” from Desk Mac"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 15), "no Continue banner for the Mac's session")
-        banner.tap()
-        XCTAssertTrue(composer.waitForExistence(timeout: 10), "the Continue banner didn't open \(Self.other)")
-        keep("continued")
+        let row = app.buttons["session:\(Self.other)"].firstMatch
+        for _ in 0..<8 where !row.isHittable { app.swipeUp() }
+        let said = expectation(for: NSPredicate(format: "label CONTAINS 'Open on Desk Mac'"), evaluatedWith: row)
+        await fulfillment(of: [said], timeout: 15)
+        keep("open-elsewhere")
+        row.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "its row didn't open \(Self.other)")
         XCTAssertTrue(app.staticTexts[Self.other].firstMatch.exists, "the session opened isn't \(Self.other)")
     }
 

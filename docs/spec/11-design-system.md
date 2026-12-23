@@ -208,7 +208,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 - **One mark a row, at its end.** Needs you: the filled pink label. Working: a small turning
   cyan ring and how long. Finished and not yet seen: a green dot and a bolder name. Stopped on a
-  limit, or its machine gone: the word on its tint. Idle: no mark. The ring becomes the dot in
+  limit: the word on its tint. Idle: no mark. The ring becomes the dot in
   140 ms where it stood; Reduce Motion fades it.
 - **No idle, in words either**: a session's subtitle, menus and the palette say what it's doing
   only when it's doing something. VoiceOver still says every row's state, and "idle" still finds
@@ -250,3 +250,35 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
   answers at once. (Keys: half a second, and never one that was down before.)
+
+## DS-12 · The app's Inbox: what wants attention — shipped
+
+- **Needs you, Held up, Working, Finished, then "6 quiet"**, the Mac's groups: *Held up* is a
+  session at its plan's limit, or with messages that weren't sent or wait in it at rest; *Finished*
+  hasn't been seen since. The quiet ones are one row, opened by a tap. It starts closed beside a
+  sidebar, which lists them anyway, and open where there's none (a phone, an iPad with its sidebar
+  hidden).
+- **A request that waits its turn is as findable as the open one**: a 64 pt row between hairlines
+  right under the card, its mark in pink when no agent's mark says who asks, and a chevron.
+- **One text edge** (iPad): the title, the headings and every row's name start on one line, 52 pt
+  into the list; marks hang to its left (16 in, 24 wide, 20 on a phone, 12 to the words). A phone's title and
+  headings stand over the marks. In the open request, what it asks and every answer start under its
+  name, "Yes" too, on the line of the names around it; on a phone they have the card's whole width, all on its margin. A session's row is 64 pt with one line under its name; what's
+  only running never takes more room than what's new.
+- **Another device's session** is marked on its own row, a small device and "From iPad"; opening
+  it goes on from there. No banner over the list.
+- **Flat**: rows stand on the page with a hairline between two of them, none over or under a
+  group. Only the open request is raised. Finished shows its three newest, then "4 more". An
+  agent's mark has no tile behind it.
+- **One window** (iPad): the sidebar is the system's bar and list, on the ground, with the page
+  on the surface beside it and one hairline between them; the page runs edge to edge beside it. No panel is framed
+  inside another (split panes keep their frames: several are on screen). New Note, New Session and
+  More are plain bar buttons. Rows are 44 pt, one line; the one that's open has a tint of ink and
+  touch's row corner, so pink there still means "needs you".
+- **A name isn't cut for a label**: where "Needs you" and the whole name don't both fit in a
+  sidebar row, the label is a round "?" in the same pink, with the same words for VoiceOver.
+- **A session on another machine** says which, quietly, where the time stands. One whose machine
+  can't be reached is dimmed and says "Offline" in place of what it's doing.
+- **One of each**: with the sidebar out, New Session and Search are its own. Without it, the page
+  has them: one round New (a tap starts a session, held it offers a note too).
+- **Sessions or Notes** is the system's segmented control, on the title's line.

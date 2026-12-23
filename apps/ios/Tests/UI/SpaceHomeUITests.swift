@@ -20,8 +20,8 @@ final class SpaceHomeUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         let menu = app.buttons["space-menu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "the Space's menu in the bar")
-        let sessions = app.buttons["inbox-show-sessions"].firstMatch
-        let notes = app.buttons["inbox-show-notes"].firstMatch
+        let sessions = app.segmentedControls.buttons["Sessions"].firstMatch
+        let notes = app.segmentedControls.buttons["Notes"].firstMatch
         XCTAssertTrue(sessions.waitForExistence(timeout: 5), "Sessions, by the title")
         XCTAssertTrue(notes.exists, "Notes, beside it")
         XCTAssertLessThan(notes.frame.maxY, window.height * 0.4, "the switch near the top, the sessions right under it")
@@ -164,7 +164,7 @@ final class SpaceHomeUITests: XCTestCase {
     func testNewNoteIsABoxAtTheFoot() throws {
         let (app, space) = try openSpace()
         let window = app.windows.firstMatch.frame
-        let notes = app.buttons["inbox-show-notes"].firstMatch
+        let notes = app.segmentedControls.buttons["Notes"].firstMatch
         XCTAssertTrue(notes.waitForExistence(timeout: 10), "Notes, by the title")
         notes.tap()
         let box = app.buttons["space-notes-new"].firstMatch
@@ -185,7 +185,7 @@ final class SpaceHomeUITests: XCTestCase {
     /// way back. The note is this test's own: it needs none on the demo host.
     func testANoteSaysItsSaved() throws {
         let (app, _) = try openSpace()
-        let notes = app.buttons["inbox-show-notes"].firstMatch
+        let notes = app.segmentedControls.buttons["Notes"].firstMatch
         XCTAssertTrue(notes.waitForExistence(timeout: 10), "Notes, by the title")
         notes.tap()
         let box = app.buttons["space-notes-new"].firstMatch

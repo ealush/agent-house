@@ -483,7 +483,7 @@ struct MacInboxRow: View {
                 VStack(alignment: .leading, spacing: MacSpace.line) {
                     HStack(spacing: 6) {
                         Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text).layoutPriority(1)
-                        Text(words.place.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                        Text(([words.machine].compactMap { $0 } + words.place).joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
                     if let said { Text(said).font(.ah(.callout)).foregroundStyle(theme.muted) }
                 }

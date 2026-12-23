@@ -537,8 +537,8 @@ struct SheetList: ViewModifier {
     }
 }
 
-/// ah's main panel on a big screen: the surface, rounded, inset from the window over the
-/// ground (a phone's content fills the screen).
+/// ah's main panel on a big screen: the surface, edge to edge beside the sidebar (a phone's
+/// content fills the screen on its own ground).
 struct AhPanel: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -551,12 +551,7 @@ struct AhPanel: ViewModifier {
         if sizeClass == .compact {
             content
         } else {
-            content
-                .background(theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, lineWidth: 1))
-                .shadow(color: theme.shadow, radius: 20, y: 10)
-                .padding(8)
+            content.background(theme.surface.ignoresSafeArea())
         }
         #endif
     }
@@ -683,12 +678,16 @@ struct DecisionGround: View {
 
 private struct DecisionCard: ViewModifier {
     @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var insets: EdgeInsets {
         #if targetEnvironment(macCatalyst)
         EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
         #else
-        EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        // On a phone, on the page's margin. An iPad has room for the card to stand out by its own
+        // padding, so its mark and words are on the lines of the rows around it.
+        let side: CGFloat = sizeClass == .regular ? 0 : 16
+        return EdgeInsets(top: 6, leading: side, bottom: 6, trailing: side)
         #endif
     }
 

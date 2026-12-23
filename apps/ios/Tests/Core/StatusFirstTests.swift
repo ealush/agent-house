@@ -24,10 +24,23 @@ private func member(_ uid: String, host: String = "studio", status: String = "bu
     #expect(inbox.waiting.map(\.key) == ["ask"])
     #expect(inbox.visibleKeys(expanded: []) == ["chief", "other", "queue"])
     #expect(inbox.visibleKeys(expanded: ["chief"]) == ["chief", "tests", "other", "queue"])
+    #expect(inbox.quiet.isEmpty || !inbox.quiet.contains { $0.key == "queue" }, "a queue is never folded away")
+    #expect(inbox.visibleKeys(expanded: [], quiet: false).allSatisfy { key in !inbox.quiet.contains { $0.key == key } })
     #expect(inbox.summary(asked: 0) == "", "what needs you has its own heading and count")
     #expect(rows[0].dto.workingSince == 123)
     #expect(rows[1].dto.workingSince == 444)
     #expect(rows[4].dto.workingSince == nil)
+}
+
+@Test func theInboxNamesWhatIsHeldUpApartFromWhatFinished() throws {
+    let rows = try [member("works", status: "busy", queued: 1), member("holds", status: "idle", queued: 1),
+                    member("finished", status: "attention"), member("rests", status: "idle")]
+    let inbox = InboxSections(rows: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
+    #expect(inbox.held.map(\.key) == ["holds"], "messages wait in it and nothing runs")
+    #expect(inbox.running.map(\.key) == ["works"], "a queue behind a running turn goes out by itself")
+    #expect(inbox.finished.map(\.key) == ["finished"])
+    #expect(inbox.quiet.map(\.key) == ["rests"])
+    #expect(inbox.visibleKeys(expanded: [], quiet: false) == ["holds", "works", "finished"])
 }
 
 @Test func theInboxesLineSaysOnlyWhatItsSectionsDont() throws {

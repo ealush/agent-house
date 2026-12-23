@@ -662,6 +662,9 @@ struct StatusMark: View {
     let word: StatusWord
     /// When the turn began: its running time beside the ring.
     var since: Double?
+    /// Beside a name that needs the room: "Needs you" as a question mark in the same pink. A round
+    /// shape with a mark in it, so it's never taken for the green dot.
+    var short = false
     @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 12
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -669,6 +672,14 @@ struct StatusMark: View {
     var body: some View {
         HStack(spacing: 6) {
             switch word {
+            case .needsYou where short:
+                Text("?")
+                    .font(.ah(.caption).weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: size * 4 / 3, height: size * 4 / 3)
+                    .background(theme.accentStrong, in: Circle())
+                    .accessibilityLabel("Needs you")
+                    .help("Needs you")
             case .needsYou, .limited:
                 StateLabel(state: .session(word)).fixedSize()
             case .working:
@@ -1001,8 +1012,9 @@ struct Keycaps: View {
     }
 }
 
-/// An agent's mark (`apps/server/web/logos.tsx`): its own logo on a small mat, an app-icon logo edge
-/// to edge, an agent without one its initial in its tint; a shell is a terminal.
+/// An agent's mark (`apps/server/web/logos.tsx`): its own logo, an app-icon logo edge to edge, an
+/// agent without one its initial in its tint; a shell is a terminal. No mat behind it: in a list
+/// that was one more box on every row.
 struct AgentMark: View {
     let agent: String?
     var size: CGFloat = 22
@@ -1014,35 +1026,32 @@ struct AgentMark: View {
 
     var body: some View {
         let size = (self.size * min(scale, 2)).rounded()
-        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size / 4, style: .continuous)
         Group {
             if let agent, let key = AgentLogo.key(agent) {
                 if AgentLogo.tiles.contains(key) {
-                    Image("Agents/\(key)").resizable().scaledToFill().clipShape(shape)
+                    // As large as a logo drawn in ink beside it reads.
+                    Image("Agents/\(key)").resizable().scaledToFill().clipShape(shape).padding(size * 0.08)
                 } else {
                     // White single-color marks are template images: drawn in ink.
                     Image("Agents/\(key)").resizable().scaledToFit()
                         .foregroundStyle(theme.text)
-                        .padding(bare ? 0 : size * 0.17)
-                        .background(bare ? .clear : theme.tile, in: shape)
+                        .padding(bare ? 0 : size * 0.12)
                 }
             } else if let agent {
                 let tint = AgentLogo.tint(agent)
                 Text(AgentLogo.initial(agent))
-                    .font(.system(size: size * 0.52, weight: .bold, design: .rounded))
+                    .font(.system(size: size * 0.64, weight: .bold, design: .rounded))
                     .foregroundStyle(theme.followsSystem ? Color(uiColor: .dynamic(dark: tint.dark, light: tint.light)) : Color(uiColor: UIColor(hex: theme.palette.isDark ? tint.dark : tint.light)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(theme.tile, in: shape)
             } else {
                 Image(systemName: "terminal")
-                    .font(.system(size: size * (bare ? 0.75 : 0.45), weight: bare ? .medium : .semibold))
+                    .font(.system(size: size * (bare ? 0.75 : 0.6), weight: .medium))
                     .foregroundStyle(theme.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(bare ? .clear : theme.tile, in: shape)
             }
         }
         .frame(width: size, height: size)
-        .overlay { if !bare { shape.strokeBorder(theme.text.opacity(0.06), lineWidth: 0.5) } }
         .accessibilityHidden(true)
     }
 }
