@@ -135,6 +135,70 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await ctx.close();
   });
 
+  await t.test('finished shows its three newest, and the rest behind one line that keeps the keyboard', async () => {
+    const row = (p: Page, name: string) => p.locator('main .rows .row').filter({ has: p.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
+    const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'E' });
+    await reads(page, ['Finished', 'E', 'A', 'B', '2 more'], 'the newest three');
+    assert.match(await page.locator('.section-label').first().innerText(), /5$/, 'the count is all of them');
+    const more = page.locator('.finished-more');
+    await more.click();
+    await reads(page, ['Finished', 'E', 'A', 'B', '2 more', 'C', 'D'], 'opened');
+    await more.click();
+    await row(page, 'E').focus();
+    await page.mouse.move(100, 500);
+    // D is the newest now and E the last: the keyboard waits on the line E went behind.
+    await push({ A: 'attention', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'D' });
+    await reads(page, ['Finished', 'D', 'A', 'B', '2 more'], 'the newest first');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /2 more/, 'on the line that holds E');
+    await row(page, 'A').focus();
+    await push({ A: 'idle', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'D' });
+    await reads(page, ['Finished', 'D', 'B', 'C', '1 more', '1 quiet'], 'A is quiet now');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /1 quiet/, 'on the line that holds A');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('one text edge: headings, titles, questions and answers start on it; a phone gives the card its own margins', async () => {
+    const edge = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return Math.round(r.getBoundingClientRect().left);
+    });
+    for (const width of [1440, 1000]) {
+      const { ctx, page, errors } = await open(browser, dist, { width, height: 900 }, { A: 'waiting', B: 'waiting', C: 'attention' });
+      await page.locator('.need-line').waitFor();
+      const at = await edge(page, 'h1 .title-name');
+      for (const sel of ['.section-name', '.card-title', '.need-title', '.rows .name', '.need-open .ask-panel']) assert.ok(Math.abs((await edge(page, sel)) - at) <= 1, `${width}: ${sel} at ${await edge(page, sel)}, the title at ${at}`);
+      const list = await page.locator('.inbox-lists').evaluate((e) => e.getBoundingClientRect().width);
+      assert.ok(list <= 920, `${list} wide`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+    const { ctx, page } = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting', B: 'attention' });
+    await page.locator('.card-needs').waitFor();
+    const card = (await page.locator('.card-needs').boundingBox())!;
+    assert.deepEqual([card.x, card.width], [16, 361], '16 px on each side');
+    assert.equal(await edge(page, '.need-open .ask-panel'), 32, 'the question starts on the padding, not after the mark');
+    // The mark stands for the agent's name: it's in its tooltip and read aloud, not written beside the title again.
+    const mark = page.locator('.card-needs .card-head .glow');
+    assert.match((await mark.getAttribute('title')) ?? '', /^Claude Code/);
+    assert.match((await mark.locator('.sr-only').textContent()) ?? '', /^Claude Code/);
+    assert.doesNotMatch(await page.locator('.card-needs .card-from').innerText(), /Claude/);
+    for (const m of ['.card-head .chip img', '.rows .row .chip img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
+    await ctx.close();
+  });
+
+  await t.test('phone: the last row scrolls clear of the tab bar', async () => {
+    const many = Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`S${i}`, 'idle' as const]));
+    const { ctx, page } = await open(browser, dist, { width: 393, height: 852 }, many);
+    await page.locator('main .rows .row').last().waitFor();
+    await page.locator('main .page').evaluate((e) => (e.scrollTop = e.scrollHeight));
+    const gap = () => page.evaluate(() => document.querySelector('.tabbar')!.getBoundingClientRect().top - [...document.querySelectorAll('main .rows .row')].at(-1)!.getBoundingClientRect().bottom);
+    assert.ok((await gap()) >= 16, `${await gap()} px between them`);
+    await ctx.close();
+  });
+
   await t.test('the first that needs you is open, the next a line each; the count is one, everywhere', async () => {
     for (const size of [desktop, { width: 393, height: 852 }]) {
       const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting' });

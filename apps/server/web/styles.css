@@ -423,10 +423,10 @@ html {
   min-height: var(--control);
   padding: 4px 10px;
   margin-bottom: 8px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--sunken);
-  color: var(--faint);
+  border-radius: var(--corner-field);
+  border: 0;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--muted);
   text-align: left;
 }
 
@@ -729,7 +729,11 @@ kbd {
   white-space: nowrap;
 }
 
-/* In the one list nothing groups the rows: the Space each is in, quiet beside its title. */
+/* In the one list nothing groups the rows: the Space each is in, quiet beside its title where no pointer has the tooltip. */
+:root:not([data-touch]) .side-space {
+  display: none;
+}
+
 .side-space {
   flex: 0 1 auto;
   min-width: 0;
@@ -776,9 +780,19 @@ kbd {
   border-top: 1px solid var(--line);
 }
 
+/* A row like the ones above it: it starts something, it asks for nothing. */
 .side-foot > .new-btn {
   flex: 1;
+  justify-content: flex-start;
   margin-inline-end: var(--space-4);
+  padding-inline: 10px;
+  border-color: transparent;
+  background: none;
+}
+
+:where(:root:not([data-touch])) .side-foot > .new-btn:hover {
+  border-color: transparent;
+  background: var(--raised);
 }
 
 .side-foot > .icon-btn.on {
@@ -1282,13 +1296,8 @@ a.side-session {
    alone, without pinning a session to keep track of it (status.ts `unseen`). */
 .row.unseen .name,
 .side-session.unseen .name {
-  font-weight: 700;
-  color: var(--text);
-}
-
-/* The sidebar's narrower rows: semibold, as the app's dense rows are. */
-.side-session.unseen .name {
   font-weight: 600;
+  color: var(--text);
 }
 
 /* History is all past conversations, every row quiet: the titles still lead, and only the
@@ -2216,7 +2225,7 @@ a.side-session {
   background: var(--glass-bar-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
+  box-shadow: var(--glass-depth);
   z-index: 10;
   /* A finger on the bar slides between tabs (web/TabBar.tsx); it never scrolls or zooms. */
   touch-action: none;
@@ -2288,7 +2297,7 @@ a.side-session {
   background: var(--glass-bar-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
+  box-shadow: var(--glass-depth);
   color: var(--muted);
   transition: transform var(--dur-1) var(--ease), color var(--dur-1);
 }
@@ -5478,9 +5487,9 @@ a.btn {
     pointer-events: auto;
   }
 
-  /* A finger's row: a session as tall as any list's, a page's name 44pt. */
+  /* A finger's row: one line, so less than a list's two. */
   .side-session {
-    min-height: var(--row);
+    min-height: 48px;
   }
 
   .nav-item {
@@ -10834,7 +10843,7 @@ select:not([multiple]) {
 /* The site theme's active row: a pink wash, and the brand bar for the session on screen. */
 /* Where you are is a neutral tint, never louder than what needs you. */
 .side-glide {
-  border-radius: var(--radius-sm);
+  border-radius: var(--corner-row);
   background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
@@ -11267,6 +11276,16 @@ a:active {
   right: 16px;
   /* Just above the home indicator; a phone without one still keeps it off the edge. */
   bottom: max(var(--safe-pad), 12px);
+}
+
+/* What runs under the bar fades out as it nears the edge, as under an iPhone's: no line shows half behind it. */
+.narrow :is(.main, .under) > .tabdock::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -24px -16px calc(-1 * max(var(--safe-pad), 12px));
+  background: linear-gradient(transparent, var(--bg) 60%);
+  pointer-events: none;
 }
 
 /* The last row scrolls clear of the bar (its 58px, the gap under it, and the home indicator's strip). */
@@ -12233,12 +12252,6 @@ label:has(> input[type='checkbox'][switch]) {
     background: linear-gradient(145deg, var(--accent), var(--accent-strong));
     color: #fff;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 3px 9px color-mix(in srgb, var(--accent) 24%, transparent);
-  }
-
-  .app:not(.narrow) .search {
-    background: color-mix(in srgb, var(--sunken) 78%, transparent);
-    border-color: color-mix(in srgb, var(--text) 9%, transparent);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
   }
 
   .app:not(.narrow) .side-session.visible:not(.on) {

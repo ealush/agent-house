@@ -1399,16 +1399,19 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
   const [uid, busy] = [await uidOf('zz-idle'), await uidOf('zz-busy')];
   const found: string[] = [];
   for (const [device, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 15 Pro'] }]] as const) {
-    // The page's CSP refuses inline scripts: axe is put in for the check only.
-    const ctx = await browser.newContext({ ...opts, bypassCSP: true });
+    // The page's CSP refuses inline scripts: axe is put in for the check only. Reduced motion: a
+    // heading that fades in as a session finishes would be read half way, in a color it doesn't keep.
+    const ctx = await browser.newContext({ ...opts, bypassCSP: true, reducedMotion: 'reduce' });
     const { page, errors } = await open(ctx);
     const check = async (where: string, scope = 'document') => {
       await page.waitForTimeout(400);
       if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: AXE });
       const v = await page.evaluate(async (sel) => {
         const root = sel === 'document' ? document : document.querySelector(sel)!;
-        const r = await (window as unknown as { axe: { run: (n: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[] }> }> }> } }).axe.run(root, { resultTypes: ['violations'] });
-        return r.violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`);
+        const r = await (window as unknown as { axe: { run: (n: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[]; any: Array<{ data?: { fgColor?: string; bgColor?: string; contrastRatio?: number } }> }> }> }> } }).axe.run(root, { resultTypes: ['violations'] });
+        // A contrast says which colors it saw: a page still changing shows in them.
+        const colors = (d?: { fgColor?: string; bgColor?: string; contrastRatio?: number }) => (d?.contrastRatio ? ` (${d.fgColor} on ${d.bgColor}, ${d.contrastRatio}:1)` : '');
+        return r.violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(' ') + colors(n.any[0]?.data)).slice(0, 3).join(', ')}`);
       }, scope);
       found.push(...v.map((x) => `${device} ${where}: ${x}`));
     };

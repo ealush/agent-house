@@ -23,7 +23,7 @@ import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
 import { needsYou, statusWord, unseen } from './status.ts';
-import { placeOf, useFocusFollows, useHeldLayout, type InboxPlace } from './inboxLayout.ts';
+import { FINISHED_SHOWN, placeOf, useFocusFollows, useHeldLayout, type InboxPlace } from './inboxLayout.ts';
 import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
@@ -234,8 +234,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       localStorage.setItem(QUIET_KEY, to);
     } catch {}
   };
+  // Finished: the newest few, and a line for the rest (inboxLayout.ts).
+  const [moreOpen, setMoreOpen] = useState(false);
+  const cut = finished.length > FINISHED_SHOWN ? FINISHED_SHOWN : finished.length;
   const limited = quiet.filter((w) => statusWord(w) === 'limited').length;
-  const order = [by, ...[asking, running, finished, quiet].map((l) => l.map((w) => w.key).join(',')), quietOpen, reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`).join(',')].join('|');
+  const order = [by, ...[asking, running, finished, quiet].map((l) => l.map((w) => w.key).join(',')), quietOpen, moreOpen, reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`).join(',')].join('|');
   const needs = asking.length + cards;
   // What needs you, most urgent first: the first open, each other one line that opens in place.
   const asks: Need[] = [
@@ -253,7 +256,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       title: w.title,
       line: snippet(w),
       at: lastActive(w),
-      card: <AskCard w={w} client={clientFor(w.host)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={onAnswer} />,
+      card: <AskCard inSpace={!!chosen} w={w} client={clientFor(w.host)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={onAnswer} />,
     })),
     ...reviews.map((r): Need => ({
       key: `${r.stackId}:${r.pr}:${r.kind}`,
@@ -512,13 +515,22 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     <SectionLabel first={!needs && !notices && !running.length} flip="h:finished" count={finished.length}>
                       Finished
                     </SectionLabel>
-                    <Rows windows={finished} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
+                    <Rows windows={finished.slice(0, cut)} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
+                    {finished.length > cut && (
+                      <>
+                        <button type="button" className="quiet-toggle finished-more" aria-expanded={moreOpen} data-flip="h:more" data-holds={moreOpen ? undefined : finished.slice(cut).map((w) => w.key).join(' ')} onClick={() => setMoreOpen(!moreOpen)}>
+                          {finished.length - cut} more
+                          <Icon name={moreOpen ? 'chevron-down' : 'chevron-right'} size={14} />
+                        </button>
+                        {moreOpen && <Rows windows={finished.slice(cut)} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />}
+                      </>
+                    )}
                   </>
                 )}
                 {sidebar && !chosen && !needs && !notices && !running.length && !finished.length && quiet.length > 0 && <p className="inbox-clear">Nothing needs you.</p>}
                 {quiet.length > 0 && (
                   <>
-                    <button type="button" className="quiet-toggle" aria-expanded={quietOpen} data-flip="h:quiet" onClick={toggleQuiet}>
+                    <button type="button" className="quiet-toggle" aria-expanded={quietOpen} data-flip="h:quiet" data-holds={quietOpen ? undefined : quiet.map((w) => w.key).join(' ')} onClick={toggleQuiet}>
                       {quiet.length} quiet{limited > 0 ? ` · ${limited} limited` : ''}
                       <Icon name={quietOpen ? 'chevron-down' : 'chevron-right'} size={14} />
                     </button>
@@ -723,10 +735,10 @@ function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?
   );
 }
 
-function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; client: HostApi; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; onAnswer: Props['onAnswer'] }) {
+function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; /** On its Space's own page, which already says it. */ inSpace: boolean; client: HostApi; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; onAnswer: Props['onAnswer'] }) {
   const may = useMayAnswer(w);
   const { color, name } = look(w.agent);
-  const modelLabel = shortModel(w.model);
+  const agent = [name, shortModel(w.model)].filter(Boolean).join(' ');
   const ask = w.ask;
   // Answerable right here: the agent's questions, the rows of its picker, or the
   // screen in front of its prompt (its link, code and box).
@@ -750,10 +762,12 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
       }}
     >
       <div className="card-head">
-        <span className="glow">
+        {/* The mark says which agent it is; its name and model are in the tooltip, and read aloud. */}
+        <span className="glow" title={agent || undefined}>
           <span className="chip">
-            <AgentLogo id={w.agent} />
+            <AgentLogo id={w.agent} size={narrow ? 20 : 15} />
           </span>
+          {agent && <span className="sr-only">{agent}</span>}
         </span>
         <a
           className="card-title"
@@ -768,7 +782,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
           <bdi>{w.title}</bdi>
         </a>
         <FromDevice session={w.key} words={!narrow} />
-        <span className="meta card-from">{[where(w, machineNote(w, multiHost)), narrow ? null : [name, modelLabel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
+        <span className="meta card-from">{inSpace ? [machineNote(w, multiHost), w.project].filter(Boolean).join(' · ') : where(w, machineNote(w, multiHost))}</span>
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
@@ -916,7 +930,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
           {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff)) : {})}
         >
           <span className="chip">
-            <AgentLogo id={w.agent} />
+            <AgentLogo id={w.agent} size={narrow ? 20 : 16} />
           </span>
           {narrow ? (
             <>

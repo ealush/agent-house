@@ -107,7 +107,10 @@ test('desktop: the sidebar lists the latest message first, and Settings can grou
     await isAt('Active last');
     assert.deepEqual(await order(), ['Active last', 'Opened first']);
     assert.equal(await page.locator('.sidebar .side-block .side-label').count(), 0, 'one list: no block headers');
-    assert.ok(await page.locator('.sidebar .side-session .side-space').count() > 0, 'each row says which Space or project it is in');
+    const project = await page.locator('.sidebar .side-session', { hasText: 'Active last' }).locator('.side-space').textContent();
+    assert.ok(project, 'each row knows which Space or project it is in');
+    assert.match((await page.locator('.sidebar .side-session', { hasText: 'Active last' }).getAttribute('title'))!, new RegExp(`\\n${project} · `), 'and says so in its tooltip');
+    assert.equal(await page.locator('.sidebar .side-session .side-space:visible').count(), 0, 'not after every title, with a pointer');
     await shot(page, `sidebar-recent-1440-${theme}.png`);
     // Kept on this device.
     await page.reload({ waitUntil: 'networkidle' });
