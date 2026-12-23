@@ -53,17 +53,20 @@ export async function hostBack(): Promise<void> {
  * took the chunk: main.tsx reloads for the new build), and throws as before.
  */
 export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  return lazy(async () => {
-    for (;;) {
-      try {
-        const m = await load();
-        // A failure main.tsx took over (`vite:preloadError`) arrives as nothing at all.
-        if (!m?.default) throw new Error("this part of the page didn't load");
-        return m;
-      } catch (e) {
-        if (await hostAnswers()) throw e;
-        await hostBack();
-      }
+  return lazy(() => loadRetry(load, (m) => !!m?.default));
+}
+
+/** The same wait for a part a component holds itself (Inbox.tsx's Space page). `whole`: it really arrived. */
+export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => boolean): Promise<M> {
+  for (;;) {
+    try {
+      const m = await load();
+      // A failure main.tsx took over (`vite:preloadError`) arrives as nothing at all.
+      if (!whole(m)) throw new Error("this part of the page didn't load");
+      return m;
+    } catch (e) {
+      if (await hostAnswers()) throw e;
+      await hostBack();
     }
-  });
+  }
 }

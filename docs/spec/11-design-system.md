@@ -42,18 +42,35 @@ ground, pink cursor) use the same values.
 
 ## DS-3 · Scales (enforced by `test/design.test.ts`)
 
-- **Type**: 11, 12, 13, 14, 15, 16, 17, 20, 22, 24, 28 px. Large titles on
-  root pages with the pink full stop ("Inbox."). Tabular figures for counts
-  and times; balanced headings.
+- **Type**: 11, 12, 13, 14, 15, 16, 17, 20, 22, 24, 28 px, at most four on a
+  screen, nothing people read under 12. A pointer's body is 14/20, a finger's 16.
+  Page titles are 24 (28 on a phone) with the pink full stop ("Inbox."). Hierarchy
+  comes from weight and ink before size. Tabular figures for counts and times;
+  balanced headings.
+- **Space**: 4, 8, 12, 16, 24, 32, 48 (`--space-*`). Inside a group is always
+  tighter than between groups. Titles, headings, cards and a row's words share
+  one text edge.
+- **Measure**: prose about 740 px (`--measure-prose`), lists, settings and forms
+  920 px (`--measure-list`). A page with a second pane sets its own
+  `--page-measure`. A wider window gets air, not longer lines.
 - **Weight**: 400, 500, 600, 700.
-- **Radius**: 0, 2, 4, 6, 8, 10, 12, 16, 999. Concentric corners come from
+- **Radius**: 0, 2, 4, 6, 8, 10, 12, 14 (a row under a finger), 16, 20 (a card under one), 24 (the
+  message box once it grows), 999. Concentric corners come from
   padding, not new radii.
-- **Targets**: no control under 32 px anywhere (smoke test on desktop, iPad,
-  iPhone); 44 pt on a phone.
+- **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
+  desktop, iPad, iPhone); 44 pt is what a finger's own controls aim for. `--control` (32 / 44) is a control's height,
+  `--row` (36 / 60) a list row's: by the pointer, not the window's width.
+- **Case**: sentence case. No ALL CAPS and no underlined headings.
 
 ## DS-4 · Material
 
-- **Glass** for floating chrome (sidebar, tab bar, bar buttons, nav
+- **Frame**: a desktop window runs edge to edge: the sidebar on the ground colour,
+  one hairline, the page on the surface: every page, a conversation, New session and
+  their headers alike, so opening a session never changes the ground (`--canvas`). On a
+  phone everything is on the ground colour, sheets on the surface. A terminal keeps its
+  theme's. No gutters round rounded panels. Raised
+  surfaces are for decisions, inputs and what floats.
+- **Glass** for floating chrome (the sidebar slid over a page, tab bar, bar buttons, nav
   capsules, menus): translucent `--glass-fill`, live `--glass-blur`,
   `--glass-depth` for thin inset edges before the elevation shadow. Never
   paint a rim gradient under a translucent fill: `border-box` also covers
@@ -76,7 +93,41 @@ motion leaves only a 1 ms scrim fade.
 
 ## DS-6 · Components (as built)
 
-Buttons (primary pink, secondary outline, ghost, danger, icon, glass circle),
+The parts every page is made of, one component each:
+
+- **Page header** (`PageHead`): the title, what can be done here at its end, and a
+  line under it only for something that changes. What a page is for belongs in its
+  empty state.
+- **Section heading** (`SectionLabel`): 13 px, semibold, quiet, no colour. The rows
+  carry the state.
+- **New button** (`NewButton`): the same quiet raised button with a plus on every
+  page, its shortcut in the tooltip; a round plus on a phone.
+- **Status mark** (`StatusMark`): one per session per row, at the row's end. Idle:
+  nothing. Working: the moving cyan ring and the time. Finished and unseen: a green
+  dot and a bolder title. Needs you: the filled pink pill; in a
+  sidebar without room for it and the title, a round pink "?" with the same name, because a title
+  is never cut for its label. Limited and offline (its
+  machine can't be reached; the row is dimmed): a quiet word. Uncommitted changes are said where they can be acted on, not as a dot.
+- **Focus**: one ring, 2 px in the page's ink and 2 px clear, on the thing itself; inside its
+  edge where something clips it. Never pink, never round a whole card. A click leaves none: a
+  text box then has its caret, and is ringed only when Tab brought the keyboard. In an open
+  menu and a list you type into, the lit row is where the keyboard is.
+- **List row** (`ListRow`): one line and actions on hover or focus for a pointer; two
+  lines and a ··· for a finger. Selected is a neutral tint.
+- **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
+  Settings' sections), so it never covers a neighbour. Not for the control you just
+  pressed, until the pointer leaves it.
+- **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
+  wide in the bottom corner, above the composer or any page action there (`corner.ts`); on
+  a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a
+  nudge that a session needs you stays until it doesn't. None for the session on screen.
+- **Menu** (`AhMenu`): lines up with what opened it (a title's with its start, a row's
+  ··· with its end), near solid, the current item a neutral tint, what can't be undone
+  last and after a line. Sentence case.
+- **Palette and switcher**: one shell. Commands are one line; what the current one does is
+  said once, in the footer. The path shows only inside a category.
+
+The rest: buttons (primary pink, secondary outline, ghost, danger, icon, glass circle),
 segmented control (capsule, lens thumb, slide to choose), chips, status pill
 (the UI face, a capsule, one tint per status; only *needs you* filled), tags
 (agent, model, project: names in the UI face), status dot, keycap, agent mark,

@@ -10,16 +10,11 @@ html,
 body,
 #root {
   font-family: var(--ui);
-  line-height: 1.5;
+  line-height: calc(20 / 14);
 }
 
 ::selection {
   background: color-mix(in srgb, var(--brand) 30%, transparent);
-}
-
-:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
@@ -43,7 +38,7 @@ body,
    at the end of a page title: <h1 class="page-title">Inbox<span class="period">.</span></h1>
    (Named .period because .dot is already the app's status dot.) */
 .brand-name {
-  font-size: var(--type-22);
+  font-size: var(--type-20);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -57,8 +52,8 @@ body,
 
 .page-title {
   margin: 0;
-  font-size: clamp(calc(36rem / 14), 4vw, calc(52rem / 14));
-  line-height: 1.05;
+  font-size: var(--type-24);
+  line-height: 1.2;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -66,88 +61,189 @@ body,
 .tagline {
   max-width: 64ch;
   margin: 4px 0 0;
-  font-size: var(--type-17);
+  font-size: var(--type-14);
   font-weight: 400;
-  letter-spacing: -0.01em;
   color: var(--muted);
 }
 
-/* Section headings: the site's CODE / TALKS treatment. State lives in the
-   count and the rows, so every heading keeps the same pink underline. */
+/* Section headings: small, semibold and quiet, in sentence case. The rows under one carry the
+   state, so no heading has a colour of its own. A heading sits nearer its list than the list above. */
 .section-label,
 .section-label.waiting,
 .section-label.busy {
   width: fit-content;
-  margin: 40px 0 14px;
-  padding-bottom: 5px;
-  border-bottom: 2px solid var(--brand);
-  font-size: var(--type-15);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text);
+  margin: var(--space-24) 0 var(--space-8);
+  font-size: var(--type-12);
+  font-weight: 600;
+  color: var(--muted);
 }
 .section-label.first {
   margin-top: 0;
 }
+.section-label .count {
+  font: inherit;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+/* A heading with something to do at its end (PageHead.tsx SectionLabel's action). */
+.section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-height: var(--control);
+  margin: var(--space-16) 0 var(--space-4);
+}
+.section-row.first {
+  margin-top: 0;
+}
+.section-row > .section-label {
+  margin: 0;
+}
 
 .side-label {
+  padding-top: var(--space-16);
   font-size: var(--type-12);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
   color: var(--muted);
 }
 
 /* Tabs and segmented choices read as underlined labels. Put .tab-underline on
    the button and aria-selected / aria-pressed does the rest. */
-.tab-underline {
-  height: 36px;
-  min-width: 32px;
-  padding: 0 2px;
-  border: 0;
-  background: none;
-  font-size: var(--type-12);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.tab-underline[aria-selected='true'],
-.tab-underline[aria-pressed='true'] {
-  color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--brand);
-}
 
-/* List rows: hairline divider, pink tint and a 4px nudge on hover. */
+/* List rows (ListRow.tsx): one line for a pointer, two for a finger. No rules between them: the
+   space and the tint under the pointer tell them apart. A row's own inset is let out of the list,
+   so its words start on the page's text edge, under the title and the headings. */
+.list-rows {
+  --row-inset: 10px;
+  list-style: none;
+  margin: 0 calc(-1 * var(--row-inset));
+  padding: 0;
+}
 .list-row {
+  position: relative;
+  border-radius: var(--radius);
+}
+.list-row-main {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  gap: var(--space-12);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--row);
+  padding: 4px var(--row-inset, 10px);
+  border: 0;
+  border-radius: inherit;
+  background: none;
   color: var(--text);
+  text-align: start;
   text-decoration: none;
-  transition: background-color var(--dur-2), transform var(--dur-2);
+}
+.list-row-main:focus-visible {
+  outline-offset: -2px;
 }
 :where(:root:not([data-touch])) .list-row:hover {
-  background: var(--accent-bg);
-  transform: translateX(4px);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
-.list-row .title {
-  font-size: var(--type-16);
-  font-weight: 500;
+.list-row.on {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
 }
-.list-row .extra {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: var(--type-13);
+.list-row-lead {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
   color: var(--muted);
-  white-space: nowrap;
+}
+.list-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+}
+.list-row-title {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-row-main.unseen .list-row-title {
+  font-weight: 600;
+}
+.list-row-sub {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-13);
+  color: var(--muted);
+}
+.list-row-trail {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--type-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+/* Over the row's end, so they never take the title's room; the trail gives way to them. */
+.list-row-acts {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+:where(:root:not([data-touch])) .list-row:hover > .list-row-acts,
+.list-row:focus-within > .list-row-acts,
+.list-row > .list-row-acts:has([aria-expanded='true']) {
+  opacity: 1;
+  pointer-events: auto;
+}
+:where(:root:not([data-touch])) .list-row:hover:has(> .list-row-acts) .list-row-trail,
+.list-row:focus-within:has(> .list-row-acts) .list-row-trail,
+.list-row:has(> .list-row-acts [aria-expanded='true']) .list-row-trail {
+  visibility: hidden;
+}
+@media (pointer: coarse) {
+  .list-row-main {
+    padding-block: 8px;
+  }
+  .list-row-text {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .list-row-title {
+    font-size: var(--type-16);
+  }
+  .list-row-sub {
+    flex: none;
+    font-size: var(--type-14);
+  }
+  .list-row-acts > :not(.list-row-more) {
+    display: none;
+  }
+  .list-row > .list-row-acts:has(> .list-row-more) {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .list-row:has(> .list-row-acts > .list-row-more) {
+    display: flex;
+    align-items: center;
+  }
+  .list-row:has(> .list-row-acts > .list-row-more) .list-row-trail {
+    visibility: visible;
+  }
 }
 
 /* Tags: quiet facts beside a title (agent, model, project, a PR number). Names
@@ -235,10 +331,10 @@ button.pill {
 
 /* "Needs you" card. */
 .card-needs {
-  padding: 24px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius);
-  background: var(--accent-bg);
+  padding: 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--ask-ground);
 }
 
 /* The avatar glow: wrap any round mark in .glow to give it the site's
@@ -274,17 +370,6 @@ button.pill {
 }
 
 /* Working dot. */
-.pulse-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--cyan);
-  animation: ah-pulse var(--dur-breathe) ease-in-out infinite;
-}
-@keyframes ah-pulse {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
-}
 
 /* Prose links (markdown, GUI transcript): the site's bio links. */
 .md a,
@@ -306,18 +391,15 @@ button.pill {
 
 .nav-item,
 .side-session {
-  border-radius: var(--radius-sm);
+  border-radius: var(--corner-row);
+}
+/* A list's marks stand on the list's own ground. */
+:is(.row, .side-session, .need-line) > .chip {
+  background: none;
 }
 .nav-item.on {
-  background: var(--accent-bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
-}
-.nav-item.on svg {
-  color: var(--accent);
-}
-.side-session.on {
-  background: var(--accent-bg);
-  box-shadow: inset 2px 0 0 var(--brand);
 }
 
 .btn.primary {
@@ -336,47 +418,19 @@ button.pill {
 
 /* Page titles sit inside .page-head, whose h1 rule would otherwise win. */
 .page-head .page-title {
-  font-size: clamp(2.25rem, 4vw, 3.25rem);
+  font-size: var(--type-24);
 }
 
 /* Session rows get the design's hover tint. They don't move under the pointer:
    a 4px nudge shifted every label of the row as the pointer crossed it, which
    no Mac list does. */
 :where(:root:not([data-touch])) .row:hover {
-  background: var(--accent-bg);
+  background: var(--line);
 }
 @media (hover: hover) {
   .row {
     transition: background-color var(--dur-2);
   }
-}
-
-/* Column headers share the session-row grid so every label sits over its column. */
-.list-head {
-  display: grid;
-  grid-template-columns: 24px minmax(160px, 1.1fr) minmax(0, 1.4fr) 13rem 72px;
-  gap: 0 14px;
-  padding: 0 10px 6px;
-  font-size: var(--type-12);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.list-head > :last-child {
-  text-align: right;
-}
-
-/* Waiting-card chips lay out as a trailing chip row. */
-.card-foot .meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  justify-content: flex-end;
-  white-space: normal;
 }
 
 /* Underlined tabs carry no side padding of their own, so the tab strip needs
@@ -385,45 +439,28 @@ button.pill {
   gap: 0.25rem 1.25rem;
 }
 
-/* Desktop GUI/Terminal switch: plain underlined labels, like the design. */
-.view-tabs {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem 1.25rem;
-}
-
-/* Narrow (phone): smaller title, pink active tab, calmer waiting card. */
+/* Narrow (phone): a large title, pink active tab, calmer waiting card. */
 .narrow .page-head .page-title {
-  font-size: clamp(1.75rem, 8vw, 2.25rem);
+  font-size: var(--type-28);
 }
 .narrow .card-needs {
-  padding: 1rem;
-}
-/* A phone's sections sit closer: the underline already separates them. */
-.narrow .section-label {
-  margin-top: 28px;
-}
-.narrow .section-label.first {
-  margin-top: 0;
+  padding: 16px;
 }
 .tabbar button.on {
-  background: var(--accent-bg);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--accent);
 }
 
 /* ---------- motion */
 
 @media (prefers-reduced-motion: reduce) {
-  .glow::before,
-  .pulse-dot {
+  .glow::before {
     animation: none;
   }
-  .list-row,
   .row,
   .tag {
     transition: none;
   }
-  :where(:root:not([data-touch])) .list-row:hover,
   :where(:root:not([data-touch])) .row:hover {
     transform: none;
   }
@@ -439,6 +476,79 @@ button.pill {
   font-variant-numeric: tabular-nums;
   border: 0;
   flex: none;
+}
+/* A word is lowercase in the code (status.ts) and a sentence's on the page. */
+.state-label,
+.status-word {
+  display: inline-block;
+}
+.state-label::first-letter,
+.status-word::first-letter {
+  text-transform: uppercase;
+}
+/* A session's one mark at a row's end (states.tsx StatusMark). */
+.status-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+/* A sidebar row that needs you says so in words: color alone doesn't. */
+.need-label {
+  /* The title comes first: this gives way to it, down to the round "?". */
+  flex: 0 99999 var(--need-room);
+  --need-room: 6.4em;
+  min-width: 16px;
+  container-type: inline-size;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  height: 20px;
+  font-size: var(--type-12);
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.need-word,
+.need-mark {
+  flex: none;
+  border-radius: var(--radius-full);
+  background: var(--accent-strong);
+  color: var(--accent-ink);
+}
+.need-word {
+  padding: 0 7px;
+}
+.need-mark {
+  display: none;
+  width: 16px;
+  text-align: center;
+  line-height: 16px;
+}
+@container (max-width: 6.3em) {
+  /* Out of sight, still in the row's name. */
+  .need-word {
+    position: absolute;
+    width: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .need-mark {
+    display: block;
+  }
+}
+.side-session:has(> .need-label) > .side-text {
+  flex: 1 1 auto;
+}
+.status-word {
+  flex: none;
+  font-size: var(--type-12);
+  font-weight: 500;
+  color: var(--muted);
+}
+.status-word[data-tone='limited'] {
+  color: var(--status-limited-ink, var(--limited));
 }
 .state-label[data-tone="request"] {
   color: var(--status-request-ink, var(--accent-ink));
@@ -501,99 +611,283 @@ button.pill {
   gap: 6px;
 }
 
-/* Status-first Inbox. The same tracks serve headings and rows at normal text sizes. */
-.mission-inbox {
-  --session-columns: 24px minmax(0, 1.05fr) minmax(0, 1.3fr) minmax(0, 1fr) 6.5rem 6.5rem 5rem;
-}
-.mission-inbox .page-head {
-  align-items: center;
-  margin-bottom: 14px;
-}
-.mission-inbox .page-head .page-title {
-  font-size: var(--type-28);
-}
-.mission-inbox .tagline {
-  font-size: var(--type-14);
-}
-.mission-inbox .section-label {
-  letter-spacing: normal;
-  text-transform: none;
-  border: none;
-  padding: 0;
-  margin: 18px 0 8px;
-  font-weight: 600;
-}
-.mission-inbox .section-label.waiting {
-  color: var(--accent);
-}
-.mission-inbox .section-label.busy {
-  color: var(--run);
-}
-.mission-inbox .requests {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
-  gap: 10px;
-}
+/* The Inbox: what needs you, what works, what finished; the rest behind one line. */
 .requests .card-needs {
-  padding: 12px 16px;
-  gap: 6px;
+  gap: 0;
 }
-.requests .card-needs .glow::before {
+/* 12 px from what it asks to what you can answer. */
+.requests .card-needs > * + * {
+  margin-top: 12px;
+}
+.requests .card-needs > .card-head + * {
+  margin-top: 4px;
+}
+.requests .glow::before {
   content: none;
 }
-.requests .card-needs .card-foot {
-  margin-top: 0;
+/* One text edge down a wide page: the title, the headings, every row, question and answer start on it,
+   and the marks hang in 32 px before it. A phone has no room for that: its card keeps the page's 16 px
+   margins, with the mark on the title's line only. */
+.app:not(.narrow) .page.mission-inbox {
+  padding-inline-start: max(56px, calc((100% - var(--page-measure, var(--measure-list))) / 2));
+}
+.requests .card-head {
+  gap: 8px;
+}
+.requests {
+  gap: 0;
+}
+.requests .card-needs {
+  border-radius: var(--corner-card);
+}
+.app:not(.narrow) .requests .card-needs {
+  margin: 0 -16px 0 -48px;
+}
+.app:not(.narrow) .requests .card-needs > :not(.card-head) {
+  margin-inline-start: 32px;
+}
+.requests .need-open + .need-open {
+  margin-top: 12px;
+}
+/* The mark sits on the title's own line, with no plate round it. */
+.requests .card-head .chip {
+  width: 24px;
+  height: 20px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.requests .card-title {
+  font-size: var(--type-14);
+  font-weight: 600;
+  min-height: 24px;
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .requests .ask-summary .card-kind:has(~ .ask-asked) {
   display: none;
 }
-.requests .ask-panel.compact .ask-options {
-  flex-direction: row;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.requests .ask-options .ask-option {
-  flex: 1 1 8rem;
+/* Where it is and who asks, quiet beside the time. */
+.card-from {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-12);
+  line-height: 24px;
+  /* Room for its link's focus ring inside what it clips. */
+  margin: -4px;
+  padding: 4px;
 }
-@container page (min-width: 55em) {
-  .requests .card-needs:only-child:has(.ask-options):has(.ask-asked) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-    column-gap: 20px;
-    align-items: center;
-  }
-  .requests .card-needs:only-child:has(.ask-options):has(.ask-asked) .card-foot {
-    grid-column: 1;
-    grid-row: 2;
-    flex-wrap: wrap;
-  }
+.requests .card-age {
+  font-size: var(--type-12);
+  line-height: 24px;
 }
-.app:not(.narrow) .mission-inbox .list-head,
-.app:not(.narrow) .rows .session-entry-link {
-  grid-template-columns: var(--session-columns);
-  column-gap: 12px;
+.card-from .linkish {
+  font-size: inherit;
 }
-.mission-inbox .list-head {
-  font-size: var(--type-13);
-  letter-spacing: normal;
-  text-transform: none;
+.card-until {
+  color: var(--muted);
+  font-size: var(--type-12);
+  margin-inline-start: auto;
 }
-.mission-inbox .session-entry-link .where {
+a.card-title {
+  color: inherit;
+  text-decoration: none;
+}
+:where(:root:not([data-touch])) a.card-title:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+/* A long title: two lines, then an ellipsis; its mark, place and time stay on the first. */
+.mission-inbox .card-needs .card-title,
+.narrow .mission-inbox .row .stack .name,
+.narrow .need-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mission-inbox .card-needs .card-head:has(> .card-from) {
+  align-items: flex-start;
+}
+/* A finger's list is read further off: titles as iOS sets them, what's under them a step down. */
+:is(.narrow, [data-touch]) .mission-inbox :is(.row .name, .need-title, .card-title) {
+  font-size: var(--type-16);
+}
+/* The next ones: a plain line each between hairlines, until you open it or answer the one before. */
+.need-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  text-align: start;
+}
+:where(:root:not([data-touch])) .need-line:hover {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.need-line .chip {
+  flex: none;
+  width: 24px;
+  height: 20px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.need-title {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.need-ask {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
   font-size: var(--type-13);
 }
-.app:not(.narrow) .rows .session-entry-link .meta {
-  justify-content: flex-start;
+.need-line > .card-age {
+  margin-inline-start: auto;
+}
+.narrow .need-line {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  min-height: 64px;
+  padding: 8px 0;
+}
+.narrow .need-title {
+  max-width: none;
+}
+.narrow .need-ask {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+.inbox-clear {
+  margin: 0;
+  color: var(--muted);
+}
+.quiet-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  margin: 16px 0 0 -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: var(--type-12);
+  font-weight: 600;
+}
+.inbox-lists .quiet-toggle.finished-more {
+  margin-top: 0;
+}
+:where(:root:not([data-touch])) .quiet-toggle:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+.quiet-toggle + .rows {
+  margin-top: 0;
+}
+/* A pointer's row: what it is and what it last said; at the end, where it is, its one mark and time. */
+.app:not(.narrow) .rows .session-entry-link {
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  column-gap: 8px;
+  min-height: 48px;
+  padding: 4px 10px;
+}
+.app:not(.narrow) .rows .session-entry-link:is(.quiet, .one) {
+  min-height: var(--row);
+  padding-block: 4px;
+}
+.session-entry-link .where {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-12);
 }
 .session-entry-link .when {
+  font-size: var(--type-12);
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
+  gap: 8px;
+}
+.app:not(.narrow) .session-entry-link .age {
+  min-width: 2rem;
+}
+[data-touch] .app:not(.narrow) .rows .session-entry-link:not(.quiet, .one) {
+  min-height: 64px;
+}
+[data-touch] .need-line {
+  min-height: 64px;
+}
+/* A finger's 44 px, with its words as far from the rows above and under them as a heading's are. */
+[data-touch] .quiet-toggle {
+  min-height: 44px;
+  margin-top: 12px;
+}
+[data-touch] .quiet-toggle + .rows {
+  margin-top: -8px;
+}
+/* A hairline runs from the text's edge to the times'. */
+.app:not(.narrow) :is(.rows .session-entry-link, .need-line, .mission-inbox .history-row) {
+  position: relative;
+  border-bottom-color: transparent;
+}
+.app:not(.narrow) :is(.rows .session-entry-link, .need-line, .mission-inbox .history-row)::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px -1px 42px;
+  border-bottom: 1px solid var(--line);
+}
+/* The marks hang before the headings' edge; the row's own ground reaches past them. */
+.app:not(.narrow) .mission-inbox :is(.inbox-lists .rows:not(.team-rows), .search-lists .rows) {
+  margin-inline: -42px -10px;
+}
+/* What you type into is lit by the page's ink: pink is for what needs you. */
+.inbox-search input {
+  border-radius: var(--corner-field);
+}
+/* Past conversations found by a search stand on the same two edges. */
+.app:not(.narrow) .mission-inbox .history-row {
+  column-gap: 8px;
+}
+.narrow .mission-inbox .history-row {
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+  padding-inline: 0;
+}
+.narrow .mission-inbox .history-row > .chip {
+  width: 20px;
+}
+.app:not(.narrow) .need-line {
+  gap: 8px;
+  width: calc(100% + 52px);
+  margin-inline: -42px -10px;
+  padding-inline: 10px;
 }
 :where(:root:not([data-touch])) .session-entry-link:hover {
   background: var(--raised);
@@ -630,49 +924,49 @@ button.pill {
 .team-rows .session-entry-link {
   padding-inline-start: 20px;
 }
-.narrow .mission-inbox .page-head {
-  align-items: flex-start;
-}
 .narrow .mission-inbox .page-head .tagline {
   font-size: var(--type-13);
   line-height: 1.4;
 }
-.narrow .mission-inbox .section-label {
-  margin-top: 12px;
+.narrow .mission-inbox .section-label:not(.first) {
+  margin-top: 24px;
 }
-.narrow .mission-inbox .card-needs {
-  padding: 10px 12px;
+/* Plain rows between hairlines, as the requests are: only the open one has a surface. */
+.narrow .mission-inbox .rows {
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
+.narrow .mission-inbox .rows .session-entry-link {
+  padding-inline: 0;
+  border-bottom: 1px solid var(--line);
+}
+/* Its mark and title are on the requests' own two edges. */
 .narrow .session-entry-link {
-  padding: 9px 10px;
-  gap: 8px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  min-height: 60px;
+  padding: 8px 16px;
+  gap: 12px;
+}
+.narrow :is(.session-entry-link, .need-line) > .chip,
+.narrow .requests .card-head .chip {
+  width: 20px;
+  height: 24px;
+}
+/* Beside a title of 17 a mark is 20. */
+.narrow .mission-inbox .chip > :is(svg, img, .letter-mark) {
+  width: 20px;
+  height: 20px;
 }
 .narrow .team-disclosure {
   min-height: 44px;
 }
-@container page (max-width: 46em) {
-  .app:not(.narrow) .rows a.row.session-entry-link {
-    grid-template-columns: 24px minmax(0, 1fr) auto;
-    grid-template-areas: 'chip name when' '. detail detail' '. where where' '. meta queued';
-  }
-  .session-entry-link .where { grid-area: where; }
-  .session-entry-link .message-count { grid-area: queued; }
-}
-.side-session .side-state {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.side-state .dot { display: block; }
-.side-state .state-label,
-.side-state .queue-count {
+.side-session .working-time {
   font-size: var(--type-12);
-  padding: 1px 6px;
 }
-.side-state .working-time { font-size: var(--type-12); }
-.requests .ask-panel.compact .ask-option {
-  min-height: 44px;
+/* On the open session's ground the working color alone is too faint in the light theme (4.0:1). */
+.side-session.on .working-time {
+  color: color-mix(in srgb, var(--run) 75%, var(--text));
 }
 .team-disclosure {
   background: none;
@@ -709,58 +1003,6 @@ button.pill {
 .queue-tray .queue-title {
   color: var(--text);
 }
-.message-box .popover-wrap:has(> .recent-prompts) > .popover.up {
-  left: 0;
-  bottom: calc(100% + 8px);
-  max-width: 100%;
-}
-.message-box .prompt-list {
-  max-height: min(40vh, 22rem);
-  overflow-y: auto;
-  width: min(24rem, 100%);
-}
-.prompt-list bdi {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.composer.message-box .send-btn:not(.waiting, [aria-disabled="true"]),
-:where(:root:not([data-touch])) .composer.message-box .send-btn:not(.waiting, [aria-disabled="true"]):hover {
-  background-color: var(--text);
-  color: var(--surface);
-}
-.message-box:focus-within {
-  outline: 1px solid var(--text-2);
-}
-.message-box.thinking::after {
-  background: var(--run);
-  animation-iteration-count: 1;
-  animation-duration: var(--dur-2);
-}
-@media (prefers-reduced-motion: reduce) {
-  .message-box.thinking::after {
-    animation-duration: var(--dur-none);
-  }
-}
-.narrow .session-title .eyebrow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.narrow .session-title .eyebrow .pill { margin-right: 0; }
-.narrow .session-location {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  width: 100%;
-}
-.narrow .session-head .review-pill.quiet {
-  min-width: 44px;
-  min-height: 44px;
-  justify-content: center;
-}
-.narrow .session-head { gap: 4px; }
 .narrow .queue-tray:not(.folded) .queue-fold {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -812,85 +1054,50 @@ button.pill {
   white-space: pre-wrap;
 }
 
-.message-box .send-btn.stop .stop-square { background-color: var(--surface); }
 .message-box .send-btn { animation: none; }
 .message-box .send-btn:active { opacity: 0.75; }
+/* Over the conversation, on the page's own ground: the words that scroll under it don't show through. */
 .mobile-composer-dock > .queue-tray {
-  margin-bottom: 0;
+  margin: 0;
+  padding-inline: 16px;
+  background: var(--bg);
   max-height: min(32dvh, 260px);
   scroll-padding-block: 12px;
   padding-bottom: 10px;
 }
 .queue-tray .queue-steer { justify-content: center; }
 
-/* The inbox's counts, each part in its badge's color: the word is still the sentence. */
-.tagline .count-chip { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tagline .count-chip[data-tone='run'] { color: var(--status-run-ink, var(--run)); }
-.tagline .count-chip[data-tone='done'] { color: var(--status-done-ink, var(--done)); }
-.tagline .count-chip[data-tone='limited'] { color: var(--status-limited-ink, var(--limited)); }
-.tagline .count-chip[data-tone='danger'] { color: var(--status-danger-ink, var(--danger)); }
-.tagline .count-chip[data-tone='request'] { color: var(--accent); }
-.tagline .count-chip[data-tone='neutral'] { color: var(--text); }
-.tagline .count-chip[data-tone='quiet'] { color: var(--muted); font-weight: 500; }
-
 /* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
-.stop-btn { gap: 5px; align-items: center; }
+.stop-btn { gap: 4px; align-items: center; }
+:root:not([data-touch]) .session-title .stop-btn { height: 28px; min-height: 28px; padding: 0 6px; border-radius: 6px; font-size: var(--type-12); }
 .stop-btn .icon { flex: none; }
 
-/* The sidebar's one list names each row's Space; where the order is no one's to arrange, the rows have no grip. */
-.side-snippet .side-space { color: var(--muted); font-weight: 500; }
-.sidebar.no-arrange .side-row .grip { display: none; }
 .sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
 
-/* A session's title is what the row is for: it wraps to a second line before it is cut off. */
-.side-session .name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-/* Terminate and ··· appear over the end of the row under a pointer, so they never take the title's width. */
+/* Terminate and ··· stand at the end of the row under a pointer, and what it said there gives its place
+   whole: never a cut word. So it does when Tab is in the row; focus a click left there isn't somebody at it.
+   It keeps its room (and its word for a screen reader), so the title neither moves nor changes its width;
+   one long enough to reach the buttons fades out before them. */
 :where(:root:not([data-touch])) .side-row .row-kill,
 :where(:root:not([data-touch])) .side-row .row-more {
   position: absolute;
   inset-block-start: 50%;
   translate: 0 -50%;
   margin: 0;
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--line-2);
 }
-:where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 6px; }
-:where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 42px; }
-/* On a short window the page links take less of the sidebar, and its list of sessions the rest. */
-@media (max-height: 860px) {
-  .sidebar .nav-item { padding-block: 4px; }
+:where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 0; }
+:where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 32px; }
+:where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session {
+  container-type: inline-size;
+  --row-says: 0;
 }
-
-/* A session's header on a desktop: the title and the view switch on one row, and the pills (Space, chief,
-   state, machine, queue, branch, Review) on a row of their own that wraps. One row gave the title what the
-   pills left, which could be a dozen letters. The pieces stay the header's own children (.session-meta is
-   still `contents`); the tablet has its own layout (styles.css). */
-@media (min-width: 761px) and (pointer: fine) {
-  .app:not(.narrow) .session-head {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-  .app:not(.narrow) .session-head > .chip.lg { order: 0; }
-  .app:not(.narrow) .session-head > .session-title { order: 1; flex: 1 1 14rem; }
-  .app:not(.narrow) .session-head > .nav-group { order: 2; }
-  /* A full-width, empty item ends the first row. */
-  .app:not(.narrow) .session-head::after {
-    content: '';
-    order: 3;
-    flex: 0 0 100%;
-    height: 0;
-    margin-block: -4px;
-  }
-  .app:not(.narrow) .session-head .session-meta > * { order: 4; }
-  .app:not(.narrow) .session-head .session-meta .session-pills {
-    flex-wrap: wrap;
-    overflow: visible;
-  }
+:where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session > .side-text {
+  /* Where the buttons begin, from the title's own start: its mark (20) and gap (10) before it, the buttons (64) less the row's inset (10) after. */
+  --row-acts: calc(100cqw - 84px);
+  mask-image: linear-gradient(to right, #000 calc(var(--row-acts) - 16px), transparent var(--row-acts));
+}
+/* Read from the row, not asked of the page: "* in a row while Tab was used" would have the browser look at every
+   element's styles again each time that changes, a long conversation's too. */
+.side-session > .side-text ~ * {
+  opacity: var(--row-says, 1);
 }

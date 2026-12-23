@@ -104,8 +104,8 @@ test("phone: Search's tap puts the keyboard in its field within the tap; its tit
   assert.deepEqual(focuses.find((f) => f.tag === 'INPUT'), { tag: 'INPUT', inTap: true }, `a field took focus inside the tap: ${JSON.stringify(focuses)}`);
   await title(page).filter({ hasText: 'Search' }).waitFor();
   assert.equal(await current(page), 'Search');
-  // The line under the title says what it searches, as the app's does, not the Inbox's counts.
-  assert.equal(await page.locator('.tagline').first().innerText(), 'Sessions, History and what was said, on every host.');
+  // Nothing explains the page: its lists are what it searches.
+  assert.equal(await page.locator('.page-head .tagline').count(), 0);
   await page.locator('.search-lists .rows .row', { hasText: 'Fix the login redirect' }).waitFor();
   await shot(page, 'tabs-search-phone.png');
 

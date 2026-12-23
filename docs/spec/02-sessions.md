@@ -16,25 +16,27 @@ Opened by ⌃⇧↵, the sidebar's New session, the Inbox's New session, the pho
 **+**, the palette, or a pane chooser's "New session…". On desktop it takes the
 space the session will occupy (never a modal); on a phone it is a sheet.
 
-Fields, in order:
+One column, at most 720 px wide, on one left edge, in the order you decide:
 
-1. **Shell | Agent** switch.
-2. **Agent**: the three most-used agents on this device (plus any running on
-   the host) as buttons, the rest under "N more". Only agents installed and
-   not hidden on that host.
-3. **Project**: a path field with chips for known projects and **New folder**.
-   A bare project name resolves to that project. A path that doesn't exist says
-   what Start will create (one level, inside `files.roots`, optional
-   `git init`).
-4. **Model** (live catalog, or an exact custom id), **Effort**,
-   **Permissions** (the agent's modes, Skip permissions marked as dangerous).
-   For a shell: which shell.
-5. **Prompt**: optional, sent once the session starts.
-6. **Machine**, once a host has joined this ah ([HSE-7](20-one-house.md#hse-7-clients)): beside the
-   folder, "in *app* on *mac*". It opens on the one last used for the project. Web only so far.
-   With peers alone, they're the buttons beside the title.
-7. **More options**: Name, **Isolated git worktree** (SES-14), additional CLI
-   arguments (quoted, never concatenated into a shell string), tmux session. "· changed" shows when any is set.
+1. **Who**: every agent installed and not hidden on that host, the ones you use most first,
+   and Shell last. They wrap; on a phone they slide sideways, the next one showing at the edge.
+2. **Where**: "in *app*", a menu of known projects, **Choose a folder…**, a path and
+   **New folder**. A bare project name resolves to that project. A path that doesn't exist says
+   what Start will create (one level, inside `files.roots`, optional `git init`). Once a host has
+   joined this ah ([HSE-7](20-one-house.md#hse-7-clients)), "on *mac*" beside it: it opens on the
+   one last used for the project (web only so far). With peers alone, they're the buttons beside
+   the title. Then, in words, whether it gets its own worktree or shares the main checkout.
+3. **The box**, the same as a session's: + for files, the options, the microphone, Send. The
+   message is optional and goes once the session starts. While it starts, the message stands where
+   the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
+   couldn't start, everything is as you left it.
+4. **How**, behind the box's one options button, each with its value beside it: **Model** (live
+   catalog, or an exact custom id), **Effort**, **Permissions** (Skip permissions in red), Space
+   and Supervision when they apply; then Name, **Isolated git worktree** (SES-14), continue the
+   last conversation, additional CLI arguments (quoted, never concatenated into a shell string),
+   tmux session. Only what you changed is named, by its value, in a row under the box ("High
+   effort", "Plan"), and each opens its own choices there. What the chosen permissions mean is said
+   over the box.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
@@ -268,9 +270,9 @@ session; survives ah restarts. Side panel (⌃⌥6).
 
 ## SES-24 · Source control state — shipped
 
-Every live session's row carries where its checkout stands, as one faint glyph
-beside when it last moved: uncommitted changes (a dot), and its branch's pull
-request — open, draft, failing checks, or merged (a closed one says nothing).
+Every live session's row carries its branch's pull request as one faint glyph
+beside when it last moved: open, draft, failing checks, or merged (a closed one
+says nothing). Uncommitted changes are said where you can act on them, not in lists.
 The session's Commits chip and list say the same about each branch. The host
 reads it in the background (`git status` per checkout every 10 s, one `gh pr
 list` per repository a minute) into windows' `scm` (feature `sourceControl`).

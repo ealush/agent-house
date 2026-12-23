@@ -15,6 +15,9 @@ export type InputRouteDeps = {
   drafts: Drafts;
 };
 
+/** The prompt the caller saw (`askId`) and answers, optional: older clients send none. */
+const promptSeen = (body: any): string | undefined => (body.prompt === undefined || body.prompt === null ? undefined : str(body.prompt, 'prompt', 64));
+
 export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
   return [
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/send$/, async ({ req, res, m }) => {
@@ -40,8 +43,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const body = await readJson(req);
       const answer = body.answer;
       if (answer !== 'approve' && answer !== 'deny') throw new HttpError(400, 'answer must be approve or deny');
-      // The prompt the caller saw (`askId`), optional: older clients send none.
-      const prompt = body.prompt === undefined || body.prompt === null ? undefined : str(body.prompt, 'prompt', 64);
+      const prompt = promptSeen(body);
       await core.answer(m[1], answer, prompt, actorUid(req));
       audit(req, `session.${answer}`, { uid: m[1] });
       devlog.event('answer', { uid: m[1], answer, prompt });
@@ -57,8 +59,9 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       return send(res, 200, await projectFiles(cwd, q));
     }),
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/choose$/, async ({ req, res, m }) => {
-      const key = str((await readJson(req)).key, 'key', 8);
-      const option = await core.choose(m[1], key, actorUid(req));
+      const body = await readJson(req);
+      const key = str(body.key, 'key', 8);
+      const option = await core.choose(m[1], key, actorUid(req), promptSeen(body));
       audit(req, 'session.choose', { uid: m[1], key, label: option.label.slice(0, 80) });
       return send(res, 200, { ok: true, label: option.label });
     }),
@@ -87,22 +90,23 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
         ...(a?.text !== undefined ? { text: str(a.text, 'text', 2000) } : {}),
         ...(a?.notes !== undefined ? { notes: str(a.notes, 'notes', 2000) } : {}),
       });
+      const prompt = promptSeen(body);
       if (body.chat === true) {
         // "Chat about this": decline the questions and talk it over instead.
-        await core.chatAboutQuestions(m[1], body.question === undefined ? undefined : str(body.question, 'question', 2000), actor);
+        await core.chatAboutQuestions(m[1], body.question === undefined ? undefined : str(body.question, 'question', 2000), actor, prompt);
         audit(req, 'session.questions.chat', { uid: m[1] });
         return send(res, 200, { ok: true });
       }
       if (body.current) {
         // One question: the one the dialog shows now.
         const current = body.current as { question?: unknown; answer?: unknown };
-        await core.answerDialogQuestion(m[1], str(current.question, 'question', 2000), answerOf(current.answer), actor);
+        await core.answerDialogQuestion(m[1], str(current.question, 'question', 2000), answerOf(current.answer), actor, prompt);
         audit(req, 'session.questions', { uid: m[1], count: 1 });
         return send(res, 200, { ok: true });
       }
       if (!Array.isArray(body.answers) || body.answers.length > 8) throw new HttpError(400, 'answers must be a list');
       const answers = body.answers.map(answerOf);
-      await core.answerQuestions(m[1], answers, actor);
+      await core.answerQuestions(m[1], answers, actor, prompt);
       audit(req, 'session.questions', { uid: m[1], count: answers.length });
       return send(res, 200, { ok: true });
     }),

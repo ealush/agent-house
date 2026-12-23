@@ -12,7 +12,7 @@ import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine,
 import { showError } from './ask.tsx';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
-import { EffortPicker, ModelPicker, Popover, type Pick } from './ModelPicker.tsx';
+import { EffortPicker, ModelPicker, Popover, effortName, type Pick } from './ModelPicker.tsx';
 import { catalogOf, effectiveModel, effortsFor, fitting } from './presets.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { createPortal } from 'react-dom';
@@ -24,6 +24,7 @@ import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
 import { moveMention, removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
+import { anchorFor, Setting } from './ComposerOptions.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { useFileDrop } from './useFileDrop.ts';
@@ -145,6 +146,9 @@ const DIR_PROBLEM: Partial<Record<DirState, string>> = {
   outside: 'ah creates folders only inside the browsable folders (files.roots in the config).',
 };
 
+/** The options sheet: the list of settings, or one setting's own page. */
+type Page = 'settings' | 'model' | 'effort' | 'mode' | 'space' | 'supervision';
+
 type Remembered = { mode?: string; model?: string; effort?: string };
 const memKey = (preset: string) => `ah.launch.${preset}`;
 function remembered(preset: string): Remembered {
@@ -163,7 +167,6 @@ export function newestProject(windows: Array<{ activity: number; projectPath?: s
   return w?.projectPath ? canonicalProjectPath(w.projectPath) : null;
 }
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A folder as typed or listed, without its trailing slashes, for comparing two of them. */
 const trimmedPath = (p: string) => p.trim().replace(/\/+$/, '');
 
@@ -336,7 +339,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     if (next) pickFolder(next);
   };
   const [label, setLabel] = useState('');
-  const [session, setSession] = useState(state.sessions.includes(state.defaultSession) ? state.defaultSession : (state.sessions[0] ?? NEW_SESSION));
+  // Where it goes unless you say otherwise: the default isn't there until something started in it.
+  const [usualSession] = useState(state.sessions.includes(state.defaultSession) ? state.defaultSession : (state.sessions[0] ?? NEW_SESSION));
+  const [session, setSession] = useState(usualSession);
   const [newSession, setNewSession] = useState(state.sessions.length ? '' : state.defaultSession);
   const [resume, setResume] = useState(false);
   // The worktree switch: null until touched, then what was chosen. Untouched, a host with
@@ -393,7 +398,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [promptCaret, setPromptCaret] = useState(0);
   const syncPromptCaret = () => setPromptCaret(promptArea.current?.selectionStart ?? 0);
   const [extraArgs, setExtraArgs] = useState('');
-  const [more, setMore] = useState(false);
+  const [page, setPage] = useState<Page | null>(null);
+  // Opened as the list of them, a page goes back to it; opened from a changed one, it closes.
+  const listed = useRef(false);
+  const [anchor, setAnchor] = useState<React.CSSProperties | undefined>(undefined);
   const [browsing, setBrowsing] = useState(false);
   const [projects, setProjects] = useState<string[]>([]);
   // What the typed path is, for the host it was asked of; `root` is where new projects go.
@@ -740,11 +748,230 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }
 
   const who = preset?.name ?? 'The agent';
+  // Beside a folder's name, the folder it's in.
+  const parentOf = (p: string) => {
+    const up = p.replace(/\/[^/]+\/?$/, '') || '/';
+    return !machine && state.home && (up === state.home || up.startsWith(`${state.home}/`)) ? `~${up.slice(state.home.length)}` : up;
+  };
+  // What More holds that isn't as it comes, said on its chip.
+  const changed = [
+    label,
+    worktree !== supportsCheckouts && (worktree ? 'Own worktree' : 'Main checkout'),
+    resume && 'Continues the last',
+    extraArgs.trim() && 'Own arguments',
+    !machine && session !== usualSession && (session === NEW_SESSION ? 'New tmux session' : session),
+  ].filter((v): v is string => !!v);
+  // How it runs: what you changed is under the box by its value; everything, with its value, behind the
+  // box's options button. Each opens its own page of one sheet, over the button it came from.
+  const done = () => setPage(listed.current ? 'settings' : null);
+  const supervisor = supChoice === 'chief' ? 'Chief of Staff' : supChoice ? ((spaceContext?.chiefs ?? []).find((c) => c.uid === supChoice)?.title ?? 'Worker') : 'Independent';
+  const ownMode = !isShell && !!activeMode && activeMode.id !== 'default';
+  const settings: { id: Page; icon: string; name: string; value: string; /** What it says under the box, when it isn't as it comes. */ said?: string | false; danger?: boolean }[] = preset
+    ? [
+        ...(!isShell && (models.length > 0 || preset.modelArgs) ? [{ id: 'model' as const, icon: 'model', name: 'Model', value: pick.model ? (chosen?.name ?? pick.model) : (models.find((m) => m.isDefault)?.name ?? 'Default'), said: !!pick.model && (chosen?.name ?? pick.model) }] : []),
+        ...(!isShell && levels.length > 0 ? [{ id: 'effort' as const, icon: 'effort', name: 'Effort', value: pick.effort ? effortName(pick.effort) : preset.defaultEffort ? effortName(preset.defaultEffort) : 'Default', said: !!pick.effort && `${effortName(pick.effort)} effort` }] : []),
+        ...(modes.length > 1 ? [{ id: 'mode' as const, icon: 'shield', name: isShell ? 'Shell' : 'Permissions', value: activeMode?.name ?? 'Default', said: ownMode && activeMode.name, danger: activeMode?.dangerous }] : []),
+        ...(supportsSpaces2 && (virtualSpaces.length > 0 || selectedSpace) ? [{ id: 'space' as const, icon: 'stack', name: 'Space', value: selectedSpace || 'No Space', said: selectedSpace }] : []),
+        ...(!isShell && (spaceContext || initialSupervision || selectedSpace) ? [{ id: 'supervision' as const, icon: 'branch', name: 'Supervision', value: supervisor, said: !!supChoice && supervisor }] : []),
+      ]
+    : [];
+  const openPage = (to: Page) => (e: React.MouseEvent<HTMLElement>) => {
+    listed.current = to === 'settings';
+    setAnchor(anchorFor(e.currentTarget, e.currentTarget.classList.contains('ns-said')));
+    setPage(to);
+  };
+  const said = settings.filter((o) => o.said);
+  const pages: Record<Exclude<Page, 'settings'>, () => React.ReactNode> = {
+    model: () => (
+      <ModelPicker
+        preset={preset}
+        value={pick}
+        onPick={(p) => {
+          choosing();
+          setPick(p);
+          done();
+        }}
+        footer={
+          <>
+            <span>Default</span>
+            <span>
+              {models.find((m) => m.isDefault)?.name ?? 'the agent’s own'}
+              {preset.defaultEffort ? ` · ${preset.defaultEffort}` : ''}
+            </span>
+          </>
+        }
+      />
+    ),
+    effort: () => (
+      <EffortPicker
+        levels={levels}
+        value={pick.effort}
+        onPick={(effort) => {
+          choosing();
+          setPick({ ...pick, effort });
+          done();
+        }}
+      />
+    ),
+    mode: () => (
+      <div className="picker" aria-label="Permissions">
+        <div className="picker-title">{isShell ? 'Shell' : 'Permissions'}</div>
+        {modes.map((m) => (
+          <div key={m.id} className={`picker-row ${m.id === mode ? 'on' : ''}`}>
+            <button
+              type="button"
+              className="picker-name"
+              onClick={() => {
+                choosing();
+                setMode(m.id);
+                done();
+              }}
+            >
+              <span>
+                {m.dangerous ? '⚠ ' : ''}
+                {m.name}
+                {m.description ? <span className="hint"> — {m.description}</span> : null}
+              </span>
+              {m.id === mode && <span className="check">✓</span>}
+            </button>
+          </div>
+        ))}
+      </div>
+    ),
+    space: () => (
+      <div className="picker" aria-label="Space">
+        <div className="picker-title">Space</div>
+        {['', ...new Set([selectedSpace, ...virtualSpaces].filter(Boolean))].map((name) => (
+          <div key={name} className={`picker-row ${name === selectedSpace ? 'on' : ''}`}>
+            <button
+              type="button"
+              className="picker-name"
+              onClick={() => {
+                setSelectedSpace(name);
+                done();
+              }}
+            >
+              <span>{name || (spaced ? 'No Space' : 'None (use folder)')}</span>
+              {name === selectedSpace && <span className="check">✓</span>}
+            </button>
+          </div>
+        ))}
+      </div>
+    ),
+    supervision: () => (
+      <div className="picker" aria-label="Supervision">
+        <div className="picker-title">Supervision{selectedSpace ? ` (${selectedSpace})` : ''}</div>
+        {[
+          { id: '', name: 'Independent (no supervisor)' },
+          ...(spaceContext?.chiefs ?? []).map((c) => ({ id: c.uid, name: `Worker supervised by ${c.title || c.name}` })),
+          { id: 'chief', name: `Chief of Staff${selectedSpace ? ` for ${selectedSpace}` : ''}` },
+        ].map((o) => (
+          <div key={o.id} className={`picker-row ${o.id === supChoice ? 'on' : ''}`}>
+            <button
+              type="button"
+              className="picker-name"
+              onClick={() => {
+                setSupChoice(o.id);
+                done();
+              }}
+            >
+              <span>{o.name}</span>
+              {o.id === supChoice && <span className="check">✓</span>}
+            </button>
+          </div>
+        ))}
+      </div>
+    ),
+  };
+  const pageTitle = !page || page === 'settings' ? 'Session settings' : (settings.find((o) => o.id === page)?.name ?? '');
+  const optionsRow = (said.length > 0 || changed.length > 0) && (
+    <div className="ns-chips" role="group" aria-label="Changed settings">
+      {said.map((o) => (
+        <button key={o.id} type="button" className={`ns-said ${o.danger ? 'danger' : ''}`} aria-label={`${o.name}: ${o.value}`} aria-haspopup="dialog" aria-expanded={page === o.id} onClick={openPage(o.id)}>
+          {o.danger ? '⚠ ' : ''}{o.said}
+        </button>
+      ))}
+      {changed.map((what) => (
+        <button key={what} type="button" className="ns-said" aria-haspopup="dialog" onClick={openPage('settings')}>{what}</button>
+      ))}
+    </div>
+  );
+  const optionsSheet = page && createPortal(
+    <Sheet label="Session settings" title={pageTitle} className={`composer-options ns-more ${anchor && '--anchor-top' in anchor ? 'below' : ''}`} style={anchor} onClose={() => setPage(null)} onBack={page !== 'settings' && listed.current ? () => setPage('settings') : undefined} backLabel="Session settings">
+      <div className="composer-options-head">
+        {page !== 'settings' && listed.current && <button type="button" className="icon-btn" aria-label="Back to Session settings" onClick={() => setPage('settings')}><Icon name="back" /></button>}
+        <h2>{pageTitle}</h2>
+        <button type="button" className="icon-btn" aria-label="Close session settings" onClick={() => setPage(null)}><Icon name="close" /></button>
+      </div>
+      <div className="composer-options-body">
+        {page !== 'settings' ? pages[page]() : (
+          <>
+            {settings.map((o) => <Setting key={o.id} icon={o.icon} label={o.name} value={`${o.danger ? '⚠ ' : ''}${o.value}`} onClick={() => setPage(o.id)} />)}
+            <div className="more">
+              <div className="fields">
+                <label className="field">
+                  <span>Name</span>
+                  <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={preset?.command ? preset.id : 'shell'} maxLength={80} />
+                </label>
+                {!machine && (
+                <label className="field">
+                  <span>tmux session</span>
+                  <select value={session} onChange={(e) => setSession(e.target.value)}>
+                    {state.sessions.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                    <option value={NEW_SESSION}>New session…</option>
+                  </select>
+                </label>
+                )}
+              </div>
+              {!machine && session === NEW_SESSION && (
+                <label className="field">
+                  <span>New session name</span>
+                  <input value={newSession} onChange={(e) => setNewSession(e.target.value)} required autoCapitalize="off" />
+                </label>
+              )}
+              {!isNew && !(supportsCheckouts && isShell) && (
+                <label className="check">
+                  <input type="checkbox" switch="" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} />
+                  <span>
+                    Isolated git worktree <span className="hint">— its own branch and checkout{supportsCheckouts ? '; off runs in the main checkout' : ''}</span>
+                  </span>
+                </label>
+              )}
+              {preset?.resume && (
+                <label className="check">
+                  <input type="checkbox" switch="" checked={resume} onChange={(e) => setResume(e.target.checked)} />
+                  <span>
+                    Continue the last conversation in this folder{on ? null : <span className="hint"> — {preset.resume}</span>}
+                  </span>
+                </label>
+              )}
+              {!isShell && (
+                <label className="field">
+                  <span>Additional arguments</span>
+                  <input className="mono" value={extraArgs} onChange={(e) => setExtraArgs(e.target.value)} placeholder="--flag value" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={2048} />
+                </label>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </Sheet>,
+    document.body,
+  );
   const promptField = (
-    <div className="ns-prompt composer mobile composer-like" {...fileDrop.handlers}>
+    <div className={`ns-prompt composer composer-like ${document.documentElement.dataset.touch !== undefined ? 'mobile' : ''}`} {...fileDrop.handlers}>
       {fileDrop.over && <div className="drop-hint">{noFiles ?? 'Drop to attach to the first message'}</div>}
       {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
       <div className="composer-row">
+        {!isShell && (
+          <button type="button" className="icon-btn composer-add" title={noFiles ?? 'Attach files (uploaded to the host now, sent with the first message)'} aria-label="Attach files" aria-disabled={!!noFiles || undefined} onClick={() => (noFiles ? toast(noFiles) : fileInput.current?.click())}>
+            <Icon name="plus" size={20} />
+          </button>
+        )}
         <div className="composer-input">
           <textarea
             ref={promptArea}
@@ -762,21 +989,21 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             onKeyDown={(e) => void picker.onKey(e)}
             onPaste={isShell ? undefined : pasteFiles((list) => attach(list))}
             rows={1}
-            placeholder={isShell ? 'Optional. Sent once it starts.' : `Message ${who}…`}
+            placeholder={isShell ? 'Optional. Sent once it starts.' : `Message ${who}`}
           />
           {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
           {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
         </div>
         <div className="composer-actions">
-          {!isShell && (
-            <button type="button" className="icon-btn small" title={noFiles ?? 'Attach files (uploaded to the host now, sent with the first message)'} aria-label="Attach files" aria-disabled={!!noFiles || undefined} onClick={() => (noFiles ? toast(noFiles) : fileInput.current?.click())}>
-              <Icon name="attach" size={16} />
+          {preset && (
+            <button type="button" className="icon-btn composer-options-btn" aria-label="Session settings" aria-haspopup="dialog" aria-expanded={page === 'settings'} title="Model, effort, permissions and more" onClick={openPage('settings')}>
+              <Icon name="sliders" size={18} />
             </button>
           )}
-          <ComposerMic mic={mic} className="icon-btn small" />
+          <ComposerMic mic={mic} />
           {(
             <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset || settling} aria-label={`Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()}>
-              <Icon name="send" size={16} />
+              <Icon name="up" size={18} />
             </ConfirmButton>
           )}
         </div>
@@ -797,7 +1024,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               <Icon name="back" size={22} />
             </button>
           )}
-          <h2>New session</h2>
+          <h2>New session<span className="period">.</span></h2>
           {hosts.length > 1 && !joined && (
             <div className="seg" role="radiogroup" aria-label="Machine">
               {hosts.map((h) => (
@@ -809,25 +1036,13 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           )}
         </header>
 
-        <div className="ns-body">
-        {/* On its screen New session is the stage the conversation will be on (CMP-06, the app's
-            NewSessionScreen): who's starting and where, over the choices, the first message's box at
-            the foot, and that message in place while it starts. */}
-        {!isNew && (
-          <div className="ns-stage">
-            <span className="chip xl" style={{ '--agent': look(preset?.id ?? null).color } as React.CSSProperties}>
-              <AgentLogo id={preset?.id ?? null} size={28} />
-            </span>
-            <h3>{busy ? `Starting ${who}…` : `${who} is ready`}</h3>
-            <p className="hint">{isShell ? 'Send starts it, with a command or without.' : 'Send starts it, with a message or without.'}</p>
-            {busy && starting && (
-              <div className="msg user pending ns-first">
-                <div className="bubble">{starting}</div>
-                <div className="msg-meta">
-                  <span className="msg-time">Starting {who}…</span>
-                </div>
-              </div>
-            )}
+        <div className={busy && !isNew ? 'ns-body starting' : 'ns-body'}>
+        {/* While it starts, the first message stands where the conversation will have it, over the
+            choices, which keep their room: the box doesn't move (the app's NewSessionScreen). */}
+        {busy && !isNew && (
+          <div className="ns-stage" role="status">
+            {starting && <div className="ns-first">{starting}</div>}
+            <p><span className="dot busy" aria-hidden="true" /> <span>Starting {who}…</span></p>
           </div>
         )}
         {agents.length > 0 && (
@@ -864,7 +1079,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             ))}
           </div>
         )}
-        <div className={joined ? 'ns-where' : 'ns-where alone'}>
+        <div className="ns-where">
         <Popover
           up={false}
           className="ns-place"
@@ -891,7 +1106,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                     }}
                   >
                     <span>{p === '~' ? 'Home' : p.split('/').pop() || p}</span>
-                    <span className="picker-path mono">{p}</span>
+                    {p !== '~' && <span className="picker-path mono">{parentOf(p)}</span>}
                     {p === path && <span className="check">✓</span>}
                   </button>
                 </div>
@@ -962,6 +1177,15 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             )}
           </Popover>
         )}
+        {!isNew && supportsCheckouts && canIsolate && (
+          <span className="ns-tree">
+            {worktree
+              ? 'Its own worktree and branch'
+              : writersHere > 0
+                ? `Main checkout, where ${writersHere === 1 ? '1 agent is' : `${writersHere} agents are`} already writing`
+                : 'Main checkout, shared with anything else working in it'}
+          </span>
+        )}
         </div>
         {(why || (machine && !on) || (on && cantStart(on))) && (
           <p className="hint" role="status">
@@ -998,212 +1222,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             {lacks.agent} on {on?.name ?? hub?.name ?? host} doesn't have {lacks.what.join(' or ')}: its own default is used.
           </p>
         )}
-        {preset && (
-          <div className="ns-chips" role="group" aria-label="Settings">
-            {!isShell && (models.length > 0 || preset.modelArgs) && (
-              <Popover up={false} className="tool-chip" title="Model version" label={<><Icon name="model" size={15} /><span className="chip-key">Model</span>{pick.model ? ` ${chosen?.name ?? pick.model}` : ''}</>}>
-                {(close) => (
-                  <ModelPicker
-                    preset={preset}
-                    value={pick}
-                    onPick={(p) => {
-                      choosing();
-                      setPick(p);
-                      close();
-                    }}
-                    footer={
-                      <>
-                        <span>Default</span>
-                        <span>
-                          {models.find((m) => m.isDefault)?.name ?? 'the agent’s own'}
-                          {preset.defaultEffort ? ` · ${preset.defaultEffort}` : ''}
-                        </span>
-                      </>
-                    }
-                  />
-                )}
-              </Popover>
-            )}
-            {!isShell && levels.length > 0 && (
-              <Popover up={false} className="tool-chip" title="Reasoning effort" label={<><Icon name="effort" size={15} /><span className="chip-key">Effort</span>{pick.effort ? ` ${cap(pick.effort)}` : ''}</>}>
-                {(close) => (
-                  <EffortPicker
-                    levels={levels}
-                    value={pick.effort}
-                    onPick={(effort) => {
-                      choosing();
-                      setPick({ ...pick, effort });
-                      close();
-                    }}
-                  />
-                )}
-              </Popover>
-            )}
-            {modes.length > 1 && (
-              <Popover
-                up={false}
-                className={`tool-chip ${activeMode?.dangerous ? 'danger' : ''}`}
-                title={isShell ? 'Shell' : 'Permission level'}
-                label={<><Icon name="shield" size={15} /><span className="chip-key">{isShell ? 'Shell' : 'Permissions'}</span> {activeMode?.dangerous ? '⚠ ' : ''}{activeMode?.name ?? 'Default'}</>}
-              >
-                {(close) => (
-                  <div className="picker" aria-label="Permissions">
-                    <div className="picker-title">{isShell ? 'Shell' : 'Permissions'}</div>
-                    {modes.map((m) => (
-                      <div key={m.id} className={`picker-row ${m.id === mode ? 'on' : ''}`}>
-                        <button
-                          type="button"
-                          className="picker-name"
-                          title={m.description}
-                          onClick={() => {
-                            choosing();
-                            setMode(m.id);
-                            close();
-                          }}
-                        >
-                          <span>
-                            {m.dangerous ? '⚠ ' : ''}
-                            {m.name}
-                            {m.description ? <span className="hint"> — {m.description}</span> : null}
-                          </span>
-                          {m.id === mode && <span className="check">✓</span>}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Popover>
-            )}
-            {supportsSpaces2 && (virtualSpaces.length > 0 || selectedSpace) && (
-              <Popover up={false} className="tool-chip" title="Space" label={<><Icon name="stack" size={15} /><span className="chip-key">Space</span> {selectedSpace || 'No Space'}</>}>
-                {(close) => (
-                  <div className="picker" aria-label="Space">
-                    <div className="picker-title">Space</div>
-                    {['', ...new Set([selectedSpace, ...virtualSpaces].filter(Boolean))].map((name) => (
-                      <div key={name} className={`picker-row ${name === selectedSpace ? 'on' : ''}`}>
-                        <button
-                          type="button"
-                          className="picker-name"
-                          onClick={() => {
-                            setSelectedSpace(name);
-                            close();
-                          }}
-                        >
-                          <span>{name || (spaced ? 'No Space' : 'None (use folder)')}</span>
-                          {name === selectedSpace && <span className="check">✓</span>}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Popover>
-            )}
-            {!isShell && (spaceContext || initialSupervision || selectedSpace) && (
-              <Popover
-                up={false}
-                className="tool-chip"
-                title="Supervision"
-                label={<><Icon name="branch" size={15} /><span className="chip-key">Supervision</span> {supChoice === 'chief' ? 'Chief of Staff' : supChoice ? ((spaceContext?.chiefs ?? []).find((c) => c.uid === supChoice)?.title ?? 'Worker') : 'Independent'}</>}
-              >
-                {(close) => (
-                  <div className="picker" aria-label="Supervision">
-                    <div className="picker-title">Supervision{selectedSpace ? ` (${selectedSpace})` : ''}</div>
-                    {[
-                      { id: '', name: 'Independent (no supervisor)' },
-                      ...(spaceContext?.chiefs ?? []).map((c) => ({ id: c.uid, name: `Worker supervised by ${c.title || c.name}` })),
-                      { id: 'chief', name: `Chief of Staff${selectedSpace ? ` for ${selectedSpace}` : ''}` },
-                    ].map((o) => (
-                      <div key={o.id} className={`picker-row ${o.id === supChoice ? 'on' : ''}`}>
-                        <button
-                          type="button"
-                          className="picker-name"
-                          onClick={() => {
-                            setSupChoice(o.id);
-                            close();
-                          }}
-                        >
-                          <span>{o.name}</span>
-                          {o.id === supChoice && <span className="check">✓</span>}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Popover>
-            )}
-            <button type="button" className="tool-chip quiet" aria-expanded={more} onClick={() => setMore(!more)}>
-              <Icon name="more" size={15} />
-              <span className="chip-key">More</span>
-              {!more && (label || worktree !== supportsCheckouts || resume || extraArgs || (!machine && session !== state.defaultSession)) && <span className="dim"> · changed</span>}
-            </button>
-          </div>
-        )}
         {activeMode?.description && activeMode.id !== 'default' && <p className={activeMode.dangerous ? 'warn' : 'hint'}>{activeMode.description}</p>}
-        {!isNew && supportsCheckouts && canIsolate && (
-          <p className="hint" style={{ margin: '0 0 6px' }}>
-            {worktree
-              ? 'Starts in its own worktree and branch.'
-              : writersHere > 0
-                ? `Main checkout — ${writersHere === 1 ? '1 agent is' : `${writersHere} agents are`} already writing here.`
-                : 'Main checkout — shared with anything else working in it.'}
-          </p>
-        )}
         {browsing && createPortal(
           <FolderBrowser client={there} home={machine ? null : state.home} machine={on?.name} start={path} onPick={(p) => (pickFolder(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
-          document.body,
-        )}
-        {more && createPortal(
-          <Sheet label="More settings" title="More" onClose={() => setMore(false)}>
-          <div className="more">
-            <div className="fields">
-              <label className="field">
-                <span>Name</span>
-                <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={preset?.command ? preset.id : 'shell'} maxLength={80} />
-              </label>
-              {!machine && (
-              <label className="field">
-                <span>tmux session</span>
-                <select value={session} onChange={(e) => setSession(e.target.value)}>
-                  {state.sessions.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                  <option value={NEW_SESSION}>New session…</option>
-                </select>
-              </label>
-              )}
-            </div>
-            {!machine && session === NEW_SESSION && (
-              <label className="field">
-                <span>New session name</span>
-                <input value={newSession} onChange={(e) => setNewSession(e.target.value)} required autoCapitalize="off" />
-              </label>
-            )}
-            {!isNew && !(supportsCheckouts && isShell) && (
-              <label className="check">
-                <input type="checkbox" switch="" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} />
-                <span>
-                  Isolated git worktree <span className="hint">— its own branch and checkout{supportsCheckouts ? '; off runs in the main checkout' : ''}</span>
-                </span>
-              </label>
-            )}
-            {preset?.resume && (
-              <label className="check">
-                <input type="checkbox" switch="" checked={resume} onChange={(e) => setResume(e.target.checked)} />
-                <span>
-                  Continue the last conversation in this folder{on ? null : <span className="hint"> — {preset.resume}</span>}
-                </span>
-              </label>
-            )}
-            {!isShell && (
-              <label className="field">
-                <span>Additional arguments</span>
-                <input className="mono" value={extraArgs} onChange={(e) => setExtraArgs(e.target.value)} placeholder="--flag value" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={2048} />
-              </label>
-            )}
-          </div>
-          </Sheet>,
           document.body,
         )}
         {error && (
@@ -1226,16 +1247,18 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         )}
         </div>
 
-        <div className="ns-dock">
+        <div className={busy && !isNew ? 'ns-dock starting' : 'ns-dock'}>
         {promptField}
+        {optionsRow}
         </div>
       </form>
   );
 
   return (
     <section ref={screenRef} className="ns-screen new-session" aria-label="New session" tabIndex={-1} data-confirm data-focus-owner data-screen="over">
-      <SheetBar onClose={dismiss} />
+      <SheetBar onClose={dismiss} title="New session" />
       {form}
+      {optionsSheet}
     </section>
   );
 }
