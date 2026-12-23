@@ -726,7 +726,7 @@ House GET /api/state.windows[].agent: null|string
 House GET /api/state.windows[].answerable: boolean
 House GET /api/state.windows[].ask: null
 House GET /api/state.windows[].askId: null
-House GET /api/state.windows[].branch: string
+House GET /api/state.windows[].branch: null|string
 House GET /api/state.windows[].command: string
 House GET /api/state.windows[].contentAt: number
 House GET /api/state.windows[].continued: null
@@ -768,7 +768,7 @@ House GET /api/state.windows[].reply.text: string
 House GET /api/state.windows[].reply: null|object
 House GET /api/state.windows[].scm.dirty: number
 House GET /api/state.windows[].scm.pull: null
-House GET /api/state.windows[].scm: object
+House GET /api/state.windows[].scm: null|object
 House GET /api/state.windows[].session: string
 House GET /api/state.windows[].status: string
 House GET /api/state.windows[].statusSource: string
