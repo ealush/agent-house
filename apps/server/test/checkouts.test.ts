@@ -123,3 +123,17 @@ test('checkouts end-to-end: automatic isolation, exclusive ownership, overlap, m
     await cleanup(ah);
   }
 });
+
+// The suite runs in a checkout of the developer's own repository, which may have dozens of worktrees.
+test('a test’s ah knows no repository of the machine it runs on', async () => {
+  const ah = await startAh({ auth: { mode: 'off' } });
+  try {
+    const { windows } = (await http(ah, 'GET', '/api/state')).json();
+    assert.ok(windows.length > 0, 'the bed has a window of its own');
+    const overview = await http(ah, 'GET', '/api/checkouts');
+    assert.equal(overview.status, 200, overview.body);
+    assert.deepEqual(overview.json().repositories, []);
+  } finally {
+    await cleanup(ah);
+  }
+});

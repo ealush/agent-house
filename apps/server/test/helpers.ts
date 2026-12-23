@@ -161,7 +161,9 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
   // tests behave the same on every machine (and an old tmux doesn't choke on new options).
   if (o.tmux !== false) {
     try {
-      execFileSync('tmux', ['-f', '/dev/null', 'new-session', '-d', '-s', '_harness'], { env, stdio: 'ignore' });
+      // In its own folder: from the checkout the tests run in, ah found the developer's repository
+      // and read the status of every worktree of it, seconds of git, while a test was timing it.
+      execFileSync('tmux', ['-f', '/dev/null', 'new-session', '-d', '-s', '_harness', '-c', join(dir, 'home')], { env, stdio: 'ignore' });
     } catch {
       // already running (restart of the same dir)
     }
