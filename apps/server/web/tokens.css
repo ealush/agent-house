@@ -145,6 +145,7 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur-1: 120ms; /* state changes */
   --dur-2: 200ms; /* arrivals */
+  --dur-resolve: 140ms; /* the working ring closing into the finished dot */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-sheet: 280ms; /* a sheet or panel sliding in or out (sheet.tsx dismisses in it too) */
   --dur-fade: 150ms; /* what Reduce Motion keeps: fades, a quick appearance */
