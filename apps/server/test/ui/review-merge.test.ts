@@ -95,14 +95,17 @@ test('desktop: a stack card merges just the next layer, and the rest stays in re
   await dialog.waitFor();
   // Nothing marked reviewed yet: the merge stops at the first layer you haven't reviewed, as the app's does.
   await dialog.locator('.land-row.unreviewed').first().waitFor();
-  assert.equal(await dialog.getByRole('button', { name: 'Nothing can land yet' }).isDisabled(), true);
-  assert.match((await dialog.locator('.land-row.unreviewed .land-note').first().textContent()) ?? '', /Not marked reviewed at [0-9a-f]{7}/);
+  assert.equal(await dialog.getByRole('button', { name: 'Merge', exact: true }).isDisabled(), true);
+  assert.match((await dialog.locator('.land-row.unreviewed .land-note').first().innerText()) ?? '', /Not marked reviewed\s+[0-9a-f]{7}/);
   if (shots) await dialog.screenshot({ path: join(shots, 'desktop-dialog-held.png') });
   // Marking them reviewed as it merges is yours to ask for, and names each head it marks.
-  const optIn = dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ });
-  const heads = await dialog.locator('.mark-heads li').allInnerTexts();
+  const optIn = dialog.getByRole('checkbox', { name: /^Mark .* reviewed at the versions? shown/ });
+  const heads = await dialog.locator('.land-row:has(.land-head)').allInnerTexts();
   assert.equal(heads.length, 3);
   for (const h of heads) assert.match(h, /#\d[\s\S]*[0-9a-f]{7}/, `a head: ${h}`);
+  // The rail as beside a layer: main at the foot, the next to land just above it.
+  assert.match(heads.at(-1)!, /#1\b/);
+  assert.match((await dialog.locator('.stack-land > li').last().textContent()) ?? '', /main/);
   await optIn.check();
   const scope = dialog.getByRole('radiogroup', { name: 'What lands' });
   await scope.getByRole('radio', { name: 'All 3' }).waitFor();
@@ -128,7 +131,7 @@ test('a push while the merge dialog is open: nothing is marked or merged, and th
   await card.hover();
   await card.getByRole('button', { name: /^Merge / }).click();
   const dialog = page.locator('dialog.review-merge-stack');
-  const optIn = dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ });
+  const optIn = dialog.getByRole('checkbox', { name: /^Mark .* reviewed at the versions? shown/ });
   await optIn.check();
   w.g('checkout', '-q', 'docs');
   await w.commit('README.md', '# c, and more\n', 'one more thing');
@@ -142,7 +145,7 @@ test('a push while the merge dialog is open: nothing is marked or merged, and th
   const layers = (await http(ah, 'GET', `/api/review/stacks/${stackId}`)).json().layers as { pr: number; approved: boolean }[];
   assert.deepEqual(layers.filter((l) => l.pr !== 1).map((l) => l.approved), [false, false], 'nothing is marked');
   // The new head shows in the dialog, and saying yes to it is yours to do again.
-  await dialog.locator('.mark-heads li').filter({ hasText: pushed.slice(0, 7) }).waitFor({ timeout: 30_000 });
+  await dialog.locator('.land-head').filter({ hasText: pushed.slice(0, 7) }).waitFor({ timeout: 30_000 });
   assert.equal(await optIn.isChecked(), false);
   if (shots) await dialog.screenshot({ path: join(shots, 'desktop-dialog-moved.png') });
   assert.deepEqual(errors, []);
@@ -181,8 +184,11 @@ test('phone: the same card merges what is left of the stack, in a sheet', { skip
   await page.getByRole('menuitem', { name: 'Merge…' }).tap();
   const dialog = page.locator('dialog.review-merge-stack');
   await dialog.waitFor();
-  await dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ }).tap();
+  await dialog.getByRole('checkbox', { name: /^Mark .* reviewed at the versions? shown/ }).tap();
   await dialog.getByRole('radio', { name: 'All 2' }).waitFor();
+  // Its buttons are one above the other, each as wide as the sheet.
+  const widths = await dialog.locator('.actions').evaluate((el) => ({ row: el.clientWidth, buttons: [...el.querySelectorAll<HTMLElement>('.btn')].filter((b) => b.offsetWidth).map((b) => b.offsetWidth) }));
+  assert.ok(widths.buttons.length > 0 && widths.buttons.every((w) => Math.abs(w - widths.row) <= 1), JSON.stringify(widths));
   if (shots) await page.waitForTimeout(500).then(() => page.screenshot({ path: join(shots, 'phone-dialog.png') }));
   await dialog.getByRole('button', { name: /^Mark reviewed & merge all 2/ }).tap();
   await dialog.waitFor({ state: 'detached', timeout: 60_000 });

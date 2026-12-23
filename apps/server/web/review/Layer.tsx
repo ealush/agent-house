@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
@@ -955,7 +955,17 @@ export function LayerView({
     </button>
   );
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  // A phone says a layer changed since your review here, once, and starts at the lines that did.
+  // With a verdict on the fixes there's more to read: that keeps its card.
+  const away = layer.dispatch?.state === 'sent' || layer.dispatch?.state === 'working';
+  const pushed = narrow && layer.state === 'open' && layer.status === 'rereview' && !away && !layer.current?.verdict;
+  const cameBack = pushed && tab === 'diff';
   const says = [
+    cameBack && (
+      <span key="came-back" className="glance-pill came-back">
+        {since?.pr === layer.pr ? plural(since.lines, 'line') : 'Changed'} since your review
+      </span>
+    ),
     narrow && linkedSession && (
       <button key="session" type="button" className="session-link-chip" onClick={() => onOpenSession(linkedSession.uid)} title={`Open its session, ${linkedSession.title}`}>
         <AgentLogo id={linkedSession.agent} size={13} />
@@ -987,10 +997,27 @@ export function LayerView({
         ? []
         : waits.map((g) => (
             <span key={g.key} className="glance-pill">
-              {narrow ? (g.detail ?? g.label).replace(' merges with it: ', ': ') : (g.detail ?? g.label)}
+              {narrow ? merging(g.detail ?? g.label) : (g.detail ?? g.label)}
             </span>
           ))),
   ].filter(Boolean);
+  // A phone's line is short: which one, that it merges too, and what it lacks.
+  function merging(detail: string): ReactNode {
+    const [which, lacks] = detail.split(' merges with it: ');
+    if (!lacks) return detail;
+    const said = lacks.replace(/^not marked reviewed/, 'not reviewed');
+    if (cameBack)
+      return (
+        <>
+          <b>{which}</b> {said}
+        </>
+      );
+    return (
+      <>
+        <b>{which}</b> merges too · {said[0].toUpperCase() + said.slice(1)}
+      </>
+    );
+  }
   const verdictBar = () =>
     says.length > 0 && (
       <div className="layer-verdict-bar" aria-label="What it waits on">
@@ -1328,8 +1355,8 @@ export function LayerView({
   );
   const phoneDiff = narrow && (
     <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${wrapLines === 'off' ? ' no-wrap' : ''}`}>
-      {(mode !== 'this' || diff?.truncated) && (
-        <p className="hint phone-scope">{[mode !== 'this' && SCOPES.find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
+      {((mode !== 'this' && !(cameBack && mode === 'since')) || diff?.truncated) && (
+        <p className="hint phone-scope">{[mode !== 'this' && !(cameBack && mode === 'since') && SCOPES.find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
       )}
       {patch}
     </div>
@@ -1396,6 +1423,7 @@ export function LayerView({
         <div className="layer-tab">
           {tab === 'findings' && (
             <>
+              {pushed && banner}
               {contextCard}
               {about}
               {!noFindings && <h3 ref={(el) => void (findingsRef.current = el)} className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>}
@@ -1405,7 +1433,7 @@ export function LayerView({
           )}
           {tab === 'diff' && (
             <>
-              {banner}
+              {!cameBack && banner}
               {phoneDiff}
             </>
           )}

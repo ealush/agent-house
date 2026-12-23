@@ -350,7 +350,10 @@ const FileBlock = memo(function FileBlock({
                 <b>{f.path.split('/').pop()}</b> {f.path.includes('/') && <span className="file-dir">{f.path.slice(0, f.path.lastIndexOf('/'))}</span>}
               </>
             ) : (
-              f.path
+              <>
+                {f.path.slice(0, f.path.lastIndexOf('/') + 1)}
+                <b>{f.path.slice(f.path.lastIndexOf('/') + 1)}</b>
+              </>
             )}
           </span>
           {generated && <span className="file-tag">generated</span>}

@@ -131,10 +131,40 @@
 .stack-says:is(.merged, .off) {
   color: var(--faint);
 }
-.layer-rows .layer-name {
-  min-width: 36px;
+/* A phone's rail: one line through the marks, from the top layer down to the trunk. */
+.layer-rows > li {
+  position: relative;
+}
+.layer-rows > li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--row-inset, 10px) + 9.5px);
+  width: 1px;
+  background: var(--line-2);
+}
+.layer-rows > li:first-child::before {
+  top: 50%;
+}
+.layer-rows > .layer-trunk::before {
+  bottom: calc(50% + 8px);
+}
+.layer-rows .list-row-lead {
+  position: relative;
+}
+.layer-trunk {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding-inline: var(--row-inset, 10px);
+  color: var(--muted);
   font-size: var(--type-13);
-  font-variant-numeric: tabular-nums;
+}
+.layer-trunk > svg {
+  justify-self: center;
 }
 .layer-rows .bad {
   color: var(--danger);
@@ -710,17 +740,40 @@
   padding-block: 6px;
 }
 
-.cockpit .section-label .merge-all {
-  margin-inline-end: -10px;
-}
-
-.review-stack.phone .cockpit .section-label .merge-all {
-  margin-inline-end: 0;
+/* A phone's: beside how far the stack is, its words at the page's edge. */
+.ctx-meta .merge-all {
+  margin-inline: auto 0;
   padding-inline-end: 0;
+  color: var(--text);
 }
 
-.cockpit section > .merge-all {
-  margin-top: 12px;
+/* The other thing you can do with it, under the next step, with what still holds it back. */
+.cockpit > .up-next:has(+ .readiness) {
+  margin-bottom: -12px;
+}
+
+.readiness ul {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.readiness li button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--type-12);
+  text-align: start;
+  cursor: pointer;
+}
+
+:where(:root:not([data-touch])) .readiness li button:hover {
+  color: var(--text);
 }
 
 .up-next.needs {
@@ -932,6 +985,11 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 400px;
+}
+
+/* Nothing to pick, so no order beside it. */
+.pick-body:not(:has(> .pick-side)) {
+  grid-template-columns: minmax(0, var(--page-measure));
 }
 
 .pick-list {
@@ -1489,7 +1547,7 @@
   overflow-y: auto;
   /* Up and down only: wide code scrolls in its own box, never the whole column. */
   overflow-x: hidden;
-  padding: 0 18px 12px;
+  padding: 0 0 12px;
 }
 
 .diff-bar {
@@ -1719,7 +1777,9 @@
 }
 
 .review-stack.phone .up-next .btn.primary {
-  min-height: 40px;
+  min-height: 44px;
+  padding-inline: 20px;
+  border-radius: var(--corner-button);
 }
 
 .layer.phone .band-line .hint {
@@ -1738,7 +1798,17 @@
 .layer.phone {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+}
+
+/* The code starts within 200 px of the top, under a two-line title too. */
+.review-stack.phone:has(.layer.phone) {
+  padding-top: 12px;
+}
+
+.layer.phone .layer-picker {
+  min-height: 24px;
+  margin-block: -2px;
 }
 
 .layer.phone .layer-head {
@@ -1766,6 +1836,7 @@
 
 .layer.phone > .view-tabs {
   align-self: auto;
+  margin-top: -4px;
   justify-content: space-between;
   gap: 8px;
   min-height: 44px;
@@ -1777,16 +1848,29 @@
 }
 
 .layer.phone > .layer-verdict-bar {
-  margin-block: -8px;
+  min-height: 24px;
+  margin-block: -6px;
+}
+
+.layer.phone > .layer-verdict-bar .glance-pill {
+  padding: 2px 0;
+}
+
+.layer.phone > .layer-verdict-bar .glance-pill:not(.clickable) {
+  font-weight: 400;
+}
+
+.layer.phone > .layer-verdict-bar .came-back {
+  color: var(--accent);
+}
+
+.layer.phone > .layer-verdict-bar .glance-pill > b {
+  font-weight: 600;
 }
 
 /* Which changes, when it isn't the pull request's own. */
 .phone-scope {
   margin: 0 0 8px;
-}
-
-.review-stack.phone .layer-rows .list-row-main {
-  align-items: baseline;
 }
 
 .layer.phone .diff-file,
@@ -1840,6 +1924,12 @@
   overflow: visible;
 }
 
+/* The code has the whole width of the screen. */
+.layer.phone .layer-tab > .diff,
+.layer.phone .layer-diff {
+  margin-inline: -16px;
+}
+
 .layer.phone .findings {
   padding: 0;
 }
@@ -1890,8 +1980,13 @@
 }
 
 .review-pick.phone {
-  display: block;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
+}
+
+.review-pick.phone > * {
+  flex: none;
 }
 
 .review-pick.phone .review-head {
@@ -1899,7 +1994,9 @@
   border: 0;
 }
 
-.review-pick.phone .pick-body {
+/* A short list still leaves the bar at the bottom of the screen. */
+.review-pick.phone > .pick-body {
+  flex: 1 0 auto;
   display: block;
 }
 
@@ -1999,7 +2096,7 @@
 .review-diff .diff-file-row {
   display: flex;
   align-items: center;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
   background: var(--surface);
 }
 
@@ -2007,6 +2104,8 @@
   flex: 1;
   min-width: 0;
   min-height: 36px;
+  align-items: center;
+  padding-block: 0;
   border: 0;
   background: none;
   text-align: left;
@@ -2029,8 +2128,11 @@
 
 .review-diff .file-path b {
   color: var(--text);
-  font-size: var(--type-14);
   font-weight: 500;
+}
+
+:root[data-touch] .review-diff .file-path b {
+  font-size: var(--type-14);
 }
 
 .review-diff .file-dir {
@@ -2068,10 +2170,8 @@
   color: var(--text);
 }
 
+/* One ground, file after file, a line between them. */
 .review-diff .diff-block {
-  margin-bottom: 12px;
-  border-radius: 0;
-  border: 1px solid var(--line);
   content-visibility: auto;
   contain-intrinsic-size: auto 600px;
 }
@@ -2988,115 +3088,125 @@ button.findings-label {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: var(--corner-block);
-  border: 1px solid var(--line);
-  overflow: hidden;
 }
 
-.stack-land > li + li {
-  border-top: 1px solid var(--line);
+.stack-land > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+/* One line through the marks, down to the trunk. */
+.stack-land > li::before {
+  content: '';
+  position: absolute;
+  left: 9.5px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-2);
+}
+
+.stack-land > li:first-child::before {
+  top: 50%;
+}
+
+.stack-land > .land-trunk::before {
+  bottom: calc(50% + 8px);
 }
 
 .stack-land .land-trunk {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 14px;
-  background: var(--sunken);
+  min-height: 32px;
   font-size: var(--type-12);
   color: var(--muted);
 }
 
+.stack-land .land-trunk > svg {
+  justify-self: center;
+}
+
 .stack-land .land-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 0 14px;
-  font-size: var(--type-13);
+  min-height: 52px;
+  padding: 6px 0;
+  box-sizing: border-box;
 }
 
 .stack-land .land-mark {
-  flex: none;
+  position: relative;
   width: 20px;
   height: 20px;
   display: grid;
   place-items: center;
+}
+
+.stack-land .land-mark::before {
+  content: '';
+  width: 9px;
+  height: 9px;
   box-sizing: border-box;
   border-radius: var(--radius-full);
-  border: 2px dashed var(--faint);
+  border: 2px solid var(--faint);
+  background: var(--raised);
 }
 
-.stack-land .land-row.ready,
-.stack-land .land-row.review {
-  background: color-mix(in srgb, var(--done) 8%, transparent);
-}
-
-.stack-land .land-row.ready .land-mark,
-.stack-land .land-row.review .land-mark {
-  border: 0;
+.stack-land .land-mark:has(svg) {
+  width: 18px;
+  height: 18px;
+  margin: 1px;
+  border-radius: var(--radius-full);
   background: var(--done);
   color: var(--surface);
 }
 
-.stack-land .land-row.held .land-mark,
-.stack-land .land-row.restack .land-mark {
-  border: 2px solid var(--accent);
+.stack-land .land-mark:has(svg)::before {
+  display: none;
+}
+
+.stack-land :is(.held, .restack, .unreviewed) .land-mark::before {
+  border-color: var(--accent);
 }
 
 .stack-land .land-text {
-  flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  gap: 2px;
 }
 
 .stack-land .land-title {
-  flex: 1;
-  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--type-14);
+  line-height: 20px;
 }
 
-/* The first layer of each step says which step; the rest of a stack merge run share its band. */
+/* The first of a step says which step; the rest of a run that merges as one say nothing. */
 .stack-land .land-step {
-  flex: none;
-  min-width: 44px;
   font-size: var(--type-12);
-  font-weight: 600;
-  text-align: right;
   color: var(--muted);
 }
 
-.stack-land > li.same-step {
-  border-top-color: transparent;
-}
-
-.stack-land .land-row.waits .land-title,
-.stack-land .land-row.stays .land-title {
-  color: var(--muted);
+.stack-land :is(.waits, .stays) .land-title {
+  color: var(--text-2);
 }
 
 .stack-land .land-note {
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
   font-size: var(--type-12);
-  color: var(--faint);
+  line-height: 16px;
+  color: var(--muted);
 }
 
-.stack-land .land-row.ready .land-note,
-.stack-land .land-row.review .land-note {
+.stack-land :is(.ready, .review) .land-why {
   color: var(--done);
 }
 
-.stack-land .land-row.held .land-note,
-.stack-land .land-row.restack .land-note {
+.stack-land :is(.held, .restack, .unreviewed) .land-why {
   color: var(--accent);
 }
 
@@ -3114,17 +3224,29 @@ button.findings-label {
   align-items: flex-start;
   gap: 10px;
   margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--corner-block);
-  background: var(--sunken);
   font-size: var(--type-13);
   line-height: 1.45;
   color: var(--muted);
 }
 
+/* The one thing to do first, and where. */
+.review-merge-stack .merge-first {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--type-16);
+  font-weight: 500;
+}
+
+.review-merge-stack .merge-review {
+  align-self: flex-start;
+}
+
+.stack-land .land-why .bad {
+  color: var(--danger);
+}
+
 .review-merge-stack .merge-note.held {
   color: var(--text-2);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
 .review-merge-stack .merge-note > svg {
@@ -3136,23 +3258,15 @@ button.findings-label {
    one above the other under the thumb; the sheet's own close button stands in for Cancel. */
 @media (max-width: 600px) {
   .stack-land .land-row {
-    min-height: 56px;
-    padding: 8px 12px;
+    min-height: 60px;
   }
 
-  .stack-land .land-text {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
+  .stack-land .land-title {
+    font-size: var(--type-16);
   }
 
   .stack-land .land-note {
-    max-width: none;
-    white-space: normal;
-  }
-
-  .review-merge-stack .wide-only {
-    display: none;
+    font-size: var(--type-13);
   }
 
   .review-merge-stack .merge-how,
@@ -3174,17 +3288,41 @@ button.findings-label {
     min-height: 40px;
   }
 
+  /* As tall as what's in it, up to the screen. */
+  .narrow .dialog.review-merge-stack {
+    inset: auto 0 0;
+    height: auto;
+    max-height: calc(var(--vh) - var(--safe-top) - 8px);
+  }
+
+  .review-merge-stack .merge-review {
+    align-self: stretch;
+    justify-content: center;
+    min-height: 50px;
+    border-radius: var(--radius-full);
+  }
+
   .review-merge-stack .actions,
   .review-dispatch .actions {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
 
   .review-merge-stack .actions > .btn,
   .review-dispatch .actions > .btn {
-    min-height: 52px;
+    min-height: 50px;
     justify-content: center;
     border-radius: var(--corner-button);
+  }
+
+  /* Another way to do it, not a second answer. */
+  .review-merge-stack .actions > .ask-agent {
+    order: 1;
+    min-height: 44px;
+    border-color: transparent;
+    background: none;
+    color: var(--text-2);
   }
 
   .review-merge-stack .actions > .btn.primary,
@@ -4803,58 +4941,19 @@ button.findings-label {
 
 /* ---------- merging stops at the first layer you haven't reviewed; marking them is asked for, by head */
 
-.stack-land .land-row.unreviewed .land-mark {
-  border: 2px solid var(--accent);
-  color: var(--accent);
-}
-
-.stack-land .land-row.unreviewed .land-note {
-  color: var(--accent);
-}
-
-.review-merge-stack .merge-note.mark-reviewed {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  color: var(--text-2);
-}
-
-.review-merge-stack .merge-note.mark-reviewed.on {
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-}
-
 .review-merge-stack .mark-opt {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  font-size: var(--type-14);
+  line-height: 20px;
   cursor: pointer;
 }
 
 .review-merge-stack .mark-opt input {
-  flex: none;
-  margin-top: 3px;
+  place-self: start center;
+  margin: 3px 0 0;
   accent-color: var(--accent);
-}
-
-.review-merge-stack .mark-heads {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0 0 0 26px;
-  list-style: none;
-}
-
-.review-merge-stack .mark-heads li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.review-merge-stack .mark-heads .ellipsis {
-  flex: 1;
-  min-width: 0;
 }
 
 /* ---------- a phone's layer strip: the stack in merge order under the header, this layer taller */

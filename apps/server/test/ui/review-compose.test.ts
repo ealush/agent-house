@@ -89,6 +89,26 @@ test('phone: off at first, nothing more goes on GitHub, and turned on it stays o
   await ctx.close();
 });
 
+test('phone: Start review is at the bottom of the screen however short the list, and gone when every pull request is in review', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'review', 'dark');
+  await page.getByRole('button', { name: 'New stack' }).first().tap();
+  await page.getByRole('heading', { name: 'All open pull requests are in review' }).waitFor({ timeout: 20_000 });
+  const bar = page.locator('.review-pick .pick-bar');
+  assert.equal(await bar.count(), 0, 'nothing to start');
+  // One of them in no stack: that one can be picked.
+  await page.route('**/api/review/candidates*', async (route) => {
+    const cands = await (await route.fetch()).json();
+    const free = JSON.parse(JSON.stringify(cands), (_k, v) => (v && typeof v === 'object' && v.number === 3 ? { ...v, inStack: null } : v));
+    await route.fulfill({ json: free });
+  });
+  await page.reload();
+  await bar.waitFor({ timeout: 20_000 });
+  const gap = () => page.evaluate(() => document.querySelector('.tabdock')!.getBoundingClientRect().top - document.querySelector('.review-pick .pick-bar')!.getBoundingClientRect().bottom);
+  await until(async () => { const g = await gap(); return g >= 0 && g < 24; }, 10_000, 'just above the tabs').catch(async () => assert.fail(`${await gap()}px above the tabs`));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("the stack's menu says who gets its fixes, and changes it, from a layer too", { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 900 } }, `review/${host.stackId}/2`);
   await page.locator('header.layer-head h2', { hasText: 'Add c' }).waitFor({ timeout: 20_000 });

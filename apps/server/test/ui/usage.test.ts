@@ -116,6 +116,10 @@ for (const width of [320, 390]) {
 }
 
 test('desktop: the chart steps day by day from the keyboard, the readout saying each; By provider; Read again; Export shares a file; a conversation has its own usage', { skip, timeout: 120_000 }, async () => {
+  // Something used today by the host's days (UTC): what the first test sent may be yesterday's by now.
+  const { windows } = (await http(ah, 'GET', '/api/state')).json();
+  await say(ah, windows.find((w: { name: string }) => w.name === 'Metered').uid, 'today');
+  await http(ah, 'POST', '/api/usage/refresh');
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   // A browser with a share sheet: what it was handed is kept.
   await ctx.addInitScript(() => {
