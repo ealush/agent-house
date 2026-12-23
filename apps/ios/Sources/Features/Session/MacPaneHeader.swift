@@ -25,7 +25,7 @@ struct MacPaneHeader: View {
                     .accessibilityAddTraits(.isHeader)
                 if let note = scene.connectionNote(session.key) {
                     // Its state is as of the host's last word: say that instead.
-                    Label(note, systemImage: "wifi.slash").font(.ah(.caption).weight(.medium)).foregroundStyle(theme.danger).fixedSize()
+                    Label(note, systemImage: "wifi.slash").font(.ah(.caption).weight(.rests)).foregroundStyle(theme.danger).fixedSize()
                 } else if let row = session.row, !(row.word == .needsYou && session.requestShown) {
                     MacStatusMark(row: row)
                 }
@@ -58,7 +58,7 @@ struct MacPaneHeader: View {
             if let pane, scene.workspace.zoom, let leaves = scene.workspace.layout?.leaves(), let index = leaves.firstIndex(where: { $0.path == pane }) {
                 Button { scene.perform("maximize-pane") } label: {
                     Label("\(index + 1) of \(leaves.count)", systemImage: "arrow.down.right.and.arrow.up.left")
-                        .font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
+                        .font(.ah(.caption).weight(.rests)).foregroundStyle(theme.text2)
                         .padding(.horizontal, MacSpace.s).frame(height: 28)
                         .contentShape(Rectangle())
                 }

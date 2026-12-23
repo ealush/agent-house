@@ -256,7 +256,7 @@ private struct CommitRow: View {
         Button(action: pick) {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(commit.subject).font(.ah(.body).weight(.medium)).foregroundStyle(target == .nowhere ? theme.text2 : theme.text).lineLimit(2)
+                    Text(commit.subject).font(.ah(.body).weight(.rests)).foregroundStyle(target == .nowhere ? theme.text2 : theme.text).lineLimit(2)
                     HStack(spacing: 8) {
                         Text(commit.short).font(.ahMono(.caption)).foregroundStyle(theme.muted)
                         if commit.additions + commit.deletions > 0 {

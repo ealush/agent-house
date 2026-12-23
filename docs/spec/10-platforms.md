@@ -314,6 +314,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   something is ink, not pink; the palette in use wears a ring of ink. A section's link is in
   its row's right-click menu. Shortcuts has its search as the first row, and every key of a
   shortcut is drawn. An agent the host doesn't have says "Not installed" at the row's end.
+- **Weights.** 600 is for what's new, what asks and headings. Everything else is 400, the answers in
+  a job's question too, which are 36 pt rows in a column of at most 480. No 500 beside a 600.
 - **A menu has about ten entries at its first level.** A session's own menu starts with Rename and
   Pin, then its review, Fork and what's waiting to be sent, then one step further by name:
   Continue In, Open, Copy, Split and More. Terminate is last, on its own. A row's right-click menu

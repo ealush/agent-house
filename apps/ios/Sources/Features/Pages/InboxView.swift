@@ -1933,7 +1933,7 @@ struct SearchResults: View {
             Text(title).lineLimit(1)
             Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold))
         }
-        .font(Font.ah(MacCheck.on ? .callout : .footnote).weight(.medium))
+        .font(Font.ah(MacCheck.on ? .callout : .footnote).weight(.rests))
         .foregroundStyle(on ? (MacCheck.on ? theme.text : theme.accent) : theme.text2)
         .padding(.horizontal, MacCheck.on ? 10 : 12)
         .frame(minHeight: MacCheck.on ? 28 : 32)

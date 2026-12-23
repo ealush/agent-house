@@ -222,7 +222,7 @@ struct WidgetView: View {
                         ForEach(0..<width, id: \.self) { c in
                             Text(c < rows[r].count ? rows[r][c] : "")
                                 .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
-                                .fontWeight(c == 0 ? .medium : .regular)
+                                .fontWeight(c == 0 ? .rests : .regular)
                                 .foregroundStyle(theme.text)
                                 .layoutValue(key: TableLayout.Cell.self, value: .init(row: r + top, column: c))
                         }

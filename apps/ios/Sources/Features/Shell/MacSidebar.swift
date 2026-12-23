@@ -84,7 +84,7 @@ struct MacPageRow: View {
             Text(title).font(.ah(.callout)).foregroundStyle(theme.text)
             Spacer(minLength: MacSpace.xs)
             if waiting > 0 {
-                Text("\(waiting)").font(.ah(.caption).weight(.medium)).monospacedDigit().foregroundStyle(theme.muted)
+                Text("\(waiting)").font(.ah(.caption).weight(.rests)).monospacedDigit().foregroundStyle(theme.muted)
                     .accessibilityLabel("\(waiting) need\(waiting == 1 ? "s" : "") you")
             }
         }
