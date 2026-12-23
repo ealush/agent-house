@@ -5,23 +5,30 @@ conversation. Every list here sorts and labels sessions the same way (FND-8).
 
 ## ATT-1 · Sidebar (desktop and iPad) — shipped
 
-A floating glass panel, top to bottom:
+On the window's own ground beside the page (glass when it slides over one), top to bottom:
 
-1. **ah.** mark, the host chip (this host's name, online dot), collapse button
-   (⌃⇧E toggles the sidebar).
-2. **Search or jump to** (opens the switcher, ATT-6).
-3. **Handoff card** when another device was just using a session (CON-3).
-4. **Inbox** with the needs-you count (its search field holds Search and
-   History, ATT-5), **Review**, **Settings**.
-5. **Spaces +** (New Space), a block per Space, then **Projects**, a block per folder
-   for the sessions in no Space (SPC-6); with several hosts, by host. On a single host, tmux sessions can group instead.
-   Each row: agent mark, status dot (needs you / working only), title (the
-   model and folder are in its tooltip); ··· with the session menu's own rows
+1. **ah.** mark, this host's name (marked only while it can't be reached), collapse
+   button (⌃⇧E toggles the sidebar).
+2. **Search or jump** (opens the switcher, ATT-6); its shortcut is in its tooltip.
+3. **Inbox** with one quiet number for everything that needs you (questions, reviews,
+   job decisions, a crash's sessions), said once, here; then **Review**, **Notes**, **Jobs**.
+4. **Spaces +** (New Space), a block per Space, then **Projects**, a block per folder
+   for the sessions in no Space (SPC-6); with several hosts, by host, and one that
+   is offline said so. A heading with nothing under it isn't drawn: + is then on
+   Projects. A block's name starts on its rows' edge; make-a-Space, + and the fold
+   chevron show on its row's hover or focus. On a single host, tmux sessions can group instead.
+   Each row is always one line, blocked sessions too: agent mark, title, its one state at
+   the end (a pink "Needs you", the working ring and time, a green dot when it finished
+   unseen; idle has none). A title is never cut for "Needs you": without
+   room for both, that is a round "?". A session on another machine names it before its state,
+   "Offline" when it can't be reached. Its question, a draft, what it last said, what's queued,
+   folder and model are in its tooltip; the Inbox says them in full. 264 px wide
+   with 32 px rows; for a finger 304 with 60. ··· with the session menu's own rows
    (Open, Rename session, Pin, Send to…, Fork session…, Terminate session);
    hover ✕ terminates.
-   Pinned rows lead their group; rows drag to reorder (SES-13); a row dragged
+   Pinned rows lead their group; rows and blocks drag to reorder (SES-13); a row dragged
    onto a pane's edge splits there (WS-3).
-6. **New session** (⌃⇧↵), **Worktrees**.
+5. **New session** (⌃⇧↵), then **Worktrees**, **Usage** and **Settings** as icons.
 
 Alt+↑ / Alt+↓ walk sessions in sidebar order; ⌃⇧0 focuses the list; arrows move;
 Esc or ⌃⇧9 returns to the session. One gliding highlight marks the current row.
@@ -38,8 +45,11 @@ the UI face at 13px; commands are code.
 
 ## ATT-2 · Inbox — shipped
 
-The home page. Large title "Inbox." and the status tagline, then the
-**search field** (ATT-5), on a phone and a desktop. On a phone, ah-native
+The home page, for three things: what needs you, what's working, and what
+finished that you haven't seen. Everything else is one quiet line. Large title
+"Inbox." with nothing under it while nothing is wrong (a phone, which has no
+sidebar, names a machine that's away). The page has no search field until one is
+asked for: `/`, ⌘K, ⌃⇧5 or the sidebar's Search (ATT-5). On a phone, ah-native
 keeps no search on the page: it's the tab bar's **Search**, alone at the
 bar's end. Tapped, the search field shows at the screen's foot over the tab
 bar (Search chosen in it), a ✕ beside it, and rises with the keyboard, the two
@@ -62,32 +72,48 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   that need you (review and job cards stay), the sections, the Project/Host
   blocks, and the search's Sessions, History and content hits. The title
   is its name in place of "Inbox" ("orbit-api." and the chevron, in the
-  accent; a long name ends in an ellipsis), the tagline its counts ("On
-  mac ·" first with several hosts), and an empty Inbox says "Nothing
-  running in orbit-api.". New session, from the header or the empty state,
+  accent; a long name ends in an ellipsis), with "On mac" under it with several
+  hosts, and an empty Inbox says "Nothing running in orbit-api.". Its page has a New
+  session of its own, which
   starts in it: the folder of one of its live sessions, else of its newest
   conversation, on its host (the global ⌃⇧↵ stays as it was). All Spaces
   brings "Inbox." back. The tab badge and the sidebar's count stay the
   whole Inbox's.
   Arrows, Enter and Escape work the menu, as the app's other menus.
 
-- **Group by** Status | Host | Project (segmented, per device; Host only
-  with several hosts). Status is the default. On a phone the control has a
-  row of its own under the title. **Needs you** leads in every grouping. By
-  project or host the rest of the page is the sidebar's blocks in the
-  sidebar's order (pinned first, then as arranged), one row per session,
-  leaving out the sessions already on top as cards; a block that would be
-  empty is not drawn. ah-native's Inbox does the same.
-- **Needs you**: one card per waiting session: title, agent mark, time; the
-  ask's summary (VIEW-6: what it wants, the command as code with its
-  description, or the question; "Show terminal text" on request); the
-  options as numbered rows (digits work from anywhere on the card); agent,
-  model and project tags; **Open**. Answering keeps focus on the card (SES-7).
-- **Working**: a table: Session, Detail (what it is doing now), Status ·
-  Project, Active (time).
-- **Idle and done**: the same table, quieter.
-- Empty: "All quiet." and the most recent conversations to resume.
-- Rows glide between sections as status changes (P25).
+- **Group by** Status | Host | Space: at the end of the title's menu, per device
+  (Host only with several hosts), offered while all sessions show. Status is the
+  default. **Needs you** leads in every grouping. By Space or host the rest of the
+  page is the sidebar's blocks in the sidebar's order (pinned first, then as
+  arranged), one row per session, leaving out the sessions already on top as cards;
+  a block that would be empty is not drawn.
+- **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
+  tab's title all show the same number (`needsYou`, status.ts). One column:
+  the first is open as a card on a quiet plum, without an outline, as tall as what it asks;
+  each next one is a plain line between hairlines (mark, title, question, time) that a click
+  opens in place, the keyboard on its title and never on an answer. A card's title, question
+  and answers start where every row's title does. An open card stays open until
+  it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
+  one meant for the last card doesn't answer this one. A card: agent mark, title (the
+  link to the session), its place and agent quietly beside the time; the ask's summary
+  (VIEW-6: what it wants, the command as code with its description, or the question;
+  "Show terminal text" on request); the options as plain lines (digits work from
+  anywhere on the card, and show while the keyboard is in it). Answering keeps focus on the card (SES-7).
+- **Working**, then **Finished** (ended while nobody looked): a row each, its title
+  over what it last said, and at its end where it is, its one mark and its time.
+- **"6 quiet"**: the rest (idle and read, or stopped on a limit, which the line
+  counts), closed beside a sidebar, which lists them all already. A click opens
+  it, and the device remembers. Where there is no sidebar (a phone, a hidden sidebar)
+  and on a chosen Space's page it starts open. One line each, unless what it says
+  waits on you (a draft, a limit). With nothing else on the page: "Nothing needs you."
+- **New session** is in the page's header only where the sidebar's isn't in sight,
+  or into the chosen Space.
+- Empty: "Nothing running." and the most recent conversations to resume.
+- Rows glide between sections as status changes (P25), but never under you: while the
+  pointer moves over the lists, a finger is on them or a key is pressed in them, and 4 s
+  after, each row stays where it is and only its mark changes. An answered card
+  leaves at once. The pointer leaving regroups them. The keyboard's focus follows its
+  session to its new place.
 - **Searching**: from the field's first focus, or while it holds text, the
   page below it is Search's (ATT-5) and the grouping and Needs you step
   aside. **Cancel** beside the field, Escape on an empty field, or letting go
@@ -180,10 +206,11 @@ agent mark, project · detail), then history, then content matches. Filters:
 open-at-message for content hits. Works while a text field or another dialog
 is open.
 
-## ATT-7 · Handoff card — shipped
+## ATT-7 · Handoff mark — shipped
 
-See CON-3. Sidebar top on desktop, Inbox top on a phone: "Continue from
-iPhone · 2m", the session's title, dismiss ✕.
+See CON-3. No banner and no row of its own: the session's row says it, wherever it's
+listed. A small picture of the device, with "From iPad" in the Inbox, where there's room.
+Opening the row continues it here; "Hide “From iPad”" in the row's menu stops it saying so.
 
 ## ATT-8 · Phone tab bar — shipped
 

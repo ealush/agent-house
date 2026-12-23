@@ -2,13 +2,14 @@ import { forwardRef, useCallback, useContext, useImperativeHandle, useRef, useSt
 import { showError, showNotice } from './ask.tsx';
 import { clipboardFiles, readClipboard } from './clipboard.ts';
 import { shellQuote } from './api.ts';
+import { useStanding } from './standing.ts';
+import { useMayAnswer } from './askGuard.ts';
 import { Terminal, type TerminalHandle } from './Terminal.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { applyModifiers } from './keyboard.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { AskPanel, AskSummary, type AskHandle } from './AskPanel.tsx';
-import { KIND_LABEL } from './askView.ts';
 import { useFileDrop } from './useFileDrop.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { noFilesFor } from './machines.ts';
@@ -25,6 +26,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const [shift, setShift] = useState(false);
   const [pasting, setPasting] = useState(false);
   const askRef = useRef<AskHandle>(null);
+  const may = useMayAnswer(w);
+  const standing = useStanding(w);
 
   useImperativeHandle(ref, () => ({
     insert: (text) => {
@@ -63,6 +66,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   }
 
   const drop = useFileDrop(sendFiles);
+  // The agent's own picker is in the terminal, with the keyboard on it: nothing under it to say so again.
+  const pickAbove = w.ask?.kind === 'choice' && !w.ask.options?.length && !w.ask.gate && !((w.ask.questions?.length || w.ask.dialog) && coarse());
 
   async function pasteClipboard() {
     if (pasting) return;
@@ -95,24 +100,22 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
       {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.runsOn?.name ?? w.host} and insert the path`}</div>}
 
-      {w.status === 'waiting' && w.ask && (
+      {w.status === 'waiting' && w.ask && !pickAbove && (
         <div className="ask-banner">
           {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-          {w.ask.kind === 'choice' ? <span className="card-kind">{KIND_LABEL[w.ask.kind]}</span> : <AskSummary w={w} terminalText={false} />}
+          {w.ask.kind !== 'choice' && <AskSummary w={w} />}
           {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
             // A phone can't comfortably drive a picker through the key bar: answer it here.
-            <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} compact />
-          ) : w.ask.kind === 'choice' ? (
-            <p className="muted small ask-hint">Pick in the terminal below: number keys choose, Enter confirms.</p>
+            <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} compact head />
           ) : (
             <>
-              <div className="actions">
+              <div className="actions" {...standing}>
                 {w.answerable ? (
                   <>
-                    <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => onAnswer(w, 'approve')}>
+                    <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
                       Approve
                     </button>
-                    <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => onAnswer(w, 'deny')}>
+                    <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
                       Deny
                     </button>
                   </>

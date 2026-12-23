@@ -1766,6 +1766,8 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
     case 'answer': {
       const json = flag(args, '--json');
       const promptId = opt(args, '--prompt', undefined);
+      // The prompt you saw (its askId): sent along with whatever answers it, so it's refused once it asks something else.
+      const seen = promptId ? { prompt: promptId } : {};
       const pickRaw = opt(args, '--pick', undefined);
       const notes = opt(args, '--notes', undefined);
       const answersRaw = opt(args, '--answers', undefined);
@@ -1777,7 +1779,10 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const { live } = await find(args[0]);
       if (live.status !== 'waiting') fail(`"${live.title || live.name}" isn't waiting for an answer`);
       const uid = encodeURIComponent(live.uid);
+      // Free text and a gate's answer go where no prompt can be named: held to what was just read.
+      const sameAsk = () => promptId && live.askId !== promptId && fail('it is asking something else now');
       if (gateBack || gateText !== undefined || gateCallback !== undefined) {
+        sameAsk();
         const body = gateCallback !== undefined ? { callback: gateCallback } : gateBack ? { back: true } : { text: gateText };
         const out = await call('POST', `/api/sessions/${uid}/gate`, body);
         if (json) return console.log(JSON.stringify({ ok: true, kind: 'gate', uid: live.uid, ...out }, null, 2));
@@ -1785,7 +1790,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return;
       }
       if (chat) {
-        await call('POST', `/api/sessions/${uid}/questions`, { chat: true, ...(live.ask?.dialog?.question ? { question: live.ask.dialog.question } : {}) });
+        await call('POST', `/api/sessions/${uid}/questions`, { chat: true, ...(live.ask?.dialog?.question ? { question: live.ask.dialog.question } : {}), ...seen });
         if (json) return console.log(JSON.stringify({ ok: true, kind: 'questions.chat', uid: live.uid }, null, 2));
         console.log('switched to chat');
         return;
@@ -1797,7 +1802,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         } catch {
           fail('--answers must be valid JSON array');
         }
-        await call('POST', `/api/sessions/${uid}/questions`, { answers });
+        await call('POST', `/api/sessions/${uid}/questions`, { answers, ...seen });
         if (json) return console.log(JSON.stringify({ ok: true, kind: 'questions', uid: live.uid, count: answers.length }, null, 2));
         console.log(`answered ${answers.length} question(s)`);
         return;
@@ -1807,9 +1812,9 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         if (!picked.length) fail('--pick takes 1-based option numbers (e.g. --pick 1 or --pick 1,3)');
         const answer = { picked, ...(notes !== undefined ? { notes } : {}) };
         if (live.ask?.dialog?.question) {
-          await call('POST', `/api/sessions/${uid}/questions`, { current: { question: live.ask.dialog.question, answer } });
+          await call('POST', `/api/sessions/${uid}/questions`, { current: { question: live.ask.dialog.question, answer }, ...seen });
         } else {
-          await call('POST', `/api/sessions/${uid}/questions`, { answers: [answer] });
+          await call('POST', `/api/sessions/${uid}/questions`, { answers: [answer], ...seen });
         }
         if (json) return console.log(JSON.stringify({ ok: true, kind: 'questions', uid: live.uid, picked }, null, 2));
         console.log(`picked ${pickRaw}`);
@@ -1817,11 +1822,12 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       }
       if (freeText !== undefined) {
         if (live.ask?.kind === 'choice' && live.ask?.dialog?.question) {
-          await call('POST', `/api/sessions/${uid}/questions`, { current: { question: live.ask.dialog.question, answer: { picked: [], text: freeText } } });
+          await call('POST', `/api/sessions/${uid}/questions`, { current: { question: live.ask.dialog.question, answer: { picked: [], text: freeText } }, ...seen });
           if (json) return console.log(JSON.stringify({ ok: true, kind: 'questions', uid: live.uid, text: freeText }, null, 2));
           console.log('answered');
           return;
         }
+        sameAsk();
         const out = await call('POST', `/api/sessions/${uid}/send`, { text: freeText, enter: true });
         if (json) return console.log(JSON.stringify({ ok: true, kind: 'text', uid: live.uid, ...out }, null, 2));
         console.log('answered');
@@ -1832,19 +1838,19 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (!choice) fail('usage: ah answer <target> (<yes|no|N|KEY> | --pick I[,I] | --answers JSON | --text "…" | --chat | --gate-text "…")');
       const matchedOpt = resolvePickerChoice(live.ask?.options, rawChoice);
       if (matchedOpt && (/^\d+$/.test(choice) || choice.startsWith('nav:') || !['yes', 'y', 'approve', 'no', 'n', 'deny'].includes(choice) || !live.answerable)) {
-        const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: matchedOpt.key });
+        const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: matchedOpt.key, ...seen });
         if (json) return console.log(JSON.stringify({ ok: true, kind: 'choose', uid: live.uid, key: matchedOpt.key, label: picked.label }, null, 2));
         console.log(`answered: ${picked.label ?? matchedOpt.key}`);
         return;
       }
       if (/^\d+$/.test(choice)) {
-        const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: choice });
+        const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: choice, ...seen });
         if (json) return console.log(JSON.stringify({ ok: true, kind: 'choose', uid: live.uid, key: choice, label: picked.label }, null, 2));
         console.log(`answered: ${picked.label ?? choice}`);
       } else if (['yes', 'y', 'approve'].includes(choice) || ['no', 'n', 'deny'].includes(choice)) {
         const answer = ['no', 'n', 'deny'].includes(choice) ? 'deny' : 'approve';
         if (answer === 'approve' && !live.answerable && live.ask?.trust?.accept) {
-          const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: live.ask.trust.accept });
+          const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: live.ask.trust.accept, ...seen });
           if (json) return console.log(JSON.stringify({ ok: true, kind: 'choose', uid: live.uid, key: live.ask.trust.accept, label: picked.label }, null, 2));
           console.log(`answered: ${picked.label ?? 'trusted'}`);
           return;
@@ -1857,8 +1863,8 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           console.log(`answered: ${picked.label ?? yes.label}`);
           return;
         }
-        await call('POST', `/api/sessions/${uid}/answer`, { answer, ...(promptId ? { prompt: promptId } : {}) });
-        if (json) return console.log(JSON.stringify({ ok: true, kind: 'answer', uid: live.uid, answer, ...(promptId ? { prompt: promptId } : {}) }, null, 2));
+        await call('POST', `/api/sessions/${uid}/answer`, { answer, ...seen });
+        if (json) return console.log(JSON.stringify({ ok: true, kind: 'answer', uid: live.uid, answer, ...seen }, null, 2));
         console.log(answer === 'approve' ? 'approved' : 'denied');
       } else fail(`"${rawChoice}" isn't an answer: use yes, no, an option number/key, --pick, --text, or --gate-text`);
       return;
