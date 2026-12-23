@@ -61,6 +61,9 @@ struct ThemePalette: Hashable, Sendable {
 
     // The design system's derived layers, from the palette (so a host's Omarchy theme gets them too).
     var lineStrong: String { isDark ? "#ffffff29" : "#00000029" }
+    /// The ring around a floating control, as a solid color: the text's, mixed into the ground it
+    /// stands on.
+    func platterEdge(contrast: Bool) -> String { Self.mix(background, text, contrast ? 0.72 : isDark ? 0.24 : 0.26) }
     var accentTint: String { Self.alpha(brand, isDark ? 0.12 : 0.07) }
     var accentLine: String { Self.alpha(brand, isDark ? 0.45 : 0.35) }
     var runTint: String { Self.alpha(run, isDark ? 0.12 : 0.08) }
