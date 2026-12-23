@@ -1070,6 +1070,11 @@ struct StartConversation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
+    #if targetEnvironment(macCatalyst)
+    private static let corner: CGFloat = 10
+    #else
+    private static let corner: CGFloat = 14
+    #endif
     private static let starters: [(symbol: String, text: String)] = [
         ("sparkles", "Explain how this project fits together"),
         ("checklist", "Run the tests and fix what fails"),
@@ -1085,30 +1090,15 @@ struct StartConversation: View {
             .map { $0 }
     }
 
-    private var place: String {
-        guard let row = session.row else { return "" }
-        let launch = session.launch
-        return [row.dto.project, row.dto.branch, launch.modelLabel, launch.effort.map(LaunchState.effortName)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
-                VStack(spacing: 12) {
-                    AgentMark(agent: session.row?.dto.agent, size: 58)
-                        .scaleEffect(appeared || reduceMotion ? 1 : 0.85)
-                    // Already at work on something the transcript doesn't have yet, it isn't.
-                    if !session.working {
-                        Text("\(session.launch.preset?.name ?? "The agent") is ready")
-                            .font(.ah(.title2).weight(.semibold))
-                    }
-                    Text(place).font(.ah(.callout)).foregroundStyle(theme.muted).multilineTextAlignment(.center)
-                }
+            VStack(spacing: 24) {
+                // Whose session it is and where are in its header: here, only what to start with.
                 if !session.working { startingPoints }
             }
             .frame(maxWidth: 460)
             .padding(.horizontal, 24)
-            .padding(.vertical, 40)
+            .padding(.vertical, 48)
             .frame(maxWidth: .infinity)
             .opacity(appeared ? 1 : 0)
         }
@@ -1128,17 +1118,21 @@ struct StartConversation: View {
                     Haptics.tap()
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: starter.symbol).foregroundStyle(theme.accent).frame(width: 22)
+                        Image(systemName: starter.symbol).foregroundStyle(theme.muted).frame(width: 22)
                         Text(starter.text).foregroundStyle(theme.text)
                         Spacer()
                         Image(systemName: "arrow.up.left").font(.ah(.caption)).foregroundStyle(theme.faint)
                     }
                     .padding(.horizontal, 14)
+                    #if targetEnvironment(macCatalyst)
+                    .frame(height: 36)
+                    #else
                     .padding(.vertical, 11)
-                    .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    #endif
+                    .background(theme.raised, in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .ahHover(mac: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .ahHover(mac: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
             }
         }
         if !recent.isEmpty {

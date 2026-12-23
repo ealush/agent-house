@@ -24,6 +24,21 @@ struct PanelView: View {
     }
 }
 
+/// A panel's list: cards on a phone and iPad; on the Mac its rows lie flat on the panel, on the
+/// line of its title.
+struct PanelList: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.listStyle(.plain)
+            .environment(\.plainRows, true)
+            .environment(\.defaultMinListRowHeight, 32)
+            .contentMargins(.horizontal, 0, for: .scrollContent)
+        #else
+        content.listStyle(.insetGrouped)
+        #endif
+    }
+}
+
 // MARK: Diff
 
 private struct DiffPanel: View {
@@ -46,10 +61,18 @@ private struct DiffPanel: View {
         ScrollViewReader { proxy in
             List {
                 Group {
-                if let changes = model.changes {
+                if model.changes != nil, model.files.isEmpty, model.untracked.isEmpty {
+                    // Nothing changed is one line: no totals of nothing, no keys with nothing to walk.
+                    Text("No uncommitted changes.").foregroundStyle(theme.muted)
+                        .listRowSeparator(.hidden)
+                } else if let changes = model.changes {
                     Section {
                         HStack {
+                            #if targetEnvironment(macCatalyst)
+                            Text(changes.branch).foregroundStyle(theme.text2).lineLimit(1).truncationMode(.middle)
+                            #else
                             Label(changes.branch, systemImage: "arrow.triangle.branch")
+                            #endif
                             Spacer()
                             Text("+\(model.totals.add)").foregroundStyle(theme.done)
                             Text("−\(model.totals.del)").foregroundStyle(theme.danger)
@@ -59,9 +82,6 @@ private struct DiffPanel: View {
                         if commentable {
                             Text(scene.hardwareKeyboard ? "↑↓ walk the lines; Return comments for the agent." : "Tap a line to comment for the agent.").font(.ah(.caption)).foregroundStyle(theme.muted)
                         }
-                    }
-                    if model.files.isEmpty && model.untracked.isEmpty {
-                        Text("No uncommitted changes.").foregroundStyle(theme.muted)
                     }
                     ForEach(Array(model.files.enumerated()), id: \.element.id) { fileIndex, file in
                         Section {
@@ -92,7 +112,7 @@ private struct DiffPanel: View {
                 // The theme's raised rows on the panel's surface, not the system's grey.
                 .ahRow()
             }
-            .listStyle(.insetGrouped)
+            .modifier(PanelList())
             .focusable(commentable && commenting == nil)
             .focused($listFocused)
             .onKeyPress(phases: .down) { press in
@@ -380,7 +400,7 @@ private struct FilesPanel: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "folder.fill").foregroundStyle(theme.accent)
+                    Image(systemName: "folder.fill").foregroundStyle(theme.muted)
                     Text(cwd.map { FilesModel.relative(path, to: $0) == "." ? (path as NSString).lastPathComponent : FilesModel.relative(path, to: $0) } ?? path)
                         .font(.ah(.callout).weight(.semibold))
                         .foregroundStyle(theme.text)

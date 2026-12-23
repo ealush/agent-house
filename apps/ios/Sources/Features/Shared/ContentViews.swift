@@ -847,7 +847,11 @@ struct DiffLinesView: View {
                     .padding(8)
             }
         }
+        #if targetEnvironment(macCatalyst)
+        .background(theme.sunken, in: Rectangle())
+        #else
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        #endif
     }
 }
 
@@ -877,7 +881,7 @@ struct DiffLineRow: View {
         .font(.ahMono(.footnote))
         .padding(.vertical, 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(background)
+        .background(background, in: Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
     }

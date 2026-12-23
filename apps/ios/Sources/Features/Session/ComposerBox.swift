@@ -153,6 +153,8 @@ struct ComposerBox<Action: View>: View {
     var recall = false
     /// Opens the message in a larger editor once it's outgrown the box.
     var expand: (() -> Void)? = nil
+    /// What the message goes out with, before the microphone (the Mac's: elsewhere it's over the box).
+    var options: AnyView? = nil
     /// What Send does once words said into an empty box are in (a session's, which flies them
     /// up into the conversation); nil, the role's (`ComposerRole.send`).
     var sendDictated: (@MainActor () -> Void)? = nil
@@ -267,7 +269,7 @@ struct ComposerBox<Action: View>: View {
                 if dictating, let dictation {
                     DictationCancel(dictation: dictation, composer: composer)
                 } else if role.takesFiles {
-                    AttachMenu(composer: composer, recall: recall).disabled(!role.editable)
+                    AttachMenu(composer: composer, recall: recall, mentions: true).disabled(!role.editable)
                 } else if let reason = role.noFiles {
                     AttachOff(reason: reason) { role.notify(reason, in: scene) }
                 }
@@ -281,6 +283,7 @@ struct ComposerBox<Action: View>: View {
             // The microphone beside Send, in the same corner: alone there while the box is
             // empty, as Messages has it, and still there to add to a draft.
             HStack(spacing: ButtonGroup.corner) {
+                if let options, role.editable, !dictating { options }
                 if let dictation, role.editable {
                     DictationMic(dictation: dictation, composer: composer, ringsWhileWriting: micRings) {
                         // Its Send, for words said into an empty box and ended with ✓: once they're

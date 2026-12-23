@@ -73,9 +73,12 @@ struct SessionScreen: View {
     /// How wide the conversation and its composer grow on a big screen: past this, lines get
     /// too long to read.
     #if targetEnvironment(macCatalyst)
-    static let readableWidth: CGFloat = 760
+    static let readableWidth: CGFloat = 784
+    /// Beside the conversation and its composer, whose edges are the same: 752 between them.
+    static let gutter: CGFloat = 16
     #else
     static let readableWidth: CGFloat = 860
+    static let gutter: CGFloat = 12
     #endif
 
     var body: some View {
@@ -330,12 +333,13 @@ private struct PanelChrome: ViewModifier {
             // a line with the pane's own header; the system's bar stood taller, its title centred.
             .toolbar(.hidden, for: .navigationBar)
             .contentMargins(.top, MacSpace.s, for: .scrollContent)
-            .safeAreaPadding(.top, 40)
+            .safeAreaPadding(.top, 36)
             .overlayPreferenceValue(PanelActionsKey.self, alignment: .top) { actions in
                 HStack(spacing: 2) {
                     Menu { others } label: {
                         HStack(spacing: MacSpace.xs) {
-                            Text(panel.title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
+                            // Quieter than the session's own title.
+                            Text(panel.title).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text2)
                             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.muted)
                         }
                         .padding(.horizontal, MacSpace.s)
@@ -356,8 +360,8 @@ private struct PanelChrome: ViewModifier {
                         .accessibilityLabel("Close \(panel.title)")
                         .help("Close \(panel.title)")
                 }
-                .padding(.horizontal, MacSpace.xs)
-                .frame(height: 40)
+                .padding(.horizontal, MacSpace.s)
+                .frame(height: 36)
                 .background(theme.surface)
                 .overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1 / displayScale) }
             }
