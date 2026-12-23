@@ -167,6 +167,8 @@ export function promptAbove(lines: string[], max = 8): { context: string; cut: b
 
 /** A permission prompt's own first line: nothing over it is part of it. */
 const PROMPT_TOP = /^(?:(?:bash|shell|run) command|(?:edit|create|write|overwrite|read) file|edit notebook|fetch|web search|tool use|would you like to (?:run the following command|make the following edits)\?)$/i;
+/** How far in the agents draw that line (Claude 1, Codex 2; in a box, from its border): further in it's the command's own words. */
+const HEADING_IN = 2;
 /** Claude's permission question: over it there's always a heading or a rule, on a screen tall enough. */
 const ASKS_LEAVE = /^do you want to (?:proceed|make this edit|create|overwrite|allow)\b/i;
 
@@ -193,7 +195,7 @@ function contextAbove(lines: string[], start: number, max: number, approves: boo
     // A boxed row loses its borders and the box's padding; an empty one is dropped.
     const text = lines[i].replace(/^\s*│\s?|\s*│\s*$/g, '');
     if (text.trim()) above.unshift(text);
-    if (PROMPT_TOP.test(text.trim())) heading = above.length;
+    if (PROMPT_TOP.test(text.trim()) && /^\s*/.exec(lines[i].replace(/^\s*│/, ''))![0].length <= HEADING_IN) heading = above.length;
   }
   const whole = edge || heading > 0;
   const kept = edge ? above.length : heading || Math.min(inner || max, max);

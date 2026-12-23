@@ -484,3 +484,24 @@ test('a prompt without a list is read from its question, whatever is drawn under
   assert.deepEqual(promptAbove(['one', 'two', '─'.repeat(16), 'three', 'four', 'five']), { context: 'one\ntwo\nthree\nfour\nfive', cut: true });
   assert.deepEqual(promptAbove(['─'.repeat(16)]), { context: '', cut: true });
 });
+
+// An agent draws its heading at the prompt's left; the same words further in are the command's own.
+test('a heading inside the command is not the beginning of the prompt', () => {
+  const yes = [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'];
+  const boxed = (l: string) => `│${l.padEnd(40)}│`;
+  for (const [what, ...above] of [
+    ["Claude's", '   echo', '   Bash command', '   ls'],
+    ["Codex's", '    echo', '    Would you like to run the following command?', '    ls'],
+    ['in a box', ...['   echo', '   Bash command', '   ls'].map(boxed)],
+  ]) {
+    const p = parsePicker([...above, ...(what === 'in a box' ? yes.map(boxed) : yes)])!;
+    assert.equal(p.cut, true, what);
+    assert.match(p.context, /echo/, `${what}: what is over it is sent too`);
+  }
+  for (const [what, ...above] of [
+    ["Claude's", ' Bash command', '   ls'],
+    ["Codex's", '  Would you like to run the following command?', '  $ ls'],
+    ['in a box', ...[' Bash command', '   ls'].map(boxed)],
+  ])
+    assert.equal(parsePicker([...above, ...(what === 'in a box' ? yes.map(boxed) : yes)])!.cut, false, `${what}, whole`);
+});
