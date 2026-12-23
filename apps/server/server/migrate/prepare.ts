@@ -141,6 +141,9 @@ export function described(p: Prepare, host: string): string {
 /** Whether `repo` has the branch `name` of its own. */
 export const hasBranch = (repo: string, name: string) => gitOk(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]);
 
+/** The commit `repo`'s own branch `name` is at, or null when it has none. */
+export const branchHead = (repo: string, name: string) => git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}^{commit}`]).then((s) => s || null, () => null);
+
 /** Where a branch of the session's starts here: its commit if this has it, else where the remote has the branch, else nowhere (null). */
 async function startOf(repo: string, branch: string, at: string | null): Promise<string | null> {
   if (at && (await gitOk(repo, ['cat-file', '-e', `${at}^{commit}`]))) return at;

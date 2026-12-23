@@ -1031,7 +1031,7 @@ struct LaunchChips<Trailing: View>: View {
             HStack(spacing: 8) {
                 // One of the row: it fits, shortens and scrolls as the settings do.
                 if session.hasSubagentsEntry { SubagentsChip(session: session, scene: scene, density: density) }
-                if !session.commits.commits.isEmpty { CommitsChip(session: session, scene: scene, density: density) }
+                if session.hasCommitsEntry { CommitsChip(session: session, scene: scene, density: density) }
                 if !(preset.models ?? []).isEmpty || preset.modelArgs != nil || preset.settingsCommands?.model != nil {
                     let models = preset.models ?? []
                     if models.isEmpty {
@@ -1640,11 +1640,12 @@ struct ComposerTextField: UIViewRepresentable {
                 // A key from before the prompt was up isn't an answer to it, nor anything else.
                 guard session.keyAnswers() else { return true }
                 Haptics.selection()
+                let prompt = row.dto.askId
                 Task {
                     switch answer {
-                    case .approve: await session.answer(approve: true)
-                    case .deny: await session.answer(approve: false)
-                    case .choose(let option): await session.choose(option)
+                    case .approve: await session.answer(approve: true, prompt: prompt)
+                    case .deny: await session.answer(approve: false, prompt: prompt)
+                    case .choose(let option): await session.choose(option, prompt: prompt)
                     }
                 }
                 return true

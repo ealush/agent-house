@@ -296,10 +296,10 @@ struct JobDecisionCard: View {
         // One under another: a label may be a sentence, and each is read whole.
         ForEach(decision.options ?? [], id: \.self) { option in
             Button { answer(.choice(option)) } label: {
-                Text(option).font(.ah(.callout).weight(.rests)).foregroundStyle(theme.text)
+                Text(option).font(.ah(.callout)).foregroundStyle(theme.text)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(OptionRoom(first: option == decision.options?.first))
+                    .modifier(OptionRoom())
             }
             // Drawn here: the Mac's bordered style cuts a label off at one line.
             .buttonStyle(ChoicePress())
@@ -794,14 +794,12 @@ struct JobEditor: View {
 /// The room of an answer in a job's question: on a Mac a 36 pt row in a column of at most 480,
 /// its words on the question's edge and its lit ground reaching past them.
 private struct OptionRoom: ViewModifier {
-    let first: Bool
-
     func body(content: Content) -> some View {
         if MacCheck.on {
             content.padding(.horizontal, 10).frame(maxWidth: 480, minHeight: 36, alignment: .leading)
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.leading, -10)
         } else {
-            content.modifier(ChoiceSpace(first: first))
+            content.modifier(ChoiceSpace())
         }
     }
 }

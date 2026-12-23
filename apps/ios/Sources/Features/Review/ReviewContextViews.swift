@@ -668,11 +668,14 @@ struct GitHubReviewSheet: View {
     @State private var words = ""
     @State private var posting = false
     @State private var failed: String?
+    /// The head this was opened on: one that arrives while you write isn't what your verdict is about.
+    @State private var head: String
 
     init(model: ReviewModel, layer: Layer, own: Bool) {
         self.model = model
         self.layer = layer
         self.own = own
+        _head = State(initialValue: layer.current?.headSha ?? layer.headSha)
         let open = model.findings(for: layer.pr).filter(\.isOpen)
         _picked = State(initialValue: Set(open.map(\.id)))
         _verdict = State(initialValue: own ? "COMMENT" : open.isEmpty ? "APPROVE" : "REQUEST_CHANGES")
@@ -713,7 +716,7 @@ struct GitHubReviewSheet: View {
                 } header: {
                     Text("Your words")
                 } footer: {
-                    Text("On #\(String(layer.pr)) at \(layer.headSha.prefix(7)): findings with a line go on that line.")
+                    Text("On #\(String(layer.pr)) at \(head.prefix(7)): findings with a line go on that line.")
                 }
                 if let failed {
                     Section { Banner(text: failed, tone: .error) }
@@ -737,7 +740,7 @@ struct GitHubReviewSheet: View {
         failed = nil
         Task {
             defer { posting = false }
-            let out = await model.reviewOnGitHub(event: verdict, body: words, findings: Array(picked))
+            let out = await model.reviewOnGitHub(event: verdict, body: words, findings: Array(picked), head: head)
             if let out, out.posted {
                 Haptics.success()
                 dismiss()
