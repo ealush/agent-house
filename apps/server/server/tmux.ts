@@ -87,6 +87,8 @@ export type RawWindow = {
   /** Written by agent hooks (see bin/ah-hook.js). */
   hookState: string;
   hookAt: number;
+  /** When a turn last ended (0: none has). */
+  doneAt: number;
   harness: string;
   harnessId: string;
   model: string;
@@ -120,6 +122,7 @@ const WINDOW_FIELDS = [
   '@ah-model',
   '@ah-detail',
   '@ah-ask',
+  '@ah-done-at',
   // The server's own pid (any row says it): a new one means the old server died.
   'pid',
   // How many rows there should be: a list cut between two of them has only whole ones.
@@ -199,7 +202,7 @@ export async function listWindows(): Promise<RawWindow[]> {
   const rows: RawWindow[] = [];
   let pid = 0;
   for (const f of whole) {
-    pid ||= Number(f[24]) || 0;
+    pid ||= Number(f[25]) || 0;
     if (f[0].startsWith(VIEWER_PREFIX)) continue;
     rows.push({
       session: f[0],
@@ -226,6 +229,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       model: f[21],
       hookDetail: f[22] ?? '',
       hookAsk: f[23] ?? '',
+      doneAt: Number(f[24]) || 0,
     });
   }
   if (pid) {

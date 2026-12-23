@@ -2937,7 +2937,8 @@ export class Core {
     if (!(await screenSettles(w.id, 1200, 5000))) return;
     const [state, at] = (await t.tmux('display-message', '-p', '-t', w.id, '#{@ah-state} #{@ah-state-at}')).trim().split(' ');
     if ((state === 'working' || state === 'waiting') && Number(at) <= sent) {
-      await t.tmux('set-option', '-w', '-q', '-t', w.id, '@ah-state', 'idle', ';', 'set-option', '-w', '-q', '-t', w.id, '@ah-state-at', String(Math.floor(Date.now() / 1000)));
+      const at = String(Math.floor(Date.now() / 1000));
+      await t.setWindowOptions(w.id, { '@ah-state': 'done', '@ah-state-at': at, '@ah-done-at': at });
     }
   }
 

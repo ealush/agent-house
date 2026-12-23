@@ -38,6 +38,13 @@ test('hooks win over heuristics', () => {
   assert.equal(status({ hook: { state: 'done', at: 850 } }), 'idle', 'already seen');
 });
 
+test('a start is nothing to read, an answer from before it is', () => {
+  assert.equal(status({ hook: { state: 'idle', at: 950 } }), 'idle', 'started after the last look: no turn has ended');
+  assert.equal(status({ hook: { state: 'idle', at: 950, doneAt: 940 } }), 'attention', 'cleared or resumed over an unread answer');
+  assert.equal(status({ hook: { state: 'idle', at: 950, doneAt: 850 } }), 'idle', 'over one that was read');
+  assert.equal(status({ viewers: 1, hook: { state: 'idle', at: 950, doneAt: 940 } }), 'idle', 'someone is looking');
+});
+
 test('a finished turn never reads busy from trailing activity', () => {
   // Agent TUIs repaint their idle screen on a timer, so tmux activity stays
   // fresh after Stop: the reply on screen means idle/done, not working.

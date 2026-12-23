@@ -435,7 +435,7 @@ export type StatusInput = {
   viewers: number;
   idleAfter: number;
   /** Hook state, only when the hooked agent is still the one running. */
-  hook: { state: string; at: number } | null;
+  hook: { state: string; at: number; /** When a turn last ended; none has without it. */ doneAt?: number } | null;
   /** True when a terminal rule says the agent is asking something (non-hooked agents). */
   screenWaiting: boolean;
   /** A question dialog is drawn: unambiguous, so it needs no quiet period. */
@@ -462,13 +462,15 @@ export function computeStatus(s: StatusInput): { status: Status; source: WindowV
   const quiet = s.quiet ?? outputQuiet(s.now, s.activity, s.idleAfter);
   const unread = (t: number) => t > s.seen && s.viewers === 0;
   if (s.hook) {
-    const { state, at } = s.hook;
+    const { state, at, doneAt = 0 } = s.hook;
     if (state === 'waiting') return { status: 'waiting', source: 'hook' };
     // An interrupted turn may never send Stop; long silence overrides "working".
     if (state === 'working') return { status: s.toolRunning || s.now - Math.max(s.activity, at) < 30 ? 'busy' : unread(s.activity) ? 'attention' : 'idle', source: 'hook' };
     // A finished turn stays finished: trailing tmux output is the TUI repainting
     // its idle screen, not more work (its next turn opens with a fresh hook).
-    if (state === 'done' || state === 'idle') return { status: unread(at) ? 'attention' : 'idle', source: 'hook' };
+    if (state === 'done') return { status: unread(at) ? 'attention' : 'idle', source: 'hook' };
+    // Started, cleared or resumed: that itself is nothing to read. An answer from before it is.
+    if (state === 'idle') return { status: unread(doneAt) ? 'attention' : 'idle', source: 'hook' };
   }
   if (s.dialog || (quiet && s.screenWaiting)) return { status: 'waiting', source: 'screen' };
   if (s.toolRunning) return { status: 'busy', source: 'activity' };
@@ -848,7 +850,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         viewers,
         idleAfter: config.idleAfter,
         quiet,
-        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: w.hookAt } : null,
+        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: w.hookAt, doneAt: w.doneAt } : null,
         screenWaiting: asks,
         dialog,
         // Codex's own row says whether a turn runs; a shell under it without one is a background
