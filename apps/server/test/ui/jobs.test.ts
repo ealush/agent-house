@@ -230,7 +230,8 @@ test("Send later: a session's menu schedules a message to it for a time you pick
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  await page.locator('.row', { hasText: 'Later target' }).first().click();
+  // It has nothing to say, so the Inbox keeps it behind its "quiet" line; the sidebar lists it by name.
+  await page.locator('.side-session', { hasText: 'Later target' }).click();
   await page.locator('.term, .gui').first().waitFor();
   await page.getByRole('button', { name: 'More' }).first().click();
   await openLevel(page, 'More');

@@ -12,7 +12,9 @@ export const FINISHED_SHOWN = 3;
 /** What the Inbox is for: what needs you, what's working, what finished that you haven't seen. The rest is quiet. */
 export function placeOf(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>): InboxPlace {
   if (w.status === 'waiting') return 'needs';
-  // Stopped on a usage limit, or on a machine that's away: it neither works nor finished.
+  // At work when its machine went away: it stays where you saw it, and its mark says it can't be reached.
+  if (w.runsOn?.online === false && w.status === 'busy') return 'working';
+  // Stopped on a usage limit: it neither works nor finished.
   const word = statusWord(w);
   return word === 'working' ? 'working' : word === 'done' || word === 'new output' ? 'finished' : 'quiet';
 }
