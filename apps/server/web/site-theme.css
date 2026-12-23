@@ -630,9 +630,6 @@ button.pill {
   gap: 6px;
 }
 
-.narrow .mission-inbox .page-head {
-  margin-bottom: var(--space-12);
-}
 /* The Inbox: what needs you, what works, what finished; the rest behind one line. */
 .requests .card-needs {
   gap: 0;
