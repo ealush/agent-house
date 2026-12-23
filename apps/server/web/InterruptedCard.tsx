@@ -4,6 +4,7 @@ import { AgentLogo } from './logos.tsx';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 import { look } from './agents.ts';
+import { clock } from './dates.ts';
 
 const WHY: Record<InterruptCause, string> = {
   tmux_server: 'The tmux server stopped',
@@ -11,12 +12,11 @@ const WHY: Record<InterruptCause, string> = {
   window: 'Its window was closed',
 };
 
-const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 /** "The tmux server stopped at 3:38 PM": what cut it off, and when. */
 export function interruptedLine(i: Pick<Interrupted, 'cause' | 'at'>, plural = false): string {
   const why = i.cause === 'window' && plural ? 'Their windows were closed' : WHY[i.cause];
-  return `${why} at ${clock(i.at)}`;
+  return `${why} at ${clock(i.at * 1000)}`;
 }
 
 /** What it was doing when it was cut off. */

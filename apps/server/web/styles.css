@@ -1162,6 +1162,11 @@ button.pill {
   max-width: 100%;
 }
 
+/* A name reads from its own side, so a cut one keeps its beginning; it stands where the list's do. */
+:is(.side-label, .side-session, .section-label, .title-pick) :is(.name, .grow, .section-name, .side-space, .title-name, .side-space-btn > span)[dir='auto'] {
+  text-align: match-parent;
+}
+
 .section-label .section-name {
   min-width: 0;
   overflow: hidden;
@@ -13811,6 +13816,9 @@ button.note-went {
   text-align: left;
   padding: 0;
   cursor: pointer;
+}
+.side-space-btn > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

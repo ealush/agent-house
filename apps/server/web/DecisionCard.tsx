@@ -3,8 +3,9 @@ import { age } from './agents.ts';
 import type { DecisionAnswer, HostApi, JobsState } from './api.ts';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
+import { stamp } from './dates.ts';
 
-const until = (at: number) => new Date(at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const until = (at: number) => stamp(at * 1000);
 
 /**
  * What waits on you (server/jobs): a scheduled workflow's go-ahead, or a question, one an agent

@@ -614,7 +614,7 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
     <span className="menu-wrap title-menu">
       <button ref={button} type="button" className={`title-pick ${chosen ? 'chosen' : ''}`} aria-haspopup="menu" aria-expanded={open} title={chosen ? `Showing ${projectLabel(chosen, multiHost)} only` : 'Show one Space, or group by'} onClick={() => setOpen(!open)}>
         {/* A Space's name stands in for "Inbox"; a long one ends in an ellipsis, as an iOS title does. */}
-        <span className="title-name">
+        <span className="title-name" dir="auto">
           {chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'}
           <span className="period">.</span>
         </span>
@@ -997,7 +997,7 @@ function Grouped({ windows, allWindows, by, multiHost, narrow, onOpen, below }: 
       {sections.map((section, i) => (
         <section key={section.id}>
           <h2 className={`section-label ${i === 0 && !below ? 'first' : ''}`} data-flip={`h:${section.id}`}>
-            <span className="section-name" title={section.name}>{section.name}</span> <span className="count">{section.windows.length}</span>
+            <span className="section-name" dir="auto" title={section.name}>{section.name}</span> <span className="count">{section.windows.length}</span>
           </h2>
           <Rows windows={section.windows} allWindows={allWindows} multiHost={multiHost && by !== 'host'} narrow={narrow} onOpen={onOpen} inProject={by === 'project'} />
         </section>

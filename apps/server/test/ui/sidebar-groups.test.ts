@@ -147,6 +147,30 @@ test('desktop: a long title stays on one line, its tooltip says it in full, and 
   await ctx.close();
 });
 
+test('desktop: a long name in a right-to-left script keeps its beginning, and a cut Space name ends in an ellipsis', { skip, timeout: 60_000 }, async () => {
+  const HEBREW = 'שיפור מסך ההתחברות והעברת כל ההפעלות של המשתמשים לשרת החדש';
+  await launch(ah, 'claude', ah.project, HEBREW);
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: HEBREW.slice(0, 48), projects: [ah.project] } })).status, 201);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
+  await page.locator('.side-session .name', { hasText: 'שיפור' }).first().waitFor();
+  await shot(page, 'long-names.png');
+  for (const [what, name] of [['session', page.locator('.side-session .name', { hasText: 'שיפור' }).first()], ['Space', page.locator('.side-space-btn > span', { hasText: 'שיפור' }).first()]] as const) {
+    await name.waitFor();
+    // Its first letter is in the box, at the right, where a Hebrew reader starts; the end is what's cut.
+    const at = await name.evaluate((el) => {
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+      const letter = (i: number) => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect(); };
+      const box = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return { cut: el.scrollWidth > el.clientWidth, dots: s.textOverflow === 'ellipsis' && s.overflowX === 'hidden' && !s.display.includes('flex'), first: letter(0).right <= box.right + 1 && letter(0).left >= box.left, last: letter(text.length - 1).left >= box.left };
+    });
+    assert.deepEqual(at, { cut: true, dots: true, first: true, last: false }, what);
+  }
+  await ctx.close();
+});
+
 test('desktop: the session header gives the title its own row, and the pills a wrapping row under it', { skip, timeout: 60_000 }, async () => {
   for (const width of [1440, 1180]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });

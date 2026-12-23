@@ -30,7 +30,7 @@ export function PageHead({ title, detail, children }: { title: ReactNode; detail
 export function SectionLabel({ children, count, first = false, flip, action }: { children: ReactNode; count?: ReactNode; first?: boolean; /** Its key, in a list that moves its rows (useFlip.ts). */ flip?: string; action?: ReactNode }) {
   const heading = (
     <h2 className={`section-label${first ? ' first' : ''}`} data-flip={flip}>
-      <span className="section-name">{children}</span>
+      <span className="section-name" dir="auto">{children}</span>
       {count !== undefined && count !== null && <span className="count">{count}</span>}
     </h2>
   );
