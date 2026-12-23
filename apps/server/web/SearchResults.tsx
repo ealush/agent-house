@@ -329,7 +329,7 @@ export function SearchResults({
                 <div className="search-excerpts">
                   {hit.excerpts.map((ex, i) => (
                     <button key={i} className="search-excerpt" onClick={() => onOpenHit(hit.host, hit, ex.seq ?? ex.msgId ?? undefined)}>
-                      <span className="search-excerpt-role">{ex.role === 'assistant' ? 'agent' : ex.role}</span>
+                      <span className="search-excerpt-role">{ex.role === 'assistant' ? 'agent' : ex.role === 'system' ? 'other' : ex.role}</span>
                       <span>
                         <Highlighted snippet={ex.snippet} />
                       </span>

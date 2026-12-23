@@ -292,6 +292,91 @@
   cursor: pointer;
 }
 
+/* What ah says itself: its head is one control, the line that unfolds. */
+.gui button.from-head {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.narrow .gui button.from-head {
+  min-height: 44px;
+  margin-block: -8px;
+}
+
+.gui button.from-head > svg {
+  flex: none;
+}
+
+.gui .ah-mark {
+  flex: none;
+  display: grid;
+  color: var(--accent);
+}
+
+.gui .from-label {
+  flex: none;
+  color: var(--text);
+}
+
+/* On the first line's middle, however many the question takes. */
+.gui button.from-head .ah-mark,
+.gui button.from-head > svg {
+  height: 1lh;
+  align-content: center;
+}
+
+.gui button.from-head.open {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.narrow .gui button.from-head.open {
+  padding-block: 12px;
+}
+
+/* Whole: under the label, the card's full width. */
+.gui button.from-head.open .from-what {
+  order: 1;
+  flex-basis: 100%;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A phone's line is the question's: when it was is in the conversation around it. */
+.narrow .gui button.from-head .msg-time {
+  display: none;
+}
+
+.narrow .gui button.from-head > svg {
+  margin-inline-start: auto;
+}
+
+/* Your lines as you wrote them. */
+.gui .msg.answer .from-body .md p {
+  white-space: pre-line;
+}
+
+/* No card round a line. */
+.gui .from-line {
+  flex: 1;
+  min-width: 0;
+  max-width: 640px;
+  overflow-wrap: anywhere;
+}
+
+.gui .from-line .from-body {
+  color: var(--muted);
+  padding-inline-start: 22px;
+}
+
 .gui .user-images {
   display: flex;
   flex-wrap: wrap;
