@@ -291,6 +291,17 @@ test('a server that fails at startup says so only to an update still restarting'
   assert.equal(lastUpdate(none), null);
 });
 
+test('an update whose watchdog says it went well and exits while it is read went well, never interrupted', () => {
+  const dir = recordIn('restarting', process.pid);
+  const file = updateRecordFile(dir);
+  // Between the record's read and the look at its process, the watchdog ends as it does: its word, then gone.
+  const last = lastUpdate(dir, () => {
+    writeRecord(file, { ...readRecord(file)!, phase: 'updated', watchdog: undefined });
+    return false;
+  });
+  assert.equal(last!.phase, 'updated');
+});
+
 test('the last update reads as in progress only while its watchdog runs', () => {
   const watching = recordIn('restarting', process.pid);
   assert.equal(lastUpdate(watching)!.phase, 'restarting');
