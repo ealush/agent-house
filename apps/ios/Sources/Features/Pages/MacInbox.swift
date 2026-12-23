@@ -556,6 +556,8 @@ struct MacSearchRow<Mark: View>: View {
     let detail: String
     let at: Double?
     var pinned = false
+    /// The keyboard's row.
+    var lit = false
     let open: () -> Void
     @ViewBuilder let mark: Mark
     @Environment(\.theme) private var theme
@@ -573,6 +575,7 @@ struct MacSearchRow<Mark: View>: View {
             .lineLimit(1)
             .padding(.horizontal, MacSpace.l)
             .frame(minHeight: 36)
+            .background { if lit { MacInboxRow.lit(theme) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

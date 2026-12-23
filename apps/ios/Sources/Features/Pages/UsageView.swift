@@ -58,7 +58,7 @@ struct UsageView: View {
             .toolbar {
                 ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 #if targetEnvironment(macCatalyst)
-                ToolbarItem(placement: .ahActions) { period.controlSize(.small).labelsHidden().fixedSize() }.macFlat()
+                ToolbarItem(placement: .ahActions) { MacPeriodSwitch(period: $model.period) }.macFlat()
                 #endif
                 ToolbarItemGroup(placement: .ahActions) {
                     // The export is the host's own numbers, whichever machine is shown.
@@ -474,3 +474,37 @@ struct SessionUsageSheet: View {
         }
     }
 }
+
+#if targetEnvironment(macCatalyst)
+/// 7, 30 or 90 days in the sheet's bar, as tall as the buttons beside it and in the app's type
+/// (the system's segmented control there is larger than the title, in the system's own).
+private struct MacPeriodSwitch: View {
+    @Binding var period: UsageModel.Period
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(UsageModel.Period.allCases) { choice in
+                let on = choice == period
+                Button { period = choice } label: {
+                    Text(choice.title)
+                        .font(.ah(.callout))
+                        .foregroundStyle(on ? theme.text : theme.text2)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background(on ? theme.text.opacity(0.12) : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .ahHover(mac: Capsule())
+            }
+        }
+        .padding(2)
+        .background(theme.text.opacity(0.06), in: Capsule())
+        .fixedSize()
+        .accessibilityRepresentation {
+            Picker("Period", selection: $period) { ForEach(UsageModel.Period.allCases) { Text($0.title).tag($0) } }
+        }
+    }
+}
+#endif

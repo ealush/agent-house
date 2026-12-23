@@ -508,6 +508,9 @@ final class QueueModel {
 final class ComposerModel {
     /// Bumped by the Attach Files command; the attach menu opens its file picker when it changes.
     var attachFilesRequest = 0
+    /// The same for the photo library and the camera, from a note's menu.
+    var attachPhotosRequest = 0
+    var takePhotoRequest = 0
     struct Attachment: Equatable, Identifiable, Sendable {
         let id: Int
         let name: String

@@ -2806,7 +2806,6 @@ struct AttachMenu: View {
     var mentions = false
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
-    @State private var pickingPhotos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var takingPhoto = false
     @State private var importingFiles = false
@@ -2821,7 +2820,7 @@ struct AttachMenu: View {
                 Button("Photo Library", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                 if CameraPicker.isAvailable { Button("Take Photo", systemImage: "camera") { takingPhoto = true } }
                 Button("Choose Files", systemImage: "folder") { importingFiles = true }
-                if UIPasteboard.general.hasImages { Button("Paste Image", systemImage: "doc.on.clipboard") { pasteImage() } }
+                if UIPasteboard.general.hasImages { Button("Paste Image", systemImage: "doc.on.clipboard") { AttachPickers.pasteImage(into: composer) } }
             }
             #if targetEnvironment(macCatalyst)
             // What typing each does, said here: the box itself only says whom it messages.
@@ -2860,6 +2859,22 @@ struct AttachMenu: View {
         #endif
         .tint(.primary)
         .accessibilityLabel("Attach")
+        .modifier(AttachPickers(composer: composer, choosingPhotos: $choosingPhotos, takingPhoto: $takingPhoto, importingFiles: $importingFiles))
+    }
+}
+
+/// What Attach opens: the photo library, the camera, the files. Presented from state, not from
+/// inside the menu: a PhotosPicker placed in a Menu never opened. A Mac's note has no + of its
+/// own; its menu opens these.
+struct AttachPickers: ViewModifier {
+    let composer: ComposerModel
+    @Binding var choosingPhotos: Bool
+    @Binding var takingPhoto: Bool
+    @Binding var importingFiles: Bool
+    @State private var pickingPhotos: [PhotosPickerItem] = []
+
+    func body(content: Content) -> some View {
+        content
         .onChange(of: pickingPhotos) { _, items in
             guard !items.isEmpty else { return }
             pickingPhotos = []
@@ -2881,8 +2896,6 @@ struct AttachMenu: View {
                 }
             }
         }
-        // Presented from state, not from inside the menu: a PhotosPicker placed in a Menu never
-        // opened.
         // `.current`: a video comes as it is, not transcoded first.
         .photosPicker(isPresented: $choosingPhotos, selection: $pickingPhotos, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
         .fullScreenCover(isPresented: $takingPhoto) {
@@ -2913,7 +2926,7 @@ struct AttachMenu: View {
         return movie.preferredFilenameExtension ?? "mov"
     }
 
-    private func pasteImage() {
+    static func pasteImage(into composer: ComposerModel) {
         guard let image = UIPasteboard.general.image, let data = image.pngData() else { return }
         Task { await composer.attach(name: "paste.png", data: data, image: true, thumbnail: data) }
     }

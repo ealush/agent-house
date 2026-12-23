@@ -7,6 +7,7 @@ import SwiftUI
 struct MacSidebar: View {
     @Bindable var scene: SceneModel
     @Environment(\.theme) private var theme
+    @FocusState private var typing: Bool
 
     /// One line's height, for pages, sessions, notes and headings alike.
     static let row: CGFloat = 34
@@ -26,22 +27,9 @@ struct MacSidebar: View {
     }
 
     private var search: some View {
-        Button { scene.perform("switcher") } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(theme.muted).accessibilityHidden(true)
-                Text("Search").foregroundStyle(theme.muted)
-                Spacer(minLength: 0)
-            }
-            .font(.ah(.callout))
-            .padding(.horizontal, MacSpace.s)
-            .frame(height: 28)
-            .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .help(tip("Search or Jump", "switcher"))
-        .accessibilityLabel("Search or jump to")
+        MacSearchField(scene: scene, focused: $typing)
+            .help(tip("Search", "go-search"))
+            .onChange(of: scene.focusRequest) { _, request in if request?.target == .search { typing = true } }
         .padding(.horizontal, MacSpace.m)
         .padding(.top, MacSpace.xs)
         .padding(.bottom, MacSpace.s)
@@ -67,6 +55,51 @@ struct MacSidebar: View {
 
     private func tip(_ title: String, _ command: CommandID) -> String {
         scene.app.keyBindings.hint(command).map { "\(title) (\($0.formatted(mac: true)))" } ?? title
+    }
+}
+
+/// The window's one search field: the sidebar's, and the page's own only while the sidebar is hidden.
+/// Typing shows what it finds; ↑ and ↓ move over that, Return opens it. Esc clears the words, then
+/// goes back to where you were.
+struct MacSearchField: View {
+    @Bindable var scene: SceneModel
+    var focused: FocusState<Bool>.Binding
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(theme.muted).accessibilityHidden(true)
+            TextField("Search", text: $scene.searchWords)
+                .textFieldStyle(.plain)
+                .focused(focused)
+                .autocorrectionDisabled()
+                .foregroundStyle(theme.text)
+                .accessibilityIdentifier("inbox-search")
+                .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                    guard scene.searchShown, let model = scene.searchModel else { return .ignored }
+                    model.move(by: press.key == .upArrow ? -1 : 1)
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    if scene.searchShown { scene.leaveSearch() }
+                    if !scene.searchShown { focused.wrappedValue = false }
+                    return .handled
+                }
+                .onSubmit { if scene.searchShown, let key = scene.searchModel?.pick { scene.openPicked(key) } }
+            if !scene.searchWords.isEmpty {
+                Button { scene.searchWords = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(theme.muted) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear")
+                    .help("Clear")
+            }
+        }
+        .font(.ah(.callout))
+        .padding(.horizontal, MacSpace.s)
+        .frame(height: 28)
+        .background(theme.text.opacity(focused.wrappedValue ? 0.09 : 0.06), in: shape)
+        .contentShape(shape)
+        .onTapGesture { focused.wrappedValue = true }
     }
 }
 

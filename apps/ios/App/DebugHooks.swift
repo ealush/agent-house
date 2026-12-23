@@ -15,6 +15,7 @@ import UIKit
 ///   copy of the app (an installed one) would get the link.
 /// - `notifyutil -p dev.ealush.ah.native.route` (with `AH_SNAPSHOT_DIR` set) follows the
 ///   `agenthub:` link written in `<folder>/route`, in the first window, at any time.
+/// - `cmd:stand-in-voice` dictates with no microphone from then on, for pictures.
 /// - `cmd:review-tab:<overview|changes|conversation|history>` opens a tab of the layer on screen; `cmd:appearance:<light|dark|system>` sets the look; `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
 /// - `cmd:close` puts away whatever sheet, palette or switcher is up.
 /// - `AH_STILL=1`: no animations. A window nobody can see (a locked Mac) gets no display ticks, so a
@@ -98,6 +99,7 @@ enum DebugHooks {
                 return
             }
             if id == "toolbar" { return toolbar(press: nil) }
+            if id == "stand-in-voice" { DictationModel.makeCapture = { StandInVoice() }; return trace("route stand-in voice") }
             if id.hasPrefix("press:") { return toolbar(press: String(id.dropFirst(6))) }
             #endif
             let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
@@ -108,6 +110,11 @@ enum DebugHooks {
                 model?.showingShortcuts = false
                 trace("route close")
                 return
+            }
+            // `cmd:open:<key>` opens what a sidebar row does; a note has no link of its own.
+            if id.hasPrefix("open:") {
+                model?.open(String(id.dropFirst(5)))
+                return trace("route open")
             }
             // `cmd:remember:<agent>,<mode>,<model>,<effort>` (- for the default): what the next New Session starts from.
             if id.hasPrefix("remember:") {
@@ -129,6 +136,26 @@ enum DebugHooks {
                 NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.askKey"), object: String(id.dropFirst(8)))
                 trace("route ask key \(id.dropFirst(8))")
                 return
+            }
+            // `cmd:search:<words>` types in the search field, `cmd:search-key:focus|down|up|return|esc` puts the keyboard there or presses a key,
+            // `cmd:search-filter:<status>` ticks one of its statuses.
+            if id.hasPrefix("search:"), let model {
+                model.searchWords = String(id.dropFirst(7))
+                return trace("route search '\(model.searchWords)': \(model.searchShown)")
+            }
+            if id.hasPrefix("search-filter:"), let status = SessionStatusFilter(rawValue: String(id.dropFirst(14))) {
+                model?.searchModel?.statuses.insert(status)
+                return trace("route search filter \(status.rawValue)")
+            }
+            if id.hasPrefix("search-key:"), let model {
+                switch id.dropFirst(11) {
+                case "focus": model.requestFocus(.search)
+                case "down": model.searchModel?.move(by: 1)
+                case "up": model.searchModel?.move(by: -1)
+                case "return": if let key = model.searchModel?.pick { model.openPicked(key) }
+                default: model.leaveSearch()
+                }
+                return trace("route search key: pick \(model.searchModel?.pick ?? "-"), shown \(model.searchShown), at \(model.windowTitle)")
             }
             // `cmd:group:project|status` groups the Inbox, as its menu does.
             if id.hasPrefix("group:"), let grouping = DevicePreferences.InboxGrouping(rawValue: String(id.dropFirst(6))) {
@@ -180,9 +207,9 @@ enum DebugHooks {
             let titles = (appMenu.value(forKeyPath: "submenu.itemArray.title") as? [String] ?? []).filter { !$0.isEmpty }
             trace("app menu \(appMenu.value(forKey: "title") ?? "-"): \(titles.joined(separator: " | "))")
             trace("menu bar \(items.compactMap { $0.value(forKey: "title") as? String }.joined(separator: " | "))")
-            for menu in items where menu.value(forKey: "title") as? String == "Review" {
+            for menu in items where ["Review", "File"].contains(menu.value(forKey: "title") as? String) {
                 let own = menu.value(forKeyPath: "submenu.itemArray.title") as? [String] ?? []
-                trace("review menu \(own.map { $0.isEmpty ? "—" : $0 }.joined(separator: " | "))")
+                trace("\((menu.value(forKey: "title") as? String ?? "").lowercased()) menu \(own.map { $0.isEmpty ? "—" : $0 }.joined(separator: " | "))")
             }
         }
         #endif
@@ -253,9 +280,44 @@ enum DebugHooks {
                 return
             }
             trace("toolbar item '\(item.label)' enabled \(item.isEnabled) tip '\(item.toolTip ?? "")'")
+            if let menu = (item as? NSMenuToolbarItem)?.itemMenu {
+                func words(_ menu: UIMenu) -> String {
+                    menu.children.map { child in
+                        guard let inner = child as? UIMenu else { return child.title }
+                        return inner.options.contains(.displayInline) ? words(inner) + " —" : "\(inner.title) ▸ (\(words(inner)))"
+                    }.joined(separator: " | ")
+                }
+                trace("toolbar menu '\(item.label)': \(words(menu))")
+            }
         }
         if let label { trace("press \(label): not in the toolbar") }
     }
     #endif
+}
+
+/// A dictation with no microphone, for pictures of one (`cmd:stand-in-voice`): waves, and
+/// nothing heard.
+@MainActor
+private final class StandInVoice: DictationCapture {
+    private var meter: Task<Void, Never>?
+
+    func start(transcribing locale: Locale?, events: @escaping @MainActor (CaptureEvent) -> Void) async throws {
+        meter = Task {
+            var step = 0.0
+            while !Task.isCancelled {
+                step += 1
+                events(.level(Float(0.35 + 0.3 * sin(step / 2) * cos(step / 5))))
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
+    }
+
+    func finish() async throws -> CaptureResult {
+        meter?.cancel()
+        throw CocoaError(.featureUnsupported)
+    }
+
+    func cancel() async { meter?.cancel() }
+    func transcribe(_ file: URL, locale: Locale) async throws -> String { "" }
 }
 #endif

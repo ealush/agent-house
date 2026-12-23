@@ -257,3 +257,39 @@ private func scene(_ name: String) throws -> SceneModel {
     snapshot.workspaces.slots[snapshot.workspaces.current] = Workspaces.Slot(layout: .split(direction: .horizontal, ratio: 0.5, first: .session(a), second: .session("abc123")), selected: nil)
     #expect(SceneModel.hasNotes(snapshot) && !SceneModel.onlyNotes(snapshot), "offline, it comes back as it was rather than wait")
 }
+
+/// A note is dictated and attached to with the keys a message box has: its own page has no
+/// buttons for them on a Mac.
+@MainActor
+@Test func dictateAndAttachReachTheNoteInFront() throws {
+    let scene = try scene("dictate")
+    scene.restore(copyingNewest: false)
+    #expect(scene.noteAvailability("dictate") == nil, "no note in front: a session's to answer")
+    let note = scene.notes.create(markdown: "Before", syncOrigin: nil)
+    scene.open(note.key)
+    let doc = try #require(scene.notes.document(note.id))
+    #expect(scene.noteAvailability("dictate") == true)
+    #expect(scene.noteAvailability("attach-files") == false, "no host to put a file on")
+
+    doc.api = APIClient(origin: URL(string: "https://box.tail.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "Mac", client: "c"))
+    doc.preview = true
+    #expect(scene.noteAvailability("attach-files") == true)
+    #expect(scene.executeNote("attach-files"))
+    #expect(doc.box.attachFilesRequest == 1)
+    #expect(!doc.preview, "back in the words, where the file's chip goes")
+}
+
+/// A phone builds the Inbox's page again on the way back from a note: the list you left is the
+/// one you come back to. Another Space starts on its sessions.
+@MainActor
+@Test func aSpaceStaysOnItsNotesUntilAnotherIsChosen() throws {
+    let scene = try scene("notes list")
+    let orbit = InboxProject(host: "box", name: "Orbit"), other = InboxProject(host: "box", name: "Other")
+    scene.openSpace(orbit)
+    #expect(!scene.inboxShowsNotes)
+    scene.inboxShowsNotes = true
+    scene.openSpace(orbit)
+    #expect(scene.inboxShowsNotes)
+    scene.openSpace(other)
+    #expect(!scene.inboxShowsNotes)
+}

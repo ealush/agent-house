@@ -89,6 +89,7 @@ enum MenuCommands {
         (.system(.file), [
             .section(["new-session", "new-note", "new-project"]),
             .section(["open-in-new-window", "open-link"]),
+            .section(["note-new-session", "note-save-file"]),
             .section(["reopen-closed"]),
         ]),
         // The system's View ▸ Show Sidebar is Toggle Sidebar here (AppDelegate.buildMenu).
@@ -117,7 +118,7 @@ enum MenuCommands {
             .openIn,
             .section(["session-usage", "conversation-lineage"]),
             .section(["session-menu", "terminate"]),
-            .submenu("Note", "note.text", ["note-preview", "note-send", "note-insert", "note-new-session", "note-new-session-file", "note-save-file", "note-project", "note-duplicate", "note-delete"]),
+            .submenu("Note", "note.text", ["note-preview", "note-send", "note-insert", "note-new-session-file", "note-project", "note-duplicate", "note-delete"]),
         ]),
         (.own(.workspace, "Workspace"), [
             .section(["split-right", "split-below", "split-left", "split-above", "toggle-split", "exit-split"]),

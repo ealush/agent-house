@@ -21,7 +21,7 @@ struct InboxView: View {
     /// The interrupted cards' Restore and Dismiss (`interruptions`).
     @State private var interruptions: InterruptionsModel?
     /// The notes instead of the sessions: a tap apart, so a note isn't under every session.
-    private var showsNotes: Bool { get { scene.inboxShowsNotes } nonmutating set { scene.inboxShowsNotes = newValue } }
+    private var showsNotes: Bool { scene.inboxShowsNotes }
     /// Space Portal state (Chief adoption, its wakes, promoting a note).
     @State private var portal = SpacePortalModel()
     /// Whether the search is folded away (not to be tapped or read out), and how far its row is
@@ -72,6 +72,22 @@ struct InboxView: View {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// The search in the page, a Mac's while its sidebar is hidden.
+    private var macSearchField: some View {
+        MacSearchField(scene: scene, focused: $searchFocused)
+            .padding(.horizontal, MacSpace.l)
+            .modifier(MacSearchPlace())
+            .id(InboxScroll.search)
+    }
+
+    private struct MacInboxBar: ViewModifier {
+        func body(content: Content) -> some View {
+            content.toolbar(.hidden, for: .navigationBar).scrollEdgeEffectHidden(true, for: .top)
+        }
+    }
+    #endif
+
     var body: some View {
         let project = scene.shownInboxProject
         let inbox = hub.inbox(narrow: scene.narrow, project: project)
@@ -90,10 +106,9 @@ struct InboxView: View {
         // and the Inbox stays what needs you while it's open.
         let phone = scene.narrow
         let searching = scene.searchOpen && !phone
-        // A Mac has one search field, the sidebar's (⌘K jumps; "Show all results" and ⇧⌘F open the
-        // Inbox's history search): this one shows only while that search is open.
+        // A Mac has one search field, the sidebar's: this one stands in for it while that's hidden.
         #if targetEnvironment(macCatalyst)
-        let showsSearchField = searching
+        let showsSearchField = searching && !scene.workspace.sidebarVisible
         #else
         let showsSearchField = true
         #endif
@@ -106,6 +121,9 @@ struct InboxView: View {
                 // Going up under the bar, it folds away (smaller, blurred, then gone): tucked, it
                 // showed through the bar's glass whole.
                 if !phone && showsSearchField {
+                    #if targetEnvironment(macCatalyst)
+                    macSearchField
+                    #else
                     FoldingSearch(fold: fold, height: searchRow, barEnd: barEnd) {
                         AhSearchField(text: $search.query.q, prompt: "Sessions, history, what was said", focused: $searchFocused, onCancel: searching ? { closeSearch() } : nil)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -119,6 +137,7 @@ struct InboxView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .id(InboxScroll.search)
+                    #endif
                 }
                 // A Mac's title, what the Inbox shows and New are in its window's bar.
                 #if !targetEnvironment(macCatalyst)
@@ -249,7 +268,9 @@ struct InboxView: View {
         // The search tucked away: let go part way, it comes all the way out or goes back up.
         // A list that fits on the screen keeps it in sight: there's nothing to make room for.
         .onScrollGeometryChange(for: InboxScrollTop.self) { geometry in
-            InboxScrollTop(tucked: geometry.contentOffset.y + geometry.contentInsets.top, travel: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom - geometry.containerSize.height, barEnd: geometry.contentInsets.top)
+            let insets: EdgeInsets = geometry.contentInsets
+            let height: CGFloat = geometry.contentSize.height + insets.top + insets.bottom
+            return InboxScrollTop(tucked: geometry.contentOffset.y + insets.top, travel: height - geometry.containerSize.height, barEnd: insets.top)
         } action: { _, top in
             // Every frame of a scroll: only what changes is set, so nothing's drawn again for it.
             guard !phone else { return }
@@ -282,9 +303,10 @@ struct InboxView: View {
         }
         .onChange(of: project) { tuckPending = true }
         .focused($listFocused)
+        .onChange(of: search.pick) { _, key in if searching, let key { proxy.scrollTo(key) } }
         .onChange(of: scene.focusRequest) { _, request in
             if scene.narrow, request?.target == .sidebar { listFocused = true }
-            if request?.target == .search, !phone {
+            if request?.target == .search, !phone, showsSearchField {
                 proxy.scrollTo(InboxScroll.search, anchor: .top)
                 searchFocused = true
             }
@@ -321,7 +343,6 @@ struct InboxView: View {
         // What the index finds, the chosen project's too.
         .onChange(of: project, initial: true) { _, project in
             portal.reset()
-            showsNotes = false
             let term = hub.searchTerm(project)
             if search.query.project != term { search.query.project = term }
         }
@@ -335,7 +356,7 @@ struct InboxView: View {
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
             if let saved = scene.search, search.query.q.isEmpty, saved != search.query { search.query = saved }
             // Asked for by name (⌘F, a link) on its way here.
-            if searching, scene.focusRequest?.target == .search { searchFocused = true }
+            if searching, showsSearchField, scene.focusRequest?.target == .search { searchFocused = true }
         }
         // "See all results for …" from the switcher, with the search already open on another
         // query: it shows the new one (this page's own changes come back the same, and stop).
@@ -346,8 +367,7 @@ struct InboxView: View {
         #if targetEnvironment(macCatalyst)
         // The Mac's actions are on the title's line (MacWindowToolbar): no bar of the phone's
         // round buttons over the page, nor the band it took, nor the soft edge it fades under.
-        .toolbar(.hidden, for: .navigationBar)
-        .scrollEdgeEffectHidden(true, for: .top)
+        .modifier(MacInboxBar())
         #endif
         .toolbar {
             // Bar glyphs in the label color; only the primary action (New) carries the tint, in
@@ -1184,6 +1204,8 @@ struct SessionListView: View {
     private static func tag(_ route: SceneSnapshot.Route) -> String { "page:\(route.page)" }
 
     private var selected: String? {
+        // A Mac's search is a page of its own: a click on Inbox leaves it.
+        if MacCheck.on, scene.searchShown { return nil }
         if scene.workspace.layout == nil, scene.route.page != "session" { return Self.tag(scene.route) }
         // New Session is no session yet: none is lit.
         if scene.route == .session(SceneModel.newSessionKey) { return nil }
@@ -1203,7 +1225,9 @@ struct SessionListView: View {
         let sections = scene.sidebarSections
         List(selection: Binding(get: { selected }, set: { tag in
             guard let tag else { return }
-            if let page = Self.pages.first(where: { Self.tag($0.route) == tag }) { scene.show(page.route) } else { scene.openClicked(tag) }
+            if let page = Self.pages.first(where: { Self.tag($0.route) == tag }) {
+                if page.route == .inbox { scene.showInbox() } else { scene.show(page.route) }
+            } else { scene.openClicked(tag) }
         })) {
             ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }
                 .listRowBackground(Color.clear)
@@ -1727,6 +1751,8 @@ struct HistoryRowView: View {
     let item: HistoryRow
     let scene: SceneModel
     let hub: HubStore
+    /// The keyboard's row, in a Mac's search.
+    var lit = false
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     /// A resume on its way: a second swipe or menu tap waits for it, not a second session.
@@ -1763,7 +1789,7 @@ struct HistoryRowView: View {
 
     @ViewBuilder private var row: some View {
         #if targetEnvironment(macCatalyst)
-        MacSearchRow(title: item.dto.title, detail: place, at: item.dto.at, pinned: item.dto.pinned) { scene.open(item.id) } mark: {
+        MacSearchRow(title: item.dto.title, detail: place, at: item.dto.at, pinned: item.dto.pinned, lit: lit) { scene.open(item.id) } mark: {
             AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: 16, bare: true).frame(width: 22)
         }
         #else
@@ -1849,6 +1875,40 @@ struct SearchResults: View {
         return [project, when, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// The same on the rows' edges: the conversation, the lines that matched, and how many at the end.
+    private func macHitRow(_ hit: SearchHit, lit: Bool) -> some View {
+        Button { scene.openHit(hit) } label: {
+            let live = hit.uid.flatMap { uid in scene.hub?.rows.first { $0.uid == uid } }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                AgentMark(agent: hit.kind == "chat" ? nil : hit.harness, size: 16, bare: true).frame(width: 22).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                VStack(alignment: .leading, spacing: MacSpace.line) {
+                    HStack(spacing: 6) {
+                        Text(live?.title ?? hit.title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
+                        Text([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live)].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                    }
+                    .lineLimit(1)
+                    ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(excerpt.role == "user" ? "You" : "Agent").font(.ah(.caption)).foregroundStyle(theme.muted).frame(width: speakerWidth, alignment: .leading)
+                            HighlightedSnippet(snippet: excerpt.snippet, lines: 2)
+                        }
+                    }
+                }
+                Spacer(minLength: MacSpace.m)
+                Text("\(hit.matches) match\(hit.matches == 1 ? "" : "es")").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
+            }
+            .padding(.horizontal, MacSpace.l)
+            .padding(.vertical, MacSpace.s)
+            .background { if lit { MacInboxRow.lit(theme) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: MacInboxRow.shape)
+        .modifier(MacSearchPlace())
+    }
+    #endif
+
     /// The filters as chips: each says what it's set to, in the accent once it narrows. They
     /// keep their words whole and scroll sideways when they run out of room (large type cut
     /// them to "Anyo…" and "Any ti…").
@@ -1859,6 +1919,73 @@ struct SearchResults: View {
             // The first chip starts where the rows do.
             .contentMargins(.leading, MacSpace.l, for: .scrollContent)
             #endif
+    }
+
+    /// A phone's and an iPad's filters are chips in the page. A Mac's are in its window bar
+    /// (`MacWindowToolbar`), and the page has only those that narrow it, each a click from gone.
+    @ViewBuilder private var narrowing: some View {
+        if MacCheck.on {
+            let on = narrowed
+            HStack(spacing: MacSpace.s) {
+                ForEach(on, id: \.title) { filter in
+                    Button(action: filter.clear) {
+                        HStack(spacing: 6) {
+                            Text(filter.title).lineLimit(1)
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.muted)
+                        }
+                        .font(.ah(.callout)).foregroundStyle(theme.text)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(theme.text.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .help("Remove This Filter")
+                    .accessibilityLabel("Remove filter: \(filter.title)")
+                }
+            }
+            // `MacInboxRow.edge`, which only the Mac's build has.
+            .padding(.leading, MacSpace.l + 32)
+            // With none on it takes no room: the results start under the bar, as the Inbox does.
+            .frame(maxWidth: .infinity, minHeight: on.isEmpty ? 1 : 28, maxHeight: on.isEmpty ? 1 : 28, alignment: .leading)
+            .padding(.vertical, on.isEmpty ? 0 : MacSpace.xs)
+            .overlay(alignment: .topTrailing) {
+                if model.searching {
+                    ProgressView().controlSize(.small).afterABeat(.milliseconds(250)).accessibilityLabel("Searching")
+                        .padding(.trailing, MacSpace.l).offset(y: on.isEmpty ? MacSpace.m : MacSpace.xs)
+                }
+            }
+        } else {
+            filters
+        }
+    }
+
+    private var narrowed: [(title: String, clear: () -> Void)] {
+        var on: [(title: String, clear: () -> Void)] = []
+        if let project { on.append((project.title, { scene.inboxProject = nil })) }
+        for status in SessionStatusFilter.allCases where model.statuses.contains(status) { on.append((status.label, { model.statuses.remove(status) })) }
+        if let scope = model.query.scope { on.append((scope == "chats" ? "Side chats" : "Transcripts", { model.query.scope = nil })) }
+        if let role = model.query.role { on.append((role == "user" ? "Said by you" : "Said by the agent", { model.query.role = nil })) }
+        if model.query.from != nil { on.append((SearchSince(from: model.query.from).label, { model.query.from = nil })) }
+        if let host = model.query.host { on.append((host, { model.query.host = nil })) }
+        return on
+    }
+
+    /// A group of results under its name. On a Mac the name is a line of the list, over the rows'
+    /// own words: a list's header stands on an edge of its own.
+    @ViewBuilder private func group<Rows: View>(_ title: String, _ count: Int, @ViewBuilder rows: () -> Rows) -> some View {
+        #if targetEnvironment(macCatalyst)
+        Section {
+            AhSectionHeader(title: title, count: count)
+                .padding(.leading, MacInboxRow.edge)
+                .padding(.bottom, MacSpace.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(MacSearchPlace())
+            rows()
+        }
+        #else
+        Section { rows() } header: { AhSectionHeader(title: title, count: count) }
+        #endif
     }
 
     private var filterChips: some View {
@@ -1966,6 +2093,19 @@ struct SearchResults: View {
         }
     }
 
+    private static let filterInsets: EdgeInsets = MacCheck.on ? EdgeInsets() : EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+
+    /// The results' keys as they stand on the page, for ↑ and ↓. A step at a time, its types
+    /// written down: in one expression it took Xcode 26 too long to check.
+    private static func order(live: [SessionRow], notes: [NotesModel.Summary], past: [HistoryRow], found: Int) -> [String] {
+        var order: [String] = []
+        for row in live { order.append(row.key) }
+        for note in notes { order.append(note.key) }
+        for item in past { order.append(item.id) }
+        for index in 0..<found { order.append(SearchModel.key(ofHit: index)) }
+        return order
+    }
+
     /// A past conversation's rows shown while words are typed, before Show All: what the
     /// index found stays in sight under them.
     private static let historyWhileTyping = 5
@@ -2009,23 +2149,30 @@ struct SearchResults: View {
         let past = scene.hub.map { hub in HistoryFilter.past(hub.history.filter { project?.holds($0) ?? true }, model.query, statuses: model.statuses) } ?? []
         let shownPast = typed.isEmpty || allHistory ? past : Array(past.prefix(Self.historyWhileTyping))
         let found = model.response?.results ?? []
+        // Notes are this device's: found here, offline too.
+        let notes = typed.isEmpty ? [] : scene.notes.search(typed, limit: 8)
+        let order: [String] = Self.order(live: live, notes: notes, past: shownPast, found: found.count)
         Group {
             // Who said it, when, where, what state: in the page, always in reach (in the bar they hid
             // behind the search field). When and where narrow the lists too; who said it, what was
             // said; the status, the lists alone.
-            filters
+            narrowing
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowInsets(Self.filterInsets)
                 .listRowSeparator(.hidden)
                 // New words: History's first rows again, not all of it.
-                .onChange(of: model.query.q) { _, _ in allHistory = false }
+                .onChange(of: model.query.q) { _, _ in
+                    allHistory = false
+                    model.moved = nil
+                }
+                .onChange(of: order, initial: true) { _, order in model.order = order }
             // Up top, where the eye is: under a page of the last query's results it went unseen.
             if let error = model.error { Banner(text: error, tone: .error, action: ("Retry", { model.search(debounce: .zero) })).listRowBackground(Color.clear) }
             if let hub = scene.hub, !live.isEmpty {
-                Section {
+                group("Sessions", live.count) {
                     ForEach(live) { row in
                         #if targetEnvironment(macCatalyst)
-                        MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil) { scene.openClicked(row.key) }
+                        MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil, lit: model.pick == row.key) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .modifier(MacSearchPlace())
                         #else
@@ -2035,17 +2182,13 @@ struct SearchResults: View {
                             .ahRow()
                         #endif
                     }
-                } header: {
-                    AhSectionHeader(title: "Sessions", count: live.count)
                 }
             }
-            // Notes are this device's: found here, offline too.
-            let notes = typed.isEmpty ? [] : scene.notes.search(typed, limit: 8)
             if !notes.isEmpty {
-                Section {
+                group("Notes", notes.count) {
                     ForEach(notes) { note in
                         #if targetEnvironment(macCatalyst)
-                        MacSearchRow(title: note.title, detail: note.project?.name ?? "", at: nil) { scene.goTo(note.key) } mark: {
+                        MacSearchRow(title: note.title, detail: note.project?.name ?? "", at: nil, lit: model.pick == note.key) { scene.goTo(note.key) } mark: {
                             Image(systemName: "note.text").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2)
                         }
                         .contextMenu { NoteRowMenu(note: note, scene: scene) }
@@ -2054,28 +2197,22 @@ struct SearchResults: View {
                             .ahRow()
                         #endif
                     }
-                } header: {
-                    AhSectionHeader(title: "Notes", count: notes.count)
                 }
             }
             if let hub = scene.hub, !past.isEmpty {
                 if typed.isEmpty {
                     // Nothing typed: the whole of History, a day at a time.
                     ForEach(HistoryFilter.byDay(shownPast), id: \.day) { day in
-                        Section {
-                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub).modifier(HistoryPlace()) }
-                        } header: {
-                            AhSectionHeader(title: "History · \(day.day)", count: day.rows.count)
+                        group("History · \(day.day)", day.rows.count) {
+                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
                         }
                     }
                 } else {
-                    Section {
-                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub).modifier(HistoryPlace()) }
+                    group("History", past.count) {
+                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
                         if shownPast.count < past.count {
                             Button("Show All \(past.count)") { allHistory = true }.ahRow()
                         }
-                    } header: {
-                        AhSectionHeader(title: "History", count: past.count)
                     }
                 }
             }
@@ -2092,8 +2229,14 @@ struct SearchResults: View {
                         .listRowBackground(Color.clear)
                 }
                 if !found.isEmpty {
-                    Section {
-                        ForEach(Array(found.enumerated()), id: \.offset) { _, hit in hitRow(hit) }
+                    group("Said in conversations", response.total) {
+                        ForEach(Array(found.enumerated()), id: \.offset) { index, hit in
+                            #if targetEnvironment(macCatalyst)
+                            macHitRow(hit, lit: model.pick == SearchModel.key(ofHit: index)).id(SearchModel.key(ofHit: index))
+                            #else
+                            hitRow(hit)
+                            #endif
+                        }
                         if found.count < response.total {
                             Button {
                                 Task { await model.more() }
@@ -2107,12 +2250,11 @@ struct SearchResults: View {
                             .disabled(model.loadingMore)
                             .ahRow()
                         }
-                    } header: {
-                        AhSectionHeader(title: "Said in conversations", count: response.total)
                     }
                 }
                 if found.isEmpty && live.isEmpty && past.isEmpty && notes.isEmpty && response.enabled && !model.searching {
                     EmptyState(symbol: "magnifyingglass", title: "No Results", message: "No session is called “\(typed)”, and nothing said it. Try fewer or different words.")
+                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -2124,16 +2266,18 @@ struct SearchResults: View {
                     // Still asking the host: not "nothing yet" for the second that takes.
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 24).listRowBackground(Color.clear)
                 } else if !model.statuses.isEmpty || model.query.from != nil || model.query.host != nil {
-                    // There are sessions; the chips left none of them (nothing interrupted, say).
-                    EmptyState(symbol: "line.3.horizontal.decrease", title: "No Matching Sessions", message: "No session or past conversation is in what the chips ask for.", action: ("Clear Filters", {
+                    // There are sessions; the filters left none of them (nothing interrupted, say).
+                    EmptyState(symbol: "line.3.horizontal.decrease", title: "No Matching Sessions", message: "No session or past conversation matches these filters.", action: ("Clear Filters", {
                         model.statuses = []
                         model.query.from = nil
                         model.query.host = nil
                     }))
+                    .frame(maxWidth: MacCheck.on ? .infinity : nil)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 } else {
                     EmptyState(symbol: "text.magnifyingglass", title: "Nothing to Search Yet", message: "Sessions you start, past conversations and what was said in them, on every host, are found here.")
+                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -2143,7 +2287,7 @@ struct SearchResults: View {
 }
 
 /// Time filters, as milliseconds-since-epoch lower bounds.
-private enum SearchSince: Hashable, CaseIterable {
+enum SearchSince: Hashable, CaseIterable {
     case any, day, week, month
 
     init(from: Double?) {

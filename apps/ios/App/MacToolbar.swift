@@ -23,6 +23,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         static let session = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.session")
         static let preview = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.notePreview")
         static let note = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.note")
+        static let send = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.noteSend")
         static let cancel = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.cancel")
         static let back = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.back")
         static let sync = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.reviewSync")
@@ -107,7 +108,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         }
         ids.append(.flexibleSpace)
         // The sidebar has the search field; without it, the way there is here.
-        let search = scene.workspace.sidebarVisible ? [] : [ID.search, .space]
+        let search = scene.workspace.sidebarVisible || scene.searchShown ? [] : [ID.search, .space]
         if let session = shownSession(scene) {
             if session.isLive && session.hasGUI && !session.isShell { ids += [ID.view, .space] }
             if session.isLive, !session.isShell, session.launch.warning != nil { ids.append(ID.shield) }
@@ -115,7 +116,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             if !panels(session).isEmpty { ids.append(ID.panel) }
             ids += [ID.session, .space]
         } else if shownNote(scene) != nil {
-            ids += [ID.preview, ID.note, .space]
+            ids += [ID.send, .space, ID.preview, ID.note, .space]
         } else if scene.workspace.layout == nil {
             switch scene.route {
             case .inbox:
@@ -142,7 +143,13 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         switch id {
         case ID.sidebar:
             item.toolTip = tip(scene.workspace.sidebarVisible ? "Hide Sidebar" : "Show Sidebar", "toggle-sidebar")
+        case ID.show where scene.searchShown:
+            let narrowed = scene.searchModel?.filtered == true || scene.shownInboxProject != nil
+            set(item, symbol: narrowed ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+            item.toolTip = "Filter the Search"
+            menu(id, searchMenu(scene))
         case ID.show:
+            item.toolTip = "Choose What the Inbox Shows"
             // Filled while it narrows the Inbox: what's missing is on purpose.
             set(item, symbol: scene.shownInboxProject == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
             menu(id, showMenu(scene))
@@ -169,12 +176,11 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             item.toolTip = tip(on ? "Edit" : "Preview", "note-preview")
         case ID.note:
             guard let note = shownNote(scene) else { return }
-            var parts = NoteActions.menu(scene: scene, id: note)
-            // The session it went to, while it runs.
-            if let went = scene.noteWentTo(scene.notes.summary(note)?.wentTo), let key = went.key {
-                parts.insert(section("", [UIAction(title: "Open “\(went.title)”", image: UIImage(systemName: "text.bubble")) { [weak scene] _ in scene?.open(key) }]), at: 0)
-            }
-            menu(id, UIMenu(children: parts))
+            menu(id, UIMenu(children: NoteActions.menu(scene: scene, id: note, open: true)))
+        case ID.send:
+            guard let note = shownNote(scene) else { return }
+            item.isEnabled = NoteActions.ready(scene: scene, id: note)
+            item.toolTip = item.isEnabled ? "Send to an Agent" : "Waiting for What’s Still Coming In"
         case ID.sync:
             guard let hub = scene.hub else { return }
             let syncing = scene.review(for: hub).loading.contains("sync")
@@ -253,6 +259,51 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         }
         parts.append(section("Group By", [group("Status", .status), group(hub.multiHost ? "Host" : "Space", .project)], single: true))
         return UIMenu(children: parts)
+    }
+
+    /// What narrows the search: each filter a step further, what it's set to under its name. What's
+    /// changed stands over the results too.
+    private func searchMenu(_ scene: SceneModel) -> UIMenu {
+        guard let hub = scene.hub, let model = scene.searchModel else { return UIMenu() }
+        func pick(_ title: String, _ on: Bool, stays: Bool = false, _ run: @escaping () -> Void) -> UIAction {
+            UIAction(title: title, attributes: stays ? .keepsMenuPresented : [], state: on ? .on : .off) { _ in run() }
+        }
+        func filter(_ title: String, _ symbol: String, _ now: String?, _ choices: [UIMenuElement]) -> UIMenu {
+            let menu = UIMenu(title: title, image: UIImage(systemName: symbol), children: choices)
+            menu.subtitle = now
+            return menu
+        }
+        let since = SearchSince(from: model.query.from)
+        var filters = [
+            filter("Status", "circle.lefthalf.filled", model.statuses.isEmpty ? nil : SessionStatusFilter.label(model.statuses),
+                   [section("", [pick("Any Status", model.statuses.isEmpty) { model.statuses = [] }]),
+                    section("", SessionStatusFilter.allCases.map { status in
+                        pick(status.label, model.statuses.contains(status), stays: true) { if model.statuses.remove(status) == nil { model.statuses.insert(status) } }
+                    })]),
+            filter("Look In", "text.magnifyingglass", model.query.scope == nil ? nil : model.query.scope == "chats" ? "Side chats" : "Transcripts",
+                   [("Everything", "all"), ("Transcripts", "transcripts"), ("Side Chats", "chats")].map { title, scope in pick(title, model.query.scopeOrAll == scope) { model.query.scopeOrAll = scope } }),
+            filter("Said By", "person.2", model.query.role == nil ? nil : model.query.role == "user" ? "You" : "The agent",
+                   [("Anyone", String?.none), ("You", "user"), ("The Agent", "assistant")].map { title, role in pick(title, model.query.role == role) { model.query.role = role } }),
+            filter("When", "calendar", since == .any ? nil : since.label, SearchSince.allCases.map { when in pick(when.label, since == when) { model.query.from = when.from } }),
+        ]
+        if hub.multiHost {
+            filters.append(filter("Host", "server.rack", model.query.host, [pick("Every Host", model.query.host == nil) { model.query.host = nil }] + hub.hosts.map { host in
+                pick(host.name, model.query.host == host.name) { model.query.host = host.name }
+            }))
+        }
+        let places = hub.inboxMenu, shown = scene.shownInboxProject
+        func place(_ project: InboxProject) -> UIAction {
+            pick(hub.multiHost && !project.isOutside ? "\(project.name) — \(project.host)" : project.title, shown == project) { [weak scene] in scene?.inboxProject = project }
+        }
+        filters.append(filter("Space or Project", "square.stack.3d.up", shown?.title, [
+            section("", [pick("Everywhere", shown == nil) { [weak scene] in scene?.inboxProject = nil }]),
+            section("", (places.spaces + places.projects + (places.outside ? [.outside] : [])).map(place)),
+        ]))
+        guard model.filtered || shown != nil else { return UIMenu(children: filters) }
+        return UIMenu(children: [section("", filters), section("", [UIAction(title: "Clear Filters", image: UIImage(systemName: "xmark")) { [weak scene] _ in
+            model.clearFilters()
+            scene?.inboxProject = nil
+        }])])
     }
 
     /// The shown Space's tools, as the phone's bar has them (`SpaceMenu`).
@@ -393,6 +444,10 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             item = button(id, "Side Panel", "sidebar.right", #selector(togglePanel))
         case ID.preview:
             item = button(id, "Preview", nil, #selector(togglePreview))
+        case ID.send:
+            item = button(id, "Send", nil, #selector(sendNote))
+            item.title = "Send"
+            item.visibilityPriority = .high
         case ID.note:
             item = menuButton(id, "Note", "ellipsis")
             item.toolTip = "Note Menu"
@@ -454,6 +509,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     @objc private func newSession() { scene?.perform("new-session") }
     @objc private func togglePanel() { scene?.perform("toggle-panel") }
     @objc private func togglePreview() { scene?.perform("note-preview") }
+    @objc private func sendNote() { scene?.perform("note-send") }
     @objc private func leaveNewSession() { scene?.closeSession() }
     @objc private func startReview() { scene?.startReview() }
     @objc private func allReviews() { scene?.openReview(ReviewRoute()) }
