@@ -1483,12 +1483,15 @@ struct ComposerTextField: UIViewRepresentable {
             // Return approves, Esc denies, a digit picks its choice. With words in it, Return sends.
             if let session, let row = session.row, row.dto.status == .waiting, composer.suggestions.isEmpty,
                let answer = PlainAnswer(key: press.key ?? "", modifiers: mods, ask: row.dto.ask, answerable: row.dto.answerable, boxEmpty: composer.isEmpty) {
+                // A key from before the prompt was up isn't an answer to it, nor anything else.
+                guard session.keyAnswers() else { return true }
                 Haptics.selection()
+                let prompt = row.dto.askId
                 Task {
                     switch answer {
-                    case .approve: await session.answer(approve: true)
-                    case .deny: await session.answer(approve: false)
-                    case .choose(let option): await session.choose(option)
+                    case .approve: await session.answer(approve: true, prompt: prompt)
+                    case .deny: await session.answer(approve: false, prompt: prompt)
+                    case .choose(let option): await session.choose(option, prompt: prompt)
                     }
                 }
                 return true

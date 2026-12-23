@@ -215,7 +215,11 @@ final class SessionModel: Identifiable {
     }
 
     private func takeRow(_ row: SessionRow?) {
+        // Told first when the row is gone: the same request back again is one that has just come up.
+        answerGate.asks(row?.asking)
         guard let row else { return }
+        // Answered or withdrawn: asked again in the same words, it's a new form.
+        if row.asking == nil { askForms.forget() }
         subagents.rowChanged(rev: row.dto.subagents?.rev)
         if reach.reviews { commits.rowChanged(working: row.dto.status == .busy) }
         var report = modelReport
@@ -321,6 +325,15 @@ final class SessionModel: Identifiable {
 
     /// The question form it's showing, with what's been picked so far (`AskFormStore`).
     @ObservationIgnored let askForms = AskFormStore()
+    /// Keeps a key pressed before a request was up from answering it.
+    @ObservationIgnored let answerGate = AnswerGate()
+
+    /// Whether the key being pressed may answer what's waiting now (told here too: the row can be
+    /// ahead of `takeRow`).
+    func keyAnswers() -> Bool {
+        answerGate.asks(row?.asking)
+        return answerGate.takes()
+    }
 
     /// The blocks focus mode shows (see `FeedProjection.focused`), once per change.
     var focusedBlocks: [FeedBlock] {
@@ -595,6 +608,11 @@ final class SessionModel: Identifiable {
         defer { busy.remove(what) }
         do {
             try await body()
+        } catch APIError.promptChanged {
+            // Nothing was typed. The host is ahead of this device, however live its stream
+            // looks: ask again, and the request that's there now shows in the old one's place.
+            hub.resync()
+            notify(Self.askChanged)
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", tone: .error)
         }
@@ -602,33 +620,32 @@ final class SessionModel: Identifiable {
 
     // MARK: Answering
 
+    static let askChanged = "It’s asking something else now. Your answer wasn’t sent."
+
     /// One-tap approve/deny: only for an answerable permission prompt; the server
-    /// re-checks the prompt is still on screen before typing anything.
-    func answer(approve: Bool) async {
+    /// re-checks that this prompt (`askId`) is still on screen before typing anything.
+    /// `prompt`: the request that was on screen when it was pressed, taken then and not here: by
+    /// the time this runs, `row` can be the next one.
+    func answer(approve: Bool, prompt: String?) async {
         guard row?.dto.answerable == true else {
             notify("There’s no permission prompt to answer right now.")
             return
         }
+        answerGate.answered()
         await run(approve ? "approve" : "deny") {
-            try await api.answer(ref, approve: approve)
+            try await api.answer(ref, approve: approve, prompt: prompt)
             hub.refresh(host: row?.isLocal == false ? row?.host : nil)
         }
     }
 
     /// A numbered picker row on screen (its key is what gets typed).
-    func choose(_ option: AskDTO.ScreenOption) async {
+    /// `prompt` as in `answer(approve:prompt:)`.
+    func choose(_ option: AskDTO.ScreenOption, prompt: String?) async {
+        answerGate.answered()
         await run("answer") {
-            let result = try await api.choose(ref, key: option.key)
+            let result = try await api.choose(ref, key: option.key, prompt: prompt)
             notify("Answered: \(result.label)")
         }
-    }
-
-    func answerQuestions(_ answers: [QuestionAnswer]) async {
-        await run("answer") { try await api.answerQuestions(ref, answers) }
-    }
-
-    func answerDialog(question: String, answer: QuestionAnswer) async {
-        await run("answer") { try await api.answerQuestion(ref, question: question, answer: answer) }
     }
 
     /// A widget's choice or card action: an ordinary message from you.

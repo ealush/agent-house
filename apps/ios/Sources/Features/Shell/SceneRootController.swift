@@ -697,6 +697,16 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     /// would only get in the way).
     func sawKeys(_ event: UIPressesEvent) {
         let presses = event.allPresses.filter { $0.key != nil }
+        // When each went down, for the ones that would answer an agent (`AnswerGate`).
+        for press in presses {
+            let code = press.key!.keyCode.rawValue
+            guard !KeyPress.modifierUsages.contains(code) else { continue }
+            switch press.phase {
+            case .began: KeysDown.shared.down(code)
+            case .ended, .cancelled: KeysDown.shared.up(code)
+            default: break
+            }
+        }
         // Esc cancels the sheet in front, wherever the keyboard is: with nothing in the sheet
         // focused, neither its Cancel button nor the scene would ever hear it.
         if scene.sheet != nil, scene.palette == nil, scene.switcher == nil,
