@@ -160,6 +160,29 @@ final class AnswerUITests: XCTestCase {
         try await answered("the next request on \(place), after a moment", .once)
     }
 
+    /// A request that comes up under a resting finger is in reach once the finger lifts: the
+    /// conversation waits with going to its end meanwhile, and a lift without a drag says nothing.
+    func testARequestUnderAFingerIsInReachOnceItLifts() async throws {
+        try launch(touch: true)
+        try open()
+        let host = host!, session = Self.session
+        let asking = Task.detached {
+            try await Task.sleep(for: .seconds(1))
+            try await host.send(session, ["/rotate"])
+        }
+        // Beside the words, where a long press has nothing to select.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.45)).press(forDuration: 6)
+        try await asking.value
+        let yes = answer("Yes")
+        guard try await host.waits(session, true) else { throw Failure("/rotate asked nothing") }
+        guard yes.waitForExistence(timeout: 10) else { throw Failure("the request is up, and its card isn't on screen") }
+        try await Task.sleep(for: .seconds(1))
+        let foot = app.textViews["composer"].frame.minY
+        guard yes.frame.maxY <= foot else { throw Failure("Yes ends at \(Int(yes.frame.maxY)), under the composer at \(Int(foot))") }
+        try tap(yes)
+        try await answered("Yes, after the finger lifted", .once)
+    }
+
     // With a keyboard. XCUITest's Return and Esc never reach the app as key presses in a simulator
     // (digits, arrows and Space do), so those two are `RequestKeyTests` and `AskKeyInputTests`.
 
