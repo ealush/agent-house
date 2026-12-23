@@ -522,7 +522,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // Words selected put a message's menu away (`WideSelection`): its own menu shows instead.
         NotificationCenter.default.addObserver(self, selector: #selector(selectionBegan), name: WideSelection.began, object: nil)
 
-        if let left = scene.scrollAnchors[session.key], let seq = left.seq { returning = (seq, left.offset) }
+        if let left = scene.scrollAnchors[session.key], let seq = left.seq { returning = (seq, CGFloat(left.offset)) }
     }
 
     /// The place to come back to (the message, and where its top was under the bar), held until
