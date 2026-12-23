@@ -66,11 +66,13 @@ async function statuses(uid: string, fn: () => Promise<unknown>): Promise<string
 describe('turns after the first', { concurrency: true }, () => {
   test('a later turn reads as working until it ends, with nobody touching it', async () => {
     const uid = await secondTurn();
-    await send(uid, 'slow 9');
+    // Ends long after the look below. At 9 s it had half a second left by then, so a stalled test couldn't
+    // be told from a session that reads as done while it works.
+    await send(uid, 'slow 15');
     const seen = await statuses(uid, async () => {
       await new Promise((r) => setTimeout(r, 8500));
       assert.equal((await win(uid)).status, 'busy', 'still working past the grace a send gets');
-      await settled(uid);
+      await settled(uid, 30_000);
     });
     assert.deepEqual(seen.filter((s, i) => i > 0 || s === 'busy'), ['busy', 'attention'], 'one stretch of work, then done, by itself');
   });
