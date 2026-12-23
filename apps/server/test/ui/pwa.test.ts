@@ -293,6 +293,7 @@ test('the service worker keeps the page and its files, never what /api says', { 
     });
     assert.ok(kept.includes('/'), 'the page');
     assert.ok(kept.some((u) => /^\/assets\/index-.+\.js$/.test(u)), 'its entry script');
+    assert.ok(kept.some((u) => /^\/assets\/gui-.+\.css$/.test(u)), "a conversation's styles, which load apart");
     assert.deepEqual(kept.filter((u) => !(u === '/' || u.startsWith('/assets/'))), [], 'nothing else, /api least of all');
   } finally {
     await ctx.close();

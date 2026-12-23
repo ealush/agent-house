@@ -35,7 +35,6 @@ import { markJump } from './jumpMark.ts';
 import { installSwipeQuote } from './swipeQuote.ts';
 import { useBlockReactions } from './BlockReactions.tsx';
 import { MESSAGES, room } from './room.ts';
-import './gui.css';
 import { every } from '../poll.ts';
 import { FilePreview } from '../FilePreview.tsx';
 import { HostFeaturesContext } from '../ModelPicker.tsx';

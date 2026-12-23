@@ -7,6 +7,7 @@ import { type ComponentType, type RefAttributes } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import type { HistoryItem, HostApi, Win } from './api.ts';
 import { whenIdle } from './idle.ts';
+import { withGuiStyles } from './gui/styles.ts';
 
 export type SurfaceHandle = {
   /** Put text in the agent's input without submitting it (a file path, a snippet). */
@@ -57,7 +58,7 @@ type Surface = ComponentType<SurfaceProps & RefAttributes<SurfaceHandle>>;
 // Loaded on first use: the terminal-only path never downloads the GUI tree.
 let gui: Surface | null = null;
 const loadGui = () =>
-  import('./gui/GuiSurface.tsx').then((m) => {
+  withGuiStyles(import('./gui/GuiSurface.tsx')).then((m) => {
     gui = m.default;
     return m;
   });

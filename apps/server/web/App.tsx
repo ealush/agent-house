@@ -2,6 +2,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
 import { lazyRetry } from './hostReach.ts';
+import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { catalogOf } from './presets.ts';
 import { ResumeContext } from './recent.ts';
@@ -98,7 +99,7 @@ const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => 
 const ReviewPage = lazyRetry(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyRetry(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
 const UsageView = lazyRetry(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
-const NotesView = lazyRetry(() => import('./NotesView.tsx').then((m) => ({ default: m.NotesView })));
+const NotesView = lazyRetry(() => withGuiStyles(import('./NotesView.tsx')).then((m) => ({ default: m.NotesView })));
 const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));

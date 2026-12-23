@@ -31,10 +31,10 @@ import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLin
 import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
-import { FilePreview } from './FilePreview.tsx';
 import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
 import { lazyRetry } from './hostReach.ts';
+import { withGuiStyles } from './gui/styles.ts';
 import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
 import { reactionMessage, type Reaction } from './reactions.ts';
@@ -43,6 +43,9 @@ import { reactionMessage, type Reaction } from './reactions.ts';
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
 /** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
 const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ default: m.QueueTray })));
+
+/** A file an attachment opens: on the first open. */
+const FilePreview = lazyRetry(() => withGuiStyles(import('./FilePreview.tsx')).then((m) => ({ default: m.FilePreview })));
 
 /** A draft this long (characters, or lines) offers the larger editor, as the app's does. */
 const OUTGROWN_CHARS = 600;
@@ -978,7 +981,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       </div>
       {listening && <DictationFoot mic={mic} />}
     </form>
-    {preview && <FilePreview {...preview} onClose={() => setPreviewAt(null)} />}
+    {preview && (
+      <Suspense fallback={null}>
+        <FilePreview {...preview} onClose={() => setPreviewAt(null)} />
+      </Suspense>
+    )}
     {editorOpen && (
       <Suspense fallback={null}>
         <DraftEditor
