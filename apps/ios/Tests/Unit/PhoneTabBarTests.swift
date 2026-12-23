@@ -1,3 +1,4 @@
+#if !SWIFT_PACKAGE && canImport(UIKit)
 import Testing
 import UIKit
 @testable import AgentHubNative
@@ -85,3 +86,4 @@ func aPlattersGroundIsSolidAndItsEdgeShows(_ palette: ThemePalette) {
         #expect(contrast(palette.platterEdge(contrast: true), on) >= 3)
     }
 }
+#endif
