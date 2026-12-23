@@ -315,8 +315,11 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   the bar's one menu (Status, Look In, Said By, When, Host, Space, Clear Filters); over the
   results stand only those that are on, each a 28 pt button that takes it off. ⌘K is the
   switcher, as before. **A note's** words are at most
-  760 pt wide in the middle of the window, its scroll bar at the window's edge; what it does
-  (attach, dictate, send, New Session, save) is one row of flat buttons on the words' edges.
+  760 pt wide in the middle of the window, its scroll bar at the window's edge, and nothing
+  stands under them. Send and Preview are in the bar; its ··· has Dictate (⌃⌥V), Attach
+  (⌥⌘A), New Session from Note, Put in a Session's Box and Save as File (⇧⌘S), and File in the
+  menu bar has New Session From Note and Save Note as File too. While it listens, the waves
+  with cancel and done are at the foot, and go with the last word.
 - **Settings is a window** (⌘,) named after the section it shows; no page repeats the name
   under its bar. The sections stand on the main window's sidebar ground. A row that does
   something is ink, not pink; the palette in use wears a ring of ink. A section's link is in

@@ -92,6 +92,9 @@ extension SceneModel {
         case "copy-link", "share-link", "open-in-new-window": return focusedNoteID == nil ? nil : false
         case "note-preview", "note-save-file", "note-project", "note-duplicate", "note-delete", "note-new-session", "note-new-session-file", "note-send", "note-insert":
             return focusedNoteID.flatMap { notes.note($0) } != nil
+        // A note is written, dictated and attached to as a message is.
+        case "dictate": return focusedNoteID.map { notes.note($0) != nil }
+        case "attach-files": return focusedNoteID.map { notes.document($0)?.api != nil }
         default: return nil
         }
     }
@@ -110,6 +113,15 @@ extension SceneModel {
         case "note-insert": if let note { sheet = .noteSend(note, insert: true) }
         case "note-new-session": if let note { startSession(fromNote: note, attached: false) }
         case "note-new-session-file": if let note { startSession(fromNote: note, attached: true) }
+        case "dictate":
+            guard let note, let doc = notes.document(note) else { return false }
+            // The words go into its Markdown: not while that's hidden.
+            doc.preview = false
+            Task { await doc.dictation.toggle(into: doc.box) }
+        case "attach-files":
+            guard let note, let doc = notes.document(note) else { return false }
+            doc.preview = false
+            doc.box.attachFilesRequest += 1
         default: return false
         }
         return true

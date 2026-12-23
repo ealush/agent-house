@@ -23,6 +23,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         static let session = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.session")
         static let preview = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.notePreview")
         static let note = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.note")
+        static let send = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.noteSend")
         static let cancel = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.cancel")
         static let back = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.back")
         static let sync = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.reviewSync")
@@ -115,7 +116,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             if !panels(session).isEmpty { ids.append(ID.panel) }
             ids += [ID.session, .space]
         } else if shownNote(scene) != nil {
-            ids += [ID.preview, ID.note, .space]
+            ids += [ID.send, .space, ID.preview, ID.note, .space]
         } else if scene.workspace.layout == nil {
             switch scene.route {
             case .inbox:
@@ -175,12 +176,11 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             item.toolTip = tip(on ? "Edit" : "Preview", "note-preview")
         case ID.note:
             guard let note = shownNote(scene) else { return }
-            var parts = NoteActions.menu(scene: scene, id: note)
-            // The session it went to, while it runs.
-            if let went = scene.noteWentTo(scene.notes.summary(note)?.wentTo), let key = went.key {
-                parts.insert(section("", [UIAction(title: "Open “\(went.title)”", image: UIImage(systemName: "text.bubble")) { [weak scene] _ in scene?.open(key) }]), at: 0)
-            }
-            menu(id, UIMenu(children: parts))
+            menu(id, UIMenu(children: NoteActions.menu(scene: scene, id: note, open: true)))
+        case ID.send:
+            guard let note = shownNote(scene) else { return }
+            item.isEnabled = NoteActions.ready(scene: scene, id: note)
+            item.toolTip = item.isEnabled ? "Send to an Agent" : "Waiting for What’s Still Coming In"
         case ID.sync:
             guard let hub = scene.hub else { return }
             let syncing = scene.review(for: hub).loading.contains("sync")
@@ -444,6 +444,10 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             item = button(id, "Side Panel", "sidebar.right", #selector(togglePanel))
         case ID.preview:
             item = button(id, "Preview", nil, #selector(togglePreview))
+        case ID.send:
+            item = button(id, "Send", nil, #selector(sendNote))
+            item.title = "Send"
+            item.visibilityPriority = .high
         case ID.note:
             item = menuButton(id, "Note", "ellipsis")
             item.toolTip = "Note Menu"
@@ -505,6 +509,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     @objc private func newSession() { scene?.perform("new-session") }
     @objc private func togglePanel() { scene?.perform("toggle-panel") }
     @objc private func togglePreview() { scene?.perform("note-preview") }
+    @objc private func sendNote() { scene?.perform("note-send") }
     @objc private func leaveNewSession() { scene?.closeSession() }
     @objc private func startReview() { scene?.startReview() }
     @objc private func allReviews() { scene?.openReview(ReviewRoute()) }
