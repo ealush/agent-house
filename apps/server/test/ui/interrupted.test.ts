@@ -92,7 +92,7 @@ test('a crash under three sessions: one card says so; Restore all brings them ba
 
   // Its ended view says what happened and what Restore does.
   await rows.nth(0).click();
-  const pill = page.locator('.session-pills .pill.interrupted');
+  const pill = page.locator('.session-line .pill.interrupted');
   await pill.waitFor();
   assert.match(await pill.innerText(), /^Interrupted/);
   assert.match(await page.locator('.interrupted-note').innerText(), /The tmux server stopped at .+, and it was working\. Restore brings it back in the same conversation and tells it where it stopped, before your message\./);

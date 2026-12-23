@@ -58,14 +58,14 @@ test('desktop: a limited session says until when; switching recovery on schedule
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/#${s.uid}`, { waitUntil: 'networkidle' });
-  const pill = page.locator('.session-pills .pill', { hasText: '↻' });
+  const pill = page.locator('.session-line .pill', { hasText: '↻' });
   await pill.waitFor();
   assert.match(await pill.innerText(), /limited until/);
   await shot(page, 'recovery-1-limited.png');
   await page.getByRole('button', { name: 'More' }).first().click();
   await openLevel(page, 'More');
   await page.getByRole('menuitemcheckbox', { name: /Keep going after limits/ }).click();
-  await page.locator('.session-pills .pill', { hasText: 'going on at' }).waitFor();
+  await page.locator('.session-line .pill', { hasText: 'going on at' }).waitFor();
   await shot(page, 'recovery-2-scheduled.png');
   assert.equal((await http(ah, 'GET', `/api/sessions/${s.uid}/recovery`)).json().auto, true);
   assert.deepEqual(errors, []);

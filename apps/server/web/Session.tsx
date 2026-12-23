@@ -1038,11 +1038,21 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     ...(onReplace ? [{ id: 'replace-pane', label: 'Replace pane…', onAction: go(onReplace), end: <ShortcutHint id="replace-pane" /> }] : []),
     ...(onClosePane ? [{ id: 'close-pane', label: 'Close pane', onAction: go(onClosePane), end: <ShortcutHint id="close-pane" /> }] : []),
   ];
+  // Where it came from and who runs it: the header has where it works, and nothing else.
+  const related: MenuEntry[] = [
+    ...(chiefManager && onOpenKey ? [{ id: 'open-chief', label: 'Open its Chief', onAction: go(() => onOpenKey(chiefManager.key)), end: <span className="menu-value">{chiefManager.title || chiefManager.name}</span> }] : []),
+    ...(w.continued
+      ? [{ id: 'continued-from', label: `Continued from ${w.continued.kind === 'migration' ? (w.continued.fromHost ?? 'another host') : look(w.continued.fromHarness).name}`, detail: w.continued.fromTitle, disabled: !w.continued.fromUid || !onOpenKey, onAction: go(() => { if (w.continued?.fromUid) onOpenKey?.(keyOnThisHost(w.continued.fromUid)); }) }]
+      : []),
+    ...(w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0
+      ? [{ id: 'forks', label: 'Forks', detail: w.fork!.parentTitle ? `Fork of ${w.fork!.parentTitle}` : undefined, onAction: go(() => setForksOpen(true)), end: w.fork!.forks > 0 ? <span className="menu-value">{w.fork!.forks}</span> : undefined }]
+      : []),
+  ];
   const rest: MenuEntry[] = [
     ...(narrow ? [] : reviewItem),
+    ...(narrow && spaceName ? [{ id: 'open-space', label: 'Open its Space', onAction: go(jumpToSpace), end: <span className="menu-value">{spaceName}</span> }] : []),
     ...(narrow && w.branch && there ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
     ...(pull ? [{ id: 'open-github', label: 'Open on GitHub', onAction: go(() => void window.open(pull.url, '_blank', 'noopener,noreferrer')), end: <span className="menu-value">#{pull.number}</span> }] : []),
-    ...(narrow && (w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0) ? [{ id: 'forks', label: 'Forks', onAction: go(() => setForksOpen(true)), end: w.fork!.forks > 0 ? <span className="menu-value">{w.fork!.forks}</span> : undefined }] : []),
     // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
     ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
     ...(w.queued > 0 ? [{ id: 'send-now', label: L('send-now'), onAction: go(() => runCommand('send-now')), end: <ShortcutHint id="send-now" /> }] : []),
@@ -1080,6 +1090,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     { separator: true },
     // A phone's header has no room for its review; on a desktop the header shows it.
     ...(narrow ? reviewItem : []),
+    // One by its own name; more of them behind one line.
+    ...under('related', 'Related sessions', related),
     ...under('panels', 'Open panel', panelItems),
     ...under('continue-in', 'Continue in', agents),
     ...under('split', 'Split', splits),
@@ -1132,10 +1144,11 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             }}
             onDragEnd={() => onPaneDrag?.(false)}
           >
-            <AgentLogo id={w.agent} size={17} />
+            <AgentLogo id={w.agent} size={22} />
           </span>
         )}
         <div className="session-title">
+          <div className="session-line">
           {renaming ? (
             <input
               className="name editing"
@@ -1169,60 +1182,35 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             </button>
           )}
           {/* How it stands, right after the title; in the terminal, with Stop beside its clock. */}
-          {!narrow && state}
+          {state ?? (narrow && inReview?.says ? <span className="session-review" data-tone={inReview.tone ?? undefined}>{inReview.says}</span> : null)}
           {!narrow && inTerminal && w.status === 'busy' && there && (
             <button type="button" className="btn ghost small stop-btn" onClick={() => runCommand('interrupt')} title="Stop this turn (Esc)">
               <Icon name="stop" size={12} />Stop
             </button>
           )}
-          {narrow && (state || inReview?.says || place || w.branch) && (
-            <span className="eyebrow">
-              {state}
-              {inReview?.says && <span className="session-review" data-tone={inReview.tone ?? undefined}>{inReview.says}</span>}
-              {/* Where it works: its machine when that's another, its project and branch. */}
-              <span className="session-location"><bdi>{place}</bdi>{w.branch && <> <Icon name="branch" size={12} /> <bdi>{w.branch}</bdi></>}</span>
+          {!narrow && inTerminal && w.queued > 0 && (
+            <button className="pill queue-link" onClick={() => openPanel('queue')} title="Review queued messages">
+              <QueueCount count={w.queued} />
+            </button>
+          )}
+          {!narrow && w.recovery && (
+            <span className={`pill recovery-pill ${w.recovery.state === 'needs_user' || w.recovery.state === 'failed' ? 'waiting' : ''}`} title={recoveryTitle(w.recovery)}>
+              ↻ {recoveryWord(w.recovery)}
             </span>
+          )}
+          {!narrow && there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
+          </div>
+          {/* Where it works: its machine when that's another, its project and branch. */}
+          {narrow && (place || w.branch) && (
+            <span className="session-location"><bdi>{place}</bdi>{w.branch && <> <Icon name="branch" size={12} /> <bdi>{w.branch}</bdi></>}</span>
           )}
         </div>
         {narrow ? (
           there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />
         ) : (
-          // One quiet line under the title: what it belongs to and where it works. Words
-          // to look at, buttons to press; a word is here only while it says something.
+          // One quiet line under the title: where it works, and nothing else.
           <div className="session-meta">
             <div className="session-pills">
-              {inTerminal && w.queued > 0 && (
-                <button className="pill queue-link" onClick={() => openPanel('queue')} title="Review queued messages">
-                  <QueueCount count={w.queued} />
-                </button>
-              )}
-              {w.recovery && (
-                <span className={`pill ${w.recovery.state === 'needs_user' || w.recovery.state === 'failed' ? 'waiting' : ''}`} title={recoveryTitle(w.recovery)}>
-                  ↻ {recoveryWord(w.recovery)}
-                </span>
-              )}
-              {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
-              {w.supervision?.role === 'chief' && (
-                <button
-                  type="button"
-                  className="pill chief-pill"
-                  onClick={jumpToSpace}
-                  title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Fleet-wide Chief of Staff'}
-                >
-                  Chief{chiefWorkers.length > 0 ? ` · ${chiefWorkers.length} ${chiefWorkers.length === 1 ? 'worker' : 'workers'}` : ''}
-                </button>
-              )}
-              {chiefManager && (
-                <button
-                  type="button"
-                  className="pill"
-                  disabled={!onOpenKey}
-                  onClick={() => onOpenKey?.(chiefManager.key)}
-                  title={`Open supervising Chief (${chiefManager.title || chiefManager.name})`}
-                >
-                  ↳ {chiefManager.title || chiefManager.name}
-                </button>
-              )}
               {spaceName && (
                 <button type="button" className="pill" onClick={jumpToSpace} title={`Open ${spaceName}`}>
                   {spaceName}
@@ -1233,26 +1221,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                 <span className="pill" title={w.runsOn ? (w.runsOn.online ? `Runs on ${w.runsOn.name}` : `${w.runsOn.name} is unavailable${w.runsOn.lastSeenAt ? `, last seen ${age(w.runsOn.lastSeenAt) === 'now' ? 'just now' : age(w.runsOn.lastSeenAt)}` : ''}`) : undefined}>
                   {machineName(w, multiHost)}
                 </span>
-              )}
-              {w.continued && (
-                <button
-                  className="pill"
-                  disabled={!w.continued.fromUid || !onOpenKey}
-                  onClick={() => w.continued?.fromUid && onOpenKey?.(keyOnThisHost(w.continued.fromUid))}
-                  title={`Continued from “${w.continued.fromTitle}” in ${look(w.continued.fromHarness).name}${w.continued.kind === 'portable' ? ' (handed over as a record of the conversation)' : w.continued.kind === 'migration' ? ` (moved from ${w.continued.fromHost ?? 'another host'})` : ''}`}
-                >
-                  ↪ {w.continued.kind === 'migration' ? (w.continued.fromHost ?? 'another host') : look(w.continued.fromHarness).name}
-                </button>
-              )}
-              {w.fork?.parentTitle && (
-                <button className="pill" onClick={() => setForksOpen(true)} title="Show the fork family">
-                  ⑂ fork of {w.fork.parentTitle}
-                </button>
-              )}
-              {(w.fork?.forks ?? 0) > 0 && (
-                <button className="pill" onClick={() => setForksOpen(true)} title="Show the fork family">
-                  Forks ({w.fork!.forks})
-                </button>
               )}
             </div>
             {/* Outside .session-pills: it clips overflow, which would cut off the dropdown. */}

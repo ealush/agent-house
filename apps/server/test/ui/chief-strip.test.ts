@@ -102,14 +102,15 @@ test("a Chief's sixteen workers take one line, those that need you first; All sh
     await bar.getByRole('button', { name: 'Less' }).click();
     assert.ok(((await bar.boundingBox())?.height ?? 99) < 56, 'and folds back to one line');
 
-    // A worker: its header's ↳ pill names and opens its Chief, so no "Managed by" row says it again.
+    // A worker: its menu names and opens its Chief, so no "Managed by" row says it.
     await page.goto(`https://ah.test/#bbe90111`);
-    const back = page.locator('.session-head .session-pills .pill', { hasText: `↳ ${chief.title}` });
+    await page.locator('.session-head').getByRole('button', { name: 'More' }).click();
+    const back = page.getByRole('menuitem', { name: /Open its Chief/ });
     await back.waitFor();
+    assert.match(await back.innerText(), new RegExp(chief.title));
     assert.equal(await page.locator('.chief-subsessions-bar').isVisible(), false, `${width}px: no row repeating the Chief`);
     await back.click();
-    await page.locator('.session-head .chief-pill').waitFor();
-    assert.equal(await page.locator('.session-head .name').first().innerText(), chief.title, 'the pill opens the Chief');
+    await page.locator('.session-head .name', { hasText: chief.title }).waitFor();
     assert.deepEqual(errors, []);
     await page.close();
   }

@@ -1218,7 +1218,8 @@ test('on a phone: the machine is in reach of the folder; one that went away is s
   assert.match((await row.locator('.sub').textContent()) ?? '', /^far · proj/);
   await shot(page, 'inbox-phone-unavailable');
   await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
-  await page.locator('.session-head .eyebrow', { hasText: /^offlinefar · proj/ }).waitFor();
+  await page.locator('.session-line', { hasText: /offline$/i }).waitFor();
+  await page.locator('.session-head .session-location', { hasText: /^far · proj/ }).waitFor();
   await page.getByText("far is unavailable. The conversation shows once it's back.").waitFor();
   await shot(page, 'session-phone-unavailable');
   house.wire.mend();

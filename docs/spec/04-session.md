@@ -7,13 +7,15 @@ with a shared header and side panels (`web/surface.ts`).
 
 ### VIEW-1 · Desktop header — shipped
 
-One bar, at most 56 px. Agent mark (its name on hover) · the **title** (click to rename), **how it stands** right
+One bar, at most 56 px. Agent mark, 22 px on no tile (its name on hover) · the **title** (click to rename), **how it stands** right
 after it (a working ring, with its clock and **Stop** in the terminal; needs you; limited,
-unavailable; never idle), over **one quiet line** · **View** segmented
+offline; never idle), over **one quiet line** · **View** segmented
 control (Chat | Terminal; agents with a transcript adapter only) · the branch's **pull request** · side panel toggle · **···** session menu.
 
-The line says only what the page can't, as words, not pills: what it belongs to (Space,
-project, Chief, machine, fork), the **branch** (`*` when dirty; opens the branch switcher, SES-15). The pull request is
+The line is where it works and nothing else, as words, not pills: its Space or project (its machine
+when that's another) and the **branch** (`*` when dirty; opens the branch switcher, SES-15). What else
+is going on (subagents, keeping on after a limit) is beside the state. Its Chief, where it was continued
+from and its forks are in the menu. The pull request is
 one link: what its review waits for ("2 comments · #101"), else its number; it opens the review. GitHub,
 and starting a review, are in the menu, as is who else has the session open. A tablet's line is the same, a finger
 tall. In the chat view the clock, Stop and the queue are at the end of the conversation, so the
@@ -21,8 +23,8 @@ header doesn't repeat them.
 
 ### VIEW-2 · Phone header — shipped
 
-Back (glass circle) · title over one line (how it stands, what its review
-waits for, then project ⎇ branch) · one glass capsule: the view you aren't in
+56 px. Back (glass circle) · the title, then how it stands (or, with nothing to say, what its review
+waits for), over one line with its project and branch alone · one glass capsule: the view you aren't in
 (chat or terminal), and ···. Below it, the session's **tabs** pick what you look at:
 Session, Diff, Files, Chat, Queue, Snapshots, Preview (and Stack while the
 branch is in review), as icons with the open one named, so they all fit.
@@ -32,7 +34,7 @@ branch is in review), as icons with the open one named, so they all fit.
 ··· or ⌃⌥. Desktop: a popover; phone: an iOS action sheet (grouped, 48 px rows,
 Cancel apart, drag down to close). Rows, each with its chord:
 
-- Rename session · Pin · Move to Space… · Usage… · Forks (n) (phone)
+- Rename session · Pin · Move to Space… · Usage… · Open its Chief · Open its Space (phone) · Continued from … · Forks (n)
 - Switch branch… (phone) · Open in Review (or Start a review) · Open on GitHub · Fork session… · Move to Another Machine…
 - Send next queued now · Send later… · Send to… · **Continue in** (agent marks; on a phone each with its name)
 - Terminal · Diff · Files · Preview · Stack · Side chat · Queue (n) · Snapshots (phone)
@@ -40,6 +42,9 @@ Cancel apart, drag down to close). Rows, each with its chord:
   (desktop, in a split)
 - Hide/Show steps · Show/Hide on-screen keys · Scrollback as text · Copy attach command (
   `ah attach <id>`) · Keep going after limits and crashes · All commands…
+
+  Its Chief, where it was continued from and its forks are at the first level, for a session that
+  has any: one by its own name, more of them behind **Related sessions**.
 
   On a desktop the branch and its review are in the header and the panels are tabs beside the
   session, so the menu doesn't say them again; the palette and the shortcuts have them everywhere.
