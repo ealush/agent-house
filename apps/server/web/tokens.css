@@ -134,7 +134,7 @@
   --radius-field: 22px; /* the composer's one field of glass (the app's ComposerBox corner) */
   --radius-full: 999px; /* pills, chips, segmented controls, glass buttons */
 
-  /* corners by what a thing is; a finger's are under :root[data-touch]. Inside another corner:
+  /* corners by what a thing is; a finger's are under (pointer: coarse). Inside another corner:
      that one less the gap between them. */
   --corner-card: 16px; /* a request that waits on you */
   --corner-button: 10px; /* a button with words; an icon's is --corner-icon */
@@ -241,12 +241,15 @@
   color-scheme: dark;
 }
 
-/* What a finger presses is rounder. */
-:root[data-touch] {
-  --corner-card: 20px;
-  --corner-button: 999px;
-  --corner-icon: 999px;
-  --corner-row: 14px;
+/* What a finger presses is rounder. By the device, not by the last pointer (data-touch): a button
+   doesn't change its shape when you go from an iPad's trackpad to its screen. */
+@media (pointer: coarse) {
+  :root {
+    --corner-card: 20px;
+    --corner-button: 999px;
+    --corner-icon: 999px;
+    --corner-row: 14px;
+  }
 }
 
 /* ---------- light */

@@ -767,6 +767,11 @@ kbd {
   background: none;
 }
 
+:where(:root:not([data-touch])) .side-foot > .new-btn:hover {
+  border-color: transparent;
+  background: var(--raised);
+}
+
 .side-foot > .icon-btn.on {
   background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
