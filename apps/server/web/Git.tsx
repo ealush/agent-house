@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { onHost, type BranchList, type Changes, type CheckoutsOverview, type CheckoutView, type ExecutionHost, type HostApi, type PullInfo, type WorktreeInfo } from './api.ts';
 import { MachineSelect } from './MachineSelect.tsx';
-import { Loading } from './states.tsx';
+import { EmptyState, Loading } from './states.tsx';
+import { AhMenu, type MenuEntry } from './AhMenu.tsx';
+import { ListRow } from './ListRow.tsx';
+import { SectionLabel } from './PageHead.tsx';
 import { askConfirm, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
@@ -14,7 +17,8 @@ import { GitHubLink, PullAnchor } from './PullAnchor.tsx';
 // The diff parser is its own module (web/patch.ts): plain TypeScript, so tests can load it.
 export { parsePatch } from './patch.ts';
 import { parsePatch, type Line } from './patch.ts';
-import { every } from './poll.ts';
+import { every, oneAtATime } from './poll.ts';
+import { age } from './agents.ts';
 
 /**
  * Working changes beside the session (F34), and click-a-line to comment (F35):
@@ -403,13 +407,14 @@ export function WorktreesDialog({
   const pick = (machines.length > 0 || !!machine) && <MachineSelect machines={machines} value={machine} onChange={setMachine} className="space-select" />;
   const shell = (path: string) => onShell(path, machine);
   if (supportsCheckouts) {
-    return <CheckoutsDialog client={client} pick={pick} onClose={onClose} onShell={shell} onOpenSession={onOpenSession} onNewSession={onNewSession && ((cwd) => onNewSession(cwd, machine))} />;
+    return <CheckoutsDialog client={client} machine={machine} pick={pick} onClose={onClose} onShell={shell} onOpenSession={onOpenSession} onNewSession={onNewSession && ((cwd) => onNewSession(cwd, machine))} />;
   }
   return <LegacyWorktreesDialog client={client} pick={pick} onClose={onClose} onShell={shell} />;
 }
 
 function CheckoutsDialog({
   client,
+  machine,
   pick,
   onClose,
   onShell,
@@ -417,6 +422,7 @@ function CheckoutsDialog({
   onNewSession,
 }: {
   client: HostApi;
+  machine: string;
   pick: ReactNode;
   onClose: () => void;
   onShell: (path: string) => void;
@@ -425,7 +431,7 @@ function CheckoutsDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
-  const [data, setData] = useState<CheckoutsOverview | null>(null);
+  const [data, setData] = useState<CheckoutsOverview | null>(() => lastSeen.get(machine) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -434,14 +440,33 @@ function CheckoutsDialog({
   // An answer about the machine chosen before is not this one's.
   const asked = useRef(client);
   asked.current = client;
-  const load = () => client.checkouts().then((next) => { if (asked.current === client) { setData(next); setError(null); } }).catch((e) => asked.current === client && setError(errorText(e)));
+  // One question at a time: with many worktrees an answer takes the host longer than the time
+  // between two, and asking on top of it made every answer slower still.
+  const list = useMemo(
+    () =>
+      oneAtATime(() =>
+        client.checkouts().then(
+          (next) => {
+            lastSeen.set(machine, next);
+            if (asked.current !== client) return;
+            setData(next);
+            setError(null);
+          },
+          (e) => {
+            if (asked.current === client) setError(errorText(e));
+          },
+        ),
+      ),
+    [client, machine],
+  );
+  const load = list.ask;
   useEffect(() => ref.current?.showModal(), []);
   useEffect(() => {
-    setData(null);
+    setData(lastSeen.get(machine) ?? null);
     setSummary(null);
     setError(null);
     load();
-    return every(3000, load);
+    return every(3000, list.tick);
   }, [client]);
 
   async function runGcNow() {
@@ -530,176 +555,179 @@ function CheckoutsDialog({
   }
 
   const s = data?.storage;
+  const repos = data?.repositories.filter((r) => r.checkouts.length > 0) ?? [];
+  const warn = s && (s.underPressure ? 'Low on disk' : s.overBudget ? 'Over the disk budget' : !s.gcEnabled ? 'Not cleaned up automatically' : null);
   return (
-    <dialog ref={ref} className="dialog wide" {...dialogProps}>
+    <dialog ref={ref} className="dialog wide worktrees-dialog" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <div className="capture-head">
-        <h2>Checkouts &amp; Storage</h2>
+        <h2>Worktrees</h2>
         {pick}
         <button className="btn ghost small desk-close" onClick={onClose}>
           Close
         </button>
       </div>
-
-      {s && (
-        <div className="sec-card" style={{ padding: '12px 14px', margin: '0 14px 12px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <strong>{fmtSize(s.totalBytes)}</strong> across {s.counts.total} worktree{s.counts.total === 1 ? '' : 's'}
-              <span className="hint">
-                {' '}· Active {fmtSize(s.activeBytes)} · Retained {fmtSize(s.retainedBytes)} · Reclaimable {fmtSize(s.reclaimableBytes)}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="pill">
-                Auto-cleanup: {s.gcEnabled ? 'On' : 'Off'}
-                {s.underPressure ? ' · Low disk' : s.overBudget ? ' · Over budget' : ''}
-              </span>
-              {s.counts.reclaimable > 0 && (
-                <button className="btn small" disabled={gcBusy} onClick={runGcNow}>
-                  {gcBusy ? 'Cleaning…' : `Reclaim ${fmtSize(s.reclaimableBytes)}`}
-                </button>
-              )}
-            </div>
-          </div>
-          {s.diskFreeBytes !== null && (
-            <div className="hint" style={{ marginTop: 4 }}>
-              {fmtSize(s.diskFreeBytes)} free on disk · Clean merged checkouts reclaimed after {data.policy.mergedRetentionHours}h; clean unmerged after {data.policy.unmergedRetentionDays}d (branches kept).
-            </div>
-          )}
-        </div>
-      )}
-
-      {summary && <p className="panel-msg">{summary}</p>}
-      {error && <p className="panel-msg">{error}</p>}
-      {!data && !error && <Loading className="panel-msg" label="Loading checkouts" />}
-      {data && data.repositories.length === 0 && (
-        <p className="panel-msg">No tracked repository checkouts yet. New coding-agent sessions in Git repositories automatically receive their own isolated checkout.</p>
-      )}
-
-      {data?.repositories.map((repo) => (
-        <section key={repo.repoRoot} style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, margin: '0 14px 6px' }}>
-            <h3 className="section-label" style={{ margin: 0 }}>
-              {repo.name} <span className="hint">({repo.trunk}) · {repo.activeCount} active</span>
-              {repo.overlapCount > 0 && (
-                <span className="pill" style={{ marginLeft: 8, color: 'var(--warn, #e5a93c)' }}>
-                  {repo.overlapCount} overlap{repo.overlapCount === 1 ? '' : 's'}
-                </span>
-              )}
-            </h3>
-            {onNewSession && (
-              <button
-                className="btn small"
-                onClick={() => {
-                  onClose();
-                  onNewSession(repo.repoRoot);
-                }}
-              >
-                + Parallel session
+      <div className="wt-body">
+        {s && s.counts.total > 0 && (
+          <div className="wt-disk">
+            <span
+              title={`In use ${fmtSize(s.activeBytes)}, kept ${fmtSize(s.retainedBytes)}. ${s.gcEnabled ? `A merged one with nothing uncommitted is cleaned up after ${data.policy.mergedRetentionHours} hours, an unmerged one after ${data.policy.unmergedRetentionDays} days. Branches are kept.` : ''}`}
+            >
+              {fmtSize(s.totalBytes)} on disk{s.diskFreeBytes !== null && <>, {fmtSize(s.diskFreeBytes)} free</>}
+              {warn && <span className="wt-warn"> · {warn}</span>}
+            </span>
+            {s.counts.reclaimable > 0 && (
+              <button className="btn small" disabled={gcBusy} onClick={runGcNow}>
+                {gcBusy ? 'Cleaning up…' : `Clean up ${fmtSize(s.reclaimableBytes)}`}
               </button>
             )}
           </div>
-          <ul className="worktrees">
-            {repo.checkouts.map((c) => {
-              const isBusy = busyId === c.id;
-              return (
-                <li key={c.id} className={c.lifecycle === 'reclaimed' ? 'dim' : undefined}>
-                  <div className="stack">
-                    <span>
-                      {c.kind === 'main' ? '⌂ main' : `⎇ ${c.branch ?? '(detached)'}`}
-                      {c.pinned && <span className="pill" style={{ marginLeft: 6 }}>pinned</span>}
-                      {c.kind === 'worktree' && c.managed === false && (
-                        <span className="pill" title="Not made by ah: never cleaned up automatically, only by hand." style={{ marginLeft: 6 }}>
-                          kept
-                        </span>
-                      )}
-                      {c.lifecycle === 'reclaimed' && <span className="pill" style={{ marginLeft: 6 }}>reclaimed</span>}
-                      {c.ports && <span className="hint" style={{ marginLeft: 6 }}>:{c.ports.start}–{c.ports.end}</span>}
-                    </span>
-                    <span className="sub">
-                      {c.owner ? (
-                        <>
-                          {c.owner.agent} ·{' '}
-                          {onOpenSession && c.owner.live ? (
-                            <button
-                              type="button"
-                              className="btn ghost small"
-                              style={{ padding: '0 4px', minHeight: 0 }}
-                              onClick={() => {
-                                onClose();
-                                onOpenSession(c.owner!.uid);
-                              }}
-                            >
-                              {c.owner.title}
-                            </button>
-                          ) : (
-                            c.owner.title
-                          )}
-                          {' '}({c.owner.status})
-                        </>
-                      ) : (
-                        c.lifecycle
-                      )}
-                      {c.exists && (
-                        <>
-                          {' '}· {c.dirty ? `${c.dirty} uncommitted` : 'clean'} · {c.ahead} ahead
-                          {c.merged ? ' · merged' : ''}
-                          {c.sizeBytes !== null ? ` · ${fmtSize(c.sizeBytes)}` : ''}
-                        </>
-                      )}
-                      {c.lastActivityAt ? ` · ${fmtAge(c.lastActivityAt)}` : ''}
-                    </span>
-                    {c.overlaps.length > 0 && (
-                      <span className="sub" style={{ color: 'var(--warn, #e5a93c)' }}>
-                        Overlaps with {c.overlaps.map((o) => `${o.branch ?? o.checkoutId} (${o.files.slice(0, 3).join(', ')}${o.files.length > 3 ? ` +${o.files.length - 3}` : ''})`).join('; ')}
-                      </span>
-                    )}
-                    {c.integration && (
-                      <span className="sub" style={{ color: c.integration.clean ? 'var(--ok, #4caf50)' : 'var(--danger, #e55)' }}>
-                        {c.integration.clean
-                          ? `✓ Compatible with ${c.integration.trunk} (${c.integration.trunkSha})`
-                          : c.integration.conflicts.length
-                            ? `✕ Conflicts with ${c.integration.trunk}: ${c.integration.conflicts.join(', ')}`
-                            : `✕ ${c.integration.error ?? 'Check failed'}`}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    {c.kind === 'worktree' && c.exists && c.branch && (
-                      <button className="btn ghost small" disabled={isBusy} onClick={() => runCheck(c)} title={`Non-destructive merge-tree check against ${repo.trunk}`}>
-                        Check merge
-                      </button>
-                    )}
-                    {c.kind === 'worktree' && (
-                      <button className="btn ghost small" disabled={isBusy} onClick={() => togglePin(c)} title={c.pinned ? 'Allow automatic cleanup' : 'Exempt from automatic cleanup'}>
-                        {c.pinned ? 'Unpin' : 'Pin'}
-                      </button>
-                    )}
-                    {c.exists ? (
-                      <button className="btn small" onClick={() => onShell(c.path)}>
-                        Shell
-                      </button>
-                    ) : (
-                      c.kind === 'worktree' && (
-                        <button className="btn small" disabled={isBusy} onClick={() => recreate(c)}>
-                          Recreate
-                        </button>
-                      )
-                    )}
-                    {c.kind === 'worktree' && c.exists && (
-                      <button className="btn ghost small danger" disabled={isBusy || c.lifecycle === 'active'} onClick={() => remove(c)} title={c.lifecycle === 'active' ? 'In use' : 'Reclaim checkout (branch kept)'}>
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+        )}
+        {summary && (
+          <p className="hint" role="status">
+            {summary}
+          </p>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {!data && !error && <Loading label="Loading worktrees" />}
+        {data && repos.length === 0 && <EmptyState icon="branch" title="No worktrees" detail="A coding agent started in a Git repository gets a folder and a branch of its own, and they're listed here." />}
+        {repos.map((repo, i) => {
+          const here = repo.checkouts.filter((c) => c.exists);
+          const gone = repo.checkouts.filter((c) => !c.exists);
+          const row = (c: CheckoutView) => (
+            <CheckoutRow
+              key={c.id}
+              c={c}
+              busy={busyId === c.id}
+              onOpen={
+                onOpenSession && c.owner?.live
+                  ? () => {
+                      onClose();
+                      onOpenSession(c.owner!.uid);
+                    }
+                  : undefined
+              }
+              onShell={() => onShell(c.path)}
+              onCheck={() => runCheck(c)}
+              onPin={() => togglePin(c)}
+              onRecreate={() => recreate(c)}
+              onRemove={() => remove(c)}
+            />
+          );
+          return (
+            <section key={repo.repoRoot} aria-label={repo.name}>
+              <SectionLabel
+                first={i === 0}
+                action={
+                  onNewSession && (
+                    <button
+                      className="btn ghost small"
+                      aria-label={`New session in ${repo.name}`}
+                      onClick={() => {
+                        onClose();
+                        onNewSession(repo.repoRoot);
+                      }}
+                    >
+                      New session
+                    </button>
+                  )
+                }
+              >
+                {repo.name}
+              </SectionLabel>
+              <ul className="list-rows">{here.map(row)}</ul>
+              {gone.length > 0 && (
+                <details className="wt-gone">
+                  <summary>{gone.length} cleaned up, branch kept</summary>
+                  <ul className="list-rows">{gone.map(row)}</ul>
+                </details>
+              )}
+            </section>
+          );
+        })}
+      </div>
     </dialog>
+  );
+}
+
+/** What the dialog last heard from each machine: opened again, it has its rows at once. */
+const lastSeen = new Map<string, CheckoutsOverview>();
+
+/**
+ * One worktree: its branch, whose it is, and only what's out of the ordinary about it (uncommitted
+ * work, commits of its own, files another one changes too, a conflict). The row opens its session;
+ * the rest is on hover, a right click or its ···.
+ */
+function CheckoutRow({ c, busy, onOpen, onShell, onCheck, onPin, onRecreate, onRemove }: { c: CheckoutView; busy: boolean; onOpen?: () => void; onShell: () => void; onCheck: () => void; onPin: () => void; onRecreate: () => void; onRemove: () => void }) {
+  const more = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const tree = c.kind === 'worktree';
+  const name = c.branch ?? 'No branch';
+  const bad = c.integration && !c.integration.clean ? (c.integration.conflicts.length ? `Conflicts with ${c.integration.trunk}` : 'Merge check failed') : null;
+  const facts = [
+    c.owner?.title,
+    !tree && 'main folder',
+    c.dirty > 0 && `${c.dirty} uncommitted`,
+    c.ahead > 0 && `${c.ahead} ahead`,
+    c.exists && tree && c.merged && c.ahead > 0 && 'merged',
+    c.integration?.clean && 'merges cleanly',
+    c.pinned && 'pinned',
+  ].filter(Boolean);
+  const items: MenuEntry[] = [
+    ...(onOpen ? [{ id: 'open', label: 'Open Session', onAction: onOpen }] : []),
+    ...(c.exists ? [{ id: 'shell', label: 'Open a Shell', onAction: onShell }] : []),
+    ...(tree && !c.exists ? [{ id: 'recreate', label: 'Recreate', disabled: busy, onAction: onRecreate }] : []),
+    ...(tree && c.exists && c.branch ? [{ id: 'check', label: 'Check That It Merges', disabled: busy, onAction: onCheck }] : []),
+    ...(tree ? [{ id: 'pin', label: c.pinned ? 'Allow Automatic Cleanup' : 'Keep from Cleanup', disabled: busy, onAction: onPin }] : []),
+    ...(tree && c.exists ? [{ separator: true as const }, { id: 'remove', label: c.lifecycle === 'active' ? 'Remove (in use)' : 'Remove…', danger: true, disabled: busy || c.lifecycle === 'active', onAction: onRemove }] : []),
+  ];
+  return (
+    <ListRow
+      title={
+        <span dir="auto" title={c.path}>
+          {name}
+        </span>
+      }
+      sub={
+        <>
+          {bad && (
+            <span className="wt-bad" title={c.integration!.conflicts.join('\n') || c.integration!.error || undefined}>
+              {bad}
+            </span>
+          )}
+          {c.overlaps.length > 0 && (
+            <span className="wt-warn" title={c.overlaps.map((o) => `${o.branch ?? o.checkoutId}: ${o.files.slice(0, 5).join(', ')}${o.files.length > 5 ? ` and ${o.files.length - 5} more` : ''}`).join('\n')}>
+              {bad && ' · '}
+              {c.overlaps.length === 1 ? `Same files as ${c.overlaps[0].branch ?? 'another'}` : `Same files as ${c.overlaps.length} others`}
+            </span>
+          )}
+          {(bad || c.overlaps.length > 0) && facts.length > 0 && ' · '}
+          {facts.join(' · ')}
+        </>
+      }
+      trail={[c.sizeBytes !== null && fmtSize(c.sizeBytes), c.lastActivityAt && age(c.lastActivityAt)].filter(Boolean).join(' · ')}
+      onOpen={onOpen}
+      onMenu={() => setOpen(true)}
+      actions={
+        <>
+          {c.exists ? (
+            <button className="btn ghost small" onClick={onShell}>
+              Shell
+            </button>
+          ) : (
+            tree && (
+              <button className="btn ghost small" disabled={busy} onClick={onRecreate}>
+                Recreate
+              </button>
+            )
+          )}
+          <button ref={more} type="button" className="icon-btn small list-row-more" aria-label={`${name}: more`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Icon name="more" size={16} />
+          </button>
+          <AhMenu label={name} trigger={more} open={open} onOpenChange={setOpen} items={items} />
+        </>
+      }
+    />
   );
 }
 

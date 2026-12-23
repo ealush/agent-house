@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Header, Menu, MenuItem, MenuSection, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
-import { useLevels, useSteady, type AhMenuProps, type MenuAction, type MenuEntry, type MenuSub } from './AhMenu.tsx';
+import { menuRoot, useLevels, useSteady, type AhMenuProps, type MenuAction, type MenuEntry, type MenuSub } from './AhMenu.tsx';
 import { ActionSheet } from './sheet.tsx';
 import { Icon } from './icons.tsx';
 
@@ -150,7 +150,11 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
       const a = document.activeElement;
       if (a && a !== document.body) return;
       const t = trigger.current;
-      (t && t.checkVisibility?.() !== false ? t : returnFocus?.current)?.focus({ preventScroll: true });
+      const row = t?.closest('.list-row')?.querySelector<HTMLElement>('button.list-row-main, a.list-row-main');
+      for (const to of [t?.checkVisibility?.({ visibilityProperty: true }) !== false ? t : null, returnFocus?.current, row]) {
+        to?.focus({ preventScroll: true });
+        if (to && document.activeElement === to) return;
+      }
     }, 60);
   };
   // A sheet isn't React Aria's popover: Escape (a hardware keyboard) closes it here, and focus
@@ -202,7 +206,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
           {entries(level.entries, close, into)}
         </Menu>
       </ActionSheet>,
-      document.body,
+      menuRoot(trigger),
     );
   const menu = (
     <Menu ref={body} aria-label={label} className={`menu ah-menu ${className}`} autoFocus="first" onClose={close}>
@@ -210,7 +214,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     </Menu>
   );
   return (
-    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} getTargetRect={placeOf} className="ah-menu-popover" aria-label={label}>
+    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} getTargetRect={placeOf} className="ah-menu-popover no-sheet-drag" UNSTABLE_portalContainer={menuRoot(trigger)} aria-label={label}>
       {menu}
     </Popover>
   );
