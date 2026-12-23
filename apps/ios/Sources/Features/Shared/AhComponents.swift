@@ -133,7 +133,7 @@ struct MacRaisedStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .font(.ah(.body).weight(.semibold))
             .foregroundStyle(enabled ? theme.text : theme.faint)
@@ -150,7 +150,7 @@ private struct MacQuietStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .font(.ah(.body))
             .foregroundStyle(enabled ? theme.text : theme.faint)
@@ -168,7 +168,7 @@ private struct MacFilledStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .font(.ah(.body).weight(.medium))
             // Not to be pressed yet: neutral, never a dim pink that still looks like the answer.
@@ -438,6 +438,55 @@ private struct AhFormGround: ViewModifier {
 extension View {
     /// What `AhForm` puts behind a form, for a list that reads as one.
     func ahFormGround() -> some View { modifier(AhFormGround()) }
+
+    /// A sheet's name: in its bar's middle, or on a Mac at the bar's left with its actions and Close
+    /// at the right.
+    @ViewBuilder func sheetTitle(_ title: String) -> some View {
+        #if targetEnvironment(macCatalyst)
+        navigationTitle(title)
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    // On the edge the rows under it start on.
+                    Text(title).font(.ah(.headline)).lineLimit(1).fixedSize().padding(.leading, 14).accessibilityAddTraits(.isHeader)
+                }
+                .macFlat()
+            }
+        #else
+        navigationTitle(title)
+        #endif
+    }
+}
+
+extension View {
+    /// A sheet's first section, when it has no heading: straight under the bar on a Mac.
+    @ViewBuilder func sheetTop() -> some View {
+        #if targetEnvironment(macCatalyst)
+        listSectionMargins(.top, 0)
+        #else
+        self
+        #endif
+    }
+}
+
+extension ToolbarItemPlacement {
+    /// A sheet's Close: where the system has it; on a Mac at the bar's end, clear of the title.
+    static var ahClose: ToolbarItemPlacement {
+        #if targetEnvironment(macCatalyst)
+        .primaryAction
+        #else
+        .cancellationAction
+        #endif
+    }
+
+    /// What a sheet with a Close does besides, at the bar's end; on a Mac before Close.
+    static var ahActions: ToolbarItemPlacement {
+        #if targetEnvironment(macCatalyst)
+        .topBarTrailing
+        #else
+        .primaryAction
+        #endif
+    }
 }
 
 extension EnvironmentValues {
@@ -477,7 +526,7 @@ struct SheetList: ViewModifier {
         #if targetEnvironment(macCatalyst)
         // Grouped, not plain: a plain list's headings stick to the top on a strip of glass.
         content.listStyle(.grouped).ahFormGround()
-            .listSectionSpacing(MacSpace.l)
+            .listSectionSpacing(MacSpace.xl)
             .environment(\.plainRows, true)
             .environment(\.defaultMinListRowHeight, 32)
             .contentMargins(.horizontal, MacSpace.s, for: .scrollContent)

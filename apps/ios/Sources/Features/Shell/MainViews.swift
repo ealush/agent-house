@@ -569,7 +569,7 @@ private struct PaneView: View {
         .clipped()
         // The one the keys go to: a line along its top.
         .overlay(alignment: .top) {
-            if focused, count > 1 { Rectangle().fill(theme.accentStrong).frame(height: 2).allowsHitTesting(false).transition(.opacity) }
+            if focused, count > 1 { Rectangle().fill(MacCheck.on ? theme.text : theme.accentStrong).frame(height: 2).allowsHitTesting(false).transition(.opacity) }
         }
         #else
         .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
@@ -839,7 +839,7 @@ private struct ChooserContent: View {
         VStack(spacing: 14) {
             Text("Open in This Pane").font(.ah(.headline))
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
+                Image(systemName: "magnifyingglass").foregroundStyle(theme.muted).frame(width: MacCheck.on ? 18 : nil)
                 TextField("Search Sessions", text: $query)
                     .textFieldStyle(.plain)
                     .focused($focused)
@@ -852,10 +852,10 @@ private struct ChooserContent: View {
                     .onKeyPress(.downArrow) { let n = choiceKeys.count; if n > 0 { selection = (selection + 1) % n }; return .handled }
                     .onKeyPress(.escape) { scene.cancelChooser(path); return .handled }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(theme.tile, in: Capsule())
-            VStack(spacing: 2) {
+            .padding(.horizontal, MacCheck.on ? 10 : 12)
+            .padding(.vertical, MacCheck.on ? 7 : 9)
+            .background(theme.tile, in: RoundedRectangle(cornerRadius: MacCheck.on ? 12 : 100, style: .continuous))
+            VStack(spacing: MacCheck.on ? 0 : 2) {
                 // What the web's pane picker leads with: a shell here, or a new session.
                 if query.isEmpty {
                     action("New Shell", "terminal") { Task { await scene.newShell(into: path) } }
@@ -870,7 +870,7 @@ private struct ChooserContent: View {
                     #if targetEnvironment(macCatalyst)
                     MacSessionRow(row: row, section: "", multiHost: scene.hub?.multiHost ?? false, isOpen: false)
                         .padding(.horizontal, 10)
-                        .background(index == selection ? theme.text.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(index == selection ? theme.text.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .onTapGesture { scene.fillPane(path, with: row.key) }
                         .onHover { if $0 { selection = index } }
                         .accessibilityAddTraits(index == selection ? .isSelected : [])
@@ -898,19 +898,25 @@ private struct ChooserContent: View {
             }
             let notes = noteRows
             if !notes.isEmpty {
-                VStack(spacing: 2) {
+                VStack(spacing: MacCheck.on ? 0 : 2) {
                     ForEach(Array(notes.enumerated()), id: \.element.id) { offset, note in
                         let index = rows.count + offset
-                        HStack(spacing: 10) {
-                            Image(systemName: "note.text").foregroundStyle(theme.text2).frame(width: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(note.title).font(.ah(.callout)).lineLimit(1)
-                                Text(note.project?.name ?? "Note").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                        Group {
+                            #if targetEnvironment(macCatalyst)
+                            MacNoteRow(note: note).padding(.horizontal, 10)
+                            #else
+                            HStack(spacing: 10) {
+                                Image(systemName: "note.text").foregroundStyle(theme.text2).frame(width: 22)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(note.title).font(.ah(.callout)).lineLimit(1)
+                                    Text(note.project?.name ?? "Note").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                                }
+                                Spacer()
                             }
-                            Spacer()
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            #endif
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
                         .background(index == selection ? theme.text.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .contentShape(Rectangle())
                         .onTapGesture { scene.fillPane(path, with: note.key) }
@@ -938,13 +944,14 @@ private struct ChooserContent: View {
 
     private func action(_ title: String, _ symbol: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.ah(.body)).foregroundStyle(theme.text2).frame(width: 22)
-                Text(title).font(.ah(.callout))
+            HStack(spacing: MacCheck.on ? 8 : 10) {
+                Image(systemName: symbol).font(MacCheck.on ? .system(size: 13) : .ah(.body)).foregroundStyle(theme.text2).frame(width: MacCheck.on ? 18 : 22)
+                Text(title).font(MacCheck.on ? .ah(.body) : .ah(.callout))
                 Spacer()
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, MacCheck.on ? 0 : 8)
+            .frame(height: MacCheck.on ? 34 : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

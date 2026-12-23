@@ -1424,6 +1424,8 @@ struct ComposerTextField: UIViewRepresentable {
     private var placeholder: String {
         switch role {
         case .session(let session):
+            // On a Mac the question stands right above the box: no word about when this is sent.
+            if MacCheck.on, let ask = session.ask, ask.holdsMessages, session.isLive { return "Message \(session.launch.preset?.name ?? "the agent")" }
             let settings = ComposerFloat.hasTray(session) ? [session.launch.modelLabel, session.launch.effort.map(LaunchState.effortName)].compactMap { $0 } : []
             return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: !session.isLive, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
         case .newSession(let draft, _):

@@ -722,6 +722,7 @@ struct SwitcherViewRow {
 struct ShortcutsView: View {
     let scene: SceneModel
     @State private var query = ""
+    @FocusState private var searching: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -729,6 +730,9 @@ struct ShortcutsView: View {
         let found = KeymapSearch.commands(query, bindings: bindings).filter { !bindings.chords($0.id).isEmpty }
         NavigationStack {
             List {
+                #if targetEnvironment(macCatalyst)
+                Section { AhSearchField(text: $query, prompt: "Name or keys, like “ctrl shift p”", focused: $searching).ahRow().listRowSeparator(.hidden) }.sheetTop()
+                #endif
                 ForEach([CommandGroup.navigate, .session, .workspace], id: \.self) { group in
                     let commands = found.filter { $0.group == group }
                     if !commands.isEmpty {
@@ -757,20 +761,20 @@ struct ShortcutsView: View {
                                 .ahRow()
                             }
                         } header: {
-                            if MacCheck.on { AhSectionHeader(title: group.rawValue) } else { Text(group.rawValue) }
+                            if MacCheck.on { AhSectionHeader(title: group.rawValue).ahRow() } else { Text(group.rawValue) }
                         }
                     }
                 }
             }
             .modifier(SheetList())
-            .searchable(text: $query, prompt: "Name or keys, like “ctrl shift p”")
-            .navigationTitle("Keyboard Shortcuts")
+            .modifier(BarSearch(on: !MacCheck.on, query: $query, prompt: "Name or keys, like “ctrl shift p”"))
+            .sheetTitle("Keyboard Shortcuts")
             #if targetEnvironment(macCatalyst)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.showingShortcuts = false }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItem(placement: .primaryAction) { Button("Edit…") { scene.showingShortcuts = false; scene.sheet = .settings(SettingsSection.shortcuts.rawValue) } }
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.showingShortcuts = false }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahActions) { Button { scene.showingShortcuts = false; scene.sheet = .settings(SettingsSection.shortcuts.rawValue) } label: { Text("Edit…").foregroundStyle(theme.text) } }.macFlat()
             }
         }
     }

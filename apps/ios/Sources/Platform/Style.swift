@@ -157,6 +157,15 @@ struct Theme: Hashable, Sendable {
     var faint: Color { pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
+    /// A folder's symbol, what's picked, "this one": nothing that wants you. On a Mac pink is
+    /// kept for what does, and these are in the text's color.
+    var mark: Color {
+        #if targetEnvironment(macCatalyst)
+        text2
+        #else
+        accent
+        #endif
+    }
     var accentStrong: Color { pair(\.accentStrong) }
     /// What's written on an accent fill: white on ah's pink, the ground on an Omarchy theme's
     /// light accent (white on it couldn't be read).
@@ -237,20 +246,18 @@ enum AhType {
     /// callout and subheadline were a point smaller.
     static func size(_ style: Font.TextStyle) -> CGFloat {
         #if targetEnvironment(macCatalyst)
-        // The Mac's own sizes (body 13, as AppKit's): in the Mac idiom nothing scales a custom
-        // font, so the phone's 17 drew every line a third larger than the Mac's controls and
-        // menus beside it. Footnote and caption keep 11, a point over the Mac's, for Rubik.
+        // In the Mac idiom nothing scales a custom font, so these are the points drawn: what you
+        // read at 14, what goes with it at 13 and 12, and nothing to read under 12.
         let size: CGFloat
         switch style {
         case .largeTitle: size = 26
         case .title: size = 22
-        case .title2: size = 17
-        case .title3: size = 15
-        case .headline, .body: size = 13
-        case .callout: size = 12
-        case .subheadline, .footnote, .caption: size = 11
-        case .caption2: size = 10
-        default: size = 13
+        case .title2: size = 18
+        case .title3: size = 16
+        case .headline, .body: size = 14
+        case .callout: size = 13
+        case .subheadline, .footnote, .caption, .caption2: size = 12
+        default: size = 14
         }
         // ⌘+ ⌘− ⌘0: the whole app's text, a size at a time (`AppTextScale`).
         return (size * AppTextScale.shared.factor).rounded()
@@ -280,7 +287,11 @@ enum AhType {
         switch style {
         case .largeTitle, .title: .bold
         case .title2, .title3, .headline: .semibold
+        #if targetEnvironment(macCatalyst)
+        case .caption: .regular
+        #else
         case .caption: .medium
+        #endif
         default: .regular
         }
     }

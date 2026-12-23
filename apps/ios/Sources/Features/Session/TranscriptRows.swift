@@ -1070,11 +1070,7 @@ struct StartConversation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
-    #if targetEnvironment(macCatalyst)
-    private static let corner: CGFloat = 10
-    #else
     private static let corner: CGFloat = 14
-    #endif
     private static let starters: [(symbol: String, text: String)] = [
         ("sparkles", "Explain how this project fits together"),
         ("checklist", "Run the tests and fix what fails"),
@@ -1108,6 +1104,51 @@ struct StartConversation: View {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// Flat rows on one edge: what to start with, then earlier conversations here to pick up.
+    private var startingPoints: some View {
+        VStack(alignment: .leading, spacing: MacSpace.xl) {
+            VStack(spacing: 0) {
+                ForEach(Self.starters, id: \.text) { starter in
+                    row(starter.symbol, starter.text) {
+                        session.composer.compose(starter.text)
+                        scene.requestFocus(.composer(session.key))
+                    }
+                    .help("Puts it in the box")
+                }
+            }
+            if !recent.isEmpty {
+                VStack(alignment: .leading, spacing: MacSpace.s) {
+                    Text("Pick up where you left off").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
+                        .padding(.leading, 44)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: 0) {
+                        ForEach(recent, id: \.id) { item in
+                            row("clock.arrow.circlepath", item.dto.title, when: item.dto.at) { Task { await scene.resume(item) } }
+                                .help("Resume \(item.dto.title)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ symbol: String, _ words: String, when: Double? = nil, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted).frame(width: 22)
+                Text(words).font(.ah(.body)).foregroundStyle(theme.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: MacSpace.s)
+                if let when { Text(ElapsedWords.date(epoch: when).formatted(.relative(presentation: .named))).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).fixedSize() }
+            }
+            .padding(.horizontal, MacSpace.m).padding(.vertical, 6)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: MacInboxRow.shape)
+    }
+    #else
     /// What to start with, and earlier conversations here to pick up.
     @ViewBuilder private var startingPoints: some View {
         VStack(spacing: 8) {
@@ -1124,11 +1165,7 @@ struct StartConversation: View {
                         Image(systemName: "arrow.up.left").font(.ah(.caption)).foregroundStyle(theme.faint)
                     }
                     .padding(.horizontal, 14)
-                    #if targetEnvironment(macCatalyst)
-                    .frame(height: 36)
-                    #else
                     .padding(.vertical, 11)
-                    #endif
                     .background(theme.raised, in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -1162,6 +1199,7 @@ struct StartConversation: View {
             }
         }
     }
+    #endif
 }
 
 /// The agent's folder-trust prompt on the first screen: its question and choices sit above

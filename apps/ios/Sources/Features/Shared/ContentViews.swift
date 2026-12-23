@@ -742,9 +742,10 @@ struct CodeBlockView: View {
                 .accessibilityLabel(copied ? "Copied" : "Copy code")
             }
         }
-        .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(theme.sunken, in: RoundedRectangle(cornerRadius: MacCheck.on ? 12 : 10, style: .continuous))
         .overlay(alignment: .leading) {
-            if tone == .command { RoundedRectangle(cornerRadius: 1.5).fill(theme.run.opacity(0.6)).frame(width: 3) }
+            // A Mac's block is one flat ground: its "$" says it's a command.
+            if tone == .command, !MacCheck.on { RoundedRectangle(cornerRadius: 1.5).fill(theme.run.opacity(0.6)).frame(width: 3) }
         }
         // Code is laid out left to right wherever it is (a Hebrew list's item, a quote).
         .environment(\.layoutDirection, .leftToRight)
@@ -847,9 +848,8 @@ struct DiffLinesView: View {
                     .padding(8)
             }
         }
-        #if targetEnvironment(macCatalyst)
-        .background(theme.sunken, in: Rectangle())
-        #else
+        // On a Mac it's on the page's own ground: a change is a band across it.
+        #if !targetEnvironment(macCatalyst)
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         #endif
     }
@@ -879,7 +879,7 @@ struct DiffLineRow: View {
                 .padding(.trailing, 10)
         }
         .font(.ahMono(.footnote))
-        .padding(.vertical, 1)
+        .padding(.vertical, MacCheck.on ? 1.5 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(background, in: Rectangle())
         .accessibilityElement(children: .ignore)
@@ -901,7 +901,7 @@ struct DiffLineRow: View {
         switch line.kind {
         case .add: return theme.done.opacity(0.12)
         case .del: return theme.danger.opacity(0.12)
-        case .hunk, .file: return theme.raised.opacity(0.6)
+        case .hunk, .file: return MacCheck.on ? .clear : theme.raised.opacity(0.6)
         case .ctx: return .clear
         }
     }

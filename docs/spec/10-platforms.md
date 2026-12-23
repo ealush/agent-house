@@ -219,7 +219,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     the title and its state, project and branch while there's room, then the other
     view, the side panel, ··· and close. Too narrow, the view and the panels go in
     ···. The bar has no title. Panes meet at a hairline, with no gutters or rounded
-    frames, and the one the keys go to has a line along its top.
+    frames, and the one the keys go to has a line along its top in the text's color.
   - A side panel starts on the same line: its name (a menu of the other panels), its
     own actions, close.
 - **New Session** is one group at most 720 pt wide: the agents (one 32 pt row, the one
@@ -237,20 +237,23 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   holds a message back. The settings are one menu, each with its value under it, then
   the session's subagents and commits; there's no handle to pull. Panels are the
   window bar's.
-- **A session with nothing said** has its suggestions, 36 pt each, and the conversations
-  to pick up. Whose it is and where it works are in the bar.
+- **A session with nothing said** has its suggestions, flat 36 pt rows without a box, and
+  the conversations to pick up, one line each with when at its end. Whose it is and where
+  it works are in the bar.
+- **A permission** says what it wants in the text's color: the plum says it's yours to
+  answer, and the pink is the answer's alone. Its command is one flat block, and in the
+  Inbox its answers start where the command does.
 - **A side panel's** header is 36 pt, its name quieter than the session's title. Its rows
   lie flat on the panel, from the name's left edge; a diff's lines are flat bands to its
   sides. An empty panel is one line ("No uncommitted changes.").
 - Every control's tooltip names its keys. No keycaps rest on a button.
 - **The sidebar** runs to the top, beside the window's buttons: the search field,
   Inbox and Review, then every session on one 34 pt line, the same list on every
-  page. A line is the agent's mark, the name, the project while there's room, and
-  one mark at its end: a turning cyan ring and how long (working), a green dot and
+  page. A line is the agent's mark (no tile behind it), the name, and one mark at its end: a turning cyan ring and how long (working), a green dot and
   a bolder name (finished, not seen), *Needs you* filled in pink, *Limited*. Idle
   says nothing. The count beside Inbox is a quiet number: the lines under it say
   which. A session open on another device has that device's symbol, with "From iPad"
-  where there's room; opening it carries on from there. Its uncommitted files, pull request, terminal, fork and last words
+  where there's room; opening it carries on from there. Its project, uncommitted files, pull request, terminal, fork and last words
   are in its tooltip and on its page.
   - A Space heads its sessions in sentence case; with no Spaces there's no heading.
     New Session there, Pin and Terminate come up under the pointer, and are on the
@@ -264,26 +267,39 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
   under their Spaces. Nothing to say, it says "Nothing needs you."
   - What needs you comes first, with no heading. The first request is open: its card,
-    as tall as what it asks, on the one quiet plum surface. The others wait as 44 pt
-    lines (who, what it asks, *Needs you*); a click, or Return, opens one where it
+    as tall as what it asks, on the one quiet plum surface. The others wait as 48 pt
+    lines, a hairline apart (who, what it asks, *Needs you*); a click, or Return, opens one where it
     is, and it stays open. Their count, in the sidebar, is all of them: sessions,
     reviews, jobs' decisions and interruptions.
-  - Titles share one text edge, 48 pt into the column, on cards and rows alike. A row
+  - Sessions that were cut off are one plain 48 pt line above it, with Dismiss and Restore at
+    its end; when, why and which are under it, a click away. What didn't come back is always said.
+  - *Finished* shows its three newest, then "4 more".
+  - Every word starts on one edge, 48 pt into the column: headings, titles, a card's
+    question, answers and buttons. Marks, circles and flags hang left of it, with no tile. A row
     with words is 48 pt, without them 36.
   - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
     end it, Esc lets go. While the pointer moves over the list, rows keep their
     places; a change of order waits until it rests.
+- **A question's card** (in the Inbox and over the composer) has no outline. Its answers are
+  48 pt, 36 without a description. The answer the arrows are on has a 2 pt ring in ink.
+  Chat About This and Answer in Terminal are behind "More ways to answer".
 - **The palette and the switcher** come and go with their keys at once (an 80 ms fade), and
   each step inside them is at once too. A row is one 32 pt line: its mark, its name, where a
   session is, and one thing at its end (a session's state, a command's keys, › for more
   inside). Only the picked command says what it does. The picked row has the neutral tint.
   The pointer picks a row by moving onto it, not by the list scrolling under it.
+- **A sheet with a Close** has a Mac's bar: its name at the left, on the edge its rows start
+  on; what it does, then Close, at the right. Esc closes it. Usage's period is in its bar. The
+  shortcuts' search is their first row. A sheet you fill in keeps Cancel and its one button.
 - **Jobs, Usage, Worktrees and Keyboard Shortcuts** are flat lists on their sheet: one text
   edge, hairlines between rows, quiet headings, no cards. A job says when it runs next, or
   what stops it; being scheduled says nothing more. Usage's totals are four numbers in a
   row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
+- **Type.** What you read is 14 pt, what goes with it 13 or 12, and nothing you read is
+  under 12, code and line numbers included. Bold is for what's new or asks; a group's heading
+  is 12 pt, semibold. ⌘+ and ⌘− scale all of it.
 - **Search** (⇧⌘F) is the Inbox's column under the name Search: a 32 pt field, flat 28 pt
   filters, and one line a session, past conversation or note. **A note's** words are at most
   760 pt wide in the middle of the window, its scroll bar at the window's edge; what it does
@@ -302,14 +318,16 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   the bottom, the newest layer on top, a hollow ring to review, a check once reviewed, the
   merge glyph once merged. Reading goes up it, and so do ⌥⌘↑, ↑ and K (⌥⌘↓, ↓ and J go
   down). Under 760 pt of room the rail is a menu, "0 of 3 reviewed".
-  - The stack's title in the rail opens its details: what it's for, who made it and where
+  - *Stack · 0 of 3 reviewed*, over the rail, opens its details: what it's for, who made it and where
     fixes go, decisions, plan, drafts, and *Review #101*, the next to read (⌘↩).
   - A layer's name, number, branches and author are in the window's bar. Under it, one row:
-    Changes (where it opens), Overview, Conversation, History and Architecture, flat, the one
-    shown underlined; which diff (*This PR*), and *Files · 0/2*. Then one line of only what
+    Changes (where it opens), Overview, Conversation, History and Architecture, the one shown
+    on the neutral tint; which diff (*This PR*), and *Files · 0/2*. Then one line of only what
     holds it: a failing check, a draft, a conflict, what it waits for. Each is said once.
-  - A diff runs edge to edge, its first line at most 200 pt from the window's top. The other
-    pages are flat on the page; words are at most 752 pt wide.
+  - A diff runs edge to edge on the page's own ground, its first line at most 200 pt from the
+    window's top: a change is a band, a finding is words under its lines, and nothing is a box.
+  - Overview says what the layer does; the rest of the model's briefing is a click away, by its
+    parts' names. The other pages are flat on the page; words are at most 752 pt wide.
   - The foot has the reviewer and the feedback on its left, the next layer and the one thing
     to do on its right. Mark Reviewed is raised, not pink; sending, accepting and merging are
     pink.
