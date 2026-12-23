@@ -182,14 +182,14 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
     if (a.kind === 'nopush') return { tone: 'needs', title: `${who(al)} finished ${name(al)} without pushing`, body: 'Look at the session, or send the findings again.', pr: al.pr, action: `Open ${name(al)}` };
     if (a.kind === 'restack')
       return { tone: 'needs', title: `${name(al)} needs a restack`, body: al.ghStack !== null ? `It no longer sits on top of ${al.baseRef}. GitHub won't merge the stack until it does.` : `The layer under it merged. Its own commits need moving onto ${stack.trunk}.`, pr: al.pr, action: `Open ${name(al)}` };
-    return { tone: 'ready', title: `${name(al)} is ready to merge`, body: al.title, pr: al.pr, action: `Open ${name(al)}` };
+    return { tone: 'ready', title: `${name(al)} is ready to merge`, body: '', pr: al.pr, action: `Open ${name(al)}` };
   }
   const changes = open.find((l) => l.status === 'changes');
   // Every layer reviewed and nothing holding any back: the stack goes in one go.
   const plan = planStackMerge(stack, stack.mergeMethod);
   if (open.length > 1 && !changes && plan.lands.length === open.length && !plan.review.length)
     return { tone: 'ready', title: 'The stack is ready to merge', body: `${open.length} layers into ${stack.trunk}, bottom up.`, pr: null, action: 'Merge the stack', merge: true };
-  if (changes) return { tone: 'needs', title: `${name(changes)} has ${changes.open} finding${changes.open === 1 ? '' : 's'} to send`, body: changes.title, pr: changes.pr, action: `Open ${name(changes)}` };
+  if (changes) return { tone: 'needs', title: `${name(changes)} has ${changes.open} finding${changes.open === 1 ? '' : 's'} to send`, body: '', pr: changes.pr, action: `Open ${name(changes)}` };
   const first = open.find((l) => l.status !== 'skipped');
   const todo = open.find((l) => l.status === 'unreviewed');
   if (todo) {
@@ -199,12 +199,12 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
     const same = todo.title === stack.title && !!size;
     return { tone: 'todo', bare: same, title: same ? size : todo.title, body: same ? '' : size, pr: todo.pr, action: `Review ${name(todo)}` };
   }
-  if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', title: `${name(first)} is ready to merge`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
+  if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', title: `${name(first)} is ready to merge`, body: '', pr: first.pr, action: `Open ${name(first)}` };
   const fixing = open.find((l) => l.status === 'fixing');
   if (fixing?.dispatch?.kind === 'merge') return { tone: 'busy', title: `${who(fixing)} is merging the stack${fixing.pr === open.at(-1)?.pr ? '' : ` up to ${name(fixing)}`}`, body: 'The layers turn merged as GitHub lands them. You get a push if it stops short.', pr: fixing.pr, action: null };
   if (fixing?.dispatch?.kind === 'github') return { tone: 'busy', title: `Changes requested on ${name(fixing)}`, body: 'Its author has them on GitHub. It comes back here for a re-review when they push.', pr: fixing.pr, action: null };
   if (fixing) return { tone: 'busy', title: `${who(fixing)} is fixing ${name(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
-  if (first) return { tone: 'todo', title: `${name(first)}: ${STATUS_WORD[first.status].toLowerCase()}`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
+  if (first) return { tone: 'todo', title: `${name(first)}: ${STATUS_WORD[first.status].toLowerCase()}`, body: '', pr: first.pr, action: `Open ${name(first)}` };
   return { tone: 'done', title: 'Every layer is merged or closed', body: `${stack.layers.filter((l) => l.state === 'merged').length} merged into ${stack.trunk}.`, pr: null, action: null };
 }
 
@@ -219,44 +219,6 @@ function UpNext({ next, onOpen, onMerge }: { next: Next; onOpen: (pr: number) =>
         <ConfirmButton className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
           {next.action}
         </ConfirmButton>
-      )}
-    </section>
-  );
-}
-
-/** On a desktop: what still holds the stack from its trunk, each a press from the layer it's on. How many are reviewed is said over it. */
-function Readiness({ stack, onOpen, onMerge }: { stack: Stack; onOpen: (pr: number) => void; onMerge: () => void }) {
-  const name = (l: Layer) => l.role || `#${l.pr}`;
-  const open = stack.layers.filter((l) => l.state === 'open');
-  if (!open.length) return null;
-  const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  // A line a layer, what's failing in its colour.
-  const holds = open.flatMap((l) => {
-    const why: ReactNode[] = [
-      l.checks.fail > 0 && <span className="bad">{many(l.checks.fail, 'check')} failing</span>,
-      l.checks.pending > 0 && `${many(l.checks.pending, 'check')} running`,
-      l.open > 0 && many(l.open, 'open finding'),
-      l.draft && 'Draft',
-    ].filter(Boolean);
-    if (!why.length) return [];
-    const text = [<>{name(l)}</>, ...why].map((w, i) => <Fragment key={i}>{i > 0 && ' · '}{w}</Fragment>);
-    return [{ pr: l.pr, text }];
-  });
-  return (
-    <section className="readiness" aria-label="Before it merges">
-      <button className="btn merge-all" onClick={onMerge}>
-        Merge the stack…
-      </button>
-      {holds.length > 0 && (
-        <ul>
-          {holds.map((h) => (
-            <li key={h.pr}>
-              <button type="button" onClick={() => onOpen(h.pr)}>
-                {h.text}
-              </button>
-            </li>
-          ))}
-        </ul>
       )}
     </section>
   );
@@ -354,15 +316,22 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
     }
   };
   const next = upNext(stack, alerts);
-  const about = <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onPlan={() => setReading(true)} narrow={narrow} onMerge={narrow && stack.layers.some((l) => l.state === 'open') ? onMerge : undefined} />;
   return (
     <div className="cockpit">
       {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
-      {!narrow && about}
-      <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
-      {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} />}
-      {narrow && about}
-      {!narrow && <Readiness stack={stack} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />}
+      <StackAbout
+        api={api}
+        stack={stack}
+        plan={plan?.text ?? null}
+        image={(src) => api.imageUrl(stack.id, src)}
+        onPlan={() => setReading(true)}
+        narrow={narrow}
+        // Not beside its own button, when merging is what's next.
+        onMerge={stack.layers.some((l) => l.state === 'open') && !next.merge ? onMerge : undefined}
+      >
+        <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
+        {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} />}
+      </StackAbout>
       <details className="stack-details">
         <summary>Stack details</summary>
         <SessionRow kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />

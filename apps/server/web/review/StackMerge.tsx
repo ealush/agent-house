@@ -183,6 +183,19 @@ export function StackMergeDialog({
                     {headOf.has(r.layer.pr) && <span className="mono land-head">{headOf.get(r.layer.pr)}</span>}
                   </span>
                 </span>
+                {r.layer.pr === unread && (
+                  <button
+                    type="button"
+                    className="merge-review"
+                    aria-label={`Review ${name(unread)}`}
+                    onClick={() => {
+                      onClose();
+                      location.hash = reviewHash(stack.id, unread);
+                    }}
+                  >
+                    Review
+                  </button>
+                )}
                 {steps > 1 && lands && up[i - 1]?.step !== r.step && <span className="land-step">Step {r.step}</span>}
               </li>
             );
@@ -191,18 +204,6 @@ export function StackMergeDialog({
             <Icon name="branch" size={14} /> {stack.trunk}
           </li>
         </ol>
-        {unread !== null && (
-          <button
-            type="button"
-            className="btn merge-review"
-            onClick={() => {
-              onClose();
-              location.hash = reviewHash(stack.id, unread);
-            }}
-          >
-            Review {name(unread)}
-          </button>
-        )}
         {asks && (
           <label className="mark-opt">
             <input type="checkbox" checked={mark} onChange={(e) => setMarked(e.target.checked ? asShown : null)} />

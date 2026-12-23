@@ -234,7 +234,7 @@ test('jobs: a second press on an answer isn’t for the decision that moved up i
     const first = page.locator('.card-decision').first();
     await first.waitFor();
     await page.waitForTimeout(700);
-    const b = (await first.locator('.decision-options .btn').first().boundingBox())!;
+    const b = (await first.locator('.decision-options .ask-option').first().boundingBox())!;
     const press = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     await press();
     // As soon as the next one is where the first was.

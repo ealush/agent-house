@@ -141,9 +141,6 @@ export function ArchitectureSection({ files, head, current, readingWhole, onRead
     const shown = GROUPS.map(([title, kinds]) => [title, claimsOf(overview, ...kinds).filter((c) => !picked || c.evidence.some((e) => e.path === picked))] as const).filter(([, items]) => items.length);
     body = (
       <>
-        <p className="hint">
-          Read from this layer's diff at <span className="mono">{short(overview.head)}</span>: names, imports and lines, not a model's summary. “Likely” marks a reading worth checking.
-        </p>
         {stale && (
           <div className="layer-band needs">
             <span className="grow">
@@ -211,6 +208,9 @@ export function ArchitectureSection({ files, head, current, readingWhole, onRead
             {overview.unread} file{overview.unread === 1 ? '' : 's'} the diff doesn't show line by line (binary or too large) {overview.unread === 1 ? "isn't" : "aren't"} read here.
           </p>
         )}
+        <p className="hint">
+          Read from the diff at <span className="mono">{short(overview.head)}</span>, not a model's summary. Check what says “Likely”.
+        </p>
       </>
     );
   }

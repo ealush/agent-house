@@ -1,6 +1,6 @@
 // A layer beyond its diff, so deciding on it never needs GitHub: who opened it, when and why,
 // what was said on it, and what happened to it.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { type ContextEvent, type ReviewApi, type Layer, type LayerContext, type PrRef, type ReviewThread, type Stack } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
 import { dayYear, stamp } from '../dates.ts';
@@ -450,7 +450,7 @@ const lines = (l: Layer) => (l.current ? l.current.additions + l.current.deletio
  * The top of a stack: what it's for (the plan, or its first PR's description), who started it and
  * when, and how big it is.
  */
-export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onPlan: () => void; narrow: boolean; /** Merge the stack, beside how far it is. */ onMerge?: () => void }) {
+export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge, children }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onPlan: () => void; narrow: boolean; /** Merge the stack, beside how far it is. */ onMerge?: () => void; /** What to do next, under how far it is and over what it's for. */ children?: ReactNode }) {
   const root = stack.layers[0];
   const [started, setStarted] = useState<{ pr: number; who: string; at: string } | null>(null);
   useEffect(() => {
@@ -499,6 +499,7 @@ export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge }:
           </button>
         )}
       </p>
+      {children}
       {purpose.trim() && (
         <div className="stack-purpose" title={stack.planPath ? `From ${stack.planPath.split('/').pop()}` : `From ${root.role || `#${root.pr}`}'s description`}>
           <Description body={purpose} image={image} />

@@ -3,7 +3,7 @@ import type { Finding, Layer, ReviewApi, Verdict } from '../reviewApi.ts';
 import { askText, showError } from '../ask.tsx';
 import { age } from '../agents.ts';
 import { Icon } from '../icons.tsx';
-import { SeveritySeg, splitNote, type Severity } from './Diff.tsx';
+import { SEV_WORD, SeveritySeg, splitNote, type Severity } from './Diff.tsx';
 import { GitHubThread, commenter } from './GitHubText.tsx';
 import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
@@ -16,7 +16,6 @@ function where(f: Finding): string | null {
   return `${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ''}` : ''}`;
 }
 
-const SEV_WORD: Record<string, string> = { blocking: 'Blocking', should: 'Should', nit: 'Nit' };
 const VERDICT_WORD = { addressed: 'Fixed', partly: 'Partly fixed', not: 'Not fixed' } as const;
 const BY: Record<string, string> = { you: 'you', reviewer: 'the reviewer', github: 'GitHub' };
 
@@ -363,7 +362,7 @@ function NewFinding({ api, stackId, pr, start, onAdded }: { api: ReviewApi; stac
   if (!open)
     return (
       <button className="add-finding" onClick={() => setOpen(true)}>
-        <Icon name="plus" size={14} /> Add a finding, or click a line
+        <Icon name="plus" size={14} /> Add a finding
       </button>
     );
   const submit = async () => {

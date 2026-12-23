@@ -4,6 +4,8 @@ import { Icon } from '../icons.tsx';
 import type { Finding } from '../reviewApi.ts';
 import { pickedLines, type AskedLines } from './askLines.ts';
 
+export const SEV_WORD: Record<string, string> = { blocking: 'Blocking', should: 'Should', nit: 'Nit' };
+
 export type { AskedLines };
 
 export type Severity = 'blocking' | 'should' | 'nit';
@@ -449,7 +451,7 @@ const FileBlock = memo(function FileBlock({
                   return (
                     <div key={x.id} className={`finding-inline sev-${x.severity} ${x.state}`}>
                       <span className="fi-head">
-                        <span className={`sev-chip sev-${x.severity}`}>{x.severity}</span>
+                        <span className={`sev-chip sev-${x.severity}`}>{SEV_WORD[x.severity] ?? x.severity}</span>
                         <span className="grow">{x.title}</span>
                         {x.state !== 'open' && <span className="hint">{STATE_WORD[x.state] ?? x.state}</span>}
                       </span>
