@@ -1,4 +1,5 @@
 import { workingSince } from './activity.ts';
+import { mayAnswer, useAskShown } from './askGuard.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
@@ -67,6 +68,7 @@ import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 import { QueueCount, StatusDot, StatusPill } from './states.tsx';
+import { statusWord } from './status.ts';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
@@ -674,8 +676,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   useCommand('terminate', () => {
     void kill();
   }, active);
-  useCommand('approve', () => onAnswer(w, 'approve'), active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => onAnswer(w, 'deny'), active && w.answerable && w.status === 'waiting');
+  // The chord pressed twice doesn't answer the prompt that came in between.
+  const shown = useAskShown(w);
+  useCommand('approve', () => { if (mayAnswer(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswer(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 
@@ -1096,6 +1100,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // On a phone a panel is a sheet over the session (the app's), which stays under it: the page is always the session.
   const pageTab = narrow ? 'main' : tab;
   const floatGlass = mobileGlass && view === 'gui' && pageTab === 'main';
+  // It just finished: its reply is on this page, so there's nothing to say about it.
+  const fresh = ['done', 'new output'].includes(statusWord(w));
   return (
     <>
       <MobileOverlay enabled={mobileGlass} edge="top" floating={floatGlass}>
@@ -1164,7 +1170,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           {narrow && (
             <span className="eyebrow">
               {/* The status leads the second line, so the title keeps the first line's width. */}
-              <StatusPill w={w} />{since ? <WorkingTime since={since} /> : null}
+              {fresh ? null : <StatusPill w={w} />}{since ? <WorkingTime since={since} /> : null}
               {/* A phone's header has room for two things: another device viewing it leads, then
                   where the session works (its machine when it's another, its project and branch), then which agent it is. */}
               <bdi className="session-location">
@@ -1214,7 +1220,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   ↳ {chiefManager.title || chiefManager.name}
                 </button>
               )}
-              <StatusPill w={w} />{since ? <WorkingTime since={since} /> : null}
+              {fresh ? null : <StatusPill w={w} />}{since ? <WorkingTime since={since} /> : null}
               {w.status === 'busy' && there && (
                 <button type="button" className="btn ghost small stop-btn" onClick={() => runCommand('interrupt')} title="Stop this turn (Esc)">
                   <Icon name="stop" size={12} />Stop

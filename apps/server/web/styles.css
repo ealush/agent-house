@@ -1897,20 +1897,30 @@ a.side-session {
 
 /* ---------- ask banner (in session) */
 
+/* What needs you sits on one quiet plum, the same in a session, over a terminal and in the Inbox:
+   the page's ground with a little of the brand in it, opaque, so what's behind can't change it. */
+:is(.ask-banner, .approval, .card-needs) {
+  --ask-ground: color-mix(in srgb, var(--brand) 12%, var(--surface));
+}
+
+:root[data-theme='light'] :is(.ask-banner, .approval, .card-needs) {
+  --ask-ground: color-mix(in srgb, var(--brand) 7%, var(--surface));
+}
+
 .ask-banner {
   flex: none;
-  margin: 10px 14px 0;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--accent-line);
-  background: var(--accent-bg);
+  margin: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  background: var(--ask-ground);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .narrow .ask-banner {
-  margin: 8px 8px 0;
+  margin: 8px;
 }
 
 .ask-banner .actions {
@@ -8287,19 +8297,27 @@ ul.queue-items {
 .ask-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
-/* Given the keyboard, the panel itself holds it (no choice picked yet): its card's edge
-   strengthens, as the app's does, rather than a ring inside it. */
+/* Given the keyboard, the panel itself holds it (no choice picked yet): the digits that show on its
+   answers say so, or an edge round the card when its answers have none. */
 .ask-panel:focus {
   outline: none;
 }
 
-:is(.approval, .ask-banner):has(> .ask-panel:focus-visible) {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+:is(.approval, .ask-banner):has(> .ask-panel:focus-visible):not(:has(kbd)) {
+  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+/* Its secondary words, the same in the Inbox and over a terminal as in the conversation. */
+.ask-panel .muted {
+  color: var(--muted);
+}
+
+.ask-panel .small {
+  font-size: var(--type-13);
 }
 
 .ask-panel .actions {
@@ -8310,14 +8328,40 @@ ul.queue-items {
   justify-content: flex-start;
 }
 
+.ask-panel .actions:empty {
+  display: none;
+}
+
+/* The way out of the card, its icon in the choices' column. */
 .ask-terminal {
-  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  margin: -4px -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--type-13);
+  cursor: pointer;
+}
+
+.btn + .ask-terminal {
+  margin-left: 4px;
+}
+
+:where(:root:not([data-touch])) .ask-terminal:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
 }
 
 .ask-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 24px;
   min-width: 0;
 }
 
@@ -8326,9 +8370,6 @@ ul.queue-items {
   margin: 0;
   padding: 0;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .ask-question legend {
@@ -8337,77 +8378,97 @@ ul.queue-items {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 8px;
-  font-weight: 500;
+  gap: 4px 8px;
+  font-size: var(--type-16);
+  font-weight: 600;
   color: var(--text);
   line-height: 1.4;
+  text-wrap: pretty;
 }
 
-.ask-header {
-  font: 500 var(--type-11) var(--ui);
-  color: var(--accent);
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
-  background: var(--accent-bg);
-  border: 1px solid var(--accent-line);
+/* The way out of a form belongs to its answers. */
+.ask-form > .actions {
+  margin-top: -8px;
+}
+
+.ask-question legend .small {
+  flex-basis: 100%;
+  font-size: var(--type-13);
+  font-weight: 400;
 }
 
 .ask-rows,
 .ask-options {
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
-/* Every "choose one" in ah (the design system's OptionList): a permission picker,
-   an agent's question, a widget's choices. 44px rows, a number, the label, a description. */
+/* Answers that act on a click have no control to tell them from words: a hairline parts them. */
+:is(.ask-options, .ask-rows.acts) > :is(.ask-row, .ask-option) + :is(.ask-row, .ask-option)::before {
+  content: '';
+  position: absolute;
+  inset: 0 8px auto;
+  height: 1px;
+  background: var(--line);
+}
+
+.ask-options > .ask-option.lead + .ask-option::before {
+  content: none;
+}
+
+/* Every "choose one" in ah (the design system's OptionList): a permission picker, an agent's
+   question, a widget's choices. The control, the label, its description under it: space parts
+   them, not a box round each. The tint reaches past the words, so the controls keep the card's edge. */
 .ask-row,
 .ask-option {
+  position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  padding: 9px 12px;
-  text-align: left;
+  min-height: 36px;
+  margin: 0 -8px;
+  padding: 8px;
+  text-align: start;
   font: inherit;
-  font-weight: 500;
+  line-height: 20px;
   color: var(--text);
-  background: var(--raised);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
+  background: none;
+  border: 0;
+  border-radius: 8px;
   cursor: pointer;
-  transition: border-color var(--dur-1), background var(--dur-1);
 }
 
 :where(:root:not([data-touch])) .ask-row:hover,
-:where(:root:not([data-touch])) .ask-option:hover {
-  border-color: var(--accent-line);
+:where(:root:not([data-touch])) .ask-option:hover,
+.ask-row.on,
+.ask-option.on {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+:is(.ask-row, .ask-option):active:not([aria-disabled='true'], .ask-other) {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
 }
 
 .ask-row:focus-visible,
 .ask-option:focus-visible,
 .ask-other-row:focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
-.ask-row.on,
-.ask-option.on {
-  border-color: var(--accent-line);
-  background: var(--accent-bg);
-}
-
+/* The digit that picks it, at its end, while the keyboard is in the card (a tap's focus isn't a keyboard's). */
 .ask-row kbd,
 .ask-option kbd {
+  order: 3;
   flex: none;
   min-width: 20px;
   text-align: center;
+  opacity: 0;
 }
 
-.ask-row.on kbd {
-  color: var(--accent);
-  border-color: var(--accent-line);
+.ask-panel:is(:focus-visible, :has(:focus-visible)) :is(.ask-row, .ask-option) kbd,
+.widget-choices:has(:focus-visible) .ask-option kbd {
+  opacity: 1;
 }
 
 .ask-row-text {
@@ -8419,15 +8480,49 @@ ul.queue-items {
 }
 
 .ask-label {
-  overflow-wrap: anywhere;
   font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* The answer that lets the agent go ahead: the card's one filled button. */
+.ask-option.lead {
+  align-self: flex-start;
+  align-items: center;
+  min-width: 80px;
+  margin: 4px 0 8px;
+  padding: 8px 16px;
+  background: var(--accent-strong);
+  color: var(--accent-ink);
+}
+
+:where(:root:not([data-touch])) .ask-option.lead:hover,
+.ask-option.lead.on {
+  background: var(--accent-hover);
+}
+
+.ask-option.lead:focus-visible {
+  outline-offset: 2px;
+}
+
+.ask-option.lead kbd {
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  background: none;
+  color: inherit;
+}
+
+/* Nothing to submit yet: grey, not a dim pink that looks pressable. */
+.ask-form .btn.ask-submit:disabled {
+  opacity: 1;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--muted);
 }
 
 .ask-desc {
   color: var(--muted);
   font-size: var(--type-13);
   font-weight: 400;
-  line-height: 1.4;
+  line-height: 18px;
 }
 
 /* What a waiting agent asks (AskSummary), the same in the Inbox, the GUI and under
@@ -8436,12 +8531,25 @@ ul.queue-items {
 .ask-summary {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
+/* What it wants is the card's heading; the filled answer and the ground carry the urgency. */
+.ask-summary > .card-kind {
+  font-size: var(--type-16);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+/* With its question on show under it, it's the line over a heading. */
+.ask-summary > .card-kind:has(~ .ask-asked) {
+  font-size: var(--type-13);
+  font-weight: 400;
+  color: var(--muted);
+}
 .ask-command {
-  margin: 2px 0 0;
-  padding: 10px 12px;
+  margin: 4px 0 0;
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
   background: var(--sunken);
   border: 1px solid var(--line);
@@ -8459,7 +8567,7 @@ ul.queue-items {
 }
 .ask-asked {
   margin: 2px 0 0;
-  font-size: var(--type-15);
+  font-size: var(--type-16);
   font-weight: 600;
   line-height: 1.4;
   color: var(--text);
@@ -8470,6 +8578,7 @@ ul.queue-items {
   cursor: pointer;
   font-size: var(--type-13);
   color: var(--muted);
+  line-height: 32px;
 }
 :where(:root:not([data-touch])) .ask-raw summary:hover {
   color: var(--text);
@@ -8482,7 +8591,8 @@ ul.queue-items {
   flex: none;
   width: 16px;
   height: 16px;
-  border: 1.5px solid var(--line-2);
+  margin-top: 2px;
+  border: 1.5px solid var(--faint);
   border-radius: 50%;
 }
 
@@ -8490,7 +8600,7 @@ ul.queue-items {
   border-radius: 4px;
 }
 
-.ask-row.on .ask-mark {
+:is(.ask-row, .ask-option).on .ask-mark {
   border-color: var(--brand);
   background: radial-gradient(circle, var(--brand) 0 4px, transparent 4.5px);
 }
@@ -8500,28 +8610,45 @@ ul.queue-items {
   box-shadow: inset 0 0 0 3px var(--raised);
 }
 
+/* "Something else": the row's own button until it's pressed, then the words you type. */
 .ask-other {
   cursor: default;
-  padding: 0 12px 0 0;
+  padding: 0;
+  align-items: center;
 }
 
 .ask-other-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   align-self: stretch;
-  padding: 8px 0 8px 12px;
+  padding: 8px;
   background: none;
   border: 0;
   color: inherit;
   font: inherit;
+  text-align: start;
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   flex: none;
+}
+
+.ask-other-row .icon,
+.ask-terminal .icon {
+  flex: none;
+  color: var(--faint);
 }
 
 .ask-other:not(.on) .ask-other-row {
   flex: 1;
+}
+
+.ask-other:not(.on) .ask-label {
+  flex: 1;
+}
+
+.ask-other.on kbd {
+  display: none;
 }
 
 .ask-input {
@@ -8534,31 +8661,11 @@ ul.queue-items {
   background: transparent;
   border: 0;
   outline: none;
-  padding: 8px 0;
-}
-
-.ask-option.first:not(.on) {
-  border-color: var(--accent-line);
+  padding: 6px 8px 6px 4px;
 }
 
 .ask-sent {
   margin: 0;
-}
-
-.ask-panel.compact .ask-row,
-.ask-panel.compact .ask-option {
-  min-height: 36px;
-  padding: 6px 10px;
-}
-
-/* "Something else" pads its inner button, not itself, so its number lines up
-   with the options above it and the row keeps their height. */
-.ask-panel.compact .ask-other {
-  padding: 0 10px 0 0;
-}
-
-.ask-panel.compact .ask-other-row {
-  padding: 6px 0 6px 10px;
 }
 
 /* A screen in front of an agent's prompt (GateView): its words read as text, its
@@ -8628,13 +8735,13 @@ ul.queue-items {
   overscroll-behavior: contain;
 }
 
-.ask-hint {
-  margin: 0;
+.ask-progress {
+  color: var(--muted);
+  font-size: var(--type-12);
 }
 
-.ask-progress {
-  margin-bottom: -6px;
-  letter-spacing: 0.02em;
+.ask-form > .ask-progress {
+  margin-bottom: -12px;
 }
 
 /* Filters are search boxes, like the palette's, not paths: the UI font. */
@@ -11373,9 +11480,54 @@ select:not([multiple]) {
     min-height: 36px;
   }
 
+  /* A finger's answers: 48 tall and 8 apart, so a tap between two is nobody's. */
+  .ask-rows,
+  .ask-options {
+    gap: 8px;
+  }
+
   .ask-row,
   .ask-option {
     min-height: 48px;
+    padding-block: 14px;
+  }
+
+  :is(.ask-row, .ask-option):has(.ask-desc) {
+    padding-block: 8px;
+  }
+
+  /* The line between two is in the middle of their gap. */
+  :is(.ask-options, .ask-rows.acts) > :is(.ask-row, .ask-option) + :is(.ask-row, .ask-option)::before {
+    top: -4px;
+  }
+
+  .ask-other {
+    padding-block: 0;
+  }
+
+  .ask-option.lead {
+    align-self: stretch;
+    margin-block: 0;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .ask-option.lead kbd {
+    position: absolute;
+    inset-inline-end: 8px;
+  }
+
+  .ask-option.lead .ask-row-text {
+    flex: none;
+  }
+
+  .ask-other-row {
+    min-height: 48px;
+  }
+
+  /* No key names for a finger. */
+  :root:not([data-hw-keyboard]) :is(.ask-row, .ask-option) kbd {
+    display: none;
   }
 
   /* An iPad's menus are dropdowns, not sheets, but a finger still needs 44px rows. */
