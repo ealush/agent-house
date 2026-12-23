@@ -345,7 +345,7 @@
 }
 
 .gui .pic:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -433,7 +433,7 @@
 }
 
 .gui .pic-pile:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -1787,7 +1787,7 @@
 }
 
 .gui .gui-rail-tick:focus-visible::before {
-  box-shadow: 0 0 0 2px var(--accent-line);
+  box-shadow: 0 0 0 2px var(--text);
 }
 
 .gui .gui-rail-tip {
@@ -1895,7 +1895,7 @@
 }
 
 .gui .msg:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--text);
   outline-offset: 4px;
   border-radius: 10px;
 }
@@ -2320,7 +2320,7 @@
 }
 
 .reaction:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 

@@ -102,6 +102,10 @@ The parts every page is made of, one component each:
   nothing. Working: the moving cyan ring and the time. Finished and unseen: a green
   dot and a bolder title. Needs you: the filled pink pill. Limited and offline (its
   machine can't be reached; the row is dimmed): a quiet word. In the sidebar needs you is a small pink label with its words. Uncommitted changes are said where they can be acted on, not as a dot.
+- **Focus**: one ring, 2 px in the page's ink and 2 px clear, on the thing itself; inside its
+  edge where something clips it. Never pink, never round a whole card. A click leaves none: a
+  text box then has its caret, and is ringed only when Tab brought the keyboard. In an open
+  menu and a list you type into, the lit row is where the keyboard is.
 - **List row** (`ListRow`): one line and actions on hover or focus for a pointer; two
   lines and a ··· for a finger. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,

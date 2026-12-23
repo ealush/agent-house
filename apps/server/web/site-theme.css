@@ -17,11 +17,6 @@ body,
   background: color-mix(in srgb, var(--brand) 30%, transparent);
 }
 
-:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -870,10 +865,6 @@ a.card-title {
 /* What you type into is lit by the page's ink: pink is for what needs you. */
 .inbox-search input {
   border-radius: var(--corner-field);
-}
-.inbox-search input:focus-visible {
-  border-color: transparent;
-  box-shadow: 0 0 0 2px var(--text);
 }
 /* Past conversations found by a search stand on the same two edges. */
 .app:not(.narrow) .mission-inbox .history-row {

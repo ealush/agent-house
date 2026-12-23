@@ -130,7 +130,7 @@
 }
 
 .quick-open-bar:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--faint);
 }
 
 .quick-open-bar input {
@@ -1327,7 +1327,7 @@
 }
 
 .pick-filter:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--faint);
 }
 
 .pick-body {
@@ -2674,9 +2674,8 @@
 }
 
 .dl.pickable:focus-visible {
-  outline: none;
-  box-shadow: inset 2px 0 0 var(--accent);
-  background: var(--accent-bg);
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
 }
 
 .dl .ln .mark {
@@ -2957,7 +2956,7 @@ button.findings-label {
 }
 
 .pick input:focus-visible + .box {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -4269,7 +4268,7 @@ button.findings-label {
 }
 
 .review-composer-box:focus-within {
-  border-color: var(--accent);
+  border-color: var(--faint);
 }
 
 .review-composer-box.listening {
@@ -5111,7 +5110,7 @@ button.findings-label {
 }
 
 .review-diff .dl.pickable:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 
@@ -5675,7 +5674,7 @@ button.findings-label {
 }
 
 .layer-strip .ls-seg:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
   border-radius: 4px;
 }

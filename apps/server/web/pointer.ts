@@ -13,6 +13,10 @@ export function installPointer() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
   const root = document.documentElement;
+  // A click puts a caret in a text box and :focus-visible holds there too; the ring is for when Tab
+  // brought the keyboard (styles.css, data-tabbed).
+  window.addEventListener('keydown', (e) => void (e.key === 'Tab' && (root.dataset.tabbed = '')), { capture: true });
+  window.addEventListener('pointerdown', () => void delete root.dataset.tabbed, { capture: true, passive: true });
   const touchDevice = navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches);
   if (!touchDevice) return;
   if (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches) root.dataset.touch = '';
