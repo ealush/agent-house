@@ -57,6 +57,8 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
   }, [d.machine, machines.length]);
   const machine = machines.find((m) => m.kind === 'runner' && m.id === d.machine);
   const agents = agentsOn(machine);
+  /** The folder being found on the machine just picked: a job started meanwhile waits for it. */
+  const finding = useRef<{ machine: string; from: string; folder: Promise<string> } | null>(null);
   async function toMachine(id: string) {
     const to = machines.find((m) => (m.kind === 'local' ? '' : m.id) === id);
     // This ah is there to go back to when no other is left.
@@ -68,8 +70,11 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
     const same = there.find((p) => p.id === d.preset);
     const c = same && fitting(same, { mode: d.mode ?? undefined, model: d.model ?? undefined, effort: d.effort ?? undefined }, state.presets.find((p) => p.id === d.preset)).choice;
     set({ machine: id, preset: same?.id ?? there[0]?.id ?? '', model: c?.model ?? null, effort: c?.effort ?? null, mode: c?.mode ?? null });
-    const folders = await lastPlace(client, d.cwd).then((p) => p.folders, () => ({}));
-    const cwd = await folderOn(id || hub, from, folders, id ? onMachine(client, id) : client, to?.roots ?? []);
+    const folder = lastPlace(client, d.cwd).then((p) => p.folders, () => ({})).then((folders) => folderOn(id || hub, from, folders, id ? onMachine(client, id) : client, to?.roots ?? []));
+    const mine = { machine: id, from: from.cwd, folder };
+    finding.current = mine;
+    const cwd = await folder;
+    if (finding.current === mine) finding.current = null;
     // Unless you've typed another, or picked another machine, meanwhile.
     setDraft((x) => (x.machine === id && x.cwd === from.cwd ? { ...x, cwd } : x));
   }
@@ -108,7 +113,9 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
     setSaving(true);
     setError(null);
     try {
-      const body = draftRequest({ ...d, cwd: d.machine ? d.cwd : d.cwd.trim().replace(/^~(?=\/|$)/, state.home) });
+      const f = finding.current;
+      const cwd = f && f.machine === d.machine && f.from === d.cwd ? await f.folder : d.cwd;
+      const body = draftRequest({ ...d, cwd: d.machine ? cwd : cwd.trim().replace(/^~(?=\/|$)/, state.home) });
       const saved = job ? await client.updateJob(job.id, body) : await client.createJob(body);
       if (!job && d.when === 'now') await client.jobVerb(saved.id, 'run');
       toast(job ? `Saved “${saved.name}”` : `Added “${saved.name}”`);

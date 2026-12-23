@@ -44,6 +44,8 @@ before(async () => {
   process.env.AH_DIST = dist;
   try {
     house = await withHost('desk', () => startHouse({ farPresets: older }));
+    // One project, cloned on both: its remote is how ah knows one machine's folder from the other's.
+    for (const dir of [house.project, house.farProject]) for (const a of [['init', '-q'], ['remote', 'add', 'origin', 'https://example.com/me/app']]) execFileSync('git', ['-C', dir, ...a]);
   } finally {
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
@@ -111,8 +113,6 @@ const showing = (page: Page, w: string) => machine(page).filter({ hasText: w }).
 
 test('New session: pick the machine, start there, and the project opens on it next time', { skip, timeout: 120_000 }, async () => {
   const { hub, farId, project, farProject } = house;
-  // One project, cloned on both.
-  for (const dir of [project, farProject]) for (const a of [['init', '-q'], ['remote', 'add', 'origin', 'https://example.com/me/app']]) execFileSync('git', ['-C', dir, ...a]);
   const page = await device(project);
   await openNew(page);
   // Never started anywhere: this ah, in the project.
@@ -943,7 +943,7 @@ test('a job starts its agent on the machine picked, in the project’s folder th
   await editor.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Another folder…' });
   await editor.getByLabel('Folder').fill(project);
   await editor.getByRole('combobox', { name: 'Machine' }).selectOption('far');
-  await page.waitForFunction((at) => (document.querySelector('.job-editor input[placeholder="~/code/project"]') as HTMLInputElement).value.endsWith(at), farProject.split('/').pop()!);
+  await page.waitForFunction((at) => (document.querySelector('.job-editor input[placeholder="~/code/project"]') as HTMLInputElement).value === at, farProject);
   // Its agents' models there, and not this ah's.
   await editor.getByText('Options', { exact: true }).click();
   await editor.getByRole('combobox', { name: 'Agent' }).selectOption('codex');
@@ -955,7 +955,7 @@ test('a job starts its agent on the machine picked, in the project’s folder th
   await editor.waitFor({ state: 'detached' });
   await page.locator('.job-row').getByText(/ on far/).first().waitFor();
   const job = (await http(hub, 'GET', '/api/jobs')).json().jobs.find((j: any) => j.name === 'Count the boats');
-  assert.equal(job.action.hostId, farId);
+  assert.deepEqual([job.action.hostId, job.action.cwd], [farId, farProject]);
   const uid = await until(async () => (await http(hub, 'GET', `/api/jobs/${job.id}`)).json().runs[0]?.sessionUid, 20_000, 'a run of it');
   assert.equal((await until(async () => await windowOf(hub, uid), 15_000, 'its session')).host.id, farId);
 
@@ -968,6 +968,26 @@ test('a job starts its agent on the machine picked, in the project’s folder th
   await editor.waitFor({ state: 'detached' });
   const after = (await http(hub, 'GET', `/api/jobs/${job.id}`)).json();
   assert.deepEqual([after.action.prompt, after.action.hostId], ['Count them again', farId]);
+  await page.context().close();
+});
+
+test('a job started while its folder on the machine just picked is still being found waits for it', { skip, timeout: 60_000 }, async () => {
+  const { hub, farId, project, farProject } = house;
+  const known = await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, worktree: false, placement: { hostId: farId } } });
+  assert.equal(known.status, 201, known.body);
+  const page = await device(project);
+  await page.route('**/api/hosts/last**', async (route) => (await new Promise((r) => setTimeout(r, 1500)), await route.continue()));
+  await page.goto(url('#jobs'), { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'New job' }).first().click();
+  const editor = page.locator('dialog.job-editor');
+  await editor.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Another folder…' });
+  await editor.getByLabel('Folder').fill(project);
+  await editor.getByLabel('What to ask', { exact: true }).fill('Count the sails');
+  await editor.getByRole('combobox', { name: 'Machine' }).selectOption('far');
+  await editor.getByRole('button', { name: 'Start' }).click();
+  await editor.waitFor({ state: 'detached' });
+  const job = (await http(hub, 'GET', '/api/jobs')).json().jobs.find((j: any) => j.name === 'Count the sails');
+  assert.deepEqual([job.action.hostId, job.action.cwd], [farId, farProject]);
   await page.context().close();
 });
 

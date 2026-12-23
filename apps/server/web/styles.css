@@ -2812,7 +2812,8 @@ a.btn {
 
 /* A dialog's own form and title. Not a whole page shown as a sheet (Settings on a
    phone): its forms and cards keep their own layout. */
-.dialog:not(.sheet-view) form {
+/* A dialog's own form stacks its fields; a row of them inside it (.inline-form) stays a row. */
+.dialog:not(.sheet-view) form:not(.inline-form) {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -13773,10 +13774,6 @@ button.note-went {
   grid-template-columns: 1fr auto;
   align-items: end;
 }
-.space-rename .hint {
-  grid-column: 1 / -1;
-  margin: 0;
-}
 .space-dialog .form-error {
   display: flex;
   align-items: center;
@@ -13796,6 +13793,18 @@ button.note-went {
   gap: 8px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
+}
+/* The first of a sheet's has the sheet's title over it. */
+.space-memory-pane > .space-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.space-section .hint {
+  margin: 0;
+}
+.space-rename > .btn {
+  align-self: end;
+  min-height: 38px;
 }
 .space-section h3 {
   margin: 0;
@@ -13833,7 +13842,7 @@ button.note-went {
 .space-memory .actions {
   margin-top: 8px;
 }
-/* A form of its own inside the dialog: a row, not the dialog form's padded column. */
+/* A row, though it's a field's block. */
 .dialog .space-settings .space-new-memory {
   flex-direction: row;
   align-items: center;
@@ -13925,12 +13934,14 @@ button.note-went {
 }
 .space-tool-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 18px 20px 20px;
   overflow: auto;
   min-height: 0;
 }
-.space-tool-body > .actions {
+.space-tool-body > .actions:not(.desk-close),
+.app:not(.narrow) .space-tool-body > .actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -14087,8 +14098,14 @@ button.note-went {
 .space-select:focus {
   border-color: var(--faint);
 }
+/* A long name in it is cut there, not wider than the page. */
+select.space-select {
+  min-width: 0;
+  max-width: 14rem;
+}
 .space-pane {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .space-pane-head {
@@ -14167,45 +14184,25 @@ button.note-went {
 }
 .space-task-list {
   display: grid;
-  gap: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--corner-block);
-  background: var(--surface);
-  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .space-task-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--line);
-}
-.space-task-row:last-child {
-  border-bottom: 0;
+  min-height: 44px;
+  padding: 4px 0;
 }
 .space-task-row.is-done .space-task-info .name {
   text-decoration: line-through;
   color: var(--muted);
 }
 .space-prio {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: var(--radius-full);
-  font-size: var(--type-11);
-  font-weight: 700;
-  background: var(--raised);
-  color: var(--muted);
-  border: 1px solid var(--line);
   flex-shrink: 0;
-}
-.space-prio.p0,
-.space-prio.p1 {
   color: var(--danger);
-  border-color: currentColor;
+  font-size: var(--type-12);
 }
 .space-task-info {
   flex: 1;

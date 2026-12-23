@@ -43,7 +43,7 @@ import { catalogOf } from './presets.ts';
 import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
 import { Presses, folderOn, lastPlace, onMachine, type LastPlace } from './newPlace.ts';
-import { Loading, StatusDot } from './states.tsx';
+import { EmptyState, Loading, StatusDot } from './states.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
 const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
@@ -462,10 +462,10 @@ function SpaceToolSheet({ title, onClose, children }: { title: string; onClose: 
     <dialog ref={dialog} className="dialog wide space-dialog space-tool-sheet" aria-label={title} {...dialogProps}>
       <SheetBar title={title} onClose={dismiss} />
       <div className="sheet-body space-tool-body">
-        <h2>{title}</h2>
+        <h2 className="in-bar">{title}</h2>
         {children}
-        <div className="actions">
-          <button type="button" className="btn primary small" onClick={dismiss}>
+        <div className="actions desk-close">
+          <button type="button" className="btn small" onClick={dismiss}>
             Done
           </button>
         </div>
@@ -687,7 +687,7 @@ function SpaceFilesPane({
               ))}
             </select>
           )}
-          <span className="hint">{chief?.runsOn ? `${chief.title} runs on ${chief.runsOn.name}, which doesn't have these files` : 'Drop files below to upload into this Space'}</span>
+          {chief?.runsOn && <span className="hint">{`${chief.title} runs on ${chief.runsOn.name}, which doesn't have these files`}</span>}
         </div>
       </div>
       <Suspense fallback={null}>
@@ -776,7 +776,7 @@ function SpaceTasksPane({
   return (
     <div className="space-pane space-tasks-pane">
       {error && <p className="err">{error}</p>}
-      <form className="space-task-form" onSubmit={(e) => void addTask(e)}>
+      <form className="inline-form space-task-form" onSubmit={(e) => void addTask(e)}>
         <input
           className="space-input"
           value={title}
@@ -813,36 +813,33 @@ function SpaceTasksPane({
       </form>
 
       {!loaded ? (
-        <p className="hint">Loading tasks…</p>
+        <Loading label="Loading tasks" />
       ) : tasks.length === 0 ? (
-        <div className="empty-state compact">
-          <p className="empty-title">No tasks in {spaceName} yet.</p>
-          <p className="hint">Tasks persist across restarts and are visible to this Space's Chief of Staff via `ah tasks --space "{spaceName}"`.</p>
-        </div>
+        <EmptyState icon="queue" title="No tasks yet" detail="What's to be done here. The Chief of Staff sees them, takes them on and ticks them off." />
       ) : (
-        <ul className="rows space-task-list">
+        <ul className="space-task-list">
           {tasks.map((t) => {
             const assignee = t.assignedUid ? sessions.find((w) => w.uid === t.assignedUid) : null;
             const done = t.status === 'done' || t.status === 'cancelled';
             return (
               <li key={t.id} className={`space-task-row${done ? ' is-done' : ''}`}>
-                <span className={`space-prio p${t.priority}`}>P{t.priority}</span>
+                {t.priority < 2 && <span className="space-prio">{PRIORITIES.find((p) => p.value === t.priority)?.label.replace(/^P\d\s*/, '')}</span>}
                 <span className="space-task-info">
-                  <span className="name">{t.title}</span>
+                  <span className="name" title={t.id}>
+                    {t.title}
+                  </span>
                   {t.description && <span className="space-task-desc">{t.description}</span>}
                   <span className="sub">
-                    <span className="mono">{t.id}</span>
                     {assignee ? (
                       <>
-                        {' · '}
                         <button type="button" className="linkish" onClick={() => onOpen(assignee)}>
                           {assignee.title || assignee.name}
                         </button>
                       </>
                     ) : t.assignedUid ? (
-                      ` · ${t.assignedUid}`
+                      'A session that has ended'
                     ) : (
-                      ' · Unassigned'
+                      'Nobody has it yet'
                     )}
                     {t.lastVerify && ` · Verify ${t.lastVerify.ok ? '✓' : `✗ (${t.lastVerify.exitCode})`}`}
                     {t.result && ` · ${t.result}`}
@@ -1000,11 +997,9 @@ function SpaceMemoryPane({
     <div className="space-pane space-memory-pane">
       {error && <p className="form-error" role="alert">{error}</p>}
       <section className="space-section">
-        <h3>Preferences (AGENTS.md)</h3>
-        <p className="hint">
-          {isPlain
-            ? `Shared instructions read by every agent and Chief of Staff started in ${spaceName}.`
-            : `Space-owned instructions for ${spaceName}${contextPath ? ` (${contextPath})` : ''} — kept outside your git repository.`}
+        <h3>Preferences</h3>
+        <p className="hint" title={contextPath ?? undefined}>
+          Every agent here reads this first.{!isPlain && ' It stays out of your Git repository.'}
         </p>
         {prefs ? (
           <>
@@ -1022,7 +1017,8 @@ function SpaceMemoryPane({
         )}
       </section>
       <section className="space-section">
-        <h3>Shared Knowledge &amp; Memory (memory/)</h3>
+        <h3>Memory</h3>
+        <p className="hint">What agents here keep for one another, from one conversation to the next.</p>
         {memory === null ? (
           <Loading />
         ) : memory.length === 0 ? (
@@ -1060,7 +1056,7 @@ function SpaceMemoryPane({
           ))
         )}
         <form
-          className="space-new-memory-row"
+          className="inline-form space-new-memory-row"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!cleanNew) return;
@@ -1083,7 +1079,7 @@ function SpaceMemoryPane({
             className="space-input"
             value={newFile}
             onChange={(e) => setNewFile(e.target.value)}
-            placeholder="Add knowledge file, e.g. decisions"
+            placeholder="New file, like decisions"
             aria-label="New memory file"
             maxLength={77}
             autoCapitalize="off"
@@ -1227,14 +1223,7 @@ function StartChiefDialog({
           <h2>Start Chief of Staff</h2>
         </header>
         <p className="hint">
-          Launches a Chief of Staff agent inside <strong>{spaceName}</strong>
-          {spacePath && !machine ? (
-            <>
-              {' '}
-              (<code>{spacePath}</code>)
-            </>
-          ) : null}{' '}
-          with access to all sessions, notes, files, and tasks in this Space. Control is strictly unidirectional (Chief &gt; worker).
+          An agent that runs {spaceName} for you: it starts sessions, hands out the tasks, follows the work and tells you what needs you.
         </p>
 
         {(machines.length > 0 || machine) && (
@@ -1267,25 +1256,25 @@ function StartChiefDialog({
 
         <label className="check">
           <input type="checkbox" checked={scoped} onChange={(e) => setScoped(e.target.checked)} />
-          <span>Scope authority to {spaceName} (uncheck for a fleet-wide Chief of Staff)</span>
+          <span>Only {spaceName}. Off, it may direct sessions everywhere.</span>
         </label>
 
         {unmanaged.length > 0 && (
           <label className="check">
             <input type="checkbox" checked={adopt} onChange={(e) => setAdopt(e.target.checked)} />
             <span>
-              Supervise {unmanaged.length} existing unmanaged session{unmanaged.length === 1 ? '' : 's'} in {spaceName} (mutes routine worker alerts with fail-open escalation)
+              Supervise {unmanaged.length === 1 ? 'the existing session' : `the ${unmanaged.length} existing sessions`} here too: only what needs you still reaches you.
             </span>
           </label>
         )}
 
         <label className="field">
-          <span>Mission / instructions (optional)</span>
+          <span>What it should do (optional)</span>
           <textarea
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             rows={4}
-            placeholder="e.g., Coordinate the auth refactor workers, verify tests before marking tasks done, and report blockers."
+            placeholder="Get the auth refactor done. Check the tests before you call a task finished, and tell me what's blocked."
           />
         </label>
 
@@ -1331,21 +1320,16 @@ function SpaceContextDialog({ spaceName, client, onClose }: { spaceName: string;
     <dialog ref={dialog} className="dialog wide space-dialog space-tool-sheet" aria-label={`${spaceName} · Context`} {...dialogProps}>
       <SheetBar title={`${spaceName} · Context`} onClose={dismiss} />
       <div className="sheet-body space-tool-body">
-        <h2>{spaceName} · Context</h2>
-        <p className="hint">
-          Automatically synced into <code>.ah-space-context.md</code> and injected into every harness launched in {spaceName} (via <code>$AH_SPACE*</code>, CLI flags, <code>SessionStart</code> hook, and <code>ah mcp</code>).
+        <h2 className="in-bar">{spaceName} · Context</h2>
+        <p className="hint" title={ctx?.contextFile}>
+          What every agent started here is given
+          {ctx && `: ${['its preferences', ...[[ctx.memoryFiles.length, 'memory file'] as const, [ctx.artifacts.length, 'artifact'] as const, [ctx.notes.length, 'note'] as const].filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}${n === 1 ? '' : 's'}`)].join(', ')}`}.
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}
         {loading && !ctx ? (
-          <p className="hint">Loading Space context…</p>
+          <Loading label="Loading what agents are given" />
         ) : ctx ? (
           <>
-            <div className="space-portal-meta" style={{ marginBottom: 10 }}>
-              <span className="space-kind-pill">{ctx.memoryFiles.length} memory</span>
-              <span className="space-kind-pill">{ctx.artifacts.length} artifacts</span>
-              <span className="space-kind-pill">{ctx.notes.length} notes</span>
-              <code className="space-portal-path" title={ctx.contextFile}>{ctx.contextFile}</code>
-            </div>
             <pre className="space-context-pre mono">{ctx.markdown}</pre>
           </>
         ) : null}
@@ -1362,7 +1346,7 @@ function SpaceContextDialog({ spaceName, client, onClose }: { spaceName: string;
               Copy Markdown
             </button>
           )}
-          <button type="button" className="btn primary small" onClick={dismiss}>
+          <button type="button" className="btn small desk-close" onClick={dismiss}>
             Done
           </button>
         </div>
