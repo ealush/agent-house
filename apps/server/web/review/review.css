@@ -19,7 +19,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text);
   font: 600 var(--type-12) var(--mono);
@@ -1079,7 +1079,7 @@
   min-height: 36px;
   margin-top: -12px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
   border: 1px dashed var(--line-2);
   background: none;
   color: var(--muted);
@@ -1611,7 +1611,7 @@
 .pick-go .btn.primary {
   justify-content: center;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
   font-size: var(--type-15);
 }
 
@@ -2102,7 +2102,7 @@
 .range-diff {
   margin: 0;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--sunken);
   font: var(--type-12)/1.5 var(--mono);
   font-variant-ligatures: none;
@@ -2172,7 +2172,7 @@
 .send-foot .btn.send {
   justify-content: center;
   min-height: 40px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
   background: var(--raised);
   font-weight: 600;
 }
@@ -2471,7 +2471,7 @@
   gap: 6px;
   margin: 0;
   padding: 8px;
-  border-radius: 16px;
+  border-radius: var(--radius-full);
   border: 1px solid transparent;
   background: var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -2484,7 +2484,7 @@
   flex: 1;
   justify-content: center;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
 }
 
 .layer.phone .merge-bar .bar-why {
@@ -2536,7 +2536,7 @@
   justify-content: center;
   padding: 0 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
   background: none;
   color: var(--text);
   text-align: left;
@@ -2666,7 +2666,7 @@
 
 .review-diff .diff-block {
   margin-bottom: 12px;
-  border-radius: 12px;
+  border-radius: 0;
   border: 1px solid var(--line);
   overflow: hidden;
   content-visibility: auto;
@@ -2838,7 +2838,7 @@ button.findings-label {
 
 .sev-chip {
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   font-size: var(--type-11);
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -2893,7 +2893,7 @@ button.findings-label {
   gap: 8px;
   min-height: 40px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
   border: 1px dashed var(--line-2);
   background: none;
   color: var(--muted);
@@ -3777,7 +3777,7 @@ button.findings-label {
   .review-dispatch .actions > .btn {
     min-height: 52px;
     justify-content: center;
-    border-radius: 12px;
+    border-radius: var(--corner-button);
   }
 
   .review-merge-stack .actions > .btn.primary,
@@ -3982,7 +3982,7 @@ button.findings-label {
 .pick-bar-touch .ptb-actions .btn {
   justify-content: center;
   min-height: 48px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
 }
 
 /* A finger needs the full 44px on Discuss and on a file's button. */
@@ -4245,7 +4245,7 @@ button.findings-label {
   .review-reject .actions > .btn {
     min-height: 52px;
     justify-content: center;
-    border-radius: 12px;
+    border-radius: var(--corner-button);
     font-size: var(--type-17);
   }
 
@@ -4735,7 +4735,7 @@ button.findings-label {
 .bot-tag,
 .src-tag {
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line-2);
   font-size: var(--type-11);
   font-weight: 500;
@@ -5711,7 +5711,7 @@ button.findings-label {
   gap: 2px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--text);
   font: inherit;

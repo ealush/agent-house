@@ -198,7 +198,7 @@
 .gui .msg.user .bubble {
   max-width: min(85%, 640px);
   padding: 8px 12px;
-  border-radius: 12px 12px 4px 12px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--text) 8%, var(--canvas, var(--bg)));
   overflow-wrap: anywhere;
 }
@@ -554,7 +554,7 @@
   margin: -4px 0;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--faint);
   font: inherit;
@@ -595,7 +595,7 @@
   margin: -4px 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--faint);
   cursor: pointer;
@@ -759,7 +759,7 @@
   height: 32px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: var(--raised);
   color: var(--faint);
   cursor: pointer;
@@ -1340,7 +1340,7 @@
 
 .gui .gui-diff {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 0;
   overflow: hidden;
   background: var(--sunken);
 }
@@ -1415,7 +1415,7 @@
   height: 28px;
   min-height: 28px;
   padding-inline: 10px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
 }
 
 :root[data-touch] .gui .widget-actions .btn {
