@@ -1182,7 +1182,12 @@ final class ConversationLayoutUITests: XCTestCase {
             settle(0.5)
             let bar = app.tabBars.firstMatch
             func inReach() -> Bool { row.exists && row.frame.height > 0 && row.frame.minY >= topEdge && (!bar.exists || row.frame.maxY <= bar.frame.minY) }
-            for _ in 0..<4 where !inReach() { app.swipeUp() }
+            // By short drags that end at rest: a swipe flings a row that's just out of reach past the top.
+            for _ in 0..<12 where !inReach() {
+                let above = row.exists && row.frame.height > 0 && row.frame.minY < topEdge
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.4 : 0.65))
+                from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: above ? 200 : -200)), withVelocity: .default, thenHoldForDuration: 0.15)
+            }
         }
         // An iPad in portrait may have put its sidebar away behind the session.
         if !isPhone, !row.waitForExistence(timeout: 3), app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
