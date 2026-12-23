@@ -228,6 +228,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One of each**: with the sidebar out, New Session and Search are its own. Without it, the page
   has them: one round New (a tap starts a session, held it offers a note too).
 - **Sessions or Notes** is the system's segmented control, on the title's line.
+- **Search** draws what it finds in the same flat rows. It has no tagline: the field says what it finds.
+- **Settings** lists its sections by name, one line each.
 
 ## DS-13 · The app's session: one bar, and what was said — shipped
 

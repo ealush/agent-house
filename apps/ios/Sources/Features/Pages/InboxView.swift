@@ -315,7 +315,7 @@ struct InboxView: View {
                     let recent = Array((project.map { p in hub.history.filter { p.holds($0) } } ?? hub.history).prefix(3))
                     if !recent.isEmpty {
                         Section {
-                            ForEach(recent) { item in HistoryRowView(item: item, scene: scene, hub: hub).ahRow() }
+                            ForEach(recent) { item in HistoryRowView(item: item, scene: scene, hub: hub).inboxRow() }
                         } header: {
                             AhSectionHeader(title: "Recent conversations").inboxHeading()
                         }
@@ -324,7 +324,7 @@ struct InboxView: View {
                 }
             }
         }
-        .modifier(InboxListStyle())
+        .modifier(FlatListStyle())
         #if targetEnvironment(macCatalyst)
         .modifier(MacListColumn())
         #endif
@@ -1939,8 +1939,8 @@ struct HistoryRowView: View {
         Button {
             scene.open(item.id)
         } label: {
-            HStack(spacing: 10) {
-                AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: typeSize.isAccessibilitySize ? 22 : 28)
+            HStack(spacing: InboxView.markGap) {
+                AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: InboxView.rowMark)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         if item.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(theme.faint) }
@@ -1953,6 +1953,7 @@ struct HistoryRowView: View {
                 Spacer()
                 if !typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.faint) }
             }
+            .frame(minHeight: InboxView.sessionRow)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1995,7 +1996,7 @@ struct HistoryRowView: View {
 /// every host. Rows of the Inbox's list, in place of what needs you while the search is open.
 /// Where a past conversation's row stands: on the Mac it brings its own line.
 private struct HistoryPlace: ViewModifier {
-    func body(content: Content) -> some View { if MacCheck.on { content } else { content.ahRow() } }
+    func body(content: Content) -> some View { if MacCheck.on { content } else { content.inboxRow() } }
 }
 
 struct SearchResults: View {
@@ -2138,7 +2139,7 @@ struct SearchResults: View {
             rows()
         }
         #else
-        Section { rows() } header: { AhSectionHeader(title: title, count: count) }
+        Section { rows() } header: { AhSectionHeader(title: title, count: count).inboxHeading() }
         #endif
     }
 
@@ -2270,11 +2271,11 @@ struct SearchResults: View {
             scene.openHit(hit)
         } label: {
             let live = hit.uid.flatMap { uid in scene.hub?.rows.first { $0.uid == uid } }
-            HStack(alignment: .top, spacing: 12) {
-                AgentMark(agent: hit.kind == "chat" ? nil : hit.harness, size: 26)
+            HStack(alignment: .top, spacing: InboxView.markGap) {
+                AgentMark(agent: hit.kind == "chat" ? nil : hit.harness, size: InboxView.rowMark)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(live?.title ?? hit.title).font(.ah(.subheadline).weight(.semibold)).lineLimit(1)
+                        Text(live?.title ?? hit.title).font(.ah(.body)).foregroundStyle(theme.text).lineLimit(1)
                         if hit.kind == "chat" { Text("side chat").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.muted) }
                         Spacer()
                         Text("\(hit.matches) match\(hit.matches == 1 ? "" : "es")").font(.ah(.caption)).foregroundStyle(theme.faint)
@@ -2289,12 +2290,16 @@ struct SearchResults: View {
                         .accessibilityLabel(searchMeta(hit, live: live, spoken: true))
                 }
             }
+            #if targetEnvironment(macCatalyst)
             .padding(.vertical, 4)
+            #else
+            .padding(.vertical, 12)
+            #endif
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .ahHover()
-        .ahRow()
+        .inboxRow()
     }
 
     var body: some View {
@@ -2334,10 +2339,11 @@ struct SearchResults: View {
                         SessionRowView(row: row, multiHost: hub.multiHost) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
-                            .ahRow()
+                            .inboxRow()
                         #endif
                     }
                 }
+                .flatSection()
             }
             if !notes.isEmpty {
                 group("Notes", notes.count) {
@@ -2349,10 +2355,11 @@ struct SearchResults: View {
                         .contextMenu { NoteRowMenu(note: note, scene: scene) }
                         #else
                         NoteRowView(note: note, showsProject: true) { scene.goTo(note.key) }
-                            .ahRow()
+                            .inboxRow()
                         #endif
                     }
                 }
+                .flatSection()
             }
             if let hub = scene.hub, !past.isEmpty {
                 if typed.isEmpty {
@@ -2361,6 +2368,7 @@ struct SearchResults: View {
                         group("History · \(day.day)", day.rows.count) {
                             ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
                         }
+                        .flatSection()
                     }
                 } else {
                     group("History", past.count) {
@@ -2369,6 +2377,7 @@ struct SearchResults: View {
                             Button("Show All \(past.count)") { allHistory = true }.ahRow()
                         }
                     }
+                    .flatSection()
                 }
             }
             if let response = model.response {
@@ -2406,6 +2415,7 @@ struct SearchResults: View {
                             .ahRow()
                         }
                     }
+                    .flatSection()
                 }
                 if found.isEmpty && live.isEmpty && past.isEmpty && notes.isEmpty && response.enabled && !model.searching {
                     EmptyState(symbol: "magnifyingglass", title: "No Results", message: "No session is called “\(typed)”, and nothing said it. Try fewer or different words.")
@@ -2719,9 +2729,9 @@ private struct CellRing: UIViewRepresentable {
     }
 }
 
-/// The Inbox's list: flat rows between hairlines, on the page's own ground. Only the open request
-/// is raised.
-private struct InboxListStyle: ViewModifier {
+/// The Inbox's list, and Search's: flat rows between hairlines, on the page's own ground. Only the
+/// open request is raised.
+struct FlatListStyle: ViewModifier {
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
         content.listStyle(.plain).environment(\.plainRows, true)
