@@ -169,10 +169,12 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
   proc.stdout!.on('data', (d) => (out += d));
   proc.stderr!.on('data', (d) => (out += d));
   const port = await new Promise<number>((resolve, reject) => {
+    // Its own line, or its exit, ends the wait; this only ends one that says neither. A machine
+    // running several suites has taken more than 15 s to get to that line.
     const timer = setTimeout(() => {
       proc.kill('SIGKILL');
       reject(new Error(`ah didn't start:\n${out}`));
-    }, 15_000);
+    }, 60_000);
     const check = () => {
       const m = out.match(/ah listening on http:\/\/127\.0\.0\.1:(\d+)/);
       if (m) {
