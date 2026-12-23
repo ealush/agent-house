@@ -109,7 +109,10 @@ Nothing holding the input lock may wait on a pass (`tick()`): a pass delivers qu
 follow-ups through the same lock, so the two would wait on each other forever.
 Reading tmux into windows (`buildWindows`) is one read at a time: a read registers what
 it finds (a new window gets its uid), so two overlapping reads could register one
-window twice.
+window twice. The list counts only when it's whole (every field of every row, and as many
+rows as tmux says there are). One cut short is read again, then fails the pass: the last
+state stands, and nothing is registered or ended. A window that has lost its uid gets its
+running session's back.
 Neither survives a restart: what must survive is on disk first (the queue, the
 delivered-id ledger, the dispatch row).
 

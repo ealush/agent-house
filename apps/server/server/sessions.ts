@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
-import { captureHistory, capturePane, listWindows, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
+import { captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -727,6 +727,8 @@ const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' :
  * the input lock's waits inside it, so queueing here can't hold that lock up.)
  */
 let reading: Promise<unknown> = Promise.resolve();
+/** The tmux server whose windows the registry has: the last finished read's (its pid; 0 before the first). */
+let lastRead = 0;
 
 export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set()): Promise<WindowView[]> {
   const run = reading.then(() => readWindows(config, viewerMap, registry, launching));
@@ -736,6 +738,13 @@ export function buildWindows(config: Config, viewerMap: Map<string, string[]>, r
 
 async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>): Promise<WindowView[]> {
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
+  // A window without a uid that a running session is in keeps that session's: a new one would
+  // end it, and its conversation and queue with it. The same window is the same id on the same
+  // tmux server, which never gives one out twice; or, after ah restarted, also made at the same time.
+  const server = serverSeen().pid;
+  const sameServer = server > 0 && server === lastRead;
+  const running = (w: RawWindow) =>
+    registry.all().find((r) => r.lifecycle === 'live' && r.tmux?.windowId === w.windowId && (sameServer || (w.createdAt > 0 && r.createdAt === w.createdAt)))?.id;
   const procs = await withArgv(tree, raw.map((w) => w.panePid));
   const forkCounts = new Map<string, number>();
   for (const r of registry.all()) {
@@ -832,7 +841,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let uid = w.uid;
       if (!uid && (launching.has(w.windowId) || [...launching].some((x) => !x.startsWith('@')))) return null;
       if (!uid) {
-        uid = registry.freshId();
+        uid = running(w) ?? registry.freshId();
         await setWindowOption(w.windowId, '@ah-uid', uid).catch(() => {});
       }
       alive.add(uid);
@@ -978,6 +987,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
     }),
   );
   registry.reconcile(alive);
+  lastRead = server;
   screenAudit.sweep(waitingEpisodes);
   // Screens of dead windows never change again; drop their clocks.
   const liveIds = new Set(raw.map((w) => w.windowId));
