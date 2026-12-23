@@ -12835,12 +12835,24 @@ label:has(> input[type='checkbox'][switch]) {
   height: auto;
   max-height: calc(var(--vh) - var(--safe-top) - 8px);
 }
-.narrow .job-editor form {
-  gap: 8px;
-  padding: 4px 16px 16px;
+.narrow .dialog.job-editor form {
+  gap: 0;
+  padding: 4px 20px 16px;
 }
 .narrow .job-editor textarea {
   resize: none;
+}
+.narrow .job-line {
+  min-height: 52px;
+}
+/* What you write has the sheet's whole width, its word over it. */
+.narrow .job-line:has(> textarea) {
+  display: grid;
+  margin-block: 8px 24px;
+}
+.narrow .job-line:has(> textarea) > .job-word {
+  font-size: var(--type-13);
+  font-weight: 500;
 }
 /* A pick is its value at the row's end; what's typed keeps its box. */
 .narrow .job-line > select {
@@ -12860,8 +12872,11 @@ label:has(> input[type='checkbox'][switch]) {
   font-weight: 500;
 }
 /* Options opens like the rows over it: its word at their edge, its mark at the end. */
+.narrow .job-editor .actions {
+  margin-top: 24px;
+}
 .narrow .job-more-options summary {
-  min-height: 44px;
+  min-height: 52px;
   font-size: inherit;
   font-weight: 400;
 }
@@ -12876,7 +12891,8 @@ label:has(> input[type='checkbox'][switch]) {
 .narrow .job-editor .actions > .primary {
   flex: 1;
   justify-content: center;
-  min-height: 48px;
+  min-height: 50px;
+  border-radius: var(--corner-button);
 }
 .job-editor form {
   display: grid;

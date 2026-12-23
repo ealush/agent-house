@@ -1,7 +1,7 @@
 // Merging the whole stack: what lands, in how many steps, what it marks
 // reviewed on the way, and where it stops. The host checks every gate again.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReviewApi, Stack } from '../reviewApi.ts';
+import { reviewHash, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
 import { Icon } from '../icons.tsx';
@@ -93,9 +93,14 @@ export function StackMergeDialog({
     const l = stack.layers.find((x) => x.pr === pr);
     return l ? l.role || `#${l.pr}` : `#${pr}`;
   };
+  /** The heads the tick is for, each named on its own row. */
+  const asks = held.unreviewed.length > 0 || mark;
+  const headOf = new Map(asks ? marks.map((l) => [l.pr, l.current?.headSha.slice(0, 7) ?? 'its head']) : []);
+  const listed = marks.map((l) => name(l.pr)).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const unread = !plan.upTo && plan.stop?.state === 'unreviewed' ? plan.stop.layer.pr : null;
   const all = plan.lands.length === plan.rows.length;
   const steps = new Set(plan.rows.filter((r) => r.state === 'ready' || r.state === 'review').map((r) => r.step)).size;
-  const range = plan.lands.length > 1 ? `${name(plan.lands[0].pr)}–${name(plan.upTo!.pr)}` : plan.upTo ? name(plan.upTo.pr) : '';
+  const range = plan.lands.length === 2 ? `${name(plan.lands[0].pr)} and ${name(plan.upTo!.pr)}` : plan.lands.length > 1 ? `${name(plan.lands[0].pr)}–${name(plan.upTo!.pr)}` : plan.upTo ? name(plan.upTo.pr) : '';
   const verb = plan.review.length ? 'Mark reviewed & merge' : 'Merge';
   const button = all ? `${verb} ${plan.lands.length === 1 ? 'it' : `all ${plan.lands.length}`}` : `${verb} ${range}`;
   // The agent can do the restacks ah won't; it stops only where a gate holds a layer (whatever the method).
@@ -129,8 +134,19 @@ export function StackMergeDialog({
   }
 
   const note = (r: MergeRow) => {
-    if (r.state === 'review') return `Marked reviewed at ${r.layer.current?.headSha.slice(0, 7) ?? 'its head'}`;
-    if (r.state !== 'ready') return r.why;
+    if (r.state === 'review') return 'Marked reviewed as it merges';
+    // Its head is beside it: said once.
+    if (r.state === 'waits' || r.state === 'stays') {
+      // What would keep it even once the one under it lands.
+      const { fail } = r.layer.checks;
+      return (
+        <>
+          {[r.layer.draft && 'Draft', r.why].filter(Boolean).join(' · ')}
+          {fail > 0 && <span className="bad"> · {fail} check{fail === 1 ? '' : 's'} failing</span>}
+        </>
+      );
+    }
+    if (r.state !== 'ready') return headOf.has(r.layer.pr) ? r.why?.replace(/ at [0-9a-f]{7}$/, '') : r.why;
     const with_ = plan.rows.filter((x) => x.step === r.step && x.layer !== r.layer && (x.state === 'ready' || x.state === 'review'));
     return with_.length && r.layer.ghStack !== null ? `One GitHub stack merge with ${with_.map((x) => name(x.layer.pr)).join(', ')}` : 'Ready';
   };
@@ -141,51 +157,59 @@ export function StackMergeDialog({
       <form onSubmit={submit}>
         <header className="ns-head">
           <h2 id="merge-stack-title" className="in-bar">
-            Merge <span className="wide-only">{stack.title} </span>into {stack.trunk}
+            Merge into {stack.trunk}
           </h2>
         </header>
-        <p className="hint">
-          {!plan.upTo && plan.stop?.state === 'unreviewed'
-            ? `Merging stops at the first layer you haven't marked reviewed: ${name(plan.stop.layer.pr)}. Review it first, or mark the layers below reviewed as it merges.`
-            : null}
+        <p className={unread !== null ? 'merge-first' : 'hint'}>
+          {unread !== null && `Review ${name(unread)} to continue`}
           {plan.upTo && <>Bottom up, {steps === 1 ? 'in one step' : `in ${steps} steps`}, each at the head you reviewed{plan.lands.some((l) => l.ghStack !== null) ? "; a run of layers in one GitHub stack lands through GitHub's stack merge, all or none" : ''}. It stops at the first step GitHub refuses.</>}
         </p>
         <MethodSwitch methods={stack.methods} method={method} onChange={setMethod} />
         {full.lands.length > 1 && <ScopeSwitch next={name(full.lands[0].pr)} all={full.lands.length} scope={scope} onChange={setScope} />}
-        <ol className="stack-land">
+        {/* The rail, as beside a layer: the trunk at the foot, the next to land above it. */}
+        <ol className="stack-land" reversed>
+          {[...plan.rows].reverse().map((r, i, up) => {
+            const lands = r.state === 'ready' || r.state === 'review';
+            return (
+              <li key={r.layer.pr} className={`land-row ${r.state}`}>
+                <span className="land-mark" aria-hidden>
+                  {lands && <Icon name="check" size={12} />}
+                </span>
+                <span className="land-text">
+                  <span className="land-title">{r.layer.title}</span>
+                  <span className="land-note">
+                    <span className="mono">{r.layer.role || `#${r.layer.pr}`}</span>
+                    <span className="land-why">{note(r)}</span>
+                    {headOf.has(r.layer.pr) && <span className="mono land-head">{headOf.get(r.layer.pr)}</span>}
+                  </span>
+                </span>
+                {steps > 1 && lands && up[i - 1]?.step !== r.step && <span className="land-step">Step {r.step}</span>}
+              </li>
+            );
+          })}
           <li className="land-trunk mono">
             <Icon name="branch" size={14} /> {stack.trunk}
           </li>
-          {plan.rows.map((r, i) => (
-            <li key={r.layer.pr} className={`land-row ${r.state} ${i && plan.rows[i - 1].step === r.step ? 'same-step' : ''}`}>
-              <span className="land-mark" aria-hidden>
-                {(r.state === 'ready' || r.state === 'review') && <Icon name="check" size={13} />}
-              </span>
-              <span className="role-chip">{r.layer.role || `#${r.layer.pr}`}</span>
-              <span className="land-text">
-                <span className="land-title">{r.layer.title}</span>
-                <span className="land-note">{note(r)}</span>
-              </span>
-              {steps > 1 && (r.state === 'ready' || r.state === 'review') && !(i && plan.rows[i - 1].step === r.step) && <span className="land-step">Step {r.step}</span>}
-            </li>
-          ))}
         </ol>
-        {(held.unreviewed.length > 0 || mark) && (
-          <div className={`merge-note mark-reviewed ${mark ? 'on' : ''}`}>
-            <label className="mark-opt">
-              <input type="checkbox" checked={mark} onChange={(e) => setMarked(e.target.checked ? asShown : null)} />
-              <span>
-                Mark these reviewed and merge them: you haven't marked {marks.length === 1 ? 'it' : 'them'} reviewed at {marks.length === 1 ? 'its' : 'their'} current head{marks.length === 1 ? '' : 's'}
-              </span>
-            </label>
-            <ul className="mark-heads">
-              {marks.map((l) => (
-                <li key={l.pr}>
-                  {l.role && <span className="role-chip">{l.role}</span>} <span className="mono">#{l.pr}</span> <span className="ellipsis">{l.title}</span> <span className="mono faint">at {l.current?.headSha.slice(0, 7) ?? 'its head'}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+        {unread !== null && (
+          <button
+            type="button"
+            className="btn merge-review"
+            onClick={() => {
+              onClose();
+              location.hash = reviewHash(stack.id, unread);
+            }}
+          >
+            Review {name(unread)}
+          </button>
+        )}
+        {asks && (
+          <label className="mark-opt">
+            <input type="checkbox" checked={mark} onChange={(e) => setMarked(e.target.checked ? asShown : null)} />
+            <span>
+              Mark {listed} reviewed at the version{marks.length === 1 ? '' : 's'} shown, and merge {marks.length === 1 ? 'it' : 'them'}
+            </span>
+          </label>
         )}
         {plan.stop && (plan.stop.state !== 'unreviewed' || plan.upTo) && (
           <p className="merge-note held">
@@ -207,7 +231,7 @@ export function StackMergeDialog({
           <span className="spacer" />
           {onAskAgent && <button
             type="button"
-            className="btn"
+            className="btn ask-agent"
             disabled={busy || !agentUpTo}
             title={agentUpTo ? 'Draft a message asking the agent that owns the stack to merge it; you edit it before it goes' : undefined}
             onClick={() => {
@@ -218,7 +242,7 @@ export function StackMergeDialog({
             Ask the agent…
           </button>}
           <ConfirmButton type="submit" className="btn primary" disabled={busy || !plan.upTo}>
-            {busy ? 'Merging…' : plan.upTo ? button : 'Nothing can land yet'}
+            {busy ? 'Merging…' : plan.upTo ? button : 'Merge'}
           </ConfirmButton>
         </div>
       </form>

@@ -103,7 +103,8 @@ test('a chunk still missing after that reload says so, and never reloads again',
   await ctx.route('**/assets/Settings-*.js', (route) => route.fulfill({ status: 404, body: 'Not found' }));
   await go();
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
-  await page.evaluate(() => (location.hash = '#settings'));
+  // After this call has answered: the reload it leads to ends the page the call is made in.
+  await page.evaluate(() => void setTimeout(() => (location.hash = '#settings'), 50));
   await page.getByText('Something broke').waitFor({ timeout: 15_000 });
   await page.waitForTimeout(3000);
   assert.equal(loads(), 2, 'one reload, no loop');

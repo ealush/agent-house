@@ -450,7 +450,7 @@ const lines = (l: Layer) => (l.current ? l.current.additions + l.current.deletio
  * The top of a stack: what it's for (the plan, or its first PR's description), who started it and
  * when, and how big it is.
  */
-export function StackAbout({ api, stack, plan, image, onPlan }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onPlan: () => void }) {
+export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onPlan: () => void; narrow: boolean; /** Merge the stack, beside how far it is. */ onMerge?: () => void }) {
   const root = stack.layers[0];
   const [started, setStarted] = useState<{ pr: number; who: string; at: string } | null>(null);
   useEffect(() => {
@@ -468,6 +468,7 @@ export function StackAbout({ api, stack, plan, image, onPlan }: { api: ReviewApi
   const add = stack.layers.reduce((n, l) => n + (l.current?.additions ?? 0), 0);
   const del = stack.layers.reduce((n, l) => n + (l.current?.deletions ?? 0), 0);
   const reviewed = stack.layers.filter((l) => l.status === 'approved' || l.status === 'merged').length;
+  const merged = stack.layers.filter((l) => l.status === 'merged').length;
   const purpose = (plan ?? '').replace(/^\(No plan file; this is the root PR's description\.\)\n/, '');
   return (
     <section className="stack-about" aria-label="About this stack">
@@ -489,7 +490,14 @@ export function StackAbout({ api, stack, plan, image, onPlan }: { api: ReviewApi
         <span className="faint">·</span>
         <span>
           {reviewed} of {stack.layers.length} reviewed
+          {/* A phone's header has no room for it. */}
+          {narrow && merged > 0 && `, ${merged} merged`}
         </span>
+        {onMerge && (
+          <button type="button" className="btn small ghost merge-all" onClick={onMerge}>
+            Merge the stack…
+          </button>
+        )}
       </p>
       {purpose.trim() && (
         <div className="stack-purpose" title={stack.planPath ? `From ${stack.planPath.split('/').pop()}` : `From ${root.role || `#${root.pr}`}'s description`}>

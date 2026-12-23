@@ -339,6 +339,10 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
       adding={!!stack}
     />
   );
+  // Nothing to pick: no order to put it in, and nothing to start.
+  const allTaken = !!cands && all.size > 0 && shown.length === 0 && !q && elsewhere.length > 0;
+  // Nor before GitHub has said what there is: an empty order would only flash by.
+  const picking = !!cands && !allTaken;
   const foot = (
     <p className="hint pick-foot">
       {blocked
@@ -361,7 +365,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
           <h1 className="review-title">{stack ? `Add to ${stack.title}` : 'New stack'}</h1>
           <p className="tagline">
             {repo}
-            {cands ? ` · ${all.size} open pull request${all.size === 1 ? '' : 's'}` : ''}
+            {cands && !allTaken ? ` · ${all.size} open pull request${all.size === 1 ? '' : 's'}` : ''}
           </p>
         </div>
         {!stack && choices.length > 1 && (
@@ -405,7 +409,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
           {error && <p className="panel-msg">{error}</p>}
           {!cands && !error && root && <p className="panel-msg">Asking GitHub…</p>}
           {cands && all.size === 0 && <p className="panel-msg">No open pull requests in {cands.repo}.</p>}
-          {cands && all.size > 0 && shown.length === 0 && <p className="panel-msg">{q ? 'Nothing matches.' : 'Every open pull request is already in review.'}</p>}
+          {cands && all.size > 0 && shown.length === 0 && (q ? <p className="panel-msg">Nothing matches.</p> : !elsewhere.length && <p className="panel-msg">Every open pull request is already in review.</p>)}
           {shown.map((g) => (
             <div key={g.key} className="pick-group">
               <div className="pick-group-head">
@@ -431,16 +435,16 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
           ))}
           {elsewhere.length > 0 && (
             <div className="pick-elsewhere">
-              <SectionLabel>Already in review</SectionLabel>
+              <SectionLabel>{allTaken ? 'All open pull requests are in review' : 'Already in review'}</SectionLabel>
               <ul className="list-rows">
                 {elsewhere.map((e) => (
-                  <ListRow key={e.id} title={e.title} sub={`${e.n} pull request${e.n === 1 ? '' : 's'}`} href={`#${reviewHash(e.id)}`} />
+                  <ListRow key={e.id} title={e.title} sub={`${e.n} pull request${e.n === 1 ? '' : 's'}`} trail={<span className="row-go" aria-hidden><Icon name="chevron-right" size={14} /></span>} href={`#${reviewHash(e.id)}`} />
                 ))}
               </ul>
             </div>
           )}
         </section>
-        {!narrow && (
+        {!narrow && picking && (
           <aside className="pick-side">
             {orderPane}
             <footer className="pick-go">
@@ -452,7 +456,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
           </aside>
         )}
       </div>
-      {narrow && (
+      {narrow && picking && (
         <footer className="merge-bar pick-bar">
           <button className="pick-count" disabled={!order.length} onClick={() => setSheet(true)}>
             <span className="n">{order.length ? `${order.length} picked` : 'None picked'}</span>

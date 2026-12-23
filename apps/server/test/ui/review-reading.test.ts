@@ -45,9 +45,13 @@ test('phone: a layer that came back opens on what changed since your review; a f
   const tabs = page.getByRole('tablist', { name: 'Layer' });
   await tabs.waitFor({ timeout: 20_000 });
   await on(tabs, 'Changes', 'a re-review starts on the diff');
-  await page.locator('.phone-scope', { hasText: 'Since review' }).waitFor();
-  // What came back, said where you read it, over the lines that changed.
-  await page.locator('.layer-tab .layer-band', { hasText: /changed since your review|since your review/ }).waitFor();
+  // What came back, said once where you read it, right over the lines that changed; who and when is on Overview.
+  const back = page.locator('.layer-verdict-bar', { hasText: /\d+ lines? since your review/ });
+  await back.waitFor();
+  assert.equal(await page.getByText(/since (your )?review/i).count(), 1, 'said once');
+  await tabs.getByRole('tab', { name: /^Overview/ }).tap();
+  await page.locator('.layer-tab .layer-band', { hasText: /since your review/ }).waitFor();
+  await tabs.getByRole('tab', { name: /^Changes/ }).tap();
   await page.locator('.layer-diff .dl.add', { hasText: 'export const c = () => 2;' }).waitFor({ timeout: 20_000 });
   if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-rereview-dark.png') }));
 
@@ -69,7 +73,7 @@ test('phone: a layer that came back opens on what changed since your review; a f
   await page.getByRole('button', { name: /^Previous layer/ }).tap();
   await until(async () => /\/2$/.test(page.url()), 20_000, 'on #2');
   await on(tabs, 'Changes', 'back on the diff');
-  await page.locator('.phone-scope', { hasText: 'Since review' }).waitFor();
+  await back.waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -629,7 +633,8 @@ test('phone: Architecture sits in the overview, and a removed line opens in the 
 });
 
 test('phone: over a layer’s title, where you are in the stack on every tab, and a tap to another', { skip, timeout: 120_000 }, async () => {
-  await fetched(2);
+  // Back from its agent: the most this row ever says.
+  await cameBack();
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   const tabs = page.getByRole('tablist', { name: 'Layer' });
   const where = page.locator('.layer-picker');
@@ -639,6 +644,33 @@ test('phone: over a layer’s title, where you are in the stack on every tab, an
     assert.match(await where.innerText(), /2 of 3 · on #1/);
     assert.ok(((await where.boundingBox())?.height ?? 0) >= 24, 'a finger-sized target');
   }
+  // The code starts within 200px of the top, under a line that says what it waits for too.
+  await tabs.getByRole('tab', { name: /^Changes/ }).tap();
+  await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
+  await page.locator('.layer-verdict-bar', { hasText: /\d+ lines? since your review/ }).waitFor({ timeout: 20_000 });
+  const measure = () => page.evaluate(() => {
+    const down = document.querySelector('.review-stack')!.scrollTop;
+    const code = document.querySelector('.review-diff .dl')!.getBoundingClientRect().top + down;
+    // What takes the room, for the one who reads this when it fails.
+    const over = [...document.querySelectorAll<HTMLElement>('.review-stack *')].flatMap((e) => {
+      const r = e.getBoundingClientRect();
+      return r.height >= 16 && r.bottom + down <= code && e.className ? [`${e.tagName.toLowerCase()}.${String(e.className).replace(/ /g, '.')} ${Math.round(r.top + down)}+${Math.round(r.height)}`] : [];
+    });
+    return { code, over };
+  });
+  // Once the page stands still: while the tab's content changes it's elsewhere for a frame.
+  let { code, over } = await measure();
+  await until(async () => {
+    const was = code;
+    await page.waitForTimeout(100);
+    ({ code, over } = await measure());
+    return code === was;
+  }, 5000, 'the page stands still');
+  assert.ok(code <= 200, `the code starts at ${Math.round(code)}px, under ${over.join(', ')}`);
+  // The row says what goes first too. What the layer sits on is said over the title.
+  const row = await page.locator('.layer-verdict-bar').innerText();
+  assert.match(row, /#1/);
+  assert.doesNotMatch(row, /targets/);
   // One bar at the bottom: the layer's own, with the tabs a Back away.
   assert.equal(await page.locator('.tabdock').isVisible(), false);
   const bar = (await page.locator('.layer-bar').boundingBox())!;

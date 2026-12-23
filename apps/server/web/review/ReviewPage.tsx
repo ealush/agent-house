@@ -5,7 +5,6 @@ import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
 import { ListRow } from '../ListRow.tsx';
-import { SectionLabel } from '../PageHead.tsx';
 import { SettingRow } from '../SettingRow.tsx';
 import { Popover } from '../ModelPicker.tsx';
 import { copyReviewLink, shareReviewLink } from '../reviewLinks.ts';
@@ -16,7 +15,7 @@ import { Thread } from './Thread.tsx';
 import { LayerView, stored } from './Layer.tsx';
 import { DispatchDialog, PlanDialog } from './Dispatch.tsx';
 import { Compose } from './Compose.tsx';
-import { StackRail, forkUnder, layerLine } from './Spine.tsx';
+import { Dot, StackRail, forkUnder, layerLine } from './Spine.tsx';
 import { StackAbout } from './Context.tsx';
 import { byRank, StackList } from './StackList.tsx';
 import { StackMergeDialog } from './StackMerge.tsx';
@@ -244,20 +243,21 @@ function Readiness({ stack, onOpen, onMerge }: { stack: Stack; onOpen: (pr: numb
     return [{ pr: l.pr, text }];
   });
   return (
-    <section aria-label="Before it merges">
-      <SectionLabel first>Before it merges</SectionLabel>
-      {holds.length ? (
-        <ul className="list-rows" data-rove=".list-row-main">
-          {holds.map((h) => (
-            <ListRow key={h.pr} title={h.text} onOpen={() => onOpen(h.pr)} />
-          ))}
-        </ul>
-      ) : (
-        <p className="hint">{open.some((l) => l.status === 'unreviewed') ? 'Only your review.' : 'Nothing holds it back.'}</p>
-      )}
-      <button className="btn small merge-all" onClick={onMerge}>
+    <section className="readiness" aria-label="Before it merges">
+      <button className="btn merge-all" onClick={onMerge}>
         Merge the stack…
       </button>
+      {holds.length > 0 && (
+        <ul>
+          {holds.map((h) => (
+            <li key={h.pr}>
+              <button type="button" onClick={() => onOpen(h.pr)}>
+                {h.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -288,30 +288,17 @@ async function readyDrafts(stack: Stack, onStack: (s: Stack) => void) {
 }
 
 /** On a phone, where there's no rail: the stack's layers, top to trunk, a row each, with what it changes and what it waits on. */
-function Layers({ stack, onOpen, onMerge }: { stack: Stack; onOpen: (pr: number) => void; onMerge: () => void }) {
+function Layers({ stack, onOpen }: { stack: Stack; onOpen: (pr: number) => void }) {
   const name = (l: Layer) => l.role || `#${l.pr}`;
-  const open = stack.layers.some((l) => l.state === 'open');
   return (
     <section aria-label="Layers in merge order">
-      <SectionLabel
-        first
-        count={stack.layers.length}
-        action={
-          open && (
-            <button className="btn small ghost merge-all" onClick={onMerge}>
-              Merge the stack…
-            </button>
-          )
-        }
-      >
-        Layers
-      </SectionLabel>
       <ul className="list-rows layer-rows" data-rove=".list-row-main">
         {stack.layers.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => {
           const tone = toneOf(l.status);
           const sent = l.dispatch && (l.dispatch.state === 'sent' || l.dispatch.state === 'working') ? l.dispatch.findings.length : 0;
           const fork = forkUnder(stack, i);
           const facts: ReactNode[] = [
+            <span className="mono">{name(l)}</span>,
             l.status !== 'unreviewed' ? <span className={`stack-says ${tone}`}>{layerLine(l)}</span> : l.draft && 'Draft',
             l.role && `#${l.pr}`,
             fork && <span className="fork">on {name(fork)}, not {name(stack.layers[i - 1])}</span>,
@@ -322,7 +309,7 @@ function Layers({ stack, onOpen, onMerge }: { stack: Stack; onOpen: (pr: number)
           return (
             <ListRow
               key={l.pr}
-              lead={<span className="layer-name">{name(l)}</span>}
+              lead={<Dot tone={tone} size="sm" />}
               title={<span title={l.title}>{l.title}</span>}
               sub={facts.map((f, n) => (
                 <Fragment key={n}>
@@ -334,6 +321,9 @@ function Layers({ stack, onOpen, onMerge }: { stack: Stack; onOpen: (pr: number)
             />
           );
         })}
+        <li className="layer-trunk mono">
+          <Icon name="branch" size={14} /> {stack.trunk}
+        </li>
       </ul>
     </section>
   );
@@ -364,13 +354,13 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
     }
   };
   const next = upNext(stack, alerts);
-  const about = <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onPlan={() => setReading(true)} />;
+  const about = <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onPlan={() => setReading(true)} narrow={narrow} onMerge={narrow && stack.layers.some((l) => l.state === 'open') ? onMerge : undefined} />;
   return (
     <div className="cockpit">
       {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
       {!narrow && about}
       <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
-      {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />}
+      {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} />}
       {narrow && about}
       {!narrow && <Readiness stack={stack} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />}
       <details className="stack-details">
@@ -874,7 +864,17 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           <span className="period">.</span>
         </h1>
         <p className="tagline" title={ghStacks.length ? `GitHub stack${ghStacks.length > 1 ? 's' : ''} ${ghStacks.map((n) => `#${n}`).join(', ')}` : undefined}>
-          {stack.repo} into {stack.trunk} · {merged} of {counted} merged · {stack.syncError ? <span className="bad">{stack.syncError}</span> : stack.syncing || syncing ? 'refreshing…' : `checked ${ago(stack.syncedAt)}`}
+          {narrow ? (
+            // One line that fits: how far it is stands under the layers.
+            <>
+              {stack.repo} → {stack.trunk}
+              {stack.syncError ? <span className="bad"> · {stack.syncError}</span> : syncing && ' · refreshing…'}
+            </>
+          ) : (
+            <>
+              {stack.repo} into {stack.trunk} · {merged} of {counted} merged · {stack.syncError ? <span className="bad">{stack.syncError}</span> : stack.syncing || syncing ? 'refreshing…' : `checked ${ago(stack.syncedAt)}`}
+            </>
+          )}
         </p>
       </div>
       {targetSession && !narrow && (

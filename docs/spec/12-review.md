@@ -59,7 +59,8 @@ A layer's role is the one you or the plan gave it, else the tag its PR title end
 ("… schema paths (F2)"), so a stack whose titles carry their roles reads by them everywhere
 without a plan. A layer built on the open one under it says *On O14: targets latest once it
 merges* and *H0 merges first*, not a bare branch name: that's how a stack is built, not a
-fault. → A-31
+fault. On a phone the line over the title says the first, so the row over the code says only
+what merges first. → A-31
 
 On a Mac the spine is the page's one list of layers, `main` at the bottom (PLT-8).
 
