@@ -5507,6 +5507,11 @@ a.btn {
   display: inline-flex;
 }
 
+/* While its menu is open the row stays lit: whose menu it is. */
+.side-row:has(> .row-more[aria-expanded='true']) > .side-session:not(.on) {
+  background: var(--line);
+}
+
 .side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
