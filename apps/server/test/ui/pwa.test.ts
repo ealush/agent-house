@@ -288,7 +288,7 @@ test('an open page that loses the host says so over what it last showed, and sto
       reachable(true);
       await until(async () => (await said.count()) === 0, 20_000, 'the banner gone once back');
       // And what was asked for comes, without a reload.
-      await page.locator('h1.page-title', { hasText: 'Settings' }).waitFor({ timeout: 15_000 });
+      await page.locator('.page.settings').waitFor({ timeout: 15_000 });
       assert.equal(loads(), 1);
       await page.evaluate(() => (location.hash = '#' + location.hash.slice(1).replace('settings', '')));
       // The device itself offline says that instead.

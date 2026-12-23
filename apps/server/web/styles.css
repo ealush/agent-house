@@ -170,6 +170,14 @@ code,
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
   gap: 8px;
 }
+/* On a phone fifteen of them are two rows to slide along, so what's under them stays in reach. */
+.narrow .palettes {
+  grid: repeat(2, auto) / auto-flow 9.5rem;
+  margin-inline: -20px;
+  padding-inline: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .palette {
   display: flex;
   align-items: center;
@@ -306,8 +314,7 @@ html {
   padding-inline: max(var(--space-32), calc((100% - var(--page-measure, var(--measure-list))) / 2));
 }
 /* Pages with a second pane inside them take its room too. */
-.notes-page.has-note,
-.page.settings {
+.notes-page.has-note {
   --page-measure: 1160px;
 }
 
@@ -4356,10 +4363,11 @@ a.btn {
 }
 
 /* A card's title is a section label, not a page heading: no browser margins. */
-.sec-card > h2 {
+.sec-card > h2:not(.sr-only) {
   margin: 0;
-  font-size: var(--type-15);
+  font-size: var(--type-13);
   font-weight: 600;
+  color: var(--muted);
 }
 
 .sec-card > p {
@@ -4391,43 +4399,79 @@ a.btn {
   padding-bottom: 6px;
 }
 
+/* A setting on a line (SettingRow.tsx): its name and a word about it, its control at the end. */
+.set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px 16px;
+  min-height: 36px;
+}
+
+.set-row > .stack {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.set-row .sub,
+label:has(> input[type='checkbox'][switch]) small {
+  display: block;
+  font-size: var(--type-13);
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.version-now {
+  display: grid;
+}
+
+/* On a phone a setting's name is the size the list's names are. */
+.settings-page :is(.set-row .name, .sec-row .name, .check, .search-toggle) {
+  font-size: var(--type-16);
+}
+
+/* Edit, Delete and the like: with a pointer, on the row it's over or the one holding focus. */
+@media (hover: hover) {
+  :where(:root:not([data-touch])) :is(.sec-row, .worktrees li):not(:hover):not(:focus-within) .quiet-act {
+    opacity: 0;
+  }
+}
+
+/* A desktop's sections are flat groups on the page, a line between them. */
+.settings:not(.settings-page) .sec-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.settings:not(.settings-page) .sec-card + .sec-card {
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
 /* A row's action reads as text at its trailing edge, in line with the times and the
    hairlines, its button padding hanging past. */
 .sec-row > .btn.ghost:last-child {
   margin-right: -10px;
 }
 
-.security {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.settings-intro {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-/* Too narrow for the intro and its button side by side: the button goes under it. */
-@container settings (max-width: 520px) {
-  .settings-intro {
-    flex-direction: column;
-    gap: 10px;
-  }
-}
-
-.settings-intro .hint {
-  flex: 1;
-  margin: 0;
-}
-
+.security,
 .system-panels,
 .env-panels {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 24px;
   width: 100%;
+}
+
+/* A phone's are cards of their own, closer together. */
+.settings-page :is(.security, .system-panels, .env-panels) {
+  gap: 16px;
 }
 
 /* Settings → Voice: each card's pickers side by side where there's room, one under another on a phone. */
@@ -4436,6 +4480,10 @@ a.btn {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
   gap: 12px;
   align-self: stretch;
+}
+
+.voice-settings a.btn {
+  color: var(--text);
 }
 
 .voice-error {
@@ -4518,23 +4566,15 @@ a.btn {
   max-height: min(64vh, 640px);
 }
 
+/* The section is the page here: the page scrolls, not a box in it. */
+.settings .keymap-scroll {
+  max-height: none;
+}
+
 .keymap-table {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--type-13);
-}
-
-.keymap-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  text-align: left;
-  font-size: var(--type-12);
-  font-weight: 600;
-  color: var(--faint);
-  background: var(--surface);
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
 }
 
 .keymap-table td {
@@ -4544,34 +4584,29 @@ a.btn {
 }
 
 .keymap-table td:first-child {
-  vertical-align: top;
+  width: 100%;
+  padding-left: 0;
+}
+
+.keymap-table .keymap-keys {
+  padding-right: 0;
+  text-align: right;
 }
 
 .keymap-table .hint {
   margin: 2px 0 0;
 }
 
-.keymap-cmd {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.keymap-cmd > svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--muted);
-}
-
 .keymap-name {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .keymap-group td {
-  padding: 14px 8px 4px;
+  padding: 24px 0 4px;
   border-bottom: 0;
-  font-size: var(--type-12);
-  color: var(--faint);
+  font-size: var(--type-13);
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .keymap-table tr.recording td {
@@ -4614,10 +4649,9 @@ a.btn {
   font-size: var(--type-12);
 }
 
-.keymap-when,
-.keymap-source {
+.keymap-when {
   color: var(--muted);
-  white-space: nowrap;
+  font-size: var(--type-12);
 }
 
 .keymap-actions {
@@ -4655,7 +4689,7 @@ a.btn {
 
 .settings-body {
   display: flex;
-  gap: 20px;
+  gap: 32px;
   align-items: flex-start;
 }
 
@@ -4667,6 +4701,18 @@ a.btn {
   gap: 2px;
   position: sticky;
   top: 0;
+}
+
+.settings-nav-name {
+  margin: 0 0 2px;
+  padding: 0 10px;
+  font-size: var(--type-12);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.nav-item + .settings-nav-name {
+  margin-top: 16px;
 }
 
 .settings-content {
@@ -4714,7 +4760,8 @@ a.btn {
     top: auto;
   }
 
-  .settings-nav::-webkit-scrollbar {
+  .settings-nav::-webkit-scrollbar,
+  .settings-nav-name {
     display: none;
   }
 
@@ -4765,7 +4812,8 @@ a.btn {
     top: auto;
   }
 
-  .settings-nav::-webkit-scrollbar {
+  .settings-nav::-webkit-scrollbar,
+  .settings-nav-name {
     display: none;
   }
 
@@ -5287,7 +5335,7 @@ a.btn {
 }
 /* What keeps a machine out of step with this one. */
 .house-summary.needs {
-  color: var(--accent);
+  color: var(--limited);
 }
 .host-attention {
   display: grid;
@@ -5296,13 +5344,8 @@ a.btn {
   padding: 0;
   list-style: none;
   font-size: var(--type-13);
-  color: var(--accent);
+  color: var(--limited);
   overflow-wrap: anywhere;
-}
-/* In line with the words above them. */
-.house-hosts .system-actions {
-  gap: 2px;
-  margin: 4px 0 0 -10px;
 }
 .add-machine .sheet-body {
   display: grid;
@@ -7961,19 +8004,31 @@ ul.queue-items {
 }
 
 .agent-rows .sub.changes {
-  color: var(--accent);
   white-space: normal;
 }
 
-.agent-shown {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.agents-missing {
+  align-self: stretch;
+}
+
+.agents-missing .rows {
+  margin: 0;
+  border: 0;
+  background: none;
+}
+
+.agents-missing .sec-row {
+  padding-inline: 0;
+}
+
+.agents-missing summary,
+.screen-rules summary,
+.give-key summary {
   min-height: 32px;
+  align-content: center;
+  cursor: pointer;
   font-size: var(--type-13);
   color: var(--muted);
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 .agents-check {
@@ -8970,13 +9025,7 @@ ul.queue-items {
 }
 
 .screen-rules {
-  margin: 4px 0 12px;
-}
-
-.screen-rules h3 {
-  margin: 0 0 4px;
-  font-size: var(--type-13);
-  font-weight: 600;
+  margin: 0;
 }
 
 .screen-miss summary,
@@ -9281,11 +9330,6 @@ li:first-child > .palette-section {
     grid-column: 1 / -1;
   }
 
-  .keymap-table .keymap-when,
-  .keymap-table .keymap-source {
-    display: none;
-  }
-
   .keymap-table tr.keymap-group {
     padding: 14px 0 2px;
     border-bottom: 0;
@@ -9329,11 +9373,6 @@ li:first-child > .palette-section {
   .keymap-table td:first-child,
   .keymap-group td {
     grid-column: 1 / -1;
-  }
-
-  .keymap-table .keymap-when,
-  .keymap-table .keymap-source {
-    display: none;
   }
 
   .keymap-table tr.keymap-group {
@@ -12200,14 +12239,17 @@ a:active {
 /* A phone's Settings, as iOS's (Settings.tsx): grouped inset lists of tiled rows that
    go into a section; a section is a page of its own under the sheet's bar. */
 .ios-group {
-  margin-top: 22px;
+  margin-top: 24px;
+}
+
+.ios-group:first-child {
+  margin-top: 4px;
 }
 
 .ios-group-name {
   margin: 0 0 6px 16px;
   font-size: var(--type-13);
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  font-weight: 600;
   color: var(--muted);
 }
 
@@ -12288,13 +12330,18 @@ a:active {
   margin-top: 4px;
 }
 
-.dialog.sheet-view:has(.settings-page) .sheet-title {
+.dialog.sheet-view:has(.settings) .sheet-title {
   opacity: 1;
   animation: none;
 }
 
 /* On/off settings are switches, the words first and the switch at the row's end, as in
-   iOS and macOS Settings (switch.ts). Safari draws its own; elsewhere this one. */
+   iOS and macOS Settings (switch.ts). Safari draws its own; elsewhere this one. On is the
+   ink, not pink: a list of what's on isn't a list of what needs you. */
+input[type='checkbox'][switch] {
+  accent-color: var(--muted);
+}
+
 label:has(> input[type='checkbox'][switch]) {
   align-self: stretch;
   display: flex;
@@ -12332,10 +12379,11 @@ label:has(> input[type='checkbox'][switch]) {
 }
 
 :root:not([data-native-switch]) input[type='checkbox'][switch]:checked {
-  background: var(--accent);
+  background: var(--text);
 }
 
 :root:not([data-native-switch]) input[type='checkbox'][switch]:checked::before {
+  background: var(--bg);
   transform: translateX(16px);
 }
 
@@ -12742,14 +12790,6 @@ label:has(> input[type='checkbox'][switch]) {
   display: grid;
   gap: 16px;
 }
-.job-editor .actions {
-  position: sticky;
-  bottom: 0;
-  margin: 0 -20px -20px;
-  padding: 12px 20px max(12px, var(--safe-bottom, 0px));
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
 /* More under the foot shows as the fields fade into it; the last one stands clear of the fade. */
 .job-editor .actions::before {
   content: '';
@@ -12761,6 +12801,14 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .job-more-options[open] {
   padding-bottom: 12px;
+}
+.job-editor .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -20px -20px;
+  padding: 12px 20px max(12px, var(--safe-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 /* A line of the sentence: a word, then its choices, as wide as what they say. */
 .job-line {
@@ -13747,14 +13795,7 @@ button.note-went {
   min-width: 0;
 }
 
-/* Settings → System → Developer: This host and This device, as the screen rules' heading;
-   a bundle's own range side by side (stacked on a phone), and a note to go with it. */
-.sec-card > .log-part {
-  margin: 6px 0 0;
-  font-size: var(--type-13);
-  font-weight: 600;
-}
-
+/* Settings → System → Developer: a bundle's own range side by side (stacked on a phone), and a note to go with it. */
 .log-range {
   align-self: stretch;
   display: flex;

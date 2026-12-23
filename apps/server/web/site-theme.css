@@ -1072,8 +1072,6 @@ a.card-title {
 :root:not([data-touch]) .session-title .stop-btn { height: 28px; min-height: 28px; padding: 0 6px; border-radius: var(--corner-block); font-size: var(--type-12); }
 .stop-btn .icon { flex: none; }
 
-.sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
-
 /* Terminate and ··· stand at the end of the row under a pointer, and what it said there gives its place
    whole: never a cut word. So it does when Tab is in the row; focus a click left there isn't somebody at it.
    It keeps its room (and its word for a screen reader), so the title neither moves nor changes its width;

@@ -71,6 +71,6 @@ there right now. Pane mode and resize mode show theirs.
 
 ## KEY-8 · Shortcut table — shipped
 
-⌃⇧/ or Settings → Shortcuts: every command with its binding, where it works
-(When), and whether it is the default; search; rebind any command on this
+⌃⇧/ or Settings → Shortcuts: every command with its keys, where it works in
+their tooltip, *Not available here* on one that can't run now, Reset on one you changed; search; rebind any command on this
 device (`ah.shortcuts.v1`), with conflicts shown.

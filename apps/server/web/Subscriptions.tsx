@@ -80,16 +80,9 @@ export function SubscriptionsPanel() {
 
   return (
     <div className="sec-card" data-confirm>
-      <h2>Chat subscriptions</h2>
-      <p className="hint">
-        Side chat and Review's reviewer talk to these endpoints. A cheaper model can write Review's briefings and re-checks. Keys are stored on this host only, alongside ah's other secrets, and once saved show
-        only their first and last few characters. Pick Claude, OpenAI, Gemini or Muse and ah fills in the rest; Other takes any OpenAI-compatible API, such as Grok, DeepSeek or Ollama.
-      </p>
-      {list && list.length > 1 && (
-        <p className="hint">
-          The <b>active</b> one answers everywhere you haven't picked another. A side chat or Review thread can switch from its own menu and keeps that pick.
-        </p>
-      )}
+      <h2 className="sr-only">Subscriptions</h2>
+      {list && !list.length && !form && <p className="hint">Side chat and Review’s reviewer answer with one of these: Claude, OpenAI, Gemini, or any OpenAI-compatible API. Its key stays on this host.</p>}
+      {list && list.length > 1 && <p className="hint">The active one answers wherever you haven’t picked another.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!list && !error && <Loading />}
       {list && list.length > 0 && (
@@ -122,13 +115,13 @@ export function SubscriptionsPanel() {
                 </span>
               </button>
               <button
-                className="btn small"
+                className="btn ghost small quiet-act"
                 disabled={busy}
                 onClick={() => setForm({ id: s.id, provider: providerFor(s.baseUrl), name: s.name, baseUrl: s.baseUrl, model: s.model, apiKey: '', keyHint: s.keyHint, envName: s.envName ?? '' })}
               >
                 Edit
               </button>
-              <button className="btn ghost small danger" disabled={busy} onClick={() => remove(s)}>
+              <button className="btn ghost small danger quiet-act" disabled={busy} onClick={() => remove(s)}>
                 Delete
               </button>
             </li>

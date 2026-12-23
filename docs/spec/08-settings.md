@@ -3,23 +3,29 @@
 These are the web client's sections. The app has the same ones; there, this device's name is under
 Appearance, and a Mac's Security also runs the host on that Mac (start, stop, Tailscale Serve).
 
-Settings is a page on desktop (section list, each with its icon, beside titled cards) and a sheet
-over the current page on a phone (sections as a sideways tab strip). Sections
+Settings is a page on desktop (the section list beside flat, titled groups of rows) and a sheet
+over the current page on a phone (the same list, going into a section). One order everywhere, by
+what people come for: *This device* (Appearance, Notifications, Shortcuts), then *This host*
+(Agents, Subscriptions, Voice, Environment, Spaces, Hosts, Security, Search, System). Bare
+`#settings` is the first section on a desktop, the list on a phone. Sections
 are addressable (`#settings/<section>`); things that take one click also run
-from the palette's Settings branch (`web/settingsMenu.ts`).
+from the palette's Settings branch (`web/settingsMenu.ts`). What a section is for is said only
+while it's empty; what isn't set up is a line, not a card saying there's none. A row's Edit,
+Remove and the like show under the pointer or the keyboard, and always on touch.
 
 ## SET-1 · Security — shipped
 
 - **This device**: its name (used for Handoff, drafts, presence), Rename,
   Lock now.
 - **Add a device**: create a one-time setup code (10 minutes, once).
-- **Passkeys**: list, remove.
+- **Passkeys**: list, remove. With none, a line under *Other ways in*, as API tokens and the
+  master password are.
 - **Signed-in devices**: list with last use, revoke one (closes its
   terminals), sign out every other device.
 - **Hosts that can reach this one**: machine tokens, revoke.
 - **Master password**: whether one is set (set it on the host only).
 - **Prompt history**: Clear prompt history.
-- **Recent activity**: the audit log, readable.
+- **Recent activity**: the audit log, readable: the last six, then *Show all*.
 - With sign-in off, says so first and hides what doesn't apply.
 
 ## SET-10 · Hosts — shipped
@@ -49,7 +55,8 @@ what's needed when it can't (HTTPS, the home-screen app on iOS).
 ## SET-5 · Agents — shipped
 
 Every agent this host knows: mark, name, command, installed version and what
-changed with it, an **in New session** switch, **Check for updates**;
+changed with it, a switch for whether New session offers it, **Check for updates**; the ones not
+installed folded under a count;
 **Add an agent** (a dropdown of known CLIs on PATH, or any command); remove
 added ones.
 

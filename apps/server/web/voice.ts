@@ -50,7 +50,7 @@ export function readingVoice(model: string, voices: Record<string, string[]>, ke
 }
 
 export const STYLES: { id: VoiceStyle; label: string; summary: string }[] = [
-  { id: 'verbatim', label: 'As Said', summary: 'Your words exactly as the speech model heard them.' },
+  { id: 'verbatim', label: 'As said', summary: 'Your words exactly as the speech model heard them.' },
   { id: 'clean', label: 'Clean', summary: 'Fillers and false starts out, punctuation fixed, your meaning kept.' },
   { id: 'structured', label: 'Structured', summary: 'Clean, and a long message in paragraphs and lists.' },
 ];

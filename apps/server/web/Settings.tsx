@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { Fragment, useEffect, useLayoutEffect } from 'react';
 import { NotifySettings } from './NotifyDialog.tsx';
 import { Security } from './Security.tsx';
 import { SubscriptionsPanel } from './Subscriptions.tsx';
@@ -8,8 +8,7 @@ import { HostsPanel } from './HostsSettings.tsx';
 import { VoicePanel } from './Voice.tsx';
 import type { State } from './api.ts';
 
-// Settings with a side panel: Security, Hosts, Appearance, Shortcuts, Notifications,
-// Subscriptions, Voice, Environment, Spaces, Search, System. Sections are hash-addressable
+// Settings with a side panel (its sections: settingsMenu.ts). Sections are hash-addressable
 // (#settings/subscriptions) so anything in the app can link straight at one.
 import { SearchSettingsPanel } from './SearchSettings.tsx';
 import { AppearancePanel } from './Appearance.tsx';
@@ -18,19 +17,20 @@ import { AgentsPanel } from './AgentsSettings.tsx';
 import { ShortcutsPanel } from './CommandPalette.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
-import { openSection, placeSettingsScroll, SECTIONS, sectionHash, sectionsOf, useSectionPart, type Section } from './settingsMenu.ts';
+import { PageHead } from './PageHead.tsx';
+import { GROUPS, openSection, placeSettingsScroll, sectionHash, sectionsOf, useSectionPart, type Section } from './settingsMenu.ts';
 import { getMode, getPalette } from './theme.ts';
 
 /**
  * `phone`: iOS Settings' shape. Bare #settings is the list of sections, grouped and
  * tiled; a section is a page of its own, named in the sheet's bar with Back to the
- * list (App.tsx). On a desktop bare #settings is Security, beside the section list.
+ * list (App.tsx). On a desktop bare #settings is the first section, beside the same list.
  */
 export function Settings({ onLocked, onNotifyChange, phone = false, features, state }: { onLocked: () => void; onNotifyChange: (active: boolean) => void; phone?: boolean; features?: Record<string, number>; state?: State | null }) {
   const named = useSectionPart();
   const sections = sectionsOf(features);
   const part = sections.some((s) => s.id === named) ? named : null;
-  const section: Section = part ?? 'security';
+  const section: Section = part ?? 'appearance';
 
   // In a narrow desktop window the sections are one row that scrolls: the one you're on stays in view.
   useEffect(() => {
@@ -44,25 +44,25 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
     if (phone) placeSettingsScroll(part);
   }, [phone, part]);
 
-  if (phone && !part) return <SettingsList offered={sections.map((s) => s.id)} />;
+  if (phone && !part) return <SettingsList sections={sections} />;
 
   return (
     <div className={`page settings ${phone ? 'settings-page' : ''}`} data-title="Settings">
-      {!phone && <header className="page-head">
-        <div className="grow">
-          <h1 className="page-title">Settings<span className="period">.</span></h1>
-          <p className="tagline">This host's agents, sessions and server; this device's theme, keys and notifications.</p>
-        </div>
-      </header>}
+      {!phone && <PageHead title="Settings" />}
 
       <div className="settings-body">
         {!phone && <nav className="settings-nav" aria-label="Settings sections" data-rove>
           <Glide match=".nav-item.on" className="side-glide" />
-          {sections.map((s) => (
-            <button key={s.id} className={`nav-item ${section === s.id ? 'on' : ''}`} aria-current={section === s.id ? 'page' : undefined} title={s.detail} onClick={() => go(s.id)}>
-              <Icon name={s.icon} />
-              <span className="grow">{s.label}</span>
-            </button>
+          {GROUPS.map((g) => (
+            <Fragment key={g}>
+              <h2 className="settings-nav-name">{g}</h2>
+              {sections.filter((s) => s.group === g).map((s) => (
+                <button key={s.id} className={`nav-item ${section === s.id ? 'on' : ''}`} aria-current={section === s.id ? 'page' : undefined} title={s.detail} onClick={() => go(s.id)}>
+                  <Icon name={s.icon} />
+                  <span className="grow">{s.label}</span>
+                </button>
+              ))}
+            </Fragment>
           ))}
         </nav>}
 
@@ -73,7 +73,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
           {section === 'shortcuts' && <ShortcutsPanel />}
           {section === 'notifications' && (
             <div className="sec-card">
-              <h2>On this device</h2>
+              <h2 className="sr-only">Notifications</h2>
               <NotifySettings onChange={onNotifyChange} />
             </div>
           )}
@@ -90,11 +90,6 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
   );
 }
 
-// iOS Settings' groups: what this device keeps, then what the host does for every device.
-const GROUPS: { name: string; ids: Section[] }[] = [
-  { name: 'This device', ids: ['appearance', 'shortcuts', 'notifications'] },
-  { name: 'This host', ids: ['security', 'hosts', 'agents', 'subscriptions', 'voice', 'environment', 'spaces', 'search', 'system'] },
-];
 /** Each section's tile, as iOS Settings colors its icons: one saturated color in both themes
  *  (the theme's pastel status colors left a white glyph at 1.7:1 in the dark), each at least
  *  3:1 under white. */
@@ -113,37 +108,28 @@ const TILE: Record<Section, string> = {
   system: '#636b7a',
 };
 
-function SettingsList({ offered }: { offered: Section[] }) {
+function SettingsList({ sections }: { sections: ReturnType<typeof sectionsOf> }) {
   const theme = getMode();
   return (
     <div className="page settings settings-list" data-title="Settings">
-      <header className="page-head">
-        <div className="grow">
-          <h1 className="page-title">Settings<span className="period">.</span></h1>
-          <p className="tagline">This host's agents, sessions and server; this device's theme, keys and notifications.</p>
-        </div>
-      </header>
       {GROUPS.map((g) => (
-        <section key={g.name} className="ios-group">
-          <h2 className="ios-group-name">{g.name}</h2>
+        <section key={g} className="ios-group">
+          <h2 className="ios-group-name">{g}</h2>
           <ul className="ios-list">
-            {g.ids.filter((id) => offered.includes(id)).map((id) => {
-              const s = SECTIONS.find((x) => x.id === id)!;
-              return (
-                <li key={id}>
-                  <button className="ios-row" onClick={() => openSection(id)}>
-                    <span className="ios-tile" style={{ background: TILE[id] }}>
-                      <Icon name={s.icon} size={16} />
-                    </span>
-                    <span className="ios-label">{s.label}</span>
-                    {id === 'appearance' && <span className="ios-value">{theme === 'palette' ? getPalette()?.name : theme[0].toUpperCase() + theme.slice(1)}</span>}
-                    <span className="ios-chevron" aria-hidden>
-                      <Icon name="back" size={16} />
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
+            {sections.filter((s) => s.group === g).map((s) => (
+              <li key={s.id}>
+                <button className="ios-row" onClick={() => openSection(s.id)}>
+                  <span className="ios-tile" style={{ background: TILE[s.id] }}>
+                    <Icon name={s.icon} size={16} />
+                  </span>
+                  <span className="ios-label">{s.label}</span>
+                  {s.id === 'appearance' && <span className="ios-value">{theme === 'palette' ? getPalette()?.name : theme[0].toUpperCase() + theme.slice(1)}</span>}
+                  <span className="ios-chevron" aria-hidden>
+                    <Icon name="back" size={16} />
+                  </span>
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       ))}

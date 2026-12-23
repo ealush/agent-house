@@ -183,8 +183,8 @@ recording may take four minutes to arrive.
   words as the speech subscription heard them; if that fails too, the device's own
   hearing. A toast says when it fell back. There's no undo for a cleanup.
 - **Web app**: Settings → Voice (`web/Voice.tsx`) sets the same host settings as the app's
-  page: Hears You, Tidy Up and Style, Language, Words to Spell Right, the microphone, and
-  Read Aloud (Read By, Model, Voice, Narration, Hear a Sample, playing the app's shipped
+  page, its labels in sentence case: Hears you, Tidy up and Style, Language, Words to spell right,
+  the microphone, and Read aloud (Read by, Model, Voice, Narration, Hear a sample, playing the app's shipped
   samples from `web/public/voice-samples`). A host without `voice` gets a line saying the
   browser writes dictation down. With a speech subscription, the composer's microphone
   records for the host as the app does (`web/hostDictation.ts`, loaded at the first press):
@@ -193,7 +193,7 @@ recording may take four minutes to arrive.
   A batch the host can't hear after two tries isn't lost: a toast offers Try Again (the web
   can't hear a recording itself). Without one, the browser's own speech recognition writes it
   down (`web/dictation.ts`), its words not yet final shown muted above the box; a browser with
-  none (Firefox) gets the mic only through the host. Words as You Speak (Settings → Voice, this
+  none (Firefox) gets the mic only through the host. Words as you speak (Settings → Voice, this
   device's, on by default) puts each batch in at the caret as it's heard and the tidied words in
   its place at the end, unless you edited it (`web/liveWords.ts`, the app's rules); off, it all
   goes in at the caret once you're done. While it listens the session box's foot is the app's
