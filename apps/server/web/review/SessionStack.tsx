@@ -99,7 +99,7 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
   if (!data.branches.length && !commits.length)
     return (
       <div className="panel-body">
-        <p className="panel-msg">No stack here yet. When the agent stacks branches with gh stack, or opens PRs based on each other, they show here as they're made.</p>
+        <p className="panel-msg">No stacked branches yet.</p>
       </div>
     );
 

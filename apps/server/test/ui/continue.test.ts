@@ -72,12 +72,14 @@ test('desktop: Continue in Codex previews what carries over, then opens a Codex 
   await dialog.getByRole('button', { name: 'Continue in Codex' }).click();
   const codex = await until(async () => (await windows(ah)).find((w) => w.agent === 'codex'), 15000, 'codex session');
   await page.waitForFunction((uid) => location.hash.endsWith(uid), codex.uid);
-  const pill = page.locator('.session-pills button.pill', { hasText: 'Claude Code' });
-  await pill.waitFor();
-  assert.match((await pill.getAttribute('title')) ?? '', /Continued from “Login fix” in Claude Code/);
+  // The header has where it works; where it came from is in its menu.
+  const more = page.locator('.session-head').getByRole('button', { name: 'More' });
+  const from = page.getByRole('menuitem', { name: /Continued from Claude Code/ });
   await page.locator('.session-head, header').filter({ hasText: 'Codex' }).first().waitFor().catch(() => {});
   await shot(page, 'continue-3-codex.png');
-  await pill.click();
+  await more.click();
+  assert.match(await from.innerText(), /Login fix/);
+  await from.click();
   await page.waitForFunction((uid) => location.hash.endsWith(uid), claude.uid);
   assert.deepEqual(errors, []);
   await ctx.close();

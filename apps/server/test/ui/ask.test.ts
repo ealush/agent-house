@@ -71,7 +71,8 @@ test('desktop: a question is answered with a click or in words, or closed, and t
   const db = card('Which database');
   await db.waitFor();
   assert.match(await db.innerText(), /one file, and nothing else to run/);
-  assert.match(await db.locator('.meta').innerText(), /until .*Storage layer/s);
+  assert.match(await db.locator('.meta').innerText(), /^Storage layer$/, 'who asks');
+  assert.match(await db.locator('.card-until').innerText(), /^until ./);
   assert.equal(await db.getByRole('button', { name: 'Go ahead' }).count(), 0, 'a question isn’t a go-ahead');
   await shot(page, 'ask-1-inbox.png');
   await db.getByRole('button', { name: 'SQLite' }).click();
