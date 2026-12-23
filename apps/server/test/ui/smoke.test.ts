@@ -1399,8 +1399,9 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
   const [uid, busy] = [await uidOf('zz-idle'), await uidOf('zz-busy')];
   const found: string[] = [];
   for (const [device, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 15 Pro'] }]] as const) {
-    // The page's CSP refuses inline scripts: axe is put in for the check only.
-    const ctx = await browser.newContext({ ...opts, bypassCSP: true });
+    // The page's CSP refuses inline scripts: axe is put in for the check only. Reduced motion: a
+    // heading that fades in as a session finishes would be read half way, in a color it doesn't keep.
+    const ctx = await browser.newContext({ ...opts, bypassCSP: true, reducedMotion: 'reduce' });
     const { page, errors } = await open(ctx);
     const check = async (where: string, scope = 'document') => {
       await page.waitForTimeout(400);
