@@ -390,13 +390,6 @@ button.pill {
 }
 
 /* Working dot. */
-.pulse-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--cyan);
-  animation: ah-pulse var(--dur-breathe) ease-in-out infinite;
-}
 @keyframes ah-pulse {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 1; }
@@ -466,13 +459,6 @@ button.pill {
   gap: 0.25rem 1.25rem;
 }
 
-/* Desktop GUI/Terminal switch: plain underlined labels, like the design. */
-.view-tabs {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem 1.25rem;
-}
-
 /* Narrow (phone): a large title, pink active tab, calmer waiting card. */
 .narrow .page-head .page-title {
   font-size: var(--type-28);
@@ -488,8 +474,7 @@ button.pill {
 /* ---------- motion */
 
 @media (prefers-reduced-motion: reduce) {
-  .glow::before,
-  .pulse-dot {
+  .glow::before {
     animation: none;
   }
   .row,

@@ -1,7 +1,7 @@
 import { inboxTeams, workingSince } from './activity.ts';
 import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { lazyRetry } from './hostReach.ts';
+import { lazyRetry, loadRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { DecisionCard } from './DecisionCard.tsx';
 import { Notices } from './Notices.tsx';
@@ -31,10 +31,28 @@ import { NewButton, SectionLabel } from './PageHead.tsx';
 import { Swipe } from './Swipe.tsx';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
-import { SpaceMenu, SpacePortal, spaceAbilities, type SpaceTool } from './SpacePortal.tsx';
+import type { SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace } from './spacePortal.ts';
 import { newSpace, plainSpaces, spaceOn, useSpaces } from './spaces.ts';
 
+// A Space's page and its menu: a large part of the page that only a Space needs. Asked for at once when the Inbox
+// opens on one (App.tsx keeps the choice), otherwise as soon as the page has nothing else to do.
+type Portal = typeof import('./SpacePortal.tsx');
+let portal: Portal | null = null;
+const loadPortal = () => loadRetry(() => import('./SpacePortal.tsx'), (m) => !!m?.SpacePortal).then((m) => (portal = m));
+try {
+  if (localStorage.getItem('ah.inboxProject')) void loadPortal().catch(() => {});
+} catch {}
+/** Held here, not with Suspense: React keeps a placeholder up for 300 ms, and this is there in a few. */
+function usePortal(wanted: boolean): Portal | null {
+  const [, arrived] = useState<Portal | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
+  useEffect(() => {
+    if (wanted && !portal) loadPortal().then(arrived, setFailed);
+  }, [wanted]);
+  if (failed) throw failed;
+  return portal;
+}
 // Dialogs: loaded when one opens, not with the page.
 const SpaceSettingsDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.SpaceSettingsDialog })));
 // Search's results: asked for once the Inbox is up, so the field's first tap doesn't wait on them.
@@ -151,16 +169,20 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const toolFor = chosen?.name ? `${chosen.host}\n${chosen.name}` : '';
   useEffect(() => setSpaceTool(null), [toolFor]);
   const chosenHostState = chosen ? (hostStateFor?.(chosen.host) ?? all) : all;
-  const spaceMenu = chosen?.name ? (
-    <SpaceMenu
+  const spacePage = usePortal(!!chosen?.name);
+  const spaceMenu = !chosen?.name ? null : !spacePage ? (
+    // Its place is kept until it's here, so nothing in the header moves.
+    <span className={narrow ? 'icon-btn round' : 'icon-btn'} aria-hidden />
+  ) : (
+    <spacePage.SpaceMenu
       spaceName={chosen.name}
       path={chosenSpace?.path ? canonicalProjectPath(chosenSpace.path) : null}
-      abilities={spaceAbilities({ space: chosenSpace, spaceName: chosen.name, host: chosen.host, home: hostHome ? hostHome(chosen.host) : all.home, windows: state.windows, allWindows: all.windows, hostState: chosenHostState })}
+      abilities={spacePage.spaceAbilities({ space: chosenSpace, spaceName: chosen.name, host: chosen.host, home: hostHome ? hostHome(chosen.host) : all.home, windows: state.windows, allWindows: all.windows, hostState: chosenHostState })}
       narrow={narrow}
       onTool={setSpaceTool}
       onSettings={chosenSpace ? () => setSpaceDialog('settings') : undefined}
     />
-  ) : null;
+  );
   // New session, with a Space chosen, starts in its first project (else its own folder) and offers its Chief(s) for supervision.
   const onNew = () => {
     if (!chosen) return openNew(undefined);
@@ -298,6 +320,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     if (focusSearch) field.current?.focus();
   }, [focusSearch]);
   useEffect(() => whenIdle(() => void loadSearch().catch(() => {})), []);
+  useEffect(() => whenIdle(() => void loadPortal().catch(() => {})), []);
   // "/" finds, as in most lists a power user knows (GitHub, Gmail), unless you are typing.
   useEffect(() => {
     const slash = (e: KeyboardEvent) => {
@@ -508,8 +531,9 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           </div>
         );
         if (!chosen || !chosen.name) return sessionContent;
+        if (!spacePage) return null;
         return (
-          <SpacePortal
+          <spacePage.SpacePortal
             space={chosenSpace}
             spaceName={chosen.name}
             host={chosen.host}
@@ -530,7 +554,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             refresh={refresh ?? (async () => null)}
           >
             {sessionContent}
-          </SpacePortal>
+          </spacePage.SpacePortal>
         );
       })()}
     </div>
