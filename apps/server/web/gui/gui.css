@@ -794,7 +794,6 @@
   }
 
   .gui .tool-body :is(.code-copy, .code-run) {
-    background: var(--ground);
     box-shadow: -14px 0 10px -4px var(--ground);
   }
 }
@@ -2314,7 +2313,6 @@
   font-size: var(--type-12);
   color: var(--muted);
 }
-
 
 /* Words selected in a reply: Quote them into the box (the app's Quote in Reply on a selection). Under
    the selection, clear of the browser's own menu above it. */

@@ -438,8 +438,6 @@ html {
 
 .brand-name {
   flex: none;
-  font-weight: 600;
-  font-size: var(--type-15);
 }
 
 .side-host {
@@ -528,18 +526,12 @@ kbd {
   min-height: var(--control);
   padding: 4px 10px;
   border: 0;
-  border-radius: 10px;
   background: none;
   color: var(--muted);
   text-align: left;
 }
 
 :where(:root:not([data-touch])) .nav-item:hover {
-  background: var(--raised);
-  color: var(--text);
-}
-
-.nav-item.on {
   background: var(--raised);
   color: var(--text);
 }
@@ -593,8 +585,6 @@ kbd {
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-12) 10px var(--space-4);
-  font-size: var(--type-12);
-  color: var(--faint);
 }
 
 /* A heading over groups, and the groups' own names under it: the names are quieter than the heading. */
@@ -739,7 +729,6 @@ kbd {
   min-height: var(--control);
   padding: 5px 10px;
   border: 0;
-  border-radius: 10px;
   background: none;
   text-align: left;
   color: var(--muted);
@@ -1007,12 +996,7 @@ kbd {
 }
 
 .empty-state {
-  display: grid;
   justify-items: center;
-  gap: 6px;
-  padding: 32px 16px;
-  text-align: center;
-  color: var(--muted);
 }
 
 .empty-state-icon {
@@ -1035,13 +1019,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: var(--type-12);
   white-space: nowrap;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  color: var(--muted);
 }
 
 .pill.mono {
@@ -1063,23 +1041,6 @@ button.pill {
 :where(:root:not([data-touch])) a.pill:hover {
   color: var(--text);
   border-color: var(--faint);
-}
-
-.pill.waiting {
-  background: var(--accent-bg);
-  border-color: var(--accent-line);
-  color: var(--accent);
-}
-
-.pill.busy {
-  color: var(--run);
-  border-color: color-mix(in srgb, var(--run) 25%, transparent);
-}
-
-.pill.attention {
-  color: var(--done);
-  background: color-mix(in srgb, var(--done) 8%, transparent);
-  border-color: color-mix(in srgb, var(--done) 25%, transparent);
 }
 
 /* ---------- chips */
@@ -1150,14 +1111,6 @@ button.pill {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 26px 0 10px;
-  font-size: var(--type-13);
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.section-label.first {
-  margin-top: 0;
 }
 
 /* A long project name keeps its heading to one line. */
@@ -1175,14 +1128,6 @@ button.pill {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.section-label.waiting {
-  color: var(--accent);
-}
-
-.section-label.busy {
-  color: var(--run);
 }
 
 /* Decisions: one column, each as tall as what it asks. */
@@ -1324,10 +1269,6 @@ a.side-session {
   border-bottom: 1px solid var(--line);
   background: none;
   text-align: left;
-}
-
-:where(:root:not([data-touch])) .row:hover {
-  background: var(--raised);
 }
 
 .row .name {
@@ -2084,7 +2025,6 @@ a.side-session {
 .tabs {
   display: flex;
   align-items: center;
-  gap: 2px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--line);
 }
@@ -2366,11 +2306,6 @@ a.side-session {
   position: relative;
 }
 
-.tabbar button.on {
-  background: var(--raised);
-  color: var(--text);
-}
-
 .tabbar .tab-icon {
   position: relative;
   display: grid;
@@ -2508,12 +2443,6 @@ a.side-session {
 
 :where(:root:not([data-touch])) .btn:hover {
   border-color: var(--faint);
-}
-
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
 }
 
 :where(:root:not([data-touch])) .btn.primary:hover {
@@ -3768,7 +3697,6 @@ a.btn {
 .toast-stack[data-corner] .toast-text {
   flex: 1;
 }
-
 
 .toast {
   display: flex;
@@ -5504,12 +5432,6 @@ a.btn {
 
 .notify-off > span {
   flex: 1 1 220px;
-}
-
-/* A setting chip's name, quieter than its value (the design system's Chip). */
-.chip-key {
-  color: var(--muted);
-  font-weight: 400;
 }
 
 /* A toggle drawn as an icon says when it is on. */
@@ -7353,9 +7275,7 @@ ul.queue-items {
   flex: 0 1 auto;
   min-height: 40px;
   width: min(calc(var(--measure-prose) - 24px), calc(100% - 24px));
-  margin: 0 auto -12px;
   max-height: min(25dvh, 180px);
-  background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
@@ -7397,7 +7317,6 @@ ul.queue-items {
   color: color-mix(in srgb, var(--text) 64%, transparent);
   opacity: 1;
 }
-
 
 .composer.mobile .composer-files {
   padding: 2px 6px 8px;
@@ -10095,10 +10014,6 @@ li:first-child > .palette-section {
   cursor: default;
 }
 
-.pill.ended {
-  color: var(--faint);
-}
-
 .chip.xl {
   width: 56px;
   height: 56px;
@@ -11076,9 +10991,7 @@ select:not([multiple]) {
 /* Doubled class: these beat the site theme's own active backgrounds. */
 .glides.glides > button.on,
 .glides.glides > .nav-item.on,
-.glides.glides .side-session.on,
-.glides.glides > .tab-underline[aria-selected='true'],
-.glides.glides > .tab-underline[aria-pressed='true'] {
+.glides.glides .side-session.on {
   background-color: transparent;
   box-shadow: none;
 }
@@ -11093,10 +11006,6 @@ select:not([multiple]) {
 .side-glide {
   border-radius: var(--corner-row);
   background: color-mix(in srgb, var(--text) 10%, transparent);
-}
-
-.glide.underline {
-  box-shadow: inset 0 -2px 0 var(--brand);
 }
 
 .glide.thumb {
@@ -13557,8 +13466,7 @@ button.note-went {
 }
 .space-kind-pill,
 .chief-badge,
-.chief-tag,
-.space-root-chip {
+.chief-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -13574,11 +13482,6 @@ button.note-went {
 .chief-badge {
   color: var(--accent);
   border-color: var(--accent);
-}
-.space-root-chip {
-  font-family: var(--mono);
-  font-weight: 500;
-  color: var(--muted);
 }
 .space-portal-path {
   font-size: var(--type-12);
@@ -13883,11 +13786,6 @@ button.note-went {
   color: var(--muted);
   border: 1px solid var(--line);
   flex-shrink: 0;
-}
-.space-prio.p0,
-.space-prio.p1 {
-  color: var(--danger);
-  border-color: currentColor;
 }
 .space-task-info {
   flex: 1;
@@ -14250,9 +14148,6 @@ button.note-went {
   overflow-y: auto;
   box-shadow: none;
   border: 1px solid var(--line);
-}
-.space-project-chip {
-  color: var(--text);
 }
 
 /* A session's source control (scm.tsx): faint, beside its other marks. */
