@@ -39,6 +39,16 @@ struct SpaceMenu: View {
         !SpacePortalLogic.chiefsInSpace(hub.rows, spaceName: project.name, spacePath: spacePath, host: project.host, home: hostState?.home).isEmpty
     }
 
+    /// The same as plain entries, for a bar that isn't SwiftUI's (the Mac window's).
+    var entries: [[(title: String, symbol: String, run: @MainActor () -> Void)]] {
+        var first = tools.map { tool in (title: tool.label, symbol: tool.symbol, run: { @MainActor [scene, project] in scene.sheet = .spacePortal(project, tool) }) }
+        if supportsSpaceContext || space?.kind == .space { first.append(("Context", "doc.text.magnifyingglass", { [scene, project] in scene.sheet = .spaceContext(project) })) }
+        var second: [(title: String, symbol: String, run: @MainActor () -> Void)] = []
+        if startsChief { second.append((hasChief ? "Another Chief of Staff…" : "Start Chief of Staff…", "crown", { [scene, project] in scene.sheet = .startChief(project) })) }
+        if space != nil { second.append(("Space Settings…", "gearshape", { [scene, project] in scene.sheet = .spaceSettings(project) })) }
+        return [first, second].filter { !$0.isEmpty }
+    }
+
     var body: some View {
         Menu {
             Section(displayPath ?? project.name) {

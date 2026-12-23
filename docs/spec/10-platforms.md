@@ -196,3 +196,22 @@ Hyprland.
 Every control is named; focus is managed after every action (KEY-6); reduced
 motion removes transitions; Reduce Transparency and Increase Contrast make
 glass solid; light-theme secondary text meets AA (tested).
+
+## PLT-8 · Mac app (native)
+
+The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
+
+- **One bar.** Each window has one toolbar, and no page draws a header under it.
+  Over the sidebar: Show/Hide Sidebar. Past the divider: what the window shows,
+  then that page's own actions, and New last, the same on every page (click: New
+  Session; its arrow: a note, a review, a Space, a window).
+  - A page says its name. A session says its agent, title and state, with its
+    project and branch in one quiet line; idle says nothing. A note says where
+    it's kept, and how it syncs only when that's news.
+  - Inbox: what it shows and how it's grouped. Review: Start a Review. Session:
+    Messages or Terminal, a red shield while its permissions are dangerous,
+    Review, the side panel, and ··· for the rest (its Space, its Chief of Staff,
+    splits, a new window). New Session: Cancel.
+  - Search is the sidebar's field; it's in the bar only while the sidebar is hidden.
+  - In a split each pane keeps its own small header, and the bar has no title.
+- Every control's tooltip names its keys. No keycaps rest on a button.

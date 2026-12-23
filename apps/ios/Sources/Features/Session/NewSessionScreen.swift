@@ -615,7 +615,9 @@ struct NewSessionScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            #if !targetEnvironment(macCatalyst)
             if !inNavigationBar { header }
+            #endif
             conversation
                 .frame(maxHeight: .infinity)
                 // The / @ # suggestions or dictation's word just above the box, over the stage, as

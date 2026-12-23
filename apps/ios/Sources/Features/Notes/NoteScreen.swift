@@ -23,6 +23,15 @@ struct NoteScreen: View {
     /// How much of the text's foot the floating bar covers: the text scrolls up past it.
     private var floor: CGFloat { max(0, textBottom - barTop) }
 
+    /// The Mac's window bar has the title, where it's filed and its actions (`MacWindowToolbar`).
+    private var inWindowBar: Bool {
+        #if targetEnvironment(macCatalyst)
+        return pane == nil
+        #else
+        return false
+        #endif
+    }
+
     private var notes: NotesModel { scene.notes }
     private var id: String? { NoteKey.id(notes.current(key)) }
 
@@ -45,7 +54,7 @@ struct NoteScreen: View {
 
     private func content(id: String, summary: NotesModel.Summary, doc: NoteDocument) -> some View {
         VStack(spacing: 0) {
-            if !inNavigationBar {
+            if !inNavigationBar && !inWindowBar {
                 NoteHeader(scene: scene, id: id, summary: summary, doc: doc, compact: compactHeader, pane: pane)
             }
             if summary.sync == .conflict { NoteConflictBar(scene: scene, id: id) }
@@ -85,6 +94,11 @@ struct NoteScreen: View {
                     }
                 }
             }
+        }
+        .alert("Rename Note", isPresented: Binding(get: { inWindowBar && scene.renamingNote == id }, set: { if !$0 { scene.renamingNote = nil } })) {
+            NoteRenameFields(scene: scene, id: id)
+        } message: {
+            Text("Leave it empty to use the first line.")
         }
         // A Markdown file it links reads as a page.
         .markdownDocument($document) { [api = doc.api] path in
@@ -308,6 +322,25 @@ private struct NoteHeader: View {
         guard scene.renamingNote == id else { return }
         scene.notes.rename(id, to: name)
         scene.renamingNote = nil
+    }
+}
+
+/// A note's new name, asked in an alert where the window's bar has its title.
+private struct NoteRenameFields: View {
+    let scene: SceneModel
+    let id: String
+    @State private var name: String
+
+    init(scene: SceneModel, id: String) {
+        self.scene = scene
+        self.id = id
+        _name = State(initialValue: scene.notes.note(id)?.title ?? "")
+    }
+
+    var body: some View {
+        TextField("Title", text: $name)
+        Button("Rename") { scene.notes.rename(id, to: name) }.keyboardShortcut(.defaultAction)
+        Button("Cancel", role: .cancel) {}
     }
 }
 
