@@ -842,7 +842,7 @@ extension Chord {
 final class MainSplitController: UISplitViewController, UISplitViewControllerDelegate, UINavigationControllerDelegate, UITabBarControllerDelegate {
     private unowned let root: SceneRootController
     private var scene: SceneModel { root.scene }
-    private let tabBar = UITabBarController()
+    private let tabBar = PhoneTabBarController()
     private var navs: [String: UINavigationController] = [:]
     private var awaitingTransition = false
     private lazy var searchPage: SearchTabController = {
@@ -935,6 +935,7 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
             let waiting = hub.needsYou
             tabBar.tab(forIdentifier: "inbox")?.badgeValue = waiting > 0 ? "\(waiting)" : nil
         }
+        tabBar.theme = root.theme.theme(scene.app.preferences.appearance)
         if scene.narrow { syncPhone() }
     }
 

@@ -136,6 +136,22 @@ struct Theme: Hashable, Sendable {
     var uiAccent: UIColor { uiPair(\.accent) }
     /// The ground for UIKit's own views (the window behind everything).
     var uiBackground: UIColor { uiPair(\.background) }
+    /// Under a control that floats over the page as glass: solid, so no text reads through it
+    /// if the glass isn't drawn.
+    var uiPlatter: UIColor {
+        func tone(_ palette: ThemePalette) -> UIColor { .cached(hex: palette.isDark ? palette.raised : palette.surface) }
+        if followsSystem { return UIColor { tone($0.userInterfaceStyle == .dark ? .dark : .light) } }
+        return tone(palette)
+    }
+    /// Its edge, on the page and on that ground: opaque, as it's a ring around the ground. Stronger
+    /// with Increase Contrast.
+    var uiPlatterEdge: UIColor {
+        let palette = palette, follows = followsSystem
+        return UIColor { traits in
+            let shown: ThemePalette = follows ? (traits.userInterfaceStyle == .dark ? .dark : .light) : palette
+            return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high))
+        }
+    }
     /// A warning for UIKit's own controls (a bar button's glyph).
     var uiDanger: UIColor { uiPair(\.danger) }
     /// A status word's color for UIKit text (a bar's subtitle); nil where it rests (idle).

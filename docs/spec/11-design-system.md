@@ -90,6 +90,11 @@ ground, pink cursor) use the same values.
 - **Elevation**: two steps (`--elev-1` menus, popovers, toasts; `--elev-2`
   dialogs); one scrim.
 - Reduce Transparency / Increase Contrast: glass turns solid.
+- **A phone's tab bar has a ground of ours under the system's glass** (`PhoneTabBarController`): the
+  tabs' capsule and Search's circle each stand on the raised tone (light: the surface) with a 1 pt
+  edge, stronger with Increase Contrast. It's solid, so nothing scrolled under the bar reads through
+  it, and the bar keeps its shape if the glass isn't drawn. The platters are found by place and
+  shape; a bar built another way is left as the system draws it, and the log says so.
 
 ## DS-5 · Motion
 
