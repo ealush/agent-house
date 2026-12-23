@@ -3,6 +3,7 @@ import { api, type SearchStatus } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { every } from './poll.ts';
 import { Loading } from './states.tsx';
+import { clock } from './dates.ts';
 
 // Content search controls (issue #9): what is indexed, and the off switch
 // that deletes the index. The index lives on this host only; the text in it
@@ -64,7 +65,7 @@ export function SearchSettingsPanel() {
                 {status.building
                   ? `Indexing… ${status.sourcesIndexed} of ${status.sourcesKnown} sources so far, ${status.entries} entries.`
                   : `${status.entries} entries indexed (${status.transcriptEntries} from transcripts, ${status.chatEntries} from chats) across ${status.sourcesIndexed} sources.`}
-                {status.lastBuiltAt ? ` Last pass ${new Date(status.lastBuiltAt).toLocaleTimeString()}.` : ''}
+                {status.lastBuiltAt ? ` Last pass ${clock(new Date(status.lastBuiltAt))}.` : ''}
               </p>
               <button className="btn" disabled={busy} onClick={() => void rebuild()}>
                 Rebuild index

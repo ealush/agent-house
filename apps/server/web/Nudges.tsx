@@ -1,15 +1,16 @@
 import { memo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { kit, nudges, type Nudge } from './attention.ts';
+import { keepPlaced, outward, place } from './corner.ts';
 import { Icon } from './icons.tsx';
 
-// Nudges, as the app's (Overlays.swift NudgeStack): a card at the top for a session you aren't
+// Nudges, as the app's (Overlays.swift NudgeStack): a card for a session you aren't
 // looking at that just started needing you or finished, with Open and ×. Up to three, newest
 // last; a finished one goes by itself after a while; a swipe up or sideways (or ×) puts one away,
 // with Undo. Said aloud already (attention.ts), so the cards themselves stay quiet. The page's
 // own parts come in attention.ts's `kit`, for the reason given there.
 
-/** A finished nudge stays this long (the app's six seconds). */
-const FINISHED_MS = 6000;
+/** A finished nudge stays this long; one that needs you stays until it doesn't. */
+const FINISHED_MS = 4000;
 
 export const Nudges = memo(function Nudges() {
   const all = useSyncExternalStore(nudges.subscribe, nudges.get);
@@ -19,17 +20,14 @@ export const Nudges = memo(function Nudges() {
   useEffect(() => {
     const el = stack.current;
     if (!el || !all.length) return;
-    const bars = [...document.querySelectorAll<HTMLElement>('.mobile-session-chrome, .session-head')]
-      .filter((h) => h.checkVisibility?.() !== false)
-      .map((h) => h.getBoundingClientRect())
-      // At the top of the page: below a phone's status bar (a notch's is ~60 px) counts.
-      .filter((r) => r.height > 0 && r.top < 120);
-    el.style.top = bars.length ? `${Math.round(Math.max(...bars.map((r) => r.bottom)) + 8)}px` : '';
+    place(el);
     try {
       el.hidePopover?.();
       el.showPopover?.();
     } catch {}
   }, [all]);
+  const some = all.length > 0;
+  useEffect(() => (some ? keepPlaced(() => stack.current) : undefined), [some]);
   const newest = all.at(-1);
   const felt = useRef(0);
   useEffect(() => {
@@ -62,7 +60,7 @@ function NudgeCard({ n }: { n: Nudge }) {
     return () => window.clearTimeout(t);
   }, [n]);
 
-  // Swiped away: up or sideways, from anywhere on it but its buttons (toast.tsx's physics).
+  // Swiped away: sideways or off its own edge, from anywhere on it but its buttons (toast.tsx's physics).
   const drag = useRef<InstanceType<typeof Drag> | null>(null);
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || (e.target as Element).closest('button')) return;
@@ -73,9 +71,9 @@ function NudgeCard({ n }: { n: Nudge }) {
     const d = drag.current;
     if (!d || !el.current) return;
     d.move(e.clientX, e.clientY, e.timeStamp);
-    const up = Math.min(0, d.dy);
-    el.current.style.transform = `translate3d(${d.dx}px, ${up}px, 0)`;
-    el.current.style.opacity = String(1 - Math.min(0.8, Math.max(Math.abs(d.dx) / 240, -up / 80)));
+    const out = outward(el.current, d.dy);
+    el.current.style.transform = `translate3d(${d.dx}px, ${out}px, 0)`;
+    el.current.style.opacity = String(1 - Math.min(0.8, Math.max(Math.abs(d.dx) / 240, Math.abs(out) / 80)));
   };
   const onUp = (e?: React.PointerEvent) => {
     const d = drag.current;
@@ -84,9 +82,9 @@ function NudgeCard({ n }: { n: Nudge }) {
     if (!d || !node) return;
     const v = d.velocity(e?.timeStamp);
     const sideways = Math.abs(project(d.dx, v.x)) > node.offsetWidth * 0.4;
-    const upward = project(Math.min(0, d.dy), Math.min(0, v.y)) < -40;
-    if (sideways || upward) {
-      const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : 'translate3d(0, -120%, 0)';
+    const off = Math.abs(project(outward(node, d.dy), outward(node, v.y))) > 40;
+    if (sideways || off) {
+      const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : `translate3d(0, ${outward(node, 1) ? 120 : -120}%, 0)`;
       settle(node, { transform: to, opacity: '0' }, { speed: Math.abs(sideways ? v.x : v.y), distance: node.offsetWidth }).finished.then(
         () => put(n),
         () => put(n),

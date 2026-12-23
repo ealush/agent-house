@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, webkit, devices, type Browser, type Page } from 'playwright-core';
+import { ownPageOnly } from './ownPage.ts';
 import { readPixels } from './paint.ts';
 
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -21,6 +22,7 @@ let browser: Browser;
 
 before(async () => {
   if (skip) return;
+  ownPageOnly('it paints the styles in web/ (AH_GLASS_CSS_REF takes those of a commit)');
   browser = wk ? await webkit.launch({ executablePath: wk }) : await chromium.launch({ executablePath: chrome });
   if (shots) mkdirSync(shots, { recursive: true });
 });
@@ -92,10 +94,13 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-test('sidebar filters its backing layer without trapping fixed menus', { skip, timeout: 30_000 }, async () => {
+test('the sidebar slid over the page filters its backing layer without trapping fixed menus', { skip, timeout: 30_000 }, async () => {
   const { context, page } = await fixture('dark');
   await page.locator('.sample').evaluate((el) => {
     el.className = 'sidebar sample';
+    // Beside the page it's solid ground (docs/spec/10-platforms.md); over it, glass. The parent only names it.
+    el.parentElement!.classList.add('side-over');
+    el.parentElement!.style.cssText += ';position:relative;display:block;animation:none;';
     el.innerHTML = '<span>Sessions</span><div class="test-menu" style="position:fixed;top:300px;left:320px;width:32px;height:32px">Menu</div>';
   });
   const filter = await page.locator('.sidebar').evaluate((el) => ({ parent: getComputedStyle(el).backdropFilter, backing: getComputedStyle(el, '::before').backdropFilter }));

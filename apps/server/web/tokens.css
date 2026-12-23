@@ -42,6 +42,7 @@
   --accent-ink: #ffffff;
   --accent-bg: rgba(233, 30, 99, 0.12);
   --accent-line: rgba(233, 30, 99, 0.45);
+  /* What waits on you: the ground and edge of its card, and the quieter one of its line. */
 
   /* status */
   --run: #4dd9ea; /* working */
@@ -77,6 +78,7 @@
   --glass-rim: linear-gradient(150deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.1) 28%, rgb(255 255 255 / 0.04) 62%, rgb(255 255 255 / 0.26));
   --glass-fill: var(--glass-sheen), linear-gradient(var(--glass-tint), var(--glass-tint));
   --glass-depth: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 rgb(0 0 0 / 0.16);
+  --glass-bar-fill: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--surface) 93%, transparent), color-mix(in srgb, var(--surface) 93%, transparent));
   --glass-panel: color-mix(in srgb, var(--surface) 78%, transparent);
   --glass-panel-fill: var(--glass-sheen), linear-gradient(var(--glass-panel), var(--glass-panel));
   --glass-sheet: color-mix(in srgb, var(--surface) 84%, transparent);
@@ -107,6 +109,22 @@
   --ui: 'Rubik Variable', 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'JetBrainsMono Nerd Font', 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
+  /* space: the only steps between and inside things. Inside a group is always tighter than
+     between groups (docs/spec/11-design-system.md DS-3). */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+
+  /* measure: how wide a page's content runs before a wide window becomes air at its sides.
+     Prose (a transcript, a note) and lists (rows, settings, forms); a page sets
+     --page-measure to one of them, or to its own when it has a second pane. */
+  --measure-prose: 740px;
+  --measure-list: 920px;
+
   /* shape: radius-xs 4 · sm 6 · md 10 · lg 12 · xl 16 · field 22 · full 999 */
   --radius-xs: 4px; /* keycaps, inline code */
   --radius-sm: 6px; /* code blocks inside cards */
@@ -116,6 +134,18 @@
   --radius-field: 22px; /* the composer's one field of glass (the app's ComposerBox corner) */
   --radius-full: 999px; /* pills, chips, segmented controls, glass buttons */
 
+  /* corners by what a thing is; a finger's are under (pointer: coarse). Inside another corner:
+     that one less the gap between them. */
+  --corner-card: 16px; /* a request that waits on you */
+  --corner-button: 10px; /* a button with words; an icon's is --corner-icon */
+  --corner-icon: 10px;
+  --corner-row: 10px; /* the row you're on, or point at */
+  --corner-field: 12px;
+  --corner-menu: 14px; /* its rows: --corner-row */
+  --corner-code: 12px;
+  --corner-composer: 24px;
+  --corner-sheet: 20px;
+
   /* motion (web/motion.ts has the same values for script): a curve and two speeds for
      state changes and arrivals; an iPhone sheet's curve for what slides in from an edge;
      a fade for what Reduce Motion keeps; and the app's springs (Style.swift .snappy,
@@ -124,6 +154,7 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur-1: 120ms; /* state changes */
   --dur-2: 200ms; /* arrivals */
+  --dur-resolve: 140ms; /* the working ring closing into the finished dot */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-sheet: 280ms; /* a sheet or panel sliding in or out (sheet.tsx dismisses in it too) */
   --dur-fade: 150ms; /* what Reduce Motion keeps: fades, a quick appearance */
@@ -183,6 +214,10 @@
      control's target to it without taking the room) */
   --hit: 32px;
 
+  /* a control's height and a list row's: a pointer's here, a finger's under (pointer: coarse) */
+  --control: 32px;
+  --row: 36px;
+
   /* materials: what glass a surface is, each resolving Reduce Transparency, Increase
      Contrast and browsers without backdrop compositing (below) in one place. Chrome is
      the floating bars and buttons, panel the sidebar and popovers, sheet the dialogs and
@@ -204,6 +239,17 @@
   --safe-pad: max(calc(var(--safe-bottom) - 14px), 0px);
 
   color-scheme: dark;
+}
+
+/* What a finger presses is rounder. By the device, not by the last pointer (data-touch): a button
+   doesn't change its shape when you go from an iPad's trackpad to its screen. */
+@media (pointer: coarse) {
+  :root {
+    --corner-card: 20px;
+    --corner-button: 999px;
+    --corner-icon: 999px;
+    --corner-row: 14px;
+  }
 }
 
 /* ---------- light */
@@ -306,6 +352,7 @@
     --glass-tint: var(--raised);
     --glass-panel: var(--raised);
     --glass-sheet: var(--raised);
+    --glass-bar-fill: linear-gradient(var(--raised), var(--raised));
     --glass-blur: none;
     --glass-sheen: linear-gradient(transparent, transparent);
     --glass-depth: 0 0 transparent;
@@ -319,6 +366,7 @@
     --glass-tint: var(--raised);
     --glass-panel: var(--raised);
     --glass-sheet: var(--raised);
+    --glass-bar-fill: linear-gradient(var(--raised), var(--raised));
     --glass-blur: none;
     --material-scrim-blur: none;
     --glass-sheen: linear-gradient(transparent, transparent);
@@ -331,6 +379,14 @@
 @media (any-pointer: coarse) {
   :root {
     --hit: 44px;
+  }
+}
+
+/* Where a finger is the main pointer (an iPad with a trackpad has both), controls and rows are its size. */
+@media (pointer: coarse) {
+  :root {
+    --control: 44px;
+    --row: 60px;
   }
 }
 
@@ -359,6 +415,7 @@
     --glass-tint: var(--raised);
     --glass-panel: var(--raised);
     --glass-sheet: var(--raised);
+    --glass-bar-fill: linear-gradient(var(--raised), var(--raised));
     --glass-sheen: linear-gradient(transparent, transparent);
   }
 }

@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
-import { captureHistory, capturePane, listWindows, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
+import { captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -182,12 +182,28 @@ function asksOnScreen(tail: string[]): Ask {
 /**
  * A short, stable fingerprint of what a waiting session asks: the same prompt on screen
  * gives the same id, a change to its substantive text or choices a new one. Display
- * countdowns and progress rows aren't part of the question. Opaque to clients.
+ * countdowns and progress rows aren't part of the question, nor is what's ticked in it or
+ * where its cursor is. `asked`: the questions the agent's hook gave, whatever the screen shows
+ * of them. Opaque to clients.
  */
-export function askFingerprint(ask: Ask | null): string | null {
+export function askFingerprint(ask: Ask | null, asked?: Question[]): string | null {
   if (!ask) return null;
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
-  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}`).digest('hex').slice(0, 16);
+  const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
+  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}${rows && `\u0000${rows}`}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * The rows an answer's numbers stand for. The hook's questions, all of them, when the one on
+ * screen is theirs: they stay the same while it's answered and however small the pane is.
+ * Else the rows on screen, which are read whole or not at all (parseQuestionDialog). Without
+ * spaces and with the line under each: a narrower pane wraps a label into it.
+ */
+function askRows({ questions, dialog }: Ask, asked = questions): string {
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  const theirs = asked?.length && (!dialog || asked.some((q) => bare(q.question) === bare(dialog.question)));
+  const shown = theirs ? asked : dialog ? [dialog] : [];
+  return shown.map((q) => [q.question, ...q.options.map((o) => `${o.label}${o.description ?? ''}`)].map(bare).join('\u0001')).join('\u0002');
 }
 
 /**
@@ -735,6 +751,8 @@ const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' :
  * the input lock's waits inside it, so queueing here can't hold that lock up.)
  */
 let reading: Promise<unknown> = Promise.resolve();
+/** The tmux server whose windows the registry has: the last finished read's (its pid; 0 before the first). */
+let lastRead = 0;
 
 export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set()): Promise<WindowView[]> {
   const run = reading.then(() => readWindows(config, viewerMap, registry, launching));
@@ -744,6 +762,8 @@ export function buildWindows(config: Config, viewerMap: Map<string, string[]>, r
 
 async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>): Promise<WindowView[]> {
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
+  const server = serverSeen().pid;
+  const sameServer = server > 0 && server === lastRead;
   const procs = await withArgv(tree, raw.map((w) => w.panePid));
   const forkCounts = new Map<string, number>();
   for (const r of registry.all()) {
@@ -840,7 +860,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let uid = w.uid;
       if (!uid && (launching.has(w.windowId) || [...launching].some((x) => !x.startsWith('@')))) return null;
       if (!uid) {
-        uid = registry.freshId();
+        // One a running session is in keeps that session's uid: a new one would end the session,
+        // and its conversation and queue with it.
+        uid = registry.inWindow(w, sameServer) ?? registry.freshId();
         await setWindowOption(w.windowId, '@ah-uid', uid).catch(() => {});
       }
       alive.add(uid);
@@ -947,7 +969,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ask,
         // Approve / Deny type the preset's keys: never into a sign-in or trust screen.
         answerable: status === 'waiting' && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
-        askId: status === 'waiting' ? askFingerprint(ask) : null,
+        askId: status === 'waiting' ? askFingerprint(ask, hookAsk?.questions) : null,
         viewers,
         devices,
         activity: w.activity,
@@ -986,6 +1008,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
     }),
   );
   registry.reconcile(alive);
+  lastRead = server;
   screenAudit.sweep(waitingEpisodes);
   // Screens of dead windows never change again; drop their clocks.
   const liveIds = new Set(raw.map((w) => w.windowId));

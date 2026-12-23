@@ -113,35 +113,20 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
           </button>
         ) : (
           <span className="chip lg" style={{ '--agent': look(agent).color } as React.CSSProperties}>
-            <AgentLogo id={agent} size={17} />
+            <AgentLogo id={agent} size={22} />
           </span>
         )}
-        {narrow ? (
-          // As a live session's phone header: the title first, the status leading the line under it.
-          <>
-            <div className="session-title">
-              <span className="name static">{item.title}</span>
-              <span className="eyebrow">
-                <span className={pill}>{endedWord}</span>
-                {[agent ? name : 'Shell', item.project, machineNote(item, false)].filter(Boolean).join(' · ')}
-              </span>
-            </div>
-            {reviewPill}
-          </>
-        ) : (
-          <>
-            <div className="session-title">
-              <span className="eyebrow">{[item.project, agent ? name : item.cwd, shortModel(item.model), machineNote(item, false)].filter(Boolean).join(' · ')}</span>
-              <span className="name static">{item.title}</span>
-            </div>
-            <div className="session-pills">
-              <span className={pill} title={cut ? `${interruptedLine(cut)}; it ${wasWord(cut)}` : undefined}>
-                {endedWord}
-              </span>
-              {reviewPill}
-            </div>
-          </>
-        )}
+        {/* As a live session's header: the title and how it stands, then where it worked. */}
+        <div className="session-title">
+          <div className="session-line">
+            <span className="name static">{item.title}</span>
+            <span className={pill} title={cut ? `${interruptedLine(cut)}; it ${wasWord(cut)}` : undefined}>
+              {endedWord}
+            </span>
+          </div>
+          <span className="session-location">{[item.project ?? (agent ? null : item.cwd), agent ? name : 'Shell', shortModel(item.model), machineNote(item, false)].filter(Boolean).join(' · ')}</span>
+        </div>
+        {reviewPill}
         {!narrow && (
           <button className="btn ghost small" onClick={onClose}>
             {closeLabel}

@@ -255,6 +255,15 @@ export class Registry {
     return [...this.records.values()].filter((r) => this.isLocal(r));
   }
 
+  /**
+   * The running session of this machine that's in a tmux window: another host's windows have the
+   * same ids. An id is never given out twice by one tmux server; when it may be another server
+   * now (`sameServer` false), the window must also have been made when the session was.
+   */
+  inWindow(w: { windowId: string; createdAt: number }, sameServer: boolean): string | null {
+    return this.all().find((r) => r.lifecycle === 'live' && r.tmux?.windowId === w.windowId && (sameServer || (w.createdAt > 0 && r.createdAt === w.createdAt)))?.id ?? null;
+  }
+
   /** Every session, on any host: for what names sessions or ranks them (supervision, order, refs). */
   everywhere(): SessionRecord[] {
     return [...this.records.values()];

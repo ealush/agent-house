@@ -696,6 +696,8 @@ function parseV1Dialog(lines: string[]): ScreenQuestion | null {
     if (previews && !line.trim()) continue; // the box's own rows, and its notes line
     const m = line.match(ROW);
     if (m) {
+      // Its first rows scrolled off: a row's place here wouldn't be the number that picks it.
+      if (Number(m[2]) !== options.length + 1) return null;
       if (m[3] !== undefined) multiSelect = true;
       if (m[1]) cursor = Number(m[2]);
       if (/^Type something\.?$/.test(m[4])) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leafCount, resolveTree, searchTree, type PaletteNode } from '../web/palette.ts';
+import { resolveTree, searchTree, type PaletteNode } from '../web/palette.ts';
 
 const all = () => true;
 const none = async () => [] as PaletteNode[];
@@ -44,10 +44,10 @@ test("Go to has Search and no History: History lives in Search", async () => {
   assert.equal(searchTree(tree, 'history')[0]?.node.command, 'go-search');
 });
 
-test('a category counts the commands under it', async () => {
+test('a category holds its commands', async () => {
   const tree = await resolveTree(undefined, { active: all, provide: none });
   const move = tree.children!.find((c) => c.key === 'workspace')!.children!.find((c) => c.key === 'move')!;
-  assert.equal(leafCount(move), 4);
+  assert.equal(move.children!.filter((c) => c.command && !c.children).length, 4);
 });
 
 test('a name match stays above a match on a related word', async () => {

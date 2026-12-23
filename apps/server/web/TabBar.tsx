@@ -44,7 +44,7 @@ function tabAt(bar: DOMRect, tabs: { left: number; right: number }[], x: number,
  * focuses a field there: iOS Safari raises the keyboard for no other focus). More opens its
  * menu (`more`) as a sheet over the bar.
  */
-/** `shown`: the tab you're on ('search' for Search). `badges`: a count on a tab's icon (sessions that need you, layers waiting on your review); none at 0. */
+/** `shown`: the tab you're on ('search' for Search). `badges`: a count on a tab's icon (what needs you, on the Inbox's); none at 0. */
 export function TabBar({ shown, badges, onPick, onSearch, more }: { shown: Tab | 'search'; badges: Partial<Record<Tab, number>>; onPick: (tab: Tab) => void; onSearch: () => void; more: MenuEntry[] }) {
   const moreButton = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
