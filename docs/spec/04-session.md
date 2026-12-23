@@ -96,7 +96,7 @@ older pages on demand). Same live session; switching views restarts nothing.
   margin beside the first line. Messages are 24 px apart, parts of one 12. What a
   message offers (copy, more, restore, its time) shows in the gap under it on a
   pointer's rest or the keyboard's focus, so nothing moves; a finger has it, and the
-  time, in the message's menu. A turn ends with one line: "Done in 14s" and when.
+  time, in the message's menu. A turn ends with when it did; how long it took is in the message's menu.
 - **Tables** wrap; one still too wide scrolls inside itself. On a phone, one whose
   columns don't fit side by side is stacked: each row a block, each cell with its
   column's name (`TableBox.tsx`), so no column is ever cut off. Where the names stand over their
@@ -187,7 +187,7 @@ edit, a question) marks the call it is about.
   from the message that started the turn, through its waits and its questions, the
   same on every device and after a reload. The box reads the same answer
   (`web/turn.ts`), so the two never disagree. The turn over with agents it
-  started still at work: "Working in the background · 2 subagents", no "Done in"
+  started still at work: "Working in the background · 2 subagents", no end time
   yet, and the box sends (there is no turn to wait for, or to stop).
 - **Nothing to touch**: the host pings its streams; one that goes silent without
   closing (a laptop that slept, a tunnel gone) is opened again within 40 s.
@@ -220,7 +220,8 @@ edit, a question) marks the call it is about.
   run time is "Ran a script".
 - **Hide steps** (per device): tool calls and thinking fold to one line per
   run, so the conversation reads as prose.
-- **Message rail**: a tick per message you sent on the left edge; the lit one
+- **Message rail**: nothing at rest. With a pointer at the left edge, the keyboard on it, or a
+  finger's scroll: a tick per message you sent, and "3 of 7" with its first words; the lit one
   is the turn in view; press and slide to jump. On a phone it
   keeps to the gutter.
 - **Jump to latest**: a round arrow at the column's end, over the box; "New" beside it when

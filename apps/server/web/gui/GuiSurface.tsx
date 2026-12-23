@@ -214,22 +214,16 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
   return (
     <div className={`msg agent${groups[0] && 'steps' in groups[0] ? ' steps-first' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
       <span className="chip sm" style={{ '--agent': look(agent).color } as React.CSSProperties}>
-        <AgentLogo id={agent} size={13} />
+        <AgentLogo id={agent} size={18} />
       </span>
       <div className="turn">
         {groups.map((group, i) => (
           <div key={group.key} data-seq={parseInt(group.key, 10)} className={['steps' in group ? 'steps' : '', parseInt(group.key, 10) > freshAfter ? 'fresh' : ''].join(' ').trim() || undefined}><GroupView group={group} results={results} newest={newest && i === groups.length - 1} /></div>
         ))}
-        {/* Under the last of a turn that ended: how long it took and when (the app's TurnFooter), with the
-            message's actions on the same line. A message without that line shows them in the gap under it. */}
+        {/* Under the last of a turn that ended: when, with the message's actions on the same line (a message
+            without that line shows them in the gap under it). How long it took is in the message's menu. */}
         <div className={`msg-foot${ended ? ' turn-footer' : ''}`} role={ended ? 'group' : undefined} aria-label={ended ? `The agent took ${took(tookMs)}, finished at ${time(endedAt)}` : undefined}>
-          {ended && (
-            <span className="turn-took">
-              <Icon name="check" size={12} />
-              Done in {took(tookMs)}
-            </span>
-          )}
-          {ended && <span className="turn-at" aria-hidden>{time(endedAt)}</span>}
+          {ended && <span className="turn-at" aria-hidden title={`Took ${took(tookMs)}`}>{time(endedAt)}</span>}
           <span className="msg-actions">
             <MsgCopy text={blockText(block)} bare />
             {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
@@ -258,7 +252,7 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
   return (
     <div className={`msg from ${from.kind}`} data-seq={seq} tabIndex={-1}>
       <span className="chip sm" style={{ '--agent': look(from.agent ?? null).color } as React.CSSProperties}>
-        <AgentLogo id={from.agent ?? null} size={13} />
+        <AgentLogo id={from.agent ?? null} size={18} />
       </span>
       <div className="from-card">
         <div className="from-head">
@@ -1061,8 +1055,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const link = linkTo(b);
     const mine = b.kind === 'user';
     const snap = mine ? snapFor.get(b) : undefined;
-    // When it was said: its time shows on a pointer's rest, and here for a finger.
-    const items: MenuEntry[] = 'at' in b && b.at ? [{ section: `${mine ? 'Sent' : 'Said'} at ${time(b.at)}`, id: 'when', items: [] }] : [];
+    // When it was said, and how long its turn took: not on the page, where a time is enough.
+    const ended = turnEnds.get(b);
+    const when = 'at' in b && b.at ? `${mine ? 'Sent' : 'Said'} at ${time(b.at)}${ended ? ` · took ${took(ended.tookMs)}` : ''}` : null;
+    const items: MenuEntry[] = when ? [{ section: when, id: 'when', items: [] }] : [];
     if (text) items.push({ id: 'copy', label: 'Copy', icon: <Icon name="copy" size={15} />, onAction: () => void copyText(text).then((ok) => toast(ok ? 'Copied' : "Couldn't copy")) });
     if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="reply" size={15} />, onAction: () => quote(text) });
     if (text && b.kind === 'agent' && readsAloud) {
