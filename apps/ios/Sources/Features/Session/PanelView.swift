@@ -879,8 +879,8 @@ private struct QueuePanel: View {
                     // Another session's, in its place: whom it's from; it isn't yours to edit or move.
                     if let from = item.from {
                         HStack(spacing: 5) {
-                            AgentMark(agent: from.agent, size: 14)
-                            Text("\(from.title ?? from.session) \(from.what)").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                            FromMark(from: from, size: 14)
+                            Text(from.heading).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
                         }
                     }
                     Text(Uploads.summary(item.text)).lineLimit(4)

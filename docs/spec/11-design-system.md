@@ -372,6 +372,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   agent is doing or asks, 24 where the speaker changes.
 - **One time a turn**: when it finished. How long it took is for a pointer and VoiceOver.
 - **A delegated task opens its agent** with one tap; its details are in its menu.
+- **What ah types itself is ah's** ([gui.md](../gui.md)): on the left under ah's mark, never your bubble,
+  with no session to open. Your answer to a question is a card, "You answered" and the question on one
+  muted line that unfolds, your words always under it. The rest ("Question expired") is a line that
+  unfolds. The queue and search name it the same way.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
   width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table

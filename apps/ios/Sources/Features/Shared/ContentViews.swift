@@ -90,6 +90,11 @@ extension EnvironmentValues {
     }
 }
 
+extension EnvironmentValues {
+    /// The ink of a text's paragraphs, where it isn't the conversation's own.
+    @Entry var proseInk: Color?
+}
+
 /// Parsed GFM drawn natively. Links go through `LinkPolicy`: web links open in the browser,
 /// host paths open through the file API, anything else is refused.
 struct MarkdownView: View {
@@ -318,6 +323,7 @@ private struct ParagraphView: View {
     let inlines: [MarkdownInline]
     @Environment(\.theme) private var theme
     @Environment(\.textMenu) private var textMenu
+    @Environment(\.proseInk) private var ink
 
     var body: some View {
         let images = inlines.compactMap(\.picture)
@@ -328,7 +334,7 @@ private struct ParagraphView: View {
             } else {
                 let direction = Bidi.direction(inlines)
                 InlineText.text(inlines, theme: theme, direction: direction)
-                    .foregroundStyle(theme.text2)
+                    .foregroundStyle(ink ?? theme.text2)
                     .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft)
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))

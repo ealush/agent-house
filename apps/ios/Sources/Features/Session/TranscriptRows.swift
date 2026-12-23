@@ -181,14 +181,18 @@ struct BlockRow: View {
                 }
         case .from(_, _, let at, let parts, let from):
             let text = parts.compactMap { if case .text(let t) = $0 { return t } else { return nil } }.joined(separator: "\n")
-            FromCard(from: from, text: text, at: at, session: session, scene: scene)
-                .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") { scene.copy(text, say: "the message") }
+            Group {
+                if from.isAh { AhSays(from: from, text: text) } else { FromCard(from: from, text: text, at: at, session: session, scene: scene) }
+            }
+            .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { scene.copy(text, say: "the message") }
+                if !from.isAh {
                     Button("Open \(from.title ?? "Session")", systemImage: "arrow.up.right.square") {
                         scene.open(session.sessionKey(for: from.session))
                     }
-                    LinkButtons(place: messagePlace, scene: scene)
                 }
+                LinkButtons(place: messagePlace, scene: scene)
+            }
         case .agent(_, _, _, let items):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(items) { item in
@@ -398,8 +402,6 @@ struct RadialTransferRing: View {
     }
 }
 
-/// Your message: right-aligned, what you attached over your words as tiles that open (a
-/// picture pasted into the agent's own terminal among them).
 /// What the host typed into this session for another session, or about one (`FeedBlock.from`,
 /// the host's `server/envelope.ts`): theirs, on the left, under its agent's mark and its name,
 /// which opens it. Never your bubble. The host's events about a session ("finished its turn")
@@ -479,17 +481,146 @@ struct FromCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        // What folds stays inside the card: unclipped, it slid over the head and past the edge.
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .environment(\.theme, theme.inOther)
-        .background(theme.other, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .modifier(FromEdge())
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
         .accessibilityIdentifier("from-card")
     }
 }
 
+/// What ah typed into this session itself (`MessageFrom.isAh`), on the left under ah's own mark, with
+/// no session to open. Your answer to the session's question is a card: which question, on a line
+/// that unfolds, and what you said, always there to read. The rest (a question that expired, a note
+/// that it was interrupted) is a line that unfolds to the words.
+struct AhSays: View {
+    let from: MessageFrom
+    let text: String
+    @State private var open = false
+    @Environment(\.theme) private var theme
+    @Environment(\.rowWillResize) private var rowWillResize
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    private static let mark: CGFloat = 16
+
+    private var answer: Bool { from.isAnswer }
+    /// The question it's about, or its first line. An answer's words are under it already.
+    private var about: String { from.question ?? (answer ? "" : from.peek(text)) }
+    private var spoken: String { from.asked ?? about }
+    /// At the largest text sizes the two don't fit beside each other.
+    private var stacked: Bool { typeSize.isAccessibilitySize }
+
+    var body: some View {
+        if answer {
+            content
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+                .modifier(FromEdge())
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                rowWillResize?()
+                open.toggle()
+            } label: { head }
+            .buttonStyle(.plain)
+            .accessibilityLabel(about.isEmpty ? from.ahLabel : "\(from.ahLabel): \(spoken)")
+            .accessibilityValue(open ? "Unfolded" : "Folded")
+            .accessibilityHint(open ? "Folds it" : answer ? "Shows the whole question" : "Shows all of it")
+            if answer, open, !about.isEmpty {
+                AskWords.text(about, theme, style: .footnote)
+                    .font(.ah(.footnote))
+                    .foregroundStyle(theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
+                    .accessibilityHidden(true)
+            }
+            if answer || open {
+                MarkdownView(text, compact: true, keepingLineBreaks: true)
+                    .environment(\.proseInk, answer ? theme.text : theme.muted)
+                    // Under the words of the line, past its mark.
+                    .padding(.leading, answer ? 0 : AgentMark.side(Self.mark, scale: scale) + 8)
+                    .padding(.bottom, answer ? 0 : 6)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ah-says")
+    }
+
+    private var head: some View {
+        HStack(alignment: stacked ? .firstTextBaseline : .center, spacing: 8) {
+            AhGlyph(size: Self.mark)
+            if stacked {
+                VStack(alignment: .leading, spacing: 2) { words }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { words }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.down")
+                .font(.ah(.caption))
+                .foregroundStyle(theme.muted)
+                .rotationEffect(.degrees(open ? 180 : 0))
+                .animation(.snappy, value: open)
+        }
+        .padding(.vertical, stacked ? 8 : 0)
+        .frame(minHeight: MacCheck.on ? 32 : 44)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(from.ahLabel).font(.ah(.subheadline)).foregroundStyle(theme.text).lineLimit(stacked ? nil : 1).layoutPriority(1)
+        if !open, !about.isEmpty {
+            AskWords.text(about, theme, style: .subheadline).font(.ah(.subheadline)).foregroundStyle(theme.muted).lineLimit(1)
+        }
+    }
+}
+
+/// The edge round what others wrote into this session.
+private struct FromEdge: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            // What folds stays inside the card: unclipped, it slid over the head and past the edge.
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .environment(\.theme, theme.inOther)
+            .background(theme.other, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+    }
+}
+
+/// ah's mark in a line of words, in the accent, growing with them as an agent's does (`AgentMark`).
+struct AhGlyph: View {
+    let size: CGFloat
+    @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    var body: some View {
+        let size = AgentMark.side(size, scale: scale)
+        AhMark()
+            .stroke(theme.accent, style: StrokeStyle(lineWidth: size * 90 / 1024, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Whose a message is, before its line: ah's own mark, or its agent's.
+struct FromMark: View {
+    let from: MessageFrom?
+    let size: CGFloat
+
+    var body: some View {
+        if from?.isAh == true { AhGlyph(size: size) } else { AgentMark(agent: from?.agent, size: size) }
+    }
+}
+
+/// Your message: right-aligned, what you attached over your words as tiles that open (a
+/// picture pasted into the agent's own terminal among them).
 struct UserBubble: View {
     let text: String
     var at: Double? = nil
