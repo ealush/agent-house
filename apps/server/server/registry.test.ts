@@ -21,6 +21,23 @@ test('conversationKey binds harness conversations, uid otherwise', () => {
   assert.equal(conversationKey('shell', undefined, 'u1'), 'u1');
 });
 
+test("the session in a window is this machine's: another host's windows have the same ids", async () => {
+  const r = await freshRegistry();
+  await r.ready();
+  const there = { host: 'far', harness: 'muse', cwd: '/p', title: 't', status: 'idle', lastActivityAt: 1, tmux: { session: 'agents', windowId: '@3' }, createdAt: 7 };
+  r.elsewhere('far', 'theirs', { ...there, lifecycle: 'live' });
+  assert.equal(r.get('theirs')?.tmux?.windowId, '@3');
+  for (const same of [true, false]) assert.equal(r.inWindow({ windowId: '@3', createdAt: 7 }, same), null, "never a remote session's uid");
+  r.live('ours', { harness: 'muse', cwd: '/p', title: 't', status: 'idle', tmux: { session: 'agents', windowId: '@3' }, activity: 1, createdAt: 5 });
+  assert.equal(r.inWindow({ windowId: '@3', createdAt: 0 }, true), 'ours', 'the same tmux server');
+  assert.equal(r.inWindow({ windowId: '@3', createdAt: 0 }, false), null, 'maybe another one');
+  assert.equal(r.inWindow({ windowId: '@3', createdAt: 5 }, false), 'ours', 'made at the same time');
+  assert.equal(r.inWindow({ windowId: '@3', createdAt: 6 }, false), null);
+  r.reconcile(new Set());
+  assert.equal(r.inWindow({ windowId: '@3', createdAt: 5 }, true), null, 'ended');
+  await r.settled();
+});
+
 test('adopting a conversation inherits its queued follow-ups', async () => {
   const r = await freshRegistry();
   await r.ready();

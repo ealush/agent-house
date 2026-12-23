@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { ownPageOnly } from './ownPage.ts';
 import { chrome } from './reviewHost.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -62,6 +63,7 @@ const results: Record<string, unknown>[] = [];
 
 before(async () => {
   if (skip) return;
+  ownPageOnly('it names the components a key draws, so it builds its own page unminified');
   scratch = mkdtempSync(join(tmpdir(), 'ah-cspeed-'));
   const dist = join(scratch, 'dist');
   execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--minify', 'false', '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
@@ -95,7 +97,7 @@ after(async () => {
 /** Before the page's scripts: commits and the components in each (speed.test.ts's hook), long tasks, and frames after events. */
 const HOOK = (count: boolean) => {
   const w = window as unknown as Record<string, unknown>;
-  const st = { armed: false, perCommit: [] as number[], byName: {} as Record<string, number>, longTasks: [] as number[] };
+  const st = { armed: false, perCommit: [] as number[], byName: {} as Record<string, number>, longTasks: [] as number[], told: 0 };
   w.__cspeed = st;
   const COMPONENT = new Set([0, 1, 11, 15]);
   type Fiber = { tag: number; flags: number; type: unknown; child: Fiber | null; sibling: Fiber | null };
@@ -132,6 +134,14 @@ const HOOK = (count: boolean) => {
       if (st.armed) st.perCommit.push(rendered);
     },
   };
+  // What the host tells of its own accord (a session at work, its count of checkouts) draws the page, and isn't the key's doing.
+  const Source = window.EventSource;
+  if (count) window.EventSource = class extends Source {
+    constructor(url: string | URL, init?: EventSourceInit) {
+      super(url, init);
+      for (const t of ['state', 'patch']) super.addEventListener(t, () => { if (st.armed) st.told++; });
+    }
+  };
   new PerformanceObserver((list) => {
     for (const e of list.getEntries()) if (st.armed) st.longTasks.push(Math.round(e.duration));
   }).observe({ type: 'longtask' });
@@ -164,7 +174,7 @@ const HOOK = (count: boolean) => {
 
 /** A key: ms to its painted frame, and the work in it (without the wait for the frame). */
 type Key = { ms: number; work: number };
-type Speed = { __cspeed: { armed: boolean; perCommit: number[]; byName: Record<string, number>; longTasks: number[] }; __keys: Key[]; __afterFrame: (since: number) => Promise<number> };
+type Speed = { __cspeed: { armed: boolean; perCommit: number[]; byName: Record<string, number>; longTasks: number[]; told: number }; __keys: Key[]; __afterFrame: (since: number) => Promise<number> };
 
 const pct = (xs: number[], p: number) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -197,7 +207,7 @@ async function openLong(options: BrowserContextOptions, cpu: number, count = fal
 
 const arm = (page: Page) => page.evaluate(() => {
   const w = window as unknown as Speed;
-  Object.assign(w.__cspeed, { armed: true, perCommit: [], byName: {}, longTasks: [] });
+  Object.assign(w.__cspeed, { armed: true, perCommit: [], byName: {}, longTasks: [], told: 0 });
   w.__keys.length = 0;
 });
 const disarm = (page: Page) => page.evaluate(() => {
@@ -251,10 +261,19 @@ async function timed(page: Page, action: Action, session: string, n = 0): Promis
 async function run(label: string, options: BrowserContextOptions, cpu: number, budget: typeof BUDGET) {
   // What a keystroke draws, counted on a page of its own.
   const counted = await openLong(options, cpu, true);
-  await arm(counted.page);
-  await counted.page.keyboard.type('Please refactor the ranking', { delay: 60 });
-  await counted.page.waitForTimeout(500);
-  const counts = await disarm(counted.page);
+  // In a stretch the host said nothing in. Typing that made it say something would have it in every one, and fail.
+  let counts!: Awaited<ReturnType<typeof disarm>>;
+  for (let n = 0; n < 5; n++) {
+    if (n > 0) {
+      await counted.box.fill('');
+      await counted.page.waitForTimeout(3000);
+    }
+    await arm(counted.page);
+    await counted.page.keyboard.type('Please refactor the ranking', { delay: 60 });
+    await counted.page.waitForTimeout(500);
+    counts = await disarm(counted.page);
+    if (!counts.told) break;
+  }
   await counted.ctx.close();
   assert.deepEqual(counted.errors, []);
   const { ctx, page, box, errors } = await openLong(options, cpu);
