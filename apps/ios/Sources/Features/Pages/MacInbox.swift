@@ -435,4 +435,52 @@ struct MacInboxRow: View {
         RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.text.opacity(0.09))
     }
 }
+/// A list of the Mac's as wide as it reads, in the middle of a wide window, as the Inbox's is.
+struct MacListColumn: ViewModifier {
+    @State private var width: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .environment(\.defaultMinListRowHeight, 0)
+            .contentMargins(.horizontal, max(MacSpace.l, (width - 920) / 2), for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+/// A row that brings its own height and inset.
+struct MacSearchPlace: ViewModifier {
+    func body(content: Content) -> some View {
+        content.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+}
+
+/// A past conversation or a note on one line, on the same edges as the sessions over it.
+struct MacSearchRow<Mark: View>: View {
+    let title: String
+    let detail: String
+    let at: Double?
+    var pinned = false
+    let open: () -> Void
+    @ViewBuilder let mark: Mark
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                mark.frame(width: 22)
+                if pinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(theme.muted).accessibilityLabel("Pinned") }
+                Text(title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
+                Text(detail).font(.ah(.caption)).foregroundStyle(theme.muted)
+                Spacer(minLength: MacSpace.m)
+                if let at { Elapsed(seconds: at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, MacSpace.l)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .modifier(MacSearchPlace())
+    }
+}
 #endif

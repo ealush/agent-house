@@ -74,6 +74,7 @@ struct NoteScreen: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(.horizontal, 14)
                                     .padding(.top, 10)
+                                    .frame(maxWidth: MacCheck.on ? 788 : nil, alignment: .leading)
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("note-attachments")
                             }
@@ -392,7 +393,7 @@ private struct NotePreview: View {
                 }
             }
             .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: MacCheck.on ? .center : .leading)
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
@@ -411,7 +412,7 @@ private struct NoteBar: View {
     let id: String
     let doc: NoteDocument
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = MacCheck.on ? 32 : 44
 
     var body: some View {
         VStack(spacing: 8) {
@@ -440,9 +441,13 @@ private struct NoteBar: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, MacCheck.on ? 0 : 12)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        .padding(.bottom, MacCheck.on ? 12 : 8)
+        // On a Mac, on the words' own edges.
+        .frame(maxWidth: MacCheck.on ? 776 : nil)
+        .padding(.horizontal, MacCheck.on ? 12 : 0)
+        .frame(maxWidth: .infinity)
         // A soft edge, as a scroll view has under a toolbar: the words fade out there rather
         // than run into the glass. Down to the screen's edge; it takes no touches.
         .background(alignment: .top) {
@@ -476,9 +481,9 @@ private struct NoteBar: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, ButtonGroup.inset)
+        .padding(.horizontal, MacCheck.on ? 0 : ButtonGroup.inset)
         .frame(minHeight: control + 4)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .modifier(NoteBarGround())
     }
 
     private func actions(words: Bool) -> some View {
@@ -488,9 +493,9 @@ private struct NoteBar: View {
             action("New Session", symbol: "plus.square", words: words, id: "note-new-session") { scene.startSession(fromNote: id, attached: false) }
             action("Save as File", symbol: "square.and.arrow.down", words: words, id: "note-save-file") { scene.sheet = .noteSaveFile(id) }
         }
-        .padding(.horizontal, words ? 8 : ButtonGroup.inset)
+        .padding(.horizontal, MacCheck.on ? 0 : words ? 8 : ButtonGroup.inset)
         .frame(minHeight: control + 4)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .modifier(NoteBarGround())
     }
 
     private func action(_ title: String, symbol: String, words: Bool, id: String, run: @escaping () -> Void) -> some View {
@@ -504,14 +509,14 @@ private struct NoteBar: View {
                 if words {
                     Label(title, systemImage: symbol).labelStyle(.titleAndIcon).font(.ah(.subheadline).weight(.medium))
                         .padding(.horizontal, 8)
-                        .frame(height: control - 12)
+                        .frame(height: MacCheck.on ? 28 : control - 12)
                 } else {
                     Image(systemName: symbol)
                         .font(.system(size: control * 0.41, weight: .medium))
                         .frame(width: control, height: control - 12)
                 }
             }
-            .foregroundStyle(waiting ? theme.muted : theme.accent)
+            .foregroundStyle(waiting ? theme.muted : MacCheck.on ? theme.text2 : theme.accent)
             .contentShape(Capsule())
             .ahHover(Capsule())
             .touchTarget()
@@ -520,6 +525,13 @@ private struct NoteBar: View {
         .disabled(waiting)
         .accessibilityLabel(title)
         .accessibilityIdentifier(id)
+    }
+}
+
+/// A phone's tools float in glass; a Mac's are flat buttons on the page.
+private struct NoteBarGround: ViewModifier {
+    func body(content: Content) -> some View {
+        if MacCheck.on { content } else { content.glassEffect(.regular.interactive(), in: Capsule()) }
     }
 }
 
