@@ -19,8 +19,10 @@ On the window's own ground beside the page (glass when it slides over one), top 
    chevron show on its row's hover or focus. On a single host, tmux sessions can group instead.
    Each row is always one line, blocked sessions too: agent mark, title, its one state at
    the end (a pink "Needs you", the working ring and time, a green dot when it finished
-   unseen; idle has none). Its question, a draft, what it last said, what's queued, its
-   machine, folder and model are in its tooltip; the Inbox says them in full. 264 px wide
+   unseen; idle has none). A title is never cut for "Needs you": without
+   room for both, that is a round "?". A session on another machine names it before its state,
+   "Offline" when it can't be reached. Its question, a draft, what it last said, what's queued,
+   folder and model are in its tooltip; the Inbox says them in full. 264 px wide
    with 32 px rows; for a finger 304 with 60. ··· with the session menu's own rows
    (Open, Rename session, Pin, Send to…, Fork session…, Terminate session);
    hover ✕ terminates.

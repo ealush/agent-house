@@ -1202,16 +1202,19 @@ test('on a phone: the machine is in reach of the folder; one that went away is s
   assert.match((await gone.textContent()) ?? '', /Unavailable/);
   await shot(fresh, 'picker-desktop-unavailable');
   await fresh.goto(url(), { waitUntil: 'domcontentloaded' });
-  await fresh.locator('.row', { hasText: 'Record the jump' }).locator('.status-word', { hasText: 'unavailable' }).waitFor();
-  await fresh.locator('.side-session', { hasText: 'far unavailable' }).first().waitFor();
+  await fresh.locator('.row', { hasText: 'Record the jump' }).locator('.status-word', { hasText: 'offline' }).waitFor();
+  // In the sidebar's one line too: which machine, and that it can't be reached, in words.
+  const dimmed = fresh.locator('.side-session.away', { hasText: 'Record the jump' });
+  await dimmed.locator('.side-machine', { hasText: /^far$/ }).waitFor();
+  await dimmed.locator('.status-word', { hasText: 'offline' }).waitFor();
   await shot(fresh, 'inbox-desktop-unavailable');
   await page.goto(url(), { waitUntil: 'domcontentloaded' });
   const row = page.locator('.row', { hasText: 'Record the jump' });
-  await row.locator('.status-word', { hasText: 'unavailable' }).waitFor();
+  await row.locator('.status-word', { hasText: 'offline' }).waitFor();
   assert.match((await row.locator('.sub').textContent()) ?? '', /^far · proj/);
   await shot(page, 'inbox-phone-unavailable');
   await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
-  await page.locator('.session-head .eyebrow', { hasText: /^unavailablefar · proj/ }).waitFor();
+  await page.locator('.session-head .eyebrow', { hasText: /^offlinefar · proj/ }).waitFor();
   await page.getByText("far is unavailable. The conversation shows once it's back.").waitFor();
   await shot(page, 'session-phone-unavailable');
   house.wire.mend();

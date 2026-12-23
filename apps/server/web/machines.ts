@@ -64,7 +64,7 @@ type Placed = Pick<Win | HistoryItem, 'host' | 'runsOn'>;
 export const machineName = (x: Placed, multiHost: boolean): string | null => x.runsOn?.name ?? (multiHost ? x.host : null);
 
 /** The same, saying when it can't be reached: for a line with no status of its own. */
-export const machineNote = (x: Placed, multiHost: boolean): string | null => (x.runsOn && !x.runsOn.online ? `${x.runsOn.name} unavailable` : machineName(x, multiHost));
+export const machineNote = (x: Placed, multiHost: boolean): string | null => (x.runsOn && !x.runsOn.online ? `${x.runsOn.name} offline` : machineName(x, multiHost));
 
 /** The agents whose conversation goes on from a copy on another machine (server: `POST /api/sessions/:uid/move`). */
 const MOVES = new Set(['claude', 'codex', 'muse']);
