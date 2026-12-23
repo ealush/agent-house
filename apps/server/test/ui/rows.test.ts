@@ -99,7 +99,7 @@ test("phone: an Inbox row says the last thing said, or the draft in the accent, 
   }
 });
 
-test('desktop: the Inbox, the sidebar (on two lines) and the switcher say the same; the open session shows no draft beside it', { skip, timeout: 90_000 }, async () => {
+test('desktop: the Inbox, the sidebar and the switcher say the same; the open session shows no draft beside it', { skip, timeout: 90_000 }, async () => {
   for (const [width, height] of [[1440, 900], [1180, 820]]) {
     for (const theme of ['light', 'dark']) {
       const { ctx, page, errors } = await open({ viewport: { width, height } }, '', theme);
@@ -107,13 +107,13 @@ test('desktop: the Inbox, the sidebar (on two lines) and the switcher say the sa
       await inbox.waitFor();
       assert.match(await inbox.innerText(), /Got: Rewrite the parser/);
       assert.match(await row(page, 'main .rows .row', 'Write the release notes').innerText(), /Draft: and mention the new keymap/);
-      // The sidebar: the title, and under it the same line.
+      // The sidebar: the title, on one line whatever waits. A draft and what was last said are in the
+      // tooltip: beside the Inbox they were the same line twice.
       const side = row(page, '.side-session', 'Write the release notes');
-      assert.equal(await side.locator('.side-snippet').innerText(), 'Draft: and mention the new keymap');
-      assert.equal(await row(page, '.side-session', 'Fix the login redirect').locator('.side-snippet').innerText(), 'Got: Rewrite the parser');
-      const name = (await side.locator('.name').boundingBox())!;
-      const snippet = (await side.locator('.side-snippet').boundingBox())!;
-      assert.ok(snippet.y >= name.y + name.height - 1, 'the line is under the title');
+      assert.match((await side.getAttribute('title')) ?? '', /^Draft: and mention the new keymap$/m);
+      const said = row(page, '.side-session', 'Fix the login redirect');
+      assert.match((await said.getAttribute('title')) ?? '', /Got: Rewrite the parser/);
+      for (const r of [side, said]) assert.equal((await r.boundingBox())!.height, 32, 'one line');
       await shot(page, `rows-desktop-${width}-${theme}.png`);
       assert.deepEqual(errors, []);
       await ctx.close();
@@ -124,7 +124,7 @@ test('desktop: the Inbox, the sidebar (on two lines) and the switcher say the sa
   const side = row(page, '.side-session', 'Write the release notes');
   await side.waitFor();
   await until(async () => (await side.getAttribute('aria-current')) === 'true', 10_000, 'the row is the open one');
-  assert.doesNotMatch(await side.innerText(), /Draft:/);
+  assert.doesNotMatch((await side.getAttribute('title')) ?? '', /Draft:/);
   // The switcher says it too.
   await page.locator('.sidebar button.search').click();
   const option = page.getByRole('option', { name: /Fix the login redirect/ });

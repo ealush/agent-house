@@ -7,10 +7,14 @@ const memo = <T>(make: () => T) => {
   return () => (v ??= make());
 };
 
-const clockFmt = memo(() => new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' }));
+/** An hour as its clock writes it: 9 with AM or PM after it, 09 on a 24-hour one. */
+const hourOf = (locale?: string) => (new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hourCycle === 'h23' ? '2-digit' : 'numeric');
+/** A formatter for a time, with what else it says ("Fri", "Nov 10"). Write times with this, so they agree. */
+export const timeFmt = (more: Intl.DateTimeFormatOptions = {}, locale?: string) => new Intl.DateTimeFormat(locale, { ...more, hour: hourOf(locale), minute: '2-digit' });
+const clockFmt = memo(() => timeFmt());
 const dayFmt = memo(() => new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' }));
 const dayYearFmt = memo(() => new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', year: 'numeric' }));
-const stampFmt = memo(() => new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+const stampFmt = memo(() => timeFmt({ month: 'short', day: 'numeric' }));
 
 /** "14:05" (or "2:05 PM"). */
 export const clock = (d: Date | number) => clockFmt().format(d);

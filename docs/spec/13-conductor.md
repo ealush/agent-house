@@ -214,7 +214,7 @@ Failure codes: `not_found` (404), `not_a_conversation`, `unsupported_source`,
 
 - **Web:** session menu and palette → *Continue in <agent>* opens a dialog with the
   host's preview (what carries over, what doesn't, own worktree), then opens the new
-  session. Its header shows `↪ <agent>`, which opens the session it came from; History
+  session. Its menu says *Continued from <agent>*, which opens the session it came from; History
   rows say `↪ from <agent>`. A host without `features.portable` gets the earlier
   in-page hand-off.
 - **CLI:** `ah continue <target> --in <agent> [--fork] [--worktree] [--preview] [--json]`,
@@ -781,7 +781,7 @@ you say `all`. Restores and dismissals are in the audit log.
 - **Web:** a card per incident first under the Inbox's *Needs you* ("3 sessions were
   interrupted · The tmux server stopped at 3:38 PM; 1 was working"), each session with what
   it was doing (was working, was asking, had finished) and its own Restore, then Restore
-  all and Dismiss; the tagline counts them instead of "All quiet.". An interrupted session's
+  all and Dismiss. An interrupted session's
   page says *Interrupted* and what Restore will do, and Restore (with a message: Restore and
   send) restores it first so your message goes in after the note. History marks them
   *interrupted* / *interrupted mid-turn*, with Restore in place of Resume.
