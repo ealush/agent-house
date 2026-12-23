@@ -379,6 +379,15 @@ extension StackSummary {
     }
 }
 
+extension ReviewStack {
+    /// The layer that wants your eyes next, as the list's `nextUp`: one that came back or has
+    /// findings to send, else the lowest you haven't read. Nil once all are read.
+    var toReview: Layer? {
+        let open = layers.filter { $0.state == "open" }
+        return open.first { $0.status == .rereview || $0.status == .changes } ?? open.first { $0.status == .unreviewed }
+    }
+}
+
 struct SessionReviewOpenResult: Codable, Equatable, Sendable {
     let stack: ReviewStack
     let pr: Int?

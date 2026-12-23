@@ -306,3 +306,15 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   how it turned out with a mark before its title.
 - **An agent's choices** are plain rows, sent by a tap, and fold into the one you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.
+
+## DS-14 · The app's stack page: one rail — shipped
+
+- **The title, how much is reviewed, how big it is**, then one button on a phone: "Review #101", the
+  layer that wants you next (`ReviewStack.toReview`). Merge joins it once something can land, and
+  takes its place, in green, when all is read. Nothing floats over the list.
+- **The rail**: the last layer to land at the top, the trunk at the foot, a mark a layer: hollow
+  until reviewed, in its state's color. Each says its number, its state and what's in its way;
+  passing checks go unsaid. Progress is drawn nowhere else on the page.
+- **Stack details** is closed under it: drafts to mark ready, who started it and why, a decision to
+  pin, the plan. Decisions already pinned stay in sight, over it.
+- An account GitHub no longer has ("ghost") isn't named.

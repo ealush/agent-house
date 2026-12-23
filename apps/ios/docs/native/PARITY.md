@@ -27,7 +27,7 @@ host with an event, a message and a mail from "Rotate API keys" sent into "Welco
 Implemented, awaiting compilation and simulator proof: `reviewContext` gates the PR context
 card, visible Markdown description, linked issues and in-stack references, dependency position,
 Conversation (threads, reviews, people before folded bots), History (newest day first, stack
-mentions folded), and About this stack (author/date, totals, weighted status strip, purpose).
+mentions folded), and Stack details (author/date, purpose, a decision to pin, the plan, drafts to mark ready; totals and progress are under the title, the order is the rail).
 The optional decoder skips unknown event kinds. Context requests have independent errors,
 per-layer caching, cancellation and late-answer guards. `LayerContextTests.swift` covers these
 boundaries and dependency forks/cycles; it has not yet been executed in this session.
