@@ -466,6 +466,15 @@
   margin-top: 0;
 }
 
+/* A finger's line is 44 high and looks 32: the words stand as near. */
+.narrow .gui .turn > .steps {
+  margin-block: -10px;
+}
+
+.narrow .gui .turn > .steps:first-child {
+  margin-top: -6px;
+}
+
 .gui .notice {
   align-self: center;
   font-size: var(--type-12);
@@ -896,15 +905,16 @@
   padding-inline-end: 0;
 }
 
-/* A phone's table whose columns don't fit (TableBox.tsx): a row is a block, a cell its column's name and
-   what it says. The heads stay for a screen reader. */
+/* A phone's table whose columns don't fit (TableBox.tsx): a row is a block, its first two cells on one line
+   and the rest under them at full width. The heads stay for a screen reader, and before a cell that says
+   nothing without one (a number, a tick). */
 .gui .md-table.stacked {
   overflow: visible;
   mask-image: none;
   animation: none;
 }
 
-.gui .md-table.stacked :is(table, tbody, tr, td) {
+.gui .md-table.stacked :is(table, tbody, td) {
   display: block;
 }
 
@@ -917,66 +927,56 @@
 }
 
 .gui .md-table.stacked tr {
-  padding: 8px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
 
+.gui .md-table.stacked tr:first-child {
+  padding-top: 0;
+}
+
 .gui .md-table.stacked tr:last-child {
+  padding-bottom: 0;
   border-bottom: 0;
 }
 
 .gui .md-table.stacked td {
-  position: relative;
-  min-height: 22px;
-  padding: 2px 0;
-  padding-inline-start: calc(var(--labels) + 12px);
+  flex: 0 1 100%;
+  min-width: 0;
+  padding: 0;
   border: 0;
-  font-size: var(--type-14);
-  line-height: 20px;
+  font-size: var(--type-16);
+  line-height: 22px;
   overflow-wrap: anywhere;
+}
+
+.gui .md-table.stacked td:nth-child(-n + 2) {
+  flex-basis: auto;
+}
+
+.gui .md-table.stacked td:first-child {
+  font-weight: 600;
+}
+
+.gui .md-table.stacked td:nth-child(2) {
+  color: var(--muted);
+  font-size: var(--type-13);
 }
 
 .gui .md-table.stacked td:empty {
   display: none;
 }
 
-.gui .md-table.stacked td::before {
+.gui .md-table.stacked td.bare::before {
   content: attr(data-label);
-  position: absolute;
-  inset-inline-start: 0;
-  white-space: nowrap;
+  margin-inline-end: 6px;
   color: var(--muted);
   font-size: var(--type-13);
-}
-
-.gui .md-table.stacked.over tr {
-  padding: 12px 0;
-}
-
-.gui .md-table.stacked.over td {
-  padding-block: 4px;
-  padding-inline-start: 0;
-}
-
-/* A row's first cell is its heading, so the same column's name isn't said again over each. */
-.gui .md-table.stacked.over td:first-child {
-  font-size: var(--type-16);
-  font-weight: 600;
-  line-height: 24px;
-}
-
-.gui .md-table.stacked.over td:not([data-label=''])::before {
-  display: block;
-  position: static;
-  margin-bottom: 2px;
-  font-size: var(--type-12);
-  font-weight: 500;
-  line-height: 16px;
-  white-space: normal;
-}
-
-.gui .md-table.stacked.over tr:not(:first-child) td:first-child:not([data-label=''])::before {
-  display: none;
+  font-weight: 400;
 }
 
 .gui .md-img {
@@ -1385,7 +1385,7 @@
   position: relative;
   /* Part of what the agent says, on the words' own edges and ground: a heading, prose and a small
      button. Only a question that waits for you is raised. */
-  margin-block: 8px;
+  margin-top: 4px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1402,10 +1402,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.gui .widget-actions {
-  margin-top: 4px;
 }
 
 /* What an agent offers to do next: a button, not the pink of a question that waits on you. */
@@ -2499,6 +2495,8 @@
   align-items: center;
   gap: 8px;
   height: 20px;
+  /* 8 under what it ends. */
+  margin-top: -4px;
   color: var(--faint);
   font-size: var(--type-12);
 }
