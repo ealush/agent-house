@@ -1523,6 +1523,23 @@ struct DemoHost {
         return uid
     }
 
+    /// Whether its agent waits on an answer.
+    func isWaiting(_ title: String) async throws -> Bool {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let windows = state?["windows"] as? [[String: Any]] ?? []
+        return windows.first { $0["title"] as? String == title }?["status"] as? String == "waiting"
+    }
+
+    /// Waits until its agent asks (or no longer does).
+    func waits(_ title: String, _ waiting: Bool, for seconds: Double = 15) async throws -> Bool {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while Date() < end {
+            if try await isWaiting(title) == waiting { return true }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
     /// Each line as a message; while the first one's turn runs, the rest wait in the queue.
     func send(_ title: String, _ lines: [String]) async throws {
         let uid = try await uid(title)

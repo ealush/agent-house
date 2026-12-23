@@ -78,18 +78,24 @@ struct AskTarget {
         do {
             try await body()
             hub.refresh(host: row.isLocal ? nil : row.host)
+        } catch APIError.promptChanged {
+            hub.resync()
+            notify(SessionModel.askChanged, false)
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", true)
         }
     }
 
-    /// Only for an answerable permission prompt; the host re-checks it's still showing.
+    // `row` is the one the card was drawn from, so its `askId` is the request that was read,
+    // whatever has come in since.
+
+    /// Only for an answerable permission prompt; the host re-checks it's this one still showing.
     func answer(approve: Bool) async {
-        await run(approve ? "approve" : "deny") { try await api.answer(row.uid, approve: approve) }
+        await run(approve ? "approve" : "deny") { try await api.answer(row.uid, approve: approve, prompt: row.dto.askId) }
     }
 
     func choose(_ option: AskDTO.ScreenOption) async {
-        await run("answer") { _ = try await api.choose(row.uid, key: option.key) }
+        await run("answer") { _ = try await api.choose(row.uid, key: option.key, prompt: row.dto.askId) }
     }
 
     /// What the screen in front of the prompt asks to have typed. True once the host took it.

@@ -11,19 +11,25 @@ import UIKit
 private final class AskingHost: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var taken: [String] = []
+    private var ids: [String?] = []
     var answers: [String] { lock.withLock { taken } }
+    /// The request each answer said it was for.
+    var prompts: [String?] { lock.withLock { ids } }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let path = request.url?.path ?? ""
-        if path.hasSuffix("/answer") || path.hasSuffix("/choose") { lock.withLock { taken.append(path) } }
+        if path.hasSuffix("/answer") || path.hasSuffix("/choose") {
+            let prompt = request.httpBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }?["prompt"]
+            lock.withLock { taken.append(path); ids.append(prompt) }
+        }
         return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { throw URLError(.unsupportedURL) }
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
-private func state(waiting: Bool) throws -> HubStateDTO {
-    let ask = #","askId":"a1","answerable":true,"ask":{"kind":"command","text":"./keys/rotate.sh","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}"#
+private func state(waiting: Bool, id: String = "a1") throws -> HubStateDTO {
+    let ask = #","askId":"\#(id)","answerable":true,"ask":{"kind":"command","text":"./keys/rotate.sh","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}"#
     let json = #"{"api":28,"hostname":"box","windows":[{"id":"@1","uid":"s","name":"s","title":"Rotate API keys","statusSource":"hook","project":"app","projectPath":"~/app","status":"\#(waiting ? "waiting" : "busy")","activity":1,"agent":"claude","feed":"claude","branch":"main"\#(waiting ? ask : "")}],"history":[],"presets":[],"features":{}}"#
     return try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
 }
@@ -62,6 +68,22 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
     for _ in 0..<3 { _ = box.handle(key, in: ComposerTextView()) }
     try await Task.sleep(for: .milliseconds(200))
     #expect(host.answers.isEmpty, "answered before anyone could read it")
+}
+
+/// The next request arrives after the key went down and before its answer is on its way: the answer
+/// says it's for the one that was on screen.
+@MainActor
+@Test(arguments: [enter, one])
+func aKeysAnswerNamesTheRequestThatWasOnScreen(_ key: KeyPress) async throws {
+    let host = AskingHost()
+    let (session, box) = try justAsked(host)
+    try await Task.sleep(for: .milliseconds(700))
+    _ = box.handle(key, in: ComposerTextView())
+    let next = try state(waiting: true, id: "a2")
+    session.hub.useCache(HubStore.StateCache(load: { next }, store: { _ in }))
+    #expect(session.row?.dto.askId == "a2")
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.prompts == ["a1"])
 }
 
 /// The other half: once it has been up for a moment, a key still answers it.

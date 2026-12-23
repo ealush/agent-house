@@ -600,6 +600,11 @@ final class SessionModel: Identifiable {
         defer { busy.remove(what) }
         do {
             try await body()
+        } catch APIError.promptChanged {
+            // Nothing was typed. The host is ahead of this device, however live its stream
+            // looks: ask again, and the request that's there now shows in the old one's place.
+            hub.resync()
+            notify(Self.askChanged)
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", tone: .error)
         }
@@ -607,25 +612,30 @@ final class SessionModel: Identifiable {
 
     // MARK: Answering
 
+    static let askChanged = "It’s asking something else now. Your answer wasn’t sent."
+
     /// One-tap approve/deny: only for an answerable permission prompt; the server
-    /// re-checks the prompt is still on screen before typing anything.
-    func answer(approve: Bool) async {
+    /// re-checks that this prompt (`askId`) is still on screen before typing anything.
+    /// `prompt`: the request that was on screen when it was pressed, taken then and not here: by
+    /// the time this runs, `row` can be the next one.
+    func answer(approve: Bool, prompt: String?) async {
         guard row?.dto.answerable == true else {
             notify("There’s no permission prompt to answer right now.")
             return
         }
         answerGate.answered()
         await run(approve ? "approve" : "deny") {
-            try await api.answer(ref, approve: approve)
+            try await api.answer(ref, approve: approve, prompt: prompt)
             hub.refresh(host: row?.isLocal == false ? row?.host : nil)
         }
     }
 
     /// A numbered picker row on screen (its key is what gets typed).
-    func choose(_ option: AskDTO.ScreenOption) async {
+    /// `prompt` as in `answer(approve:prompt:)`.
+    func choose(_ option: AskDTO.ScreenOption, prompt: String?) async {
         answerGate.answered()
         await run("answer") {
-            let result = try await api.choose(ref, key: option.key)
+            let result = try await api.choose(ref, key: option.key, prompt: prompt)
             notify("Answered: \(result.label)")
         }
     }
