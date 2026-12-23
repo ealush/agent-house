@@ -79,7 +79,7 @@ test("Copy link copies a stack's link from Review's list, and a layer's from its
   await ctx.close();
 });
 
-test('desktop: what the session committed: Commits among its box's options opens them, by branch, with what each changed', { skip, timeout: 120_000 }, async () => {
+test('desktop: what the session committed: Commits among the box’s options opens them, by branch, with what each changed', { skip, timeout: 120_000 }, async () => {
   // The agent commits in its own checkout (its isolated branch), after it started.
   const cwd = (await http(host.ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === host.agentUid).cwd as string;
   writeFileSync(join(cwd, 'notes.md'), 'notes\n');
