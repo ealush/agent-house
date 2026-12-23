@@ -1,0 +1,747 @@
+// The Inbox is for what needs you, what works and what finished unseen (docs/spec/03-attention.md
+// ATT-2): the rest is one closed line beside a sidebar, and nothing moves under the pointer or
+// away from the keyboard. The state is pushed into the page, so each change is exact.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { build } from 'vite';
+import type { Ask } from '../../web/api.ts';
+import { PAUSE_MS } from '../../web/askGuard.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
+const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
+
+type Status = 'waiting' | 'busy' | 'attention' | 'idle';
+const now = Math.floor(Date.now() / 1000);
+type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+/** The fixture's state with these sessions, by name. */
+function stateOf(sessions: Record<string, Status>, more: More = {}) {
+  const state = fixture('state');
+  const one = state.windows[0];
+  state.jobs = more.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'job-1', runId: 'run-1', name: 'Nightly', title: more.decision, body: 'It would go out to everyone.', askedAt: now - 60 }] } : null;
+  state.review = null;
+  state.notices = null;
+  state.interruptions = null;
+  // As the host names it: by its words and its choices.
+  const askId = (title: string) => (more.askId !== undefined ? more.askId : JSON.stringify([more.dialog?.[title]?.question, more.dialog?.[title]?.answered, more.asks?.[title]]));
+  state.windows = Object.entries(sessions).map(([title, status], i) => ({
+    ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
+    status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    activity: title === more.used ? now + 60 : one.activity,
+    busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
+    askId: status === 'waiting' ? askId(title) : null,
+    ask: status !== 'waiting' ? null : more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] },
+  }));
+  return state;
+}
+
+async function open(browser: Browser, dist: string, size: { width: number; height: number }, sessions: Record<string, Status>, more?: More) {
+  const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: size, hasTouch: size.width < 500 });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  let state = stateOf(sessions, more);
+  if (more?.from) state.focus = { client: more.from.client, device: more.from.device, at: Date.now(), key: state.windows.find((w: { title: string }) => w.title === more.from!.title).uid };
+  const sent: string[] = [];
+  await page.addInitScript(() => {
+    const w = window as unknown as { push: (s: unknown) => void; feeds: EventTarget[] };
+    w.feeds = [];
+    w.push = (s) => w.feeds.forEach((f) => f.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(s) })));
+    class Events extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      constructor(url: string) {
+        super();
+        if (!url.includes('/feed/')) w.feeds.push(this);
+        // As the host's stream does: open, then the whole state.
+        setTimeout(async () => {
+          this.dispatchEvent(new Event('open'));
+          if (!url.includes('/feed/')) this.dispatchEvent(new MessageEvent('state', { data: await (await fetch('/api/state')).text() }));
+        }, 10);
+      }
+      close() { this.readyState = 2; }
+    }
+    window.EventSource = Events as unknown as typeof EventSource;
+  });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'ah.test') return route.abort();
+    const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (existsSync(path)) return route.fulfill({ path });
+    const api = url.pathname;
+    if (route.request().method() === 'POST' && /\/(choose|answer|questions|decide)$/.test(api)) sent.push(api);
+    return route.fulfill({ json: api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities')
+      : api.endsWith('/prompts') ? (api === '/api/prompts' ? [] : { prompts: [] }) : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {} });
+  });
+  await page.goto('https://ah.test/');
+  await page.locator('h1.page-title').waitFor();
+  const push = (next: Record<string, Status>, more?: More) => {
+    state = stateOf(next, more);
+    return page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), state);
+  };
+  return { ctx, page, errors, push, /** The answers the host was sent. */ sent };
+}
+
+/** What the page lists, in order: its headings, cards and rows. */
+const lists = (page: Page) => page.locator('main .inbox-lists').evaluate((box) =>
+  [...box.querySelectorAll<HTMLElement>('.section-name, .quiet-toggle, .card-title, .need-title, .rows .name')].map((el) => el.textContent!.trim()));
+const reads = async (page: Page, want: string[], why: string) => {
+  const end = Date.now() + 8000;
+  let got: string[] = [];
+  while (Date.now() < end) {
+    got = await lists(page);
+    if (JSON.stringify(got) === JSON.stringify(want)) return;
+    await page.waitForTimeout(50);
+  }
+  assert.deepEqual(got, want, why);
+};
+
+const until = async (is: () => boolean, why: string) => {
+  for (const end = Date.now() + 8000; !is(); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, why);
+};
+
+test('the Inbox leads with what matters, keeps the rest closed, and holds still while you use it', { skip: !executablePath && 'no Chromium', timeout: 120_000 }, async (t) => {
+  const dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : mkdtempSync(join(tmpdir(), 'ah-inbox-'));
+  if (!process.env.AH_UI_DIST) {
+    t.after(() => rmSync(dist, { recursive: true, force: true }));
+    await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+  }
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const desktop = { width: 1440, height: 900 };
+  const all: Record<string, Status> = { Asks: 'waiting', Works: 'busy', Done: 'attention', Rests: 'idle', Sleeps: 'idle' };
+
+  await t.test('desktop: needs you, working, finished, then one closed line that remembers', async () => {
+    const { ctx, page, errors } = await open(browser, dist, desktop, all);
+    const closed = ['Needs you', 'Asks', 'Working', 'Works', 'Finished', 'Done', '2 quiet'];
+    await reads(page, closed, 'the quiet ones are one line');
+    const quiet = page.locator('.quiet-toggle');
+    assert.equal(await quiet.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('main .new-btn, main .inbox-search').count(), 0, 'the sidebar has New session and Search');
+    assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1', 'its count is what needs you');
+    await quiet.click();
+    await reads(page, [...closed, 'Rests', 'Sleeps'], 'opened by a click');
+    await page.reload();
+    await reads(page, [...closed, 'Rests', 'Sleeps'], 'and still open after a reload');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('phone: nothing else lists them, so the quiet ones start open', async () => {
+    const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, all);
+    await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Finished', 'Done', '2 quiet', 'Rests', 'Sleeps'], 'every session');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('finished shows its three newest, and the rest behind one line that keeps the keyboard', async () => {
+    const row = (p: Page, name: string) => p.locator('main .rows .row').filter({ has: p.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
+    const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'E' });
+    await reads(page, ['Finished', 'E', 'A', 'B', '2 more'], 'the newest three');
+    assert.match(await page.locator('.section-label').first().innerText(), /5$/, 'the count is all of them');
+    const more = page.locator('.finished-more');
+    await more.click();
+    await reads(page, ['Finished', 'E', 'A', 'B', '2 more', 'C', 'D'], 'opened');
+    await more.click();
+    await row(page, 'E').focus();
+    await page.mouse.move(100, 500);
+    // D is the newest now and E the last: the keyboard waits on the line E went behind.
+    await push({ A: 'attention', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'D' });
+    await reads(page, ['Finished', 'D', 'A', 'B', '2 more'], 'the newest first');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /2 more/, 'on the line that holds E');
+    await row(page, 'A').focus();
+    await push({ A: 'idle', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'D' });
+    await reads(page, ['Finished', 'D', 'B', 'C', '1 more', '1 quiet'], 'A is quiet now');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /1 quiet/, 'on the line that holds A');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('one text edge: headings, titles, questions and answers start on it; a phone gives the card its own margins', async () => {
+    const edge = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return Math.round(r.getBoundingClientRect().left);
+    });
+    for (const width of [1440, 1000]) {
+      const { ctx, page, errors } = await open(browser, dist, { width, height: 900 }, { A: 'waiting', B: 'waiting', C: 'attention' });
+      await page.locator('.need-line').waitFor();
+      const at = await edge(page, 'h1 .title-name');
+      for (const sel of ['.section-name', '.card-title', '.need-title', '.rows .name', '.need-open .ask-panel']) assert.ok(Math.abs((await edge(page, sel)) - at) <= 1, `${width}: ${sel} at ${await edge(page, sel)}, the title at ${at}`);
+      const list = await page.locator('.inbox-lists').evaluate((e) => e.getBoundingClientRect().width);
+      assert.ok(list <= 920, `${list} wide`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+    const { ctx, page } = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting', B: 'attention' });
+    await page.locator('.card-needs').waitFor();
+    const card = (await page.locator('.card-needs').boundingBox())!;
+    assert.deepEqual([card.x, card.width], [16, 361], '16 px on each side');
+    assert.equal(await edge(page, '.need-open .ask-panel'), 32, 'the question starts on the padding, not after the mark');
+    // The mark stands for the agent's name: it's in its tooltip and read aloud, not written beside the title again.
+    const mark = page.locator('.card-needs .card-head .glow');
+    assert.match((await mark.getAttribute('title')) ?? '', /^Claude Code/);
+    assert.match((await mark.locator('.sr-only').textContent()) ?? '', /^Claude Code/);
+    assert.doesNotMatch(await page.locator('.card-needs .card-from').innerText(), /Claude/);
+    for (const m of ['.card-head .chip img', '.rows .row .chip img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
+    await ctx.close();
+  });
+
+  await t.test('phone: the last row scrolls clear of the tab bar', async () => {
+    const many = Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`S${i}`, 'idle' as const]));
+    const { ctx, page } = await open(browser, dist, { width: 393, height: 852 }, many);
+    await page.locator('main .rows .row').last().waitFor();
+    await page.locator('main .page').evaluate((e) => (e.scrollTop = e.scrollHeight));
+    const gap = () => page.evaluate(() => document.querySelector('.tabbar')!.getBoundingClientRect().top - [...document.querySelectorAll('main .rows .row')].at(-1)!.getBoundingClientRect().bottom);
+    assert.ok((await gap()) >= 16, `${await gap()} px between them`);
+    await ctx.close();
+  });
+
+  await t.test('the first that needs you is open, the next a line each; the count is one, everywhere', async () => {
+    for (const size of [desktop, { width: 393, height: 852 }]) {
+      const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting' });
+      await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+      assert.equal(await page.locator('.card-needs').count(), 1, 'one card');
+      const lines = page.locator('.need-line');
+      assert.match(await lines.first().innerText(), /B[\s\S]*Where should sessions live\?/, 'its question on the line');
+      assert.match(await page.locator('.section-label').first().innerText(), /3$/);
+      assert.equal(await page.locator(size.width > 500 ? '.nav-item .count' : '.tabbar .badge').first().innerText(), '3');
+      assert.match(await page.title(), /^\(3\) /);
+      // Opened in place, with the keyboard in it; the first stays open.
+      await lines.filter({ hasText: 'C' }).focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.card-needs').filter({ has: page.locator('.card-title', { hasText: /^C$/ }) }).waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('.card-needs')?.querySelector('.card-title')?.textContent), 'C');
+      assert.equal(await page.locator('.card-needs').count(), 2);
+      // Both answered: the one left opens by itself, and lets a press meant for the last one pass.
+      await page.evaluate(() => {
+        const w = window as unknown as { settled: boolean[] };
+        w.settled = [];
+        new MutationObserver(() => {
+          const b = [...document.querySelectorAll('.need-open')].find((e) => e.querySelector('.card-title')?.textContent === 'B');
+          if (b) w.settled.push(b.hasAttribute('inert'));
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['inert'] });
+      });
+      await push({ A: 'idle', B: 'waiting', C: 'idle' });
+      await page.locator('.need-open:not([inert]) .card-title', { hasText: 'B' }).waitFor();
+      assert.equal(await page.evaluate(() => (window as unknown as { settled: boolean[] }).settled[0]), true, 'inert at first');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  });
+
+  await t.test('the keyboard stays on its session when the row becomes a waiting line', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', One: 'busy', Two: 'busy' });
+    await page.locator('main .rows .row', { hasText: 'Two' }).focus();
+    // No pointer or key on the lists holds them, so its row moves at once.
+    await push({ Asks: 'waiting', One: 'busy', Two: 'waiting' });
+    await page.locator('.need-line', { hasText: 'Two' }).waitFor();
+    assert.match(await page.evaluate(() => document.activeElement?.className + ' ' + document.activeElement?.textContent), /^need-line .*Two/);
+    // Enter opens it, and lands on its title: a second Enter gives no answer.
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('card-title') && document.activeElement.textContent === 'Two');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('phone: the next part of a question counts from your last tap, another request from when it stands', async (t) => {
+    const part = (n: number, total = 3) => ({ question: `Part ${n + 1}: which one?`, multiSelect: false, options: [{ label: `First of ${n + 1}` }, { label: `Second of ${n + 1}` }], total, answered: n });
+    const asks = (dialog: ReturnType<typeof part>) => ({ dialog: { A: dialog } });
+    const start = async (first: More = {}) => {
+      const o = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting' }, { ...asks(part(0)), ...first });
+      const box = (await o.page.locator('.ask-row', { hasText: 'First of 1' }).boundingBox())!;
+      // Not on a text: only where the finger is counts. Both parts have an answer there.
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const tap = () => o.page.touchscreen.tap(at.x, at.y);
+      const under = () => o.page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).some((e) => e.closest('.ask-row, .ask-option')), at);
+      /** The session asks this now; whether its card took no press as it first stood there. */
+      const next = (sessions: Record<string, Status>, more: More, words: string) => o.page.evaluate(async ({ s, words }) => {
+        (window as unknown as { push: (s: unknown) => void }).push(s);
+        while (!document.querySelector('.need-open')?.textContent?.includes(words)) await new Promise(requestAnimationFrame);
+        return document.querySelector('.need-open')!.hasAttribute('inert');
+      }, { s: stateOf(sessions, more), words });
+      return { ...o, tap, under, next };
+    };
+
+    // Two taps in a row are one answer, with a host that's quick, one that answers between them, and a slow one.
+    for (const [gap, host] of [[80, 10], [150, 10], [250, 10], [250, 150], [80, 600], [250, 600]]) {
+      const { ctx, page, errors, sent, tap, next, under } = await start();
+      await tap();
+      const first = Date.now();
+      await until(() => sent.length === 1, 'the first answers');
+      const arrives = page.waitForTimeout(Math.max(0, host - (Date.now() - first))).then(() => next({ A: 'waiting' }, asks(part(1)), 'Part 2'));
+      await page.waitForTimeout(Math.max(0, gap - (Date.now() - first)));
+      await tap();
+      await arrives;
+      assert.ok(await page.evaluate(() => document.querySelector('.need-open')!.textContent!.includes('Part 2')));
+      await page.locator('.need-open:not([inert])').waitFor();
+      assert.ok(await under(), 'an answer is where the finger was');
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 1, `taps ${gap} ms apart, the next part after ${host} ms: only the first answers`);
+      // The next tap, meant for this part, does.
+      await tap();
+      await until(() => sent.length === 2, 'and the next one answers the part you see');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+
+    // Another request that looks like the next part: a second tap meant for the first answers nothing, however late it stands there.
+    const others: Array<[string, Record<string, Status>, More, string, More?]> = [
+      ['another session, whose question was half answered elsewhere', { A: 'idle', B: 'waiting' }, { dialog: { B: { ...part(1), question: 'B asks part 2?' } } }, 'B asks part 2?'],
+      ['the same session, a new question of as many parts', { A: 'waiting' }, { dialog: { A: { ...part(0), question: 'Something else?' } } }, 'Something else?'],
+      ['the same session a turn later, half answered elsewhere', { A: 'waiting' }, { dialog: { A: { ...part(1), question: 'A later part 2?' } }, turn: now }, 'A later part 2?'],
+      ['a part from an older host, which doesn’t name the turn', { A: 'waiting' }, { ...asks(part(1)), turn: null }, 'Part 2', { turn: null }],
+    ];
+    for (const [what, sessions, more, words, first] of others) {
+      const { ctx, page, errors, sent, tap, next, under } = await start(first);
+      await tap();
+      await until(() => sent.length === 1, 'the first answers');
+      // Past the 400 ms from the tap: only from when it stands does it still wait.
+      await page.waitForTimeout(450);
+      assert.equal(await next(sessions, more, words), true, `${what}: takes no press at first`);
+      await page.waitForTimeout(100);
+      await tap();
+      await page.locator('.need-open:not([inert])').waitFor();
+      // Asked now: nothing is under a finger while the card takes no press.
+      assert.ok(await under(), 'an answer is where the finger was');
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 1, `${what}: not answered by it`);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+    // And right after the tap, as a double tap finds it.
+    {
+      const { ctx, page, sent, tap, next } = await start();
+      await tap();
+      await until(() => sent.length === 1, 'the first answers');
+      await next({ A: 'idle', B: 'waiting' }, { dialog: { B: part(1) } }, 'Part 2');
+      await page.waitForTimeout(150);
+      await tap();
+      await page.locator('.need-open:not([inert])').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 1, 'the second of two taps answers no other session');
+      await ctx.close();
+    }
+
+    // The session works for a moment in between: its card goes, and what comes in its place is new there.
+    type Back = [what: string, sessions: Record<string, Status>, more: More, words: string, waits: boolean[]];
+    const push = (page: Page, state: unknown) => page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), state);
+    for (const [what, sessions, more, words, waits] of [
+      ['the look back', { A: 'waiting' }, { asks: { A: 'Ready to submit your answers?' } }, 'Ready to submit', [true, true]],
+      ['its next request', { A: 'waiting' }, { asks: { A: 'And where should events live?' } }, 'And where', [true, true]],
+      ['another session’s request', { A: 'idle', B: 'waiting' }, { asks: { B: 'B asks this?' } }, 'B asks this', [true, true]],
+      // Still the next part of what stood before: 400 ms from your last press, which are over in the second case.
+      ['the next part', { A: 'waiting' }, asks(part(1)), 'Part 2', [true, false]],
+      ['a later turn’s second part', { A: 'waiting' }, { ...asks(part(1)), turn: now }, 'Part 2', [true, true]],
+    ] as Back[]) for (const [i, gap] of [30, 600].entries()) await t.test(`${what}, back after ${gap} ms`, async () => {
+      const { ctx, page, sent, tap, next } = await start();
+      await tap();
+      await until(() => sent.length === 1, 'the first answers');
+      await push(page, stateOf({ A: 'busy' }));
+      await page.locator('.need-open').waitFor({ state: 'detached' });
+      await page.waitForTimeout(gap);
+      const asked = Date.now();
+      assert.equal(await next(sessions, more, words), waits[i], waits[i] ? 'takes no press at first' : 'waits for nothing');
+      assert.ok(Date.now() - asked < 1500, `its card is there at once, not once the lists may regroup (${Date.now() - asked} ms)`);
+      // On its first answer, where a finger could be.
+      const box = (await page.locator('.need-open').locator('.ask-row, .ask-option').first().boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await page.locator('.need-open:not([inert])').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, waits[i] ? 1 : 2, waits[i] ? 'the tap answered nothing' : 'the tap answers it');
+      await ctx.close();
+    });
+
+    // The first request there is, in an Inbox with nothing or only rows: it comes under a finger that was after one of those.
+    for (const [what, before] of [['nothing', {}], ['rows', { A: 'busy', B: 'idle', C: 'idle' }]] as Array<[string, Record<string, Status>]>) await t.test(`the first request comes over ${what}`, async () => {
+      const { ctx, page, sent, errors } = await open(browser, dist, { width: 393, height: 852 }, before);
+      await page.locator(what === 'rows' ? 'main .row' : '.empty-state').first().waitFor();
+      await push(page, stateOf({ ...before, A: 'waiting' }));
+      const card = page.locator('.need-open');
+      await card.waitFor();
+      const box = (await card.locator('.ask-option').first().boundingBox())!;
+      assert.equal(await card.evaluate((e) => e.hasAttribute('inert')), true, 'takes no press at first');
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await page.locator('.need-open:not([inert])').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 0, 'the tap answered nothing');
+      await card.locator('.ask-option').first().tap();
+      await until(() => sent.length === 1, 'a tap on what stands answers');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+
+    await t.test('Back from a session, pressed twice: the second press comes down on the Inbox', async () => {
+      const { ctx, page, sent } = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting', B: 'idle' });
+      // This stand-in host has no conversation to show.
+      await page.route('**/api/sessions/**', (route) => route.fulfill({ status: 404, json: { error: 'none here' } }));
+      const box = (await page.locator('.need-open .ask-option').first().boundingBox())!;
+      await page.locator('main .row', { hasText: 'B' }).first().tap();
+      const back = page.locator('.session-head').getByRole('button', { name: 'Back' });
+      await back.waitFor();
+      await page.waitForTimeout(500);
+      await back.tap();
+      await page.locator('.need-open').waitFor();
+      assert.equal(await page.locator('.need-open').evaluate((e) => e.hasAttribute('inert')), true, 'back from a session: takes no press at first');
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await page.locator('.need-open:not([inert])').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 0, 'the second press of Back answered nothing');
+      await ctx.close();
+    });
+
+    for (const [first, then] of [['A', 'B'], ['B', 'A']]) await t.test(`one that comes while another stands goes below it: ${then} after ${first}`, async () => {
+      // The host lists A before B.
+      const of = (status: Status): Record<string, Status> => ({ A: first === 'A' ? 'waiting' : status, B: first === 'B' ? 'waiting' : status });
+      const { ctx, page } = await open(browser, dist, { width: 393, height: 852 }, of('busy'));
+      const row = page.locator('.need-open .ask-option').first();
+      const was = await row.boundingBox();
+      await push(page, stateOf(of('waiting')));
+      await page.locator('.need-line', { hasText: then }).waitFor();
+      // At rest. Not counted: what never ends, the ring of one that works and the header's fade, which follows the scroll.
+      await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.timeline !== document.timeline || x.effect?.getComputedTiming().endTime === Infinity));
+      assert.deepEqual(await row.boundingBox(), was, 'the answers stay where they were');
+      await ctx.close();
+    });
+
+    // Nothing was pressed in it: answered on another device, or the agent went on.
+    for (const [what, from, to, holds] of [
+      ['another request in its place', { asks: { A: 'Rename a file?' } }, { asks: { A: 'Delete the folder?' } }, true],
+      ['the next part, the one before answered elsewhere', asks(part(0)), asks(part(1)), true],
+      ['the same request, drawn again with its words on other lines', { asks: { A: 'Rename a file?' }, askId: 'same' }, { asks: { A: 'Rename a  file?' }, askId: 'same' }, false],
+      ['an older host, which names no request: its words may only be drawn again', { asks: { A: 'Rename a file?' }, askId: null }, { asks: { A: 'Rename a file now?' }, askId: null }, false],
+    ] as Array<[string, More, More, boolean]>) for (const between of holds ? [0, 200] : [0]) await t.test(`not touched: ${what}${between ? ', after working for a moment' : ''}`, async () => {
+      const { ctx, page, sent } = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting' }, from);
+      const words = (m: More) => m.dialog?.A?.question ?? m.asks!.A!;
+      await page.locator('.need-open:not([inert])', { hasText: words(from) }).waitFor();
+      if (between) {
+        await push(page, stateOf({ A: 'busy' }, from));
+        await page.locator('.need-open').waitFor({ state: 'detached' });
+        await page.waitForTimeout(between);
+      }
+      const held = await page.evaluate(async ({ s, words }) => {
+        (window as unknown as { push: (s: unknown) => void }).push(s);
+        const said = () => document.querySelector('.need-open')?.textContent?.replace(/\s+/g, ' ');
+        while (!said()?.includes(words.replace(/\s+/g, ' '))) await new Promise(requestAnimationFrame);
+        // Drawn: a request of the same words is there from before.
+        await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
+        return document.querySelector('.need-open')!.hasAttribute('inert');
+      }, { s: stateOf({ A: 'waiting' }, to), words: words(to) });
+      assert.equal(held, holds, holds ? 'takes no press at first' : 'takes your press as before');
+      await page.locator('.need-open:not([inert])').waitFor();
+      assert.equal(sent.length, 0);
+      await ctx.close();
+    });
+
+    // However late the part comes: 400 ms after your tap it takes the next at once, and the keyboard has a place.
+    const { ctx, page, errors, sent, tap, next } = await start();
+    await tap();
+    await until(() => sent.length === 1, 'answered');
+    await page.waitForTimeout(450);
+    assert.equal(await next({ A: 'waiting' }, asks(part(1)), 'Part 2'), false, 'the next part waits for nothing');
+    await tap();
+    await until(() => sent.length === 2, 'so a tap answers it at once');
+    // The look back sends it all, and another request can't be taken back: both wait from when they stand.
+    await page.waitForTimeout(450);
+    assert.equal(await next({ A: 'waiting' }, { asks: { A: 'Ready to submit your answers?' } }, 'Ready to submit'), true, 'the look back');
+    await tap();
+    await page.locator('.need-open:not([inert])').waitFor();
+    await page.locator('.need-open .ask-option').tap();
+    await until(() => sent.length === 3, 'sent');
+    await page.waitForTimeout(450);
+    assert.equal(await next({ A: 'waiting' }, asks(part(0)), 'Part 1'), true, 'another question, at its first part');
+    await page.locator('.need-open:not([inert])').waitFor();
+    assert.equal(sent.length, 3, 'the tap on the look back before it could be read sent nothing');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('an answer is never given by a key meant for something else', async () => {
+    const settled = (page: Page, name: string) => page.locator('.need-open:not([inert])').filter({ has: page.locator('.card-title', { hasText: new RegExp(`^${name}$`) }) });
+    const on = (page: Page) => page.evaluate(() => document.activeElement?.className ?? '');
+    // Presses closer together than this are one burst, which belongs to what was there when it began (web/askGuard.ts).
+    const pause = (page: Page) => page.waitForTimeout(PAUSE_MS + 50);
+    // A key held down as a keyboard sends it: again and again until it's let go, whatever the page does meanwhile.
+    const hold = async (page: Page, key: string) => {
+      await page.keyboard.down(key);
+      let held = true;
+      const repeats = (async () => {
+        while (held) {
+          await page.waitForTimeout(40);
+          if (held) await page.keyboard.down(key);
+        }
+      })();
+      return async () => {
+        held = false;
+        await repeats;
+        await page.keyboard.up(key);
+      };
+    };
+
+    // A decision opened with Enter, pressed twice: the second finds its title, not Go ahead.
+    let { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { decision: 'Ship it' });
+    await page.locator('.need-line', { hasText: 'Ship it' }).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    assert.match(await on(page), /card-title/);
+    // Nor does a third, already on Go ahead.
+    await page.locator('.card-decision').getByRole('button', { name: 'Go ahead' }).press('Enter');
+    await pause(page);
+    assert.deepEqual(sent, []);
+    await page.locator('.card-decision').getByRole('button', { name: 'Go ahead' }).press('Enter');
+    await until(() => sent.length === 1, 'pressed on purpose, it goes ahead');
+    await ctx.close();
+
+    // Enter held on a permission's Yes: one answer, whatever has the keyboard while it repeats.
+    ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting', B: 'waiting' }));
+    await settled(page, 'A').locator('.ask-option').focus();
+    let release = await hold(page, 'Enter');
+    await until(() => sent.length === 1, 'answered');
+    await push({ A: 'idle', B: 'waiting' });
+    await settled(page, 'B').waitFor();
+    await settled(page, 'B').locator('.ask-option').focus();
+    await page.waitForTimeout(250);
+    await release();
+    await page.keyboard.press('Enter');
+    await pause(page);
+    assert.equal(sent.length, 1, 'the next one is not answered by the same press, nor by one right after it');
+    await page.keyboard.press('Enter');
+    await until(() => sent.length === 2, 'a new press answers it');
+    await ctx.close();
+
+    // The same session asks again in the same card: a number held, or pressed again at once, answers only the first.
+    ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { asks: { A: 'Read the file?' } }));
+    await page.locator('.card-needs .card-title').focus();
+    release = await hold(page, '1');
+    await until(() => sent.length === 1, 'answered');
+    const inert = await page.evaluate(async (s) => {
+      (window as unknown as { push: (s: unknown) => void }).push(s);
+      while (!document.querySelector('.need-open')?.textContent?.includes('Delete the file?')) await new Promise(requestAnimationFrame);
+      return document.querySelector('.need-open')!.hasAttribute('inert');
+    }, stateOf({ A: 'waiting' }, { asks: { A: 'Delete the file?' } }));
+    assert.equal(inert, true, 'what it asks now takes no press at first');
+    await settled(page, 'A').waitFor();
+    // The keyboard is in the card again, on the choice the held key names, and answers nothing.
+    await page.waitForFunction(() => !!document.activeElement?.closest('.need-open'));
+    await page.waitForTimeout(250);
+    await release();
+    await page.keyboard.press('1');
+    await pause(page);
+    assert.equal(sent.length, 1, 'the new question is not answered by the old press, nor by one right after it');
+    await page.keyboard.press('1');
+    await until(() => sent.length === 2, 'a new press answers it');
+    // Answered with one press, not held: the next question's title has the keyboard.
+    await push({ A: 'waiting' }, { asks: { A: 'Write the file?' } });
+    await page.locator('.need-open', { hasText: 'Write the file?' }).waitFor();
+    await settled(page, 'A').waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains('card-title'));
+    assert.equal(sent.length, 2);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+
+    // One that comes up over the rows takes no click at first: it could be meant for one of them.
+    ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'busy' }));
+    await page.locator('main .rows .row', { hasText: 'A' }).waitFor();
+    const first = await page.evaluate(async (s) => {
+      (window as unknown as { push: (s: unknown) => void }).push(s);
+      while (!document.querySelector('.need-open')) await new Promise(requestAnimationFrame);
+      return document.querySelector('.need-open')!.hasAttribute('inert');
+    }, stateOf({ A: 'waiting' }));
+    assert.equal(first, true);
+    await settled(page, 'A').locator('.ask-option').click();
+    await until(() => sent.length === 1, 'a click answers it');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+
+    // A finger's first tap answers, with the keyboard anywhere else: on a prompt, and on a go-ahead.
+    for (const [card, more] of [['A', undefined], ['Ship it', { decision: 'Ship it' }]] as const) {
+      ({ ctx, page, errors, push, sent } = await open(browser, dist, { width: 393, height: 852 }, more ? { B: 'idle' } : { A: 'waiting' }, more));
+      const choice = settled(page, card).locator(more ? 'button:has-text("Go ahead")' : '.ask-option').first();
+      await choice.waitFor();
+      assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.need-open')), false, 'the keyboard is elsewhere');
+      await choice.tap();
+      await until(() => sent.length === 1, `one tap answers ${card}`);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  });
+
+  await t.test('a session that finishes: its ring closes into the green dot in the sidebar, once', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { Works: 'busy' });
+    await page.locator('.side-session .dot.busy').waitFor();
+    await push({ Works: 'attention' });
+    const dot = page.locator('.side-session .dot.attention');
+    await dot.waitFor();
+    assert.deepEqual(await dot.evaluate((e) => ['', '::before'].map((part) => { const c = getComputedStyle(e, part || null); return [c.animationName, c.animationDuration, c.animationIterationCount]; })), [['dot-fill', '0.14s', '1'], ['ring-out', '0.14s', '1']]);
+    // Half-way (or already done, on a machine slower than 140 ms).
+    const left = await dot.evaluate((e) => {
+      for (const a of e.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 70; }
+      return Number(getComputedStyle(e, '::before').opacity);
+    });
+    assert.ok(left < 1, 'the ring is leaving');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('a tooltip is for what you point at or reach by key, not for what a closing menu gives focus back to', async () => {
+    const { ctx, page, errors } = await open(browser, dist, desktop, all);
+    const tip = page.locator('#ah-tooltip');
+    await page.locator('.title-pick').click();
+    await page.getByRole('menu').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.classList.contains('title-pick'));
+    // Longer than a resting pointer's tooltip takes to show (500 ms).
+    await page.waitForTimeout(700);
+    assert.equal(await tip.isVisible(), false, 'back on the title: nothing said about it');
+    const usage = page.locator('.side-foot').getByRole('button', { name: 'Usage', exact: true });
+    await usage.hover();
+    await tip.filter({ hasText: 'Usage' }).waitFor();
+    await page.mouse.move(700, 600);
+    await tip.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Tab');
+    await usage.focus();
+    await tip.filter({ hasText: 'Usage' }).waitFor();
+    // Something new under the pointer, which lies still: the keyboard's tooltip stays.
+    await page.evaluate(() => new Promise<void>((done) => {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:600px;top:500px;width:200px;height:200px;z-index:9';
+      el.addEventListener('pointerover', () => done(), { once: true });
+      document.body.append(el);
+    }));
+    assert.equal(await tip.isVisible(), true, 'still said to the keyboard');
+    await page.mouse.move(300, 400);
+    await tip.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('a session last used on another device says so on its own row, and only there', async () => {
+    for (const size of [desktop, { width: 393, height: 852 }]) {
+      const { ctx, page, errors, push } = await open(browser, dist, size, { Here: 'busy', There: 'attention' }, { from: { client: 'another', device: 'iPad', title: 'There' } });
+      const mark = page.locator('main .from-device');
+      await mark.waitFor();
+      assert.equal(await mark.count(), 1);
+      assert.equal(await page.locator('main .rows .row', { hasText: 'There' }).locator('.from-device').innerText(), 'From iPad');
+      if (size.width > 500) {
+        assert.equal(await page.locator('.side-row .from-device').count(), 1);
+        // Its menu stops it saying so.
+        await page.locator('.side-row', { hasText: 'There' }).locator('.side-session').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Hide “From iPad”' }).click();
+        await mark.waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.from-device').count(), 0);
+      }
+      assert.deepEqual(errors, []);
+      await push({ Here: 'busy' });
+      await ctx.close();
+    }
+  });
+
+  await t.test('a long title takes two lines at most, and pushes nothing off the page', async () => {
+    const long = 'Rewrite the billing importer so a retried webhook never creates a second invoice for the same customer';
+    const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, { [long]: 'waiting', [`${long} again`]: 'waiting', [`${long} later`]: 'attention' });
+    await page.locator('.need-line').waitFor();
+    for (const sel of ['a.card-title', '.need-title', '.rows .name']) {
+      const { lines, right } = await page.locator(sel).first().evaluate((e) => ({ lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), right: e.getBoundingClientRect().right }));
+      assert.ok(lines < 2.3, `${sel} takes ${lines} lines`);
+      assert.ok(right <= 393, `${sel} stays on the page`);
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 393);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('the keyboard reaches a quiet session and opens it', async () => {
+    const { ctx, page, errors } = await open(browser, dist, desktop, { Works: 'busy', Rests: 'idle' });
+    await reads(page, ['Working', 'Works', '1 quiet'], 'closed');
+    await page.locator('.quiet-toggle').focus();
+    await page.keyboard.press('Enter');
+    await reads(page, ['Working', 'Works', '1 quiet', 'Rests'], 'open');
+    await page.keyboard.press('ArrowDown');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /Rests/, 'the arrows go on into it');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => location.hash.length > 1);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('nothing moves under the pointer; the lists regroup once it leaves', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', One: 'busy', Two: 'busy', Done: 'attention' });
+    const before = ['Needs you', 'Asks', 'Working', 'One', 'Two', 'Finished', 'Done'];
+    await reads(page, before, 'before');
+    const row = page.locator('main .rows .row', { hasText: 'Two' });
+    const at = (await row.boundingBox())!;
+    await page.mouse.move(at.x + 200, at.y + at.height / 2, { steps: 3 });
+    await push({ Asks: 'waiting', One: 'attention', Two: 'waiting', Done: 'attention' });
+    await row.locator('.state-label', { hasText: 'needs you' }).waitFor();
+    assert.doesNotMatch(await row.innerText(), /working/i, 'it asks: nothing in its row says it works');
+    assert.equal(await row.locator('.busy, .ring, .spinner').count(), 0, 'nor its mark');
+    assert.match(await page.locator('.section-label').first().innerText(), /2$/, 'and it is counted at once');
+    assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '2');
+    assert.deepEqual(await lists(page), before, 'each row stays where it was');
+    assert.ok(Math.abs((await row.boundingBox())!.y - at.y) < 1, 'and the one under the pointer has not moved');
+    await page.mouse.move(100, 500);
+    await reads(page, ['Needs you', 'Asks', 'Two', 'Finished', 'One', 'Done'], 'the pointer gone, they regroup');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('with no card open, a request opens as one at once, also under a pointer on the lists', async () => {
+    const { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { One: 'busy', Two: 'busy', Done: 'attention' });
+    const at = (await page.locator('main .rows .row', { hasText: 'Two' }).boundingBox())!;
+    await page.mouse.move(at.x + 200, at.y + at.height / 2, { steps: 3 });
+    const asked = Date.now();
+    await push({ One: 'busy', Two: 'waiting', Done: 'attention' });
+    const card = page.locator('.need-open');
+    await card.waitFor();
+    assert.ok(Date.now() - asked < 1500, `not once the lists may regroup (${Date.now() - asked} ms)`);
+    assert.equal(await card.evaluate((e) => e.hasAttribute('inert')), true, 'and takes no press at first');
+    await reads(page, ['Needs you', 'Two', 'Working', 'One', 'Finished', 'Done'], 'the other rows keep their lists');
+    await page.locator('.need-open:not([inert]) .ask-option').first().click();
+    await until(() => sent.length === 1, 'a click on what stands answers');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('the keyboard stays on its session when its row moves', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { One: 'busy', Two: 'busy' });
+    await reads(page, ['Working', 'One', 'Two'], 'before');
+    await page.locator('main .rows .row', { hasText: 'One' }).focus();
+    await push({ One: 'attention', Two: 'busy' });
+    await reads(page, ['Working', 'Two', 'Finished', 'One'], 'moved');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /One/, 'the focus went with it');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('the highlight stays on the session on screen when the sidebar puts it in another place', async () => {
+    const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'waiting', C: 'idle' });
+    const on = page.locator('.side-session.on');
+    await page.locator('.side-session', { hasText: 'B' }).first().click();
+    await on.waitFor();
+    // How far the highlight is from its row, once nothing in the sidebar moves any more.
+    const off = async () => {
+      await page.waitForFunction(() => document.getAnimations().every((a) => !(a.effect as KeyframeEffect).target?.closest('.sidebar') || a.playState !== 'running' || a.effect!.getComputedTiming().iterations === Infinity));
+      return on.evaluate((row) => {
+        const lit = [...document.querySelectorAll('.side-glide.shown')].find((g) => g.parentElement!.contains(row))!.getBoundingClientRect();
+        const at = row.getBoundingClientRect();
+        return Math.round(Math.abs(lit.top - at.top) + Math.abs(lit.height - at.height));
+      });
+    };
+    const top = () => on.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    assert.ok((await off()) <= 1);
+    const was = await top();
+    // Answered: it works now, and goes above the one that finished.
+    await push({ A: 'attention', B: 'busy', C: 'idle' }, { used: 'B' });
+    await page.waitForFunction((y) => document.querySelector('.side-session.on')!.getBoundingClientRect().top < y - 20, was);
+    assert.ok((await off()) <= 1, 'the highlight went with it');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+});

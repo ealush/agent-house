@@ -293,6 +293,7 @@ test('the service worker keeps the page and its files, never what /api says', { 
     });
     assert.ok(kept.includes('/'), 'the page');
     assert.ok(kept.some((u) => /^\/assets\/index-.+\.js$/.test(u)), 'its entry script');
+    assert.ok(kept.some((u) => /^\/assets\/gui-.+\.css$/.test(u)), "a conversation's styles, which load apart");
     assert.deepEqual(kept.filter((u) => !(u === '/' || u.startsWith('/assets/'))), [], 'nothing else, /api least of all');
   } finally {
     await ctx.close();
@@ -640,7 +641,7 @@ test('where the browser can’t share there’s no Share item', { skip, timeout:
     await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
     const row = page.locator('.side-session', { hasText: 'PWA test' }).first();
     await row.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Copy Link' }).waitFor();
+    await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
     assert.equal(await page.getByRole('menuitem', { name: 'Share…' }).count(), 0);
   } finally {
     await ctx.close();

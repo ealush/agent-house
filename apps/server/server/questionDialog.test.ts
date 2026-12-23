@@ -6,8 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { chatSteps, claudeQuestionGroups, dialogAt, dialogStyle, dialogSteps, parsePicker, parseQuestionDialog, pickerAtStart, untouchedAt, type Question } from './choices.ts';
-import { isQuestionDialog } from './sessions.ts';
+import { chatSteps, claudeQuestionGroups, dialogAt, dialogStyle, dialogSteps, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, untouchedAt, type Question } from './choices.ts';
+import { askFingerprint, isQuestionDialog, type Ask } from './sessions.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/question-dialog/${name}`, import.meta.url), 'utf8');
 const QUESTIONS: Question[] = JSON.parse(fixture('ask.json'));
@@ -41,6 +41,51 @@ test('a short pane matching more than one question, or none, is not taken for ei
   assert.equal(untouchedAt(screen, [QUESTIONS[0], { ...QUESTIONS[0], question: 'The same options again?' }]), -1);
   assert.equal(untouchedAt(screen, [{ ...QUESTIONS[0], options: [{ label: 'Something else' }, { label: 'Other' }] }]), -1);
   assert.equal(untouchedAt(screen.replace('1. Push branches only (Recommended)', '1. [✔] Push branches only (Recommended)'), QUESTIONS), -1, 'ticked');
+});
+
+test('the rows are part of what is asked: other rows are another prompt, ticks and the cursor are not', () => {
+  const dialog = parseQuestionDialog(lines(fixture('claude-2.1.346-multi-120x40.txt')))!;
+  const asked: Question[] = JSON.parse(fixture('ask-multi.json'));
+  const ask: Ask = { kind: 'choice', text: dialog.question, dialog };
+  const [first, ...rest] = dialog.options;
+  const others = { ...dialog, options: [...rest, first] };
+  const touched = { ...dialog, cursor: 3, options: dialog.options.map((o, i) => ({ ...o, checked: i === 1, preview: 'x' })) };
+  assert.notEqual(askFingerprint({ ...ask, dialog: others }), askFingerprint(ask), 'read off the screen');
+  assert.equal(askFingerprint({ ...ask, dialog: touched }), askFingerprint(ask));
+  // From the hook: the same id untouched (`questions`), begun, and in a pane that shows none of it whole.
+  const id = askFingerprint({ ...ask, questions: asked }, asked);
+  assert.equal(askFingerprint({ ...ask, dialog: touched }, asked), id, 'begun');
+  assert.equal(askFingerprint({ kind: 'choice', text: dialog.question, questions: asked }, asked), id, 'cut off');
+  const swapped = [{ ...asked[0], options: [...asked[0].options].reverse() }];
+  assert.notEqual(askFingerprint({ ...ask, questions: swapped }, swapped), id, 'other rows');
+  // A question the hook didn't give is named by what the screen shows.
+  const old = [{ ...asked[0], question: 'An older one?' }];
+  assert.equal(askFingerprint(ask, old), askFingerprint(ask));
+});
+
+test('a question read off the screen is the same prompt at every width it can be read at', () => {
+  const id = (name: string) => {
+    const seen = lines(fixture(name));
+    const dialog = (name.startsWith('agy') ? parseAgyQuestion(seen) : parseQuestionDialog(seen))!;
+    assert.ok(dialog, name);
+    return askFingerprint({ kind: 'choice', text: dialog.question, dialog });
+  };
+  for (const sizes of [
+    ['claude-2.1.300-120x40.txt', 'claude-2.1.300-49x37.txt'],
+    ['claude-2.1.346-single-120x40.txt', 'claude-2.1.346-single-49x37.txt'],
+    ['claude-2.1.346-two-first-120x40.txt', 'claude-2.1.346-two-first-49x20.txt'],
+    ['agy-1.5.23-wrapped-90x40.txt', 'agy-1.5.23-wrapped-49x40.txt', 'agy-1.5.23-wrapped-30x40.txt'],
+  ])
+    for (const size of sizes.slice(1)) assert.equal(id(size), id(sizes[0]), size);
+});
+
+test('rows whose first ones scrolled off are not read as rows 1, 2, …', () => {
+  const screen = fixture('claude-2.1.300-49x37.txt');
+  assert.ok(parseQuestionDialog(lines(screen)));
+  const at = screen.split('\n').findIndex((l) => /^\s*❯?\s*1\. /.test(l));
+  const second = screen.split('\n').findIndex((l) => /^\s*2\. /.test(l));
+  const cut = screen.split('\n').filter((_, i) => i < at || i >= second).join('\n').replace(/^(\s*) 2\. /m, '$1❯ 2. ');
+  assert.equal(parseQuestionDialog(lines(cut)), null);
 });
 
 test("a conversation quoting the dialog's rows above its prompt is not a question", () => {
