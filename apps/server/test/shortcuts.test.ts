@@ -68,10 +68,13 @@ test('scope: typing keeps letters, dialogs keep only the switcher, ask dialogs k
 });
 
 test('context follows the open dialog, then the terminal, then a text field', () => {
-  const root = { querySelector: (sel: string) => (sel === 'dialog.ask[open]' ? null : sel === 'dialog[open]' ? ({}) : null) };
+  const root = { querySelector: (sel: string) => (sel.startsWith('dialog[open]') ? ({}) : null) };
   assert.equal(shortcutContext(null, root), 'dialog');
-  const ask = { querySelector: (sel: string) => (sel === 'dialog.ask[open]' ? ({}) : null) };
+  const ask = { querySelector: (sel: string) => (sel.startsWith('dialog.ask[open]') ? ({}) : null) };
   assert.equal(shortcutContext(null, ask), 'ask');
+  // Escape has been pressed, and its motion isn't over (letGo.ts): the keys are the page's again.
+  const leaving = { querySelector: (sel: string) => (sel.includes(':not([data-leaving])') || !sel.startsWith('dialog') ? null : {}) };
+  assert.equal(shortcutContext(null, leaving), 'app');
   const term = { closest: (sel: string) => (sel === '.xterm' ? ({}) : null) };
   assert.equal(shortcutContext(term as unknown as EventTarget, { querySelector: () => null }), 'terminal');
   const field = { closest: (sel: string) => (sel.startsWith('input') ? ({}) : null) };

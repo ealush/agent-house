@@ -4,6 +4,7 @@ import { shellQuote, type FsEntry, type FsListing, type HostApi } from './api.ts
 import { askText } from './ask.tsx';
 import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
+import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
@@ -157,14 +158,17 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
           ))}
         </nav>
         {rootList.length > 0 && (
-          <select className="roots" value="" onChange={(e) => e.target.value && setPath(e.target.value)} aria-label="Browsable folders">
-            <option value="">Go to…</option>
-            {rootList.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+          <Popover className="icon-btn small" title="Go to…" label={<Icon name="files" size={15} />} up={false} align="right" menu="Browsable folders">
+            {(close) => (
+              <div className="picker panel-menu mono">
+                {rootList.map((r) => (
+                  <button key={r} type="button" role="menuitem" onClick={() => { close(); setPath(r); }}>
+                    <span>{r}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </Popover>
         )}
         <button className="icon-btn small" onClick={() => setPath(cwd)} title="Session folder" aria-label="Session folder">
           <Icon name="home" size={15} />
@@ -187,7 +191,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
               <li key={e.name} className={`fs-row ${e.type}`}>
                 <button className="fs-name" onClick={() => open(e)}>
                   <span aria-hidden className="fs-icon">
-                    {e.type === 'dir' ? '▸' : isImage(e.name) ? '▣' : '·'}
+                    {e.type === 'dir' ? '▸' : isImage(e.name) ? '▣' : ''}
                   </span>
                   <span className="fs-label">{e.name}</span>
                   {e.type === 'file' && (
@@ -239,7 +243,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
             Insert folder
           </button>
         )}
-        <label className="btn small primary">
+        <label className="btn small">
           {uploading ? `Uploading ${uploading}…` : 'Upload here'}
           <input type="file" multiple hidden onChange={(e) => e.target.files && uploadFiles(e.target.files)} />
         </label>
