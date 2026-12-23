@@ -40,18 +40,18 @@ export type Machine = {
   /** Whether a command is on the PATH sessions and terminals have. */
   has(command: string): boolean;
   /** Runs a command: its exit code and what it printed, or null when it isn't there or doesn't answer. */
-  run(command: string, args: string[]): Promise<{ code: number; out: string } | null>;
+  run(command: string, args: string[], cwd?: string): Promise<{ code: number; out: string } | null>;
   /** The running server's /api/auth/status, or null. */
   server(): Promise<{ enabled: boolean; enrolled: boolean } | null>;
   hooks(): HooksStatus;
   /** The hub this machine joined, if it runs sessions for another. */
   hub: string | null;
-  tailscale: string;
+  /** The program to run for it. */
+  readonly tailscale: string;
   projectRoots: string[];
   agents: { id: string; name: string; command: string }[];
 };
 
-const README = 'https://github.com/ealush/agent-house';
 const version = (out: string | undefined) => out?.match(/\d+(?:\.\d+)+[a-z]?/)?.[0] ?? '';
 export const atLeast = (v: string, major: number, minor = 0) => {
   const [a = 0, b = 0] = v.replace(/^v/, '').split('.').map(Number);
@@ -91,7 +91,9 @@ async function tools(m: Machine, mac: boolean): Promise<Check[]> {
       : { id: 'build', name: 'Web page', state: 'missing', need: 'needed', detail: 'not built yet', fix: `cd ${m.root} && pnpm build` },
     m.has('ah')
       ? { id: 'command', name: '`ah` command', state: 'ok', need: 'advised', detail: 'on your PATH' }
-      : { id: 'command', name: '`ah` command', state: 'missing', need: 'advised', detail: 'not on your PATH: agents and the instructions here use it', fix: `mkdir -p ~/.local/bin && ln -s ${m.root}/bin/ah.js ~/.local/bin/ah   (with ~/.local/bin on your PATH)` },
+      : m.exists('~/.local/bin/ah')
+        ? { id: 'command', name: '`ah` command', state: 'missing', need: 'advised', detail: "in ~/.local/bin, which isn't on your PATH", fix: `Add this to your shell's profile, then open a new terminal: export PATH="$HOME/.local/bin:$PATH"` }
+        : { id: 'command', name: '`ah` command', state: 'missing', need: 'advised', detail: 'not on your PATH: agents and the instructions here use it', fix: `mkdir -p ~/.local/bin && ln -s ${m.root}/bin/ah.js ~/.local/bin/ah   (with ~/.local/bin on your PATH)` },
   ];
 }
 
@@ -114,8 +116,6 @@ async function background(m: Machine, mac: boolean): Promise<Check[]> {
   return [...service, running, ...device, projects];
 }
 
-const INSTALL = `${README}#1-run-the-host`;
-
 async function systemd(m: Machine): Promise<Check[]> {
   const name = 'Background service';
   const show = await m.run('systemctl', ['--user', 'show', 'ah.service', '-p', 'LoadState,ActiveState,UnitFileState']);
@@ -124,7 +124,7 @@ async function systemd(m: Machine): Promise<Check[]> {
   const start = 'systemctl --user enable --now ah-tmux ah';
   const service: Check =
     is.LoadState !== 'loaded'
-      ? { id: 'service', name, state: 'missing', need: 'advised', detail: "not installed: ah stops with the terminal it's started in", fix: `Install the two systemd units: ${INSTALL}` }
+      ? { id: 'service', name, state: 'missing', need: 'advised', detail: "not installed: ah stops with the terminal it's started in", fix: 'ah setup' }
       : is.ActiveState !== 'active'
       ? { id: 'service', name, state: 'missing', need: 'advised', detail: `installed, ${is.ActiveState || 'not running'}`, fix: `${start}   (its log: journalctl --user -u ah -n 40)` }
       : ['enabled', 'enabled-runtime', 'linked', 'static', 'generated'].includes(is.UnitFileState)
@@ -147,7 +147,7 @@ async function launchd(m: Machine): Promise<Check[]> {
   return [
     job.code === 0
       ? { id: 'service', name, state: 'ok', need: 'advised', detail: 'running, under launchd' }
-      : { id: 'service', name, state: 'missing', need: 'advised', detail: "not installed: ah stops with the terminal it's started in", fix: `The Mac app installs it: ${README}#the-mac-app` },
+      : { id: 'service', name, state: 'missing', need: 'advised', detail: "not installed: ah stops with the terminal it's started in", fix: 'ah setup' },
   ];
 }
 
@@ -179,7 +179,7 @@ async function agents(m: Machine): Promise<Check[]> {
 }
 
 /** Being reached from another device: Tailscale there, signed in, letting ah use it, and serving ah. */
-async function reach(m: Machine, mac: boolean): Promise<Check[]> {
+export async function reach(m: Machine, mac: boolean): Promise<Check[]> {
   const name = 'Tailscale';
   const status = await m.run(m.tailscale, ['status', '--json']);
   if (!status) {
@@ -218,11 +218,11 @@ export function describe(r: Report): string {
     ...(c.state === 'missing' && c.fix ? [`    ${' '.repeat(wide)}  → ${c.fix}`] : []),
   ]);
   const todo = r.checks.filter((c) => c.state === 'missing' && c.need !== 'optional').length;
-  return [...lines, '', todo ? `${todo} ${todo === 1 ? 'thing' : 'things'} to do.${r.ok ? ' ah runs without them.' : ''}` : 'Everything is in place.'].join('\n');
+  return [...lines, '', todo ? `${todo} ${todo === 1 ? 'thing' : 'things'} to do.${r.ok ? ' ah runs without them.' : ''} \`ah setup\` does most of it for you.` : 'Everything is in place.'].join('\n');
 }
 
 /** This machine, as its user's terminal and sessions see it. */
-export async function thisMachine(o: { root: string; port: number; config: Config; stateDir: string }): Promise<Machine> {
+export async function thisMachine(o: { root: string; port: number; config: Config; stateDir: string }): Promise<Machine & { path: string }> {
   const path = joinPaths(process.env.PATH, await shellPath(process.env.SHELL || userInfo().shell || '/bin/sh'));
   const env = { ...process.env, PATH: path };
   let hub: string | null = null;
@@ -230,6 +230,7 @@ export async function thisMachine(o: { root: string; port: number; config: Confi
     hub = readJoined(o.stateDir)?.hub ?? null;
   } catch {}
   return {
+    path,
     platform: process.platform,
     user: userInfo().username,
     uid: process.getuid?.() ?? 0,
@@ -238,7 +239,7 @@ export async function thisMachine(o: { root: string; port: number; config: Confi
     node: process.version,
     exists: (p) => existsSync(expandHome(p)),
     has: (c) => isExecutableOnPath(c, path),
-    run: (command, args) => run(command, args, env),
+    run: (command, args, cwd) => run(command, args, env, cwd),
     server: async () => {
       try {
         const res = await fetch(`http://127.0.0.1:${o.port}/api/auth/status`, { signal: AbortSignal.timeout(3000) });
@@ -250,16 +251,19 @@ export async function thisMachine(o: { root: string; port: number; config: Confi
     },
     hooks: hooksStatus,
     hub,
-    tailscale: tailscaleBin(path),
+    // Asked each time: setup may have just installed it.
+    get tailscale() {
+      return tailscaleBin(path);
+    },
     projectRoots: o.config.projectRoots,
     agents: o.config.presets.filter((p) => p.command).map(({ id, name, command }) => ({ id, name, command })),
   };
 }
 
-function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number; out: string } | null> {
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<{ code: number; out: string } | null> {
   return new Promise((resolve) => {
     let out = '';
-    const p = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'ignore'], timeout: 8000, killSignal: 'SIGKILL' });
+    const p = spawn(command, args, { env, cwd, stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000, killSignal: 'SIGKILL' });
     p.stdout.on('data', (d) => (out += d));
     p.on('error', () => resolve(null));
     p.on('close', (code) => resolve(code === null ? null : { code, out }));

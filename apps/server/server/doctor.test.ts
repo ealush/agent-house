@@ -76,6 +76,10 @@ test('a new Linux machine: each thing missing has its command', async () => {
   assert.equal((await diagnose(m)).ok, false);
 });
 
+test('an `ah` that is linked and not on PATH needs only the PATH', async () => {
+  assert.match((await missing(machine('linux', {}, { without: ['ah'] }))).command!, /export PATH="\$HOME\/\.local\/bin:\$PATH"/);
+});
+
 test('what ah runs without is said, and is no failure', async () => {
   const r = await diagnose(machine('linux', { 'tailscale status --json': null, 'gh auth token': no }));
   assert.equal(r.ok, true);

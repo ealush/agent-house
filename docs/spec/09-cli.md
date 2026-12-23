@@ -25,6 +25,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `serve [--port N]` | run the daemon on loopback (default) | — |
 | `open [id\|name]` | open this tmux window, or that session, in ah's desktop window | — |
 | `doctor [--json]` | what this machine still needs to run ah and be reached from other devices, each with the command that fixes it. Only looks, and works with ah stopped. Exits 1 when something ah can't run without is missing | — |
+| `setup [--yes] [--no-tailscale]` | sets the machine up: whatever `doctor` finds missing, from the web build, the `ah` command and the background service (systemd or launchd) to hooks and Tailscale. Says what it will do and asks once; without a terminal it needs `--yes`. Leaves what works as it is (a service installed by hand runs as it is, and is replaced, with a backup, only if it can't start; an address Tailscale Serve gives to something else stays), goes on past a step that fails, and can be run again. Git, tmux and Node it asks for instead of installing | — |
 | `setup tailscale [--off]` | `tailscale serve` for ah, once | — |
 | `setup desktop [--off]` | add ah to the app launcher | Settings → System → Desktop app |
 | `update [--check] [--json]` | update this host from GitHub's main: build, restart, and go back to what ran when the new server doesn't start; `--check` only looks | Settings → System → Version |

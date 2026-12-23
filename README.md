@@ -47,43 +47,33 @@ exists.
 ```bash
 git clone --single-branch https://github.com/ealush/agent-house.git ~/code/ah
 cd ~/code/ah
-pnpm build                                              # installs dependencies, then builds the web UI
-mkdir -p ~/.local/bin && ln -s ~/code/ah/bin/ah.js ~/.local/bin/ah   # the `ah` command
+node bin/ah.js setup        # says what it will do, and asks first
 ```
 
-(`--single-branch` matters: the other branches hold about a gigabyte of screenshots. `~/.local/bin`
-has to be on your `PATH`; without the link, `ah` is `node ~/code/ah/bin/ah.js`.)
+(`--single-branch` matters: the other branches hold about a gigabyte of screenshots.)
 
-Then start ah and keep it running. **On Linux**, install the two systemd user units, which
-start it at boot and keep your sessions alive across restarts:
+`ah setup` does what this machine still needs, and leaves alone what already works:
 
-```bash
-mkdir -p ~/.config/systemd/user
-cp apps/server/contrib/ah-tmux.service apps/server/contrib/ah.service ~/.config/systemd/user/
-```
+- installs ah's packages and builds its web page;
+- puts the `ah` command in `~/.local/bin`, and makes `~/code` if you have no projects folder;
+- runs ah in the background, started with the machine and kept up while you're logged out, with your
+  sessions in a service of their own, so they outlive its restarts (systemd's user units on Linux,
+  launchd on a Mac);
+- adds [ah's hooks](#agent-hooks-recommended) to Claude Code and Codex, if you have them;
+- installs Tailscale, has you sign in, and gives ah an https address on your tailnet with Tailscale
+  Serve. HTTPS certificates are public, so your machine's name and your tailnet's appear in public
+  certificate logs. `ah setup --no-tailscale` leaves this out, for trying ah on the host itself.
 
-The units expect the checkout at `~/code/ah` (`WorkingDirectory` in `ah.service`), find
-`node` through mise's shims, `~/.local/bin`, `/usr/local/bin` or `/usr/bin` (its `PATH`
-line), and run `/usr/bin/tmux` (`ah-tmux.service`). If yours differ (Node from nvm, say:
-`command -v node` prints where it is), edit the copies in `~/.config/systemd/user/` to
-match. Then:
+It ends with the code to sign in with and the address for your phone. If something stopped it (Tailscale
+may give you a link to turn on HTTPS for your tailnet), fix that and run it again. `ah doctor`
+lists what's in place and what isn't, with the command that fixes each, at any time.
 
-```bash
-systemctl --user daemon-reload && systemctl --user enable --now ah-tmux ah
-loginctl enable-linger $USER    # start at boot, before you log in
-```
-
-**On a Mac** (or to try it out), run `pnpm start` in a terminal and leave it open. The Mac app can
-keep it running for you, but for now you have to [build it yourself](#the-mac-app).
+An agent can do it for you with `ah setup --yes`, except what needs your password or your Tailscale sign-in.
+To do it all by hand instead: the units are in [`apps/server/contrib`](apps/server/contrib), each with
+its instructions, and `pnpm start` runs ah in a terminal.
 
 ah listens on `127.0.0.1:7681` only, and nothing changes that; your other devices reach it
-through Tailscale Serve (step 3). There is no plain-http fallback.
-
-Recommended: `ah hooks install`, so ah knows exactly when Claude Code or Codex is
-working, waiting for you, or done ([Agent hooks](#agent-hooks-recommended)).
-
-If something doesn't work, `ah doctor` lists what this machine still needs, each with the command that
-fixes it.
+through Tailscale Serve. There is no plain-http fallback.
 
 ### 2. Sign in on the host
 
@@ -102,7 +92,7 @@ Settings → Security → Issue a Setup Code in the app, or Create setup code in
 
 ### 3. Open it to your other devices
 
-Sign the host in to Tailscale, then point Tailscale Serve at ah, once:
+`ah setup` did this if you let it. By hand, it's:
 
 ```bash
 sudo tailscale up                         # Linux; on a Mac, sign in from Tailscale's own app
@@ -110,10 +100,7 @@ sudo tailscale set --operator=$USER       # Linux: lets ah use Tailscale Serve w
 ah setup tailscale                        # prints https://<machine>.<tailnet>.ts.net
 ```
 
-The first time, Tailscale may print a link to turn on Serve and HTTPS for your tailnet: open it,
-then run `ah setup tailscale` again. HTTPS certificates are public, so your machine's name and your
-tailnet's appear in public certificate logs. The address it prints is your **host address**;
-`tailscale serve status` shows it again later.
+The address is your **host address**; `ah doctor` shows it again later.
 
 ### 4. Connect the iPhone or iPad app
 

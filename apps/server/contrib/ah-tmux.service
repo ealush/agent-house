@@ -1,3 +1,4 @@
+# `ah setup` installs this with your machine's own folders in it. By hand:
 # systemd user unit: owns the tmux server ah's sessions live in, so ah can
 # crash, stop, or redeploy without ever sharing fate with live processes.
 # The server idles with zero sessions (`exit-empty off`, also enforced by ah
