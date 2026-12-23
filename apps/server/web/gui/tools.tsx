@@ -231,7 +231,7 @@ const Todos: ToolView = {
 };
 
 /** While open, the questions are answered in the form under the feed; afterwards this shows the answers. */
-const answersOf = (r?: ToolResult) => Object.values((r?.data?.answers ?? {}) as Record<string, unknown>).map(s).filter(Boolean);
+const answersOf = (r?: ToolResult) => Object.values((r?.data?.answers ?? {}) as Record<string, unknown>).map((a) => (Array.isArray(a) ? a.map(s).join(', ') : s(a))).filter(Boolean);
 
 const Question: ToolView = {
   label: 'Asked',
@@ -425,7 +425,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   // How long it took is a detail: in the line once it's open. Nothing at all is not a time.
   const took = (status === 'done' || status === 'error') && result?.ms != null && result.ms >= 100 ? toolDuration(result.ms) : null;
   const testLabel = tests && (status === 'running' ? 'Testing' : status === 'done' || status === 'error' ? 'Ran tests' : null);
-  const summary = tests ?? toolDetail(view.summary(call, result));
+  const summary = tests ?? toolDetail(view.summary(call, result), view === Question);
   const Body = view.Body ?? Default.Body!;
   // A command that waits for your yes isn't running, and its card says all of it.
   if (awaiting && view === Shell) return null;

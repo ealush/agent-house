@@ -5,10 +5,11 @@ export function testTarget(command: string): string | null {
   return [match[1], match[2]].filter(Boolean).join(' · ') || 'project';
 }
 
-export function toolDetail(value: unknown): string {
+/** The line beside a step's name. A call or JSON says nothing there, unless they're someone's `words`: an answer can be `getUser()`. */
+export function toolDetail(value: unknown, words = false): string {
   if (typeof value !== 'string') return '';
   const line = value.trim().split('\n', 1)[0];
-  if (/^(?:[\[{]|(?:await\s+)?[\w$.]+\s*\()/.test(line)) return '';
+  if (!words && /^(?:[\[{]|(?:await\s+)?[\w$.]+\s*\()/.test(line)) return '';
   return line;
 }
 

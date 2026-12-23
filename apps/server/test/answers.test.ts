@@ -58,12 +58,13 @@ test('an answer stands out from its card in every palette, by its ground or its 
   }
 });
 
-test("an answer's words read at 4.5:1 on its ground wherever they do on the page", () => {
+test("an answer's words read at 4.5:1 on its ground wherever they do on the page: at rest, pointed at and pressed", () => {
   for (const { id, vars } of looks)
-    for (const [name, was] of [['--text', '--text'], ['--answer-quiet', '--text-2']]) {
-      const [here, page] = [contrast(colour(name, vars), colour('--answer-ground', vars)), contrast(colour(was, vars), colour('--surface', vars))];
-      assert.ok(here >= Math.min(4.5, page), `${id}: ${name} is ${here.toFixed(2)}:1`);
-    }
+    for (const ground of ['--answer-ground', '--answer-hover', '--answer-press'])
+      for (const [name, was] of [['--text', '--text'], ['--answer-quiet', '--text-2']]) {
+        const [here, page] = [contrast(colour(name, vars), colour(ground, vars)), contrast(colour(was, vars), colour('--surface', vars))];
+        assert.ok(here >= Math.min(4.5, page), `${id}: ${name} on ${ground} is ${here.toFixed(2)}:1`);
+      }
 });
 
 test('what an agent sets in backticks is code without its ticks, in a line or as a block', () => {
@@ -71,8 +72,13 @@ test('what an agent sets in backticks is code without its ticks, in a line or as
   assert.deepEqual(codeSpans('Drop `node:sqlite` for `a`?'), ['Drop ', code('node:sqlite'), ' for ', code('a'), '?']);
   assert.deepEqual(codeSpans('``a `b` c``'), [code('a `b` c')]);
   assert.deepEqual(codeSpans('Run this:\n```sh\npnpm test\npnpm build\n```\nThen go on.'), ['Run this:', code('pnpm test\npnpm build', true), 'Then go on.']);
+  // A fence of more ticks holds one of three; two blocks can follow each other.
+  assert.deepEqual(codeSpans('````js\n```\nhi\n````'), [code('```\nhi', true)]);
+  assert.deepEqual(codeSpans('```\na\n```\n```\nb\n```'), [code('a', true), code('b', true)]);
+  assert.deepEqual(codeSpans("`printf 'a  b'`"), [code("printf 'a  b'")]);
   // A tick that sets nothing off is a character like any other, and so is one whose pair is on another line.
-  for (const plain of ['No code here', "a ` alone", 'one ` here\nand ` there', '', '``']) assert.deepEqual(codeSpans(plain).join(''), plain);
+  for (const plain of ['No code here', "a ` alone", 'one ` here\nand ` there', '``', '``name`', '```js\nno end']) assert.deepEqual(codeSpans(plain), [plain]);
+  assert.deepEqual(codeSpans(''), []);
   assert.equal(uncoded('Drop `node:sqlite`?'), 'Drop node:sqlite?');
 });
 
@@ -80,5 +86,17 @@ test('a long text is cut before a span of code, not inside it', () => {
   assert.equal(cutText('short', 10), 'short');
   assert.equal(cutText('0123456789ab', 10), '0123456789…');
   assert.equal(cutText('Run `pnpm test` now', 10), 'Run …');
-  assert.equal(cutText('`pnpm test` now', 5), '`pnpm…', 'nothing stands before it');
+  // Nothing stands before it: its ticks are put back round what's left.
+  assert.equal(cutText('`pnpm test` now', 5), '`pnpm…`');
+  assert.equal(cutText('```sh\npnpm test\npnpm build\n```\nnow', 10), '```sh\npnpm…\n```\n');
+  assert.equal(cutText('`pnpm test` now', 10), '`pnpm test`…');
+});
+
+test('a long text full of ticks is read in no time', () => {
+  for (const text of ['`'.repeat(250_000), '```js\n'.repeat(40_000), `\`\`\`\n${' '.repeat(250_000)}`, '` `` '.repeat(50_000), '`a` '.repeat(60_000), '```js\nx\n```\n'.repeat(20_000)]) {
+    const from = performance.now();
+    codeSpans(text);
+    // It takes a few hundredths of a second; starting over at every tick took minutes.
+    assert.ok(performance.now() - from < 2000, `${text.slice(0, 8)}…: ${Math.round(performance.now() - from)} ms`);
+  }
 });

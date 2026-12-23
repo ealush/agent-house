@@ -2167,8 +2167,9 @@ a.side-session {
 :is(.ask-banner, .approval, .card-needs, .widget-choices) {
   --answer-on: var(--ask-ground, var(--surface));
   --answer-ground: color-mix(in srgb, var(--text) 10%, var(--answer-on));
-  --answer-hover: color-mix(in srgb, var(--text) 16%, var(--answer-on));
-  --answer-press: color-mix(in srgb, var(--text) 24%, var(--answer-on));
+  --answer-hover: color-mix(in srgb, var(--text) 15%, var(--answer-on));
+  /* Pressed, it sinks into the card: lighter still, its words would be hard to read. */
+  --answer-press: color-mix(in srgb, var(--text) 0%, var(--answer-on));
   --answer-edge: color-mix(in srgb, var(--text) 28%, var(--answer-on));
   /* A description on it: the quiet greys are too quiet there. */
   --answer-quiet: color-mix(in srgb, var(--text) 30%, var(--text-2));
@@ -2212,7 +2213,8 @@ a.side-session {
   padding: 0.1em 0.35em;
   border-radius: var(--corner-mark);
   background: color-mix(in srgb, currentColor 12%, transparent);
-  white-space: normal;
+  /* A command's spaces are part of it. */
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -2220,7 +2222,6 @@ a.side-session {
 
 .coded.block {
   display: block;
-  white-space: pre-wrap;
   margin: 8px 0;
   padding: 12px;
   border-radius: var(--corner-code);
