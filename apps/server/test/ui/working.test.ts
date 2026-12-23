@@ -109,10 +109,10 @@ describe('working', { concurrency: true }, () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await row(page).waitFor();
     assert.ok(seconds(await row(page).innerText()) >= before, 'it starts over');
-    await page.getByText(/^Done in/).first().waitFor();
-    assert.equal(await page.getByText(/^Done in/).count(), 1, "only the first turn's");
+    await page.locator('.turn-footer').first().waitFor();
+    assert.equal(await page.locator('.turn-footer').count(), 1, "only the first turn's");
     await row(page).waitFor({ state: 'detached', timeout: 20_000 });
-    await page.getByText(/^Done in 1[5-9]s/).waitFor({ timeout: 3000 });
+    await page.getByRole('group', { name: /^The agent took 1[5-9]s/ }).waitFor({ timeout: 3000 });
     const frames = (await seen(page)).filter((f, i) => i || !f.startsWith(' |'));
     agreed(frames.slice(1), before);
     assert.equal(frames.filter((f, i) => f.startsWith('Working') && !frames[i - 1]?.startsWith('Working')).length, 1, `it came and went: ${JSON.stringify(frames)}`);
@@ -124,11 +124,11 @@ describe('working', { concurrency: true }, () => {
     await host.send(uid, 'delegate 16 2');
     const background = page.getByText('Working in the background · 1 subagent', { exact: true });
     await background.waitFor({ timeout: 25_000 });
-    assert.equal(await page.getByText(/^Done in/).count(), 1, "only the first turn's");
+    assert.equal(await page.locator('.turn-footer').count(), 1, "only the first turn's");
     assert.equal(await page.getByRole('button', { name: 'Stop', exact: true }).count(), 0, 'no turn to stop');
     if (shots) await page.screenshot({ path: join(shots, 'background.png') });
     await background.waitFor({ state: 'detached', timeout: 25_000 });
-    await page.getByText(/^Done in/).nth(1).waitFor({ timeout: 3000 });
+    await page.locator('.turn-footer').nth(1).waitFor({ timeout: 3000 });
     agreed(await seen(page));
   });
 

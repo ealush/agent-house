@@ -1,6 +1,7 @@
 // Generative UI: the widgets an agent can ask for with a fenced ```ah-widget block
 // (vocabulary in docs/gui.md). Adding a widget is adding an entry to WIDGETS; the
 // server and the data layer don't change. Unknown types render generically.
+import { TableBox } from '../TableBox.tsx';
 import { useState, type ReactNode } from 'react';
 import type { Widget } from '../../server/feed/schema.ts';
 import { CodeBlock } from './CodeBlock.tsx';
@@ -110,7 +111,7 @@ const Table: Renderer = ({ w }) => {
   const rows = arr(w.rows).map((r) => (Array.isArray(r) ? r : columns.map((c) => r?.[c])));
   return (
     <Frame kind="table" title={str(w.title)}>
-      <div className="md-table">
+      <TableBox>
         <table>
           {columns.length > 0 && (
             <thead>
@@ -123,7 +124,7 @@ const Table: Renderer = ({ w }) => {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
     </Frame>
   );
 };

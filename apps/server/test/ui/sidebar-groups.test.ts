@@ -107,7 +107,10 @@ test('desktop: the sidebar lists the latest message first, and Settings can grou
     await isAt('Active last');
     assert.deepEqual(await order(), ['Active last', 'Opened first']);
     assert.equal(await page.locator('.sidebar .side-block .side-label').count(), 0, 'one list: no block headers');
-    assert.ok(await page.locator('.sidebar .side-session .side-space').count() > 0, 'each row says which Space or project it is in');
+    const project = await page.locator('.sidebar .side-session', { hasText: 'Active last' }).locator('.side-space').textContent();
+    assert.ok(project, 'each row knows which Space or project it is in');
+    assert.match((await page.locator('.sidebar .side-session', { hasText: 'Active last' }).getAttribute('title'))!, new RegExp(`\\n${project} · `), 'and says so in its tooltip');
+    assert.equal(await page.locator('.sidebar .side-session .side-space:visible').count(), 0, 'not after every title, with a pointer');
     await shot(page, `sidebar-recent-1440-${theme}.png`);
     // Kept on this device.
     await page.reload({ waitUntil: 'networkidle' });
@@ -121,22 +124,50 @@ test('desktop: the sidebar lists the latest message first, and Settings can grou
   assert.equal((await http(ah, 'GET', '/api/state')).status, 200);
 });
 
-test('desktop: a long title wraps to a second line, and the row actions on hover do not take its width', { skip, timeout: 60_000 }, async () => {
+test('desktop: a long title stays on one line, its tooltip says it in full, and the row actions on hover do not take its width', { skip, timeout: 60_000 }, async () => {
+  const LONG = 'Overnight: parity with the iPhone app, its Mac build and the release checks';
+  await launch(ah, 'claude', ah.project, LONG);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
-  const first = page.locator('.sidebar .side-row', { hasText: 'Active last' }).first();
-  await first.waitFor();
-  const one = (await first.locator('.side-session .name').boundingBox())!.height;
-  await first.locator('.side-session .name bdi').evaluate((el) => (el.textContent = 'Overnight: parity with the iPhone app, its Mac build and the release checks for both'));
+  const short = page.locator('.sidebar .side-row', { hasText: 'Active last' }).first();
+  await short.waitFor();
   const row = page.locator('.sidebar .side-row', { hasText: 'Overnight: parity' }).first();
+  await row.waitFor();
   const name = row.locator('.side-session .name');
-  const two = (await name.boundingBox())!.height;
-  assert.ok(two > one * 1.6 && two < one * 2.4, `a long title takes two lines, not one cut short or three (${one} → ${two} px)`);
+  assert.equal((await row.boundingBox())!.height, (await short.boundingBox())!.height, 'a long title makes no taller row');
+  assert.equal(await name.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'), true, 'it ends in an ellipsis, so it shows that there is more');
   const before = (await name.boundingBox())!.width;
   await row.hover();
   await row.locator('.row-more').waitFor({ state: 'visible' });
   assert.equal((await name.boundingBox())!.width, before, 'the title keeps its width under the pointer');
+  const tip = page.locator('.tooltip:popover-open');
+  await tip.waitFor();
+  assert.ok((await tip.innerText()).includes(LONG), 'the tooltip has the whole title');
+  await ctx.close();
+});
+
+test('desktop: a long name in a right-to-left script keeps its beginning, and a cut Space name ends in an ellipsis', { skip, timeout: 60_000 }, async () => {
+  const HEBREW = 'שיפור מסך ההתחברות והעברת כל ההפעלות של המשתמשים לשרת החדש';
+  await launch(ah, 'claude', ah.project, HEBREW);
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: HEBREW.slice(0, 48), projects: [ah.project] } })).status, 201);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
+  await page.locator('.side-session .name', { hasText: 'שיפור' }).first().waitFor();
+  await shot(page, 'long-names.png');
+  for (const [what, name] of [['session', page.locator('.side-session .name', { hasText: 'שיפור' }).first()], ['Space', page.locator('.side-space-btn > span', { hasText: 'שיפור' }).first()]] as const) {
+    await name.waitFor();
+    // Its first letter is in the box, at the right, where a Hebrew reader starts; the end is what's cut.
+    const at = await name.evaluate((el) => {
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+      const letter = (i: number) => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect(); };
+      const box = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return { cut: el.scrollWidth > el.clientWidth, dots: s.textOverflow === 'ellipsis' && s.overflowX === 'hidden' && !s.display.includes('flex'), first: letter(0).right <= box.right + 1 && letter(0).left >= box.left, last: letter(text.length - 1).left >= box.left };
+    });
+    assert.deepEqual(at, { cut: true, dots: true, first: true, last: false }, what);
+  }
   await ctx.close();
 });
 

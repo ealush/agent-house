@@ -239,6 +239,9 @@ if (!state && !detail) process.exit(0);
 const now = String(Math.floor(Date.now() / 1000));
 const args = ['set-option', '-w', '-q', '-t', pane, '@ah-harness', harness];
 if (state) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-state', state, ';', 'set-option', '-w', '-q', '-t', pane, '@ah-state-at', now);
+// When a turn last ended, kept over what comes after it: a clear or a resume says "idle", and
+// an answer nobody has read is still there to read.
+if (state === 'done') args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-done-at', now);
 if (id) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-harness-id', id);
 if (model) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-model', model);
 if (detail) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-detail', JSON.stringify(detail));

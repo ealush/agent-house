@@ -162,7 +162,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
           }}
         >
           <label className="field">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={platformName()} aria-label="Device name" maxLength={40} autoCapitalize="words" />
+            <input data-saved={deviceName()} value={name} onChange={(e) => setName(e.target.value)} placeholder={platformName()} aria-label="Device name" maxLength={40} autoCapitalize="words" />
           </label>
           <button className="btn" disabled={name.trim() === deviceName()}>Rename</button>
         </form>

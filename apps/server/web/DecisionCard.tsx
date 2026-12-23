@@ -3,8 +3,9 @@ import { age } from './agents.ts';
 import type { DecisionAnswer, HostApi, JobsState } from './api.ts';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
+import { stamp } from './dates.ts';
 
-const until = (at: number) => new Date(at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const until = (at: number) => stamp(at * 1000);
 
 /**
  * What waits on you (server/jobs): a scheduled workflow's go-ahead, or a question, one an agent
@@ -40,7 +41,16 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
             <Icon name="flag" size={14} />
           </span>
         </span>
-        <span className="card-title">{d.title}</span>
+        <span className="card-title" tabIndex={-1}>{d.title}</span>
+        <span className="meta card-from">
+          {asker && onOpen ? (
+            <button className="linkish" onClick={onOpen}>
+              <bdi>{asker}</bdi>
+            </button>
+          ) : (
+            <bdi>{asker ?? d.name}</bdi>
+          )}
+        </span>
         {d.askedAt ? <span className="card-age">{age(d.askedAt)}</span> : null}
       </div>
       {d.body && <p className="decision-body">{long && !all ? `${d.body.slice(0, 600)}…` : d.body}</p>}
@@ -87,18 +97,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
         <button className="btn ghost" disabled={busy} title={question ? 'Close it without answering' : undefined} onClick={() => void answer({ approve: false })}>
           {question ? 'Dismiss' : 'Stop here'}
         </button>
-        <span className="meta">
-          {d.expiresAt ? <span className="tag">until {until(d.expiresAt)}</span> : null}
-          {asker && onOpen ? (
-            <button className="tag linkish" onClick={onOpen}>
-              <bdi>{asker}</bdi>
-            </button>
-          ) : (
-            <span className="tag">
-              <bdi>{asker ?? d.name}</bdi>
-            </span>
-          )}
-        </span>
+        {d.expiresAt ? <span className="card-until">until {until(d.expiresAt)}</span> : null}
       </div>
     </article>
   );
