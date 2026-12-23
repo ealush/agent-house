@@ -278,3 +278,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   whatever is open, with one hairline between them. The terminal keeps its theme's own ground.
 - **What's raised off a phone's ground** (your message, code) takes the card's tone (`Theme.onPage`):
   the raised and sunken tones are a step off the surface, and vanish on the ground.
+
+## DS-16 · The app's New Job: what it does, then the rest — shipped
+
+- **The job's words come first**, the form's whole width. Agent, folder and time follow.
+- **Everything it runs well without is one row, "Options"**: name, model, effort, permissions,
+  worktree, retries, limits, notices. Closed, it names what isn't as usual ("1 retry · 30 min at
+  most"). A switch the job can't start without is never behind it.
+- **Start is under the thumb** on a phone: a capsule across the foot, with what's still missing said
+  over it. Elsewhere it's the sheet's own bar button.

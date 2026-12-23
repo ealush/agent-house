@@ -405,6 +405,25 @@ struct JobDraft: Equatable, Sendable {
     /// `ah job … --on` can name the host itself, which is none here.
     mutating func settle(hub: String?) { if machine != nil, machine == hub { machine = nil } }
 
+    /// What isn't as a new job has it, in the options' order.
+    func changedOptions(_ preset: PresetDTO?) -> [String] {
+        var words: [String] = []
+        if !name.trimmingCharacters(in: .whitespaces).isEmpty { words.append(name) }
+        if needsLaunch {
+            if let model { words.append(preset?.models?.first { $0.id == model }?.name ?? model) }
+            if let effort { words.append("\(effort.capitalized) effort") }
+            if let mode { words.append(preset?.modes?.first { $0.id == mode }?.name ?? mode) }
+            if worktree { words.append("Its own worktree") }
+        }
+        if retries > 0 { words.append(retries == 1 ? "1 retry" : "\(retries) retries") }
+        if timeoutMinutes > 0 { words.append("\(timeoutMinutes) min at most") }
+        if maxRuns > 0 { words.append(maxRuns == 1 ? "1 run" : "\(maxRuns) runs") }
+        if untilDelivered { words.append("Done once delivered") }
+        if notify { words.append("Tells your devices") }
+        if autoRecover { words.append("Goes on through limits") }
+        return words
+    }
+
     private var launch: JobLaunchDTO {
         JobLaunchDTO(preset: preset, cwd: cwd.trimmingCharacters(in: .whitespaces), prompt: prompt, model: model, effort: effort, mode: mode, worktree: worktree ? true : nil, hostId: machine)
     }
@@ -458,7 +477,8 @@ struct JobDraft: Equatable, Sendable {
 
     func request() -> JobDraftBody { JobDraftBody(name: shownName, action: action, trigger: trigger, policy: policy) }
 
-    private var needsLaunch: Bool { kind == .launch || (kind == .decide && followUp == .launch) }
+    /// It starts an agent, now or once you say so.
+    var needsLaunch: Bool { kind == .launch || (kind == .decide && followUp == .launch) }
 
     /// What's missing, its machine too: the one it starts on can leave the House.
     func missing(on machines: Machines?) -> String? {

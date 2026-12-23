@@ -541,8 +541,12 @@ struct JobEditor: View {
     @State private var draft = JobDraft()
     @State private var projects: [String] = []
     @State private var saving = false
+    /// What's seldom changed: closed until you open it.
+    @State private var showsOptions = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var machines: Machines? { Machines.jobs(hub.shownState, chosen: draft.machine) }
     private var missing: String? { draft.missing(on: machines) }
@@ -567,7 +571,6 @@ struct JobEditor: View {
                         Text("Message a Session").tag(JobDraft.Kind.send)
                         Text("Ask Me First").tag(JobDraft.Kind.decide)
                     }
-                    TextField("Name", text: $draft.name, prompt: Text(draft.shownName == "Job" ? "Nightly tests" : draft.shownName))
                 }
                 if draft.kind == .decide {
                     Section {
@@ -587,31 +590,28 @@ struct JobEditor: View {
                 if draft.kind == .launch || (draft.kind == .decide && draft.followUp == .launch) { launchSection }
                 if draft.kind == .send || (draft.kind == .decide && draft.followUp == .send) { sendSection }
                 whenSection
-                Section {
-                    Stepper(draft.retries == 0 ? "No retries" : "Retry \(draft.retries) time\(draft.retries == 1 ? "" : "s")", value: $draft.retries, in: 0...10)
-                    Stepper(draft.timeoutMinutes == 0 ? "No time limit" : "Fails after \(draft.timeoutMinutes) min", value: $draft.timeoutMinutes, in: 0...1440, step: 15)
-                    Stepper(draft.maxRuns == 0 ? "Runs every time" : "Stops after \(draft.maxRuns) run\(draft.maxRuns == 1 ? "" : "s")", value: $draft.maxRuns, in: 0...1000)
-                    Toggle("Done once the agent has the message", isOn: $draft.untilDelivered)
-                    Toggle("Tell my devices when it finishes", isOn: $draft.notify)
-                    Toggle("Keep the agent going through limits", isOn: $draft.autoRecover)
-                    if dangerousMode { Toggle("Allow a mode that skips permissions", isOn: $draft.allowDangerous) }
-                } header: {
-                    Text("How it runs")
-                }
+                optionsSection
             }
             .navigationTitle(job == nil ? "New Job" : "Edit Job")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(job == nil ? (draft.when == .now ? "Start" : "Schedule") : "Save") { save() }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(missing != nil || saving)
+                if !thumb {
+                    ToolbarItem(placement: .confirmationAction) { saveButton }
                 }
             }
             .edgeBar(.bottom) {
-                if let missing {
-                    Text(missing).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.vertical, 8).frame(maxWidth: .infinity)
+                if thumb || missing != nil {
+                    VStack(spacing: 8) {
+                        if let missing { Text(missing).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                        // Under the thumb on a phone, across it.
+                        if thumb {
+                            saveButton
+                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).tint(theme.accentStrong)
+                                .padding(.horizontal, 16)
+                        }
+                    }
+                    .padding(.vertical, 8).frame(maxWidth: .infinity)
                 }
             }
         }
@@ -625,8 +625,65 @@ struct JobEditor: View {
         .task(id: draft.machine) { projects = (try? await hub.api.projects(on: draft.machine)) ?? [] }
     }
 
+    private var thumb: Bool {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        sizeClass == .compact
+        #endif
+    }
+
+    private var saveButton: some View {
+        Button { save() } label: {
+            Text(job == nil ? (draft.when == .now ? "Start" : "Schedule") : "Save").frame(maxWidth: thumb ? .infinity : nil)
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(missing != nil || saving)
+    }
+
+    /// Everything a job runs well without. Closed, it names what isn't as usual.
+    private var optionsSection: some View {
+        Section {
+            Button {
+                Haptics.selection()
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showsOptions.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Options").foregroundStyle(theme.text)
+                        let changed = draft.changedOptions(preset)
+                        if !showsOptions, !changed.isEmpty {
+                            Text(changed.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.faint)
+                        .rotationEffect(.degrees(showsOptions ? 90 : 0)).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsOptions ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("job-options")
+            if showsOptions {
+                TextField("Name", text: $draft.name, prompt: Text(draft.shownName == "Job" ? "Name" : draft.shownName))
+                if draft.needsLaunch { launchOptions }
+                Stepper(draft.retries == 0 ? "No retries" : "Retry \(draft.retries) time\(draft.retries == 1 ? "" : "s")", value: $draft.retries, in: 0...10)
+                Stepper(draft.timeoutMinutes == 0 ? "No time limit" : "Fails after \(draft.timeoutMinutes) min", value: $draft.timeoutMinutes, in: 0...1440, step: 15)
+                Stepper(draft.maxRuns == 0 ? "Runs every time" : "Stops after \(draft.maxRuns) run\(draft.maxRuns == 1 ? "" : "s")", value: $draft.maxRuns, in: 0...1000)
+                Toggle("Done once the agent has the message", isOn: $draft.untilDelivered)
+                Toggle("Tell my devices when it finishes", isOn: $draft.notify)
+                Toggle("Keep the agent going through limits", isOn: $draft.autoRecover)
+            }
+            // Never behind the closed row: the job can't start without it.
+            if dangerousMode { Toggle("Allow a mode that skips permissions", isOn: $draft.allowDangerous) }
+        }
+    }
+
     private var launchSection: some View {
         Section {
+            // First, and the whole width: it's what the job is.
+            TextField("What to ask", text: $draft.prompt, prompt: Text("Run the test suite and fix what fails."), axis: .vertical).lineLimit(4...12)
             if let machines {
                 MachineField(machines: machines, selected: draft.machine, starting: false) { choose($0) }
                     .accessibilityIdentifier("job-machine")
@@ -648,41 +705,43 @@ struct JobEditor: View {
                         .help("Spaces")
                 }
             }
-            TextField("What to ask", text: $draft.prompt, prompt: Text("Run the test suite and fix what fails."), axis: .vertical).lineLimit(3...10)
-            if let models = preset?.models, !models.isEmpty {
-                Picker("Model", selection: $draft.model) {
-                    Text("Default").tag(String?.none)
-                    ForEach(models, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                }
-            }
-            if let efforts = efforts, !efforts.isEmpty {
-                Picker("Effort", selection: $draft.effort) {
-                    Text("Default").tag(String?.none)
-                    ForEach(efforts, id: \.self) { Text($0.capitalized).tag(Optional($0)) }
-                }
-            }
-            if let modes = preset?.modes, !modes.isEmpty {
-                Picker("Permissions", selection: $draft.mode) {
-                    Text("Default").tag(String?.none)
-                    ForEach(modes, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                }
-            }
-            Toggle("Its own worktree", isOn: $draft.worktree)
         } header: {
-            Text(draft.kind == .decide ? "Then start" : "Start")
+            if draft.kind == .decide { Text("Then start") }
         }
+    }
+
+    @ViewBuilder private var launchOptions: some View {
+        if let models = preset?.models, !models.isEmpty {
+            Picker("Model", selection: $draft.model) {
+                Text("Default").tag(String?.none)
+                ForEach(models, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+            }
+        }
+        if let efforts = efforts, !efforts.isEmpty {
+            Picker("Effort", selection: $draft.effort) {
+                Text("Default").tag(String?.none)
+                ForEach(efforts, id: \.self) { Text($0.capitalized).tag(Optional($0)) }
+            }
+        }
+        if let modes = preset?.modes, !modes.isEmpty {
+            Picker("Permissions", selection: $draft.mode) {
+                Text("Default").tag(String?.none)
+                ForEach(modes, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+            }
+        }
+        Toggle("Its own worktree", isOn: $draft.worktree)
     }
 
     private var sendSection: some View {
         Section {
+            TextField("Message", text: $draft.text, prompt: Text("Pull main and rerun the checks."), axis: .vertical).lineLimit(4...12)
             Picker("Session", selection: $draft.target) {
                 Text("Choose…").tag("")
                 ForEach(sessions) { Text($0.title).tag($0.uid) }
                 if !draft.target.isEmpty && !sessions.contains(where: { $0.uid == draft.target }) { Text(draft.target).tag(draft.target) }
             }
-            TextField("Message", text: $draft.text, prompt: Text("Pull main and rerun the checks."), axis: .vertical).lineLimit(2...8)
         } header: {
-            Text(draft.kind == .decide ? "Then send" : "Send")
+            if draft.kind == .decide { Text("Then send") }
         }
     }
 
@@ -730,8 +789,6 @@ struct JobEditor: View {
             case .now, .manual:
                 EmptyView()
             }
-        } header: {
-            Text("When")
         } footer: {
             switch draft.when {
             case .cron: Text("Minute, hour, day of the month, month, day of the week, in \(draft.timeZone).")
