@@ -373,6 +373,28 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
   await ctx.close();
 });
 
+test('phone: what you press the moment a layer is drawn counts', { skip, timeout: 120_000 }, async () => {
+  await deepFinding();
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'review');
+  // Pressed as soon as it's in the page, before anything the page does once it has drawn itself.
+  await page.evaluate((hash) => {
+    const seen = new MutationObserver(() => {
+      const badge = [...document.querySelectorAll<HTMLElement>('button.glance-pill')].find((b) => b.textContent === '1 blocking');
+      if (!badge) return;
+      seen.disconnect();
+      badge.click();
+      document.body.dataset.pressed = '1';
+    });
+    seen.observe(document.body, { subtree: true, childList: true });
+    location.hash = hash;
+  }, `review/${host.stackId}/3`);
+  await page.locator('body[data-pressed]').waitFor({ timeout: 20_000 });
+  await page.locator('li.finding', { hasText: 'Name the bound' }).waitFor({ timeout: 10_000 });
+  await on(page.getByRole('tablist', { name: 'Layer' }), /^Overview/, 'on the findings');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: the blocking-findings badge opens the findings, and a finding opens its line from any scope', { skip, timeout: 120_000 }, async () => {
   await deepFinding();
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
