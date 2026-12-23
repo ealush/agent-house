@@ -70,6 +70,7 @@ import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 import { QueueCount, StatusDot, StatusPill } from './states.tsx';
+import { clock } from './dates.ts';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
@@ -1513,7 +1514,7 @@ function CaptureDialog({ text, onClose }: { text: string; onClose: () => void })
 /** A recovery as a few words for the header pill. */
 function recoveryWord(r: Recovery): string {
   const at = r.nextAttemptAt ?? r.resetsAt;
-  const time = at ? new Date(at * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : null;
+  const time = at ? clock(at * 1000) : null;
   switch (r.state) {
     case 'scheduled':
       return time ? `going on at ${time}` : 'going on soon';
