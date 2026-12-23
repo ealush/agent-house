@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.tsx';
+import { steady } from './steadyMenu.ts';
 
 // One menu for every ··· and row menu (A11Y-14): a real menu to a screen reader (menu,
 // menuitem, menuitemcheckbox), arrow keys and typeahead, Escape and focus back to where it
@@ -100,9 +101,10 @@ export function useLevels(items: MenuEntry[]) {
   const [at, setAt] = useState<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
   const sub = items.find((e): e is MenuSub => 'sub' in e && e.id === at);
+  const behind = useSteady(sub?.sub ?? [], sub ? sub.id : null);
   return {
     sub,
-    entries: sub?.sub ?? items,
+    entries: sub ? behind : items,
     into: (id: string) => {
       setFrom(null);
       setAt(id);
@@ -114,6 +116,14 @@ export function useLevels(items: MenuEntry[]) {
     /** The line you came back from: where focus goes. */
     from,
   };
+}
+
+/** These entries while `level` is open (null: shut), each where it stood when it opened (steadyMenu.ts). */
+export function useSteady(items: MenuEntry[], level: string | null): MenuEntry[] {
+  const held = useRef<{ level: string | null; items: MenuEntry[] | null }>({ level: null, items: null });
+  const shown = level === null ? items : steady(held.current.level === level ? held.current.items : null, items);
+  held.current = { level, items: level === null ? null : shown };
+  return shown;
 }
 
 type View = (props: AhMenuProps) => ReactNode;
@@ -148,9 +158,11 @@ export function loadMenus(): Promise<void> {
  * had, a plain one with the same items (AhMenuFallback), retried every few seconds and when
  * the device is back online.
  */
-export function AhMenu(props: AhMenuProps) {
+export function AhMenu(given: AhMenuProps) {
   const [, loaded] = useState(0);
   const [failed, setFailed] = useState(false);
+  // From when it's drawn: until its code is here there is no line to miss.
+  const props = { ...given, items: useSteady(given.items, given.open && (View || failed) ? 'first' : null) };
   const { open } = props;
   useEffect(() => {
     if (!open || View) return;
