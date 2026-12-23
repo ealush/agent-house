@@ -130,6 +130,26 @@ enum DebugHooks {
                 trace("route ask key \(id.dropFirst(8))")
                 return
             }
+            // `cmd:search:<words>` types in the search field, `cmd:search-key:focus|down|up|return|esc` puts the keyboard there or presses a key,
+            // `cmd:search-filter:<status>` ticks one of its statuses.
+            if id.hasPrefix("search:"), let model {
+                model.searchWords = String(id.dropFirst(7))
+                return trace("route search '\(model.searchWords)': \(model.searchShown)")
+            }
+            if id.hasPrefix("search-filter:"), let status = SessionStatusFilter(rawValue: String(id.dropFirst(14))) {
+                model?.searchModel?.statuses.insert(status)
+                return trace("route search filter \(status.rawValue)")
+            }
+            if id.hasPrefix("search-key:"), let model {
+                switch id.dropFirst(11) {
+                case "focus": model.requestFocus(.search)
+                case "down": model.searchModel?.move(by: 1)
+                case "up": model.searchModel?.move(by: -1)
+                case "return": if let key = model.searchModel?.pick { model.openPicked(key) }
+                default: model.leaveSearch()
+                }
+                return trace("route search key: pick \(model.searchModel?.pick ?? "-"), shown \(model.searchShown), at \(model.windowTitle)")
+            }
             // `cmd:group:project|status` groups the Inbox, as its menu does.
             if id.hasPrefix("group:"), let grouping = DevicePreferences.InboxGrouping(rawValue: String(id.dropFirst(6))) {
                 model?.app.preferences.inboxGrouping = grouping

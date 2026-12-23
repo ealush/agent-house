@@ -264,7 +264,11 @@ struct PageView: View {
                 #if targetEnvironment(macCatalyst)
                 // Its search and its notes are the page every device has.
                 if let search, scene.searchOpen || scene.inboxShowsNotes { InboxView(scene: scene, hub: hub, search: search) } else {
-                    MacInbox(scene: scene, hub: hub).onAppear { if search == nil { search = SearchModel(api: hub.api) } }
+                    MacInbox(scene: scene, hub: hub).onAppear {
+                        let model = search ?? SearchModel(api: hub.api)
+                        search = model
+                        scene.searchModel = model
+                    }
                 }
                 #else
                 // The Inbox's search keeps its query and results while the page comes and goes.

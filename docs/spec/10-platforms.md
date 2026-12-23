@@ -207,7 +207,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     Messages or Terminal, a red shield while its permissions are dangerous,
     Review, the side panel, and ··· for the rest (its Space, its Chief of Staff,
     splits, a new window). New Session: Cancel.
-  - Search is the sidebar's field; it's in the bar only while the sidebar is hidden.
+  - Search is the sidebar's field; it's in the bar only while the sidebar is hidden, and
+    not on the Search page, which then has the field itself.
   - In a split each pane has a header of its own, one 40 pt line: the agent's mark,
     the title and its state, project and branch while there's room, then the other
     view, the side panel, ··· and close. Too narrow, the view and the panels go in
@@ -307,8 +308,13 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
 - **Type.** What you read is 14 pt, what goes with it 13 or 12, and nothing you read is
   under 12, code and line numbers included. Bold is for what's new or asks; a group's heading
   is 12 pt, semibold. ⌘+ and ⌘− scale all of it.
-- **Search** (⇧⌘F) is the Inbox's column under the name Search: a 32 pt field, flat 28 pt
-  filters, and one line a session, past conversation or note. **A note's** words are at most
+- **Search** (⇧⌘F) is typed in one place, the sidebar's field; the results are the page,
+  in the Inbox's column: one line a session, past conversation or note, and what was said
+  with the words that matched. ↑ and ↓ move through all of them while you type, Return opens
+  the marked one, Esc empties the field and then goes back to where you were. The filters are
+  the bar's one menu (Status, Look In, Said By, When, Host, Space, Clear Filters); over the
+  results stand only those that are on, each a 28 pt button that takes it off. ⌘K is the
+  switcher, as before. **A note's** words are at most
   760 pt wide in the middle of the window, its scroll bar at the window's edge; what it does
   (attach, dictate, send, New Session, save) is one row of flat buttons on the words' edges.
 - **Settings is a window** (⌘,) named after the section it shows; no page repeats the name

@@ -39,6 +39,10 @@ final class SceneModel {
     /// Compact width (iPhone, narrow Stage Manager): tabs and pushes instead of a sidebar and panes.
     var narrow = false
     var search: SearchQuery?
+    /// The search's results and its status filter, for the Mac's window bar and its sidebar's field.
+    var searchModel: SearchModel?
+    /// Where the window was when the search took its place.
+    @ObservationIgnored private var beforeSearch: Place?
     /// The Inbox shows its search (sessions, History, what was said) instead of what needs you,
     /// until Cancel: a session opened from it and closed again comes back to it. Saved as it
     /// changes: a launch reopens a search left open, and not one put away.
@@ -1060,6 +1064,14 @@ final class SceneModel {
         scheduleSave()
     }
 
+    /// The Inbox by name. On a Mac the search is a page of its own, so it doesn't stand in its place.
+    func showInbox() {
+        #if targetEnvironment(macCatalyst)
+        searchOpen = false
+        #endif
+        show(.inbox)
+    }
+
     /// Back from a session on a phone.
     func closeSession() {
         workspace.open(nil)
@@ -1593,7 +1605,7 @@ final class SceneModel {
         case "toggle-sidebar": workspace.sidebarVisible.toggle()
         case "cycle-prev": cycle(-1)
         case "cycle-next": cycle(1)
-        case "go-inbox": show(.inbox)
+        case "go-inbox": showInbox()
         case "go-review": show(.review(ReviewRoute()))
         case "go-search": openSearch()
         case "reopen-closed": reopenClosed()
@@ -2097,9 +2109,42 @@ final class SceneModel {
     /// The Inbox with its search open: its sessions, History and what was said, in place of
     /// what needs you. Asked for by name (⌘F, a link), the field takes the keyboard.
     func openSearch(focus: Bool = true) {
+        if !searchShown { beforeSearch = route == .inbox && workspace.layout == nil ? nil : place }
         show(.inbox)
         searchOpen = true
         if focus { requestFocus(.search) }
+    }
+
+    /// The search is what the window shows, not a session opened from it.
+    var searchShown: Bool { searchOpen && route == .inbox && workspace.layout == nil }
+
+    /// What stands in a Mac's one search field, its sidebar's. Typing there opens the search.
+    var searchWords: String {
+        get { searchShown ? search?.q ?? "" : "" }
+        set {
+            guard newValue != searchWords else { return }
+            var query = search ?? SearchQuery(q: "")
+            query.q = newValue
+            search = query
+            if !searchShown { openSearch() }
+            scheduleSave()
+        }
+    }
+
+    /// Esc in the search: the words first, then the search, back to where it was asked for.
+    func leaveSearch() {
+        guard searchShown else { return }
+        if !searchWords.isEmpty { searchWords = ""; return }
+        let back = beforeSearch
+        beforeSearch = nil
+        searchOpen = false
+        if let back { go(back) }
+    }
+
+    /// Opens a row the search's keyboard is on (`SearchModel.pick`).
+    func openPicked(_ key: String) {
+        if let hit = searchModel?.hit(key) { return openHit(hit) }
+        if hub?.row(key) != nil { openClicked(key) } else if NoteKey.isNote(key) { goTo(key) } else { open(key) }
     }
 
     // MARK: Panes by pointer
