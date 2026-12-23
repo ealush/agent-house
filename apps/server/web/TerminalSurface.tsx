@@ -101,7 +101,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       {w.status === 'waiting' && w.ask && !pickAbove && (
         <div className="ask-banner">
           {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-          {w.ask.kind !== 'choice' && <AskSummary w={w} terminalText={false} />}
+          {w.ask.kind !== 'choice' && <AskSummary w={w} />}
           {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
             // A phone can't comfortably drive a picker through the key bar: answer it here.
             <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} compact head />

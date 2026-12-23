@@ -14,7 +14,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
-const ANSWERS = [' ❯ 1. Yes', '   2. No'];
+const ANSWERS = [' ❯ 1. Yes', '   2. No, and tell Claude what to do differently (esc)'];
 const LONG = Array.from({ length: 5 }, (_, i) => `   ./keys/rotate.sh --step ${i + 1} --because "the old key of service ${i + 1} ran out"`);
 const PROMPTS: Record<string, { screen: string[]; shows: RegExp[] }> = {
   command: { screen: [' Bash command', '   ./keys/rotate.sh', '   Rotate the keys', ' Do you want to proceed?'], shows: [/^\$ \.\/keys\/rotate\.sh$/] },
@@ -87,6 +87,13 @@ async function stands(card: Locator, name: string, where: string) {
   assert.equal(await block.evaluate((el) => !!el.closest('details')), false, 'not folded');
   const [b, yes] = [(await block.boundingBox())!, (await card.locator('.ask-option').first().boundingBox())!];
   assert.ok(b.y + b.height <= yes.y, `${name}, ${where}: above the answers`);
+  // A column, and a Yes as wide as its word: never a bar across the card.
+  const wide = await card.locator('.ask-options').evaluate((el) => el.getBoundingClientRect().width);
+  assert.ok(wide <= 480 && yes.width <= 120, `${name}, ${where}: ${wide} px of answers, Yes ${yes.width}`);
+  // The rest of the screen is under the answers, folded: nothing stands between them and what they approve.
+  const rest = card.locator('.ask-raw summary');
+  if (await rest.count()) assert.ok((await rest.boundingBox())!.y > yes.y, `${name}, ${where}: the terminal text is below`);
+  assert.doesNotMatch(await card.innerText(), /\(esc\)/i, "a key of its own window isn't a key here");
 }
 
 test('in the Inbox, in a session and over the terminal, what a Yes approves is open above it', { skip, timeout: 120_000 }, async () => {

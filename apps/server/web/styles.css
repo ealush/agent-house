@@ -1738,7 +1738,7 @@ a.side-session {
   padding: 0 6px;
   gap: 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 10px;
   background: none;
   box-shadow: none;
   font-size: var(--type-12);
@@ -1802,7 +1802,7 @@ a.side-session {
   height: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 10px;
   background: none;
   color: var(--text-2);
   font-size: var(--type-13);
@@ -1820,9 +1820,22 @@ a.side-session {
   color: var(--text);
 }
 
+/* A finger presses 32px of each line, and still reads the two as one block: each line's words lean to the other's. */
 @media (pointer: coarse) {
   .session-title .name {
     min-height: 32px;
+  }
+
+  .app:not(.narrow) .session-line > .name {
+    padding-block: 7px 1px;
+  }
+
+  .app:not(.narrow) .session-line > :not(.name) {
+    margin-top: 6px;
+  }
+
+  .session-meta .pill:not(.state-label) {
+    padding-block: 0 7px;
   }
 
   .session-meta {
@@ -6252,18 +6265,15 @@ ul.queue-items {
   margin: 0 8px calc(6px + var(--safe-pad));
 }
 
-/* Queued follow-ups, tucked under the top of the composer (like Codex). */
+/* Queued follow-ups, flat rows under a hairline, over the composer. */
 .queue-tray {
   flex: none;
   list-style: none;
-  margin: 10px 26px -14px;
-  padding: 4px 6px 18px;
+  margin: 8px 16px 0;
+  padding: 4px 0 8px;
   max-height: min(40vh, 260px);
   overflow-y: auto;
-  border: 1px solid var(--line-2);
-  border-bottom: 0;
-  border-radius: 12px 12px 0 0;
-  background: var(--surface);
+  border-top: 1px solid var(--line);
 }
 
 /* The tray's head (the app's): what's next and how many, folding the rows away, and Send Now. */
@@ -6311,20 +6321,24 @@ ul.queue-items {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  background: var(--raised);
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
   color: var(--text);
   font: inherit;
-  font-size: var(--type-12);
+  font-size: var(--type-13);
   font-weight: 600;
   cursor: pointer;
 }
 
+:where(:root:not([data-touch])) .queue-now:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
 .queue-tray.folded {
-  padding-bottom: 14px;
+  padding-bottom: 4px;
 }
 
 .queue-more {
@@ -6333,8 +6347,8 @@ ul.queue-items {
 }
 
 .session-main > .queue-tray {
-  width: calc(var(--col) - 24px);
-  margin: 10px auto -14px;
+  width: var(--col);
+  margin: 8px auto 0;
 }
 
 .queue-tray + .composer,
@@ -8418,8 +8432,7 @@ ul.queue-items {
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: var(--type-12);
-  font-weight: 500;
+  font-size: var(--type-13);
   cursor: pointer;
 }
 
@@ -8493,6 +8506,16 @@ ul.queue-items {
   content: none;
 }
 
+/* Wider than a phone the answers are a column on the card's text edge, not bars across it; the filled one
+   hugs its word. */
+.app:not(.narrow) :is(.ask-rows, .ask-options) {
+  max-width: 480px;
+}
+
+.app:not(.narrow) .ask-option.lead {
+  align-self: flex-start;
+}
+
 /* Every "choose one" in ah (the design system's OptionList): a permission picker, an agent's
    question, a widget's choices. The control, the label, its description under it: space parts
    them, not a box round each. The tint reaches past the words, so the controls keep the card's edge. */
@@ -8562,17 +8585,21 @@ ul.queue-items {
 }
 
 .ask-label {
-  font-weight: 500;
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 
-/* The answer that lets the agent go ahead: the card's one filled button. */
+/* The answer that lets the agent go ahead: the card's one filled button, and its one strong word. */
+.ask-option.lead .ask-label {
+  font-weight: 600;
+}
 .ask-option.lead {
   align-self: flex-start;
   align-items: center;
+  justify-content: center;
   min-width: 80px;
   margin: 0;
-  padding: 8px 16px;
+  padding: 8px 32px;
   background: var(--accent-strong);
   color: var(--accent-ink);
 }
@@ -8586,7 +8613,14 @@ ul.queue-items {
   outline-offset: 2px;
 }
 
+.ask-option.lead .ask-row-text {
+  flex: none;
+}
+
+/* Beside the word, which stands in the middle with it or without. */
 .ask-option.lead kbd {
+  position: absolute;
+  inset-inline-end: 6px;
   border-color: color-mix(in srgb, currentColor 40%, transparent);
   background: none;
   color: inherit;
@@ -8596,7 +8630,8 @@ ul.queue-items {
 .ask-form .btn.ask-submit:disabled {
   opacity: 1;
   border-color: transparent;
-  background: color-mix(in srgb, var(--text) 9%, transparent);
+  /* Mixed with the page's ground, not the card's, so it's grey on the plum. */
+  background: color-mix(in srgb, var(--text) 14%, var(--surface));
   color: var(--muted);
 }
 
@@ -8631,17 +8666,16 @@ ul.queue-items {
 }
 .ask-command {
   margin: 4px 0 0;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
+  padding: 12px;
+  border-radius: 12px;
   background: var(--sunken);
-  border: 1px solid var(--line);
-  font: var(--type-13)/1.55 var(--mono);
+  font: var(--type-13)/20px var(--mono);
   font-variant-ligatures: none;
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   /* Eight lines and its padding; more is behind "Show all". */
-  max-height: calc(8lh + 18px);
+  max-height: calc(8lh + 24px);
   overflow: hidden;
 }
 .ask-command.more {
@@ -8667,6 +8701,19 @@ ul.queue-items {
 :root[data-touch] .ask-all {
   height: 44px;
 }
+.ask-review {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: var(--type-14);
+}
+.ask-review dt {
+  color: var(--muted);
+}
+.ask-review dd {
+  margin: 0;
+  color: var(--text);
+}
 .ask-cut {
   display: flex;
   gap: 8px;
@@ -8688,6 +8735,10 @@ ul.queue-items {
   line-height: 1.4;
   color: var(--text);
   text-wrap: pretty;
+}
+/* Opened from the card's quiet button: on a line of its own under it. */
+.actions > .ask-context {
+  flex-basis: 100%;
 }
 .ask-raw summary {
   width: fit-content;
@@ -8760,6 +8811,7 @@ ul.queue-items {
 
 .ask-other:not(.on) .ask-label {
   flex: 1;
+  color: var(--muted);
 }
 
 .ask-other.on kbd {
@@ -11501,17 +11553,13 @@ a:active {
     text-align: center;
   }
 
-  .ask-option.lead kbd {
-    position: absolute;
-    inset-inline-end: 8px;
-  }
-
-  .ask-option.lead .ask-row-text {
-    flex: none;
-  }
-
   .ask-other-row {
     min-height: 48px;
+  }
+
+  .ask-form .btn.ask-submit {
+    min-height: 44px;
+    border-radius: 999px;
   }
 
   /* No key names for a finger. */
@@ -14432,7 +14480,8 @@ button.note-went {
   font-size: var(--type-13);
 }
 .ns-tile:focus-visible {
-  outline-offset: -2px;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 .ns-tile .chip.xl {
   width: 20px;

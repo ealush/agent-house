@@ -1059,6 +1059,10 @@
 }
 
 /* Folded, what it thought on one line. */
+.gui .reasoning {
+  max-width: 100%;
+}
+
 .gui .reasoning-head .reasoning-peek {
   min-width: 0;
   overflow: hidden;
@@ -1130,7 +1134,7 @@
 }
 
 /* What a command was for is a second thing, not the end of the sentence. A file's name (mono) is. */
-.gui .tool-summary:not(.mono, :empty)::before {
+.gui .tool-summary:not(.mono, .answers, :empty)::before {
   content: '·' / '';
   margin-inline-end: 6px;
   color: var(--muted);
@@ -1140,6 +1144,25 @@
   flex: none;
   font-size: var(--type-12);
   color: var(--faint);
+}
+
+/* What you answered, said by you: as strong as your words. */
+.gui .tool-summary.answers {
+  color: var(--text);
+}
+
+/* A question you just answered settles into its line. */
+@media (prefers-reduced-motion: no-preference) {
+  .gui .tool.folded > .tool-head {
+    animation: answered-in var(--dur-2) var(--ease);
+  }
+}
+
+@keyframes answered-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* Opened, the line says all of what it was for. */
@@ -1295,14 +1318,14 @@
   box-shadow: inset 0 0 0 1.5px var(--faint);
 }
 
-/* Held at a permission prompt: the accent, like everything else that needs you. */
-.gui .tool.awaiting {
-  border-color: var(--accent-line);
-}
-
+/* Held at a permission prompt: the accent, like everything else that needs you, and still: it isn't working. */
 .gui .tool-dot.awaiting {
   background: var(--brand);
-  animation: gui-pulse var(--dur-beat) ease-in-out infinite;
+}
+
+/* Its one step is on the request's card. */
+.gui .tool-group:empty {
+  display: none;
 }
 
 .gui .tool.awaiting .tool-state {
@@ -1310,8 +1333,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gui .tool-dot.running,
-  .gui .tool-dot.awaiting {
+  .gui .tool-dot.running {
     animation: none;
   }
 }
@@ -1599,6 +1621,10 @@
   background: var(--ask-ground);
 }
 
+:root[data-touch] .gui .approval {
+  border-radius: 20px;
+}
+
 .gui .approval .actions {
   justify-content: flex-start;
   flex-wrap: wrap;
@@ -1644,6 +1670,22 @@
 /* Your messages not in the transcript yet: sent from here a moment ago. */
 .gui .msg.user.pending .bubble {
   opacity: 0.7;
+}
+
+/* Under the round button where the words run to the edge: they fade out above the box, and it stands clear. */
+.gui .gui-latest-ground {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 64px;
+  background: linear-gradient(to top, var(--bg) 48px, transparent);
+  pointer-events: none;
+}
+
+:root[data-touch] .gui .gui-latest-ground {
+  height: 92px;
+  background: linear-gradient(to top, var(--bg) 76px, transparent);
 }
 
 /* Back to the newest message: a round glass arrow at the column's end, off the words it floats
@@ -1831,7 +1873,8 @@
   position: absolute;
   left: 38px;
   transform: translateY(-50%);
-  max-width: min(320px, 60vw);
+  /* Between the edge and the column's words, however wide the pane is. */
+  max-width: clamp(140px, calc((100cqw - var(--measure-prose)) / 2 - 78px), 320px);
   padding: 4px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -1915,17 +1958,22 @@
    resting position for its first/last messages, including a growing draft/queue. */
 .session-main.mobile-chat > .gui .gui-feed {
   padding-top: calc(var(--mobile-header-height, 120px) + 12px);
-  padding-bottom: calc(var(--mobile-composer-height, 112px) + 16px);
+  padding-bottom: calc(var(--mobile-composer-height, 112px) + 24px);
 }
 
 .session-main.mobile-chat > .gui .gui-scroll {
   scroll-padding-top: calc(var(--mobile-header-height, 120px) + 12px);
-  scroll-padding-bottom: calc(var(--mobile-composer-height, 112px) + 16px);
+  scroll-padding-bottom: calc(var(--mobile-composer-height, 112px) + 24px);
 }
 
 .session-main.mobile-chat > .gui .gui-latest {
   right: 10px;
-  bottom: calc(var(--mobile-composer-height, 112px) + 8px);
+  bottom: calc(var(--mobile-composer-height, 112px) + 16px);
+}
+
+.session-main.mobile-chat > .gui .gui-latest-ground {
+  /* Down behind the box's edge: nothing shows between them. */
+  bottom: calc(var(--mobile-composer-height, 112px) - 16px);
 }
 
 .gui .msg.user.pending .bubble {
@@ -2393,23 +2441,24 @@
 .gui .gui-starters {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   width: min(100%, 420px);
-  margin: 10px 0 4px;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.gui .gui-starter {
+.gui .gui-starter,
+.gui .empty-search {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 12px;
-  background: var(--raised);
+  min-height: 36px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
   color: var(--text);
   font: inherit;
   font-size: var(--type-14);
@@ -2417,12 +2466,31 @@
   cursor: pointer;
 }
 
-.gui .gui-starter .icon {
+.gui .empty-search {
+  width: min(100%, 420px);
+  margin-top: 16px;
   color: var(--muted);
 }
 
-:where(:root:not([data-touch])) .gui .gui-starter:hover {
-  border-color: var(--accent-line);
+:root[data-touch] .gui .gui-starter {
+  min-height: 48px;
+  border-radius: 14px;
+}
+
+/* One or the other: the row that opens the search, or the sessions themselves. */
+:root[data-touch] .gui .empty-search,
+:root:not([data-touch]) .gui .empty-recent {
+  display: none;
+}
+
+.gui :is(.gui-starter, .empty-search) .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+:where(:root:not([data-touch])) .gui :is(.gui-starter, .empty-search):hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
 }
 
 /* The line a turn ends with (BlockView): when, and what the answer offers. */

@@ -26,6 +26,7 @@ import { GroupView, PartView, UserParts, UserText, grouped, sameResults } from '
 import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
+import { readAsk } from '../askView.ts';
 import { haptic } from '../haptic.ts';
 import { AfterABeat } from '../states.tsx';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
@@ -44,6 +45,8 @@ import { readingId, toggleReading } from '../readAloud.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { reviewLabel, type ReviewRef } from '../reviewLinks.ts';
 import { homeRepo, openPullReview, useReviewRepoList, useReviewRepos } from '../pullLinks.ts';
+import { runCommand } from '../shortcuts.ts';
+import { shortcutTitle } from '../shortcuts.tsx';
 
 const UNAVAILABLE: Record<string, string> = {
   'no-transcript': 'The conversation will appear here once the agent starts writing it.',
@@ -354,6 +357,13 @@ function Blank({ recent, onResume, onStart }: { recent: HistoryItem[]; onResume:
           ))}
         </ul>
       )}
+      {/* Under a pointer, one row that opens the search, which has them all; a finger gets the latest to tap. */}
+      {recent.length > 0 && (
+        <button className="empty-search" title={shortcutTitle('Find a past session and pick it up', 'switcher')} onClick={() => runCommand('switcher')}>
+          <Icon name="history" size={16} />
+          <span>Recent sessions</span>
+        </button>
+      )}
       {recent.length > 0 && (
         <ul className="empty-recent" data-rove="button.empty-recent-row" aria-label="Pick up where you left off">
           {recent.map((h) => (
@@ -657,13 +667,16 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // A question waiting below while you read above: the one button takes you to it instead (SES-02).
   const approval = useRef<HTMLDivElement>(null);
   const [askAway, setAskAway] = useState(false);
+  // The request was on show: answering it, or part of it, leaves you at the end of the conversation.
+  const atAsk = useRef(false);
   const measureAsk = () => {
     const el = scroller.current;
     const ask = approval.current;
     if (!el || !ask) return setAskAway(false);
     const r = room(el);
     const a = ask.getBoundingClientRect();
-    setAskAway(Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) < ASK_SEEN);
+    atAsk.current = Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) >= ASK_SEEN;
+    setAskAway(!atAsk.current);
   };
   const prevHeight = useRef(0);
   const prevFirst = useRef<number | undefined>(undefined);
@@ -936,19 +949,24 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   };
 
   const waiting = w.status === 'waiting' && w.ask;
-  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length]);
-  // A question arriving while you follow the end: one taller than the room shows its top, not its last button.
-  const asked = !!waiting;
+  // A request arriving while you're at the end, or at the one before it, comes fully into view: one taller than
+  // the room by its top, not its last button.
+  const asked = waiting ? (w.askId ?? w.ask!.text) : null;
   useLayoutEffect(() => {
     const el = scroller.current;
     const ask = approval.current;
-    if (!asked || !stick.current || !el || !ask) return;
+    if (!asked) atAsk.current = false;
+    if (!asked || !(stick.current || atAsk.current) || !el || !ask) return;
+    stick.current = true;
+    leaving.current = -Infinity;
+    followEnd();
     const r = room(el);
     const a = ask.getBoundingClientRect();
     if (a.height <= r.bottom - r.top - ASK_SLACK) return;
     stick.current = false;
     el.scrollTop += a.top - r.top - 8;
   }, [asked]);
+  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length]);
   // For a screen reader: working, once, as it starts. That it needs you or finished is said for
   // every session alike, this one too (App, announce.ts).
   const said = turn.kind === 'working' ? 'Working' : '';
@@ -1029,9 +1047,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     };
   }, [empty]);
   // What a waiting agent asks about is the newest call still without a result in this turn: the
-  // command or edit a permission prompt is for, or the question it put to you. Each reads "Waiting for you".
+  // command or edit a permission prompt is for, or the question it put to you. A command is on its card alone; the rest read "Waiting for you".
   const awaitingCall = useMemo(() => {
-    if (!waiting || !w.ask || w.ask.kind === 'screen') return null;
+    // Read off the screen, only what a yes lets go on is known to be its call.
+    if (!waiting || !w.ask || (w.ask.kind === 'screen' && !readAsk(w.ask, w.detail).approves)) return null;
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
       if (b.kind === 'user' || b.kind === 'from') return null;
@@ -1043,7 +1062,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       }
     }
     return null;
-  }, [waiting, w.ask?.kind, blocks, state.results]);
+  }, [waiting, w.askId, w.ask?.kind, blocks, state.results]);
 
   /** Into the box as a chip (snippets.ts), the box taking the keyboard. */
   const chip = (kind: 'quote' | 'reuse', body: string) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: w.uid, kind, body } }));
@@ -1085,10 +1104,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         <div className="sr-only" role="status">
           {said}
         </div>
-        <div className="gui-scroll" data-overlay-room="scroll-padding-bottom 16" ref={scrollerRef} onScroll={onScroll}>
+        <div className="gui-scroll" data-overlay-room="scroll-padding-bottom 24" ref={scrollerRef} onScroll={onScroll}>
           <div
             className="gui-feed"
-            data-overlay-room="padding-bottom 16"
+            data-overlay-room="padding-bottom 24"
             ref={overlayRoom}
             onKeyDown={(e) => {
               // Browsing messages (Ctrl+Alt+B): the focused message is the cursor.
@@ -1181,13 +1200,16 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             }}
           />
         )}
+        {/* Where there's no room beside the words, they fade out under the button. */}
+        {((waiting && askAway) || (away && !waiting)) && <span className="gui-latest-ground" data-overlay-room="bottom -16" ref={overlayRoom} aria-hidden />}
         {waiting && askAway ? (
           <button key="ask" data-overlay-room="bottom 8" ref={overlayRoom} className="gui-latest ask" onWheel={wheelOver} onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
-            <Glyph name="hand" size={16} />
+            <Icon name="arrow-down" size={16} />
             Question
           </button>
         ) : (
-          away && (
+          // Never over a request that's on show.
+          away && !waiting && (
             <button key="latest" data-overlay-room="bottom 8" ref={overlayRoom} className={`gui-latest ${unseen ? 'unseen' : ''}`} onWheel={wheelOver} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
               <Icon name="arrow-down" size={16} />
               {unseen && 'New'}

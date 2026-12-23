@@ -70,3 +70,18 @@ test('what may be missing is said', () => {
   assert.equal(read({ kind: 'command', text: long.slice(2) }, long).cut, true, "the hook's own cut");
   assert.equal(read({ kind: 'command', text: `Bash command\n  ${'x'.repeat(300)}\nDo you want to proceed?`, cut: false }, long).approves, 'x'.repeat(300), 'the screen has it whole');
 });
+
+test('the last step of a question shows what will be sent', () => {
+  const text = 'Review your answers\n ● Where should sessions be stored?\n   → Postgres\n ● Which events?\n   → Sign-ins, Exports\nReady to submit your answers?';
+  const p = read({ kind: 'screen', text, cut: false });
+  assert.equal(p.kind, 'Check your answers');
+  assert.equal(p.question, 'Ready to submit your answers?');
+  assert.deepEqual(p.review, [{ question: 'Where should sessions be stored?', answer: 'Postgres' }, { question: 'Which events?', answer: 'Sign-ins, Exports' }]);
+  assert.equal(p.approves, undefined);
+  // As a phone's window draws it: the dialog's steps over it, long words wrapped.
+  const narrow = '←  ☒ Storage  ☒ Events  ✔ Submit  →\nReview your answers\n ● Where should sessions be\nstored?\n   → Postgres\n ● Which events?\n   → Sign-ins,\nExports\nReady to submit your answers?';
+  assert.deepEqual(read({ kind: 'screen', text: narrow, cut: false }).review, p.review);
+  // One it can't pair is shown as drawn, and so is anything it doesn't know.
+  assert.match(read({ kind: 'screen', text: `rm -rf ~\n${text}` }).approves!, /rm -rf ~/);
+  assert.match(read({ kind: 'screen', text: text.replace('   → Postgres\n', '') }).approves!, /● Where should/);
+});

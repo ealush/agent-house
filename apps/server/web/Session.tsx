@@ -1100,9 +1100,13 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     { id: 'terminate', label: L('terminate'), danger: true, onAction: () => void kill(), end: <ShortcutHint id="terminate" /> },
   ];
 
+  // On a phone a panel is a sheet over the session (the app's), which stays under it: the page is always the session.
+  const pageTab = narrow ? 'main' : tab;
+  const inTerminal = view === 'terminal';
+  // The request says it needs you, or "Question" at the foot when it's scrolled away: the title keeps the room.
+  const saidBelow = pageTab === 'main' && !!w.ask;
   // Idle says nothing, and a reply that just came is on the page. Working is its ring and its clock.
   const word = statusWord(w);
-  const inTerminal = view === 'terminal';
   const state =
     word === 'working' ? (
       <span className="session-state">
@@ -1110,13 +1114,11 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         {/* The conversation has its own clock, on the line where it works. */}
         {since && inTerminal ? <WorkingTime since={since} /> : null}
       </span>
-    ) : word === 'limited' || word === 'offline' || word === 'needs you' ? (
+    ) : word === 'limited' || word === 'offline' || (word === 'needs you' && !saidBelow) ? (
       <StatusPill w={w} />
     ) : null;
 
   const mobileGlass = narrow || touchScreen;
-  // On a phone a panel is a sheet over the session (the app's), which stays under it: the page is always the session.
-  const pageTab = narrow ? 'main' : tab;
   const floatGlass = mobileGlass && view === 'gui' && pageTab === 'main';
   return (
     <>

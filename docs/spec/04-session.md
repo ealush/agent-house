@@ -8,8 +8,8 @@ with a shared header and side panels (`web/surface.ts`).
 ### VIEW-1 · Desktop header — shipped
 
 One bar, at most 56 px. Agent mark, 22 px on no tile (its name on hover) · the **title** (click to rename), **how it stands** right
-after it (a working ring, with its clock and **Stop** in the terminal; needs you; limited,
-offline; never idle), over **one quiet line** · **View** segmented
+after it (a working ring, with its clock and **Stop** in the terminal; limited,
+offline; never idle, and not that it needs you, which its request says right below), over **one quiet line** · **View** segmented
 control (Chat | Terminal; agents with a transcript adapter only) · the branch's **pull request** · side panel toggle · **···** session menu.
 
 The line is where it works and nothing else, as words, not pills: its Space or project (its machine
@@ -197,7 +197,13 @@ edit, a question) marks the call it is about.
   option rows as an agent's own question; digits pick.
   None has a box: a heading, prose or rows and a small button, on the words' own
   edges. Only a question that waits for you is raised.
-- **Answered questions** fold to one line.
+- **Answered questions** fold to one line of what you said ("Asked: Postgres, Sign-ins"); pressed, it
+  shows what was asked and the options.
+- **A request comes fully into view** when you are at the end, or at the request before it; one taller
+  than the room shows its top. **Latest** is never drawn over it; scrolled away from it, that button is
+  **Question**, in the accent, and goes there. The words fade out above the box where the button stands over them.
+- **A command that waits for a yes** is on its card alone: the conversation has no "Running a command" for it
+  until it runs.
 - **What stopped a turn**: an error the agent showed you in its own window
   (agy's "Individual quota reached … Resets in 2h5m", a request that failed)
   stays in the conversation as a line, where it happened.
@@ -230,7 +236,8 @@ edit, a question) marks the call it is about.
 - **Unavailable** states say which: no transcript yet, or no adapter.
 - **Instant paint**: the newest page of each conversation is cached in
   IndexedDB, AES-GCM encrypted with a key bound to this sign-in.
-- A blank GUI offers the project's recent conversations to resume in place.
+- A blank GUI offers three ways to start and, when the project has past conversations, one row that opens
+  the search (**Recent sessions**); under a finger, the latest of them to resume in place.
 
 ### VIEW-6 · Ask panel — shipped
 
@@ -250,18 +257,19 @@ It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description
 (the hook's detail when there is one, so a wrapped command reads whole), or
-the question; "Show terminal text" discloses the screen. The card is a quiet plum
+the question; "Show terminal text", under "More ways to answer", discloses the screen. The card is a quiet plum
 surface as tall as what it asks, with no outline, the same colour in a session, over a
 terminal and in the Inbox: "Question 1 of 2" when there are more, the question, then the
 answers in one column. An answer looks like what a click on it does. One that acts at once
 (a permission, a lone question) is a button: the "Yes" is the card's one filled one, the rest
-quiet full-width rows with a hairline between them. Radios and checkboxes are for what you pick and then submit, or move on
+quiet rows with a hairline between them. The filled one hugs its word. Wider than a
+phone the answers are a column of at most 480 px. Radios and checkboxes are for what you pick and then submit, or move on
 from; Submit is grey until it can be pressed. The description is under the label, and no
 answer has a box around it. One with a description is 48 px high and "Something else…" 36 (48 and up
 under a finger), 8 apart. The digit that picks one shows at its end only while the keyboard is in the
 card, and the answer the keyboard is on has a 2 px ring in the text's colour: the ring is never around
 the card. A waiting
-command's tool row stays folded, since the card shows the command. The ways out that aren't an
+command has no row of its own in the conversation, since the card shows it. The ways out that aren't an
 answer are behind one quiet "More ways to answer": "Chat about this" declines the questions and goes on
 in words, and "Answer in terminal" switches view.
 
