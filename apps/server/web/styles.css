@@ -5620,9 +5620,13 @@ a.btn {
 }
 
 :where(:root:not([data-touch])) .side-row:hover .row-kill,
-:where(:root:not([data-touch])) .side-row:hover .row-more,
-:where(:root:not([data-touch])) .side-row:focus-within .row-kill,
-.side-row:focus-within .row-more {
+:where(:root:not([data-touch])) .side-row:hover .row-more {
+  display: inline-flex;
+}
+
+/* Tab brought the keyboard here (pointer.ts), or a finger tapped it. Focus a click left in the row isn't somebody at it. */
+:where(:root[data-tabbed]:not([data-touch])) .side-row:focus-within .row-kill,
+:where(:root:is([data-tabbed], [data-touch])) .side-row:focus-within .row-more {
   display: inline-flex;
 }
 
@@ -5636,14 +5640,8 @@ a.btn {
   background: var(--line);
 }
 
-.side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .side-machine, .from-device) {
-  display: none;
-}
-
-/* The actions take the model's place, like History's times, so the title
-   keeps its width under the pointer. */
-:where(:root:not([data-touch])) .side-row:hover :is(.side-model, .side-machine, .from-device),
-.side-row:focus-within :is(.side-model, .side-machine, .from-device) {
+/* Under a finger ··· stands in the row, and takes the room of these. Under a pointer: site-theme.css. */
+:where(:root[data-touch]) .side-row:is(:focus-within, :has(> .row-more[aria-expanded='true'])) :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
@@ -5652,12 +5650,11 @@ a.btn {
    on it, then ···. Terminate is only in that menu: a held or tapped row
    takes focus, and a one-tap trash beside it is too easy to hit. */
 @media (pointer: coarse) {
-  .side-row:has(> .side-session.on) .row-more,
-  .side-row:focus-within .row-more {
+  :where(:root[data-touch]) .side-row:is(:focus-within, :has(> .side-session.on)) .row-more {
     display: inline-flex;
   }
 
-  .side-row:has(> .side-session.on) .side-model {
+  :where(:root[data-touch]) .side-row:has(> .side-session.on) .side-model {
     display: none;
   }
 
