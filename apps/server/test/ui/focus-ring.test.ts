@@ -49,7 +49,8 @@ after(async () => {
 
 const PAGES: Array<{ name: string; at: () => string; ready: string; least: number; then?: (p: Page) => Promise<unknown> }> = [
   { name: 'Inbox', at: () => '', ready: 'main .rows .row, main .card-needs', least: 12 },
-  { name: 'a session', at: () => `#${uid}`, ready: '.session-head', least: 5, then: (p) => p.getByRole('textbox', { name: 'Message' }).waitFor() },
+  // A session puts the keyboard in its box as it opens; the walk goes on from there.
+  { name: 'a session', at: () => `#${uid}`, ready: '.session-head', least: 5, then: (p) => p.waitForFunction(() => document.activeElement?.matches('textarea[aria-label=Message]')) },
   { name: 'Settings', at: () => '#settings', ready: 'main h1, main .page-title', least: 12 },
   { name: 'Notes', at: () => '#notes', ready: 'main h1, main .page-title', least: 8 },
   { name: 'Jobs', at: () => '#jobs', ready: 'main h1, main .page-title', least: 8 },
