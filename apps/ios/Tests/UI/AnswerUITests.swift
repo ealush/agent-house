@@ -75,6 +75,40 @@ final class AnswerUITests: XCTestCase {
         try await answered("both questions answered", .questions("Postgres", "Sign-ins"))
     }
 
+    // Two taps in a row are one answer, wherever the next request comes up: a request that takes the
+    // place of the one just answered hasn't been read.
+
+    func testTwoTapsInTheSessionAnswerOneRequest() async throws {
+        try launch(touch: true)
+        try await ask("/rotate twice")
+        try open()
+        try await tapsTwice("the session")
+    }
+
+    func testTwoTapsOnTheInboxCardAnswerOneRequest() async throws {
+        try launch(touch: true)
+        try await ask("/rotate twice")
+        if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
+        try await tapsTwice("the Inbox's card")
+    }
+
+    private func tapsTwice(_ place: String) async throws {
+        let yes = answer("Yes")
+        guard yes.waitForExistence(timeout: 10), yes.isHittable else { throw Failure("no Yes on \(place)") }
+        // Read first, as a person does.
+        try await Task.sleep(for: .seconds(1))
+        let at = CGPoint(x: yes.frame.midX, y: yes.frame.midY)
+        let gap = try TwoTaps.tap(at, apart: 0.26)
+        guard gap < 0.6 else { throw Failure("the taps came out \(Int(gap * 1000)) ms apart, too far for two in a row") }
+        // Long enough for both to have been answered.
+        try await Task.sleep(for: .seconds(4))
+        guard let now = try await host.asks(Self.session) else { throw Failure("\(place): the second tap answered the next request") }
+        guard now.contains("revoke.sh") else { throw Failure("\(place): the first tap answered nothing") }
+        // One tap still answers it at once.
+        try tap(answer("Yes"))
+        try await answered("the next request on \(place), after a moment", .once)
+    }
+
     // With a keyboard. XCUITest's Return and Esc never reach the app as key presses in a simulator
     // (digits, arrows and Space do), so those two are `RequestKeyTests` and `AskKeyInputTests`.
 
@@ -140,7 +174,7 @@ final class AnswerUITests: XCTestCase {
             let screen = terminal[(last ?? terminal.startIndex)...]
             if screen.contains("Declined. Tell me what to do instead.") {
                 self = .declined
-            } else if screen.contains("Rotated:") {
+            } else if screen.contains("Rotated:") || screen.contains("Revoked:") {
                 self = screen.contains("won’t ask again") ? .always : .once
             } else if let line = screen.split(separator: "\n").first(where: { $0.contains("Sessions: ") }), let audit = line.range(of: " · Audit: "), let sessions = line.range(of: "Sessions: ") {
                 self = .questions(String(line[sessions.upperBound..<audit.lowerBound]), line[audit.upperBound...].trimmingCharacters(in: .whitespaces))
@@ -171,6 +205,9 @@ final class AnswerUITests: XCTestCase {
 
     private func tap(_ element: XCUIElement) throws {
         guard element.waitForExistence(timeout: 10) else { throw Failure("not on screen: \(element)") }
+        // A card that has just come up takes no tap for a moment.
+        let settled = Date(timeIntervalSinceNow: 1)
+        while !element.isHittable, Date() < settled { usleep(100_000) }
         for _ in 0..<4 where !element.isHittable { app.swipeUp() }
         guard element.isHittable else { throw Failure("out of reach: \(element)") }
         element.tap()

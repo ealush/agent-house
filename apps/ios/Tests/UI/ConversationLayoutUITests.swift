@@ -1527,6 +1527,14 @@ struct DemoHost {
         return windows.first { $0["title"] as? String == title }?["status"] as? String == "waiting"
     }
 
+    /// What its agent asks now, as the host read it; nil while it asks nothing.
+    func asks(_ title: String) async throws -> String? {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let window = (state?["windows"] as? [[String: Any]] ?? []).first { $0["title"] as? String == title }
+        guard window?["status"] as? String == "waiting" else { return nil }
+        return String(describing: window?["ask"] ?? "")
+    }
+
     /// Waits until its agent asks (or no longer does).
     func waits(_ title: String, _ waiting: Bool, for seconds: Double = 15) async throws -> Bool {
         let end = Date(timeIntervalSinceNow: seconds)

@@ -9,7 +9,7 @@
 //
 // Typing /delegate [seconds] hands a refactor to subagents the way Claude Code writes them (each one's transcript
 // and sidecar under <session>/subagents/, one nested, three in the background), working for about that long (60).
-// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt; /plan or /trust, its plan approval or
+// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered); /plan or /trust, its plan approval or
 // folder-trust picker, for the app's answer-from-anywhere views. /stream [n] works for a minute and more, a step
 // about every second (the app's layout tests type and queue under it), /burst [n] 15 steps a second; /long [n]
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
@@ -174,12 +174,17 @@ ${widget({ type: 'card', title: 'Ready after one fix', body: 'Record the refund 
 
 /** Waits on a permission prompt, the way Claude Code draws one, until Enter or Esc. */
 let pending = null;
+// What the prompt asks to run: the rotation, and after `/rotate twice` another command.
+const ROTATE = { command: './keys/rotate.sh', about: 'Rotate the API signing keys' };
+const REVOKE = { command: './keys/revoke.sh', about: 'Revoke every key on the old hosts' };
+let wanted = ROTATE;
 function approve() {
+  wanted = ROTATE;
   user('Rotate the API signing keys; the current ones are 94 days old.', 0);
   think('There is a rotation script in keys/. Running it revokes keys older than 90 days, which is what was asked; it needs approval.');
   say('The rotation script creates new signing keys and revokes anything older than 90 days. I need to run it:', 4);
   const call = `toolu_${id.slice(0, 6)}_${++calls}`;
-  line('assistant', [{ type: 'tool_use', id: call, name: 'Bash', input: { command: './keys/rotate.sh', description: 'Rotate the API signing keys' } }], {}, 2);
+  line('assistant', [{ type: 'tool_use', id: call, name: 'Bash', input: { command: wanted.command, description: wanted.about } }], {}, 2);
   pending = call;
 }
 
@@ -194,8 +199,8 @@ const promptLines = () => [
   '',
   ' Bash command',
   '',
-  '   ./keys/rotate.sh',
-  '   Rotate the API signing keys',
+  `   ${wanted.command}`,
+  `   ${wanted.about}`,
   '',
   ' Do you want to proceed?',
   ' ❯ 1. Yes',
@@ -667,12 +672,16 @@ function writtenReport() {
 }
 
 /** The permission prompt's answer: run it (1 or Enter), run it and stop asking (2), or not (3 or Esc). */
+let again = false;
 function answer(yes, always = false) {
   clock = Math.max(clock, Date.now());
   const call = pending;
   pending = null;
   process.stdout.write('\x1b[2J\x1b[H');
-  if (yes) {
+  if (yes && wanted === REVOKE) {
+    line('user', [{ type: 'tool_result', tool_use_id: call, content: 'revoked 6 keys on 3 hosts', is_error: false }], { toolUseResult: { stdout: 'revoked 6 keys on 3 hosts', stderr: '', interrupted: false } }, 2);
+    process.stdout.write(`${accent('⏺')} Revoked: 6 keys on 3 hosts.\n`);
+  } else if (yes) {
     const out = 'created signing key k_2026_10_25 (ed25519)\nrevoked 2 keys older than 90 days: k_2026_07_12, k_2026_06_30';
     line('user', [{ type: 'tool_result', tool_use_id: call, content: out, is_error: false }], { toolUseResult: { stdout: out, stderr: '', interrupted: false } }, 6);
     say(`Rotated. The new signing key is **k_2026_10_25**; two old keys are revoked.\n\n${widget({ type: 'table', title: 'Signing keys', columns: ['Key', 'State', 'Age'], rows: [['k_2026_10_25', 'active', 'today'], ['k_2026_07_12', 'revoked', '105 days'], ['k_2026_06_30', 'revoked', '117 days']] })}`, 3);
@@ -683,6 +692,15 @@ function answer(yes, always = false) {
     line('user', '[Request interrupted by user for tool use]', {}, 1);
     process.stdout.write(`${dim('  ⎿  Declined. Tell me what to do instead.')}\n`);
   }
+  if (yes && again) {
+    again = false;
+    wanted = REVOKE;
+    pending = `toolu_${id.slice(0, 6)}_${++calls}`;
+    line('assistant', [{ type: 'tool_use', id: pending, name: 'Bash', input: { command: wanted.command, description: wanted.about } }], {}, 2);
+    process.stdout.write(promptLines().join('\n') + '\n');
+    return;
+  }
+  again = false;
   box();
 }
 
@@ -995,7 +1013,8 @@ function keys(chunk) {
     }
     // /rotate: the key rotation's permission prompt (orbit-infra's opening one), mid-conversation,
     // for walking Approve and Deny on a session you've just sent to.
-    if (prompt === '/rotate' && !busy) {
+    if ((prompt === '/rotate' || prompt === '/rotate twice') && !busy) {
+      again = prompt === '/rotate twice';
       approve();
       process.stdout.write('\x1b[2J\x1b[H' + promptLines().join('\n') + '\n');
       return;
