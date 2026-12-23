@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { ownPageOnly } from './ownPage.ts';
 import { chrome } from './reviewHost.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -62,6 +63,7 @@ const results: Record<string, unknown>[] = [];
 
 before(async () => {
   if (skip) return;
+  ownPageOnly('it names the components a key draws, so it builds its own page unminified');
   scratch = mkdtempSync(join(tmpdir(), 'ah-cspeed-'));
   const dist = join(scratch, 'dist');
   execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--minify', 'false', '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
