@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 import Testing
 #if SWIFT_PACKAGE
 @testable import AgentHubKit
