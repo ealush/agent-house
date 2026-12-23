@@ -226,6 +226,13 @@ test('phone: the message rail is there; a finger slides along it, a bubble above
   assert.ok(box.width >= 26, `a tick is a finger's column, ${box.width} px wide`);
   const win = (await rail.locator('.gui-rail-window').boundingBox())!;
   const x = win.x + 12;
+  // Out of the way until the conversation moves under a finger.
+  const seen = () => rail.evaluate((el) => Number(getComputedStyle(el).opacity));
+  assert.equal(await seen(), 0, 'no marks at rest');
+  const feed = (await page.locator('.gui-scroll').boundingBox())!;
+  const swipe = { x: feed.x + feed.width / 2, y: feed.y + feed.height / 2 };
+  await touchPath(page, [swipe, { x: swipe.x, y: swipe.y + 30 }, { x: swipe.x, y: swipe.y + 60 }]);
+  await until(async () => (await seen()) > 0.9, 1000, 'the rail comes with the scroll');
   // Down near the top of the rail, then slide down a few ticks: the bubble rides above the finger.
   let tip: { y: number; height: number; text: string } | null = null;
   const from = { x, y: win.y + 8 };
@@ -237,11 +244,13 @@ test('phone: the message rail is there; a finger slides along it, a bubble above
   });
   assert.ok(tip, 'a bubble while scrubbing');
   assert.ok(tip!.y + tip!.height <= to.y - 16, `the bubble is above the finger (bottom ${tip!.y + tip!.height}, finger ${to.y})`);
-  assert.match(tip!.text, /Please do step \d+\./);
+  // Which of them, then its words.
+  const said = /^\d+ of \d+\s*(Please do step \d+\.)/.exec(tip!.text)?.[1];
+  assert.ok(said, `where you are and what it says: ${tip!.text}`);
   // Let go: that message comes to the top of the room, lit.
   const lit = page.locator('.gui-feed .jump-mark');
   await lit.waitFor({ timeout: 5000 });
-  assert.match(await lit.innerText(), new RegExp(tip!.text.replace(/[.]/g, '\\.')));
+  assert.match(await lit.innerText(), new RegExp(said!.replace(/[.]/g, '\\.')));
   // The jump scrolls smoothly, and a slow runner lays out late: give it time, and say where it stopped if it doesn't.
   await until(async () => Math.abs((await reading(page)).at - 12) <= 4, 10_000, 'the message 12 px under the bar').catch(async (e) => {
     throw new Error(`${e.message}; it sits at ${JSON.stringify(await reading(page))}`);
@@ -1226,7 +1235,8 @@ test('desktop: a turn that ended says how long it took; a failed step is an ×; 
   await last.waitFor({ timeout: 15_000 });
   const footer = last.locator('.turn-footer');
   await footer.waitFor();
-  assert.match(await footer.innerText(), /Done in \d+s/);
+  assert.match(await footer.locator('.turn-at').innerText(), /^\d+:\d\d/);
+  assert.doesNotMatch(await footer.innerText(), /Done|\ds\b/, 'a time is enough: how long it took is in the menu');
   assert.match(String(await footer.getAttribute('aria-label')), /^The agent took \d+s, finished at /);
   const failed = page.locator('.tool-dot.error').first();
   await failed.waitFor();
@@ -1255,7 +1265,7 @@ test('desktop: while the agent works, Working shows what it is at, and the box k
   }
 });
 
-test('desktop: the last answer’s “Done in” stays as your next message goes in, and the message doesn’t move', { skip, timeout: 60_000 }, async () => {
+test('desktop: the time under the last answer stays as your next message goes in, and the message doesn’t move', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Stays');
   await say(uid, 'First');
   const { ctx, page, errors } = await open(desktop, uid);

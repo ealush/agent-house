@@ -176,6 +176,7 @@
   top: 1px;
   left: -32px;
   margin: 0;
+  background: none;
 }
 
 .gui .msg.steps-first > .chip,
@@ -1723,9 +1724,31 @@
   z-index: 2;
   /* A finger slides along the rail, not the page. */
   touch-action: none;
+  /* Marks nobody asked about are noise: they come with a pointer at the edge, the keyboard, or a finger's scroll. */
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease);
+}
+
+:where(:root:not([data-touch])) .gui .gui-rail:hover,
+.gui .gui-rail:is(:focus-within, .scrubbing, [data-scrolling]) {
+  opacity: 1;
+}
+
+/* A pointer anywhere along the edge finds it. */
+:where(:root:not([data-touch])) .gui .gui-rail::before {
+  content: '';
+  position: absolute;
+  inset: -40vh auto -40vh 0;
+  width: 16px;
+}
+
+/* What a finger can't see, it can't press. */
+:root[data-touch] .gui .gui-rail:not(:focus-within, .scrubbing, [data-scrolling]) {
+  pointer-events: none;
 }
 
 .gui .gui-rail-window {
+  position: relative;
   --fade-top: 0px;
   --fade-bottom: 0px;
   overflow: clip;
@@ -1832,6 +1855,12 @@
 }
 
 /* A finger's bubble: above it, two lines, the app's RailBubble. */
+.gui .gui-rail-tip b {
+  margin-inline-end: 8px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .gui .gui-rail-tip.above {
   left: 12px;
   width: min(280px, calc(100vw - 32px));
@@ -2396,8 +2425,7 @@
   border-color: var(--accent-line);
 }
 
-/* Under the last of a turn that ended (BlockView): how long it took, and when (the app's TurnFooter). */
-/* The line a turn ends with: how long it took, what the answer offers, when it was. */
+/* The line a turn ends with (BlockView): when, and what the answer offers. */
 .gui .turn-footer {
   display: flex;
   align-items: center;
@@ -2405,16 +2433,6 @@
   height: 20px;
   color: var(--faint);
   font-size: var(--type-12);
-}
-
-.gui .turn-took {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.gui .turn-at {
-  margin-inline-start: 4px;
 }
 
 /* What the agent is at, beside "Working" (the app's activity glyphs): three dots for anything,

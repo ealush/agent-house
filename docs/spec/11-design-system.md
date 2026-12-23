@@ -54,7 +54,8 @@ ground, pink cursor) use the same values.
   920 px (`--measure-list`). A page with a second pane sets its own
   `--page-measure`. A wider window gets air, not longer lines.
 - **Weight**: 400, 500, 600, 700.
-- **Radius**: 0, 2, 4, 6, 8, 10, 12, 16, 999. Concentric corners come from
+- **Radius**: 0, 2, 4, 6, 8, 10, 12, 14 (a row under a finger), 16, 20 (a card under one), 24 (the
+  message box once it grows), 999. Concentric corners come from
   padding, not new radii.
 - **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
   desktop, iPad, iPhone); 44 pt is what a finger's own controls aim for. `--control` (32 / 44) is a control's height,

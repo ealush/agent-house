@@ -214,7 +214,7 @@ Failure codes: `not_found` (404), `not_a_conversation`, `unsupported_source`,
 
 - **Web:** session menu and palette → *Continue in <agent>* opens a dialog with the
   host's preview (what carries over, what doesn't, own worktree), then opens the new
-  session. Its header shows `↪ <agent>`, which opens the session it came from; History
+  session. Its menu says *Continued from <agent>*, which opens the session it came from; History
   rows say `↪ from <agent>`. A host without `features.portable` gets the earlier
   in-page hand-off.
 - **CLI:** `ah continue <target> --in <agent> [--fork] [--worktree] [--preview] [--json]`,

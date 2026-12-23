@@ -1022,9 +1022,6 @@ a.card-title {
 .queue-tray .queue-title {
   color: var(--text);
 }
-.message-box:focus-within {
-  outline: 1px solid color-mix(in srgb, var(--text) 32%, transparent);
-}
 .narrow .queue-tray:not(.folded) .queue-fold {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

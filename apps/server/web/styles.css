@@ -1573,21 +1573,22 @@ a.side-session {
   align-content: center;
 }
 
+/* The agent's mark alone, on no tile. */
 .app:not(.narrow) .session-head > .chip.lg {
   grid-area: logo;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: none;
 }
 
 .app:not(.narrow) .session-head > .session-title {
   grid-area: title;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
 }
 
-.app:not(.narrow) .session-title > :not(.name) {
-  flex: none;
+/* An ended session has no buttons on its second line, so its title holds both. */
+.app:not(.narrow) .ended-session .session-title {
+  grid-area: title / title / meta / meta;
 }
 
 .app:not(.narrow) .session-head > .nav-group {
@@ -1595,8 +1596,8 @@ a.side-session {
 }
 
 .narrow .session-head {
-  min-height: 60px;
-  padding: 8px;
+  min-height: 56px;
+  padding: 4px 8px;
   border-bottom: 0;
   gap: 8px;
 }
@@ -1609,7 +1610,21 @@ a.side-session {
   align-items: flex-start;
 }
 
+/* The title, then how it stands: the title gives way, the state never does. */
+.session-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.session-line > :not(.name) {
+  flex: none;
+}
+
 .session-title .name {
+  min-width: 0;
   max-width: 100%;
   min-height: 28px;
   border: 1px solid transparent;
@@ -1643,40 +1658,55 @@ a.side-session {
   font-size: var(--type-17);
 }
 
-/* The line under a phone's title: how it stands, then where it works. */
-.narrow .session-title .eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+/* The line under a title: where it works, alone. */
+.session-location {
   max-width: 100%;
-  min-width: 0;
-  /* The title is a finger's 32px to press, and reads as 24. */
-  margin-top: -4px;
-  font-size: var(--type-13);
-  line-height: 18px;
-  /* Quieter than the glass's own secondary ink: the title is what you look for. */
-  color: color-mix(in srgb, var(--text) 74%, transparent);
-  white-space: nowrap;
-}
-
-.narrow .session-title .eyebrow > :not(.session-location) {
-  flex: none;
-}
-
-.narrow .session-location .icon {
-  vertical-align: -1px;
-}
-
-.narrow .session-location {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.narrow .session-title .eyebrow .pill {
-  padding: 0 6px;
+  white-space: nowrap;
   font-size: var(--type-12);
   line-height: 16px;
+  color: var(--muted);
+}
+
+.narrow .session-location {
+  /* The title is a finger's 32px to press, and reads as 24. */
+  margin-top: -4px;
+  /* Quieter than the glass's own secondary ink: the title is what you look for. */
+  color: color-mix(in srgb, var(--text) 74%, transparent);
+}
+
+.session-location .icon {
+  vertical-align: -1px;
+}
+
+.session-review {
+  font-size: var(--type-12);
+  font-weight: 500;
+}
+
+/* What else is going on, beside the state: words, as quiet as the line under them. */
+.session-line > .pill:not(.state-label, .ended) {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  font-size: var(--type-12);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.session-line > .recovery-pill.waiting {
+  color: var(--accent);
+}
+
+:where(:root:not([data-touch])) .session-line > button.pill:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
 }
 
 .session-state {
@@ -2198,8 +2228,8 @@ a.side-session {
   box-shadow: 0 0 0 1.5px var(--danger);
 }
 
-.composer.refused::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1.5px var(--danger);
+.composer.refused {
+  box-shadow: inset 0 0 0 2px var(--danger);
 }
 
 /* The color only: the box's Send is a disc inside its target (background-clip), which a shorthand undid
@@ -5992,11 +6022,11 @@ ul.queue-items {
   height: 74%;
 }
 
-/* ---------- composer: the app's ComposerBox, one slim field of glass on every width: + in its
-   leading corner, the microphone and Send in its trailing one, the words between them; what's
-   attached and the chips above the words. 52px with a line in it, its corner 22px. */
+/* ---------- composer: one slim field on every width: + in its leading corner, the microphone and
+   Send in its trailing one, the words between them; what's attached and the chips above the words. */
 
-/* 48px for a pointer, its controls 32; 56 for a finger, its controls 44. */
+/* 48px for a pointer, its controls 32; 56 for a finger, its controls 44. One flat fill, no edge and
+   no shadow: a capsule while it's one line, corners of 24 once it grows. */
 .composer {
   --box-hit: 32px;
   position: relative;
@@ -6008,10 +6038,10 @@ ul.queue-items {
   min-height: 48px;
   margin: 10px 14px 14px;
   padding: 8px;
-  border-radius: calc(var(--radius-field) - 2px);
+  border-radius: 24px;
   border: 0;
-  background: none;
-  box-shadow: var(--elev-1);
+  /* Opaque: the conversation goes on behind it. */
+  background: color-mix(in srgb, var(--text) 7%, var(--bg));
 }
 
 /* By the device, not by what touched it last: the box keeps its height when an iPad's trackpad or
@@ -6021,33 +6051,28 @@ ul.queue-items {
     --box-hit: 44px;
     min-height: 56px;
     padding: 6px;
-    border-radius: calc(var(--radius-field) + 2px);
+  }
+
+  :root .composer:not([data-grown], .composer-like, :has(.composer-files, .composer-snippets, .composer-from)) {
+    border-radius: 999px;
   }
 }
 
-/* The glass is a plate behind the form, so suggestions and + filter the conversation above it
-   rather than being trapped in the form's backdrop. */
-.composer::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth);
-  pointer-events: none;
-  transition: box-shadow var(--dur-1);
+/* Where edges are asked for, or colours are the system's. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .composer {
+    outline: 1px solid var(--muted);
+    outline-offset: -1px;
+  }
 }
 
-/* Focused: its edge a little stronger. Not in the accent, which is Send's and what needs you. */
-.composer:focus-within::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1px color-mix(in srgb, var(--text) 32%, transparent);
+/* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
+.composer:focus-within {
+  background: color-mix(in srgb, var(--text) 9%, var(--bg));
 }
 
-.composer.listening::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1.5px var(--danger);
+.composer.listening {
+  box-shadow: inset 0 0 0 2px var(--danger);
 }
 
 /* The corners and the words between them. */
@@ -9843,6 +9868,7 @@ li:first-child > .palette-section {
 
 @container (max-width: 520px) {
   .session-head .session-pills .pill:not(.waiting),
+  .session-head .session-line > .pill:not(.waiting, .state-label, .ended),
   .session-head .session-meta > .popover-wrap {
     display: none;
   }
@@ -13446,7 +13472,6 @@ button.note-went {
 }
 .space-kind-pill,
 .chief-badge,
-.chief-pill,
 .chief-tag,
 .space-root-chip {
   display: inline-flex;
@@ -13461,8 +13486,7 @@ button.note-went {
   border: 1px solid var(--line);
   white-space: nowrap;
 }
-.chief-badge,
-.chief-pill {
+.chief-badge {
   color: var(--accent);
   border-color: var(--accent);
 }

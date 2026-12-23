@@ -484,6 +484,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     fitHeight();
     // Past one line, an upright phone's words take the box's whole width over its buttons (styles.css,
     // data-tall). It stays that way until the box is empty: back and forth at the line's end would jump.
+    form.current!.toggleAttribute('data-grown', !!text && area.current!.scrollHeight > 50);
     const tall = !!text && (form.current!.hasAttribute('data-tall') || (compact && area.current!.scrollHeight > 50));
     if (form.current!.hasAttribute('data-tall') === tall) return;
     form.current!.toggleAttribute('data-tall', tall);
