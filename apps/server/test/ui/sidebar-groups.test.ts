@@ -121,22 +121,26 @@ test('desktop: the sidebar lists the latest message first, and Settings can grou
   assert.equal((await http(ah, 'GET', '/api/state')).status, 200);
 });
 
-test('desktop: a long title wraps to a second line, and the row actions on hover do not take its width', { skip, timeout: 60_000 }, async () => {
+test('desktop: a long title stays on one line, its tooltip says it in full, and the row actions on hover do not take its width', { skip, timeout: 60_000 }, async () => {
+  const LONG = 'Overnight: parity with the iPhone app, its Mac build and the release checks';
+  await launch(ah, 'claude', ah.project, LONG);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
-  const first = page.locator('.sidebar .side-row', { hasText: 'Active last' }).first();
-  await first.waitFor();
-  const one = (await first.locator('.side-session .name').boundingBox())!.height;
-  await first.locator('.side-session .name bdi').evaluate((el) => (el.textContent = 'Overnight: parity with the iPhone app, its Mac build and the release checks for both'));
+  const short = page.locator('.sidebar .side-row', { hasText: 'Active last' }).first();
+  await short.waitFor();
   const row = page.locator('.sidebar .side-row', { hasText: 'Overnight: parity' }).first();
+  await row.waitFor();
   const name = row.locator('.side-session .name');
-  const two = (await name.boundingBox())!.height;
-  assert.ok(two > one * 1.6 && two < one * 2.4, `a long title takes two lines, not one cut short or three (${one} → ${two} px)`);
+  assert.equal((await row.boundingBox())!.height, (await short.boundingBox())!.height, 'a long title makes no taller row');
+  assert.equal(await name.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'), true, 'it ends in an ellipsis, so it shows that there is more');
   const before = (await name.boundingBox())!.width;
   await row.hover();
   await row.locator('.row-more').waitFor({ state: 'visible' });
   assert.equal((await name.boundingBox())!.width, before, 'the title keeps its width under the pointer');
+  const tip = page.locator('.tooltip:popover-open');
+  await tip.waitFor();
+  assert.ok((await tip.innerText()).includes(LONG), 'the tooltip has the whole title');
   await ctx.close();
 });
 
