@@ -273,6 +273,11 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
     end it, Esc lets go. While the pointer moves over the list, rows keep their
     places; a change of order waits until it rests.
+- **The palette and the switcher** come and go with their keys at once (an 80 ms fade), and
+  each step inside them is at once too. A row is one 32 pt line: its mark, its name, where a
+  session is, and one thing at its end (a session's state, a command's keys, › for more
+  inside). Only the picked command says what it does. The picked row has the neutral tint.
+  The pointer picks a row by moving onto it, not by the list scrolling under it.
 - **Review** lists each stack once, on one 52 pt row in the Inbox's column: its title,
   repository, size and what holds it, and "0 of 3 reviewed". An open one is a 240 pt rail
   beside the layer being read. The rail alone has the stack's order and progress: `main` at
