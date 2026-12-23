@@ -80,12 +80,11 @@ private struct SettingsSidebarGround: ViewModifier {
 }
 
 /// A section in Settings' list, as iOS Settings draws one: its symbol white on a colored
-/// tile, its name, and what's in it.
+/// tile, and its name. What's in it is a hint for VoiceOver.
 private struct SettingsRowLabel: View {
     let section: SettingsSection
     let title: String
     @Environment(\.theme) private var theme
-    @Environment(\.dynamicTypeSize) private var typeSize
     /// The tile grows with the text, as Settings' own do.
     @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 30
 
@@ -112,13 +111,9 @@ private struct SettingsRowLabel: View {
                 .frame(width: tile, height: tile)
                 .background(section.tile.gradient, in: RoundedRectangle(cornerRadius: tile * 0.23, style: .continuous))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                // Whole at the largest sizes, where one line kept two words of it.
-                Text(section.summary).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
-            }
+            Text(title)
         }
-        .padding(.vertical, 2)
+        .accessibilityHint(section.summary)
         #endif
     }
 }
