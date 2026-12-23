@@ -201,10 +201,11 @@ export class Elsewhere {
     });
   }
 
-  /** Told once: not what it said before, and not what's old by now (a host back after a week). */
+  /** Told once: not what it said before, and not what's old by now (a host back after a week), by the clock it was noted by: that host's. */
   private sayCutOff(host: HostRow, before: ReadonlySet<string>): void {
     const fresh = new Map<string, Array<InterruptedSession & { reviving: boolean }>>();
-    for (const s of this.cutOff(host.id)) if (!before.has(s.incident) && Date.now() / 1000 - s.at < 3600) fresh.set(s.incident, [...(fresh.get(s.incident) ?? []), s]);
+    const now = this.known.get(host.id)?.now ?? Date.now() / 1000;
+    for (const s of this.cutOff(host.id)) if (!before.has(s.incident) && now - s.at < 3600) fresh.set(s.incident, [...(fresh.get(s.incident) ?? []), s]);
     for (const [incident, list] of fresh) this.d.interrupted(incident, list, list.some((s) => s.reviving && !s.failed), host.name);
   }
 

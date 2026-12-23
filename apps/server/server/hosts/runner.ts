@@ -49,6 +49,9 @@ const fitting = (info: HostInfo): HostInfo => {
   return rest;
 };
 
+/** What runs here, with this machine's time as it's sent: put on last, so the time alone never makes it news. */
+const timed = (frame: string) => `${frame.slice(0, -1)},"now":${Math.floor(Date.now() / 1000)}}`;
+
 export class Runner {
   private deps: RunnerDeps;
   private ws: WebSocket | null = null;
@@ -167,13 +170,13 @@ export class Runner {
   }
 
   /** What runs here now. Said when it changed; skipped while the connection is behind (the next one says it all). */
-  tellState(now: Omit<Inventory, 't'>): void {
+  tellState(runs: Omit<Inventory, 't' | 'now'>): void {
     const ws = this.ws;
     if (!this.welcome || ws?.readyState !== WebSocket.OPEN) return;
-    const frame = JSON.stringify({ t: 'state', ...now } satisfies Inventory);
+    const frame = JSON.stringify({ t: 'state', ...runs } satisfies Inventory);
     this.behind = null;
     if (frame === this.said) return;
-    const size = Buffer.byteLength(frame);
+    const size = Buffer.byteLength(timed(frame));
     if (size > FRAME_MAX) {
       if (!this.tooMuch) console.warn(`hub: what runs here is too much to say at once (${size} bytes)`);
       this.tooMuch = true;
@@ -182,7 +185,7 @@ export class Runner {
     this.tooMuch = false;
     if (ws.bufferedAmount > FRAME_MAX / 4) return void (this.behind = frame);
     this.said = frame;
-    ws.send(frame);
+    ws.send(timed(frame));
   }
 
   /** What this host can start now. When that's not what the hub was told, it's told all this host says of itself again. */
@@ -271,7 +274,7 @@ export class Runner {
     if (names && this.behind && ws === this.ws) {
       this.said = this.behind;
       this.behind = null;
-      ws.send(this.said);
+      ws.send(timed(this.said));
     }
     const frame = JSON.stringify({ t: 'result', id, ...answer } satisfies ToHub);
     // One frame too large ends the whole connection, and everything on it.
