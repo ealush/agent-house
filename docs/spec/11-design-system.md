@@ -65,7 +65,10 @@ ground, pink cursor) use the same values.
 ## DS-4 · Material
 
 - **Frame**: a desktop window runs edge to edge: the sidebar on the ground colour,
-  one hairline, the page on the surface. No gutters round rounded panels. Raised
+  one hairline, the page on the surface: every page, a conversation, New session and
+  their headers alike, so opening a session never changes the ground (`--canvas`). On a
+  phone everything is on the ground colour, sheets on the surface. A terminal keeps its
+  theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Glass** for floating chrome (the sidebar slid over a page, tab bar, bar buttons, nav
   capsules, menus): translucent `--glass-fill`, live `--glass-blur`,

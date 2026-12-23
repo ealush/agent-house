@@ -2,12 +2,12 @@
 
 .gui {
   --gui-bar: #4f8fea; /* single-series bars; validated for the dark surface */
-  background: var(--bg);
+  background: var(--canvas, var(--bg));
 }
 
 /* The composer sits on the conversation's ground, not on a band of its own. */
 .session-main:has(> .gui) {
-  background: var(--bg);
+  background: var(--canvas, var(--bg));
 }
 
 :root[data-theme='light'] .gui {
@@ -199,7 +199,7 @@
   max-width: min(85%, 640px);
   padding: 8px 12px;
   border-radius: 12px 12px 4px 12px;
-  background: color-mix(in srgb, var(--text) 8%, var(--bg));
+  background: color-mix(in srgb, var(--text) 8%, var(--canvas, var(--bg)));
   overflow-wrap: anywhere;
 }
 
@@ -1675,13 +1675,13 @@
   bottom: 0;
   z-index: 2;
   height: 64px;
-  background: linear-gradient(to top, var(--bg) 48px, transparent);
+  background: linear-gradient(to top, var(--canvas, var(--bg)) 48px, transparent);
   pointer-events: none;
 }
 
 :root[data-touch] .gui .gui-latest-ground {
   height: 92px;
-  background: linear-gradient(to top, var(--bg) 76px, transparent);
+  background: linear-gradient(to top, var(--canvas, var(--bg)) 76px, transparent);
 }
 
 /* Back to the newest message: a round glass arrow at the column's end, off the words it floats

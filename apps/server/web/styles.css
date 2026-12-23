@@ -276,12 +276,14 @@ html {
   display: flex;
   flex-direction: column;
   position: relative;
-  background: var(--surface);
+  /* What a page stands on: one ground beside a sidebar, a conversation's too; on a phone the window's. */
+  --canvas: var(--surface);
+  background: var(--canvas);
   overflow: hidden;
 }
 
 .narrow .main {
-  background: var(--bg);
+  --canvas: var(--bg);
 }
 
 .page {
@@ -6074,7 +6076,7 @@ ul.queue-items {
   border-radius: 24px;
   border: 0;
   /* Opaque: the conversation goes on behind it. */
-  background: color-mix(in srgb, var(--text) 7%, var(--bg));
+  background: color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg)));
 }
 
 /* By the device, not by what touched it last: the box keeps its height when an iPad's trackpad or
@@ -6101,7 +6103,7 @@ ul.queue-items {
 
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
 .composer:focus-within {
-  background: color-mix(in srgb, var(--text) 9%, var(--bg));
+  background: color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg)));
 }
 
 .composer.listening {
@@ -7266,6 +7268,19 @@ ul.queue-items {
   --faint: var(--glass-secondary);
 }
 
+/* Beside a sidebar the header is the page's own ground, blurred over what passes under it: no second shade. */
+:where(.app:not(.narrow)) .mobile-session-chrome.floating {
+  --glass-panel-fill: var(--canvas);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) and (not (prefers-contrast: more)) {
+    :where(.app:not(.narrow)) .mobile-session-chrome.floating {
+      --glass-panel-fill: color-mix(in srgb, var(--canvas) 86%, transparent);
+    }
+  }
+}
+
 /* The backing plate owns the filter, so navigation menus keep their viewport
    coordinates and the controls themselves stay sharp. */
 .mobile-session-chrome.floating::before {
@@ -7319,7 +7334,7 @@ ul.queue-items {
   inset: auto 0 0;
   z-index: -1;
   height: calc(max(8px, var(--safe-bottom)) + 28px);
-  background: linear-gradient(to top, var(--bg) max(8px, var(--safe-bottom)), transparent);
+  background: linear-gradient(to top, var(--canvas, var(--bg)) max(8px, var(--safe-bottom)), transparent);
   pointer-events: none;
 }
 .mobile-composer-dock > * {
@@ -9405,7 +9420,7 @@ li:first-child > .palette-section {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--canvas, var(--bg));
 }
 
 /* Focused itself only to hold the keyboard (no agent to start on): no ring round the screen. */
@@ -9506,7 +9521,7 @@ li:first-child > .palette-section {
   flex-direction: column;
   gap: 4px;
   padding: 8px 16px max(12px, var(--safe-bottom));
-  background: var(--bg);
+  background: var(--canvas, var(--bg));
 }
 
 .ns-screen .ns-dock .ns-prompt {
@@ -9524,7 +9539,7 @@ li:first-child > .palette-section {
   margin: 0;
   padding: 10px 16px calc(6px + var(--safe-pad));
   border-top: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--canvas, var(--bg));
 }
 
 .ns-screen .actions .btn {
