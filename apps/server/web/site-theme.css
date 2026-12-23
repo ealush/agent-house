@@ -769,7 +769,7 @@ a.card-title {
 }
 .narrow .need-line {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   gap: 0 12px;
   min-height: 64px;
   padding: 8px 0;
@@ -880,12 +880,12 @@ a.card-title {
   column-gap: 8px;
 }
 .narrow .mission-inbox .history-row {
-  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
   column-gap: 12px;
   padding-inline: 0;
 }
 .narrow .mission-inbox .history-row > .chip {
-  width: 16px;
+  width: 20px;
 }
 .app:not(.narrow) .need-line {
   gap: 8px;
@@ -947,15 +947,20 @@ a.card-title {
 }
 /* Its mark and title are on the requests' own two edges. */
 .narrow .session-entry-link {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   min-height: 60px;
   padding: 8px 16px;
   gap: 12px;
 }
 .narrow :is(.session-entry-link, .need-line) > .chip,
 .narrow .requests .card-head .chip {
-  width: 16px;
+  width: 20px;
   height: 24px;
+}
+/* Beside a title of 17 a mark is 20. */
+.narrow .mission-inbox .chip > :is(svg, img, .letter-mark) {
+  width: 20px;
+  height: 20px;
 }
 .narrow .team-disclosure {
   min-height: 44px;

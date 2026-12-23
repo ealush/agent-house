@@ -738,7 +738,7 @@ function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?
 function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; /** On its Space's own page, which already says it. */ inSpace: boolean; client: HostApi; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; onAnswer: Props['onAnswer'] }) {
   const may = useMayAnswer(w);
   const { color, name } = look(w.agent);
-  const modelLabel = shortModel(w.model);
+  const agent = [name, shortModel(w.model)].filter(Boolean).join(' ');
   const ask = w.ask;
   // Answerable right here: the agent's questions, the rows of its picker, or the
   // screen in front of its prompt (its link, code and box).
@@ -762,10 +762,12 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       }}
     >
       <div className="card-head">
-        <span className="glow">
+        {/* The mark says which agent it is; its name and model are in the tooltip, and read aloud. */}
+        <span className="glow" title={agent || undefined}>
           <span className="chip">
-            <AgentLogo id={w.agent} />
+            <AgentLogo id={w.agent} size={narrow ? 20 : 15} />
           </span>
+          {agent && <span className="sr-only">{agent}</span>}
         </span>
         <a
           className="card-title"
@@ -780,7 +782,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
           <bdi>{w.title}</bdi>
         </a>
         <FromDevice session={w.key} words={!narrow} />
-        <span className="meta card-from">{[inSpace ? [machineNote(w, multiHost), w.project].filter(Boolean).join(' · ') : where(w, machineNote(w, multiHost)), narrow ? null : [name, modelLabel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
+        <span className="meta card-from">{inSpace ? [machineNote(w, multiHost), w.project].filter(Boolean).join(' · ') : where(w, machineNote(w, multiHost))}</span>
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
@@ -928,7 +930,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
           {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff)) : {})}
         >
           <span className="chip">
-            <AgentLogo id={w.agent} size={16} />
+            <AgentLogo id={w.agent} size={narrow ? 20 : 16} />
           </span>
           {narrow ? (
             <>

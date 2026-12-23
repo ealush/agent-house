@@ -180,6 +180,12 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     const card = (await page.locator('.card-needs').boundingBox())!;
     assert.deepEqual([card.x, card.width], [16, 361], '16 px on each side');
     assert.equal(await edge(page, '.need-open .ask-panel'), 32, 'the question starts on the padding, not after the mark');
+    // The mark stands for the agent's name: it's in its tooltip and read aloud, not written beside the title again.
+    const mark = page.locator('.card-needs .card-head .glow');
+    assert.match((await mark.getAttribute('title')) ?? '', /^Claude Code/);
+    assert.match((await mark.locator('.sr-only').textContent()) ?? '', /^Claude Code/);
+    assert.doesNotMatch(await page.locator('.card-needs .card-from').innerText(), /Claude/);
+    for (const m of ['.card-head .chip img', '.rows .row .chip img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
     await ctx.close();
   });
 
