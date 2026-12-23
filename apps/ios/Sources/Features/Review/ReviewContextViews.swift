@@ -14,22 +14,22 @@ struct ReviewContextCard: View {
         VStack(alignment: .leading, spacing: 16) {
             // A Mac's tab says so already.
             if !MacCheck.on {
-                Label("About this pull request", systemImage: "text.bubble")
+                Text("About this pull request")
                     .font(.ah(.headline)).accessibilityAddTraits(.isHeader)
             }
             ReviewContextRefreshNotice(entry: entry, retry: retry)
             if let g = entry?.value?.github {
-                if !MacCheck.on || ReviewContextText.name(g.author?.login) != "ghost" { ReviewContextAuthor(login: g.author?.login, created: g.createdAt, updated: g.updatedAt) }
+                // "ghost" is GitHub's word for an account that isn't there: nobody to name.
+                if let login = g.author?.login, login != "ghost" { ReviewContextAuthor(login: login, created: g.createdAt, updated: g.updatedAt) }
                 if g.draft == true || !(g.labels ?? []).isEmpty {
                     ViewThatFits(in: .horizontal) {
                         labels(g)
                         ScrollView(.horizontal, showsIndicators: false) { labels(g) }
                     }
                 }
-                // Nothing said is no news on a Mac: its Conversation tab is right above.
-                if !MacCheck.on || said(g) != Self.silent {
+                if let said = said(g) {
                     Button(action: conversation) {
-                        Label(said(g), systemImage: "bubble.left.and.bubble.right")
+                        Label(said, systemImage: "bubble.left.and.bubble.right")
                             .font(.ah(.callout)).multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain).foregroundStyle(theme.accent)
@@ -39,11 +39,8 @@ struct ReviewContextCard: View {
             } else {
                 ReviewContextUnavailable(entry: entry, retry: retry)
             }
-            // The Mac's rail has the stack.
-            if stack.layers.count > 1, !MacCheck.on {
-                Divider()
-                ReviewStackPositionView(stack: stack, layer: layer, openLayer: openLayer)
-            }
+            Text("\(layer.headRef) → \(layer.baseRef) · \(String(layer.headSha.prefix(7)))")
+                .font(.ahMono(.caption)).foregroundStyle(theme.faint).lineLimit(1).truncationMode(.middle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(ReviewBox(padding: 14))
@@ -59,15 +56,13 @@ struct ReviewContextCard: View {
         }
     }
 
-    private static let silent = "No comments on GitHub"
-
-    private func said(_ g: GitHubLayerContext) -> String {
+    private func said(_ g: GitHubLayerContext) -> String? {
         var words: [String] = []
         // What was said, as the web says it: only what there is.
         if let comments = g.comments, comments > 0 { words.append("\(comments) comment\(comments == 1 ? "" : "s")") }
         if let total = g.threads?.total, total > 0, let open = g.threads?.open { words.append("\(open) of \(total) threads open") }
         if let reviews = g.reviews, !reviews.isEmpty { words.append("\(reviews.count) review\(reviews.count == 1 ? "" : "s")") }
-        return words.isEmpty ? Self.silent : words.joined(separator: " · ")
+        return words.isEmpty ? nil : words.joined(separator: " · ")
     }
 
     @ViewBuilder private func references(_ refs: [LayerContextReference]) -> some View {
@@ -223,54 +218,6 @@ private struct ReviewContextRefreshNotice: View {
                 }
             }
         }
-    }
-}
-
-struct ReviewStackPositionView: View {
-    let stack: ReviewStack
-    let layer: Layer
-    let openLayer: (Layer) -> Void
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        let position = LayerStackPosition(layer: layer, layers: stack.layers)
-        let order = stack.layers.filter { $0.state != "closed" }
-        VStack(alignment: .leading, spacing: 10) {
-            Text("In the stack\(order.firstIndex(where: { $0.pr == layer.pr }).map { " · \($0 + 1) of \(order.count)" } ?? "")")
-                .font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.muted).accessibilityAddTraits(.isHeader)
-            Label(stack.trunk, systemImage: "arrow.triangle.branch").font(.ahMono(.caption))
-            if position.below.count > 1, let under = position.below.first {
-                Text("\(position.below.count - 1) layers merge before \(under.name)")
-                    .font(.ah(.caption)).foregroundStyle(theme.faint)
-            }
-            if let under = position.below.first { row(under) }
-            row(layer, here: true)
-            ForEach(position.above) { row($0) }
-            if !position.later.isEmpty {
-                Text("\(position.later.count) more built on \(position.above.count == 1 ? position.above[0].name : "those layers")")
-                    .font(.ah(.caption)).foregroundStyle(theme.muted)
-            } else if position.above.isEmpty {
-                Text("Nothing is built on it").font(.ah(.caption)).foregroundStyle(theme.muted)
-            }
-        }
-    }
-
-    private func row(_ item: Layer, here: Bool = false) -> some View {
-        Button { if !here { openLayer(item) } } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Circle().fill(LayerColor.color(item.status, theme)).frame(width: 7, height: 7).padding(.top, 6)
-                Text(item.name).font(.ahMono(.caption).weight(.semibold)).frame(minWidth: 30, alignment: .leading)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.ah(.callout)).fixedSize(horizontal: false, vertical: true)
-                    Text(here ? "You are here" : item.status.word).font(.ah(.caption)).foregroundStyle(here ? theme.accent : theme.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(here ? theme.accent.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 10))
-        }
-        .buttonStyle(.plain).disabled(here)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -499,7 +446,7 @@ struct ReviewStackAboutView: View {
 }
 
 /// Where you are, always in sight under a layer's title: the stack as a row of segments, one per
-/// layer in merge order (this one taller), each a tap from opening, and one line saying what it
+/// layer in merge order (this one taller), each a tap from opening. VoiceOver also hears what it
 /// sits on and what's built on it.
 struct ReviewOrientationStrip: View {
     let stack: ReviewStack
@@ -527,12 +474,9 @@ struct ReviewOrientationStrip: View {
                     .accessibilityLabel(here ? "\(l.name), this layer" : "\(l.name): \(l.title)")
                 }
             }
-            Text(line)
-                .font(.ah(.caption))
-                .foregroundStyle(theme.muted)
-                .lineLimit(2)
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(line)
         .accessibilityIdentifier("review-orientation")
     }
 
