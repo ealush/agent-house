@@ -26,6 +26,7 @@ import { GroupView, PartView, UserParts, UserText, grouped, sameResults } from '
 import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
+import { readAsk } from '../askView.ts';
 import { haptic } from '../haptic.ts';
 import { AfterABeat } from '../states.tsx';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
@@ -1046,9 +1047,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     };
   }, [empty]);
   // What a waiting agent asks about is the newest call still without a result in this turn: the
-  // command or edit a permission prompt is for, or the question it put to you. Each reads "Waiting for you".
+  // command or edit a permission prompt is for, or the question it put to you. A command is on its card alone; the rest read "Waiting for you".
   const awaitingCall = useMemo(() => {
-    if (!waiting || !w.ask || w.ask.kind === 'screen') return null;
+    // Read off the screen, only what a yes lets go on is known to be its call.
+    if (!waiting || !w.ask || (w.ask.kind === 'screen' && !readAsk(w.ask, w.detail).approves)) return null;
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
       if (b.kind === 'user' || b.kind === 'from') return null;
@@ -1060,7 +1062,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       }
     }
     return null;
-  }, [waiting, w.ask?.kind, blocks, state.results]);
+  }, [waiting, w.askId, w.ask?.kind, blocks, state.results]);
 
   /** Into the box as a chip (snippets.ts), the box taking the keyboard. */
   const chip = (kind: 'quote' | 'reuse', body: string) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: w.uid, kind, body } }));
@@ -1102,10 +1104,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         <div className="sr-only" role="status">
           {said}
         </div>
-        <div className="gui-scroll" data-overlay-room="scroll-padding-bottom 16" ref={scrollerRef} onScroll={onScroll}>
+        <div className="gui-scroll" data-overlay-room="scroll-padding-bottom 24" ref={scrollerRef} onScroll={onScroll}>
           <div
             className="gui-feed"
-            data-overlay-room="padding-bottom 16"
+            data-overlay-room="padding-bottom 24"
             ref={overlayRoom}
             onKeyDown={(e) => {
               // Browsing messages (Ctrl+Alt+B): the focused message is the cursor.
@@ -1198,9 +1200,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             }}
           />
         )}
+        {/* Where there's no room beside the words, they fade out under the button. */}
+        {((waiting && askAway) || (away && !waiting)) && <span className="gui-latest-ground" data-overlay-room="bottom -16" ref={overlayRoom} aria-hidden />}
         {waiting && askAway ? (
           <button key="ask" data-overlay-room="bottom 8" ref={overlayRoom} className="gui-latest ask" onWheel={wheelOver} onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
-            <Glyph name="hand" size={16} />
+            <Icon name="arrow-down" size={16} />
             Question
           </button>
         ) : (

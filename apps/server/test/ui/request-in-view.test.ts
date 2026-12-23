@@ -38,6 +38,25 @@ for (let n = 0; n < 30; n++) appendFileSync(join(dir, id + '.jsonl'), JSON.strin
 await import(${JSON.stringify(new URL('../fixtures/picker.js', import.meta.url).href)});
 `,
   );
+  // One that wants to run a command: the call is in its transcript, without a result, and the prompt is on its screen.
+  const runs = join(scratch, 'runs.mjs');
+  writeFileSync(
+    runs,
+    `import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+const id = randomUUID();
+const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
+mkdirSync(dir, { recursive: true });
+const says = (n, type, content) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: 'm' + n, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content } }) + '\\n');
+for (let n = 0; n < 30; n++) says(n, n % 2 ? 'assistant' : 'user', [{ type: 'text', text: 'Message ' + n + '. ' + 'Some words to scroll past. '.repeat(8) }]);
+says(30, 'assistant', [{ type: 'tool_use', id: 'call-1', name: 'Bash', input: { command: './keys/rotate.sh', description: 'Rotate the keys' } }]);
+const draw = () => process.stdout.write('\\x1b[2J\\x1b[H Bash command\\r\\n   ./keys/rotate.sh\\r\\n   Rotate the keys\\r\\n Do you want to proceed?\\r\\n ❯ 1. Yes\\r\\n   2. No\\r\\n');
+draw();
+process.stdout.on('resize', draw);
+setInterval(() => {}, 1e6);
+`,
+  );
   let dist = process.env.AH_UI_DIST ?? '';
   if (!dist) {
     dist = join(scratch, 'dist');
@@ -46,7 +65,7 @@ await import(${JSON.stringify(new URL('../fixtures/picker.js', import.meta.url).
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
-    ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Asks on', command: `exec ${process.execPath} ${agent} question ${scratch}/keys.log`, match: '^node$', waitingPatterns, questions: 'claude', feed: 'claude' }] });
+    ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Asks on', command: `exec ${process.execPath} ${agent} question ${scratch}/keys.log`, match: '^node$', waitingPatterns, questions: 'claude', feed: 'claude' }, { id: 'runs', name: 'Runs', command: `exec ${process.execPath} ${runs}`, match: '^node$', waitingPatterns, questions: 'claude', feed: 'claude' }] });
   } finally {
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
@@ -88,3 +107,27 @@ test('phone: each question, and the one about sending them, comes fully into vie
   await inView('Ready to submit your answers?');
   assert.match(await card.innerText(), /Pick a color\s+Red\s+Pick toppings\s+Cheese/, 'what will be sent');
 });
+
+for (const [size, options] of [['phone', { ...devices['iPhone 13'] }], ['desktop', { viewport: { width: 1280, height: 720 } }]] as const)
+  test(`${size}: a command waiting for a yes is said once, by its card, or by Question when that is scrolled away`, { skip, timeout: 60_000 }, async () => {
+    const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'runs', cwd: `${ah.dir}/files` } })).json();
+    await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid)?.status === 'waiting', 20_000, 'the prompt');
+    const page = await (await browser.newContext(options)).newPage();
+    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.approval .ask-panel').getByText('./keys/rotate.sh').first().waitFor({ timeout: 20_000 });
+    await page.locator('.gui .msg', { hasText: 'Message 29' }).waitFor();
+    assert.doesNotMatch(await page.locator('.gui-feed').innerText(), /Running a command/, 'nothing runs before the yes');
+    assert.doesNotMatch(await page.locator('.session-head').innerText(), /needs you/i, 'the title keeps its room');
+    await page.locator('.gui-scroll').evaluate((el) => {
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+      el.scrollTop = 200;
+    });
+    const there = page.getByRole('button', { name: "Jump to the agent's pending question" });
+    await there.waitFor();
+    assert.equal((await there.innerText()).trim(), 'Question');
+    assert.doesNotMatch(await page.locator('.session-head').innerText(), /needs you/i);
+    await there.click();
+    await there.waitFor({ state: 'detached' });
+    await page.close();
+  });

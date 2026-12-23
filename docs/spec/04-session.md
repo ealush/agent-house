@@ -8,8 +8,8 @@ with a shared header and side panels (`web/surface.ts`).
 ### VIEW-1 · Desktop header — shipped
 
 One bar, at most 56 px. Agent mark, 22 px on no tile (its name on hover) · the **title** (click to rename), **how it stands** right
-after it (a working ring, with its clock and **Stop** in the terminal; needs you; limited,
-offline; never idle), over **one quiet line** · **View** segmented
+after it (a working ring, with its clock and **Stop** in the terminal; limited,
+offline; never idle, and not that it needs you, which its request says right below), over **one quiet line** · **View** segmented
 control (Chat | Terminal; agents with a transcript adapter only) · the branch's **pull request** · side panel toggle · **···** session menu.
 
 The line is where it works and nothing else, as words, not pills: its Space or project (its machine
@@ -200,7 +200,10 @@ edit, a question) marks the call it is about.
 - **Answered questions** fold to one line of what you said ("Asked: Postgres, Sign-ins"); pressed, it
   shows what was asked and the options.
 - **A request comes fully into view** when you are at the end, or at the request before it; one taller
-  than the room shows its top. **Latest** is never drawn over it.
+  than the room shows its top. **Latest** is never drawn over it; scrolled away from it, that button is
+  **Question**, in the accent, and goes there. The words fade out above the box where the button stands over them.
+- **A command that waits for a yes** is on its card alone: the conversation has no "Running a command" for it
+  until it runs.
 - **What stopped a turn**: an error the agent showed you in its own window
   (agy's "Individual quota reached … Resets in 2h5m", a request that failed)
   stays in the conversation as a line, where it happened.
@@ -266,7 +269,7 @@ answer has a box around it. One with a description is 48 px high and "Something 
 under a finger), 8 apart. The digit that picks one shows at its end only while the keyboard is in the
 card, and the answer the keyboard is on has a 2 px ring in the text's colour: the ring is never around
 the card. A waiting
-command's tool row stays folded, since the card shows the command. The ways out that aren't an
+command has no row of its own in the conversation, since the card shows it. The ways out that aren't an
 answer are behind one quiet "More ways to answer": "Chat about this" declines the questions and goes on
 in words, and "Answer in terminal" switches view.
 

@@ -402,8 +402,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   const awaiting = useContext(AwaitingTool) === call.id && running;
   const turnLive = useContext(TurnLive);
   const stopped = running && !awaiting && !turnLive;
-  // What it wants to do is the question: show it (an edit as its diff) without a click. A
-  // command stays folded: the ask card below shows it, with its description, in full.
+  // What it wants to do is the question: show it (an edit as its diff) without a click.
   // Answered, a question folds into the line of what you said.
   const [folded, setFolded] = useState(false);
   const asked = useRef(false);
@@ -426,6 +425,8 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   const testLabel = tests && (status === 'running' ? 'Testing' : status === 'done' || status === 'error' ? 'Ran tests' : null);
   const summary = tests ?? toolDetail(view.summary(call, result));
   const Body = view.Body ?? Default.Body!;
+  // A command that waits for your yes isn't running, and its card says all of it.
+  if (awaiting && view === Shell) return null;
   return (
     <div className={`tool ${status} ${open ? 'open' : ''} ${folded ? 'folded' : ''}`}>
       <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setOpen(!open); }} aria-expanded={open}>
