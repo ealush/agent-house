@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { ownPageOnly } from './ownPage.ts';
 import { chrome } from './reviewHost.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -52,6 +53,7 @@ const results: Record<string, unknown>[] = [];
 
 before(async () => {
   if (skip) return;
+  ownPageOnly('it names the components that draw, so it builds its own page unminified');
   scratch = mkdtempSync(join(tmpdir(), 'ah-speed-'));
   streamFlag = join(scratch, 'stream-on');
   const dist = join(scratch, 'dist');
