@@ -21,6 +21,12 @@ function opt<T>(v: unknown, fn: (v: unknown) => T): T | undefined {
   return v === undefined ? undefined : fn(v);
 }
 
+/** Pull request number → the head it was shown at. */
+function headsOf(v: unknown): Record<number, string> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'invalid heads');
+  return Object.fromEntries(Object.entries(v).map(([pr, head]) => [int(pr, 'heads'), str(head, 'heads', 64)]));
+}
+
 /** What a question attaches: up to 8 findings, diff lines or files. */
 function askContext(v: unknown): AskContext[] {
   if (v === undefined || v === null) return [];
@@ -205,7 +211,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const event = body.event === 'APPROVE' || body.event === 'REQUEST_CHANGES' ? body.event : 'COMMENT';
     const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is number => Number.isInteger(x)).slice(0, 200) : [];
-    return send(res, 200, await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids }));
+    return send(res, 200, await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) }));
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/approve`))) {
@@ -231,6 +237,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
       method: opt(body.method, (x) => str(x, 'method', 10)),
       markReviewed: body.markReviewed === true,
       upTo: body.upTo === undefined || body.upTo === null ? undefined : int(body.upTo, 'upTo'),
+      heads: opt(body.heads, headsOf),
     });
     audit(req, 'review.merge-stack', { stack: m[1], merged: out.merged, stopped: out.stopped?.pr ?? null, waiting: out.waiting });
     return send(res, 200, out);
