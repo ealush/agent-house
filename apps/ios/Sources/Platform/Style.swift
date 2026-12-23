@@ -91,6 +91,9 @@ private final class HexColors: @unchecked Sendable {
 struct Theme: Hashable, Sendable {
     var palette: ThemePalette
     var followsSystem: Bool
+    /// For what's drawn straight on a phone's ground: raised and sunken things take the card's
+    /// tone, as theirs are made to stand on the surface and all but vanish on it.
+    var onGround = false
 
     static let system = Theme(palette: .dark, followsSystem: true)
 
@@ -149,8 +152,17 @@ struct Theme: Hashable, Sendable {
 
     var background: Color { pair(\.background) }
     var surface: Color { pair(\.surface) }
-    var raised: Color { pair(\.raised) }
-    var sunken: Color { pair(\.sunken) }
+    var raised: Color { pair(onGround ? \.card : \.raised) }
+    var sunken: Color { pair(onGround ? \.card : \.sunken) }
+    /// What every page stands on, a session too: a phone's is the ground, and the surface is what
+    /// comes over it; beside a sidebar, which has the ground, it's the surface.
+    @MainActor var page: Color { UIDevice.current.userInterfaceIdiom == .phone ? background : surface }
+    /// This theme for what's drawn on `page`.
+    @MainActor var onPage: Theme {
+        var theme = self
+        theme.onGround = UIDevice.current.userInterfaceIdiom == .phone
+        return theme
+    }
     var text: Color { pair(\.text) }
     var text2: Color { pair(\.text2) }
     var muted: Color { pair(\.muted) }

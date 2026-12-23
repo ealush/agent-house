@@ -266,7 +266,7 @@ struct TranscriptCollection: View {
             .onChange(of: scroll.browsing) { _, browsing in
                 if !browsing { browseFocused = false }
             }
-            .background(theme.surface)
+            .background(theme.page)
     }
 
     /// A fresh conversation, a transcript on its way or none to show.

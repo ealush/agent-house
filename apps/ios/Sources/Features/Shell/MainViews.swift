@@ -250,7 +250,7 @@ struct PageView: View {
     var body: some View {
         page
             .scrollContentBackground(.hidden)
-            .background(theme.background.ignoresSafeArea())
+            .background(theme.page.ignoresSafeArea())
     }
 
     @ViewBuilder
@@ -288,7 +288,7 @@ struct PageView: View {
                                 }
                             }
                             .scrollContentBackground(.hidden)
-                            .background(theme.background.ignoresSafeArea())
+                            .background(theme.page.ignoresSafeArea())
                         }
                 }
             }
