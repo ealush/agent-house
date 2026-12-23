@@ -668,18 +668,6 @@ button.pill {
 .requests .need-open + .need-open {
   margin-top: 12px;
 }
-/* A pointer's answers: 48 with a line under them, 36 without, 8 apart. */
-@media not (pointer: coarse) {
-  .requests :is(.ask-rows, .ask-options) {
-    gap: 8px;
-  }
-  .requests :is(.ask-row, .ask-option):has(.ask-desc) {
-    padding-block: 4px;
-  }
-  .requests :is(.ask-options, .ask-rows.acts) > :is(.ask-row, .ask-option) + :is(.ask-row, .ask-option)::before {
-    top: -4px;
-  }
-}
 /* The mark sits on the title's own line, with no plate round it. */
 .requests .card-head .chip {
   width: 24px;

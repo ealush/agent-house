@@ -1,0 +1,125 @@
+// What an answer approves stands open above the answers, wherever a request is answered: real page →
+// disposable host → a stand-in agent whose permission prompt is only on its screen. No production state.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, type Browser, type BrowserContextOptions, type Locator } from 'playwright-core';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
+const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+
+const ANSWERS = [' ❯ 1. Yes', '   2. No'];
+const LONG = Array.from({ length: 5 }, (_, i) => `   ./keys/rotate.sh --step ${i + 1} --because "the old key of service ${i + 1} ran out"`);
+const PROMPTS: Record<string, { screen: string[]; shows: RegExp[] }> = {
+  command: { screen: [' Bash command', '   ./keys/rotate.sh', '   Rotate the keys', ' Do you want to proceed?'], shows: [/^\$ \.\/keys\/rotate\.sh$/] },
+  codex: { screen: ['  Would you like to run the following command?', '  Reason: it needs the network', '  $ ./keys/rotate.sh --all'], shows: [/^\$ \.\/keys\/rotate\.sh --all$/] },
+  edit: { screen: [' Edit file', ' src/app.tsx', '╌'.repeat(40), ' 1 -  const a = 1;', ' 1 +  const a = 2;', '╌'.repeat(40), ' Do you want to make this edit to app.tsx?'], shows: [/src\/app\.tsx/, /1 \+ {2}const a = 2;/] },
+  tool: { screen: [' Tool use', '   github - create_issue(title: "x")', ' Do you want to proceed?'], shows: [/create_issue\(title: "x"\)/] },
+  long: { screen: [' Bash command', ...LONG, ' Do you want to proceed?'], shows: [/--step 1 /, /--step 5 /] },
+  gone: { screen: [...Array.from({ length: 60 }, (_, i) => `   echo ${i}`), ' Do you want to proceed?'], shows: [/echo 59/] },
+};
+
+let ah: Ah;
+let browser: Browser;
+let scratch: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-approves-'));
+  let dist = process.env.AH_UI_DIST ?? '';
+  if (!dist) {
+    dist = join(scratch, 'dist');
+    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  const bin = join(scratch, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'claude'), '#!/bin/bash\nprintf "\\033[2J\\033[H"\ncat "$1"\nread -rsn1 key\nsleep 600\n');
+  chmodSync(join(bin, 'claude'), 0o755);
+  const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
+  process.env.AH_DIST = dist;
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  try {
+    ah = await startAh({ auth: { mode: 'off' } });
+  } finally {
+    process.env.PATH = saved.path;
+    if (saved.dist === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved.dist;
+  }
+  ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle', '-x', '120', '-y', '40');
+  for (const [name, { screen }] of Object.entries(PROMPTS)) {
+    writeFileSync(join(scratch, name), [...screen, ...ANSWERS].join('\n') + '\n');
+    ah.tmux('new-window', '-t', 'it', '-n', `asks-${name}`, `claude ${join(scratch, name)}`);
+  }
+  const waiting = async () => (await http(ah, 'GET', '/api/state')).json().windows.filter((w: { status: string }) => w.status === 'waiting').length;
+  await until(async () => (await waiting()) === Object.keys(PROMPTS).length, 40_000, 'every prompt is read');
+  browser = await chromium.launch({ executablePath: CHROME });
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+const uidOf = async (name: string): Promise<string> => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === `asks-${name}`).uid;
+
+/** The page at `at` ("inbox", or a session's uid), in Chat or the terminal. */
+async function open(at: string, view: 'gui' | 'terminal', options: BrowserContextOptions = { viewport: { width: 1440, height: 900 } }) {
+  const ctx = await browser.newContext(options);
+  const page = await ctx.newPage();
+  await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
+  await page.goto(`http://localhost:${ah.port}/#${at}`, { waitUntil: 'domcontentloaded' });
+  return { ctx, page };
+}
+
+/** It's in the card, on show, over the first answer and under anything else, and nothing hides it. */
+async function stands(card: Locator, name: string, where: string) {
+  const block = card.locator('.ask-command');
+  await block.waitFor({ timeout: 15_000 });
+  const text = (await block.innerText()).trim();
+  for (const shows of PROMPTS[name].shows) assert.match(text, shows, `${name}, ${where}`);
+  assert.equal(await block.evaluate((el) => !!el.closest('details')), false, 'not folded');
+  const [b, yes] = [(await block.boundingBox())!, (await card.locator('.ask-option').first().boundingBox())!];
+  assert.ok(b.y + b.height <= yes.y, `${name}, ${where}: above the answers`);
+}
+
+test('in the Inbox, in a session and over the terminal, what a Yes approves is open above it', { skip, timeout: 120_000 }, async () => {
+  const inbox = await open('inbox', 'gui');
+  for (const name of ['command', 'codex', 'edit', 'tool']) {
+    const line = inbox.page.locator('.requests [aria-expanded="false"]', { hasText: `asks-${name}` });
+    const card = inbox.page.locator('.requests article', { hasText: `asks-${name}` });
+    await line.or(card).first().waitFor();
+    if (await line.count()) await line.click();
+    await stands(card, name, 'Inbox');
+    for (const view of ['gui', 'terminal'] as const) {
+      const { ctx, page } = await open(await uidOf(name), view);
+      await stands(page.locator(view === 'gui' ? '.ask-panel' : '.ask-banner').first(), name, view);
+      await ctx.close();
+    }
+  }
+  await inbox.ctx.close();
+});
+
+test('more than eight lines says so and opens; a beginning that scrolled away is said too', { skip, timeout: 90_000 }, async () => {
+  const long = await open(await uidOf('long'), 'gui', devices['iPhone 13']);
+  const all = long.page.getByRole('button', { name: /^Show all/ });
+  await all.waitFor();
+  const block = long.page.locator('.ask-command');
+  assert.match(await block.innerText(), /--step 5 /);
+  const closed = (await block.boundingBox())!.height;
+  await all.tap();
+  await long.page.getByRole('button', { name: 'Show less' }).waitFor();
+  assert.ok((await block.boundingBox())!.height > closed, 'it opened');
+  assert.equal(await long.page.locator('.ask-cut').count(), 0, 'nothing is missing');
+  await long.ctx.close();
+
+  const gone = await open(await uidOf('gone'), 'gui');
+  await gone.page.locator('.ask-cut', { hasText: 'Read it in the terminal' }).waitFor();
+  await gone.ctx.close();
+});

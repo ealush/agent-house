@@ -8,9 +8,9 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
-import { cleanup } from '../helpers.ts';
-import { launch, say, startBed } from '../fake-agents.ts';
+import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { cleanup, http, until } from '../helpers.ts';
+import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { menuEntries, openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -160,6 +160,114 @@ test('a finger after a mouse lands on the line it aims at: a menu keeps its rows
     assert.deepEqual(errors, []);
     await ctx.close();
   }
+});
+
+/** Has the page keep what it was last told of this session: a menu that holds its lines doesn't show it. */
+const listen = (page: Page, uid: string) => page.addInitScript((uid) => {
+  const parse = JSON.parse;
+  JSON.parse = (text, reviver) => {
+    const got = parse(text, reviver);
+    const of = [...(got?.windows ?? []), ...(got?.windowsDelta?.changed ?? [])].find((w) => w?.uid === uid);
+    if (of) (window as unknown as { heard: object }).heard = { devices: of.devices?.length ?? 0, forks: of.fork?.forks ?? 0 };
+    return got;
+  };
+}, uid);
+/** The host knows that this many devices show the session (null: any) and how often it was forked, and so does the page. */
+async function heard(page: Page, uid: string, devices: number | null, forks = 0) {
+  if (devices !== null) await until(async () => ((await windows(ah)).find((w) => w.uid === uid)?.devices ?? []).length === devices, 10_000, `the host knows of ${devices}`);
+  await page.waitForFunction((want) => {
+    const has = (window as unknown as { heard?: { devices: number; forks: number } }).heard;
+    return !!has && has.forks === want.forks && (want.devices === null || has.devices === want.devices);
+  }, { devices, forks }, { timeout: 10_000 });
+  await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+}
+
+test('a menu keeps its lines where they stood when it opened: one that comes meanwhile is there the next time', { skip, timeout: 90_000 }, async () => {
+  for (const [device, opts] of [['phone', devices['iPhone 15 Pro']], ['tablet', { viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true }]] as const) {
+    const parent = (await launch(ah, 'claude', ah.project, `Forked on a ${device}`)).uid;
+    await say(ah, parent, 'Say something');
+    // Another device has it open too: the menu says so in a heading above its lines.
+    const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await (await other.newPage()).goto(`http://localhost:${ah.port}/#${parent}`, { waitUntil: 'networkidle' });
+    const ctx = await browser.newContext({ ...opts });
+    const page = await ctx.newPage();
+    await listen(page, parent);
+    await page.goto(`http://localhost:${ah.port}/#${parent}`, { waitUntil: 'networkidle' });
+    const more = page.getByRole('button', { name: 'More', exact: true }).first();
+    // Both show it: only then is the heading in a menu opened now.
+    await heard(page, parent, 2);
+    await more.tap();
+    const into = page.getByRole('menuitem', { name: 'Continue in' });
+    await into.waitFor();
+    await page.locator('.menu-section-label', { hasText: 'Also open on' }).waitFor();
+    const still = () => page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'));
+    await still();
+    const lines = () => page.locator('[role=menu]').first().evaluate((m) => [...m.querySelectorAll<HTMLElement>('[role^=menuitem]')].map((e) => `${e.innerText.split('\n')[0]} at ${Math.round(e.getBoundingClientRect().top)}`));
+    const stood = await lines();
+    assert.ok(!stood.some((l) => l.startsWith('Forks')), `${stood}`);
+    const box = (await into.boundingBox())!;
+    // That device closes it, and the session is forked: a line above goes, and one comes.
+    await other.close();
+    await heard(page, parent, 1);
+    const forked = await http(ah, 'POST', `/api/sessions/${parent}/fork`, { body: { name: `A copy on a ${device}` } });
+    assert.ok(forked.status < 300, forked.body);
+    await heard(page, parent, 1, 1);
+    assert.deepEqual(await lines(), stood, `${device}: nothing moved`);
+    // Nor when the page settles around the button, scrolls, or the keyboard goes.
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.session-head')!.style.marginTop = '26px';
+      document.querySelector('.session-body')!.dispatchEvent(new Event('scroll', { bubbles: true }));
+      visualViewport!.dispatchEvent(new Event('resize'));
+      visualViewport!.dispatchEvent(new Event('scroll'));
+    });
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: size.width, height: size.height + 40 });
+    await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+    if (device === 'tablet') assert.deepEqual(await lines(), stood, 'the menu stands where it stood');
+    await page.setViewportSize(size);
+    await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+    // The finger that was on its way to a line lands on that line.
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.getByRole('menuitem', { name: 'Continue in Codex' }).waitFor({ timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await heard(page, parent, null, 1);
+    await more.tap();
+    await into.waitFor();
+    // A phone has it in the menu, on whichever level; a wider screen may have it in the session's header instead.
+    if (device === 'phone') assert.ok((await menuEntries(page)).all.includes('Forks'), 'phone: there the next time');
+    else assert.ok((await lines()).some((l) => l.startsWith('Forks')) || (await page.getByRole('button', { name: /^Forks/ }).isVisible()), 'tablet: there the next time');
+    await ctx.close();
+  }
+});
+
+test('desktop: an open second level stays open, and in its place, when a heading above the first goes', { skip, timeout: 60_000 }, async () => {
+  const parent = (await launch(ah, 'claude', ah.project, 'Open in two places')).uid;
+  const url = `http://localhost:${ah.port}/#${parent}`;
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await (await other.newPage()).goto(url, { waitUntil: 'networkidle' });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await listen(page, parent);
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await heard(page, parent, 2);
+  await page.locator('.session-head').getByRole('button', { name: 'More', exact: true }).click();
+  await page.locator('.menu-section-label', { hasText: 'Also open on' }).waitFor();
+  await openLevel(page, 'More');
+  const last = page.getByRole('menuitem', { name: /^All commands/ });
+  await last.waitFor();
+  await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.timeline !== document.timeline || x.effect?.getComputedTiming().endTime === Infinity));
+  const lines = () => page.locator('[role=menu]').evaluateAll((menus) => menus.map((m) => [...m.querySelectorAll<HTMLElement>('[role^=menuitem]')].map((e) => `${e.innerText.split('\n')[0]} at ${Math.round(e.getBoundingClientRect().top)}`)));
+  const stood = await lines();
+  assert.equal(stood.length, 2, 'both levels are open');
+  const box = (await last.boundingBox())!;
+  await other.close();
+  await heard(page, parent, 1);
+  // A level that closes does so a moment after the one before it moved.
+  await page.waitForTimeout(300);
+  assert.deepEqual(await lines(), stood, 'both levels, every line where it stood');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.locator('dialog.commands').waitFor({ timeout: 5000 });
+  await ctx.close();
 });
 
 test("a sidebar row's menu has the same shape", { skip, timeout: 60_000 }, async () => {

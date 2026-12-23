@@ -320,7 +320,7 @@ for (const [how, mode, questions] of [
     const saved = process.env.AH_DIST;
     process.env.AH_DIST = dist;
     const fixture = fileURLToPath(new URL('../fixtures/picker.js', import.meta.url));
-    const presets = [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} ${mode} ${dir}/keys.log`, match: '^node$', questions: 'claude' }];
+    const presets = [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} ${mode} ${dir}/keys.log`, match: '^node$', questions: 'claude', feed: 'claude' }];
     const host = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets }, dir).finally(() => {
       if (saved === undefined) delete process.env.AH_DIST;
       else process.env.AH_DIST = saved;
@@ -382,6 +382,33 @@ for (const [how, mode, questions] of [
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await row('Basil').click();
       await until(async () => (await ticked()) === 2, 5000, 'a click answers');
+      if (mode === 'question2') {
+        // In the conversation, the ways out that aren't answers are behind one button; a digit in there is no answer.
+        await page.evaluate(() => localStorage.setItem('ah.view', 'gui'));
+        await page.goto('about:blank');
+        await page.goto(`http://localhost:${host.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+        const panel = page.locator('.gui .ask-panel');
+        const more = panel.getByRole('button', { name: 'More ways to answer' });
+        await more.waitFor({ timeout: 20_000 });
+        await page.waitForTimeout(700);
+        await more.click();
+        const menu = page.getByRole('menu', { name: 'More ways to answer' });
+        await menu.getByRole('menuitem', { name: 'Answer in terminal' }).waitFor();
+        await page.keyboard.press('1');
+        assert.equal(await panel.locator('.ask-row.on').count(), 0);
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached' });
+        await until(() => more.evaluate((e) => e === document.activeElement), 5000, 'the keyboard back on the button');
+        await more.click();
+        const declined = page.waitForResponse((r) => r.url().endsWith('/questions'));
+        await menu.getByRole('menuitem', { name: 'Chat about this' }).click();
+        const answer = await declined;
+        assert.deepEqual(answer.request().postDataJSON(), { chat: true, question: 'Pick toppings' });
+        assert.equal(answer.status(), 200, await answer.text());
+        const typed = () => readFileSync(join(dir, 'keys.log'), 'utf8');
+        await until(() => typed().trimEnd().endsWith(`KEY:${JSON.stringify('\x1b')}`), 5000, 'the dialog closed without an answer');
+        await until(() => page.evaluate(() => document.activeElement?.tagName === 'TEXTAREA'), 5000, 'the keyboard in the message box');
+      }
       await page.context().close();
     } finally {
       await cleanup(host);
