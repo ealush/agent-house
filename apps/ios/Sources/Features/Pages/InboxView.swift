@@ -21,7 +21,7 @@ struct InboxView: View {
     /// The interrupted cards' Restore and Dismiss (`interruptions`).
     @State private var interruptions: InterruptionsModel?
     /// The notes instead of the sessions: a tap apart, so a note isn't under every session.
-    @State private var showsNotes = false
+    private var showsNotes: Bool { scene.inboxShowsNotes }
     /// Space Portal state (Chief adoption, its wakes, promoting a note).
     @State private var portal = SpacePortalModel()
     /// Whether the search is folded away (not to be tapped or read out), and how far its row is
@@ -34,8 +34,6 @@ struct InboxView: View {
     @State private var barEnd: CGFloat = 0
     /// The search is to be tucked away once the list has its size (on arrival, a new Space).
     @State private var tuckPending = true
-    /// A Mac's keyboard highlight over the session rows (↑ ↓, Return, ⌘⌫): `InboxKeyNav`.
-    @State private var keyRow: String?
     @State private var expandedTeams: Set<String> = []
 
     private func sessionLink(_ row: SessionRow, space: String?) -> some View {
@@ -75,13 +73,18 @@ struct InboxView: View {
     }
 
     #if targetEnvironment(macCatalyst)
-    /// The session rows in the order the page lists them (what ↑ ↓ walk): by status, or in the blocks.
-    private func keyOrder(inbox: InboxSections, project: InboxProject?) -> [String] {
-        if scene.app.preferences.inboxGrouping == .project {
-            return (project.map { p in scene.sidebarSections.map { $0.rows.filter { p.holds($0) } } } ?? scene.sidebarSections.map(\.rows))
-                .flatMap { $0 }.filter { $0.dto.status != .waiting }.map(\.key)
+    /// The search in the page, a Mac's while its sidebar is hidden.
+    private var macSearchField: some View {
+        MacSearchField(scene: scene, focused: $searchFocused)
+            .padding(.horizontal, MacSpace.l)
+            .modifier(MacSearchPlace())
+            .id(InboxScroll.search)
+    }
+
+    private struct MacInboxBar: ViewModifier {
+        func body(content: Content) -> some View {
+            content.toolbar(.hidden, for: .navigationBar).scrollEdgeEffectHidden(true, for: .top)
         }
-        return inbox.visibleKeys(expanded: expandedTeams)
     }
     #endif
 
@@ -103,10 +106,9 @@ struct InboxView: View {
         // and the Inbox stays what needs you while it's open.
         let phone = scene.narrow
         let searching = scene.searchOpen && !phone
-        // A Mac has one search field, the sidebar's (⌘K jumps; "Show all results" and ⇧⌘F open the
-        // Inbox's history search): this one shows only while that search is open.
+        // A Mac has one search field, the sidebar's: this one stands in for it while that's hidden.
         #if targetEnvironment(macCatalyst)
-        let showsSearchField = searching
+        let showsSearchField = searching && !scene.workspace.sidebarVisible
         #else
         let showsSearchField = true
         #endif
@@ -119,6 +121,9 @@ struct InboxView: View {
                 // Going up under the bar, it folds away (smaller, blurred, then gone): tucked, it
                 // showed through the bar's glass whole.
                 if !phone && showsSearchField {
+                    #if targetEnvironment(macCatalyst)
+                    macSearchField
+                    #else
                     FoldingSearch(fold: fold, height: searchRow, barEnd: barEnd) {
                         AhSearchField(text: $search.query.q, prompt: "Sessions, history, what was said", focused: $searchFocused, onCancel: searching ? { closeSearch() } : nil)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -132,24 +137,24 @@ struct InboxView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .id(InboxScroll.search)
+                    #endif
                 }
+                // A Mac's title, what the Inbox shows and New are in its window's bar.
+                #if !targetEnvironment(macCatalyst)
                 // Sessions or notes on the title's line.
                 HStack(spacing: 12) {
                     InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
                     if switches && !searching {
-                        InboxListSwitch(showsNotes: $showsNotes, sessions: rows.count, notes: notes.count)
+                        InboxListSwitch(showsNotes: $scene.inboxShowsNotes, sessions: rows.count, notes: notes.count)
                             .transition(.opacity)
                     }
-                    #if targetEnvironment(macCatalyst)
-                    Spacer(minLength: 8)
-                    InboxMacActions(scene: scene, hub: hub, space: space)
-                    #endif
                 }
                 // Room over it: tucked, it rests clear of the bar's soft edge, which blurred it.
                 .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: Self.titleTrailing))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .id(InboxScroll.title)
+                #endif
                 ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -174,18 +179,14 @@ struct InboxView: View {
                 if let space {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
-                // Another device's place, not this one's from an earlier launch (window ids are
-                // per launch, so the name tells this device apart too). Told apart by what the
-                // host was sent as well (this launch's client and the system's name): with a name
-                // of its own set here, this device's own session was offered back to it.
-                if let focus = hub.focus, focus.client != scene.device.client, focus.client != scene.app.services.device.client, focus.device != scene.device.name, focus.device != scene.app.services.device.name, let row = hub.row(focus.key), Date().timeIntervalSince1970 * 1000 - focus.at < 15 * 60_000 {
+                if let (row, device) = scene.elsewhere {
                     Section {
                         // A plain button over the whole row, as a session's row is: a list row's
                         // own button never heard its tap here (an iPad's Inbox; a row's did).
                         Button {
                             scene.open(row.key)
                         } label: {
-                            Label("Continue “\(row.title)” from \(focus.device)", systemImage: "arrow.turn.down.right")
+                            Label("Continue “\(row.title)” from \(device)", systemImage: "arrow.turn.down.right")
                                 .foregroundStyle(theme.accent)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -255,16 +256,21 @@ struct InboxView: View {
             }
         }
         .modifier(InboxListStyle())
+        #if targetEnvironment(macCatalyst)
+        .modifier(MacListColumn())
+        #endif
         // Sections a short step apart: the grouped list's own gap kept the first session a
-        // screen's third down.
-        .listSectionSpacing(12)
+        // screen's third down. A Mac's search keeps its Inbox's step between groups.
+        .listSectionSpacing(MacCheck.on && searching ? MacSpace.xl : 12)
         // The search right under the bar: the grouped list's gap over its first section stood
         // between them.
         .contentMargins(.top, 0, for: .scrollContent)
         // The search tucked away: let go part way, it comes all the way out or goes back up.
         // A list that fits on the screen keeps it in sight: there's nothing to make room for.
         .onScrollGeometryChange(for: InboxScrollTop.self) { geometry in
-            InboxScrollTop(tucked: geometry.contentOffset.y + geometry.contentInsets.top, travel: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom - geometry.containerSize.height, barEnd: geometry.contentInsets.top)
+            let insets: EdgeInsets = geometry.contentInsets
+            let height: CGFloat = geometry.contentSize.height + insets.top + insets.bottom
+            return InboxScrollTop(tucked: geometry.contentOffset.y + insets.top, travel: height - geometry.containerSize.height, barEnd: insets.top)
         } action: { _, top in
             // Every frame of a scroll: only what changes is set, so nothing's drawn again for it.
             guard !phone else { return }
@@ -297,44 +303,14 @@ struct InboxView: View {
         }
         .onChange(of: project) { tuckPending = true }
         .focused($listFocused)
+        .onChange(of: search.pick) { _, key in if searching, let key { proxy.scrollTo(key) } }
         .onChange(of: scene.focusRequest) { _, request in
             if scene.narrow, request?.target == .sidebar { listFocused = true }
-            if request?.target == .search, !phone {
+            if request?.target == .search, !phone, showsSearchField {
                 proxy.scrollTo(InboxScroll.search, anchor: .top)
                 searchFocused = true
             }
         }
-            #if targetEnvironment(macCatalyst)
-            .environment(\.keyboardRow, keyRow)
-            .focusable()
-            .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete, .deleteForward], phases: .down) { press in
-                // A field has its keys (the search box's arrows and Return): the list takes what's left.
-                guard !searchFocused else { return .ignored }
-                let order = keyOrder(inbox: inbox, project: project)
-                let key: InboxKeyNav.Key = press.key == .upArrow ? .up : press.key == .downArrow ? .down : press.key == .return ? .return : .delete
-                switch InboxKeyNav.action(for: key, command: press.modifiers.contains(.command)) {
-                case .up, .down:
-                    keyRow = InboxKeyNav.moved(order, from: keyRow, by: key == .up ? -1 : 1)
-                    if let keyRow { withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(keyRow) } }
-                    return .handled
-                case .open:
-                    guard let keyRow, order.contains(keyRow) else { return .ignored }
-                    scene.openClicked(keyRow); return .handled
-                case .terminate:
-                    guard let keyRow, order.contains(keyRow) else { return .ignored }
-                    scene.sheet = .confirmTerminate(keyRow); return .handled
-                case nil: return .ignored
-                }
-            }
-            #if DEBUG
-            // `cmd:inbox-key:down` / `up` in the debug route hook: the arrow keys' move, for a snapshot.
-            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.inboxKey"))) { note in
-                let step = (note.object as? String) == "up" ? -1 : 1
-                keyRow = InboxKeyNav.moved(keyOrder(inbox: inbox, project: project), from: keyRow, by: step)
-                if let keyRow { proxy.scrollTo(keyRow) }
-            }
-            #endif
-            #endif
         }
         // A session that's answered, starts or finishes moves to its section with a spring,
         // and the card that asked folds away, instead of the list cutting to its new order.
@@ -367,7 +343,6 @@ struct InboxView: View {
         // What the index finds, the chosen project's too.
         .onChange(of: project, initial: true) { _, project in
             portal.reset()
-            showsNotes = false
             let term = hub.searchTerm(project)
             if search.query.project != term { search.query.project = term }
         }
@@ -381,7 +356,7 @@ struct InboxView: View {
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
             if let saved = scene.search, search.query.q.isEmpty, saved != search.query { search.query = saved }
             // Asked for by name (⌘F, a link) on its way here.
-            if searching, scene.focusRequest?.target == .search { searchFocused = true }
+            if searching, showsSearchField, scene.focusRequest?.target == .search { searchFocused = true }
         }
         // "See all results for …" from the switcher, with the search already open on another
         // query: it shows the new one (this page's own changes come back the same, and stop).
@@ -390,10 +365,9 @@ struct InboxView: View {
         }
         .ahPage(project?.title ?? "Inbox")
         #if targetEnvironment(macCatalyst)
-        // The Mac's actions are on the title's line (InboxMacActions): no bar of the phone's
+        // The Mac's actions are on the title's line (MacWindowToolbar): no bar of the phone's
         // round buttons over the page, nor the band it took, nor the soft edge it fades under.
-        .toolbar(.hidden, for: .navigationBar)
-        .scrollEdgeEffectHidden(true, for: .top)
+        .modifier(MacInboxBar())
         #endif
         .toolbar {
             // Bar glyphs in the label color; only the primary action (New) carries the tint, in
@@ -839,7 +813,7 @@ private struct NeedsYouRow<Mark: View>: View {
 }
 
 /// A session that needs you: what it asks, and the answer, without opening it.
-private struct AskCard: View {
+struct AskCard: View {
     let row: SessionRow
     let scene: SceneModel
     let hub: HubStore
@@ -852,8 +826,8 @@ private struct AskCard: View {
                 scene.open(row.key)
             } label: {
                 // The mark and the gap of the rows under it, so every name starts on one line.
-                HStack(spacing: 12) {
-                    AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
+                HStack(spacing: MacCheck.on ? 10 : 12) {
+                    if MacCheck.on { AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22) } else { AgentMark(agent: row.dto.agent, size: InboxView.rowMark) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                         Text([row.place(multiHost: hub.multiHost), row.unavailable ? "unavailable" : nil, row.dto.project].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
@@ -870,7 +844,7 @@ private struct AskCard: View {
             if let ask = row.dto.ask {
                 // A question speaks for itself, in the form below.
                 if !AskParts.isForm(ask) {
-                    AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false)
+                    AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false).padding(.leading, MacCheck.on ? 32 : 0)
                 }
             }
             AskPanelView(target: AskTarget(row: row, hub: hub) { text, error in scene.toast(text, error: error) }, compact: true, onReply: {
@@ -909,14 +883,9 @@ struct SessionRowView: View, Equatable {
     /// Increased when the row is selected in a focused list (filled with the accent).
     @Environment(\.backgroundProminence) private var prominence
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// A Mac's keyboard highlight (↑ ↓ in the Inbox).
-    @Environment(\.keyboardRow) private var keyboardRow
 
     var body: some View {
         rowBody
-            .background {
-                if keyboardRow == row.key { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.accentTint).padding(.horizontal, -8) }
-            }
     }
 
     @ViewBuilder private var rowBody: some View {
@@ -938,7 +907,7 @@ struct SessionRowView: View, Equatable {
 
     /// Everything the row shows, in the order it matters: name, status, what's said, then
     /// pinned, queued, a terminal, a fork, and when (the label replaced all of those).
-    private var spoken: String {
+    var spoken: String {
         var parts = ["\(row.title), \(row.unavailable ? "its machine is unavailable" : row.word.rawValue)"]
         if row.dto.supervision?.role == .chief { parts.append("Chief of Staff") }
         if !detail.isEmpty { parts.append(detail) }
@@ -1065,7 +1034,7 @@ struct SessionRowView: View, Equatable {
 
     /// Where it is: the joined machine it runs on (or its host when there are several), the Space it's in and its project (the
     /// project alone inside that Space's list, or for one in no Space).
-    private var place: [String] {
+    var place: [String] {
         let spaceLabel: String = {
             let project = row.dto.project
             guard let s = row.spaceName, s != shownSpace else { return project }
@@ -1101,6 +1070,7 @@ private struct GroupHeader: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var targeted = false
+    @State private var hovering = false
 
     private var collapsed: Bool { scene.isGroupCollapsed(section.id) }
     private var waiting: Int { section.rows.filter { $0.dto.status == .waiting }.count }
@@ -1189,7 +1159,13 @@ private struct GroupHeader: View {
             .accessibilityLabel("New Session in \(section.id)")
             .accessibilityHint("Hold for more")
             .padding(.trailing, -16)
+            #if targetEnvironment(macCatalyst)
+            // A row's actions come up under the pointer; VoiceOver has it either way.
+            .opacity(hovering ? 1 : 0)
+            .help("New Session in \(section.id)")
+            #endif
         }
+        .onHover { hovering = $0 }
         .overlay(alignment: .top) {
             if targeted { Rectangle().fill(theme.accent).frame(height: 2).offset(y: -4) }
         }
@@ -1228,15 +1204,30 @@ struct SessionListView: View {
     private static func tag(_ route: SceneSnapshot.Route) -> String { "page:\(route.page)" }
 
     private var selected: String? {
+        // A Mac's search is a page of its own: a click on Inbox leaves it.
+        if MacCheck.on, scene.searchShown { return nil }
         if scene.workspace.layout == nil, scene.route.page != "session" { return Self.tag(scene.route) }
+        // New Session is no session yet: none is lit.
+        if scene.route == .session(SceneModel.newSessionKey) { return nil }
         return selection
+    }
+
+    @ViewBuilder private func pageRow(_ title: String, symbol: String, on: Bool, waiting: Int) -> some View {
+        #if targetEnvironment(macCatalyst)
+        MacPageRow(title: title, symbol: symbol, waiting: waiting)
+        #else
+        Label { Text(title).font(.ah(.callout)) } icon: { Image(systemName: symbol).foregroundStyle(on ? theme.accent : theme.muted) }
+            .badge(waiting)
+        #endif
     }
 
     var body: some View {
         let sections = scene.sidebarSections
         List(selection: Binding(get: { selected }, set: { tag in
             guard let tag else { return }
-            if let page = Self.pages.first(where: { Self.tag($0.route) == tag }) { scene.show(page.route) } else { scene.openClicked(tag) }
+            if let page = Self.pages.first(where: { Self.tag($0.route) == tag }) {
+                if page.route == .inbox { scene.showInbox() } else { scene.show(page.route) }
+            } else { scene.openClicked(tag) }
         })) {
             ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }
                 .listRowBackground(Color.clear)
@@ -1246,8 +1237,11 @@ struct SessionListView: View {
                 ForEach(Self.pages, id: \.title) { page in
                     let waiting = page.route.page == "inbox" ? hub.needsYou : 0
                     // Icons rest muted; the current page's in the accent (ah's nav item).
-                    Label { Text(page.title).font(.ah(.callout)) } icon: { Image(systemName: page.symbol).foregroundStyle(Self.tag(page.route) == selected ? theme.accent : theme.muted) }
-                        .badge(waiting)
+                    pageRow(page.title, symbol: page.symbol, on: Self.tag(page.route) == selected, waiting: waiting)
+                        #if targetEnvironment(macCatalyst)
+                        .macSidebarRow()
+                        .help(scene.app.keyBindings.hint(page.route.page == "inbox" ? "go-inbox" : "go-review").map { "\(page.title) (\($0.formatted(mac: true)))" } ?? page.title)
+                        #endif
                         .tag(Self.tag(page.route))
                         .accessibilityLabel(waiting > 0 ? "\(page.title), \(waiting) need you" : page.title)
                 }
@@ -1308,6 +1302,8 @@ struct SessionBlocks: View {
         // A block whose every session needs you would be a header with nothing under it.
         let sections = leavesOutWaiting ? sections.filter { $0.rows.contains { $0.dto.status != .waiting } } : sections
         let notes = NoteGrouping.place(notes ?? scene.notes.summaries, sections: sections, multiHost: hub.multiHost)
+        // With no Spaces, a heading saying these are in none says nothing.
+        let onlyOutside = sidebar && sections.count == 1 && sections[0].id == InboxProject.outsideTitle
         ForEach(sections) { section in
             // The latest-active list is one block with no header: nothing to fold or move.
             let recent = section.id == SessionOrdering.recentSection
@@ -1316,9 +1312,7 @@ struct SessionBlocks: View {
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
                     ForEach(rows) { row in
-                        // Under a Space's name, its rows say their project alone.
-                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }
-                            .equatable()
+                        sessionRow(row, in: section)
                             .tag(row.key)
                             .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
@@ -1331,7 +1325,7 @@ struct SessionBlocks: View {
                     ForEach(notes.inSections[section.id] ?? []) { note in noteRow(note, showsProject: hub.multiHost) }
                 }
             } header: {
-                if !recent {
+                if !recent, !onlyOutside {
                     GroupHeader(scene: scene, hub: hub, section: section, first: section.id == sections.first?.id, last: section.id == sections.last?.id)
                 }
             }
@@ -1352,6 +1346,20 @@ struct SessionBlocks: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private func sessionRow(_ row: SessionRow, in section: SessionOrdering.Section) -> some View {
+        #if targetEnvironment(macCatalyst)
+        if sidebar {
+            MacSessionRow(row: row, section: section.id, multiHost: hub.multiHost, isOpen: row.key == openKey, from: scene.from(row)).macSidebarRow()
+        } else {
+            SessionRowView(row: row, multiHost: false, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }.equatable()
+        }
+        #else
+        // Under a Space's name, its rows say their project alone.
+        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }
+            .equatable()
+        #endif
     }
 
     private func noteRow(_ note: NotesModel.Summary, showsProject: Bool) -> some View {
@@ -1386,7 +1394,7 @@ struct NoteListRow: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        NoteRowView(note: note, dense: sidebar, showsProject: showsProject) { scene.open(note.key) }
+        line
             .tag(note.key)
             .draggable(SessionDrag(key: note.key))
             .contextMenu { NoteRowMenu(note: note, scene: scene) }
@@ -1398,6 +1406,18 @@ struct NoteListRow: View {
     }
 }
 
+extension NoteListRow {
+    @ViewBuilder fileprivate var line: some View {
+        #if targetEnvironment(macCatalyst)
+        if sidebar { MacNoteRow(note: note).macSidebarRow() } else {
+            NoteRowView(note: note, showsProject: showsProject) { scene.open(note.key) }
+        }
+        #else
+        NoteRowView(note: note, dense: sidebar, showsProject: showsProject) { scene.open(note.key) }
+        #endif
+    }
+}
+
 /// A session's long-press menu, the same wherever its row is (sidebar, Inbox, Search).
 struct SessionRowMenu: View {
     let row: SessionRow
@@ -1406,37 +1426,20 @@ struct SessionRowMenu: View {
 
     var body: some View {
         Button("Open", systemImage: "arrow.up.right") { scene.open(row.key) }
-        if hub.reach(row).actions, hub.state(host: row.isLocal ? nil : row.host)?.supports("attachedTerminal") == true {
-            Button("Terminal", systemImage: "terminal") {
-                scene.open(row.key)
-                scene.session(row.key)?.panel = .terminal
-            }
-        }
-        if !scene.narrow {
-            Button("Open as New Pane", systemImage: "rectangle.split.2x1") { scene.run(.openAsPane(row.key)) }
-        }
-        if scene.openWindow != nil {
-            Button("Open in New Window", systemImage: "macwindow.badge.plus") { scene.openInNewWindow(row.key) }
-        }
-        Button(row.dto.pinned ? "Unpin" : "Pin", systemImage: row.dto.pinned ? "pin.slash" : "pin") { SessionPin.toggle(row, scene: scene, hub: hub) }
-        // To paste into another session's box, as the session's own menu has it.
-        if scene.link(to: Place(.session(row.key))) != nil {
-            Button("Copy Link", systemImage: "link") { scene.copyLink(to: Place(.session(row.key))) }
-        }
-        // Its folder, when it's on this Mac's disk, as the Session menu has it for the one in front.
-        if scene.localFolder(for: row) != nil {
-            Button("Show in Finder", systemImage: CommandCatalog.icon("reveal-in-finder")) { scene.open(folderOf: row, in: .finder) }
+        if MacCheck.on {
+            // About ten entries at the first level; the rest one step further, by name.
+            pinAndLink
             Menu("Open In", systemImage: "arrow.up.forward.app") {
-                ForEach(scene.app.folderOpeners) { opener in
-                    Button(opener.title, systemImage: opener.symbol) { scene.open(folderOf: row, in: opener) }
-                }
+                places
+                Divider()
+                folder
             }
-        }
-        if row.dto.agent != nil && row.dto.feed != nil && hub.reach(row).actions {
-            Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: row.key, preset: nil) }
-        }
-        if MoveRules.offered(row, machines: hub.machines) {
-            Button("Move to Another Machine…", systemImage: "desktopcomputer") { scene.sheet = .move(row.key) }
+            if continues { Menu("Continue In", systemImage: SessionAction.Step.next.symbol) { next } }
+        } else {
+            places
+            pinAndLink
+            folder
+            next
         }
         if hub.placesSpaces(host: row.isLocal ? nil : row.host) {
             MoveToSpaceMenu(row: row, scene: scene, hub: hub)
@@ -1544,6 +1547,57 @@ struct SessionRowMenu: View {
         }
         Divider()
         Button("Terminate…", systemImage: "xmark.octagon", role: .destructive) { scene.sheet = .confirmTerminate(row.key) }
+    }
+
+    @ViewBuilder private var places: some View {
+        if hub.reach(row).actions, hub.state(host: row.isLocal ? nil : row.host)?.supports("attachedTerminal") == true {
+            Button("Terminal", systemImage: "terminal") {
+                scene.open(row.key)
+                scene.session(row.key)?.panel = .terminal
+            }
+        }
+        if !scene.narrow {
+            Button("Open as New Pane", systemImage: "rectangle.split.2x1") { scene.run(.openAsPane(row.key)) }
+        }
+        if scene.openWindow != nil {
+            Button("Open in New Window", systemImage: "macwindow.badge.plus") { scene.openInNewWindow(row.key) }
+        }
+    }
+
+    @ViewBuilder private var pinAndLink: some View {
+        Button(row.dto.pinned ? "Unpin" : "Pin", systemImage: row.dto.pinned ? "pin.slash" : "pin") { SessionPin.toggle(row, scene: scene, hub: hub) }
+        // To paste into another session's box, as the session's own menu has it.
+        if scene.link(to: Place(.session(row.key))) != nil {
+            Button("Copy Link", systemImage: "link") { scene.copyLink(to: Place(.session(row.key))) }
+        }
+    }
+
+    @ViewBuilder private var folder: some View {
+        // Its folder, when it's on this Mac's disk, as the Session menu has it for the one in front.
+        if scene.localFolder(for: row) != nil {
+            Button("Show in Finder", systemImage: CommandCatalog.icon("reveal-in-finder")) { scene.open(folderOf: row, in: .finder) }
+            // On a Mac they're in Open In already.
+            if MacCheck.on { openers } else { Menu("Open In", systemImage: "arrow.up.forward.app") { openers } }
+        }
+    }
+
+    private var openers: some View {
+        ForEach(scene.app.folderOpeners) { opener in
+            Button(opener.title, systemImage: opener.symbol) { scene.open(folderOf: row, in: opener) }
+        }
+    }
+
+    private var continues: Bool {
+        row.dto.agent != nil && row.dto.feed != nil && hub.reach(row).actions || MoveRules.offered(row, machines: hub.machines)
+    }
+
+    @ViewBuilder private var next: some View {
+        if row.dto.agent != nil && row.dto.feed != nil && hub.reach(row).actions {
+            Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: row.key, preset: nil) }
+        }
+        if MoveRules.offered(row, machines: hub.machines) {
+            Button("Move to Another Machine…", systemImage: "desktopcomputer") { scene.sheet = .move(row.key) }
+        }
     }
 }
 
@@ -1697,33 +1751,15 @@ struct HistoryRowView: View {
     let item: HistoryRow
     let scene: SceneModel
     let hub: HubStore
+    /// The keyboard's row, in a Mac's search.
+    var lit = false
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     /// A resume on its way: a second swipe or menu tap waits for it, not a second session.
     @State private var resuming = false
 
     var body: some View {
-        Button {
-            scene.open(item.id)
-        } label: {
-            HStack(spacing: 10) {
-                AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: typeSize.isAccessibilitySize ? 22 : 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        if item.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(theme.faint) }
-                        Text(item.dto.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).foregroundStyle(theme.text)
-                    }
-                    Text([item.place(multiHost: hub.multiHost), item.dto.host?.online == false ? "unavailable" : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · "))
-                        .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
-                    if typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at).font(.ah(.caption)).foregroundStyle(theme.faint) }
-                }
-                Spacer()
-                if !typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.faint) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .ahHover()
+        row
         .swipeActions(edge: .leading) {
             Button { resume() } label: { Image(systemName: "play.fill") }.accessibilityLabel("Resume").tint(theme.swipe(\.done))
         }
@@ -1745,6 +1781,40 @@ struct HistoryRowView: View {
             }
             Button("Hide from History", systemImage: "eye.slash", role: .destructive) { hide() }
         }
+    }
+
+    private var place: String {
+        [item.place(multiHost: hub.multiHost), item.dto.host?.online == false ? "unavailable" : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var row: some View {
+        #if targetEnvironment(macCatalyst)
+        MacSearchRow(title: item.dto.title, detail: place, at: item.dto.at, pinned: item.dto.pinned, lit: lit) { scene.open(item.id) } mark: {
+            AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: 16, bare: true).frame(width: 22)
+        }
+        #else
+        Button {
+            scene.open(item.id)
+        } label: {
+            HStack(spacing: 10) {
+                AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: typeSize.isAccessibilitySize ? 22 : 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        if item.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(theme.faint) }
+                        Text(item.dto.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).foregroundStyle(theme.text)
+                    }
+                    Text(place)
+                        .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                    if typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at).font(.ah(.caption)).foregroundStyle(theme.faint) }
+                }
+                Spacer()
+                if !typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.faint) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover()
+        #endif
     }
 
     private func resume() {
@@ -1780,6 +1850,11 @@ struct HistoryRowView: View {
 /// The Inbox's search: every session, running and past (History lives here), narrowed as
 /// words are typed, then what was said, full text, in every conversation and side chat on
 /// every host. Rows of the Inbox's list, in place of what needs you while the search is open.
+/// Where a past conversation's row stands: on the Mac it brings its own line.
+private struct HistoryPlace: ViewModifier {
+    func body(content: Content) -> some View { if MacCheck.on { content } else { content.ahRow() } }
+}
+
 struct SearchResults: View {
     let scene: SceneModel
     @Bindable var model: SearchModel
@@ -1792,13 +1867,49 @@ struct SearchResults: View {
     @State private var allHistory = false
 
     /// Where and when: the project (the folder's name), how long ago, and the host when
-    /// there's more than one.
-    private func searchMeta(_ hit: SearchHit, live: SessionRow?) -> String {
+    /// there's more than one. The time is as short as the rows' over it ("20m"); `spoken`, in full.
+    private func searchMeta(_ hit: SearchHit, live: SessionRow?, spoken: Bool = false) -> String {
         let project = live?.dto.project ?? (hit.cwd as NSString).lastPathComponent
-        let when = hit.at > 0 ? Date(timeIntervalSince1970: hit.at / 1000).formatted(.relative(presentation: .named)) : nil
+        let at = hit.at / 1000
+        let when = hit.at <= 0 ? nil : spoken ? Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)) : ElapsedWords.short(since: at, now: Date().timeIntervalSince1970)
         let host = (scene.hub?.multiHost ?? false) || hit.hostId != nil ? hit.host : nil
         return [project, when, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// The same on the rows' edges: the conversation, the lines that matched, and how many at the end.
+    private func macHitRow(_ hit: SearchHit, lit: Bool) -> some View {
+        Button { scene.openHit(hit) } label: {
+            let live = hit.uid.flatMap { uid in scene.hub?.rows.first { $0.uid == uid } }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                AgentMark(agent: hit.kind == "chat" ? nil : hit.harness, size: 16, bare: true).frame(width: 22).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                VStack(alignment: .leading, spacing: MacSpace.line) {
+                    HStack(spacing: 6) {
+                        Text(live?.title ?? hit.title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
+                        Text([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live)].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                            .accessibilityLabel([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live, spoken: true)].compactMap { $0 }.joined(separator: " · "))
+                    }
+                    .lineLimit(1)
+                    ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(excerpt.role == "user" ? "You" : "Agent").font(.ah(.caption)).foregroundStyle(theme.muted).frame(width: speakerWidth, alignment: .leading)
+                            HighlightedSnippet(snippet: excerpt.snippet, lines: 2)
+                        }
+                    }
+                }
+                Spacer(minLength: MacSpace.m)
+                Text("\(hit.matches) match\(hit.matches == 1 ? "" : "es")").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
+            }
+            .padding(.horizontal, MacSpace.l)
+            .padding(.vertical, MacSpace.s)
+            .background { if lit { MacInboxRow.lit(theme) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: MacInboxRow.shape)
+        .modifier(MacSearchPlace())
+    }
+    #endif
 
     /// The filters as chips: each says what it's set to, in the accent once it narrows. They
     /// keep their words whole and scroll sideways when they run out of room (large type cut
@@ -1807,9 +1918,85 @@ struct SearchResults: View {
         ScrollView(.horizontal, showsIndicators: false) { filterChips }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             #if targetEnvironment(macCatalyst)
-            // The first chip starts where the title and the rows do, not at the sidebar's edge.
-            .contentMargins(.leading, 15, for: .scrollContent)
+            // The first chip starts where the rows do.
+            .contentMargins(.leading, MacSpace.l, for: .scrollContent)
             #endif
+    }
+
+    /// A phone's and an iPad's filters are chips in the page. A Mac's are in its window bar
+    /// (`MacWindowToolbar`), and the page has only those that narrow it, each a click from gone.
+    @ViewBuilder private var narrowing: some View {
+        if MacCheck.on {
+            let on = narrowed
+            HStack(spacing: MacSpace.s) {
+                ForEach(on, id: \.title) { filter in
+                    Button(action: filter.clear) {
+                        HStack(spacing: 6) {
+                            Text(filter.title).lineLimit(1)
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.muted)
+                        }
+                        .font(.ah(.callout)).foregroundStyle(theme.text)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(theme.text.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .help("Remove This Filter")
+                    .accessibilityLabel("Remove filter: \(filter.title)")
+                }
+            }
+            // `MacInboxRow.edge`, which only the Mac's build has.
+            .padding(.leading, MacSpace.l + 32)
+            // With none on it takes no room: the results start under the bar, as the Inbox does.
+            .frame(maxWidth: .infinity, minHeight: on.isEmpty ? 1 : 28, maxHeight: on.isEmpty ? 1 : 28, alignment: .leading)
+            .padding(.vertical, on.isEmpty ? 0 : MacSpace.xs)
+            .overlay(alignment: .topTrailing) {
+                if model.searching {
+                    ProgressView().controlSize(.small).afterABeat(.milliseconds(250)).accessibilityLabel("Searching")
+                        .padding(.trailing, MacSpace.l).offset(y: on.isEmpty ? MacSpace.m : MacSpace.xs)
+                }
+            }
+        } else {
+            filters
+        }
+    }
+
+    private var narrowed: [(title: String, clear: () -> Void)] {
+        var on: [(title: String, clear: () -> Void)] = []
+        if let project { on.append((project.title, { scene.inboxProject = nil })) }
+        for status in SessionStatusFilter.allCases where model.statuses.contains(status) { on.append((status.label, { model.statuses.remove(status) })) }
+        if let scope = model.query.scope { on.append((scope == "chats" ? "Side chats" : "Transcripts", { model.query.scope = nil })) }
+        if let role = model.query.role { on.append((role == "user" ? "Said by you" : "Said by the agent", { model.query.role = nil })) }
+        if model.query.from != nil { on.append((SearchSince(from: model.query.from).label, { model.query.from = nil })) }
+        if let host = model.query.host { on.append((host, { model.query.host = nil })) }
+        return on
+    }
+
+    /// The filters' row. On a Mac it's a section of its own, a short step over the first group:
+    /// the groups' step there pushed the first one down.
+    private struct Narrowing<Row: View>: View {
+        @ViewBuilder let row: Row
+        var body: some View {
+            if MacCheck.on { Section { row }.listSectionSpacing(12) } else { row }
+        }
+    }
+
+    /// A group of results under its name. On a Mac the name is a line of the list, over the rows'
+    /// own words: a list's header stands on an edge of its own.
+    @ViewBuilder private func group<Rows: View>(_ title: String, _ count: Int, @ViewBuilder rows: () -> Rows) -> some View {
+        #if targetEnvironment(macCatalyst)
+        Section {
+            AhSectionHeader(title: title, count: count)
+                .padding(.leading, MacInboxRow.edge)
+                .padding(.bottom, MacSpace.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(MacSearchPlace())
+            rows()
+        }
+        #else
+        Section { rows() } header: { AhSectionHeader(title: title, count: count) }
+        #endif
     }
 
     private var filterChips: some View {
@@ -1873,6 +2060,9 @@ struct SearchResults: View {
             }
         }
         .menuOrder(.fixed)
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        #endif
     }
 
     private func filterChip(_ title: String, symbol: String, on: Bool) -> some View {
@@ -1881,14 +2071,50 @@ struct SearchResults: View {
             Text(title).lineLimit(1)
             Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold))
         }
-        .font(.ah(.footnote).weight(.medium))
-        .foregroundStyle(on ? theme.accent : theme.text2)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 32)
+        .font(Font.ah(MacCheck.on ? .callout : .footnote).weight(.rests))
+        .foregroundStyle(on ? (MacCheck.on ? theme.text : theme.accent) : theme.text2)
+        .padding(.horizontal, MacCheck.on ? 10 : 12)
+        .frame(minHeight: MacCheck.on ? 28 : 32)
+        .modifier(MacChipGround(on: on))
+    }
+
+    /// A chip's ground: a Mac's is a flat, neutral button, stronger while it narrows.
+    private struct MacChipGround: ViewModifier {
+        let on: Bool
+        @Environment(\.theme) private var theme
+        func body(content: Content) -> some View {
+            if MacCheck.on {
+                let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                content.background(theme.text.opacity(on ? 0.16 : 0.06), in: shape).contentShape(shape).fixedSize()
+            } else {
+                content.modifier(ChipGround(on: on))
+            }
+        }
+    }
+
+    private struct ChipGround: ViewModifier {
+        let on: Bool
+        @Environment(\.theme) private var theme
+        func body(content: Content) -> some View {
+            content
         .background(on ? theme.accentTint : theme.tile, in: Capsule())
         .overlay(Capsule().strokeBorder(on ? theme.accentLine : theme.line, lineWidth: 1))
         .contentShape(Capsule())
         .fixedSize()
+        }
+    }
+
+    private static let filterInsets: EdgeInsets = MacCheck.on ? EdgeInsets() : EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+
+    /// The results' keys as they stand on the page, for ↑ and ↓. A step at a time, its types
+    /// written down: in one expression it took Xcode 26 too long to check.
+    private static func order(live: [SessionRow], notes: [NotesModel.Summary], past: [HistoryRow], found: Int) -> [String] {
+        var order: [String] = []
+        for row in live { order.append(row.key) }
+        for note in notes { order.append(note.key) }
+        for item in past { order.append(item.id) }
+        for index in 0..<found { order.append(SearchModel.key(ofHit: index)) }
+        return order
     }
 
     /// A past conversation's rows shown while words are typed, before Show All: what the
@@ -1917,6 +2143,7 @@ struct SearchResults: View {
                         }
                     }
                     Text(searchMeta(hit, live: live)).font(.ah(.caption2)).foregroundStyle(theme.faint).lineLimit(1)
+                        .accessibilityLabel(searchMeta(hit, live: live, spoken: true))
                 }
             }
             .padding(.vertical, 4)
@@ -1934,60 +2161,70 @@ struct SearchResults: View {
         let past = scene.hub.map { hub in HistoryFilter.past(hub.history.filter { project?.holds($0) ?? true }, model.query, statuses: model.statuses) } ?? []
         let shownPast = typed.isEmpty || allHistory ? past : Array(past.prefix(Self.historyWhileTyping))
         let found = model.response?.results ?? []
+        // Notes are this device's: found here, offline too.
+        let notes = typed.isEmpty ? [] : scene.notes.search(typed, limit: 8)
+        let order: [String] = Self.order(live: live, notes: notes, past: shownPast, found: found.count)
         Group {
             // Who said it, when, where, what state: in the page, always in reach (in the bar they hid
             // behind the search field). When and where narrow the lists too; who said it, what was
             // said; the status, the lists alone.
-            filters
+            Narrowing { narrowing }
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowInsets(Self.filterInsets)
                 .listRowSeparator(.hidden)
                 // New words: History's first rows again, not all of it.
-                .onChange(of: model.query.q) { _, _ in allHistory = false }
+                .onChange(of: model.query.q) { _, _ in
+                    allHistory = false
+                    model.moved = nil
+                }
+                .onChange(of: order, initial: true) { _, order in model.order = order }
             // Up top, where the eye is: under a page of the last query's results it went unseen.
             if let error = model.error { Banner(text: error, tone: .error, action: ("Retry", { model.search(debounce: .zero) })).listRowBackground(Color.clear) }
             if let hub = scene.hub, !live.isEmpty {
-                Section {
+                group("Sessions", live.count) {
                     ForEach(live) { row in
+                        #if targetEnvironment(macCatalyst)
+                        MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil, lit: model.pick == row.key) { scene.openClicked(row.key) }
+                            .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
+                            .modifier(MacSearchPlace())
+                        #else
                         SessionRowView(row: row, multiHost: hub.multiHost) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
                             .ahRow()
+                        #endif
                     }
-                } header: {
-                    AhSectionHeader(title: "Sessions", count: live.count)
                 }
             }
-            // Notes are this device's: found here, offline too.
-            let notes = typed.isEmpty ? [] : scene.notes.search(typed, limit: 8)
             if !notes.isEmpty {
-                Section {
+                group("Notes", notes.count) {
                     ForEach(notes) { note in
+                        #if targetEnvironment(macCatalyst)
+                        MacSearchRow(title: note.title, detail: note.project?.name ?? "", at: nil, lit: model.pick == note.key) { scene.goTo(note.key) } mark: {
+                            Image(systemName: "note.text").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2)
+                        }
+                        .contextMenu { NoteRowMenu(note: note, scene: scene) }
+                        #else
                         NoteRowView(note: note, showsProject: true) { scene.goTo(note.key) }
                             .ahRow()
+                        #endif
                     }
-                } header: {
-                    AhSectionHeader(title: "Notes", count: notes.count)
                 }
             }
             if let hub = scene.hub, !past.isEmpty {
                 if typed.isEmpty {
                     // Nothing typed: the whole of History, a day at a time.
                     ForEach(HistoryFilter.byDay(shownPast), id: \.day) { day in
-                        Section {
-                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub).ahRow() }
-                        } header: {
-                            AhSectionHeader(title: "History · \(day.day)", count: day.rows.count)
+                        group("History · \(day.day)", day.rows.count) {
+                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
                         }
                     }
                 } else {
-                    Section {
-                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub).ahRow() }
+                    group("History", past.count) {
+                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
                         if shownPast.count < past.count {
                             Button("Show All \(past.count)") { allHistory = true }.ahRow()
                         }
-                    } header: {
-                        AhSectionHeader(title: "History", count: past.count)
                     }
                 }
             }
@@ -2004,8 +2241,14 @@ struct SearchResults: View {
                         .listRowBackground(Color.clear)
                 }
                 if !found.isEmpty {
-                    Section {
-                        ForEach(Array(found.enumerated()), id: \.offset) { _, hit in hitRow(hit) }
+                    group("Said in conversations", response.total) {
+                        ForEach(Array(found.enumerated()), id: \.offset) { index, hit in
+                            #if targetEnvironment(macCatalyst)
+                            macHitRow(hit, lit: model.pick == SearchModel.key(ofHit: index)).id(SearchModel.key(ofHit: index))
+                            #else
+                            hitRow(hit)
+                            #endif
+                        }
                         if found.count < response.total {
                             Button {
                                 Task { await model.more() }
@@ -2019,12 +2262,11 @@ struct SearchResults: View {
                             .disabled(model.loadingMore)
                             .ahRow()
                         }
-                    } header: {
-                        AhSectionHeader(title: "Said in conversations", count: response.total)
                     }
                 }
                 if found.isEmpty && live.isEmpty && past.isEmpty && notes.isEmpty && response.enabled && !model.searching {
                     EmptyState(symbol: "magnifyingglass", title: "No Results", message: "No session is called “\(typed)”, and nothing said it. Try fewer or different words.")
+                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -2036,16 +2278,18 @@ struct SearchResults: View {
                     // Still asking the host: not "nothing yet" for the second that takes.
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 24).listRowBackground(Color.clear)
                 } else if !model.statuses.isEmpty || model.query.from != nil || model.query.host != nil {
-                    // There are sessions; the chips left none of them (nothing interrupted, say).
-                    EmptyState(symbol: "line.3.horizontal.decrease", title: "No Matching Sessions", message: "No session or past conversation is in what the chips ask for.", action: ("Clear Filters", {
+                    // There are sessions; the filters left none of them (nothing interrupted, say).
+                    EmptyState(symbol: "line.3.horizontal.decrease", title: "No Matching Sessions", message: "No session or past conversation matches these filters.", action: ("Clear Filters", {
                         model.statuses = []
                         model.query.from = nil
                         model.query.host = nil
                     }))
+                    .frame(maxWidth: MacCheck.on ? .infinity : nil)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 } else {
                     EmptyState(symbol: "text.magnifyingglass", title: "Nothing to Search Yet", message: "Sessions you start, past conversations and what was said in them, on every host, are found here.")
+                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -2055,7 +2299,7 @@ struct SearchResults: View {
 }
 
 /// Time filters, as milliseconds-since-epoch lower bounds.
-private enum SearchSince: Hashable, CaseIterable {
+enum SearchSince: Hashable, CaseIterable {
     case any, day, week, month
 
     init(from: Double?) {
@@ -2160,43 +2404,6 @@ extension InboxView {
     }
 }
 
-#if targetEnvironment(macCatalyst)
-/// The Inbox's actions on a Mac, where a Mac window has them: on the title's line, a borderless
-/// Group By and a bordered New Session. The phone and iPad keep them in the bar.
-private struct InboxMacActions: View {
-    let scene: SceneModel
-    let hub: HubStore
-    let space: InboxProject?
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        HStack(spacing: MacSpace.s) {
-            if let space {
-                SpaceMenu(scene: scene, hub: hub, project: space).tint(.primary)
-            }
-            Menu { InboxGroupingPicker(scene: scene) } label: { Image(systemName: "rectangle.3.group") }
-                .menuOrder(.fixed)
-                .buttonStyle(.borderless)
-                .tint(theme.text2)
-                .accessibilityLabel("Group By")
-                .help("Group By")
-            // The page's primary action in the text color, as Review's Start a Review and the phone's.
-            Button { scene.perform("new-session") } label: {
-                Label("New Session", systemImage: "plus")
-                    .font(.ah(.body).weight(.medium))
-                    .foregroundStyle(theme.background)
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(Capsule().fill(theme.text))
-            }
-            .buttonStyle(.plain)
-            .help("New Session")
-        }
-        .font(.ah(.body))
-        .fixedSize()
-    }
-}
-#endif
-
 /// The Inbox's list: grouped cards on a phone and iPad; on a Mac, a full-width list, its rows
 /// edge to edge between hairlines as a Mac app's mailbox or file list.
 private struct InboxListStyle: ViewModifier {
@@ -2206,15 +2413,5 @@ private struct InboxListStyle: ViewModifier {
         #else
         content.listStyle(.insetGrouped)
         #endif
-    }
-}
-
-
-private struct KeyboardRowKey: EnvironmentKey { static let defaultValue: String? = nil }
-extension EnvironmentValues {
-    /// The session row a Mac's arrow keys have highlighted in the Inbox, if any.
-    var keyboardRow: String? {
-        get { self[KeyboardRowKey.self] }
-        set { self[KeyboardRowKey.self] = newValue }
     }
 }

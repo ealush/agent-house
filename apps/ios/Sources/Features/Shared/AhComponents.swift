@@ -101,6 +101,92 @@ struct AhSectionHeader: View {
     }
 }
 
+extension View {
+    /// The one filled answer on a card. The system's prominent button; drawn here on the Mac, whose
+    /// own is grey (and, tinted, showed its grey corners round the accent).
+    @ViewBuilder func ahFilled() -> some View {
+        #if targetEnvironment(macCatalyst)
+        buttonStyle(MacFilledStyle())
+        #else
+        modifier(AhFilledTint())
+        #endif
+    }
+}
+
+extension View {
+    /// The other answers beside the filled one. The system's bordered button; drawn here on the Mac,
+    /// whose own is a grey that goes muddy on the decision's plum.
+    @ViewBuilder func ahQuiet() -> some View {
+        #if targetEnvironment(macCatalyst)
+        buttonStyle(MacQuietStyle())
+        #else
+        buttonStyle(.bordered).tint(.primary)
+        #endif
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+/// The one thing to do next when it's routine (Mark Reviewed): stands out by its ground and weight,
+/// not by the pink, which means you're needed or something is sent.
+struct MacRaisedStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        configuration.label
+            .font(.ah(.body).weight(.semibold))
+            .foregroundStyle(enabled ? theme.text : theme.faint)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(theme.text.opacity(!enabled ? 0.08 : configuration.isPressed ? 0.12 : 0.16), in: shape)
+            .contentShape(shape)
+            .ahHover(mac: shape)
+    }
+}
+
+private struct MacQuietStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        configuration.label
+            .font(.ah(.body))
+            .foregroundStyle(enabled ? theme.text : theme.faint)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(theme.surface.opacity(configuration.isPressed ? 0.6 : 1), in: shape)
+            .overlay(shape.strokeBorder(theme.lineStrong, lineWidth: 0.5))
+            .contentShape(shape)
+            .ahHover(mac: shape)
+    }
+}
+
+private struct MacFilledStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        configuration.label
+            .font(.ah(.body).weight(.medium))
+            // Not to be pressed yet: neutral, never a dim pink that still looks like the answer.
+            .foregroundStyle(enabled ? theme.accentInk : theme.muted)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(enabled ? theme.accentStrong.opacity(configuration.isPressed ? 0.8 : 1) : theme.text.opacity(0.08), in: shape)
+            .contentShape(shape)
+            .ahHover(mac: shape)
+    }
+}
+#else
+private struct AhFilledTint: ViewModifier {
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View { content.buttonStyle(.borderedProminent).tint(theme.accentStrong) }
+}
+#endif
+
 /// A round control that gives under the finger, as the system's own do: a touch shrinks it a
 /// little, and letting go springs it back.
 struct AhPressStyle: ButtonStyle {
@@ -131,7 +217,14 @@ extension ButtonStyle where Self == AhPressStyle {
 extension View {
     /// Touches land a little past a small control's edge, to the 44 points a finger needs,
     /// without the control taking more room.
-    func touchTarget(_ size: CGFloat = 44) -> some View { modifier(TouchTarget(size: size)) }
+    /// A Mac's pointer needs no more than what's drawn.
+    @ViewBuilder func touchTarget(_ size: CGFloat = 44) -> some View {
+        #if targetEnvironment(macCatalyst)
+        contentShape(Rectangle())
+        #else
+        modifier(TouchTarget(size: size))
+        #endif
+    }
 }
 
 /// Buttons that share one capsule of glass (a note's tools and actions): each takes a
@@ -240,15 +333,15 @@ struct AhSearchField: View {
             }
             .font(.ah(.body))
             .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(theme.tile, in: Capsule())
-            .contentShape(Capsule())
+            .frame(minHeight: MacCheck.on ? 32 : 44)
+            .background(theme.tile, in: RoundedRectangle(cornerRadius: MacCheck.on ? 8 : 22, style: .continuous))
+            .contentShape(Rectangle())
             .onTapGesture { focused.wrappedValue = true }
             if let onCancel {
                 Button("Cancel", action: onCancel)
                     .font(.ah(.body))
                     .buttonStyle(.borderless)
-                    .tint(theme.accent)
+                    .tint(MacCheck.on ? theme.text2 : theme.accent)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
@@ -335,12 +428,65 @@ private struct AhFormGround: ViewModifier {
         content
             .scrollContentBackground(.hidden)
             .background(sizeClass == .compact ? theme.background : theme.surface)
+            #if targetEnvironment(macCatalyst)
+            // A row that does something is ink, as a menu's is: pink is for what needs you.
+            .tint(theme.text)
+            #endif
     }
 }
 
 extension View {
     /// What `AhForm` puts behind a form, for a list that reads as one.
     func ahFormGround() -> some View { modifier(AhFormGround()) }
+
+    /// A sheet's name: in its bar's middle, or on a Mac at the bar's left with its actions and Close
+    /// at the right.
+    @ViewBuilder func sheetTitle(_ title: String) -> some View {
+        #if targetEnvironment(macCatalyst)
+        navigationTitle(title)
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    // On the edge the rows under it start on.
+                    Text(title).font(.ah(.headline)).lineLimit(1).fixedSize().padding(.leading, 14).accessibilityAddTraits(.isHeader)
+                }
+                .macFlat()
+            }
+        #else
+        navigationTitle(title)
+        #endif
+    }
+}
+
+extension View {
+    /// A sheet's first section, when it has no heading: straight under the bar on a Mac.
+    @ViewBuilder func sheetTop() -> some View {
+        #if targetEnvironment(macCatalyst)
+        listSectionMargins(.top, 0)
+        #else
+        self
+        #endif
+    }
+}
+
+extension ToolbarItemPlacement {
+    /// A sheet's Close: where the system has it; on a Mac at the bar's end, clear of the title.
+    static var ahClose: ToolbarItemPlacement {
+        #if targetEnvironment(macCatalyst)
+        .primaryAction
+        #else
+        .cancellationAction
+        #endif
+    }
+
+    /// What a sheet with a Close does besides, at the bar's end; on a Mac before Close.
+    static var ahActions: ToolbarItemPlacement {
+        #if targetEnvironment(macCatalyst)
+        .topBarTrailing
+        #else
+        .primaryAction
+        #endif
+    }
 }
 
 extension EnvironmentValues {
@@ -356,15 +502,38 @@ private struct AhRowGround: ViewModifier {
     func body(content: Content) -> some View {
         if on, plainRows {
             content
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(theme.line)
         } else if on {
             content
+                #if targetEnvironment(macCatalyst)
+                // The Mac's own inset is 4 pt: two lines touched the card's edge.
+                .listRowInsets(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14))
+                #endif
                 .listRowBackground(sizeClass == .compact ? theme.card : theme.raised)
                 .listRowSeparatorTint(theme.line)
         } else {
             content
         }
+    }
+}
+
+/// A sheet that is a list (Jobs, Usage, Worktrees, the shortcuts): on a Mac its rows lie flat on the
+/// sheet, told apart by hairlines, their edges its heading's; cards on iPhone and iPad.
+struct SheetList: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        // Grouped, not plain: a plain list's headings stick to the top on a strip of glass.
+        content.listStyle(.grouped).ahFormGround()
+            .listSectionSpacing(MacSpace.xl)
+            .environment(\.plainRows, true)
+            .environment(\.defaultMinListRowHeight, 32)
+            .contentMargins(.horizontal, MacSpace.s, for: .scrollContent)
+            .contentMargins(.bottom, MacSpace.xl, for: .scrollContent)
+        #else
+        content.ahFormGround()
+        #endif
     }
 }
 

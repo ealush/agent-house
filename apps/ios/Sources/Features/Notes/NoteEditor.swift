@@ -286,6 +286,11 @@ final class NoteTextView: ComposerTextView {
     }
 
     override func layoutSubviews() {
+        #if targetEnvironment(macCatalyst)
+        // Lines as long as they read, in the middle of a wide window: the scroll bar stays at its edge.
+        let side = max(14, ((bounds.width - 760) / 2).rounded())
+        if textContainerInset.left != side { textContainerInset.left = side; textContainerInset.right = side }
+        #endif
         super.layoutSubviews()
         let inset = textContainerInset, pad = textContainer.lineFragmentPadding
         let width = bounds.width - inset.left - inset.right - pad * 2

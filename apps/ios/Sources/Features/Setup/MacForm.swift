@@ -1,7 +1,7 @@
-#if targetEnvironment(macCatalyst)
 import SwiftUI
 
 /// The Mac form's spacing: one 4-point rhythm, so every gap on the page is a step of it.
+/// Not only in the Mac build: views that every device shares read it where `MacCheck.on`.
 enum MacSpace {
     /// Inside a control: a badge's height, a field's text from its border.
     static let xs: CGFloat = 4
@@ -22,6 +22,8 @@ enum MacSpace {
     /// The main button's least width, so Connect and Set Up This Mac read as the same button.
     static let button: CGFloat = 136
 }
+
+#if targetEnvironment(macCatalyst)
 
 /// Setup on a Mac, as a Mac app lays out a form: a column of grouped rows in the middle of
 /// the window, its buttons along the bottom edge (the main one rightmost), not the phone's

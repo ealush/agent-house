@@ -62,6 +62,19 @@ enum WidgetModel: Equatable, Sendable {
         case unavailable(String)
     }
 
+    /// The answer given to its choices or buttons, once the conversation has moved on: the one whose
+    /// reply (or label) is what you said next. Nil when you said something else.
+    func chosen(by said: String?) -> Int? {
+        guard let said = said?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
+        let options: [Reply]
+        switch self {
+        case .choices(_, let all), .card(_, _, _, let all): options = all
+        default: return nil
+        }
+        func same(_ words: String) -> Bool { words.trimmingCharacters(in: .whitespacesAndNewlines) == said }
+        return options.firstIndex { same($0.reply) } ?? options.firstIndex { same($0.label) }
+    }
+
     init(_ widget: Widget) {
         let w = widget
         func str(_ key: String) -> String {

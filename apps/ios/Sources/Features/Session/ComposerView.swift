@@ -7,6 +7,34 @@ import UniformTypeIdentifiers
 /// The message bar under a GUI session (`apps/server/web/Composer.tsx`): text, attachments, recall,
 /// attach, and Send — or Stop while the agent works. What opens out of it (suggestions, the
 /// settings chips) is `ComposerFloat`, over the transcript.
+/// The box's buttons and one-line height: a finger's on a phone and iPad, a pointer's on a Mac.
+enum ComposerSize {
+    #if targetEnvironment(macCatalyst)
+    static let control: CGFloat = 44
+    static let corner: CGFloat = 16
+    static let box: CGFloat = 48
+    /// Under the box, to the window's edge.
+    static let foot: CGFloat = 12
+    #else
+    static let control: CGFloat = 44
+    static let corner: CGFloat = 22
+    static let box: CGFloat = 52
+    static let foot: CGFloat = 8
+    #endif
+}
+
+/// The one options control in a Mac's box: sliders, whose menu has every option with its value.
+struct ComposerOptionsGlyph: View {
+    @Environment(\.theme) private var theme
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .regular)).foregroundStyle(theme.text2)
+            .frame(width: 32, height: 32)
+            .contentShape(shape)
+            .ahHover(mac: shape)
+    }
+}
+
 struct ComposerView: View {
     @Bindable var session: SessionModel
     @Bindable var composer: ComposerModel
@@ -26,7 +54,7 @@ struct ComposerView: View {
     }
     /// The round controls and the box's corner grow with the text, as the system's own do: at
     /// the largest sizes a fixed + sat small beside a box twice its height.
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     /// How tall the box is, as laid out: the queue takes what's left of the room.
     @State private var boxHeight: CGFloat = 0
     /// Where the glass field sits in global window coordinates, for the experimental send-flight arc.
@@ -36,7 +64,14 @@ struct ComposerView: View {
     /// Shakes the blocked Send/Queue control when tapped while an upload is still in flight.
     @State private var blockedSendShake = 0
 
-    private var hasTray: Bool { ComposerFloat.hasTray(session) }
+    private var hasTray: Bool {
+        #if targetEnvironment(macCatalyst)
+        // The box's own options menu has the settings.
+        false
+        #else
+        ComposerFloat.hasTray(session)
+        #endif
+    }
     /// The most the queue tray may take: under half the conversation's room, and never so much
     /// that the transcript keeps less than `transcriptKeeps` beside the box. Worked out from the
     /// room (the keyboard and the bars) and the box, never from the tray itself.
@@ -102,7 +137,7 @@ struct ComposerView: View {
                 Label("Continued from \(from)", systemImage: "arrow.turn.down.right")
                     .font(.ah(.caption2)).foregroundStyle(theme.muted)
                     // Over the text it's about, which starts past the + in the box's corner.
-                    .padding(.leading, 12 + (control - 12) + 14)
+                    .padding(.leading, SessionScreen.gutter + (control - 12) + 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             // One slim glass field the width of the bar, + in its leading corner and Send in
@@ -115,15 +150,17 @@ struct ComposerView: View {
             box
                 // Over the glass, not under it: laid on the box from within, a mark
                 // showed only as a smear refracted through it. Centred, as a sheet's is.
+                #if !targetEnvironment(macCatalyst)
                 .overlay(alignment: .top) { grabber }
+                #endif
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { fieldGlobalFrame = $0 }
                 .gesture(ComposerSwipe(
                     onChanged: { dy in trayDragged(dy) },
                     onEnded: { dy, vy, cancelled in trayDragEnded(dy: dy, vy: vy, cancelled: cancelled) }
                 ))
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        .padding(.horizontal, SessionScreen.gutter)
+        .padding(.bottom, ComposerSize.foot)
         // For the layout tests (ConversationLayoutUITests): where the whole bar is.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer-dock")
@@ -240,6 +277,7 @@ struct ComposerView: View {
     private var box: some View {
         ComposerBox(composer: composer, role: .session(session), scene: scene, maxTextHeight: textCap, recall: true,
                     expand: { scene.sheet = .draft(session.key) },
+                    options: optionsButton,
                     sendDictated: send,
                     willDictate: {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
@@ -279,6 +317,16 @@ struct ComposerView: View {
             .accessibilityLabel("Show session settings")
             .accessibilityHint("Model, effort, permissions and panels")
         }
+    }
+
+    /// The Mac's way to the settings the grabber opens elsewhere: one control in the box.
+    private var optionsButton: AnyView? {
+        #if targetEnvironment(macCatalyst)
+        guard ComposerFloat.hasTray(session) else { return nil }
+        return AnyView(SessionOptionsMenu(session: session, scene: scene))
+        #else
+        return nil
+        #endif
     }
 
     /// Dictation is starting or listening: ✓ beside the microphone ends it, not Send.
@@ -388,7 +436,7 @@ struct DictationCancel: View {
     let dictation: DictationModel
     let composer: ComposerModel
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
 
     var body: some View {
         Button {
@@ -425,7 +473,7 @@ struct DictationMic: View {
     var willStart: () -> Void = {}
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
 
     private enum HoldMode: Equatable { case idle, holding, locked, cancelled }
     @State private var holdMode: HoldMode = .idle
@@ -652,7 +700,7 @@ struct ComposerFloat: View {
     let room: ConversationRoom
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     @State private var trayHeight: CGFloat = 60
 
     /// The session has settings to show: a live agent's model, effort and permissions.
@@ -1080,6 +1128,100 @@ struct LaunchChips<Trailing: View>: View {
     }
 }
 
+#if targetEnvironment(macCatalyst)
+/// What a session runs with, on a Mac: one menu in the box, a line for each setting with its value
+/// under it, then its subagents and commits. The same choices `LaunchChips` has as chips elsewhere.
+struct SessionOptionsMenu: View {
+    let session: SessionModel
+    let scene: SceneModel
+
+    var body: some View {
+        Menu {
+            if let preset = session.launch.preset { settings(preset) }
+            Section {
+                if session.hasSubagentsEntry {
+                    Button { scene.chipAnchor = nil; scene.showSubagents(session.key) } label: {
+                        line("Subagents", SubagentGlyph.symbol, SubagentChip.label(session.subagentSummary).value ?? "None")
+                    }
+                }
+                if !session.commits.commits.isEmpty {
+                    Button { scene.chipAnchor = nil; scene.sheet = .commits(session.key) } label: {
+                        line("Commits", CommitGlyph.symbol, "\(session.commits.commits.count)")
+                    }
+                }
+            }
+        } label: { ComposerOptionsGlyph() }
+            .menuOrder(.fixed)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .tint(.primary)
+            .help(inForce)
+            .accessibilityLabel("Session settings")
+    }
+
+    /// The tooltip: what it runs with now.
+    private var inForce: String {
+        let launch = session.launch
+        let values = [launch.modelLabel, launch.effort.map { "\(LaunchState.effortName($0)) effort" }, launch.mode?.name].compactMap { $0 }
+        return values.isEmpty ? "Model, Effort and Permissions" : values.joined(separator: " · ")
+    }
+
+    @ViewBuilder private func settings(_ preset: PresetDTO) -> some View {
+        let launch = session.launch
+        let models = preset.models ?? []
+        if !models.isEmpty {
+            Menu {
+                Section {
+                    ForEach(models, id: \.id) { model in
+                        choice(model.name, detail: model.description, on: model.id == launch.model?.id) { scene.applyPlan(session.plan(model: model.id)) }
+                    }
+                }
+                Section { Text(launch.footer(.model)) }
+            } label: { line("Model", "cpu", launch.modelLabel) }
+        } else if preset.modelArgs != nil || preset.settingsCommands?.model != nil {
+            Button { scene.sheet = .modelPicker(session.key) } label: { line("Model…", "cpu", launch.modelLabel) }
+        }
+        if !launch.levels.isEmpty {
+            Menu {
+                Section {
+                    ForEach(launch.levels, id: \.self) { level in
+                        choice(LaunchState.effortName(level), detail: LaunchState.effortHints[level], on: level == launch.effort) { scene.applyPlan(session.plan(effort: level)) }
+                    }
+                }
+                Section { Text(launch.footer(.effort)) }
+            } label: { line("Effort", "gauge.with.dots.needle.50percent", launch.effort.map(LaunchState.effortName)) }
+        } else if preset.settingsCommands?.effort != nil {
+            Button { scene.sheet = .effortPicker(session.key) } label: { line("Effort…", "gauge.with.dots.needle.50percent", launch.effort.map(LaunchState.effortName)) }
+        }
+        if let modes = preset.modes, modes.count > 1 {
+            let current = launch.mode ?? modes.first { $0.id == "default" }
+            Menu {
+                Section {
+                    ForEach(modes, id: \.id) { mode in
+                        choice(mode.name, detail: nil, on: mode.id == current?.id ?? "default") { scene.applyPlan(session.planMode(mode.id)) }
+                    }
+                }
+                Section { Text(launch.footer(.mode)) }
+            } label: { line("Permissions", current?.dangerous == true ? "exclamationmark.shield" : "lock.shield", current?.name) }
+        }
+    }
+
+    @ViewBuilder private func line(_ name: String, _ symbol: String, _ value: String?) -> some View {
+        Text(name)
+        Text(value ?? "Default")
+        Image(systemName: symbol)
+    }
+
+    private func choice(_ title: String, detail: String?, on: Bool, pick: @escaping () -> Void) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: { _ in if !on { pick() } })) {
+            Text(title)
+            if let detail, !detail.isEmpty { Text(detail) }
+        }
+    }
+}
+#endif
+
 /// ah's setting chip: a quiet label and the value in force ("Model Opus 5.5"); the label
 /// drops first, then the value, leaving the symbol. Every chip over the box is one, so they
 /// read as one row: the settings, and Subagents beside them.
@@ -1268,16 +1410,28 @@ struct ComposerTextField: UIViewRepresentable {
         view.accessibilityLabel = role.accessibilityLabel
     }
 
+    /// The Mac's box says whom it messages and no more: its keys and what's in force are in the
+    /// menus and tooltips beside it.
+    private var bare: Bool {
+        #if targetEnvironment(macCatalyst)
+        return true
+        #else
+        return false
+        #endif
+    }
+
     /// What the box says while it's empty: what Send will do now.
     private var placeholder: String {
         switch role {
         case .session(let session):
+            // On a Mac the question stands right above the box: no word about when this is sent.
+            if MacCheck.on, let ask = session.ask, ask.holdsMessages, session.isLive { return "Message \(session.launch.preset?.name ?? "the agent")" }
             let settings = ComposerFloat.hasTray(session) ? [session.launch.modelLabel, session.launch.effort.map(LaunchState.effortName)].compactMap { $0 } : []
-            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: !session.isLive, settings: settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
+            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: !session.isLive, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
         case .newSession(let draft, _):
             if role.isShell { return "First command" }
             let agent = draft.preset?.name ?? "the agent"
-            return scene.hardwareKeyboard ? "Message \(agent) · @ files · # sessions" : "Message \(agent)"
+            return scene.hardwareKeyboard && !bare ? "Message \(agent) · @ files · # sessions" : "Message \(agent)"
         case .message(let message):
             return message.placeholder
         }
@@ -2018,7 +2172,11 @@ class ComposerTextView: UITextView {
         super.init(frame: frame, textContainer: textContainer)
         placeholderLabel.font = AhType.uiFont(.body)
         placeholderLabel.adjustsFontForContentSizeCategory = true
+        #if targetEnvironment(macCatalyst)
+        placeholderLabel.textColor = .secondaryLabel
+        #else
         placeholderLabel.textColor = .placeholderText
+        #endif
         placeholderLabel.numberOfLines = 1
         placeholderLabel.isAccessibilityElement = false
         addSubview(placeholderLabel)
@@ -2619,7 +2777,7 @@ struct AttachOff: View {
     let reason: String
     let explain: () -> Void
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
 
     var body: some View {
         Button(action: explain) {
@@ -2644,9 +2802,10 @@ struct AttachMenu: View {
     let composer: ComposerModel
     /// A session's box offers ↑'s Previous Message here too.
     var recall = false
+    /// The box takes @ files, # sessions and / commands: the Mac's menu says so.
+    var mentions = false
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
-    @State private var pickingPhotos: [PhotosPickerItem] = []
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     @State private var choosingPhotos = false
     @State private var takingPhoto = false
     @State private var importingFiles = false
@@ -2661,8 +2820,18 @@ struct AttachMenu: View {
                 Button("Photo Library", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                 if CameraPicker.isAvailable { Button("Take Photo", systemImage: "camera") { takingPhoto = true } }
                 Button("Choose Files", systemImage: "folder") { importingFiles = true }
-                if UIPasteboard.general.hasImages { Button("Paste Image", systemImage: "doc.on.clipboard") { pasteImage() } }
+                if UIPasteboard.general.hasImages { Button("Paste Image", systemImage: "doc.on.clipboard") { AttachPickers.pasteImage(into: composer) } }
             }
+            #if targetEnvironment(macCatalyst)
+            // What typing each does, said here: the box itself only says whom it messages.
+            if mentions, !composer.isShell {
+                Section {
+                    Button("Mention a File  @") { composer.insert("@") }
+                    Button("Mention a Session  #") { composer.insert("#") }
+                    if composer.text.isEmpty { Button("Run a Command  /") { composer.insert("/") } }
+                }
+            }
+            #endif
             if recall, !composer.recent.isEmpty {
                 // ↑ in an empty box does this from a keyboard.
                 Button("Previous Message", systemImage: "clock.arrow.circlepath") { composer.recall(1) }
@@ -2690,6 +2859,22 @@ struct AttachMenu: View {
         #endif
         .tint(.primary)
         .accessibilityLabel("Attach")
+        .modifier(AttachPickers(composer: composer, choosingPhotos: $choosingPhotos, takingPhoto: $takingPhoto, importingFiles: $importingFiles))
+    }
+}
+
+/// What Attach opens: the photo library, the camera, the files. Presented from state, not from
+/// inside the menu: a PhotosPicker placed in a Menu never opened. A Mac's note has no + of its
+/// own; its menu opens these.
+struct AttachPickers: ViewModifier {
+    let composer: ComposerModel
+    @Binding var choosingPhotos: Bool
+    @Binding var takingPhoto: Bool
+    @Binding var importingFiles: Bool
+    @State private var pickingPhotos: [PhotosPickerItem] = []
+
+    func body(content: Content) -> some View {
+        content
         .onChange(of: pickingPhotos) { _, items in
             guard !items.isEmpty else { return }
             pickingPhotos = []
@@ -2711,8 +2896,6 @@ struct AttachMenu: View {
                 }
             }
         }
-        // Presented from state, not from inside the menu: a PhotosPicker placed in a Menu never
-        // opened.
         // `.current`: a video comes as it is, not transcoded first.
         .photosPicker(isPresented: $choosingPhotos, selection: $pickingPhotos, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
         .fullScreenCover(isPresented: $takingPhoto) {
@@ -2743,7 +2926,7 @@ struct AttachMenu: View {
         return movie.preferredFilenameExtension ?? "mov"
     }
 
-    private func pasteImage() {
+    static func pasteImage(into composer: ComposerModel) {
         guard let image = UIPasteboard.general.image, let data = image.pngData() else { return }
         Task { await composer.attach(name: "paste.png", data: data, image: true, thumbnail: data) }
     }

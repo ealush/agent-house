@@ -39,12 +39,39 @@ final class SceneModel {
     /// Compact width (iPhone, narrow Stage Manager): tabs and pushes instead of a sidebar and panes.
     var narrow = false
     var search: SearchQuery?
+    /// The search's results and its status filter, for the Mac's window bar and its sidebar's field.
+    var searchModel: SearchModel?
+    /// Where the window was when the search took its place.
+    @ObservationIgnored private var beforeSearch: Place?
     /// The Inbox shows its search (sessions, History, what was said) instead of what needs you,
     /// until Cancel: a session opened from it and closed again comes back to it. Saved as it
     /// changes: a launch reopens a search left open, and not one put away.
     var searchOpen = false { didSet { if searchOpen != oldValue { scheduleSave() } } }
     /// The one project the Inbox shows (the chevron by its title); nil for every project.
-    var inboxProject: InboxProject? { didSet { if inboxProject != oldValue { scheduleSave() } } }
+    var inboxProject: InboxProject? {
+        didSet {
+            guard inboxProject != oldValue else { return }
+            // Another Space starts on its sessions; coming back to the same one leaves the list as it was.
+            inboxShowsNotes = false
+            scheduleSave()
+        }
+    }
+
+    /// The session another device is at, to continue here. Not this one's from an earlier launch
+    /// (window ids are per launch, so the name tells this device apart too). Told apart by what the
+    /// host was sent as well (this launch's client and the system's name): with a name of its own
+    /// set here, this device's own session was offered back to it.
+    var elsewhere: (row: SessionRow, device: String)? {
+        guard let hub, let focus = hub.focus, focus.client != device.client, focus.client != app.services.device.client,
+              focus.device != device.name, focus.device != app.services.device.name,
+              let row = hub.row(focus.key), Date().timeIntervalSince1970 * 1000 - focus.at < 15 * 60_000 else { return nil }
+        return (row, focus.device)
+    }
+    /// The other device that's at this session.
+    func from(_ row: SessionRow) -> String? { elsewhere.flatMap { $0.row.key == row.key ? $0.device : nil } }
+
+    /// The Inbox lists the notes instead of the sessions.
+    var inboxShowsNotes = false
 
     /// The Inbox's project while there's still such a project to show (a chosen one that's
     /// gone shows every project, and comes back if it does).
@@ -827,11 +854,12 @@ final class SceneModel {
     /// session in front, else the page.
     /// The project of the session the window shows (the title bar's second line, as Mail and Xcode
     /// show a document's place); empty elsewhere.
+    /// Where the session in front is: its machine when it's another one, its project, its branch.
     var windowSubtitle: String {
         let key: String?
         if workspace.layout != nil { key = workspace.focusedKey } else if case .session(let k) = route { key = k } else { key = nil }
-        guard let key, noteTitle(key) == nil else { return "" }
-        return hub?.row(key)?.dto.project ?? ""
+        guard let key, noteTitle(key) == nil, let dto = hub?.row(key)?.dto else { return "" }
+        return [dto.host?.name, dto.project, dto.branch, dto.limit].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var windowTitle: String {
@@ -841,9 +869,10 @@ final class SceneModel {
             return hub?.row(key)?.title ?? subagentTitle(key) ?? "Session"
         }
         switch route {
+        case .session(Self.newSessionKey): return "New Session"
         case .session(let key): return noteTitle(key) ?? hub?.row(key)?.title ?? subagentTitle(key) ?? hub?.history.first { $0.id == key }?.dto.title ?? "Session"
-        case .inbox: return "Inbox"
-        case .review: return "Review"
+        case .inbox: return searchOpen ? "Search" : shownInboxProject?.title ?? "Inbox"
+        case .review: return shownStack.map { $0.layer?.title ?? $0.stack.title } ?? "Review"
         case .settings: return "Settings"
         case .worktrees: return "Worktrees"
         }
@@ -1042,6 +1071,14 @@ final class SceneModel {
         scheduleSave()
     }
 
+    /// The Inbox by name. On a Mac the search is a page of its own, so it doesn't stand in its place.
+    func showInbox() {
+        #if targetEnvironment(macCatalyst)
+        searchOpen = false
+        #endif
+        show(.inbox)
+    }
+
     /// Back from a session on a phone.
     func closeSession() {
         workspace.open(nil)
@@ -1051,6 +1088,27 @@ final class SceneModel {
     }
 
     func openReview(_ target: ReviewRoute) { show(.review(target)) }
+
+    /// The stack a Mac's window is on, once it's read, and its layer; none on the list of stacks.
+    var shownStack: (stack: ReviewStack, layer: Layer?)? {
+        guard workspace.layout == nil, case .review(let target) = route, let id = target.stack, let hub else { return nil }
+        let model = review(for: hub)
+        guard let stack = model.stack, stack.id == id else { return nil }
+        return (stack, reviewAbout ? nil : model.layer)
+    }
+
+    /// The stack's details are up rather than one of its layers (the Mac's rail).
+    var reviewAbout = false
+    /// One of the stack's own actions, asked for from the window's bar: the page opens it, once.
+    enum ReviewAsk { case reviewer, merge, manage }
+    var reviewAsked: ReviewAsk?
+
+    /// Review's Start a Review, asked for from the window's bar or a menu: the page opens it, once.
+    var reviewStartAsked = false
+    func startReview() {
+        if route != .review(ReviewRoute()) { show(.review(ReviewRoute())) }
+        reviewStartAsked = true
+    }
 
     /// A review from the session in front: on a phone, a layer is pushed over it (Back comes
     /// back to it); anywhere else, Review's page.
@@ -1554,7 +1612,7 @@ final class SceneModel {
         case "toggle-sidebar": workspace.sidebarVisible.toggle()
         case "cycle-prev": cycle(-1)
         case "cycle-next": cycle(1)
-        case "go-inbox": show(.inbox)
+        case "go-inbox": showInbox()
         case "go-review": show(.review(ReviewRoute()))
         case "go-search": openSearch()
         case "reopen-closed": reopenClosed()
@@ -2060,9 +2118,42 @@ final class SceneModel {
     /// The Inbox with its search open: its sessions, History and what was said, in place of
     /// what needs you. Asked for by name (⌘F, a link), the field takes the keyboard.
     func openSearch(focus: Bool = true) {
+        if !searchShown { beforeSearch = route == .inbox && workspace.layout == nil ? nil : place }
         show(.inbox)
         searchOpen = true
         if focus { requestFocus(.search) }
+    }
+
+    /// The search is what the window shows, not a session opened from it.
+    var searchShown: Bool { searchOpen && route == .inbox && workspace.layout == nil }
+
+    /// What stands in a Mac's one search field, its sidebar's. Typing there opens the search.
+    var searchWords: String {
+        get { searchShown ? search?.q ?? "" : "" }
+        set {
+            guard newValue != searchWords else { return }
+            var query = search ?? SearchQuery(q: "")
+            query.q = newValue
+            search = query
+            if !searchShown { openSearch() }
+            scheduleSave()
+        }
+    }
+
+    /// Esc in the search: the words first, then the search, back to where it was asked for.
+    func leaveSearch() {
+        guard searchShown else { return }
+        if !searchWords.isEmpty { searchWords = ""; return }
+        let back = beforeSearch
+        beforeSearch = nil
+        searchOpen = false
+        if let back { go(back) }
+    }
+
+    /// Opens a row the search's keyboard is on (`SearchModel.pick`).
+    func openPicked(_ key: String) {
+        if let hit = searchModel?.hit(key) { return openHit(hit) }
+        if hub?.row(key) != nil { openClicked(key) } else if NoteKey.isNote(key) { goTo(key) } else { open(key) }
     }
 
     // MARK: Panes by pointer

@@ -39,6 +39,8 @@ struct MessageRail: View {
     let jump: (RailItem) -> Void
     @State private var hover: Int?
     @State private var scrub: Int?
+    /// The pointer is on the edge it stands at: only then does a Mac draw it.
+    @State private var near = false
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let pitch: CGFloat = 12
@@ -50,8 +52,9 @@ struct MessageRail: View {
             ForEach(Array(range), id: \.self) { i in
                 let isScrubbed = i == scrub
                 Capsule()
-                    .fill(i == active || isScrubbed ? theme.accent : theme.faint.opacity(i == tip ? 0.95 : 0.55))
+                    .fill(i == active || isScrubbed ? theme.mark : theme.faint.opacity(i == tip ? 0.95 : 0.55))
                     .frame(width: isScrubbed ? 18 : (i == active || i == tip ? 14 : 8), height: isScrubbed ? 3.5 : 2.5)
+                    .opacity(!MacCheck.on || near || scrub != nil ? 1 : 0)
                     .frame(width: 26, height: pitch, alignment: .leading)
                     .contentShape(Rectangle())
                     .onHover { inside in
@@ -65,6 +68,7 @@ struct MessageRail: View {
             }
         }
         .padding(.vertical, 4)
+        .onHover { near = $0 }
         .mask {
             LinearGradient(stops: [
                 .init(color: range.lowerBound > 0 ? .clear : .black, location: 0),
@@ -106,6 +110,7 @@ struct MessageRail: View {
         })
         .animation(reduceMotion ? nil : .spring(duration: 0.2, bounce: 0.3), value: scrub)
         .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: active)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: near)
         .padding(.leading, 2)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your messages")
@@ -139,6 +144,8 @@ struct BlockRow: View {
     let scene: SceneModel
     let stepsHidden: Bool
     let isLast: Bool
+    /// What you said next, which may be the answer to a choice in it.
+    var answer: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.messageTapped) private var messageTapped
 
@@ -183,7 +190,7 @@ struct BlockRow: View {
                     LinkButtons(place: messagePlace, scene: scene)
                 }
         case .agent(_, _, _, let items):
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: MacCheck.on ? 8 : 12) {
                 ForEach(items) { item in
                     switch item {
                     case .part(_, let part):
@@ -194,14 +201,14 @@ struct BlockRow: View {
                             // A swipe on a paragraph, a list's item or a code block quotes
                             // that alone (`TranscriptCell`). The row selects (`WideSelection`):
                             // a drag runs on across paragraphs, code and tables, as on the web.
-                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast, answer: answer)
                                 .environment(\.textMenu, wordsMenu)
                                 .environment(\.selectsAcross, true)
                                 .environment(\.quotesBlocks, true)
                                 .accessibilityActions { agentMenu }
                         } else {
                             // Not words (thinking, a picture, a widget): nothing a swipe quotes.
-                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast, answer: answer)
                                 .background { QuoteMark(source: "") }
                                 .contextMenu { agentMenu }
                         }
@@ -545,6 +552,7 @@ private struct PartView: View {
     let stepsHidden: Bool
     /// A turn the conversation has moved past: its choices are history, not buttons.
     var answered = false
+    var answer: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @State private var showReasoning = false
@@ -592,7 +600,7 @@ private struct PartView: View {
         case .media(_, let src, let alt):
             AttachmentStrip(attachments: [.picture(src, alt: alt)])
         case .widget(let widget):
-            WidgetView(model: WidgetModel(widget), answered: answered, reply: { text in Task { await session.reply(text) } })
+            WidgetView(model: WidgetModel(widget), answered: answered, answer: answer, reply: { text in Task { await session.reply(text) } })
         case .notice(_, let text):
             Text(text).font(.ah(.footnote)).foregroundStyle(theme.muted)
         case .toolCall, .toolResult:
@@ -616,7 +624,8 @@ private struct ToolGroupView: View {
 
     var body: some View {
         let summary = ToolGroupSummary(calls: calls, results: session.feed.results, awaitingCall: session.awaitingCall, turnLive: session.turnLive)
-        VStack(alignment: .leading, spacing: 6) {
+        // A Mac's step is a line of 32: a run of them needs no gaps.
+        VStack(alignment: .leading, spacing: MacCheck.on ? 0 : 6) {
             if stepsHidden && !summary.asking {
                 let said = calls.filter { ToolKind(name: $0.name) == .question }
                 let steps = calls.filter { ToolKind(name: $0.name) != .question }
@@ -699,21 +708,26 @@ struct ToolRowView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     statusMark
                     Text(view.label).font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.text)
-                    Text(view.summary).font(.ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
-                    Spacer(minLength: 0)
-                    Group {
+                    // A command waiting for a yes is described in its request, below: once is enough.
+                    if !(MacCheck.on && view.status == .awaiting && view.kind == .shell) {
+                        Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
+                    }
+                    if !MacCheck.on { Spacer(minLength: 0) }
+                    // A Mac's finished step says how long it took in its details.
+                    if !(MacCheck.on && view.status == .done) {
                         Text(view.state ?? view.status.accessibilityLabel)
                             .font(.ah(.caption2))
-                            .foregroundStyle(view.status == .awaiting ? theme.accent : theme.faint)
+                            .foregroundStyle(MacCheck.on ? theme.muted : view.status == .awaiting ? theme.accent : theme.faint)
                             .lineLimit(1)
                             .fixedSize()
                     }
                     if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                     Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
+                    if MacCheck.on { Spacer(minLength: 0) }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(minHeight: 44)
+                .padding(.horizontal, MacCheck.on ? 0 : 10)
+                .padding(.vertical, MacCheck.on ? 4 : 8)
+                .frame(minHeight: MacCheck.on ? 32 : 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -721,8 +735,11 @@ struct ToolRowView: View {
             .accessibilityLabel("\(view.label) \(view.summary), \(view.state ?? view.status.accessibilityLabel)")
             .accessibilityHint(open ? "Collapses the details" : "Shows the details")
             if open {
+                if MacCheck.on, view.status == .done, let state = view.state {
+                    Text(state).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.leading, 22).padding(.bottom, 8)
+                }
                 ToolBodyView(body: view.body)
-                    .padding(.horizontal, 10)
+                    .padding(.leading, MacCheck.on ? 22 : 10).padding(.trailing, MacCheck.on ? 0 : 10)
                     .padding(.bottom, 10)
             }
             // A delegated task is a session of its own: its whole conversation, one tap away.
@@ -745,10 +762,11 @@ struct ToolRowView: View {
         }
         // The details fold up inside the card: unclipped, they slid up over its header and out
         // past its edge as it closed.
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        // ah's ToolRow: a raised card with a hairline; what waits on you is pink-edged.
-        .background(view.status == .awaiting ? theme.accentTint : theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(view.status == .awaiting ? theme.accentLine : theme.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: MacCheck.on ? 0 : 12, style: .continuous))
+        // ah's ToolRow: a raised card with a hairline; what waits on you is pink-edged. On a Mac a
+        // step is a line of the conversation, without a ground: the request itself is raised.
+        .background(MacCheck.on ? .clear : view.status == .awaiting ? theme.accentTint : theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(MacCheck.on ? .clear : view.status == .awaiting ? theme.accentLine : theme.line, lineWidth: 1))
     }
 
     /// The row's state as a shape of its own: a green check done, a cyan ring running, pink waiting on you, red
@@ -758,7 +776,7 @@ struct ToolRowView: View {
         Group {
             switch view.status {
             case .running: Circle().strokeBorder(theme.run, lineWidth: 2).overlay { PulseRing(color: theme.run) }
-            case .awaiting: Circle().fill(theme.brand)
+            case .awaiting: if MacCheck.on { Circle().strokeBorder(theme.muted, lineWidth: 1.5) } else { Circle().fill(theme.brand) }
             case .stopped: Circle().strokeBorder(theme.faint, lineWidth: 1.5)
             // Failed has a shape of its own: red against green is the pair color blindness
             // takes away.
@@ -907,14 +925,20 @@ struct TurnFooter: View {
     var body: some View {
         let clock = end.clock()
         HStack(alignment: .firstTextBaseline) {
-            Label("Done in \(WorkingRow.elapsed(end.seconds))", systemImage: "checkmark.circle")
-            Spacer(minLength: 12)
-            Text(clock).monospacedDigit()
+            if MacCheck.on {
+                // One quiet time a turn; how long it took is in the tooltip.
+                Text(clock).monospacedDigit().help("The agent took \(WorkingRow.elapsed(end.seconds))")
+                Spacer(minLength: 0)
+            } else {
+                Label("Done in \(WorkingRow.elapsed(end.seconds))", systemImage: "checkmark.circle")
+                Spacer(minLength: 12)
+                Text(clock).monospacedDigit()
+            }
         }
         .font(.ah(.caption2))
-        .foregroundStyle(theme.faint)
+        .foregroundStyle(MacCheck.on ? theme.muted : theme.faint)
         .lineLimit(1)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, MacCheck.on ? 0 : 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The agent took \(WorkingRow.elapsed(end.seconds)), finished at \(clock)")
     }
@@ -1070,6 +1094,7 @@ struct StartConversation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
+    private static let corner: CGFloat = 14
     private static let starters: [(symbol: String, text: String)] = [
         ("sparkles", "Explain how this project fits together"),
         ("checklist", "Run the tests and fix what fails"),
@@ -1085,27 +1110,15 @@ struct StartConversation: View {
             .map { $0 }
     }
 
-    private var place: String {
-        guard let row = session.row else { return "" }
-        let launch = session.launch
-        return [row.dto.project, row.dto.branch, launch.modelLabel, launch.effort.map(LaunchState.effortName)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
-                VStack(spacing: 12) {
-                    AgentMark(agent: session.row?.dto.agent, size: 58)
-                        .scaleEffect(appeared || reduceMotion ? 1 : 0.85)
-                    Text("\(session.launch.preset?.name ?? "The agent") is ready")
-                        .font(.ah(.title2).weight(.semibold))
-                    Text(place).font(.ah(.callout)).foregroundStyle(theme.muted).multilineTextAlignment(.center)
-                }
-                startingPoints
+            VStack(spacing: 24) {
+                // Whose session it is and where are in its header: here, only what to start with.
+                if !session.working { startingPoints }
             }
             .frame(maxWidth: 460)
             .padding(.horizontal, 24)
-            .padding(.vertical, 40)
+            .padding(.vertical, 48)
             .frame(maxWidth: .infinity)
             .opacity(appeared ? 1 : 0)
         }
@@ -1115,6 +1128,42 @@ struct StartConversation: View {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// Flat rows on one edge: what to start with, then the way to the sessions before this one.
+    private var startingPoints: some View {
+        VStack(alignment: .leading, spacing: MacSpace.s) {
+            VStack(spacing: 0) {
+                ForEach(Self.starters, id: \.text) { starter in
+                    row(starter.symbol, starter.text) {
+                        session.composer.compose(starter.text)
+                        scene.requestFocus(.composer(session.key))
+                    }
+                    .help("Puts it in the box")
+                }
+            }
+            // The rest is Search's: every session, running or past.
+            if !recent.isEmpty {
+                row("clock.arrow.circlepath", "Pick up an earlier session…", quiet: true) { scene.perform("go-search") }
+                    .help("Search every session, running or past")
+            }
+        }
+    }
+
+    private func row(_ symbol: String, _ words: String, quiet: Bool = false, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.muted).frame(width: 22)
+                Text(words).font(.ah(.body)).foregroundStyle(quiet ? theme.muted : theme.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: MacSpace.s)
+            }
+            .padding(.horizontal, MacSpace.m).padding(.vertical, 6)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: MacInboxRow.shape)
+    }
+    #else
     /// What to start with, and earlier conversations here to pick up.
     @ViewBuilder private var startingPoints: some View {
         VStack(spacing: 8) {
@@ -1125,17 +1174,17 @@ struct StartConversation: View {
                     Haptics.tap()
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: starter.symbol).foregroundStyle(theme.accent).frame(width: 22)
+                        Image(systemName: starter.symbol).foregroundStyle(theme.muted).frame(width: 22)
                         Text(starter.text).foregroundStyle(theme.text)
                         Spacer()
                         Image(systemName: "arrow.up.left").font(.ah(.caption)).foregroundStyle(theme.faint)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
-                    .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(theme.raised, in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .ahHover(mac: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .ahHover(mac: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
             }
         }
         if !recent.isEmpty {
@@ -1165,6 +1214,7 @@ struct StartConversation: View {
             }
         }
     }
+    #endif
 }
 
 /// The agent's folder-trust prompt on the first screen: its question and choices sit above

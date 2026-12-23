@@ -25,7 +25,7 @@ struct JobsView: View {
                         Section {
                             ForEach(state.waiting, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model) }
                         } header: {
-                            AhSectionHeader(title: "Needs your decision", count: state.waiting.count)
+                            AhSectionHeader(title: "Needs you", count: state.waiting.count)
                         }
                     }
                     if !state.uncertain.isEmpty {
@@ -46,7 +46,9 @@ struct JobsView: View {
                     if !model.jobs.isEmpty {
                         Section {
                             ForEach(model.jobs) { job in
-                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? []) }
+                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? [], asked: state.waiting.contains { $0.id == job.id }) }
+                                    // The whole row opens it, and says so under the pointer: no arrows on a Mac.
+                                    .navigationLinkIndicatorVisibility(MacCheck.on ? .hidden : .automatic)
                                     .swipeActions(edge: .trailing) { swipes(job) }
                                     .contextMenu { menu(job) }
                             }
@@ -57,17 +59,18 @@ struct JobsView: View {
                 }
                 .ahRow()
             }
-            .ahFormGround()
-            .navigationTitle("Jobs")
+            .modifier(SheetList())
+            .sheetTitle("Jobs")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
                 JobDetailView(model: model, id: id, scene: scene, hub: hub, edit: { editing = JobEditing(job: $0) }, cancel: { cancelling = $0 })
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                     .macFlat()
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .ahActions) {
                     Button { editing = JobEditing(job: nil) } label: { Image(systemName: "plus") }
+                        .tint(.primary)
                         .accessibilityLabel("New Job")
                         .help("New Job")
                 }
@@ -165,9 +168,48 @@ struct JobRow: View {
     let jobs: [JobDTO]
     let presets: [PresetDTO]
     let machines: [ExecutionHostDTO]
+    /// Its question stands on the page already, over the list: a Mac's row doesn't repeat it.
+    var asked = false
     @Environment(\.theme) private var theme
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        macBody
+        #else
+        touchBody
+        #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// Two lines: its name and when it runs next (or what stops it), then when and what.
+    private var macBody: some View {
+        HStack(spacing: MacSpace.m) {
+            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(theme.muted).frame(width: 18).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(job.name).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text).lineLimit(1)
+                Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets, machines: machines))")
+                    .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+            }
+            Spacer(minLength: MacSpace.s)
+            if job.state == "waiting" {
+                if !asked {
+                    Text("Needs you").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.badge(.request).ink)
+                        .padding(.horizontal, MacSpace.s).padding(.vertical, 1)
+                        .background(theme.badge(.request).base, in: Capsule())
+                }
+            } else if job.state != "scheduled" {
+                Text(JobsModel.stateWord(job.state)).font(.ah(.caption).weight(.rests)).foregroundStyle(job.state == "failed" ? theme.danger : theme.muted)
+            } else if let next = job.nextRunAt {
+                Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.muted)
+            }
+        }
+        .frame(minHeight: 32)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(job.name), \(JobsModel.stateWord(job.state)), \(JobsModel.triggerWords(job.trigger, jobs: jobs))")
+    }
+    #endif
+
+    private var touchBody: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 22).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -228,13 +270,16 @@ struct JobDecisionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "flag.fill").foregroundStyle(theme.accent).accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: MacCheck.on ? 10 : 8) {
+                Image(systemName: MacCheck.on ? "flag" : "flag.fill").font(MacCheck.on ? .system(size: 13, weight: .medium) : nil).foregroundStyle(MacCheck.on ? theme.text2 : theme.accent).frame(width: MacCheck.on ? 22 : nil).accessibilityHidden(true)
                 Text(decision.title).font(.ah(.headline)).foregroundStyle(theme.text)
             }
+            .help(MacCheck.on ? "From \(source)" : "")
+            VStack(alignment: .leading, spacing: 10) {
             if !decision.body.isEmpty {
                 Text(expanded || decision.body.count <= 600 ? decision.body : String(decision.body.prefix(600)) + "…")
                     .font(.ah(.callout)).foregroundStyle(theme.text2)
+                    .frame(maxWidth: 740, alignment: .leading)
                     .textSelection(.enabled)
                 if decision.body.count > 600 {
                     Button(expanded ? "Show Less" : "Show All") { withAnimation(.snappy) { expanded.toggle() } }
@@ -242,6 +287,9 @@ struct JobDecisionCard: View {
                 }
             }
             if decision.isQuestion { question } else { goAhead }
+            }
+            // A Mac's words share the page's edge; the flag hangs left of it.
+            .padding(.leading, MacCheck.on ? 32 : 0)
         }
         .disabled(model.busy.contains(decision.runId))
         .settles(as: decision.runId)
@@ -256,7 +304,7 @@ struct JobDecisionCard: View {
                 Text(option).font(.ah(.callout)).foregroundStyle(theme.text)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(ChoiceSpace())
+                    .modifier(OptionRoom())
             }
             // Drawn here: the Mac's bordered style cuts a label off at one line.
             .buttonStyle(ChoicePress())
@@ -269,11 +317,7 @@ struct JobDecisionCard: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Your answer to \(decision.title)")
                 Button("Answer") { answer(.text(said)) }
-                    .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                    #if targetEnvironment(macCatalyst)
-                    .foregroundStyle(.white)
-                    .background(Capsule().fill(theme.accentStrong.opacity(said.isEmpty ? 0.4 : 1)))
-                    #endif
+                    .ahFilled()
                     .lineLimit(1).fixedSize()
                     .disabled(said.isEmpty)
             }
@@ -291,18 +335,14 @@ struct JobDecisionCard: View {
         HStack(spacing: 10) {
             // Each answer on one line; the job's name gives way first.
             Button("Go Ahead") { answer(.approve(true)) }
-                .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                #if targetEnvironment(macCatalyst)
-                // The Mac drew the prominent style grey, the same as Stop Here: the accent, said outright.
-                .foregroundStyle(.white)
-                .background(Capsule().fill(theme.accentStrong))
-                #endif
+                .ahFilled()
                 .lineLimit(1).fixedSize()
             Button("Stop Here") { answer(.approve(false)) }
-                .buttonStyle(.bordered).tint(.primary)
+                .ahQuiet()
                 .lineLimit(1).fixedSize()
             Spacer(minLength: 4)
-            Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1)
+            // On a Mac the title's tooltip says whose it is.
+            if !MacCheck.on { Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1) }
         }
     }
 }
@@ -752,6 +792,19 @@ struct JobEditor: View {
             let result: JobDTO? = if let job { await model.update(job.id, draft) } else { await model.create(draft) }
             if let result { done(result) }
             saving = false
+        }
+    }
+}
+
+/// The room of an answer in a job's question: on a Mac a 36 pt row in a column of at most 480,
+/// its words on the question's edge and its lit ground reaching past them.
+private struct OptionRoom: ViewModifier {
+    func body(content: Content) -> some View {
+        if MacCheck.on {
+            content.padding(.horizontal, 10).frame(maxWidth: 480, minHeight: 36, alignment: .leading)
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.leading, -10)
+        } else {
+            content.modifier(ChoiceSpace())
         }
     }
 }

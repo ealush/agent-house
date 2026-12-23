@@ -17,38 +17,16 @@ struct InterruptedCard: View {
             }
             Text("\(incident.line { $0.formatted(date: .omitted, time: .shortened) }) \(incident.next)")
                 .font(.ah(.callout)).foregroundStyle(theme.text2)
-            ForEach(Array(incident.failures.enumerated()), id: \.offset) { _, failure in
-                Text(incident.sessions.count == 1 ? "It didn’t come back: \(failure.error)" : "\(failure.title) didn’t come back: \(failure.error)")
-                    .font(.ah(.caption)).foregroundStyle(theme.danger)
-            }
-            if incident.sessions.count > 1 {
-                ForEach(incident.sessions) { row in
-                    HStack(spacing: 8) {
-                        Button { open(row) } label: {
-                            HStack(spacing: 6) {
-                                AgentMark(agent: row.dto.harness, size: 16)
-                                Text(row.dto.title).font(.ah(.callout)).foregroundStyle(theme.text).lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                        Spacer(minLength: 4)
-                        Text([row.dto.host?.name, row.dto.interrupted?.midTurn == true ? (row.dto.interrupted?.lastStatus == "waiting" ? "was asking" : "was working") : "had finished"].compactMap { $0 }.joined(separator: " · "))
-                            .font(.ah(.caption)).foregroundStyle(theme.muted)
-                        Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { Task { await model.restore(row, of: incident.id) } }
-                            .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
-                            .accessibilityLabel("Restore \(row.dto.title)")
-                    }
-                }
-            }
-            if let error = model.errors[incident.id] {
-                Text(error).font(.ah(.caption)).foregroundStyle(theme.danger)
-            }
+                .frame(maxWidth: 740, alignment: .leading)
+            InterruptedFailures(incident: incident)
+            if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: open) }
+            InterruptedFailures(incident: nil, error: model.errors[incident.id])
             HStack(spacing: 10) {
                 Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }
-                    .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                    .ahFilled()
                     .lineLimit(1).fixedSize()
                 Button("Dismiss") { Task { await model.dismiss(incident.id) } }
-                    .buttonStyle(.bordered).tint(.primary)
+                    .ahQuiet()
                     .lineLimit(1).fixedSize()
             }
             .disabled(busy)
@@ -56,5 +34,52 @@ struct InterruptedCard: View {
         .settles(as: incident.id)
         .decisionCard()
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// Each session of an incident, with its own Restore.
+struct InterruptedSessions: View {
+    let incident: InterruptedIncident
+    let model: InterruptionsModel
+    let open: (HistoryRow) -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(incident.sessions) { row in
+                HStack(spacing: 8) {
+                    Button { open(row) } label: {
+                        HStack(spacing: 6) {
+                            AgentMark(agent: row.dto.harness, size: 16)
+                            Text(row.dto.title).font(.ah(.callout)).foregroundStyle(theme.text).lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer(minLength: 4)
+                    Text([row.dto.host?.name, row.dto.interrupted?.midTurn == true ? (row.dto.interrupted?.lastStatus == "waiting" ? "was asking" : "was working") : "had finished"].compactMap { $0 }.joined(separator: " · "))
+                        .font(.ah(.caption)).foregroundStyle(theme.muted)
+                    Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { Task { await model.restore(row, of: incident.id) } }
+                        .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
+                        .accessibilityLabel("Restore \(row.dto.title)")
+                }
+            }
+        }
+    }
+}
+
+/// What didn't come back, and why; and what went wrong asking.
+struct InterruptedFailures: View {
+    let incident: InterruptedIncident?
+    var error: String? = nil
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if let incident {
+            ForEach(Array(incident.failures.enumerated()), id: \.offset) { _, failure in
+                Text(incident.sessions.count == 1 ? "It didn’t come back: \(failure.error)" : "\(failure.title) didn’t come back: \(failure.error)")
+                    .font(.ah(.caption)).foregroundStyle(theme.danger)
+            }
+        }
+        if let error { Text(error).font(.ah(.caption)).foregroundStyle(theme.danger) }
     }
 }
