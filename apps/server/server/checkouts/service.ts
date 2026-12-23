@@ -43,10 +43,13 @@ import {
   isBranchMerged,
   pathInUse,
   pruneWorktrees,
+  readRefs,
   readRepoWorkspaceManifest,
   recreateWorktree,
   repoIdentity,
+  repoRootOf,
   worktreesOnDisk,
+  type Refs,
 } from './git.ts';
 
 export type LiveSessionFact = {
@@ -77,6 +80,8 @@ export type CheckoutsDeps = {
   records: () => SessionRecordFact[];
   changed: () => void;
   now?: () => number;
+  /** Resolves once no request is waiting for its answer, or it has waited long enough: work nobody asked for goes after. */
+  quiet?: () => Promise<void>;
 };
 
 export type AcquireLaunchInput = {
@@ -136,6 +141,19 @@ function parseStatus(json: string): CheckoutStatusSnapshot {
 /** How long a fresh claim counts as live before its window shows up in tmux. */
 const CLAIM_GRACE_SEC = 30;
 
+/** `rows` through `one`, `n` at a time, answers in order: each starts processes, and starting one holds up everything else here. */
+async function fewAtATime<T, R>(n: number, rows: readonly T[], one: (row: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(rows.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, rows.length) }, async () => {
+    while (next < rows.length) {
+      const i = next++;
+      out[i] = await one(rows[i]);
+    }
+  }));
+  return out;
+}
+
 function freshId(): string {
   return `ck-${randomBytes(4).toString('hex')}`;
 }
@@ -178,14 +196,14 @@ export class CheckoutsService {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       void this.reconcile()
-        .then(() => (this.deps.config().gcEnabled ? this.runGc() : undefined))
+        .then(() => (this.deps.config().gcEnabled ? this.runGc({ background: true }) : undefined))
         .catch((err) => console.warn('checkouts startup sweep:', err));
     }, 3000);
     this.startupTimer.unref();
     const sec = Math.max(30, this.deps.config().gcIntervalSeconds || 900);
     this.timer = setInterval(() => {
       if (!this.deps.config().gcEnabled) return;
-      void this.runGc().catch((err) => console.warn('checkouts gc:', err));
+      void this.runGc({ background: true }).catch((err) => console.warn('checkouts gc:', err));
     }, sec * 1000);
     this.timer.unref();
   }
@@ -648,9 +666,9 @@ export class CheckoutsService {
     for (const r of records) {
       if (r.worktree?.repo && existsSync(r.worktree.repo)) repos.add(resolve(r.worktree.repo));
     }
-    for (const w of live) {
-      const id = await repoIdentity(w.cwd);
-      if (id.isGit && id.repoRoot) repos.add(id.repoRoot);
+    for (const cwd of new Set(live.map((w) => w.cwd))) {
+      const root = await repoRootOf(cwd);
+      if (root) repos.add(root);
     }
 
     const byPath = new Map<string, CheckoutRow>(rows.map((r) => [resolve(r.path), r]));
@@ -768,8 +786,9 @@ export class CheckoutsService {
    * The overview, plus the lifecycle facts it was classified from (the GC plans on those).
    * `measureAll` starts size measurements for every worktree (the overview shows them); the
    * sweep measures only those it may reclaim (ah's own), never walking the rest each time.
+   * `background`: nobody waits for it, so it reads two checkouts at a time and lets requests go first.
    */
-  private async survey(repoFilter?: string, measureAll = false): Promise<{
+  private async survey(repoFilter?: string, measureAll = false, background = false): Promise<{
     overview: CheckoutsOverview;
     planItems: Array<LifecycleFacts & { classification: LifecycleClassification }>;
   }> {
@@ -811,8 +830,14 @@ export class CheckoutsService {
       sizeTooLarge: boolean;
     };
 
-    const enriched: Enriched[] = await Promise.all(
-      rows.map(async (row) => {
+    const refsByRepo = new Map<string, Refs>();
+    for (const repo of trunkByRepo.keys()) refsByRepo.set(repo, existsSync(repo) ? await readRefs(repo) : new Map());
+
+    const enriched: Enriched[] = await fewAtATime(
+      background ? 2 : 8,
+      rows,
+      async (row) => {
+        if (background) await this.deps.quiet?.();
         const exists = existsSync(row.path);
         const trunk = trunkByRepo.get(row.repoRoot) ?? row.baseBranch ?? 'main';
         const saved = parseStatus(row.statusJson);
@@ -824,13 +849,13 @@ export class CheckoutsService {
         let merged = false;
 
         if (exists) {
-          const info = await changedFilesSinceBase(row.path, row.baseSha, trunk);
+          const info = await changedFilesSinceBase(row.path, row.baseSha, trunk, refsByRepo.get(row.repoRoot));
           dirty = info.dirty;
           ahead = info.ahead;
           changedFiles = info.files;
           branch = info.branch ?? row.branch;
           if (row.kind === 'worktree') {
-            merged = await isBranchMerged(row.repoRoot, branch, trunk, row.baseSha);
+            merged = await isBranchMerged(row.repoRoot, branch, trunk, refsByRepo.get(row.repoRoot) ?? new Map());
             if (measureAll || row.managed) requestSize(row.path);
           }
         }
@@ -890,7 +915,7 @@ export class CheckoutsService {
           sizePartial: size?.partial ?? false,
           sizeTooLarge: size?.tooLarge ?? false,
         };
-      }),
+      },
     );
 
     const overlapsMap = computeOverlaps(
@@ -1123,9 +1148,9 @@ export class CheckoutsService {
    * Revalidates ownership, live sessions, pins, and dirty state immediately before every
    * deletion, and NEVER uses `--force` or discards dirty/active/pinned/main checkouts.
    */
-  async runGc(options: { dryRun?: boolean } = {}): Promise<GcRunResult> {
+  async runGc(options: { dryRun?: boolean; background?: boolean } = {}): Promise<GcRunResult> {
     if (this.gcInFlight && !options.dryRun) return this.gcInFlight;
-    const task = this.runGcOnce(!!options.dryRun);
+    const task = this.runGcOnce(!!options.dryRun, !!options.background);
     if (!options.dryRun) this.gcInFlight = task;
     try {
       return await task;
@@ -1134,8 +1159,8 @@ export class CheckoutsService {
     }
   }
 
-  private async runGcOnce(dryRun: boolean): Promise<GcRunResult> {
-    const { overview, planItems } = await this.survey();
+  private async runGcOnce(dryRun: boolean, background: boolean): Promise<GcRunResult> {
+    const { overview, planItems } = await this.survey(undefined, false, background);
     const policy = this.deps.config();
     const freeBytes = overview.storage.diskFreeBytes;
     const plan = planReclamation(planItems, policy, freeBytes);

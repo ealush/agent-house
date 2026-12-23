@@ -177,6 +177,9 @@ checkout; any branch with work stays.
   When resuming a session whose checkout was `reclaimed`, ah recreates the worktree at its
   original path from the preserved branch (or base commit) before starting the agent. Only
   when that's impossible (branch and commit both gone) does it fall back to `~`, as before.
+- The sweep stays out of the way: two checkouts at a time, after any request that waits. A
+  checkout's uncommitted changes are read every time; what follows from commits alone (how far
+  ahead, which files, merged or not) only when its HEAD, base or trunk moved.
 - Multi-host checkouts are reconciled and reclaimed independently per host.
 
 ## CHK-6 · Clients and CLI

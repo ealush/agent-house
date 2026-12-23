@@ -44,6 +44,12 @@ function hasGitAncestor(dir: string): boolean {
   }
 }
 
+/** The main checkout of the repository `dir` is in, or null outside one. */
+export async function repoRootOf(dir: string): Promise<string | null> {
+  if (!existsSync(dir) || !hasGitAncestor(dir)) return null;
+  return await Promise.all([mainRepo(dir), toplevel(dir)]).then(([root]) => resolve(root), () => null);
+}
+
 /** Inspects `dir` for Git repository identity without throwing on non-git or unborn repos. */
 export async function repoIdentity(dir: string): Promise<RepoIdentity> {
   if (!existsSync(dir) || !hasGitAncestor(dir)) {
@@ -87,6 +93,41 @@ export async function detectTrunk(repoRoot: string): Promise<string> {
 
 const MAX_CHANGED_FILES = 300;
 
+/** A repository's branches and what they're at, read once for a whole look at its checkouts. */
+export type Refs = ReadonlyMap<string, string>;
+
+/** Its local branches and origin's, by full name ("refs/heads/main"). Empty when it can't be read. */
+export async function readRefs(repoRoot: string): Promise<Refs> {
+  const out = await git(repoRoot, 'for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/remotes/origin').catch(() => '');
+  return new Map(out.split('\n').filter(Boolean).map((l) => [l.slice(l.indexOf(' ') + 1), l.slice(0, l.indexOf(' '))]));
+}
+
+/**
+ * What follows from commits alone, by the commits it was read from: it can't go stale, so a checkout
+ * whose HEAD, base and trunk are where they were isn't asked again. What isn't committed is no part
+ * of it: an edit moves neither HEAD nor the index, so that's read every time.
+ */
+const REMEMBERED = 2000;
+function remember<T>(): (key: string, read: () => Promise<T | null>) => Promise<T | null> {
+  const known = new Map<string, T>();
+  return async (key, read) => {
+    const was = known.get(key);
+    if (was !== undefined) {
+      // Asked about again: the last to be let go.
+      known.delete(key);
+      known.set(key, was);
+      return was;
+    }
+    const value = await read();
+    if (value !== null) known.set(key, value);
+    if (known.size > REMEMBERED) known.delete(known.keys().next().value!);
+    return value;
+  };
+}
+const committedSince = remember<{ ahead: number; files: string[] }>();
+const mergeBases = remember<string>();
+const ancestry = remember<boolean>();
+
 /**
  * Returns repo-relative paths changed in this checkout: committed changes since `baseSha`
  * (or merge-base with `trunkBranch`) plus working-tree modifications and untracked files.
@@ -95,54 +136,67 @@ export async function changedFilesSinceBase(
   checkoutPath: string,
   baseSha: string,
   trunkBranch: string,
+  refs?: Refs,
 ): Promise<{ files: string[]; dirty: number; ahead: number; branch: string | null }> {
   if (!existsSync(checkoutPath)) return { files: [], dirty: 0, ahead: 0, branch: null };
-  const [statusOut, branch] = await Promise.all([
-    git(checkoutPath, 'status', '--porcelain=v1', '--untracked-files=all').catch(() => ''),
-    git(checkoutPath, 'branch', '--show-current').then((s) => s.trim() || null).catch(() => null),
-  ]);
-  const dirtyLines = statusOut.split('\n').filter(Boolean);
+  const status = await git(checkoutPath, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=all').catch(() => '');
+  let head = '';
+  let branch: string | null = null;
+  let dirty = 0;
   const files = new Set<string>();
-  for (const line of dirtyLines) {
-    const raw = line.slice(3).trim();
-    const renamed = raw.includes(' -> ') ? raw.split(' -> ').pop()! : raw;
-    if (renamed) files.add(renamed);
+  for (const line of status.split('\n').filter(Boolean)) {
+    if (line.startsWith('# ')) {
+      if (line.startsWith('# branch.oid ')) head = line.slice(13).trim();
+      if (line.startsWith('# branch.head ')) branch = line.slice(14).trim();
+      continue;
+    }
+    dirty++;
+    const file = statusPath(line);
+    if (file) files.add(file);
   }
+  if (branch === '(detached)') branch = null;
+  if (!/^[0-9a-f]{40,64}$/.test(head)) return { files: [...files].sort().slice(0, MAX_CHANGED_FILES), dirty, ahead: 0, branch };
 
   let ref = baseSha;
   if (!ref) {
-    ref = (await git(checkoutPath, 'merge-base', 'HEAD', trunkBranch).catch(() => '')).trim();
+    const trunk = refs ? (refs.get(`refs/heads/${trunkBranch}`) ?? '') : trunkBranch;
+    const base = () => git(checkoutPath, 'merge-base', head, trunk).then((s) => s.trim() || null).catch(() => null);
+    ref = (!trunk ? null : refs ? await mergeBases(`${head} ${trunk}`, base) : await base()) ?? '';
   }
-  let ahead = 0;
-  if (ref) {
-    const [aheadOut, diffOut] = await Promise.all([
-      git(checkoutPath, 'rev-list', '--count', `${ref}..HEAD`).catch(() => '0'),
-      git(checkoutPath, 'diff', '--name-only', `${ref}...HEAD`).catch(() => ''),
-    ]);
-    ahead = Number(aheadOut.trim()) || 0;
-    for (const f of diffOut.split('\n').map((s) => s.trim()).filter(Boolean)) files.add(f);
-  }
-  return {
-    files: [...files].sort().slice(0, MAX_CHANGED_FILES),
-    dirty: dirtyLines.length,
-    ahead,
-    branch,
-  };
+  const since = ref
+    ? await committedSince(`${checkoutPath} ${ref} ${head}`, async () => {
+        const [ahead, diff] = await Promise.all([
+          git(checkoutPath, 'rev-list', '--count', `${ref}..${head}`).catch(() => null),
+          git(checkoutPath, 'diff', '--name-only', `${ref}...${head}`).catch(() => null),
+        ]);
+        if (ahead === null || diff === null) return null;
+        return { ahead: Number(ahead.trim()) || 0, files: diff.split('\n').map((s) => s.trim()).filter(Boolean) };
+      })
+    : null;
+  for (const f of since?.files ?? []) files.add(f);
+  return { files: [...files].sort().slice(0, MAX_CHANGED_FILES), dirty, ahead: since?.ahead ?? 0, branch };
+}
+
+/** The path a `status --porcelain=v2` line is about; a renamed file's new one. */
+function statusPath(line: string): string {
+  // "1 XY sub mH mI mW hH hI path", "2 … Xscore path<TAB>old path", "u XY sub m1 m2 m3 mW h1 h2 h3 path", "? path".
+  const before = { '1': 8, '2': 9, u: 10, '?': 1 }[line[0]];
+  return before === undefined ? '' : line.split(' ').slice(before).join(' ').split('\t')[0];
 }
 
 /** True when `branch` is an ancestor of `trunk` (or `origin/<trunk>`) and has no unique commits left. */
-export async function isBranchMerged(repoRoot: string, branch: string | null, trunk: string, baseSha?: string): Promise<boolean> {
+export async function isBranchMerged(repoRoot: string, branch: string | null, trunk: string, refs: Refs): Promise<boolean> {
   if (!branch || branch === trunk) return false;
-  const branchSha = (await git(repoRoot, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`).catch(() => '')).trim();
+  const branchSha = refs.get(`refs/heads/${branch}`);
   if (!branchSha) return false;
   // An ancestor of trunk has no commit trunk lacks: merged work, or a branch that never got any
   // (both are safe to reclaim on the shorter window; the second's branch is deleted with it).
-  void baseSha;
-  for (const target of [trunk, `origin/${trunk}`]) {
-    const targetSha = (await git(repoRoot, 'rev-parse', '--verify', '-q', target).catch(() => '')).trim();
-    if (!targetSha) continue;
-    const isAnc = await git(repoRoot, 'merge-base', '--is-ancestor', branchSha, targetSha).then(() => true).catch(() => false);
-    if (isAnc) return true;
+  for (const target of [refs.get(`refs/heads/${trunk}`), refs.get(`refs/remotes/origin/${trunk}`)]) {
+    if (!target) continue;
+    if (branchSha === target) return true;
+    const isAncestor = await ancestry(`${branchSha} ${target}`, () =>
+      git(repoRoot, 'merge-base', '--is-ancestor', branchSha, target).then(() => true, (err: { code?: unknown }) => (err.code === 1 ? false : null)));
+    if (isAncestor) return true;
   }
   return false;
 }
