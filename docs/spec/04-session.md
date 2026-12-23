@@ -109,6 +109,9 @@ older pages on demand). Same live session; switching views restarts nothing.
   those folders aren't browsed. Raw HTML never renders. A picture on the host
   (`![…](shot.png)`, relative to the session's folder, or a path) draws in the
   message and opens in the viewer; one on the web stays its name.
+- **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
+  full width under them. A column's name is said only before a cell that says nothing without it (a number, a
+  tick); a screen reader has every one.
 - **Quoting a reply** in the app: a brief tap on a message shows its actions,
   where **Quote in Reply** quotes all of it. A swipe right on an agent's reply
   quotes only the block under the finger (a paragraph, a list's item, a code

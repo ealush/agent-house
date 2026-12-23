@@ -32,7 +32,7 @@ after(async () => {
   if (host) await host.stop();
 });
 
-test('phone: a table whose columns don’t fit is stacked, each cell with its column’s name; one that fits stays a table', { skip, timeout: 120_000 }, async () => {
+test('phone: a table whose columns don’t fit is a block per row, its first two cells on one line; one that fits stays a table', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 13'], host.agentUid!, 'dark');
   const [wide, small] = [page.locator('.gui .md-table').nth(0), page.locator('.gui .md-table').nth(1)];
   await small.waitFor({ timeout: 20_000 });
@@ -46,6 +46,13 @@ test('phone: a table whose columns don’t fit is stacked, each cell with its co
   });
   assert.equal(over, 0, 'no cell is cut off');
   assert.deepEqual(labels, ['Severity', 'File', 'Finding']);
+  const row = await wide.locator('tbody tr').first().evaluate((tr) => [...tr.children].map((c) => {
+    const b = c.getBoundingClientRect();
+    return { top: b.top, bottom: b.bottom, left: Math.round(b.left), name: getComputedStyle(c, '::before').content };
+  }));
+  assert.ok(row[1].top < row[0].bottom && row[1].left > row[0].left, 'the first two on one line');
+  assert.ok(row[2].top >= row[0].bottom && row[2].left === row[0].left, 'the rest under them, from the same edge');
+  assert.deepEqual(row.map((c) => c.name), ['none', 'none', 'none'], 'the column’s name isn’t repeated');
   assert.equal(await wide.getByRole('cell', { name: 'Refund is recorded before the provider confirms it' }).count(), 1);
   assert.equal(await wide.getByRole('columnheader', { name: 'Finding' }).count(), 1);
   assert.deepEqual(errors, []);
