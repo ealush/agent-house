@@ -22,7 +22,7 @@ struct CommitsChip: View {
             scene.sheet = .commits(session.key)
         } label: {
             // With where its checkout stands after the count: uncommitted changes, its branch's pull request.
-            SettingChipLabel(name: "Commits", symbol: CommitGlyph.symbol, value: density == .symbols ? nil : "\(count)", spoken: count == 1 ? "1 commit" : "\(count) commits", labelled: density == .full, mark: SourceControlMark(session.row?.dto.scm))
+            SettingChipLabel(name: "Commits", symbol: CommitGlyph.symbol, value: density == .symbols || count == 0 ? nil : "\(count)", spoken: count == 0 ? "No commits yet" : count == 1 ? "1 commit" : "\(count) commits", labelled: density == .full, mark: SourceControlMark(session.row?.dto.scm))
         }
         .buttonStyle(.plain)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
@@ -81,7 +81,7 @@ struct SessionCommitsSheet: View {
                 Button("Try Again") { Task { await model.load() } }
             }
         default:
-            if let value = model.value, !value.commits.isEmpty {
+            if let value = model.value, !value.commits.isEmpty || dirty > 0 {
                 list(value, model: model)
             } else {
                 ContentUnavailableView("No Commits Yet", systemImage: CommitGlyph.symbol, description: Text("What \(agentName) commits on this branch shows here, each one a tap from its review."))
@@ -105,6 +105,8 @@ struct SessionCommitsSheet: View {
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("uncommitted")
+                } footer: {
+                    if value.commits.isEmpty { Text("Nothing on this branch is committed yet.") }
                 }
                 .ahRow()
             }

@@ -685,7 +685,8 @@ struct StatusMark: View {
                     .accessibilityElement()
                     .accessibilityLabel(word == .done ? "Finished" : "New output")
             case .idle:
-                EmptyView()
+                // Nothing to see; VoiceOver says every row's state.
+                Color.clear.frame(width: 1, height: 1).accessibilityElement().accessibilityLabel("Idle")
             }
         }
         .animation(.easeOut(duration: 0.14), value: word)
@@ -809,10 +810,12 @@ struct StateLabel: View {
 /// Messages waiting for the session, in words: news about it, not a state of its own.
 struct QueueCount: View {
     let count: Int
+    /// On a selected row's accent fill: white, as the row's other marks go.
+    var onAccent = false
     @Environment(\.theme) private var theme
 
     var body: some View {
-        if count > 0 { Text("\(count) queued").font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.text2).fixedSize() }
+        if count > 0 { Text("\(count) queued").font(.ah(.caption).monospacedDigit()).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.text2).fixedSize() }
     }
 }
 
