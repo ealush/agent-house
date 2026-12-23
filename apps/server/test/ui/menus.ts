@@ -20,13 +20,22 @@ export async function menuEntries(page: Page): Promise<{ first: string[]; behind
   const behind: Record<string, string[]> = {};
   // The page may hold a menu of its own beside this one (a side panel's): back means as many as before.
   const open = await page.locator('[role=menu]').count();
+  const touch = await page.evaluate(() => matchMedia('(hover: none)').matches);
   for (const l of lines.filter((x) => x.level)) {
-    await openLevel(page, l.name);
+    if (touch) {
+      await openLevel(page, l.name);
+      behind[l.name] = (await read()).map((x) => x.name);
+      await press(page, page.locator('.menu-back'));
+      await page.waitForFunction(() => !document.querySelector('.menu-back'));
+      continue;
+    }
+    // With a keyboard, in and out of it: → puts the keyboard in the level, ← back on its line.
+    await page.locator('[role=menuitem][data-sub]', { has: page.getByText(l.name, { exact: true }) }).last().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction((n) => document.querySelectorAll('[role=menu]').length === n + 1 && [...document.querySelectorAll('[role=menu]')].at(-1)!.contains(document.activeElement) && document.querySelectorAll('[role=menu]')[n - 1] !== document.activeElement?.closest('[role=menu]'), open);
     behind[l.name] = (await read()).map((x) => x.name);
-    const back = page.locator('.menu-back');
-    if (await back.count()) await press(page, back);
-    else await page.keyboard.press('ArrowLeft');
-    await page.waitForFunction((n) => document.querySelectorAll('[role=menu]').length === n && !document.querySelector('.menu-back'), open);
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction((n) => document.querySelectorAll('[role=menu]').length === n, open);
   }
   return { first: lines.map((l) => l.name), behind, all: [...lines.filter((l) => !l.level).map((l) => l.name), ...Object.values(behind).flat()] };
 }
