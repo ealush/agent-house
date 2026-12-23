@@ -84,16 +84,18 @@ export function ModelPicker({ preset, value, onPick, footer, disabled = false }:
   );
 }
 
+/** An effort as a person says it: agents call one "xhigh". */
+export const effortName = (effort: string) => (effort.toLowerCase() === 'xhigh' ? 'Extra high' : effort.charAt(0).toUpperCase() + effort.slice(1));
+
 export function EffortPicker({ levels, value, onPick, disabled = false, footer }: { levels: string[]; value?: string; onPick: (level?: string) => void; disabled?: boolean; footer?: React.ReactNode }) {
   return (
     <div className="picker" aria-label="Reasoning effort">
       <div className="picker-title">Reasoning effort</div>
       {[undefined, ...levels].map((level) => (
         <button type="button" key={level ?? 'default'} className="picker-name" disabled={disabled}
-          title={level ? EFFORT_HINT[level] : 'Use the agent’s default effort'}
           onClick={() => onPick(level)}>
           <span className="picker-label">
-            {level ? level.charAt(0).toUpperCase() + level.slice(1) : 'Default'}
+            {level ? effortName(level) : 'Default'}
             {/* A phone shows no title tooltip: its sheet shows what each level means. */}
             <span className="picker-hint">{level ? EFFORT_HINT[level] : 'The agent’s own default'}</span>
           </span>

@@ -632,14 +632,15 @@ test("desktop: a file that doesn't upload brings the message back to the box", {
   await ctx.close();
 });
 
-test('desktop: Ctrl+Enter sends now while the agent works, and the box says so', { skip, timeout: 120_000 }, async () => {
+test('desktop: Ctrl+Enter sends now while the agent works, and Queue’s tooltip says so', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Send now');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
   await say(uid, 'SLOW refactor');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
-  await until(async () => /Ctrl\+↵ sends now/.test((await box.getAttribute('placeholder')) ?? ''), 10_000, `the keys in the placeholder (${await box.getAttribute('placeholder')})`);
+  await until(async () => (await box.getAttribute('placeholder')) === 'Add to the queue', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
   await box.fill('Stop that and do this instead');
+  assert.match((await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title')) ?? '', /Ctrl\+↵ sends now/);
   const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 15_000 });
   await box.press('Control+Enter');
   await now;
@@ -1238,7 +1239,7 @@ test('desktop: a turn that ended says how long it took; a failed step is an ×; 
   await ctx.close();
 });
 
-test('desktop: while the agent works, a light runs round the box and Working shows what it is at; Reduce Motion: the edge breathes', { skip, timeout: 90_000 }, async () => {
+test('desktop: while the agent works, Working shows what it is at, and the box keeps still', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Works');
   await say(uid, 'SLOW long job');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1247,8 +1248,7 @@ test('desktop: while the agent works, a light runs round the box and Working sho
     await page.emulateMedia({ reducedMotion: motion });
     const box = page.locator('form.composer.thinking');
     await box.waitFor({ timeout: 10_000 });
-    const anim = await box.evaluate((el) => getComputedStyle(el, '::after').animationName);
-    assert.equal(anim, motion === 'reduce' ? 'thinking-breathe' : 'thinking-lap');
+    assert.equal(await box.evaluate((el) => getComputedStyle(el, '::after').content), 'none', 'one working mark, not a second round the box');
     await page.locator('.working .activity.generic').waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();

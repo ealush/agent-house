@@ -30,12 +30,17 @@
    Messages are 24px apart, and what a message offers (copy, more, its time) sits in that gap, so
    nothing moves as it shows. */
 .gui .gui-feed {
-  width: var(--col, min(var(--measure-prose), calc(100% - 48px)));
+  /* Its scroll bar's room is already off each side (a finger's bar takes none): the box's edges, exactly. */
+  width: min(var(--measure-prose), calc(100% - 32px));
   margin: 0 auto;
   padding: 24px 0;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+:where(:root[data-touch]) .gui .gui-feed {
+  width: min(var(--measure-prose), calc(100% - 48px));
 }
 
 /* Where a jump took you (the rail, a search result, a link to a message): an accent wash with a bar at

@@ -984,38 +984,8 @@ a.card-title {
 .queue-tray .queue-title {
   color: var(--text);
 }
-.message-box .popover-wrap:has(> .recent-prompts) > .popover.up {
-  left: 0;
-  bottom: calc(100% + 8px);
-  max-width: 100%;
-}
-.message-box .prompt-list {
-  max-height: min(40vh, 22rem);
-  overflow-y: auto;
-  width: min(24rem, 100%);
-}
-.prompt-list bdi {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.composer.message-box .send-btn:not(.waiting, [aria-disabled="true"]),
-:where(:root:not([data-touch])) .composer.message-box .send-btn:not(.waiting, [aria-disabled="true"]):hover {
-  background-color: var(--text);
-  color: var(--surface);
-}
 .message-box:focus-within {
-  outline: 1px solid var(--text-2);
-}
-.message-box.thinking::after {
-  background: var(--run);
-  animation-iteration-count: 1;
-  animation-duration: var(--dur-2);
-}
-@media (prefers-reduced-motion: reduce) {
-  .message-box.thinking::after {
-    animation-duration: var(--dur-none);
-  }
+  outline: 1px solid color-mix(in srgb, var(--text) 32%, transparent);
 }
 .narrow .queue-tray:not(.folded) .queue-fold {
   display: grid;
@@ -1068,7 +1038,6 @@ a.card-title {
   white-space: pre-wrap;
 }
 
-.message-box .send-btn.stop .stop-square { background-color: var(--surface); }
 .message-box .send-btn { animation: none; }
 .message-box .send-btn:active { opacity: 0.75; }
 .mobile-composer-dock > .queue-tray {

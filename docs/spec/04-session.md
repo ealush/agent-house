@@ -253,18 +253,29 @@ terminal" switches view when ah can't drive the picker.
 
 ### VIEW-7 · Composer — shipped
 
-GUI only (the terminal is its own input). One box whose placeholder says what
-Send will do now:
+GUI only (the terminal is its own input). One slim field, 48 px high for a pointer and 56 for a finger: **+** in its leading corner, the
+words, then (with a pointer) the options, the microphone and Send. Its placeholder is one short
+line at every size and says only what Send does now; the model is in the options, the keys are in
+the buttons' tooltips. While the agent works the box keeps still: the header's ring and the
+conversation's "Working" line say so.
 
 | State | Placeholder | Main button |
 |---|---|---|
-| idle / done | "Send a follow-up · / commands · @ files" | Send ↑ |
-| working | "Add to this… (queued until it's free · Esc stops)" | Stop ■ (Send while typing) |
+| idle / done | "Message Claude Code" | Send ↑ |
+| working | "Add to the queue" | Stop ■ (Queue while typing) |
 | waiting | a reply answers the prompt | Send |
 | ended | typing resumes it | Send (resumes) |
 
-- **Chips**: Model, Effort, Permissions (SES-11).
-- **Recent prompts** (↺): sent messages from every device, newest first.
+- **+** (`AddMenu.tsx`): attach files, mention a file (`@`), the agent's commands (`/`), the
+  session's actions, the previous message (↑), and **recent messages**, sent from every device,
+  newest first.
+- **Options**: one button at the box's end, and one menu: Model, Effort, Permissions (SES-11) and
+  the session's commits, each with what it's at, over the button (a sheet on a phone); the box
+  stays where it is. On an upright phone one line of
+  words takes the button's room, and it's in **+** meanwhile; past a line the words have the box's
+  whole width, over a row of all its buttons, until it's empty.
+- **Send** is the box's one pink thing; **Stop** stands in its place, neutral, while there's
+  nothing to send.
 - **Attach** (paperclip), paste a screenshot, or drop files: uploaded to the
   host and inserted as paths.
 - **Dictation** (mic).
