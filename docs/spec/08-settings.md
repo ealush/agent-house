@@ -1,5 +1,8 @@
 # 08 · Settings and host
 
+These are the web client's sections. The app has the same ones; there, this device's name is under
+Appearance, and a Mac's Security also runs the host on that Mac (start, stop, Tailscale Serve).
+
 Settings is a page on desktop (section list, each with its icon, beside titled cards) and a sheet
 over the current page on a phone (sections as a sideways tab strip). Sections
 are addressable (`#settings/<section>`); things that take one click also run

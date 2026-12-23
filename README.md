@@ -17,51 +17,42 @@ phone / iPad / laptop ──https (tailscale serve)──▶ ah ──pty──�
 ## Install
 
 Agent House has two halves: **the host**, a server (`ah`) you run on your own computer next
-to your agents, and **the clients** you reach it from: the iPhone and iPad app, the Mac app, or
-any browser. Nothing runs in the cloud. Set up the host first; the app has nothing to connect to
-until it exists. On a Mac, the Mac app can set it up for you.
-
-### The Mac app, and a Mac as the host
-
-The Mac app is `Agent-House-<version>.dmg` on [GitHub Releases](https://github.com/ealush/agent-house/releases)
-(signed with a Developer ID and notarized by Apple): open it and drag **Agent House** into
-**Applications**. Its first screen offers two ways in:
-
-- **This Mac** makes the Mac it runs on the host. It checks for `git`, `tmux`, Node 23.6+ and
-  `pnpm` (and installs what's missing with Homebrew, when Homebrew is there), clones ah into
-  `~/.local/share/ah/server` (or uses a checkout already at `~/code/ah`), builds it, and keeps it
-  running with two launchd agents in `~/Library/LaunchAgents` (`dev.ealush.ah-tmux`, `dev.ealush.ah`,
-  the Mac's version of the systemd units below), so your sessions outlive the app. Then it signs
-  itself in with a setup code from that host. ah still listens on `127.0.0.1:7681` only: to reach
-  it from your phone, Settings → Hosts and Security → Set Up Tailscale in the Mac app.
-- **Another Host** connects to a host somewhere else, as the iPhone and iPad app does (step 3).
+to your agents, and **the clients** you reach it from: the iPhone and iPad app, or any browser.
+Nothing runs in the cloud. Set up the host first; the app has nothing to connect to until it
+exists.
 
 ### What you need
 
 - **A computer that stays on**, where your agents run: Linux (systemd keeps ah running
   there) or a Mac.
-- **[Tailscale](https://tailscale.com/download)** on that computer *and* on every phone,
-  tablet or laptop you'll use, all signed in **as the same Tailscale user** that owns the
-  host. ah is only ever reachable through it, and it refuses other users and tagged devices,
-  even on your tailnet ([Security model](#security-model)).
-- On the host: `git`, `tmux`, **Node 23.6+** (26 recommended; [mise](https://mise.jdx.dev)
-  installs it from this repository's `mise.toml`), **pnpm 11+**, and a C toolchain
-  (`gcc`/`make`/`python3`, or Xcode's command line tools) to build node-pty.
+- On it: `git`, `tmux`, `curl`, a C toolchain (`gcc`/`make`/`python3`, or on a Mac
+  `xcode-select --install`), **Node 23.6+** (26 recommended) and **pnpm 11+**. If you don't have
+  Node or pnpm, [mise](https://mise.jdx.dev) installs both:
+
+  ```bash
+  curl https://mise.run | sh
+  ~/.local/bin/mise use -g node@26 pnpm@latest
+  export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"  # also add this line to your shell's profile
+  ```
+
+- **[Tailscale](https://tailscale.com/download)**, to reach ah from your other devices: on the host
+  *and* on every phone, tablet or laptop you'll use, all signed in **as the same Tailscale user**.
+  ah refuses other users and tagged devices, even on your tailnet
+  ([Security model](#security-model)). You don't need it to try ah on the host itself.
 - The agents you want to drive, e.g. [Claude Code](https://docs.anthropic.com/claude-code)
   or Codex, installed on the host as usual. A plain shell works without any.
 
 ### 1. Run the host
 
 ```bash
-git clone https://github.com/ealush/agent-house.git ~/code/ah
+git clone --single-branch https://github.com/ealush/agent-house.git ~/code/ah
 cd ~/code/ah
-pnpm build                      # installs dependencies (builds node-pty), then the web UI
-node bin/ah.js setup tailscale  # once: prints https://<machine>.<tailnet>.ts.net
+pnpm build                                              # installs dependencies, then builds the web UI
+mkdir -p ~/.local/bin && ln -s ~/code/ah/bin/ah.js ~/.local/bin/ah   # the `ah` command
 ```
 
-`setup tailscale` points `tailscale serve` at ah. The first time, Tailscale may print a link
-to turn on Serve and HTTPS for your tailnet: open it, then run the command again. The
-address it prints is your **host address**; `tailscale serve status` shows it again later.
+(`--single-branch` matters: the other branches hold about a gigabyte of screenshots. `~/.local/bin`
+has to be on your `PATH`; without the link, `ah` is `node ~/code/ah/bin/ah.js`.)
 
 Then start ah and keep it running. **On Linux**, install the two systemd user units, which
 start it at boot and keep your sessions alive across restarts:
@@ -82,36 +73,60 @@ systemctl --user daemon-reload && systemctl --user enable --now ah-tmux ah
 loginctl enable-linger $USER    # start at boot, before you log in
 ```
 
-**On a Mac** (or to try it out), run `pnpm start` in a terminal and leave it open.
+**On a Mac** (or to try it out), run `pnpm start` in a terminal and leave it open. The Mac app can
+keep it running for you, but for now you have to [build it yourself](#the-mac-app).
 
 ah listens on `127.0.0.1:7681` only, and nothing changes that; your other devices reach it
-through Tailscale Serve. There is no plain-http fallback.
+through Tailscale Serve (step 3). There is no plain-http fallback.
 
-Recommended: `node bin/ah.js hooks install`, so ah knows exactly when Claude Code or Codex is
+Recommended: `ah hooks install`, so ah knows exactly when Claude Code or Codex is
 working, waiting for you, or done ([Agent hooks](#agent-hooks-recommended)).
 
-### 2. Get a setup code
+### 2. Sign in on the host
 
-Every new device signs in with a one-time code that only the host can make. The server prints
-one when it starts with nobody enrolled (with systemd: `journalctl --user -u ah -f`). Any time
-later, on the host:
+Every device signs in with a one-time code that only the host can make:
 
 ```bash
-node bin/ah.js auth code        # valid for 10 minutes, works once
+ah auth code        # valid for 10 minutes, works once
 ```
 
-Once a device is signed in, it can make codes for the next ones: Settings → Hosts and
-Security → Issue a Setup Code in the app, Settings → Security → Create setup code in a browser.
+On the host itself, open **`http://localhost:7681`** (not `127.0.0.1`: a passkey belongs to a name),
+enter the code and create a passkey.
 
-### 3. Connect the iPhone or iPad app
+The server also prints a code when it starts with nobody enrolled (with systemd:
+`journalctl --user -u ah -f`). Once a device is signed in, it can make codes for the next ones:
+Settings → Security → Issue a Setup Code in the app, or Create setup code in a browser.
+
+### 3. Open it to your other devices
+
+Sign the host in to Tailscale, then point Tailscale Serve at ah, once:
+
+```bash
+sudo tailscale up                         # Linux; on a Mac, sign in from Tailscale's own app
+sudo tailscale set --operator=$USER       # Linux: lets ah use Tailscale Serve without sudo
+ah setup tailscale                        # prints https://<machine>.<tailnet>.ts.net
+```
+
+The first time, Tailscale may print a link to turn on Serve and HTTPS for your tailnet: open it,
+then run `ah setup tailscale` again. HTTPS certificates are public, so your machine's name and your
+tailnet's appear in public certificate logs. The address it prints is your **host address**;
+`tailscale serve status` shows it again later.
+
+### 4. Connect the iPhone or iPad app
 
 1. Install Tailscale on the device and sign in to the same tailnet as the host.
 2. Install **[AgentHouse from the App Store](https://apps.apple.com/app/agenthouse/id6834570872)**
    (iOS and iPadOS 26 or later).
-3. Open it and enter the **host address** (`https://<machine>.<tailnet>.ts.net`), the
-   **setup code**, and a name for the device, then tap **Connect**. The device makes its own
-   key, kept in the Secure Enclave behind Face ID; you can remove it from any other signed-in
-   device.
+3. Open it and enter the **host address** (`https://<machine>.<tailnet>.ts.net`), a new
+   **setup code** (`ah auth code`), and a name for the device, then tap **Connect**. The device
+   makes its own key, kept in the Secure Enclave behind Face ID; you can remove it from any other
+   signed-in device.
+
+**Notifications.** For alerts while the app is closed, add ah to the Home Screen as well (below) and
+turn on Settings → Notifications there. The App Store app can only alert you while it's running:
+Apple accepts an app's push only with its developer's key, and a service holding that key for
+everyone would be one more thing to trust. [If you build the app yourself](#native-iphoneipad-app), your own
+key works.
 
 ### Or use a browser
 
@@ -119,10 +134,26 @@ On any device on your tailnet, open the host address, enter a setup code, and cr
 passkey (Face ID, Touch ID, Windows Hello or a security key). On iPhone and iPad, Share →
 Add to Home Screen installs it as an app with notifications.
 
+### The Mac app
+
+There's no download yet. To build it into **Applications** you need Xcode 26+, signed in to your
+Apple Account, XcodeGen (`brew install xcodegen`), and your own team and bundle ID in
+`apps/ios/Config/Local.xcconfig` (copy `Local.xcconfig.example` there); then run
+`apps/ios/scripts/mac-install.sh`. Its first screen offers two ways in:
+
+- **This Mac** makes the Mac it runs on the host. It checks for `git`, `tmux`, Node 23.6+ and
+  `pnpm` (and installs what's missing with Homebrew, when Homebrew is there), clones ah into
+  `~/.local/share/ah/server` (or uses a checkout already at `~/code/ah`), builds it, and keeps it
+  running with two launchd agents in `~/Library/LaunchAgents` (`dev.ealush.ah-tmux`, `dev.ealush.ah`,
+  the Mac's version of the systemd units above), so your sessions outlive the app. Then it signs
+  itself in with a setup code from that host. To reach it from your phone: Settings → Security →
+  Set Up Tailscale for iPhone & iPad, with the `tailscale` command installed.
+- **Another Host** connects to a host somewhere else, as the iPhone and iPad app does (step 4).
+
 ### Updating
 
 ```bash
-cd ~/code/ah && node bin/ah.js update     # or: Settings → System → Version, on the web or in the app
+ah update     # or: Settings → System → Version, on the web or in the app
 ```
 
 ah moves its checkout to GitHub's main, installs and builds it, and restarts into it. If the
@@ -160,17 +191,15 @@ than the running server shows a "restart ah" banner. Coming from before the move
 
 On Omarchy (or any freedesktop desktop), `node bin/ah.js setup desktop` puts ah in the app
 launcher as a window of its own (also Settings → System → Desktop app), and `ah open` opens
-the tmux window you are in, or any session you name, in that window. For a bare `ah` command,
-run `pnpm link --global`. To reach ah on several machines from one inbox, run it on each
-([Multi-host](#what-you-get)). Notifications in the app need an APNs key on the host
-([Native iPhone/iPad app](#native-iphoneipad-app)); [Security model](#security-model)
-explains both locks.
+the tmux window you are in, or any session you name, in that window. To reach ah on several machines from one inbox, run it on each
+([Multi-host](#what-you-get)). [Security model](#security-model) explains both locks.
 
 ## Develop
 
 This repository is the whole product: the server, web client and CLI
 ([`apps/server`](apps/server)) and the native iPhone, iPad and Mac app ([`apps/ios`](apps/ios)).
-[`AGENTS.md`](AGENTS.md) explains how they fit together and what not to break.
+[`AGENTS.md`](AGENTS.md) explains how they fit together and what not to break. To work on branches
+other than `main`, clone without `--single-branch`.
 
 ```bash
 mise run setup        # pnpm install; on macOS also generates the Xcode project
@@ -340,7 +369,7 @@ ah attach <id|name>           ah read <id> -n 200
 ah send reviewer "review the diff" && ah wait reviewer && ah read reviewer
 ```
 
-(`node bin/ah.js …`, or `pnpm link --global` for a bare `ah`.)
+(`node bin/ah.js …` from the checkout, if you didn't link `ah` in [step 1](#1-run-the-host).)
 
 ## Security model
 
@@ -468,7 +497,9 @@ state file holds.
 The native app ([`apps/ios`](apps/ios), in this repository) signs in with a device key it enrolls
 using the same one-time code as a new browser (`node bin/ah.js auth code`, or Settings →
 Security on a signed-in device). Its notifications go through Apple's APNs, which needs
-an APNs key from the Apple Developer account that signs the app:
+an APNs key from the Apple Developer account that signs the app. That's you only if you build and
+sign the app yourself; with the App Store app, use the home-screen web app for alerts
+([step 4](#4-connect-the-iphone-or-ipad-app)).
 
 ```json
 { "apns": { "teamId": "ABCDE12345", "keyId": "KEY1234567", "keyFile": "~/.config/ah/AuthKey_KEY1234567.p8", "topic": "<the app's bundle id>" } }
