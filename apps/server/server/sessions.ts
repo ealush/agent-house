@@ -18,7 +18,7 @@ import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
@@ -156,6 +156,8 @@ export { continuedOf, type Continued };
 export type Ask = {
   kind: 'command' | 'tool' | 'question' | 'screen' | 'choice';
   text: string;
+  /** Read off the screen: whether the beginning of `text` may be missing (it had scrolled away). */
+  cut?: boolean;
   /** `choice`: the agent's multiple-choice questions (Claude's AskUserQuestion), answerable from the GUI. */
   questions?: Question[];
   /** A numbered picker on screen ("1. Yes / 2. Yes, don't ask again / 3. No"); each one is a key to type. */
@@ -170,6 +172,12 @@ export type Ask = {
   /** `choice` without usable `questions`: the one question the dialog shows now, answered a step at a time. */
   dialog?: ScreenQuestion;
 };
+
+/** What the end of the screen asks, for an agent whose hooks don't say. */
+function asksOnScreen(tail: string[]): Ask {
+  const { context, cut } = promptAbove(tail);
+  return { kind: 'screen', text: context, cut };
+}
 
 /**
  * A short, stable fingerprint of what a waiting session asks: the same prompt on screen
@@ -890,7 +898,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           ...(gate.accept ? { trust: { accept: gate.accept } } : {}),
         };
       } else if (status === 'waiting') {
-        ask = hooked ? (hookAsk ?? { kind: 'question', text: 'Waiting for your input' }) : { kind: 'screen', text: tail.slice(-4).join('\n') };
+        ask = hooked ? (hookAsk ?? { kind: 'question', text: 'Waiting for your input' }) : asksOnScreen(tail);
         if (agent && isQuestionDialog(tail)) {
           // Answered from the questions, never by its first row's digit. The hook's
           // full set answers in one go while the dialog is untouched; otherwise the
@@ -901,7 +909,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         } else if (agent) {
           const picker = parsePicker(tail);
           // What the picker is about (the command, a dialog's summary) beats the hook's one-liner.
-          if (picker) ask = { ...ask, options: picker.options, text: picker.context || ask.text };
+          if (picker) ask = { ...ask, options: picker.options, text: picker.context || ask.text, cut: picker.cut };
         }
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;

@@ -10,6 +10,7 @@
 //   rows       the same dialog; SIGUSR2 changes its first question's rows and nothing else
 //   multi2     2.1.346's one multi-select question (Toppings): "Submit" sends it, no review
 //   permission / push / plain   static screens (push: a forced push, which the guardrail leaves to you)
+//   codex      Codex's permission prompt for a command of a few lines: its question is its heading
 //   trust   a folder-trust prompt; any key brings the permission prompt, as a session's start does
 //
 // SIGUSR2: what it asks is replaced by another of the same shape, as when it was answered
@@ -28,6 +29,17 @@ const STATIC = {
     '   3. No, and tell Claude what to do differently (esc)',
   ],
 };
+STATIC.codex = [
+  '  Would you like to run the following command?',
+  '',
+  '  $ rm -rf /srv/data &&',
+  ...['cache', 'logs', 'exports', 'reports'].map((d) => `    mkdir -p /srv/data/${d} &&`),
+  '    echo done',
+  '',
+  '› 1. Yes, proceed (y)',
+  "  2. Yes, and don't ask again for this command (a)",
+  '  3. No, and tell Codex what to do differently (esc)',
+];
 STATIC.push = STATIC.permission.map((l) => l.replace('rm -rf build', 'git push --force origin main').replace('rm commands', 'git commands'));
 STATIC.trust = [' Trust this folder?', ' ❯ 1. Yes, trust it', '   2. No, exit'];
 const AFTER = STATIC.permission.map((l) => l.replace('rm -rf build', 'rm -rf src'));
@@ -36,6 +48,8 @@ process.stdin.setRawMode(true);
 
 const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}\r\n`);
 if (STATIC[mode]) console.log(STATIC[mode].join('\n'));
+// As Codex does when its window changes size: what doesn't fit goes off the top.
+if (mode === 'codex') process.stdout.on('resize', () => draw(STATIC.codex));
 
 // The dialog's state.
 let COLORS = ['Red', 'Green', 'Blue'];
