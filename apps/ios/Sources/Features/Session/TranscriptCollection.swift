@@ -584,7 +584,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                             DayDivider(at: day)
                                 .padding(.bottom, TranscriptLayout.spacing)
                         }
-                        BlockRow(block: block, session: session, scene: scene, stepsHidden: content.stepsHidden, isLast: index == content.blocks.count - 1)
+                        BlockRow(block: block, session: session, scene: scene, stepsHidden: content.stepsHidden, isLast: index == content.blocks.count - 1,
+                                 answer: content.blocks.indices.contains(index + 1) && content.blocks[index + 1].isUser ? content.blocks[index + 1].text : nil)
                             .padding(.horizontal, 2)
                             .modifier(JumpHighlight(blockID: block.id, active: content.linked == block.id, nonce: content.highlightNonce, light: content.highlightLight, browsing: browsing == index))
                             .accessibilityActions {

@@ -144,6 +144,8 @@ struct BlockRow: View {
     let scene: SceneModel
     let stepsHidden: Bool
     let isLast: Bool
+    /// What you said next, which may be the answer to a choice in it.
+    var answer: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.messageTapped) private var messageTapped
 
@@ -199,14 +201,14 @@ struct BlockRow: View {
                             // A swipe on a paragraph, a list's item or a code block quotes
                             // that alone (`TranscriptCell`). The row selects (`WideSelection`):
                             // a drag runs on across paragraphs, code and tables, as on the web.
-                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast, answer: answer)
                                 .environment(\.textMenu, wordsMenu)
                                 .environment(\.selectsAcross, true)
                                 .environment(\.quotesBlocks, true)
                                 .accessibilityActions { agentMenu }
                         } else {
                             // Not words (thinking, a picture, a widget): nothing a swipe quotes.
-                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                            PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast, answer: answer)
                                 .background { QuoteMark(source: "") }
                                 .contextMenu { agentMenu }
                         }
@@ -550,6 +552,7 @@ private struct PartView: View {
     let stepsHidden: Bool
     /// A turn the conversation has moved past: its choices are history, not buttons.
     var answered = false
+    var answer: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @State private var showReasoning = false
@@ -597,7 +600,7 @@ private struct PartView: View {
         case .media(_, let src, let alt):
             AttachmentStrip(attachments: [.picture(src, alt: alt)])
         case .widget(let widget):
-            WidgetView(model: WidgetModel(widget), answered: answered, reply: { text in Task { await session.reply(text) } })
+            WidgetView(model: WidgetModel(widget), answered: answered, answer: answer, reply: { text in Task { await session.reply(text) } })
         case .notice(_, let text):
             Text(text).font(.ah(.footnote)).foregroundStyle(theme.muted)
         case .toolCall, .toolResult:
