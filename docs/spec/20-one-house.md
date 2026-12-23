@@ -143,7 +143,8 @@ and is described as that.
 - With the hub away, an ask answers `hub_unavailable` and nothing was done. Cut off before the
   answer, its ah asks again by itself under the same id, and hears what came of the first: mail, a
   task or a session is made once. A hub that isn't back within half a minute, or restarted
-  meanwhile, is `host_lost`: it may have been done.
+  meanwhile, is `host_lost`: it may have been done, and whoever asked is told so. Each run of a hub
+  has an id, said as a host connects, and what's asked again names the run it was first asked of.
 - A Space's files are on the hub. A session elsewhere reads its preferences and memory through
   `ah space context`, and adds artifacts with `ah space artifacts add` and its tool: the file goes to
   its own ah, the hub fetches it from there, and from then on it's the hub's, with that machine asleep.

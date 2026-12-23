@@ -15,7 +15,7 @@ import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const run = promisify(execFile);
 
-export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; /** How many asks the host has made that mute held back (a busy host makes one later than it's told to). */ held: () => number; /** The other way round: the hub hears the host, and its answers don't come. */ deafen: () => void; mend: () => void; close: () => Promise<void> };
+export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; /** How many asks the host has made that mute held back (a busy host makes one later than it's told to). */ held: () => number; /** The other way round: the hub hears the host, and its answers don't come. */ deafen: () => void; /** Every ask the host makes from now on, and what it says behind it, arrives this much later (a hub busy starting). */ late: (ms: number) => void; mend: () => void; close: () => Promise<void> };
 
 /**
  * The text frames a WebSocket client sends, from the first byte of its connection (the upgrade
@@ -56,6 +56,7 @@ export async function relay(target: number): Promise<Relay> {
   let state: 'open' | 'cut' | 'frozen' | 'muted' | 'deaf' = 'open';
   const pairs = new Set<[Socket, Socket]>();
   let held = 0;
+  let lateBy = 0;
   const server = createServer((a) => {
     if (state === 'cut') return void a.destroy();
     const b = connect(target, '127.0.0.1');
@@ -68,10 +69,17 @@ export async function relay(target: number): Promise<Relay> {
     b.pipe(a);
     // What the host says is read as it says it, so what mute holds back can be told apart.
     const frames = hostFrames();
+    let behind: Buffer[] | null = null;
     a.on('data', (chunk: Buffer) => {
       const asks = frames(chunk).filter((text) => /^\{"t":"ask"/.test(text)).length;
       if (state === 'muted') return void (held += asks);
-      b.write(chunk);
+      if (behind) return void behind.push(chunk);
+      if (!asks || !lateBy) return void b.write(chunk);
+      behind = [chunk];
+      setTimeout(() => {
+        for (const c of behind!) b.write(c);
+        behind = null;
+      }, lateBy);
     });
     a.on('end', () => b.end());
     if (state === 'frozen') for (const s of pair) s.pause();
@@ -97,6 +105,7 @@ export async function relay(target: number): Promise<Relay> {
       state = 'deaf';
       for (const [, b] of pairs) b.pause();
     },
+    late: (ms) => void (lateBy = ms),
     mend: () => {
       // What was held while frozen is dropped with its connection, as a network does.
       if (state !== 'open' && state !== 'cut') for (const [a, b] of pairs) (a.destroy(), b.destroy());

@@ -59,6 +59,8 @@ export class Runner {
   private welcome = false;
   /** The protocol agreed with this hub. */
   private protocol = 0;
+  /** Which run of the hub this is connected to; empty for one too old to say. */
+  private hubRun = '';
   private asks = new Map<string, (a: Answer | null) => void>();
   private said = '';
   /** What this host can start, as last said: with the hello, then whenever it changes. */
@@ -126,22 +128,23 @@ export class Runner {
   async ask(a: Ask, ms = ASK_MS): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
     const id = randomUUID();
     const asked = performance.now();
+    const under = this.hubRun;
     try {
       return await this.askOnce(a, id, ms);
     } catch (err) {
       if (a.method === 'GET' || (err as HostError).code !== 'host_lost' || !(await this.back(AGAIN_MS))) throw err;
-      return await this.askOnce(a, id, ms, Math.ceil(performance.now() - asked)).catch((e) => {
+      return await this.askOnce(a, id, ms, { again: Math.ceil(performance.now() - asked), under }).catch((e) => {
         throw (e as HostError).code === 'hub_unavailable' ? err : e;
       });
     }
   }
 
-  private async askOnce(a: Ask, id: string, ms: number, again?: number): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
+  private async askOnce(a: Ask, id: string, ms: number, before?: { again: number; under: string }): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
     const ws = this.ws;
     const hub = new URL(this.deps.joined.hub).host;
     if (!this.welcome || ws?.readyState !== WebSocket.OPEN) throw new HostError(503, `the hub (${hub}) can't be reached from here now. Nothing was done.`, 'hub_unavailable');
     if (this.protocol < 2) throw new HostError(501, "the hub's ah is too old for its sessions here to use it: update it", 'unsupported_on_host');
-    const frame = JSON.stringify({ t: 'ask', id, ...a, ...(again === undefined ? {} : { again }) } satisfies ToHub);
+    const frame = JSON.stringify({ t: 'ask', id, ...a, ...before } satisfies ToHub);
     if (Buffer.byteLength(frame) > FRAME_MAX) throw new HostError(413, "that's too large to send to the hub");
     let timer: NodeJS.Timeout | undefined;
     const answer = await new Promise<Answer | null>((resolve) => {
@@ -233,6 +236,7 @@ export class Runner {
         this.said = '';
         this.behind = null;
         this.protocol = Number((f as unknown as Welcome).protocol) || 1;
+        this.hubRun = typeof f.run === 'string' ? f.run : '';
         this.welcome = true;
         this.deps.connected();
         console.log(`hub: connected to ${this.deps.joined.hub} (connection ${String(f.generation)})`);
