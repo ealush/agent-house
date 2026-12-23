@@ -38,7 +38,7 @@ after(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-test('a Codex command is one row in words, from running to done in its time; what it ran and the script are a tap away', { skip, timeout: 90_000 }, async () => {
+test('a Codex command is one row in words, from running to done; its time, what it ran and the script are a tap away, and finished ones in a row are one line', { skip, timeout: 90_000 }, async () => {
   const w = await launch(ah, 'codex', ah.project, 'Simulators');
   await say(ah, w.uid, 'Which simulators are here?');
   const file = transcriptFile(ah, w.harnessId)!;
@@ -53,7 +53,7 @@ test('a Codex command is one row in words, from running to done in its time; wha
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://localhost:${ah.port}/#${w.uid}`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'GUI' }).or(page.getByRole('radio', { name: 'GUI' })).or(page.getByRole('tab', { name: 'GUI' })).first().click();
+  await page.getByRole('button', { name: 'Chat', exact: true }).or(page.getByRole('radio', { name: 'Chat', exact: true })).or(page.getByRole('tab', { name: 'Chat', exact: true })).first().click();
   await page.locator('.msg.agent').last().waitFor();
 
   const rows = page.locator('.tool');
@@ -72,7 +72,8 @@ test('a Codex command is one row in words, from running to done in its time; wha
   write(6, { type: 'function_call_output', call_id: 'w1', output: [head('completed'), text('{"exit_code":0,"output":"iOS 27.0"}')] });
   write(7, { type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'text(await tools.exec_command({cmd:"false"}))' });
   write(8, { type: 'custom_tool_call_output', call_id: 'c2', output: [head('completed'), text('{"exit_code":1,"output":""}')] });
-  await page.locator('.tool.done', { hasText: 'Done in 6s' }).waitFor();
+  await page.locator('.tool.done', { hasText: 'Ran a command' }).waitFor();
+  assert.doesNotMatch(await rows.first().innerText(), /Done/, 'its mark says so');
   assert.match(await rows.first().innerText(), /^Ran a command/);
   await page.locator('.tool.error', { hasText: 'Failed' }).waitFor();
   const shape = (n: number) => rows.nth(n).locator('.tool-dot').evaluate((el) => ({ ...(({ width, height, transform }) => ({ width, height, transform }))(getComputedStyle(el)) }));
@@ -81,10 +82,30 @@ test('a Codex command is one row in words, from running to done in its time; wha
   await rows.first().locator('.tool-head').click();
   await rows.first().getByText('$ xcrun simctl list runtimes').waitFor();
   await rows.first().getByText('iOS 27.0').waitFor();
+  // Opened, it's one ground: neither what ran nor what it printed is a box of its own.
+  const boxes = await rows.first().locator('.tool-body .code-block').evaluateAll((els) => els.map((el) => { const c = getComputedStyle(el); return `${c.borderTopWidth} ${c.backgroundColor}`; }));
+  assert.deepEqual([...new Set(boxes)], ['0px rgba(0, 0, 0, 0)']);
+  assert.ok(boxes.length >= 2, 'the command and its output');
+  await rows.first().locator('.tool-head').getByText('6s', { exact: true }).waitFor();
   assert.equal(await rows.first().getByText('tools.exec_command').isVisible(), false);
   if (shots) await page.screenshot({ path: join(shots, 'tools-done.png') });
   await rows.first().getByText('As the agent called it').click();
   await rows.first().getByText('tools.exec_command').waitFor();
+
+  // Two more that finish: one line, listed by a click; the one that failed stays a row, and the one opened stays open.
+  for (const [id, at] of [['c3', 9], ['c4', 11]] as const) {
+    write(at, { type: 'custom_tool_call', name: 'exec', call_id: id, input: `text(await tools.exec_command({cmd:"echo ${id}"}))` });
+    write(at + 1, { type: 'custom_tool_call_output', call_id: id, output: [head('completed'), text('{"exit_code":0,"output":"ok"}')] });
+  }
+  write(13, { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Two are here.' }] });
+  await page.getByText('Two are here.').waitFor();
+  const fold = page.locator('.tool-fold');
+  await fold.filter({ hasText: 'Ran 2 commands' }).waitFor();
+  assert.equal(await rows.count(), 2, 'the one opened and the one that failed');
+  await rows.first().locator('.tool-head').getByText('6s', { exact: true }).waitFor();
+  await fold.click();
+  assert.equal(await rows.count(), 4);
+  await rows.nth(2).getByText('echo c3').waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

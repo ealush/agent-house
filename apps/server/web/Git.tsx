@@ -172,7 +172,7 @@ export function BranchPicker({ client, uid, current, onSwitched }: { client: Hos
   }, [client, uid, current]);
   const title = dirty > 0 ? `Switch branch · ${dirty} uncommitted change${dirty === 1 ? '' : 's'}` : 'Switch branch';
   return (
-    <Popover up={false} align="right" className="pill mono" title={title} label={<><Icon name="branch" size={12} /> {current}{dirty > 0 && <span className="dirty-marker" aria-hidden="true" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`}>*</span>}</>}>
+    <Popover up={false} className="pill mono" title={title} name={`Switch branch, now ${current}`} label={<><Icon name="branch" size={13} /> <span className="branch-name">{current}</span>{dirty > 0 && <span className="dirty-marker" aria-hidden="true" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`}>*</span>}</>}>
       {(close) => <BranchMenu client={client} uid={uid} close={close} onSwitched={onSwitched} />}
     </Popover>
   );
@@ -230,7 +230,7 @@ function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi; uid: 
     <div className="picker branch-picker" aria-label="Switch branch">
       <div className="picker-title">Switch branch</div>
       <label className="field branch-search">
-        <input
+        <input data-unsent="search"
           autoFocus
           value={q}
           placeholder="Search or create a branch…"
@@ -330,24 +330,22 @@ export function BranchSheet({ client, uid, branch, onSwitched, onClose }: { clie
 }
 
 /** PR number for the session's branch when one exists: its review here on a click, and GitHub beside it. Otherwise nothing. */
-export function PrLink({ client, uid, branch }: { client: HostApi; uid: string; branch: string }) {
-  const [pr, setPr] = useState<PullInfo | null>(null);
+/** The pull request of a session's branch, once the host has found one. */
+export function usePull(client: HostApi, uid: string, branch: string | null | undefined): { number: number; url: string } | null {
+  const [pr, setPr] = useState<{ number: number; url: string } | null>(null);
   useEffect(() => {
     setPr(null);
+    if (!branch) return;
+    let live = true;
     client
       .pull(uid)
-      .then((p) => setPr(p.number && p.url ? p : null))
+      .then((p) => live && setPr(p.number && p.url ? { number: p.number, url: p.url } : null))
       .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, [client, uid, branch]);
-  if (!pr?.number || !pr.url) return null;
-  return (
-    <span className="pr-pills">
-      <PullAnchor className="pill" url={pr.url} number={pr.number} label={`Open #${pr.number} in Review`} from={uid}>
-        #{pr.number}
-      </PullAnchor>
-      <GitHubLink className="pill gh-pill" url={pr.url} number={pr.number} />
-    </span>
-  );
+  return pr;
 }
 
 // ---------- managed worktrees (F30)

@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import { rehypeDirection } from './bidi.ts';
 import { LinkMarkIcon } from './icons.tsx';
 import { linkMark } from './linkMarks.ts';
+import { TableBox } from './TableBox.tsx';
 
 const PLUGINS = [remarkGfm];
 // Each block in its own direction: a Hebrew or Arabic paragraph reads right to left (bidi.ts).
@@ -29,9 +30,9 @@ const urlTransform = (url: string) => (FILE.test(url) ? url : defaultUrlTransfor
  *  every table and picture under it. */
 const table: Components['table'] = ({ children, dir }) => (
   // The direction on the scroller, so a right-to-left table starts scrolled to its right edge.
-  <div className="md-table" dir={dir}>
+  <TableBox dir={dir}>
     <table>{children}</table>
-  </div>
+  </TableBox>
 );
 const img: Components['img'] = ({ alt }) => <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
 

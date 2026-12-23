@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
-// One type ramp, one radius scale, four weights: the stylesheets may not drift
-// back to 12.5px text or 9px corners. Fluid sizes (em, rem, clamp) are exempt.
+// One type ramp, corners by what a thing is, four weights: the stylesheets may not drift
+// back to 12.5px text or a corner of their own. Fluid sizes (em, rem, clamp) are exempt.
 const FILES = ['web/styles.css', 'web/site-theme.css', 'web/gui/gui.css', 'web/review/review.css'];
 const TYPE = new Set([11, 12, 13, 14, 15, 16, 17, 20, 22, 24, 28]);
-const RADIUS = new Set([0, 2, 4, 6, 8, 10, 12, 16, 999]);
+// 14 a row under a finger and a menu, 20 a card under one, 24 the message box when it grows.
+const RADIUS = new Set([0, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 999]);
 const WEIGHT = new Set([400, 500, 600, 700]);
 
 for (const file of FILES) {
@@ -18,17 +19,26 @@ for (const file of FILES) {
   test(`${file} stays on the type ramp`, () => {
     assert.deepEqual([...where(/font-size:\s*([0-9.]+)px/g, (n) => TYPE.has(n)), ...where(/font:\s*(?:\d{3}\s+)?([0-9.]+)px/g, (n) => TYPE.has(n))], []);
   });
-  test(`${file} stays on the radius scale`, () => {
-    const bad = lines.flatMap((l, i) => {
-      const m = /border-radius:\s*([^;]+)/.exec(l);
-      return m ? [...m[1].matchAll(/([0-9.]+)px/g)].filter((p) => !RADIUS.has(Number(p[1]))).map(() => `${file}:${i + 1} ${m[0]}`) : [];
-    });
-    assert.deepEqual(bad, []);
+  test(`${file} takes every corner from tokens.css`, () => {
+    // 0, a circle, the parent's own, a token, or a token less the gap to it: never a number of its own.
+    const part = String.raw`(?:0|50%|inherit|var\(--(?:corner-[a-z]+|radius-full)\)|calc\(var\(--corner-[a-z]+\) - (?:\d+px|var\(--space-\d+\))\))`;
+    const ok = new RegExp(`^${part}(?:\\s+${part}){0,3}$`);
+    const loose = [...css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).matchAll(/border(?:-[a-z]+)*-radius:\s*([^;}]+)/g)].filter((m) => !ok.test(m[1].trim()));
+    assert.deepEqual(loose.map((m) => `${file}:${css.slice(0, m.index).split('\n').length} ${m[0]}`), []);
   });
   test(`${file} uses four weights`, () => {
     assert.deepEqual([...where(/font-weight:\s*(\d{3})/g, (n) => WEIGHT.has(n)), ...where(/font:\s*(\d{3})\s/g, (n) => WEIGHT.has(n))], []);
   });
 }
+
+test('the corners are the ones the design names, a finger’s rounder, and each one is used', () => {
+  const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
+  const values = (from: number) => Object.fromEntries([...css.slice(from, css.indexOf('}', from)).matchAll(/--(corner-[a-z]+|radius[a-z-]*):\s*([^;]+);/g)].map((m) => [m[1].replace('corner-', ''), m[2]]));
+  assert.deepEqual(values(css.indexOf(':root {')), { 'radius-full': '999px', card: '16px', button: '10px', icon: '10px', row: '10px', field: '12px', menu: '14px', code: '12px', block: 'var(--corner-code)', composer: '24px', sheet: '20px', mark: '4px', tile: '25%' });
+  assert.deepEqual(values(css.indexOf('@media (pointer: coarse) {')), { card: '20px', button: '999px', icon: '999px', row: '14px' });
+  const used = FILES.map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')).join('\n');
+  for (const name of ['card', 'button', 'icon', 'row', 'field', 'menu', 'code', 'block', 'composer', 'sheet', 'mark', 'tile']) assert.ok(used.includes(`var(--corner-${name})`), `--corner-${name} is used`);
+});
 
 // Secondary text (times, details, column heads, model names) is small, so it
 // keeps WCAG AA's 4.5:1 on the grounds it sits on, in both themes.

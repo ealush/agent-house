@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
+import { menuEntries, openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -115,6 +116,7 @@ test("an iPhone whose app is signed in to this host: a session's menu opens it i
 
   const { ctx, page } = await open(true);
   const item = page.getByRole('menuitem', { name: 'Open in Agent House' });
+  await openLevel(page, 'More');
   await item.waitFor();
   await shot(page, 'open-in-app-390.png');
   await item.click();
@@ -126,7 +128,7 @@ test("an iPhone whose app is signed in to this host: a session's menu opens it i
   for (const [native, device] of [[false, devices['iPhone 15']], [true, devices['Pixel 7']]] as const) {
     const other = await open(native, device);
     await other.page.waitForTimeout(500);
-    assert.equal(await other.page.getByRole('menuitem', { name: 'Open in Agent House' }).count(), 0, `${device.userAgent.slice(0, 40)} native=${native}`);
+    assert.equal((await menuEntries(other.page)).all.includes('Open in Agent House'), false, `${device.userAgent.slice(0, 40)} native=${native}`);
     await other.ctx.close();
   }
 });
