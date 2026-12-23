@@ -1,24 +1,41 @@
 # Privacy Policy — Agent House (ah)
 
-Last updated: 24 November 2026
+Last updated: 24 December 2026
 
-Agent House ("ah") is a self-hosted control plane for persistent terminal and coding-agent sessions (Claude Code, Codex, Muse, shells). It is made by Evyatar Alush. Contact: code@ealush.com.
+Agent House ("ah") lets you run and steer coding agents and terminals on your own computers. It is made by Evyatar Alush. Contact: code@ealush.com.
+
+## In short
+
+- The developer receives nothing from Agent House.
+- Your sessions, code and files stay on your own computers and devices.
+- Your agents, and the optional features you turn on, talk to services you choose.
 
 ## What the app is
 
-Agent House runs on your own machines, inside tmux. The server listens only on loopback (127.0.0.1:7681) and never changes its own exposure; you reach it from other devices only over your own Tailscale tailnet. The app connects to your own server, not to any server run by the developer. There is no account with the developer, no sign-in to any developer service, and no credentials held by the developer. To connect, you enter your own server address, and the app talks to that server. The first setup uses a one-time setup code printed by the server at startup, after which you create a passkey, which is local authentication to your own server only.
+Agent House is a server that runs on your own computer, and apps that connect to it. There is no account with the developer, and no server run by the developer.
 
-## Data the app does not collect
+The server listens only on the computer it runs on. Your other devices reach it over your own Tailscale network, which Agent House can set up for you. It is never published to the public internet.
 
-Agent House does not collect, store, or send to the developer any personal data, usage analytics, location, contacts, or device identifiers. There is no analytics, no advertising, no tracking, and no third-party sharing. The app contains no third-party trackers.
+To connect the app, you enter your server's address and a one-time setup code from it. The app then makes a key in your device's Secure Enclave, used only to sign in to your server. In a browser, you create a passkey instead.
 
-## Data that stays on your own server
+## What the developer receives
 
-Your session content, code, terminal output, files, and credentials stay on your own machines. Passkeys and session tokens are stored locally on your machine and on the devices you use. That data is transmitted only over your own Tailscale connection to your own server, never to the developer or to any other party. The developer never receives it, and cannot access it.
+Nothing: no personal data, analytics, location, contacts, device identifiers or crash reports. There are no ads and no trackers.
 
-## No account, no sign-in, no ads, no tracking
+## Where your data goes
 
-You do not create an account with the developer to use Agent House, and there is no sign-in to any developer service. There are no ads and no tracking. Nothing you do in the app is reported back to the developer.
+Your sessions, code, terminal output, files and saved keys are stored on your own computers. They travel between your devices over your own Tailscale network. Devices you sign in on can keep an encrypted copy of recent conversations.
+
+Some features send data to services that you choose or already use:
+
+- **Your coding agents** (Claude Code, Codex and others) talk to their own providers, under your accounts. When some agents update, Agent House runs a short test with them, which sends test prompts and uses a little of your quota. You can turn this off with `"conformance": { "onUpdate": false }`.
+- **Side chat and the AI reviewer** send your question, and the code or conversation it is about, to the AI provider you add.
+- **Voice** sends your recordings, or the text to read aloud, to the speech provider you choose. Without one, the app transcribes on the device, and a browser uses its own speech recognition, which may send audio to the browser's maker.
+- **Notifications** are off until you turn them on. They go through your browser maker's push service, or through Apple if you set up your own key. They can include a session's title and what it is asking.
+- **GitHub.** Agent House reads pull requests and posts your reviews with your own GitHub sign-in, and gets its own updates from GitHub.
+- **Pictures from the web** in a message are not loaded until you ask for them. They then come from the site that hosts them.
+
+Each service handles your data under its own privacy policy.
 
 ## Children's privacy
 
