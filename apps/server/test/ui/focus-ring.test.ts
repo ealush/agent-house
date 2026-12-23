@@ -49,7 +49,7 @@ after(async () => {
 
 const PAGES: Array<{ name: string; at: () => string; ready: string; least: number; then?: (p: Page) => Promise<unknown> }> = [
   { name: 'Inbox', at: () => '', ready: 'main .rows .row, main .card-needs', least: 12 },
-  { name: 'a session', at: () => `#${uid}`, ready: '.session-head', least: 5, then: (p) => p.locator('.gui, .term').first().waitFor() },
+  { name: 'a session', at: () => `#${uid}`, ready: '.session-head', least: 5, then: (p) => p.getByRole('textbox', { name: 'Message' }).waitFor() },
   { name: 'Settings', at: () => '#settings', ready: 'main h1, main .page-title', least: 12 },
   { name: 'Notes', at: () => '#notes', ready: 'main h1, main .page-title', least: 8 },
   { name: 'Jobs', at: () => '#jobs', ready: 'main h1, main .page-title', least: 8 },
@@ -57,6 +57,8 @@ const PAGES: Array<{ name: string; at: () => string; ready: string; least: numbe
 ];
 
 async function open(page: Page, p: (typeof PAGES)[number]) {
+  // The session as a chat: in a terminal Tab belongs to what runs there, not to the page.
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   await page.goto('about:blank');
   await page.goto(`http://localhost:${ah.port}/${p.at()}`, { waitUntil: 'networkidle' });
   await page.locator(p.ready).first().waitFor();

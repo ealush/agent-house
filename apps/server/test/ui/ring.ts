@@ -67,10 +67,9 @@ export async function tabThrough(page: Page, max = 120): Promise<Ring[]> {
       const e = document.activeElement as any;
       return !e || e === document.body ? '' : (e.__stop ??= String(((window as any).__stops = ((window as any).__stops ?? 0) + 1)));
     });
-    if (at === '' || at === first) {
-      if (first !== null) break;
-      continue;
-    }
+    // Past the page's end the keyboard is on nothing, then on the first control: the walk may have begun halfway.
+    if (at === '') continue;
+    if (at === first) break;
     first ??= at;
     const r = await ringNow(page);
     if (r) out.push(r);
