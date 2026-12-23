@@ -76,7 +76,7 @@ test('desktop: a list that could not be read says so and tries again, instead of
   await page.unroute('**/api/review/stacks');
   await page.unroute('**/api/review/repos');
   await failed.getByRole('button', { name: 'Try again' }).click();
-  await page.locator('.stack-card-wrap').filter({ hasText: 'me/proj' }).waitFor({ timeout: 20_000 });
+  await page.locator('.stack-row').filter({ hasText: 'proj' }).waitFor({ timeout: 20_000 });
   await failed.waitFor({ state: 'detached', timeout: 20_000 });
   assert.deepEqual(errors, []);
   await ctx.close();

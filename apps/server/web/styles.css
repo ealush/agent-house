@@ -9967,6 +9967,10 @@ li:first-child > .palette-section {
     display: none;
   }
 }
+/* A phone's buttons say what they do, nothing else. */
+.narrow .btn .confirm-keys {
+  display: none;
+}
 
 /* ---------- browser preview (web/Preview.tsx) */
 

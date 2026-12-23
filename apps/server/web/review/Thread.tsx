@@ -233,7 +233,6 @@ export function Thread({
         <Icon name="sparkle" size={16} />
         <span className="grow">
           <span className="reviewer-title">Reviewer</span>
-          <span className="hint">One conversation for the stack</span>
         </span>
         {rows.length > 0 && (
           <button className="btn ghost small" disabled={busy} onClick={clear}>
@@ -261,7 +260,6 @@ export function Thread({
           <div className="sidechat-empty">
             <Icon name="sparkle" size={28} />
             <p className="title">{on ? `Ask about ${on.role || `#${on.pr}`}` : 'Ask about the stack'}</p>
-            <p className="hint">It reads the exact revisions, the plan and your decisions, and follows you from layer to layer. Discuss on a finding or a diff line brings it here. Nothing reaches the agent unless you send it.</p>
             <div className="suggestions">
               {(on ? STARTERS_LAYER : STARTERS_STACK).map((s) => (
                 <button key={s} className="sugg" disabled={busy} onClick={() => ask(s)}>

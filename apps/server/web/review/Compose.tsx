@@ -9,6 +9,8 @@ import { parsePullLink, reviewApi, reviewHash, titleRole, type Candidate, type C
 import { showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
+import { ListRow } from '../ListRow.tsx';
+import { SectionLabel } from '../PageHead.tsx';
 import { Sheet } from '../sheet.tsx';
 
 const api = reviewApi();
@@ -317,6 +319,11 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
     }
   };
 
+  // One choice per repository, however many checkouts it has; the one open is always among them.
+  const nameOf = (r: string) => r.split('/').pop() ?? r;
+  const here = repos?.find((r) => r.root === root);
+  const choices = (repos ?? []).filter((r, i, l) => (r.repo === here?.repo ? r === here : l.findIndex((x) => x.repo === r.repo) === i));
+  if (repos && root && !here && cands) choices.unshift({ root, repo: cands.repo, trunk: cands.trunk });
   const repo = stack ? stack.repo : (repos?.find((r) => r.root === root)?.repo ?? cands?.repo ?? '');
   const startText = busy ? (stack ? 'Adding…' : 'Starting…') : order.length ? `${stack ? 'Add' : 'Start review'} · ${order.length} PR${order.length === 1 ? '' : 's'}` : 'Pick pull requests';
   const orderPane = (
@@ -357,11 +364,11 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
             {cands ? ` · ${all.size} open pull request${all.size === 1 ? '' : 's'}` : ''}
           </p>
         </div>
-        {!stack && repos && repos.length > 1 && (
-          <select className="review-select" aria-label="Space" value={root} onChange={(e) => setRoot(e.target.value)}>
-            {repos.map((r) => (
+        {!stack && choices.length > 1 && (
+          <select className="review-select" aria-label="Repository" value={root} onChange={(e) => setRoot(e.target.value)}>
+            {choices.map((r) => (
               <option key={r.root} value={r.root}>
-                {repos.filter((x) => x.repo === r.repo).length > 1 ? `${r.repo} · ${r.root.replace(/^\/home\/[^/]+/, '~')}` : r.repo}
+                {choices.filter((x) => nameOf(x.repo) === nameOf(r.repo)).length > 1 ? r.repo : nameOf(r.repo)}
               </option>
             ))}
           </select>
@@ -381,18 +388,20 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
               <input
                 value={customPath}
                 onChange={(e) => setCustomPath(e.target.value)}
-                placeholder="Open a GitHub PR link or another local repo path (e.g. ~/code/my-repo)…"
+                placeholder="Paste a pull request link or a folder"
                 aria-label="Open a PR link or repository path"
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
               />
-              <button type="submit" className="btn small" disabled={!customPath.trim() || busy}>
-                {parsePullLink(customPath) ? 'Open PR' : 'Load repo'}
-              </button>
+              {customPath.trim() && (
+                <button type="submit" className="btn small" disabled={busy}>
+                  {parsePullLink(customPath) ? 'Open' : 'Browse'}
+                </button>
+              )}
             </form>
           )}
-          {repos?.length === 0 && !root && <p className="panel-msg">No GitHub repositories found automatically yet. Enter a local repository path or paste a GitHub PR link above.</p>}
+          {repos?.length === 0 && !root && <p className="panel-msg">None of your sessions works in a GitHub repository yet.</p>}
           {error && <p className="panel-msg">{error}</p>}
           {!cands && !error && root && <p className="panel-msg">Asking GitHub…</p>}
           {cands && all.size === 0 && <p className="panel-msg">No open pull requests in {cands.repo}.</p>}
@@ -400,7 +409,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
           {shown.map((g) => (
             <div key={g.key} className="pick-group">
               <div className="pick-group-head">
-                <h2 className="section-label">{g.label}</h2>
+                <SectionLabel first>{g.label}</SectionLabel>
                 {g.native !== undefined && !stack ? (
                   <button className="btn small" disabled={busy} onClick={() => startNative(g.native!)} title="Its PRs in GitHub's order. PRs added to it on GitHub join the review.">
                     {busy ? 'Starting…' : 'Review this stack'}
@@ -421,18 +430,15 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
             </div>
           ))}
           {elsewhere.length > 0 && (
-            <div className="pick-group-head">
-              <h2 className="section-label">Already in review</h2>
+            <div className="pick-elsewhere">
+              <SectionLabel>Already in review</SectionLabel>
+              <ul className="list-rows">
+                {elsewhere.map((e) => (
+                  <ListRow key={e.id} title={e.title} sub={`${e.n} pull request${e.n === 1 ? '' : 's'}`} href={`#${reviewHash(e.id)}`} />
+                ))}
+              </ul>
             </div>
           )}
-          {elsewhere.map((e) => (
-            <a key={e.id} className="pick-elsewhere" href={`#${reviewHash(e.id)}`}>
-              <span className="grow">
-                {e.n} pull request{e.n === 1 ? '' : 's'} in <b>{e.title}</b>
-              </span>
-              <span className="hint">Open</span>
-            </a>
-          ))}
         </section>
         {!narrow && (
           <aside className="pick-side">

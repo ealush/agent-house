@@ -13,13 +13,16 @@ reads the stack with you (a chat subscription, never an agent session).
 
 ## REV-1 · The Review page — shipped
 
-Large title "Review." with a tagline ("1 stack in review · 1 needs you").
-*In review*: one card per stack with a segment per layer and what needs you,
-and *Merge…*, which opens the stack's merge (REV-10) from the card without
-opening the stack (on the app: the row's ··· menu, a swipe, and *Merge into
-<trunk>* where its status said "Ready for <trunk>").
-*Start from a Space*: one card per Space with open PRs, its chains not yet
-in review named. *New stack* opens the picker (REV-2). Reached from the
+*In review*: one row per stack: its title, its repository, a segment per layer, and one thing it
+waits on: what needs you (the only filled one), who's fixing, failing checks, blocking findings,
+*Ready to merge*, or *Next #101*. On the web what can be done to it comes with the pointer or the
+keyboard on the row (*Merge…* M, *Copy link* L, and a ··· with those, *Share*, its session and
+*Remove from Review…* Delete), a right click, or on a phone the ···, a hold and a swipe. *Merge…*
+opens the stack's merge (REV-10) without opening the stack (on the app: the row's ··· menu, a
+swipe, and *Merge into <trunk>* where its status said "Ready for <trunk>"). Stacks that are over
+fold under *Done*. *New stack* is the one way in to another: the picker (REV-2), with a field for
+a pull request's link or a folder, and your repositories. With nothing in review the page lists
+those with open pull requests itself, by name, one row however many checkouts there are. Reached from the
 sidebar (a stack icon), the palette and Ctrl+Shift+4; on a phone from the
 Inbox, a session and Search (no tab). → A-33, A-36 (fixed)
 
@@ -35,16 +38,17 @@ change a stack later; nothing on GitHub changes. → A-34 (fixed)
 
 ## REV-3 · The stack — shipped
 
-A spine of layers (trunk on top, one status dot each) beside **Up next** (the
-one thing to do, ⌘↵ on its button: what came back or needs you, then findings to send, then
-the next layer to read; a layer ready to merge is up next only once none above it is unread,
-so a stack is reviewed through before any of it lands), the merge order as a table (layer, PR,
-status, findings, checks), and cards: **Made in** (the session that built the
-stack), **Fixes go to**, **Plan** (a plan file, else the first PR's
-description) and **Decisions** (pinned statements the reviewer and agent are
-held to). While layers are drafts on GitHub, the merge order offers *Ready for
-review (n)* (and the stack's ···): one confirm takes every draft out of draft,
-bottom up, and says any GitHub refused; a draft layer's ··· has it for itself. The reviewer sits beside it (REV-5).
+On the web a column of the layers' labels stays at the left, on the overview and on every layer.
+The overview has **Up next** (the one thing to do, ⌘↵ on its button: what came back or needs you,
+then findings to send, then the next layer to read; a layer ready to merge is up next only once
+none above it is unread, so a stack is reviewed through before any of it lands), the **merge
+order** (a row per layer: its name, title, failing checks, size and what it waits on), what the
+stack is for, and its details: **Made in** (the session that built the stack), **Fixes go to**,
+**Plan** (a plan file, else the first PR's description) and **Decisions** (pinned statements the
+reviewer and agent are held to). While layers are drafts on GitHub, the stack's ··· offers *Ready
+for review (all n)…*: one confirm takes every draft out of draft, bottom up, and says any GitHub
+refused; a draft layer's ··· has it for itself. *Add pull requests…* is in the same menu. The
+reviewer sits beside it, folded until you ask for it (REV-5).
 A layer's role is the one you or the plan gave it, else the tag its PR title ends with
 ("… schema paths (F2)"), so a stack whose titles carry their roles reads by them everywhere
 without a plan. A layer built on the open one under it says *On O14: targets latest once it

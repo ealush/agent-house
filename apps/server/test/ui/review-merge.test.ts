@@ -80,7 +80,7 @@ async function open(options: BrowserContextOptions, theme = 'light') {
     localStorage.setItem('ah.theme', t);
   }, theme);
   await page.goto(`http://localhost:${ah.port}/#review`, { waitUntil: 'domcontentloaded' });
-  const card = page.locator('.stack-card-wrap').filter({ hasText: 'me/proj' });
+  const card = page.locator('.stack-row').filter({ hasText: 'proj' });
   await card.waitFor({ timeout: 20_000 });
   return { ctx, page, card, errors };
 }
@@ -88,6 +88,8 @@ async function open(options: BrowserContextOptions, theme = 'light') {
 test('desktop: a stack card merges just the next layer, and the rest stays in review', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
   if (shots) await page.screenshot({ path: join(shots, 'desktop-list.png') });
+  // Its actions come with the pointer on the row.
+  await card.hover();
   await card.getByRole('button', { name: /^Merge / }).click();
   const dialog = page.locator('dialog.review-merge-stack');
   await dialog.waitFor();
@@ -123,6 +125,7 @@ test('desktop: a stack card merges just the next layer, and the rest stays in re
 
 test('a push while the merge dialog is open: nothing is marked or merged, and the tick is for the heads it named', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  await card.hover();
   await card.getByRole('button', { name: /^Merge / }).click();
   const dialog = page.locator('dialog.review-merge-stack');
   const optIn = dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ });
@@ -174,7 +177,8 @@ test('a push while you write a verdict for GitHub: it is refused, not given to t
 
 test('phone: the same card merges what is left of the stack, in a sheet', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open(devices['iPhone 15 Pro'], 'dark');
-  await card.getByRole('button', { name: /^Merge / }).tap();
+  await card.getByRole('button', { name: /: more$/ }).tap();
+  await page.getByRole('menuitem', { name: 'Merge…' }).tap();
   const dialog = page.locator('dialog.review-merge-stack');
   await dialog.waitFor();
   await dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ }).tap();

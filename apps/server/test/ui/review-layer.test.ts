@@ -205,11 +205,11 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   await page.reload();
   const about = page.getByRole('region', { name: 'About this stack' });
   await about.getByText('started it').waitFor({ timeout: 20_000 });
-  assert.match(await about.locator('.ctx-meta').innerText(), /robin started it Oct 3, 2026[\s\S]*3 layers into main[\s\S]*reviewed, \d+ merged/);
-  const strip = about.getByRole('list', { name: /The layers in merge order/ });
-  assert.equal(await strip.locator('.strip-seg').count(), 3);
+  assert.match(await about.locator('.ctx-meta').innerText(), /robin started it Oct 3, 2026[\s\S]*\d+ files \+\d+ −\d+[\s\S]*\d of 3 reviewed/);
+  const layers = page.getByRole('region', { name: 'Layers in merge order' }).getByRole('listitem');
+  assert.equal(await layers.count(), 3);
   if (shots) await page.screenshot({ path: join(shots, 'desktop-stack-about.png') });
-  await strip.locator('.strip-seg').nth(2).click();
+  await layers.nth(2).getByRole('button').click();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
   assert.deepEqual(errors, []);
   await ctx.close();
