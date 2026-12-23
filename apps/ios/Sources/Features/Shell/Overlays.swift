@@ -920,9 +920,7 @@ struct NudgeStack: View {
         .padding(.trailing, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: 380)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder((nudge.kind == .needsYou ? theme.accent : theme.done).opacity(0.35), lineWidth: 0.75))
-        .shadow(color: theme.shadow, radius: 16, y: 6)
+        .floats(in: RoundedRectangle(cornerRadius: 18, style: .continuous), macLine: (nudge.kind == .needsYou ? theme.accent : theme.done).opacity(0.35), macShadow: 16)
         .task {
             guard nudge.kind == .finished else { return }
             try? await Task.sleep(for: .seconds(6))
@@ -1049,10 +1047,10 @@ private struct ReadingPill: View {
             } label: {
                 Text("Stop")
                     .font(.ah(.footnote).weight(.semibold))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.text)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(theme.accent.opacity(0.14), in: Capsule())
+                    .background(theme.text.opacity(0.1), in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.ahPress)
@@ -1062,9 +1060,7 @@ private struct ReadingPill: View {
         .padding(.leading, 14)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.line, lineWidth: 0.75))
-        .shadow(color: theme.shadow, radius: 12, y: 5)
+        .floats(in: Capsule())
         .overlayTarget("reading-aloud", in: targets)
         .accessibilityElement(children: .contain)
         .animation(.smooth(duration: 0.2), value: phase)
@@ -1109,10 +1105,10 @@ private struct ToastCard: View {
                 } label: {
                     Text(undoTitle)
                         .font(.ah(.footnote).weight(.semibold))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.text)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(theme.accent.opacity(0.14), in: Capsule())
+                        .background(theme.text.opacity(0.1), in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.ahPress)
@@ -1122,9 +1118,7 @@ private struct ToastCard: View {
         .font(.ah(.footnote).weight(.medium))
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(toast.isError ? theme.danger.opacity(0.35) : theme.line, lineWidth: 0.75))
-        .shadow(color: theme.shadow, radius: 12, y: 5)
+        .floats(in: RoundedRectangle(cornerRadius: 20, style: .continuous), macLine: toast.isError ? theme.danger.opacity(0.35) : nil)
         .onTapGesture {
             if toast.undoTitle == nil { scene.dismissToast(toast.id) }
         }

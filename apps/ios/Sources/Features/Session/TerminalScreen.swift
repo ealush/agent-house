@@ -44,7 +44,7 @@ struct TerminalScreen: View {
                     Label("Drop to upload, and type its path", systemImage: "arrow.down.doc")
                         .font(.ah(.callout).weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(.thinMaterial, in: Capsule())
+                        .floats(in: Capsule())
                         .padding(.top, 16)
                 }
             }
@@ -528,7 +528,7 @@ private struct TerminalStatusOverlay: View {
             EmptyView()
         case .connecting:
             // Only when attaching takes a while: a quick one showed it for a frame.
-            Label("Attaching…", systemImage: "bolt.horizontal").font(.ah(.caption)).padding(8).background(.thinMaterial, in: Capsule()).padding(.top, 8)
+            Label("Attaching…", systemImage: "bolt.horizontal").font(.ah(.caption)).padding(8).floats(in: Capsule()).padding(.top, 8)
                 .afterABeat()
         case .reconnecting(let reason):
             HStack(spacing: 8) {
@@ -537,7 +537,7 @@ private struct TerminalStatusOverlay: View {
                 Button("Retry") { controller.reconnect() }.font(.ah(.caption)).buttonStyle(.bordered)
             }
             .padding(8)
-            .background(.thinMaterial, in: Capsule())
+            .floats(in: Capsule())
             .padding(.top, 8)
             .accessibilityLabel("Terminal reconnecting. \(reason)")
         case .ended(let end):
