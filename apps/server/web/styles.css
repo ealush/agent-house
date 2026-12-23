@@ -368,7 +368,7 @@ html {
 .side-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .brand {
@@ -394,21 +394,29 @@ html {
 }
 
 .brand-name {
-  flex: 1;
+  flex: none;
   font-weight: 600;
   font-size: var(--type-15);
 }
 
-.host-pill {
-  display: inline-flex;
+.side-host {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--raised);
-  border: 1px solid var(--line);
   font-size: var(--type-12);
   color: var(--muted);
+}
+
+.side-host-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-host.off {
+  color: var(--text);
 }
 
 .search {
@@ -416,20 +424,14 @@ html {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  min-height: var(--control);
+  padding: 4px 10px;
   margin-bottom: 8px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--sunken);
   color: var(--faint);
   text-align: left;
-}
-
-.search[data-wordy] .keycaps {
-  display: none;
-}
-:where(:root:not([data-touch])) .search[data-wordy]:is(:hover, :focus-visible) .keycaps {
-  display: inline-flex;
 }
 
 .search span:nth-child(2) {
@@ -480,7 +482,8 @@ kbd {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  min-height: var(--control);
+  padding: 4px 10px;
   border: 0;
   border-radius: 10px;
   background: none;
@@ -539,10 +542,25 @@ kbd {
 .side-label {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 14px 10px 4px;
+  gap: var(--space-8);
+  padding: var(--space-12) 10px var(--space-4);
   font-size: var(--type-12);
   color: var(--faint);
+}
+
+/* A heading over groups, and the groups' own names under it: the names are quieter than the heading. */
+.projects-label {
+  padding-top: var(--space-16);
+}
+.projects-label + .side-block > .side-label {
+  padding-top: var(--space-4);
+}
+.side-block > .side-label {
+  font-weight: 500;
+}
+/* Quieter than the sessions they hold: the panel's glass already lifts --muted close to the text's own ink. */
+.sidebar .side-label {
+  color: color-mix(in srgb, var(--text) 66%, transparent);
 }
 
 .side-label[draggable='true'] {
@@ -599,8 +617,9 @@ kbd {
   pointer-events: auto;
 }
 
-/* A block's fold (Sidebar.tsx): a chevron down when open, along when folded, on a 32px target
-   that keeps the label row's height, as + does. */
+/* A block's fold (Sidebar.tsx), at its header's end: a chevron down when open, along when folded, on a
+   32px target that keeps the label row's height, as + does. Shown with the header's other buttons;
+   a folded block keeps it, beside how many it holds. */
 .side-fold {
   flex: none;
   display: inline-flex;
@@ -608,13 +627,24 @@ kbd {
   justify-content: center;
   width: 32px;
   height: 32px;
-  margin: -7px -10px -7px -9px;
+  margin: -7px -10px -7px -8px;
   padding: 0;
   border: 0;
   border-radius: 8px;
   background: none;
   color: var(--faint);
   cursor: pointer;
+  opacity: 0;
+}
+
+:where(:root:not([data-touch])) .side-label:hover .side-fold,
+.side-label:focus-within .side-fold,
+.side-fold.shut {
+  opacity: 1;
+}
+
+.label-add + .side-fold {
+  margin-inline-start: -1px;
 }
 
 .side-fold svg {
@@ -657,7 +687,8 @@ kbd {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 6px 10px;
+  min-height: var(--control);
+  padding: 5px 10px;
   border: 0;
   border-radius: 10px;
   background: none;
@@ -678,9 +709,8 @@ kbd {
 
 /* The session on screen in single view, or the focused pane in split view. */
 .side-session.on {
-  background: var(--raised);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .side-session .side-text {
@@ -697,7 +727,7 @@ kbd {
   white-space: nowrap;
 }
 
-/* Under the title, what it last said (NAV-02, NAV-14): two lines, as the app's sidebar rows. */
+/* Under the title, what waits on you there (Sidebar.tsx): its question, a draft, a limit. */
 .side-session .side-snippet {
   min-width: 0;
   overflow: hidden;
@@ -713,17 +743,45 @@ kbd {
 }
 
 
+/* What it last said is one rest of the pointer away; a finger has no pointer, so there it is written out. */
+@media not (pointer: coarse) {
+  .side-snippet.said {
+    display: none;
+  }
+}
+
+/* In the one list nothing groups the rows: the Space each is in, quiet beside its title. */
+.side-space {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  color: var(--faint);
+}
+
+.side-away {
+  color: var(--muted);
+}
+
 .side-foot {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
+  align-items: center;
+  gap: 2px;
+  padding-top: var(--space-8);
   border-top: 1px solid var(--line);
 }
 
-.side-foot .row-btns {
-  display: flex;
-  gap: 2px;
+.side-foot > .new-btn {
+  flex: 1;
+  margin-inline-end: var(--space-4);
+}
+
+.side-foot > .icon-btn.on {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
 }
 
 /* ---------- status dots & pills */
@@ -2304,10 +2362,6 @@ a.side-session {
 .btn.block {
   width: 100%;
   justify-content: center;
-}
-
-.side-foot .btn.block {
-  justify-content: space-between;
 }
 
 a.btn {
@@ -5310,28 +5364,6 @@ a.btn {
   opacity: 0.5;
 }
 
-.side-row .grip,
-.side-label .grip {
-  flex: none;
-  width: 12px;
-  color: var(--faint);
-  font-size: var(--type-12);
-  line-height: 1;
-  text-align: center;
-  cursor: grab;
-  letter-spacing: -2px;
-  opacity: 0;
-}
-
-:where(:root:not([data-touch])) .side-row:hover .grip,
-.side-row:focus-within .grip,
-.side-row.dragging .grip,
-:where(:root:not([data-touch])) .side-label:hover .grip,
-.side-label:focus-within .grip,
-.side-block.dragging > .side-label .grip {
-  opacity: 1;
-}
-
 .row-kill,
 .row-more {
   flex: none;
@@ -5394,14 +5426,10 @@ a.btn {
     display: none;
   }
 
-  .label-add {
+  .label-add,
+  .side-fold {
     opacity: 1;
     pointer-events: auto;
-  }
-
-  .side-row .grip,
-  .side-label .grip {
-    display: none;
   }
 
   /* A finger's row, as an iPadOS sidebar's: 44pt, not a pointer's 33px. */
@@ -9828,59 +9856,51 @@ li:first-child > .palette-section {
 .handoff {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin: 0 0 10px;
-  padding: 4px 4px 4px 0;
-  border: 1px solid var(--line-2);
-  border-radius: 12px;
-  background: var(--raised);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
   animation: handoff-in var(--dur-sheet) var(--ease);
 }
 
 .handoff-open {
   flex: 1;
   min-width: 0;
+  min-height: var(--control);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 4px 6px 10px;
+  gap: var(--space-8);
+  padding: 4px 4px 4px 10px;
   border: 0;
+  border-radius: inherit;
   background: none;
   text-align: left;
   color: inherit;
   cursor: pointer;
 }
 
-.handoff-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.handoff-from {
-  font-size: var(--type-11);
-  color: var(--accent);
-}
-
 .handoff-title {
-  font-size: var(--type-14);
-  font-weight: 600;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text);
+}
+
+.handoff-from {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
 }
 
 :where(:root:not([data-touch])) .handoff:hover {
-  border-color: var(--faint);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
 .narrow .handoff {
-  margin: 4px 0 18px;
-  border-radius: 16px;
-}
-
-.narrow .handoff-title {
-  font-size: var(--type-16);
+  margin: 0 -4px var(--space-12);
 }
 
 /* The offer's room opens and closes with it (Handoff.tsx Reveal). */
@@ -10825,13 +10845,10 @@ select:not([multiple]) {
 }
 
 /* The site theme's active row: a pink wash, and the brand bar for the session on screen. */
+/* Where you are is a neutral tint, never louder than what needs you. */
 .side-glide {
   border-radius: var(--radius-sm);
-  background: var(--accent-bg);
-}
-
-.side-glide.accent {
-  box-shadow: inset 2px 0 0 var(--brand);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .glide.underline {
@@ -12210,7 +12227,7 @@ label:has(> input[type='checkbox'][switch]) {
   }
 
   .app:not(.narrow) .brand {
-    padding: 4px 7px 15px;
+    padding: 2px 4px 10px 7px;
   }
 
   .app:not(.narrow) .logo {
@@ -12219,25 +12236,10 @@ label:has(> input[type='checkbox'][switch]) {
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 3px 9px color-mix(in srgb, var(--accent) 24%, transparent);
   }
 
-  .app:not(.narrow) .host-pill {
-    background: color-mix(in srgb, var(--surface) 70%, transparent);
-    border-color: color-mix(in srgb, var(--text) 9%, transparent);
-  }
-
   .app:not(.narrow) .search {
     background: color-mix(in srgb, var(--sunken) 78%, transparent);
     border-color: color-mix(in srgb, var(--text) 9%, transparent);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
-  }
-
-  .app:not(.narrow) .nav-item.on {
-    background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 12%, var(--raised)), color-mix(in srgb, var(--accent) 5%, var(--raised)) 82%);
-    box-shadow: inset 2px 0 0 var(--accent), inset 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent);
-  }
-
-  .app:not(.narrow) .side-session.on {
-    background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 12%, var(--raised)), var(--raised) 84%);
-    box-shadow: inset 2px 0 0 var(--accent), inset 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent);
   }
 
   .app:not(.narrow) .side-session.visible:not(.on) {
@@ -13268,14 +13270,6 @@ button.note-went {
 }
 .menu.note-menu {
   min-width: 250px;
-}
-
-/* The sidebar's Spaces when there are none: what's under them is projects. */
-.side-none {
-  margin: 0;
-  padding: 2px 10px 4px;
-  font-size: var(--type-12);
-  color: var(--faint);
 }
 
 /* The folder browser (NewDialog.tsx): where you are, then what's above and inside. */

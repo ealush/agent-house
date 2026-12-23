@@ -43,7 +43,7 @@ body,
    at the end of a page title: <h1 class="page-title">Inbox<span class="period">.</span></h1>
    (Named .period because .dot is already the app's status dot.) */
 .brand-name {
-  font-size: var(--type-22);
+  font-size: var(--type-20);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -424,15 +424,8 @@ button.pill {
   border-radius: var(--radius-sm);
 }
 .nav-item.on {
-  background: var(--accent-bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
-}
-.nav-item.on svg {
-  color: var(--accent);
-}
-.side-session.on {
-  background: var(--accent-bg);
-  box-shadow: inset 2px 0 0 var(--brand);
 }
 
 .btn.primary {
@@ -766,6 +759,10 @@ button.pill {
 .side-session .queue-count {
   font-size: var(--type-12);
 }
+/* On the open session's ground the working color alone is too faint in the light theme (4.0:1). */
+.side-session.on .working-time {
+  color: color-mix(in srgb, var(--run) 75%, var(--text));
+}
 .requests .ask-panel.compact .ask-option {
   min-height: 44px;
 }
@@ -944,9 +941,6 @@ button.pill {
 .stop-btn { gap: 5px; align-items: center; }
 .stop-btn .icon { flex: none; }
 
-/* The sidebar's one list names each row's Space; where the order is no one's to arrange, the rows have no grip. */
-.side-snippet .side-space { color: var(--muted); font-weight: 500; }
-.sidebar.no-arrange .side-row .grip { display: none; }
 .sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
 
 /* A session's title is what the row is for: it wraps to a second line before it is cut off. */
@@ -966,14 +960,9 @@ button.pill {
   translate: 0 -50%;
   margin: 0;
   background: var(--raised);
-  box-shadow: 0 0 0 1px var(--line-2);
 }
-:where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 6px; }
-:where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 42px; }
-/* On a short window the page links take less of the sidebar, and its list of sessions the rest. */
-@media (max-height: 860px) {
-  .sidebar .nav-item { padding-block: 4px; }
-}
+:where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 0; }
+:where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 32px; }
 
 /* A session's header on a desktop: the title and the view switch on one row, and the pills (Space, chief,
    state, machine, queue, branch, Review) on a row of their own that wraps. One row gave the title what the

@@ -1,29 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { age, look } from './agents.ts';
+import { age } from './agents.ts';
 import type { Win } from './api.ts';
 import { Icon } from './icons.tsx';
-import { AgentLogo } from './logos.tsx';
 
 /**
  * Handoff, like Apple's: the session you were just using on another device,
- * one tap away here. Shown at the top of the sidebar (desktop) or the inbox
- * (phone) until you open it, dismiss it, or use this device.
+ * one tap away here. One quiet line above the sidebar's footer (desktop) or at the
+ * inbox's top (phone) until you open it, dismiss it, or use this device.
  */
 export function HandoffOffer({ w, device, at, onOpen, onDismiss }: { w: Win; device: string; at: number; onOpen: () => void; onDismiss: () => void }) {
   const ago = age(at / 1000);
   return (
     <div className="handoff" role="status">
-      <button className="handoff-open" onClick={onOpen} title={`Open ${w.title}`}>
-        <span className="chip sm" style={{ '--agent': look(w.agent).color } as React.CSSProperties}>
-          <AgentLogo id={w.agent} size={13} />
+      <button className="handoff-open" onClick={onOpen} title={`Continue "${w.title}" from ${device}${ago && ago !== 'now' ? `, ${ago} ago` : ''}`}>
+        <Icon name="chevron-right" size={14} />
+        <span className="handoff-title">
+          Continue <bdi>{w.title}</bdi>
         </span>
-        <span className="handoff-text">
-          <span className="handoff-from">
-            Continue from {device}
-            {ago && ago !== 'now' ? ` · ${ago}` : ''}
-          </span>
-          <span className="handoff-title"><bdi>{w.title}</bdi></span>
-        </span>
+        <span className="handoff-from">{device}</span>
       </button>
       <button className="icon-btn small" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">
         <Icon name="close" size={12} />
@@ -33,7 +27,7 @@ export function HandoffOffer({ w, device, at, onOpen, onDismiss }: { w: Win; dev
 }
 
 /**
- * Where the offer sits (the sidebar's top, the inbox's): it opens its room as it arrives and
+ * Where the offer sits (the sidebar's foot, the inbox's top): it opens its room as it arrives and
  * closes it as it goes, so the list beside it moves instead of jumping the card's height
  * under the pointer. Leaving, it keeps the card it had (inert) until the room has closed.
  */
