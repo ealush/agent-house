@@ -72,8 +72,9 @@ export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
   return seen.current.at;
 }
 
-/** For a plain Approve or Deny: it keeps the keyboard as the next prompt takes its place, so a second
- *  Enter would answer one nobody read. */
+/** For a plain Approve or Deny. The session works between two prompts, so its button goes and comes back
+ *  new; a second Enter on that one would answer a prompt nobody read. Should a host ever go straight
+ *  from one prompt to the next, the button would stay, and so would a key held on it. */
 export function useMayAnswer(w: Pick<Win, 'ask' | 'askId'> | undefined): () => boolean {
   const shown = useAskShown(w);
   return () => mayAnswer(shown);
