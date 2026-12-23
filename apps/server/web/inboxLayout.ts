@@ -22,31 +22,39 @@ export function placeOf(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>): 
 /**
  * The lists while someone is choosing from them: every session stays where it was shown (its mark
  * changes in place), so nothing moves under the pointer. Only an answered one leaves its card at
- * once, and one that wasn't there yet joins its own list's end.
+ * once, and has it back at once should it ask again (`cards`: what was one meanwhile). With no card open
+ * (`open`: one that is no session's), the first that asks has one at once too: a request never waits for the
+ * lists. One that wasn't there yet joins its own list's end.
  */
-export function heldLayout(shown: Placed[], now: Placed[]): Placed[] {
+export function heldLayout(shown: Placed[], now: Placed[], cards?: ReadonlySet<string>, open = true): Placed[] {
   const next = new Map(now.map((p) => [p.key, p]));
   const kept = shown.flatMap((p) => {
     const to = next.get(p.key);
     if (!to) return [];
     next.delete(p.key);
-    return [p.place === 'needs' ? to : p];
+    return [p.place === 'needs' || (to.place === 'needs' && cards?.has(p.key)) ? to : p];
   });
-  return [...kept, ...next.values()];
+  const list = [...kept, ...next.values()];
+  const asks = !open && !list.some((p) => p.place === 'needs') && now.find((p) => p.place === 'needs');
+  return asks ? list.map((p) => (p.key === asks.key ? asks : p)) : list;
 }
 
 /** How long after the last move, key or touch on the lists they may regroup: a pointer left lying there holds nothing. */
 export const HOLD_MS = 4000;
 
-/** `now` as it should be shown, and what the lists' container listens with (heldLayout). */
-export function useHeldLayout(now: Placed[]) {
+/** `now` as it should be shown, and what the lists' container listens with (heldLayout). `open`: a card stands that is no session's. */
+export function useHeldLayout(now: Placed[], open: boolean) {
   const [held, setHeld] = useState(false);
   const shown = useRef(now);
+  /** What was a card since the lists are held. */
+  const cards = useRef(new Set<string>());
   const until = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const layout = held ? heldLayout(shown.current, now) : now;
+  const layout = held ? heldLayout(shown.current, now, cards.current, open) : now;
   useLayoutEffect(() => {
     shown.current = layout;
+    if (!held) cards.current.clear();
+    for (const p of layout) if (p.place === 'needs') cards.current.add(p.key);
   });
   const release = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);

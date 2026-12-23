@@ -19,6 +19,19 @@ test('while you choose from the lists, rows keep their place and only an answere
   assert.deepEqual(heldLayout(shown, now), at(['ask', 'working'], ['a', 'working'], ['b', 'working'], ['c', 'quiet'], ['new', 'quiet']));
 });
 
+test('an answered one that asks again has its card back at once, while a row stays a row', () => {
+  const works = heldLayout(at(['ask', 'needs'], ['a', 'working']), at(['ask', 'working'], ['a', 'working']), new Set(['ask']));
+  assert.deepEqual(works, at(['ask', 'working'], ['a', 'working']));
+  assert.deepEqual(heldLayout(works, at(['ask', 'needs'], ['a', 'needs']), new Set(['ask'])), at(['ask', 'needs'], ['a', 'working']));
+});
+
+test('with no card open, the first that asks has one at once; the next stays a row', () => {
+  const shown = at(['a', 'working'], ['b', 'working'], ['c', 'quiet']);
+  const now = at(['b', 'needs'], ['c', 'needs'], ['a', 'working']);
+  assert.deepEqual(heldLayout(shown, now, new Set(), false), at(['a', 'working'], ['b', 'needs'], ['c', 'quiet']));
+  assert.deepEqual(heldLayout(shown, now, new Set(), true), shown, 'a card that is no session’s stands: rows');
+});
+
 test('a session that ended leaves a held list', () => {
   assert.deepEqual(heldLayout(at(['a', 'working'], ['b', 'quiet']), at(['b', 'quiet'])), at(['b', 'quiet']));
 });
