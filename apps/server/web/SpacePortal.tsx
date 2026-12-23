@@ -1,6 +1,7 @@
 import { ComposerBar } from './Composer.tsx';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
+import { withGuiStyles } from './gui/styles.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -46,7 +47,7 @@ import { Loading, StatusDot } from './states.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
 const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
-const FilePreview = lazyRetry(() => import('./FilePreview.tsx').then((m) => ({ default: m.FilePreview })));
+const FilePreview = lazyRetry(() => withGuiStyles(import('./FilePreview.tsx')).then((m) => ({ default: m.FilePreview })));
 // Its notes are the Notes page's rows and editor: with that page's code, when the tab shows.
 const SpaceNotesPane = lazyRetry(() => import('./SpaceNotes.tsx').then((m) => ({ default: m.SpaceNotesPane })));
 
