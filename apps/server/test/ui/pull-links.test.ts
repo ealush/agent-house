@@ -104,6 +104,7 @@ test('desktop: the session’s pull request in its header and its stack panel op
   // GitHub is in the session's menu, in a tab of its own.
   await ctx.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }));
   await page.locator('.session-head').getByRole('button', { name: 'More' }).click();
+  await openLevel(page, 'More');
   const [tab] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('menuitem', { name: /^Open on GitHub/ }).click()]);
   assert.equal(tab.url(), PR2.url);
   await tab.close();

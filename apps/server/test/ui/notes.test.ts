@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, startBed, transcriptOf } from '../fake-agents.ts';
+import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -491,6 +492,7 @@ test('desktop: a note opens as a pane beside a session, is written in there, clo
 
   // A new pane's chooser lists notes too.
   await page.getByRole('button', { name: 'More' }).first().click();
+  await openLevel(page, 'Split');
   await page.getByRole('menuitem', { name: 'Split right' }).click();
   const chooser = page.locator('.pane-picker');
   await chooser.getByRole('option', { name: /Side note/ }).click();
