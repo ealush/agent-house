@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { cleanup } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
-import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -98,7 +97,6 @@ test("desktop: a row's menu opens the session in a new tab (in the installed app
   await page.getByRole('button', { name: 'Actions for First session' }).click();
   const win = opened(ctx);
   // A browser tab opens a tab; the installed app (display-mode standalone) calls it a window.
-  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Open in new tab' }).click();
   const popup = await win;
   assert.ok(popup, 'a new window opens');

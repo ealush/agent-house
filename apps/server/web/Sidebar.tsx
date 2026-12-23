@@ -483,36 +483,40 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
     }),
   });
   const away = menu ? elsewhere() : null;
-  const items: MenuEntry[] = menu
+  const rest: MenuEntry[] = menu
     ? [
-        { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
-        inSession('rename'),
-        ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
-        ...(w.agent ? [inSession('send-to')] : []),
-        inSession('pin', w.pinned ? 'Unpin' : undefined),
-        { separator: true },
-        // To paste into another session's box.
-        { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
-        ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
-        ...(handoff?.key === w.key ? [{ id: 'handoff', label: `Hide “From ${handoff.device}”`, onAction: go(handoff.dismiss) }] : []),
-        ...under('more', 'More', [
-          ...(there ? [inSession('panel-terminal')] : []),
-          ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
-          ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
-        ]),
-        { separator: true },
-        {
-          id: 'terminate',
-          label: commandLabel('terminate'),
-          danger: true,
-          onAction: go(() =>
-            void confirmTerminate(w).then((ok) => {
-              if (ok) api.kill(w);
-            }),
-          ),
-        },
+        ...(there ? [inSession('panel-terminal')] : []),
+        ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
+        ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
       ]
     : [];
+  const lines = (rest: MenuEntry[]): MenuEntry[] => [
+    { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
+    inSession('rename'),
+    ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
+    ...(w.agent ? [inSession('send-to')] : []),
+    inSession('pin', w.pinned ? 'Unpin' : undefined),
+    { separator: true },
+    // To paste into another session's box.
+    { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
+    ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
+    ...(handoff?.key === w.key ? [{ id: 'handoff', label: `Hide “From ${handoff.device}”`, onAction: go(handoff.dismiss) }] : []),
+    ...rest,
+    { separator: true },
+    {
+      id: 'terminate',
+      label: commandLabel('terminate'),
+      danger: true,
+      onAction: go(() =>
+        void confirmTerminate(w).then((ok) => {
+          if (ok) api.kill(w);
+        }),
+      ),
+    },
+  ];
+  // Ten lines at most: with more than that, these few are one step further.
+  const flat = menu ? lines(rest) : [];
+  const items = flat.filter((e) => !('separator' in e)).length > 10 ? lines(under('more', 'More', rest)) : flat;
   return (
     <div
       data-flip={w.key}

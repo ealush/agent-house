@@ -2703,7 +2703,12 @@ a.btn {
   font-size: var(--type-12);
 }
 
-[dir='rtl'] .menu :is([data-sub] > svg:last-child, .menu-back > svg) {
+/* Where the second level opens, to the left too. */
+.menu .ah-item[data-left] > svg:last-child {
+  scale: -1 1;
+}
+
+[dir='rtl'] .menu :is([data-sub]:not([data-left]) > svg:last-child, .menu-back > svg) {
   scale: -1 1;
 }
 
