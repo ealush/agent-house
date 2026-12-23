@@ -60,9 +60,9 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
         </button>
       )}
       {!!d.options?.length && (
-        <div className="decision-options" role="group" aria-label={d.title}>
+        <div className="ask-options decision-options" role="group" aria-label={d.title}>
           {d.options.map((o) => (
-            <button key={o} className="btn" disabled={busy} onClick={() => void answer({ choice: o })}>
+            <button key={o} type="button" className="ask-option" disabled={busy} onClick={() => void answer({ choice: o })}>
               <bdi>{o}</bdi>
             </button>
           ))}

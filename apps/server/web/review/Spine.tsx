@@ -48,8 +48,9 @@ function railFacts(l: Layer, under: Layer | null): { text: string; tone?: string
   return [
     ...(l.role ? [{ text: `#${l.pr}` }] : []),
     ...(under ? [{ text: `on ${name(under)}` }] : []),
-    ...(l.state === 'open' && l.checks.fail > 0 ? [{ text: `${l.checks.fail} check${l.checks.fail === 1 ? '' : 's'} failing`, tone: 'bad' }] : []),
-    ...(l.status === 'unreviewed' ? (l.draft ? [{ text: 'Draft' }] : []) : [{ text: layerLine(l), tone: toneOf(l.status) }]),
+    ...(l.state === 'open' && l.checks.fail > 0 ? [{ text: `${l.checks.fail} check${l.checks.fail === 1 ? '' : 's'} failing`, tone: 'bad' }] : l.state === 'open' && l.checks.pending > 0 ? [{ text: `${l.checks.pending} check${l.checks.pending === 1 ? '' : 's'} running` }] : []),
+    ...(l.state === 'open' && l.draft ? [{ text: 'Draft' }] : []),
+    ...(l.status === 'unreviewed' ? [] : [{ text: layerLine(l), tone: toneOf(l.status) }]),
   ];
 }
 

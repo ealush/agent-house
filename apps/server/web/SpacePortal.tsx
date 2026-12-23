@@ -535,11 +535,13 @@ function SpaceChiefCard({
           <span className="space-chief-info">
             <span className="space-chief-name-row">
               <span className="name">{chief.title || chief.name}</span>
-              <span className="chief-badge">Chief</span>
+              <span className="space-chief-role">Chief</span>
             </span>
             <span className="sub">
-              {statusWord(chief)} · {workers.length === 1 ? '1 worker' : `${workers.length} workers`}
-              {chief.supervision?.space ? ` · Scoped to ${chief.supervision.space}` : ' · Fleet-wide'}
+              {/* Idle says nothing, and its own Space is the page it's on. */}
+              {statusWord(chief) !== 'idle' && `${statusWord(chief)} · `}
+              {workers.length === 1 ? '1 worker' : `${workers.length} workers`}
+              {!chief.supervision?.space && ' · Fleet-wide'}
             </span>
           </span>
         </button>
@@ -574,8 +576,7 @@ function SpaceChiefCard({
                 onClick={() => void toggleWake(j)}
                 title={`${j.name} (${j.state}) — click to ${paused ? 'resume' : 'pause'}`}
               >
-                <span className={`dot ${paused ? 'idle' : 'busy'}`} />
-                <span>{paused ? `Paused · ${label}` : `Wake · ${label}`}</span>
+                {paused ? `Paused: wakes ${label}` : `Wakes ${label}`}
               </button>
             );
           })}
@@ -823,13 +824,18 @@ function SpaceTasksPane({
             const done = t.status === 'done' || t.status === 'cancelled';
             return (
               <li key={t.id} className={`space-task-row${done ? ' is-done' : ''}`}>
-                {t.priority < 2 && <span className="space-prio">{PRIORITIES.find((p) => p.value === t.priority)?.label.replace(/^P\d\s*/, '')}</span>}
                 <span className="space-task-info">
                   <span className="name" title={t.id}>
                     {t.title}
                   </span>
                   {t.description && <span className="space-task-desc">{t.description}</span>}
                   <span className="sub">
+                    {t.priority < 2 && (
+                      <>
+                        <span className="space-prio">{PRIORITIES.find((p) => p.value === t.priority)?.label.replace(/^P\d\s*/, '')}</span>
+                        {' · '}
+                      </>
+                    )}
                     {assignee ? (
                       <>
                         <button type="button" className="linkish" onClick={() => onOpen(assignee)}>

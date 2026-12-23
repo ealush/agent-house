@@ -53,7 +53,8 @@ ground, pink cursor) use the same values.
 - **Measure**: prose about 740 px (`--measure-prose`), lists, settings and forms
   920 px (`--measure-list`). A page with a second pane sets its own
   `--page-measure`. A wider window gets air, not longer lines.
-- **Weight**: 400, 500, 600, 700.
+- **Weight**: 400 to read, 600 for headings, what's new and what asks, 700 for a page's title.
+  500 is a button's word only: in Rubik it looks like 600, so it never means "less than bold".
 - **Radius**: on the web, by what a thing is (`--corner-*` in `tokens.css`, the only place with
   numbers): a card that waits on you 16 (20 under a finger), a sheet 20, the message box 24, a menu
   14 with rows of 10, a field, code and anything else on its own ground 12, a button and a row 10
@@ -73,6 +74,12 @@ ground, pink cursor) use the same values.
   phone everything is on the ground colour, sheets on the surface. A terminal keeps its
   theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
+- **Two levels on a page**: the page, and what asks you something or takes your words. A
+  request is raised on its plum ground with no outline; a field has its border. All else is
+  on the page itself: a finding, a claim, a job and a pull request are rows between
+  hairlines, a recommendation is a line and its button, code is one ground with square
+  bands and no card round a file. Weight says what's new or asks: an ordinary title is
+  regular.
 - **Glass** for floating chrome (the sidebar slid over a page, tab bar, bar buttons, nav
   capsules, menus): translucent `--glass-fill`, live `--glass-blur`,
   `--glass-depth` for thin inset edges before the elevation shadow. Never

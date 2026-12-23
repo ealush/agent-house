@@ -358,8 +358,8 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
   return (
     <div className={`page review-pick ${narrow ? 'phone' : ''}`} data-title={stack ? `Add to ${stack.title}` : 'New stack'}>
       <header className="review-head">
-        <button className="icon-btn round" onClick={onBack} aria-label="Back" data-back>
-          <Icon name="back" size={20} />
+        <button className={`icon-btn ${narrow ? 'round' : ''}`} onClick={onBack} aria-label="Back" data-back>
+          <Icon name="back" size={narrow ? 20 : 18} />
         </button>
         <div className="grow">
           <h1 className="review-title">{stack ? `Add to ${stack.title}` : 'New stack'}</h1>
@@ -377,7 +377,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
             ))}
           </select>
         )}
-        {!narrow && (
+        {!narrow && picking && all.size > 0 && (
           <label className="pick-filter">
             <Icon name="search" size={15} />
             <input data-unsent="search" ref={filterRef} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by title, branch or #" aria-label="Filter pull requests" enterKeyHint="search" autoCapitalize="off" autoCorrect="off" />

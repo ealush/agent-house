@@ -2952,7 +2952,8 @@ a.btn {
 
 /* A field with the caret in it: its own edge, a little stronger. The ring is the keyboard's (:focus-visible, above). */
 .field :is(input, select, textarea):focus-visible,
-.job-line > :is(input, select, textarea):focus-visible {
+.job-line > :is(input, select, textarea):focus-visible,
+:is(.space-input, .space-select, .space-note-textarea):focus-visible {
   border-color: var(--faint);
 }
 
@@ -11715,6 +11716,10 @@ a:active {
   .capture-head:not(:has(> :not([data-in-bar], .desk-close))) {
     display: none;
   }
+  /* …nor a row kept for it in a grid. */
+  .sheet-bar:has(.sheet-title) ~ .space-settings > .ns-head {
+    position: absolute;
+  }
   /* The bar took it from here: still the dialog's heading to a screen reader. */
   .dialog:not(.ask) [data-in-bar] {
     position: absolute;
@@ -12589,6 +12594,20 @@ label:has(> input[type='checkbox'][switch]) {
 .app:not(.narrow) .page.jobs-page {
   padding-inline: max(32px, calc((100% - 920px) / 2));
 }
+/* A request's mark hangs left of the page's text edge, as in the Inbox. */
+.app:not(.narrow) .page.jobs-page:has(> .requests) {
+  padding-inline-start: max(56px, calc((100% - 920px) / 2));
+}
+.jobs-page > .requests > .card-needs + .card-needs {
+  margin-top: 12px;
+}
+/* A phone's title is the size of the rows under it, its mark on the first line. */
+.narrow .jobs-page .card-head {
+  align-items: flex-start;
+}
+.narrow .jobs-page .requests .card-title {
+  font-size: var(--type-16);
+}
 .jobs-page .cards {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -12638,9 +12657,6 @@ label:has(> input[type='checkbox'][switch]) {
   border-radius: var(--corner-row);
   box-shadow: inset 0 0 0 2px var(--text);
 }
-.job-row .name {
-  font-weight: 500;
-}
 .job-state {
   flex: none;
   color: var(--muted);
@@ -12669,7 +12685,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .job-state.ask {
   color: var(--accent);
-  font-weight: 500;
+  font-weight: 600;
 }
 .job-state.bad {
   color: var(--danger);
@@ -12680,12 +12696,19 @@ label:has(> input[type='checkbox'][switch]) {
   gap: 4px;
   flex: none;
 }
+/* On the page itself, its words at the page's edge; the row's ground covers what a swipe uncovers. */
+.narrow .rows.jobs-list {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
 .narrow .row.job-row {
   margin-inline: 0;
   width: 100%;
   min-height: 60px;
-  padding: 10px 6px 10px 14px;
+  padding: 8px 0;
   border-radius: 0;
+  background: var(--bg);
 }
 /* A phone's row is two lines: the name, then its schedule with what's next running on after it. */
 .narrow .job-row .job-open {
@@ -12852,7 +12875,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .narrow .job-line:has(> textarea) > .job-word {
   font-size: var(--type-13);
-  font-weight: 500;
+  font-weight: 400;
 }
 /* A pick is its value at the row's end; what's typed keeps its box. */
 .narrow .job-line > select {
@@ -12869,7 +12892,7 @@ label:has(> input[type='checkbox'][switch]) {
 .narrow .job-kind select {
   color: var(--text);
   font-size: var(--type-16);
-  font-weight: 500;
+  font-weight: 400;
 }
 /* Options opens like the rows over it: its word at their edge, its mark at the end. */
 .narrow .job-editor .actions {
@@ -13025,18 +13048,21 @@ label:has(> input[type='checkbox'][switch]) {
 .job-more-options[open] summary {
   margin-bottom: 8px;
 }
+/* A job's answers are the rows of every request, no wider than they're read; a phone's are its card's. */
 .decision-options {
-  display: flex;
-  flex-wrap: wrap;
   gap: 8px;
+  max-width: 480px;
   margin: 12px 0;
 }
-.decision-options .btn {
-  max-width: 100%;
-  height: auto;
-  min-height: 32px;
-  white-space: normal;
+.decision-options .ask-option {
   overflow-wrap: anywhere;
+}
+.decision-options .ask-option + .ask-option::before {
+  top: -4px;
+}
+.decision-options .ask-option:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .decision-text {
   display: flex;
@@ -13216,7 +13242,7 @@ label:has(> input[type='checkbox'][switch]) {
 .usage-table th {
   text-align: left;
   color: var(--muted);
-  font-weight: 500;
+  font-weight: 400;
   padding: 6px 8px;
   border-bottom: 1px solid var(--line);
 }
@@ -13877,21 +13903,17 @@ button.note-went {
 }
 .space-settings {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   padding: 20px;
 }
 .space-section {
   display: grid;
   gap: 8px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
 }
-/* The first of a sheet's has the sheet's title over it. */
-.space-memory-pane > .space-section:first-child {
-  padding-top: 0;
-  border-top: 0;
+.space-section + .space-section {
+  margin-top: 8px;
 }
-.space-section .hint {
+:is(.space-section, .space-settings) .hint {
   margin: 0;
 }
 .space-rename > .btn {
@@ -13900,7 +13922,8 @@ button.note-went {
 }
 .space-section h3 {
   margin: 0;
-  font-size: var(--type-15);
+  color: var(--text-2);
+  font-size: var(--type-13);
   font-weight: 600;
 }
 .space-dialog .field textarea {
@@ -13909,10 +13932,10 @@ button.note-went {
   max-height: 50vh;
 }
 .space-memory {
-  border: 1px solid var(--line);
-  border-radius: var(--corner-block);
-  padding: 8px 10px;
-  background: var(--raised);
+  padding: 8px 0;
+}
+.space-memory + .space-memory {
+  border-top: 1px solid var(--line);
 }
 .space-memory summary {
   display: flex;
@@ -14085,11 +14108,7 @@ button.note-went {
 .space-chief-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--corner-block);
-  background: var(--surface);
+  gap: 8px;
 }
 .space-chief-top {
   display: flex;
@@ -14108,6 +14127,14 @@ button.note-went {
   text-align: left;
   cursor: pointer;
   padding: 0;
+}
+.space-chief-role {
+  color: var(--muted);
+  font-size: var(--type-12);
+}
+/* An idle one has no mark, so no gap for one; it's still said to a screen reader. */
+:is(.space-chief-main, .worker-chip) > .dot.idle {
+  position: absolute;
 }
 .space-chief-info {
   flex: 1;
@@ -14164,8 +14191,7 @@ button.note-went {
   font-size: var(--type-11);
 }
 .space-chief-quick {
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+  padding-top: 0;
 }
 /* The Chief's box (ComposerBar chief): the session's box, its words up to 160 px as the app's. */
 .space-chief-quick .composer {
@@ -14178,17 +14204,13 @@ button.note-went {
 .space-input,
 .space-select {
   height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
   border-radius: var(--corner-field);
-  background: var(--bg);
+  background: var(--sunken);
   color: var(--text);
   font: inherit;
   font-size: var(--type-13);
-}
-.space-input:focus,
-.space-select:focus {
-  border-color: var(--faint);
 }
 /* A long name in it is cut there, not wider than the page. */
 select.space-select {
@@ -14292,9 +14314,7 @@ select.space-select {
   color: var(--muted);
 }
 .space-prio {
-  flex-shrink: 0;
   color: var(--danger);
-  font-size: var(--type-12);
 }
 .space-task-info {
   flex: 1;
@@ -14304,7 +14324,6 @@ select.space-select {
   gap: 2px;
 }
 .space-task-info .name {
-  font-weight: 500;
   font-size: var(--type-14);
 }
 .space-task-desc {
@@ -14382,7 +14401,7 @@ select.space-select {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-weight: 500;
+  font-weight: 400;
 }
 /* A pull request's link, opening its review here (web/pullLinks.ts). */
 .pull-chip {
@@ -14624,16 +14643,15 @@ select.space-select {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 6px 6px 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--corner-row);
-  background: var(--raised);
 }
 .space-project-list li .grow {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.space-project-list strong {
+  font-weight: 400;
 }
 .space-project-list code {
   margin-left: 6px;
