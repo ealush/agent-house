@@ -487,6 +487,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         super.viewDidLoad()
         let layout = TranscriptLayout()
         layout.item = { [weak self] path in self?.dataSource.itemIdentifier(for: path) }
+        if MacCheck.on { layout.gap = { [weak self] above, below in self?.gap(above, below) ?? TranscriptLayout.spacing } }
         collectionView = TranscriptCollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
@@ -548,6 +549,19 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     // MARK: Rows
 
+    /// A Mac's rhythm: the widest gap is where the speaker changes, and one turn's rows stand close.
+    private func gap(_ above: TranscriptItem, _ below: TranscriptItem) -> CGFloat {
+        func yours(_ item: TranscriptItem) -> Bool {
+            switch item {
+            case .outgoing: true
+            case .block(let id): blocksByID[id]?.block.isPrompt == true
+            default: false
+            }
+        }
+        if yours(above) != yours(below) { return MacSpace.xl }
+        return below == .ask ? MacSpace.l : MacSpace.s
+    }
+
     @ViewBuilder
     private func row(_ item: TranscriptItem, in cell: TranscriptCell) -> some View {
         let arrives = arriving.contains(item)
@@ -593,7 +607,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                         if let end = content.ends[block.id] {
                             // The line under a reply and the room over it: a tap there is on the reply.
                             TurnFooter(end: end)
-                                .padding(.top, 18)
+                                .padding(.top, MacCheck.on ? MacSpace.s : 18)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture { [weak self] in self?.messageTapped(item) }
@@ -1338,6 +1352,8 @@ final class TranscriptLayout: UICollectionViewLayout {
     static let estimate: CGFloat = 80
 
     var item: (IndexPath) -> TranscriptItem? = { _ in nil }
+    /// The room between two neighbours.
+    var gap: (TranscriptItem, TranscriptItem) -> CGFloat = { _, _ in TranscriptLayout.spacing }
     private var heights: [TranscriptItem: CGFloat] = [:]
 
     /// The height a row drew at, as the layout keeps it.
@@ -1361,15 +1377,19 @@ final class TranscriptLayout: UICollectionViewLayout {
         let side = (usable - min(usable, SessionScreen.readableWidth)) / 2 + max(16, SessionScreen.gutter)
         let count = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
         var y = Self.margin
+        var above: TranscriptItem?
         rows = (0..<count).map { index in
             let path = IndexPath(item: index, section: 0)
+            let item = item(path)
+            if index > 0 { y += above.flatMap { above in item.map { gap(above, $0) } } ?? Self.spacing }
+            above = item
             let row = UICollectionViewLayoutAttributes(forCellWith: path)
-            let height = item(path).flatMap { heights[$0] } ?? Self.estimate
+            let height = item.flatMap { heights[$0] } ?? Self.estimate
             row.frame = CGRect(x: insets.left + side, y: y, width: max(0, usable - 2 * side), height: height)
-            y += height + Self.spacing
+            y += height
             return row
         }
-        height = count == 0 ? 0 : y - Self.spacing + Self.end
+        height = count == 0 ? 0 : y + Self.end
     }
 
     override var collectionViewContentSize: CGSize {

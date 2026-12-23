@@ -616,7 +616,8 @@ private struct ToolGroupView: View {
 
     var body: some View {
         let summary = ToolGroupSummary(calls: calls, results: session.feed.results, awaitingCall: session.awaitingCall, turnLive: session.turnLive)
-        VStack(alignment: .leading, spacing: 6) {
+        // A Mac's step is a line of 32: a run of them needs no gaps.
+        VStack(alignment: .leading, spacing: MacCheck.on ? 0 : 6) {
             if stepsHidden && !summary.asking {
                 let said = calls.filter { ToolKind(name: $0.name) == .question }
                 let steps = calls.filter { ToolKind(name: $0.name) != .question }
