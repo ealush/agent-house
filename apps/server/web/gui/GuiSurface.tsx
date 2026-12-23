@@ -44,6 +44,8 @@ import { readingId, toggleReading } from '../readAloud.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { reviewLabel, type ReviewRef } from '../reviewLinks.ts';
 import { homeRepo, openPullReview, useReviewRepoList, useReviewRepos } from '../pullLinks.ts';
+import { runCommand } from '../shortcuts.ts';
+import { shortcutTitle } from '../shortcuts.tsx';
 
 const UNAVAILABLE: Record<string, string> = {
   'no-transcript': 'The conversation will appear here once the agent starts writing it.',
@@ -353,6 +355,13 @@ function Blank({ recent, onResume, onStart }: { recent: HistoryItem[]; onResume:
             </li>
           ))}
         </ul>
+      )}
+      {/* Under a pointer, one row that opens the search, which has them all; a finger gets the latest to tap. */}
+      {recent.length > 0 && (
+        <button className="empty-search" title={shortcutTitle('Find a past session and pick it up', 'switcher')} onClick={() => runCommand('switcher')}>
+          <Icon name="history" size={16} />
+          <span>Recent sessions</span>
+        </button>
       )}
       {recent.length > 0 && (
         <ul className="empty-recent" data-rove="button.empty-recent-row" aria-label="Pick up where you left off">

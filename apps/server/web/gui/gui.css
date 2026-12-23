@@ -2421,23 +2421,24 @@
 .gui .gui-starters {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   width: min(100%, 420px);
-  margin: 10px 0 4px;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.gui .gui-starter {
+.gui .gui-starter,
+.gui .empty-search {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 12px;
-  background: var(--raised);
+  min-height: 36px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
   color: var(--text);
   font: inherit;
   font-size: var(--type-14);
@@ -2445,12 +2446,31 @@
   cursor: pointer;
 }
 
-.gui .gui-starter .icon {
+.gui .empty-search {
+  width: min(100%, 420px);
+  margin-top: 16px;
   color: var(--muted);
 }
 
-:where(:root:not([data-touch])) .gui .gui-starter:hover {
-  border-color: var(--accent-line);
+:root[data-touch] .gui .gui-starter {
+  min-height: 48px;
+  border-radius: 14px;
+}
+
+/* One or the other: the row that opens the search, or the sessions themselves. */
+:root[data-touch] .gui .empty-search,
+:root:not([data-touch]) .gui .empty-recent {
+  display: none;
+}
+
+.gui :is(.gui-starter, .empty-search) .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+:where(:root:not([data-touch])) .gui :is(.gui-starter, .empty-search):hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
 }
 
 /* The line a turn ends with (BlockView): when, and what the answer offers. */

@@ -233,7 +233,8 @@ edit, a question) marks the call it is about.
 - **Unavailable** states say which: no transcript yet, or no adapter.
 - **Instant paint**: the newest page of each conversation is cached in
   IndexedDB, AES-GCM encrypted with a key bound to this sign-in.
-- A blank GUI offers the project's recent conversations to resume in place.
+- A blank GUI offers three ways to start and, when the project has past conversations, one row that opens
+  the search (**Recent sessions**); under a finger, the latest of them to resume in place.
 
 ### VIEW-6 · Ask panel — shipped
 
