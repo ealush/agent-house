@@ -1130,7 +1130,7 @@
 }
 
 /* What a command was for is a second thing, not the end of the sentence. A file's name (mono) is. */
-.gui .tool-summary:not(.mono, :empty)::before {
+.gui .tool-summary:not(.mono, .answers, :empty)::before {
   content: '·' / '';
   margin-inline-end: 6px;
   color: var(--muted);
@@ -1140,6 +1140,25 @@
   flex: none;
   font-size: var(--type-12);
   color: var(--faint);
+}
+
+/* What you answered, said by you: as strong as your words. */
+.gui .tool-summary.answers {
+  color: var(--text);
+}
+
+/* A question you just answered settles into its line. */
+@media (prefers-reduced-motion: no-preference) {
+  .gui .tool.folded > .tool-head {
+    animation: answered-in var(--dur-2) var(--ease);
+  }
+}
+
+@keyframes answered-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* Opened, the line says all of what it was for. */

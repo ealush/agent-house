@@ -78,6 +78,16 @@ export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalTex
       <span className="card-kind">{parts.kind}</span>
       {parts.description && <span className="ask-desc" dir="auto">{parts.description}</span>}
       {parts.question && <p className="ask-asked" dir="auto">{parts.question}</p>}
+      {parts.review && (
+        <dl className="ask-review">
+          {parts.review.map((r, i) => (
+            <div key={i}>
+              <dt dir="auto">{r.question}</dt>
+              <dd dir="auto">{r.answer}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
       {parts.cut && (
         <p className="ask-cut">
@@ -276,8 +286,8 @@ function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May
   );
 }
 
-/** An answer that lets the agent go ahead ("Yes", "Allow once"), as its picker words it. */
-const AGREES = /^(yes|allow|approve|accept|proceed|continue|run|trust)\b/i;
+/** An answer that lets the agent go ahead ("Yes", "Allow once", "Submit answers"), as its picker words it. */
+const AGREES = /^(yes|allow|approve|accept|proceed|continue|run|trust|submit)\b/i;
 
 /**
  * A permission picker's rows as buttons. Digits (or the row's own hotkey) pick while focus is here.

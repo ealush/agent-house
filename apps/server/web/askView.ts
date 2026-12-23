@@ -19,6 +19,8 @@ export type AskParts = {
   question?: string;
   /** What an answer approves, whole and as drawn: the command, or else all the prompt says but its question. */
   approves?: string;
+  /** A question's last step: each question and the answer that will be sent. */
+  review?: Array<{ question: string; answer: string }>;
   /** Some of `approves` is missing here, or may be: only the terminal has it all. */
   cut?: true;
   /** The rest of what the screen shows, for "Show terminal text". */
@@ -53,6 +55,25 @@ function body(text: string, drop: (line: string) => boolean): string[] {
   return lines.map((l) => l.slice(indent));
 }
 
+/** The dialog's steps, drawn over it: "←  ☒ Storage  ☒ Events  ✔ Submit  →". */
+const STEPS = /^←\s.*[☐☒✔].*Submit\s+→$/;
+
+/** "Review your answers" as pairs: "● question", then "→ answer", each perhaps wrapped. Null when a line of it fits neither. */
+function reviewed(lines: string[]): AskParts['review'] | null {
+  const out: Array<{ question: string; answer?: string }> = [];
+  for (const line of lines.map((l) => l.trim()).filter((l) => l && l !== 'Review your answers' && !STEPS.test(l))) {
+    const last = out.at(-1);
+    if (line.startsWith('●')) {
+      if (last && last.answer === undefined) return null;
+      out.push({ question: line.slice(1).trim() });
+    } else if (!last) return null;
+    else if (line.startsWith('→') && last.answer === undefined) last.answer = line.slice(1).trim();
+    else if (last.answer === undefined) last.question += ` ${line}`;
+    else last.answer += ` ${line}`;
+  }
+  return out.length && out.every((r) => r.answer) ? (out as NonNullable<AskParts['review']>) : null;
+}
+
 export function readAsk(ask: Ask, detail?: string | null): AskParts {
   const text = ask.text ?? '';
   if (ask.kind === 'choice') return { kind: KIND_LABEL.choice, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
@@ -62,6 +83,8 @@ export function readAsk(ask: Ask, detail?: string | null): AskParts {
   const runs = ask.kind === 'command' || drawn.some((l) => HEADING.test(l));
   if (!runs) {
     const lines = body(text, (l) => l === asked);
+    const review = asked === 'Ready to submit your answers?' ? reviewed(lines) : null;
+    if (review) return { kind: 'Check your answers', question: asked, review, ...(cut ? { cut } : {}) };
     // One line that asks nothing and approves nothing in particular ("Waiting for your input").
     if (ask.kind === 'question' && !asked && lines.length === 1) return { kind: KIND_LABEL.question, question: lines[0].trim() };
     return { kind: KIND_LABEL[ask.kind], question: asked, approves: lines.join('\n') || undefined, ...(cut ? { cut } : {}) };

@@ -197,7 +197,10 @@ edit, a question) marks the call it is about.
   option rows as an agent's own question; digits pick.
   None has a box: a heading, prose or rows and a small button, on the words' own
   edges. Only a question that waits for you is raised.
-- **Answered questions** fold to one line.
+- **Answered questions** fold to one line of what you said ("Asked: Postgres, Sign-ins"); pressed, it
+  shows what was asked and the options.
+- **A request comes fully into view** when you are at the end, or at the request before it; one taller
+  than the room shows its top. **Latest** is never drawn over it.
 - **What stopped a turn**: an error the agent showed you in its own window
   (agy's "Individual quota reached … Resets in 2h5m", a request that failed)
   stays in the conversation as a line, where it happened.

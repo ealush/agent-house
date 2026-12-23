@@ -2,7 +2,7 @@ import { toolDetail, toolDuration, testTarget } from '../toolWords.ts';
 // Tool calls as objects: the dispatch router picks a view by tool name, with a
 // default for everything else. A new visualization is a new entry in TOOLS; the
 // server already carries name, id, args and result, so nothing else changes.
-import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ToolCall, ToolResult } from '../../server/feed/schema.ts';
 import { DiffView } from './DiffView.tsx';
 import { patchLines, replaceLines, structuredLines } from './diff.ts';
@@ -31,8 +31,10 @@ type ToolView = {
   summary: (call: ToolCall, result?: ToolResult) => string;
   /** Expanded content; defaults to the arguments and the output. */
   Body?: (p: ToolProps) => ReactNode;
-  /** Expanded without a click (plans and questions are the point of the call). */
+  /** Expanded without a click (a plan is the point of the call). */
   open?: boolean;
+  /** A line of its own, never one of a run of steps folded together. */
+  own?: boolean;
 };
 
 const s = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
@@ -227,15 +229,13 @@ const Todos: ToolView = {
 };
 
 /** While open, the questions are answered in the form under the feed; afterwards this shows the answers. */
+const answersOf = (r?: ToolResult) => Object.values((r?.data?.answers ?? {}) as Record<string, unknown>).map(s).filter(Boolean);
+
 const Question: ToolView = {
   label: 'Asked',
-  summary: (c, r) => {
-    const first = firstLine(s((c.args.questions as any[] | undefined)?.[0]?.question), 80);
-    const answers = Object.values((r?.data?.answers ?? {}) as Record<string, unknown>).map(s);
-    return answers.length ? `${first} → ${answers.join(' · ')}` : first;
-  },
-  // Answered, it stays open: the answers are what you said, so the chat shows them.
-  open: true,
+  // Answered, what you said is the line; what it asked and the other options are a click away.
+  summary: (c, r) => answersOf(r).join(', ') || firstLine(s((c.args.questions as any[] | undefined)?.[0]?.question), 80),
+  own: true,
   Body: ({ call, result }) => {
     if (!result) return <p className="muted small">Waiting for your answer below.</p>;
     const qs = (call.args.questions as any[] | undefined) ?? [];
@@ -404,9 +404,18 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   const stopped = running && !awaiting && !turnLive;
   // What it wants to do is the question: show it (an edit as its diff) without a click. A
   // command stays folded: the ask card below shows it, with its description, in full.
-  useEffect(() => {
+  // Answered, a question folds into the line of what you said.
+  const [folded, setFolded] = useState(false);
+  const asked = useRef(false);
+  useLayoutEffect(() => {
     if (awaiting && view !== Shell) setOpen(true);
+    if (asked.current && !awaiting && view === Question) {
+      setOpen(false);
+      setFolded(true);
+    }
+    asked.current = awaiting;
   }, [awaiting, view]);
+  const answered = view === Question && answersOf(result).length > 0;
   const status: Status = awaiting ? 'awaiting' : stopped ? 'stopped' : running ? 'running' : result!.isError ? 'error' : 'done';
   const tests = view === Shell && !call.args.description ? testTarget(command(call)) : null;
   const outcome = tests && status === 'done' ? 'Passed' : STATUS[status];
@@ -418,11 +427,11 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   const summary = tests ?? toolDetail(view.summary(call, result));
   const Body = view.Body ?? Default.Body!;
   return (
-    <div className={`tool ${status} ${open ? 'open' : ''}`}>
+    <div className={`tool ${status} ${open ? 'open' : ''} ${folded ? 'folded' : ''}`}>
       <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setOpen(!open); }} aria-expanded={open}>
         <Mark status={status} />
-        <span className="tool-label">{testLabel || worded(status === 'running' ? view.now : awaiting || stopped ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
-        <span className={`tool-summary ${view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
+        <span className="tool-label">{testLabel || (answered && 'Asked:') || worded(status === 'running' ? view.now : awaiting || stopped ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
+        <span className={`tool-summary ${answered ? 'answers' : view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
         {state && <span className="tool-state">{state}</span>}
         {result?.truncated && <span className="tool-state">trimmed</span>}
         <span className="tool-caret" aria-hidden>
@@ -517,7 +526,7 @@ export function ToolGroup({ steps, results, newest }: { steps: Step[]; results: 
     if (opened.has(s.id) || (newest && i === steps.length - 1)) return false;
     if (!isCall(s)) return true;
     const r = results[s.id];
-    return !!r && !r.running && !r.isError && s.id !== awaiting && !TOOLS[s.name]?.open;
+    return !!r && !r.running && !r.isError && s.id !== awaiting && !TOOLS[s.name]?.open && !TOOLS[s.name]?.own;
   };
   const runs: Step[][] = [];
   steps.forEach((s, i) => {

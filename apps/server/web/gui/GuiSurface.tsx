@@ -657,13 +657,16 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // A question waiting below while you read above: the one button takes you to it instead (SES-02).
   const approval = useRef<HTMLDivElement>(null);
   const [askAway, setAskAway] = useState(false);
+  // The request was on show: answering it, or part of it, leaves you at the end of the conversation.
+  const atAsk = useRef(false);
   const measureAsk = () => {
     const el = scroller.current;
     const ask = approval.current;
     if (!el || !ask) return setAskAway(false);
     const r = room(el);
     const a = ask.getBoundingClientRect();
-    setAskAway(Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) < ASK_SEEN);
+    atAsk.current = Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) >= ASK_SEEN;
+    setAskAway(!atAsk.current);
   };
   const prevHeight = useRef(0);
   const prevFirst = useRef<number | undefined>(undefined);
@@ -936,19 +939,24 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   };
 
   const waiting = w.status === 'waiting' && w.ask;
-  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length]);
-  // A question arriving while you follow the end: one taller than the room shows its top, not its last button.
-  const asked = !!waiting;
+  // A request arriving while you're at the end, or at the one before it, comes fully into view: one taller than
+  // the room by its top, not its last button.
+  const asked = waiting ? (w.askId ?? w.ask!.text) : null;
   useLayoutEffect(() => {
     const el = scroller.current;
     const ask = approval.current;
-    if (!asked || !stick.current || !el || !ask) return;
+    if (!asked) atAsk.current = false;
+    if (!asked || !(stick.current || atAsk.current) || !el || !ask) return;
+    stick.current = true;
+    leaving.current = -Infinity;
+    followEnd();
     const r = room(el);
     const a = ask.getBoundingClientRect();
     if (a.height <= r.bottom - r.top - ASK_SLACK) return;
     stick.current = false;
     el.scrollTop += a.top - r.top - 8;
   }, [asked]);
+  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length]);
   // For a screen reader: working, once, as it starts. That it needs you or finished is said for
   // every session alike, this one too (App, announce.ts).
   const said = turn.kind === 'working' ? 'Working' : '';
@@ -1187,7 +1195,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             Question
           </button>
         ) : (
-          away && (
+          // Never over a request that's on show.
+          away && !waiting && (
             <button key="latest" data-overlay-room="bottom 8" ref={overlayRoom} className={`gui-latest ${unseen ? 'unseen' : ''}`} onWheel={wheelOver} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
               <Icon name="arrow-down" size={16} />
               {unseen && 'New'}
