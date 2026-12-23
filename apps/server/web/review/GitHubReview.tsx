@@ -46,6 +46,8 @@ export function GitHubReviewDialog({
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The head you opened this on: one that arrives while you write isn't what your verdict is about.
+  const [head] = useState(layer.current?.headSha ?? layer.headSha);
   const label = layer.role || `#${layer.pr}`;
   const empty = verdict !== 'APPROVE' && !ids.size && !text.trim();
 
@@ -55,7 +57,7 @@ export function GitHubReviewDialog({
     setBusy(true);
     setError(null);
     try {
-      const out = await api.githubReview(stack.id, layer.pr, { event: verdict, body: text, findingIds: [...ids] });
+      const out = await api.githubReview(stack.id, layer.pr, { event: verdict, body: text, findingIds: [...ids], head });
       if (!out.github.posted) throw new Error(out.github.error ?? 'GitHub did not take the review');
       onPosted(out.stack, out.github.url, verdict);
       onClose();
@@ -73,7 +75,7 @@ export function GitHubReviewDialog({
           <h2>Review {label} on GitHub</h2>
         </header>
         <p className="hint">
-          Straight to its author, on #{layer.pr} at {layer.headSha.slice(0, 7)}: findings with a line go on that line.
+          Straight to its author, on #{layer.pr} at {head.slice(0, 7)}: findings with a line go on that line.
           {own ? ' It’s your own pull request, so GitHub takes only a comment.' : ''}
         </p>
         <div className="verdicts" role="radiogroup" aria-label="Verdict">
