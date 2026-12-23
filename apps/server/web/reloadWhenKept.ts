@@ -1,4 +1,4 @@
-import { hostAnswers, hostBack } from './hostReach.ts';
+import { hostBack, hostUp } from './hostReach.ts';
 import { settleDrafts } from './useDraftSync.ts';
 import { unsent, whenKept } from './unsent.ts';
 
@@ -23,7 +23,7 @@ export async function reloadWhenKept(): Promise<void> {
   addEventListener('pagehide', stamp, { once: true });
   for (;;) {
     await whenKept();
-    if (!(await hostAnswers())) await hostBack();
+    if (!(await hostUp())) await hostBack();
     // Nothing written while it asked, and the last of a message box is with the host.
     else if (!unsent() && (await settleDrafts()) && !unsent()) break;
   }

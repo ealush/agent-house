@@ -12,12 +12,12 @@ const EXEMPT: Record<string, string[]> = {
   'Composer.tsx': ['kept'], // the host, 700 ms after typing stops, and before any reload (useDraftSync.ts)
   'Ended.tsx': ['kept'], // the same
   'NoteText.tsx': ['kept'], // this device, as the page goes at the latest (useNotes.ts, notes.ts)
-  'NotesView.tsx': ['kept'], // the note's title, with it
   'ChatHistory.tsx': ['search'],
   'CommandPalette.tsx': ['search', 'search'],
   'Git.tsx': ['search'], // the branch list's filter; the commit message counts
   'Inbox.tsx': ['search'],
   'PanePicker.tsx': ['search'],
+  'SearchResults.tsx': ['search', 'search'], // from and to
   'Switcher.tsx': ['search'],
   'review/Compose.tsx': ['search'],
 };
@@ -30,4 +30,6 @@ test('only these text boxes let the page load again over what stands in them', (
     if (marks.length) found[f] = marks;
   }
   assert.deepEqual(found, EXEMPT);
+  // Named in unsent.ts itself: a terminal's hidden box, a note's title, the search's hidden box.
+  assert.match(readFileSync(join(web, 'unsent.ts'), 'utf8'), /NOTHING_TO_LOSE = '\[data-unsent\], \.xterm, \.note-title, \.search-proxy';/);
 });

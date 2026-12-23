@@ -9,13 +9,17 @@ import { settleDrafts } from './useDraftSync.ts';
  * the page after its Save names what's saved (`data-saved`): the same words don't count.
  */
 type Field = HTMLInputElement | HTMLTextAreaElement;
+/**
+ * Those, a terminal's own hidden box (what's typed there has gone to it), a note's title, kept with
+ * the note, and the hidden box that opens a phone's keyboard for the search.
+ */
+export const NOTHING_TO_LOSE = '[data-unsent], .xterm, .note-title, .search-proxy';
 const NOT_TEXT = new Set(['checkbox', 'radio', 'file', 'range', 'color', 'hidden', 'button', 'submit', 'reset', 'image']);
 
 /** The text box an event is in, if it's one that can hold words of yours. */
 function boxOf(el: EventTarget | null): Field | null {
   if (!(el instanceof HTMLTextAreaElement) && !(el instanceof HTMLInputElement && !NOT_TEXT.has(el.type))) return null;
-  // A terminal's own hidden box: what's typed there has gone to it.
-  return el.closest('[data-unsent], .xterm') ? null : el;
+  return el.closest(NOTHING_TO_LOSE) ? null : el;
 }
 
 /** Boxes you've been in, with what stood there before. */

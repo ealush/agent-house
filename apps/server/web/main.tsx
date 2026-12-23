@@ -15,7 +15,7 @@ import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
-import { hostAnswers, lazyRetry, reloadComing } from './hostReach.ts';
+import { hostUp, lazyRetry, reloadComing } from './hostReach.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
 import { installTabStops } from './rove.ts';
@@ -60,7 +60,7 @@ window.addEventListener('vite:preloadError', (e) => {
   }
   e.preventDefault();
   if (reloadComing.now) return; // one is on its way already
-  reloadComing.now = hostAnswers();
+  reloadComing.now = hostUp();
   void reloadComing.now.then((up) => {
     if (up) void reloadWhenKept();
     else reloadComing.now = null;
