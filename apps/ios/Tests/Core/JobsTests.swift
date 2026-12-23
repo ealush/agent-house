@@ -290,3 +290,15 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     }
     #expect(plain(JobsModel.clock(hour: 14, minute: 5, locale: Locale(identifier: "en_US"))) == "2:05 PM")
 }
+
+@Test func aClosedOptionsRowNamesOnlyWhatIsNotAsUsual() {
+    var draft = JobDraft(preset: "claude", cwd: "~/code/app")
+    #expect(draft.changedOptions(nil).isEmpty, "a new job has nothing to say")
+    draft.worktree = true
+    draft.retries = 1
+    draft.timeoutMinutes = 30
+    draft.notify = true
+    #expect(draft.changedOptions(nil) == ["Its own worktree", "1 retry", "30 min at most", "Tells your devices"])
+    draft.kind = .send
+    #expect(draft.changedOptions(nil) == ["1 retry", "30 min at most", "Tells your devices"], "a message starts nothing, so it has no worktree")
+}
