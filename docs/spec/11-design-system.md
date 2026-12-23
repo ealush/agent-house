@@ -245,16 +245,17 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   a session in the palette.
 - **The sidebar's rows are one line**, the name and the mark; what was last said is in the Inbox.
   Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
-- **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count.
+- **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count. Over the
+  Inbox's cards they're 15 pt in the text's own color (DS-12).
 - **The line by the Inbox's title** says only what the sections under it don't: "Nothing needs
   you.", and hosts that are offline.
 
 ## DS-11 · What needs you: one open, the rest in line — shipped
 
-- **One request is open**: a card with its answers, the only raised thing in the list. The first
+- **One request is open**: a card with its answers, the only one in plum. The first
   to come in, or the one you tap; it stays open while others come and go, and once it's answered
-  the next takes its place. The others are rows between hairlines: who asks, what in one line, and
-  since when. A review alert is a row that opens its page.
+  the next takes its place. The others are rows: who asks, what in one line, and
+  since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
   Mac, as tall as what it says, no edge. The keyboard's place is a ring on the answer it's at (2 pt
   in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
@@ -277,7 +278,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **`Backticks` are code**: in a question's title, its text and its answers, never drawn as ticks.
 - **Heights**: 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
   the end only with a keyboard.
-- **One way to the rest**: talking it over and the terminal are under *More ways to answer*.
+- **One way to the rest**: talking it over and the terminal are under *More ways to answer*, a small
+  line with a finger's reach; the reach goes into the card's own room, not on top of it.
 - **A question isn't introduced**: no "Asked you" over it.
 - **One count.** The Inbox's tab, the iPad and Mac sidebar and the "Needs you" heading count the
   same things (`HubStore.needsYou`), job decisions and cut-off sessions included.
@@ -296,8 +298,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   hasn't been seen since. The quiet ones are one row, opened by a tap. It starts closed beside a
   sidebar, which lists them anyway, and open where there's none (a phone, an iPad with its sidebar
   hidden).
-- **A request that waits its turn is as findable as the open one**: a 64 pt row between hairlines
-  right under the card, its mark in pink when no agent's mark says who asks, and a chevron.
+- **A request that waits its turn is as findable as the open one**: a 64 pt row
+  right under the open card, on a card of the Inbox's own, its mark in pink when no agent's mark says who asks, and a chevron.
 - **One text edge** (iPad): the title, the headings and every row's name start on one line, 52 pt
   into the list; marks hang to its left (16 in, 24 wide, 20 on a phone, 12 to the words). A phone's title and
   headings stand over the marks. In the open request, what it asks and every answer start under its
@@ -305,9 +307,22 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   only running never takes more room than what's new.
 - **Another device's session** is marked on its own row, a small device and "From iPad"; opening
   it goes on from there. No banner over the list.
-- **Flat**: rows stand on the page with a hairline between two of them, none over or under a
-  group. Only the open request is raised. Finished shows its three newest, then "4 more". An
-  agent's mark has no tile behind it.
+- **A group is a card** (a phone, a narrow window: where the Inbox lies on the ground). 16 pt from the
+  edge, 20 pt corners, its words 16 in; no border, no shadow. Its name stands over it at 15 pt, semibold, in the
+  text's color, 24 from the card before and 8 from its own. Hairlines stand only between two rows of a
+  card, from the names on. The rows fade out under the tab bar.
+- **The card's tone is found, not picked** (`CardTones`): 1.22:1 from the page in a dark palette, white on
+  at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
+  row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
+  rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
+- **A Chief and its workers are one card**: the Chief, right under it a 44 pt line ("7 workers · 1
+  working"), and opened, the workers, 60 pt each, moved in to the Chief's words with a smaller mark. Those
+  at work come first, then those with news, then the ones at rest; who needs you is on top of the Inbox.
+  Closed, the line has the green dot while a worker has news. A worker's second line leaves out the
+  Space and project its Chief's row says.
+- **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
+  stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
+- Finished shows its three newest, then "4 more". An agent's mark has no tile behind it.
 - **One window** (iPad): the sidebar is the system's bar and list, on the ground, with the page
   on the surface beside it and one hairline between them; the page runs edge to edge beside it. No panel is framed
   inside another (split panes keep their frames: several are on screen). New Note, New Session and
@@ -320,7 +335,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One of each**: with the sidebar out, New Session and Search are its own. Without it, the page
   has them: one round New (a tap starts a session, held it offers a note too).
 - **Sessions or Notes** is the system's segmented control, on the title's line.
-- **Search** draws what it finds in the same flat rows. It has no tagline: the field says what it finds.
+- **Search** draws what it finds in flat rows. It has no tagline: the field says what it finds.
 - **Settings** lists its sections by name, one line each.
 
 ## DS-13 · The app's session: one bar, and what was said — shipped

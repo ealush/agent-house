@@ -1,0 +1,58 @@
+#if !SWIFT_PACKAGE && canImport(UIKit)
+import SwiftUI
+import Testing
+import UIKit
+@testable import AgentHubNative
+
+private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
+    let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: [
+        "id": "%\(uid)", "uid": uid, "name": uid, "title": uid, "agent": "claude", "statusSource": "hook", "detail": "Said something",
+        "project": "orbit", "projectPath": "/p/orbit", "status": "idle", "command": "node",
+        "supervision": worker ? ["role": "worker", "managedBy": "chief"] : ["role": "chief"],
+    ] as [String: Any]))
+    return SessionRow(key: uid, host: "studio", isLocal: true, dto: dto)
+}
+
+/// The heights a list really gives its rows, top to bottom: a row's own height is not what's drawn
+/// when the list's insets come on top of it (64 was 80 for a week).
+@MainActor private func heights<Rows: View>(cards: Bool, size: DynamicTypeSize = .large, @ViewBuilder _ rows: () -> Rows) async throws -> [CGFloat] {
+    let list = List { Section { rows() } }.modifier(FlatListStyle()).modifier(InboxCards(on: cards)).environment(\.dynamicTypeSize, size)
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 402, height: 1600)
+    window.rootViewController = UIHostingController(rootView: list)
+    window.isHidden = false
+    defer { window.isHidden = true }
+    window.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(200))
+    func find(_ view: UIView) -> UICollectionView? { view as? UICollectionView ?? view.subviews.lazy.compactMap(find).first }
+    let drawn = try #require(find(window))
+    return drawn.visibleCells.sorted { $0.frame.minY < $1.frame.minY }.map { $0.frame.height.rounded() }
+}
+
+@MainActor private func row(_ session: SessionRow, leads: Bool = false, under: SessionRow? = nil) -> SessionRowView {
+    SessionRowView(row: session, multiHost: false, leads: leads, under: under) {}
+}
+
+@MainActor @Test(.enabled(if: !MacCheck.on)) func anInboxRowIsAsTallAsItSays() async throws {
+    let chief = try session("chief", worker: false), worker = try session("worker"), other = try session("other", worker: false)
+    for cards in [true, false] {
+        let drawn = try await heights(cards: cards) {
+            row(chief, leads: true).inboxRow(CardPlace(first: true, joins: true))
+            row(worker, under: chief).inboxRow(CardPlace(line: .worker))
+            row(other).inboxRow(CardPlace(last: true, line: .words))
+        }
+        #expect(drawn == [InboxView.chiefRow, InboxView.workerRow, InboxView.sessionRow], "cards: \(cards)")
+    }
+    // Search's and Review's rows, which bring their height the same way.
+    #expect(try await heights(cards: false) { row(other).inboxRow() } == [64])
+    // A row that doesn't still has the list's air.
+    #expect(try await heights(cards: false) { Color.clear.frame(height: 40).ahRow() } == [56])
+}
+
+@MainActor @Test(.enabled(if: !MacCheck.on)) func anInboxRowGrowsWithTheText() async throws {
+    let other = try session("other", worker: false)
+    let drawn = try await heights(cards: true, size: .accessibility3) { row(other).inboxRow(.alone) }
+    #expect(try #require(drawn.first) > 100, "the words aren't cut at the largest sizes")
+}
+#endif

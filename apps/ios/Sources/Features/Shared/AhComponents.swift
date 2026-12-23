@@ -403,7 +403,9 @@ extension View {
 
     /// A row on the theme's card (lists on ah's ground), its separators in the theme's hairline.
     /// Off, the row keeps the list's own ground (an iPad sidebar's glass).
-    func ahRow(_ on: Bool = true) -> some View { modifier(AhRowGround(on: on)) }
+    /// `air`: the room over and under it in a flat list, none for a row that brings its own height
+    /// (insets set outside this don't replace it: the innermost win).
+    func ahRow(_ on: Bool = true, air: CGFloat = 8) -> some View { modifier(AhRowGround(on: on, air: air)) }
 }
 
 /// A form in ah's layers: on the page's ground, its rows on the theme's card.
@@ -495,13 +497,14 @@ extension EnvironmentValues {
 
 private struct AhRowGround: ViewModifier {
     let on: Bool
+    let air: CGFloat
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.plainRows) private var plainRows
     func body(content: Content) -> some View {
         if on, plainRows {
             content
-                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                .listRowInsets(EdgeInsets(top: air, leading: 16, bottom: air, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(theme.line)
         } else if on {
@@ -675,9 +678,20 @@ struct DecisionGround: View {
     }
 }
 
+/// The room over and under a decision's card in its list.
+struct DecisionRoom: Equatable {
+    var top: CGFloat = 6
+    var bottom: CGFloat = 6
+}
+
+extension EnvironmentValues {
+    @Entry var decisionRoom = DecisionRoom()
+}
+
 private struct DecisionCard: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.decisionRoom) private var room
 
     private var insets: EdgeInsets {
         #if targetEnvironment(macCatalyst)
@@ -686,7 +700,7 @@ private struct DecisionCard: ViewModifier {
         // On a phone, on the page's margin. An iPad has room for the card to stand out by its own
         // padding, so its mark and words are on the lines of the rows around it.
         let side: CGFloat = sizeClass == .regular ? 0 : 16
-        return EdgeInsets(top: 6, leading: side, bottom: 6, trailing: side)
+        return EdgeInsets(top: room.top, leading: side, bottom: room.bottom, trailing: side)
         #endif
     }
 

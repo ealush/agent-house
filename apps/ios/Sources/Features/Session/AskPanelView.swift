@@ -1244,6 +1244,10 @@ private struct AskSecondaryAction: ViewModifier {
             .tint(theme.text2)
             .frame(minHeight: InboxView.answerRow)
             .contentShape(Rectangle())
+            // A finger's height round one small line stood 40 from the answers and 38 from the card's
+            // edge: it keeps the reach, and takes the card's own room for it.
+            .padding(.top, MacCheck.on ? 0 : -10)
+            .padding(.bottom, MacCheck.on ? 0 : -13)
     }
 }
 

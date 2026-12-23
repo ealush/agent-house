@@ -1,0 +1,165 @@
+import XCTest
+
+/// The Inbox's cards on a phone, by touch, against a demo host (scripts/demo/host.mjs) with a Chief of
+/// Staff whose workers are at work, finished and at rest:
+///
+///     TEST_RUNNER_AH_INBOX=1 TEST_RUNNER_AH_DEMO_ORIGIN=http://127.0.0.1:47691 \
+///     TEST_RUNNER_AH_DEMO_CODE=<scripts/demo/code.mjs> xcodebuild test … \
+///     -only-testing:AgentHubNativeUITests/InboxUITests
+@MainActor
+final class InboxUITests: XCTestCase {
+    private let environment = ProcessInfo.processInfo.environment
+    private var app: XCUIApplication!
+
+    private func launch(_ arguments: [String] = [], family: Bool = true) throws {
+        guard environment["AH_INBOX"] == "1", let origin = environment["AH_DEMO_ORIGIN"], let code = environment["AH_DEMO_CODE"] else {
+            throw XCTSkip("Set TEST_RUNNER_AH_INBOX=1 and a demo host with a Chief of Staff and workers.")
+        }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "the cards are a phone's")
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments += ["-AHFreshWindow", "-AHTouchOnly"] + arguments
+        app.launch()
+        let address = app.textFields["hostAddress"]
+        if address.waitForExistence(timeout: 4) {
+            address.tap()
+            address.typeText(origin)
+            app.textFields["setupCode"].tap()
+            app.textFields["setupCode"].typeText(code)
+            app.buttons["connectHost"].tap()
+            XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing with the demo host")
+        }
+        XCTAssertTrue(app.buttons["New Session"].firstMatch.waitForExistence(timeout: 15), "the Inbox")
+        guard family else { return }
+        // At a large text size its line is made only once it's scrolled to.
+        app.reach(team)
+        XCTAssertTrue(team.exists, "a Chief with workers")
+    }
+
+    private var team: XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'team:'")).firstMatch }
+    /// A row is as wide as the list; its words are what's moved in.
+    private func words(_ row: XCUIElement) -> CGRect { row.staticTexts.firstMatch.frame }
+    /// The rows that say they're under this Chief, from the top, as VoiceOver meets them.
+    private var workers: [XCUIElement] {
+        let chief = team.identifier.dropFirst("team:".count)
+        return sessions.filter { $0.label.contains("Worker of \(chief).") }
+    }
+    private var sessions: [XCUIElement] { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:'")).allElementsBoundByIndex }
+
+    private func keep(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// The Chief, the line under it and the workers follow one another with nothing between, the
+    /// workers moved in, at work before news before rest.
+    func testAChiefAndItsWorkersAreOneCard() throws {
+        try launch()
+        let chief = app.buttons["session:" + team.identifier.dropFirst("team:".count)].firstMatch
+        XCTAssertEqual(team.value as? String, "Collapsed")
+        XCTAssertEqual(chief.frame.maxY, team.frame.minY, accuracy: 1, "its workers' line right under it")
+        XCTAssertGreaterThanOrEqual(team.frame.height, 44, "a finger's height")
+        let count = try XCTUnwrap(Int(team.label.prefix { $0.isNumber }), team.label)
+        team.tap()
+        XCTAssertEqual(team.value as? String, "Expanded")
+        Thread.sleep(forTimeInterval: 0.6)
+        keep("family")
+        let workers = workers
+        XCTAssertGreaterThan(workers.count, 1)
+        XCTAssertLessThanOrEqual(workers.count, count)
+        XCTAssertEqual(workers.map(\.frame.minY), workers.map(\.frame.minY).sorted(), "read in the order they stand")
+        let first = workers[0].identifier
+        var last = team.frame.maxY
+        for worker in workers {
+            XCTAssertEqual(worker.frame.minY, last, accuracy: 1, "\(worker.identifier) follows on the same card")
+            XCTAssertEqual(worker.frame.height, 60, accuracy: 1, worker.identifier)
+            XCTAssertGreaterThan(words(worker).minX, words(chief).minX + 16, "\(worker.identifier) is moved in")
+            last = worker.frame.maxY
+        }
+        let ranks = workers.map { worker in worker.label.contains(", working.") ? 0 : worker.label.contains(", idle.") ? 2 : 1 }
+        XCTAssertEqual(ranks, ranks.sorted(), "at work, then news, then at rest: \(workers.map(\.label))")
+        team.tap()
+        XCTAssertEqual(team.value as? String, "Collapsed")
+        XCTAssertTrue(app.buttons[first].waitForNonExistence(timeout: 3), "folded away")
+    }
+
+    /// Swipes and the long press still work on a row that is a piece of a card.
+    func testARowKeepsItsSwipesAndItsMenu() throws {
+        try launch()
+        team.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        // By its name: the rows move while it's swiped.
+        let worker = app.buttons[try XCTUnwrap(workers.first).identifier].firstMatch
+        worker.swipeLeft(velocity: .slow)
+        XCTAssertTrue(app.buttons["Terminate"].firstMatch.waitForExistence(timeout: 3), "Terminate, swiped left")
+        keep("swiped-left")
+        team.tap()
+        XCTAssertTrue(app.buttons["Terminate"].firstMatch.waitForNonExistence(timeout: 3))
+        if team.value as? String == "Collapsed" { team.tap() }
+        worker.swipeRight(velocity: .slow)
+        XCTAssertTrue(app.buttons["Pin"].firstMatch.waitForExistence(timeout: 3), "Pin, swiped right")
+        keep("swiped-right")
+        app.swipeUp(velocity: .slow)
+        app.reach(worker)
+        worker.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Copy Link"].firstMatch.waitForExistence(timeout: 5), "its menu")
+        keep("menu")
+        app.buttons["Open"].firstMatch.tap()
+        XCTAssertTrue(team.waitForNonExistence(timeout: 8), "opened from its menu")
+    }
+
+    func testTheQuietOnesFold() throws {
+        try launch()
+        let quiet = app.descendants(matching: .any)["inbox-quiet"].firstMatch
+        app.reach(quiet)
+        XCTAssertEqual(quiet.value as? String, "Expanded", "a phone has no sidebar that lists them")
+        let before = sessions.count
+        quiet.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(quiet.value as? String, "Collapsed")
+        XCTAssertLessThan(sessions.count, before)
+        keep("quiet-folded")
+        quiet.tap()
+        XCTAssertEqual(quiet.value as? String, "Expanded")
+    }
+
+    /// At the largest text the rows grow with their words and stay on the screen.
+    func testLargeTextStaysOnItsCard() throws {
+        try launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        let width = app.windows.firstMatch.frame.width
+        team.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        keep("large-text")
+        XCTAssertGreaterThan(team.frame.height, 44)
+        for row in sessions where row.frame.height > 0 {
+            XCTAssertGreaterThan(row.frame.height, 80, row.identifier)
+            for text in row.staticTexts.allElementsBoundByIndex where text.frame.width > 0 {
+                XCTAssertGreaterThanOrEqual(text.frame.minX, 31, "\(row.identifier): \(text.label)")
+                XCTAssertLessThanOrEqual(text.frame.maxX, width - 31, "\(row.identifier): \(text.label)")
+            }
+        }
+    }
+
+    /// How a long Inbox scrolls, in numbers to compare with another build's: hitches while it's flung
+    /// down and up again. It fails only if the list doesn't move. Put thirty quiet sessions on the host.
+    func testScrollingIsMeasured() throws {
+        try launch(family: false)
+        let quiet = app.descendants(matching: .any)["inbox-quiet"].firstMatch
+        app.reach(quiet)
+        guard let count = Int(quiet.label.prefix { $0.isNumber }), count >= 20 else { throw XCTSkip("too few quiet sessions to scroll") }
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        let before = sessions.map(\.identifier)
+        measure(metrics: [XCTHitchMetric(application: app), XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTCPUMetric(application: app)], options: options) {
+            app.swipeUp(velocity: .fast)
+            app.swipeUp(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+            app.swipeUp(velocity: .fast)
+        }
+        XCTAssertNotEqual(before, sessions.map(\.identifier), "it didn't scroll")
+        // Back at the top for whoever comes next.
+        for _ in 0..<4 { app.swipeDown(velocity: .fast) }
+    }
+}

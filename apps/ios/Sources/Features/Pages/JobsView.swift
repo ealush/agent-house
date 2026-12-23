@@ -367,7 +367,8 @@ struct NoticesSection: View {
 
     var body: some View {
         Section {
-            ForEach(notices.ordered) { notice in
+            let ordered = notices.ordered
+            ForEach(ordered) { notice in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: notice.needsAttention ? "flag.fill" : "bell")
                         .foregroundStyle(notice.needsAttention ? theme.accent : theme.muted).accessibilityHidden(true)
@@ -387,10 +388,10 @@ struct NoticesSection: View {
                     }
                 }
                 .accessibilityElement(children: .contain)
-                .ahRow()
+                .inboxRow(CardPlace(ordered.firstIndex { $0.id == notice.id } ?? 0, of: ordered.count), air: 8)
             }
         } header: {
-            AhSectionHeader(title: "Notices", count: notices.count)
+            InboxHeading(title: "Notices", count: notices.count)
         }
     }
 
