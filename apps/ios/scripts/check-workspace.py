@@ -193,7 +193,17 @@ def check(port_kit: Path | None) -> list[str]:
     for swift in sorted((ROOT / "Sources").rglob("*.swift")):
         for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
             if "GlassEffectContainer" in line.split("//")[0]:
-                problems.append(f"{swift.relative_to(ROOT)}:{n}: a menu in a GlassEffectContainer loses choices; give each piece its own glassEffect")
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: a menu in a GlassEffectContainer loses choices; give each piece its own ahGlass")
+
+    # Glass is all the system draws of a control in it: gone, the control has no shape and the text
+    # scrolled under it reads through. The helpers in Floating.swift put a ground there.
+    bare = re.compile(r"\.glassEffect\(|buttonStyle\(\.glass\)")
+    for swift in sorted((ROOT / "Sources").rglob("*.swift")):
+        if swift.name == "Floating.swift":
+            continue
+        for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+            if bare.search(line.split("//")[0]):
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: bare glass has no edge when it isn't drawn; use ahGlass or ahGlassButton (Shared/Floating.swift)")
 
     # Package.swift compiles these on Linux too, where Apple's frameworks aren't. A Mac builds a
     # stray one without a word, so it's named here. What only an Apple platform has goes under #if.

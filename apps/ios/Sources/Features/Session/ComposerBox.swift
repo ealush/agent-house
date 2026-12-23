@@ -306,7 +306,7 @@ struct ComposerBox<Action: View>: View {
             .padding(.horizontal, 6)
             .padding(.bottom, cornerInset(for: sendSize.height))
         }
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .ahGlass(in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         .glassEffectID("field", in: glass)
         .overlay { ThinkingBorder(corner: corner, active: role.working) }
         // A file held over the box: the box says it will take it.

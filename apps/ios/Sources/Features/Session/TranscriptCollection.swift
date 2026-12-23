@@ -199,7 +199,7 @@ struct TranscriptCollection: View {
                             .foregroundStyle(emphasized ? theme.accentInk : theme.text2)
                             .padding(.horizontal, waiting ? (MacCheck.on ? 14 : 16) : 0)
                             .frame(minWidth: MacCheck.on ? 32 : 40, minHeight: MacCheck.on ? 32 : 40)
-                            .glassEffect(emphasized ? .regular.tint(theme.accentStrong).interactive() : .regular.interactive(), in: Capsule())
+                            .ahGlass(interactive: true, fill: emphasized ? theme.accentStrong : nil, in: Capsule())
                                 .touchTarget()
                         }
                         .buttonStyle(.ahPress)
@@ -1233,7 +1233,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         let block = cell.convert(place ?? cell.bounds, to: window)
         let room = collectionView.convert(collectionView.bounds.inset(by: collectionView.adjustedContentInset), to: window)
         let session = self.session
-        let overlay = ReactionOverlay(in: window, block: block, room: room, tint: theme.uiAccent, pick: { [weak self] reaction in
+        let overlay = ReactionOverlay(in: window, block: block, room: room, theme: theme, pick: { [weak self] reaction in
             // Sent past the box, as your message; the transcript goes to it.
             guard session.composer.react(to: quoted, with: reaction, working: session.working) else { return }
             self?.toEnd(animated: true)

@@ -1243,6 +1243,9 @@ struct LayerView: View {
                 // Another layer opens at its top, not wherever the last one was read to.
                 .id(layer.pr)
                 .transition(.opacity)
+                // Its buttons have a ground of their own: no blurred box under them, which the system
+                // lays behind a bar with no glass in it.
+                .scrollEdgeEffectHidden(!MacCheck.on, for: .bottom)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     VStack(spacing: 8) {
                         // Out of reach, the page stays as it was last read, and says so: it
@@ -2088,7 +2091,7 @@ struct LayerView: View {
             lineBarRow(layer, path, number, line, titles: false)
         }
         .padding(6)
-        .glassEffect(.regular, in: Capsule())
+        .ahGlass(in: Capsule())
     }
 
     private func lineBarRow(_ layer: Layer, _ path: String, _ number: Int, _ line: DiffLine, titles: Bool) -> some View {
@@ -2109,7 +2112,7 @@ struct LayerView: View {
             } label: {
                 lineAction("Ask", "sparkles", titles: titles)
             }
-            .buttonStyle(.glass)
+            .ahGlassButton()
             .accessibilityLabel("Ask the Reviewer About L\(String(number))")
             .accessibilityIdentifier("line-ask")
             // Queue is the one to reach for (a finding kept with the review, sent with the rest);
@@ -2120,8 +2123,7 @@ struct LayerView: View {
             } label: {
                 lineAction("Queue", "flag.fill", titles: titles).foregroundStyle(theme.accentInk)
             }
-            .buttonStyle(.glassProminent)
-            .tint(theme.accentStrong)
+            .ahGlassButton(prominent: true, tint: theme.accentStrong)
             .accessibilityLabel("Queue a Finding on L\(String(number))")
             .accessibilityIdentifier("line-queue")
             Button {
@@ -2130,7 +2132,7 @@ struct LayerView: View {
             } label: {
                 lineAction("Send", "paperplane", titles: titles)
             }
-            .buttonStyle(.glass)
+            .ahGlassButton()
             .accessibilityLabel("Send L\(String(number)) to the Session Now")
             .accessibilityIdentifier("line-send")
             Button {
@@ -2138,7 +2140,7 @@ struct LayerView: View {
             } label: {
                 Image(systemName: "xmark").font(.ah(.subheadline).weight(.semibold)).frame(width: 20, height: 20)
             }
-            .buttonStyle(.glass)
+            .ahGlassButton(in: Circle())
             .buttonBorderShape(.circle)
             .accessibilityLabel("Let go of the line")
         }
@@ -2198,7 +2200,7 @@ struct LayerView: View {
                 }
             }
         }
-        .buttonStyle(.glass)
+        .ahGlassButton(in: Circle())
         .buttonBorderShape(.circle)
         .accessibilityLabel("Open Reviewer Chat")
 
@@ -2219,7 +2221,7 @@ struct LayerView: View {
                 .font(.ah(.subheadline).weight(.semibold))
                 .padding(.vertical, 6)
             }
-            .buttonStyle(.glass)
+            .ahGlassButton()
             .accessibilityIdentifier(author ? "review-on-github" : "send-to-session")
             .accessibilityLabel(author ? (layer.open > 0 ? "Request Changes on GitHub, \(layer.open) open" : "Review on GitHub") : openCount > 0 ? "Send \(openCount) findings to session" : "Send feedback to session")
         }
@@ -2233,7 +2235,7 @@ struct LayerView: View {
                 .font(.ah(.subheadline).weight(.semibold))
                 .padding(.vertical, 6)
             }
-            .buttonStyle(.glass)
+            .ahGlassButton()
             .accessibilityLabel("Next layer, \(next.name)")
         }
         more(layer, confidence)
@@ -2417,7 +2419,7 @@ struct LayerView: View {
         #if targetEnvironment(macCatalyst)
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
         #else
-        .buttonStyle(.glass)
+        .ahGlassButton(in: Circle())
         .buttonBorderShape(.circle)
         #endif
         .accessibilityLabel("More for \(layer.name)")
@@ -2477,14 +2479,14 @@ private struct DecisionButton: ViewModifier {
         #if targetEnvironment(macCatalyst)
         if routine { content.buttonStyle(MacRaisedStyle()) } else { content.ahFilled() }
         #else
-        content.buttonStyle(.glassProminent).tint(tint)
+        content.ahGlassButton(prominent: true, tint: tint)
         #endif
     }
 }
 
 private struct DecisionNote: ViewModifier {
     func body(content: Content) -> some View {
-        if MacCheck.on { content.fixedSize() } else { content.frame(maxWidth: .infinity, minHeight: 44).glassEffect(.regular, in: Capsule()) }
+        if MacCheck.on { content.fixedSize() } else { content.frame(maxWidth: .infinity, minHeight: 44).ahGlass(in: Capsule()) }
     }
 }
 

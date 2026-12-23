@@ -549,10 +549,10 @@ struct NoteCompareSheet: View {
                                 .padding()
                         }
                         VStack(spacing: 8) {
-                            Button { resolve(.keepBoth) } label: { Text("Keep Both").frame(maxWidth: .infinity) }.buttonStyle(.glassProminent)
+                            Button { resolve(.keepBoth) } label: { Text("Keep Both").frame(maxWidth: .infinity) }.ahGlassButton(prominent: true)
                             HStack {
-                                Button { resolve(.keepMine) } label: { Text("Keep This Device’s").frame(maxWidth: .infinity) }.buttonStyle(.glass)
-                                Button { resolve(.keepTheirs) } label: { Text(theirs.deleted ? "Let It Go" : "Keep the Other").frame(maxWidth: .infinity) }.buttonStyle(.glass)
+                                Button { resolve(.keepMine) } label: { Text("Keep This Device’s").frame(maxWidth: .infinity) }.ahGlassButton()
+                                Button { resolve(.keepTheirs) } label: { Text(theirs.deleted ? "Let It Go" : "Keep the Other").frame(maxWidth: .infinity) }.ahGlassButton()
                             }
                         }
                         .padding()

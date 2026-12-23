@@ -800,7 +800,7 @@ struct NewSessionScreen: View {
                 Image(systemName: "xmark").font(.ah(.body).weight(.semibold)).frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Circle())
+            .ahGlass(interactive: true, in: Circle())
             .accessibilityLabel("Close New Session")
             VStack(alignment: .leading, spacing: 1) {
                 Text("New Session").font(.ah(.headline))
@@ -1193,7 +1193,7 @@ struct NewSessionScreen: View {
         .contentShape(Rectangle())
         .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
         #else
-        .glassEffect(danger ? .regular.tint(theme.danger.opacity(0.22)).interactive() : .regular.interactive(), in: Capsule())
+        .ahGlass(tint: danger ? theme.danger.opacity(0.22) : nil, interactive: true, quiet: true, in: Capsule())
         .contentShape(Capsule())
         .ahHover(mac: Capsule())
         #endif

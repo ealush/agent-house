@@ -378,7 +378,7 @@ private struct NoteConflictBar: View {
                 .foregroundStyle(theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            Button("Compare…") { scene.sheet = .noteCompare(id) }.buttonStyle(.glassProminent)
+            Button("Compare…") { scene.sheet = .noteCompare(id) }.ahGlassButton(prominent: true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -445,7 +445,7 @@ private struct NoteBar: View {
                 DictationPending(dictation: doc.dictation)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .ahGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .padding(.horizontal, 4)
                     .transition(.opacity)
             }
@@ -548,7 +548,7 @@ private struct NoteBar: View {
 }
 
 private struct NoteBarGround: ViewModifier {
-    func body(content: Content) -> some View { content.glassEffect(.regular.interactive(), in: Capsule()) }
+    func body(content: Content) -> some View { content.ahGlass(interactive: true, in: Capsule()) }
 }
 
 /// A Mac's note has no + over its words: its menu and ⌥⌘A open what Attach does.

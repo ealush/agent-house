@@ -105,5 +105,8 @@ func aPlattersGroundIsSolidAndItsEdgeShows(_ palette: ThemePalette) {
         #expect(contrast(palette.platterEdge(contrast: false), on) >= 1.3)
         #expect(contrast(palette.platterEdge(contrast: true), on) >= 3)
     }
+    // The small ones' softer edge still shows on the page, and Increase Contrast makes it as strong.
+    #expect(contrast(palette.platterEdge(contrast: false, quiet: true), palette.background) >= 1.15)
+    #expect(palette.platterEdge(contrast: true, quiet: true) == palette.platterEdge(contrast: true))
 }
 #endif

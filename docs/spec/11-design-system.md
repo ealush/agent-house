@@ -90,8 +90,13 @@ ground, pink cursor) use the same values.
   swells (1.08) and springs back. Never put a view-transition-name, filter,
   opacity or mask on a glass element's ancestor (it stops the blur).
 - **In the app, what floats over content is the system's glass** on iPhone and iPad: toasts, nudges,
-  notices, dictation's cues, the terminal's state, the maximized pane's badge (`floats(in:)`). It has
-  its own edge and depth, so no line or shadow is drawn around it. An error leads with its glyph.
+  notices, dictation's cues, the terminal's state, the maximized pane's badge (`floats(in:)`). An
+  error leads with its glyph.
+- **That glass always has a ground of ours** on iPhone and iPad (`ahGlass`, `ahGlassButton`): the raised
+  tone (light: the surface) with a 1 pt edge (softer on option chips and suggestions), stronger with
+  Increase Contrast, or the fill of a prominent button. So the composer, its chips, a page's floating buttons and the notices keep their
+  shape if the glass isn't drawn, and nothing scrolled under them reads through. No other line or
+  shadow is drawn around them. Buttons in the system's bar at the top keep the system's glass.
   Each piece is glass of its own, never in a shared `GlassEffectContainer`: a menu's button in one
   loses the choices that lie over it.
 - **Elevation**: two steps (`--elev-1` menus, popovers, toasts; `--elev-2`

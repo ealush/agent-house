@@ -825,7 +825,7 @@ struct ComposerFloat: View {
             // In the order written, wherever the menu opens.
             .menuOrder(.fixed)
             .tint(.primary)
-            .glassEffect(.regular.interactive(), in: Circle())
+            .ahGlass(interactive: true, in: Circle())
             .accessibilityLabel("Panels")
         }
     }
@@ -1267,7 +1267,7 @@ struct SettingChipLabel<Badge: View>: View {
         .padding(.horizontal, value == nil ? 10 : 11)
         .frame(minWidth: height, minHeight: height)
         // Glass like the box they float over, so they read as part of it, out for a moment.
-        .glassEffect(danger ? .regular.tint(theme.danger.opacity(0.22)).interactive() : .regular.interactive(), in: Capsule())
+        .ahGlass(tint: danger ? theme.danger.opacity(0.22) : nil, interactive: true, quiet: true, in: Capsule())
         .contentShape(Capsule())
         // A pointer finds every chip, the menus' too.
         .ahHover(mac: Capsule())
@@ -1333,7 +1333,7 @@ struct SuggestionList: View {
             .onChange(of: index) { _, i in proxy.scrollTo(i) }
         }
         // The composer's glass and its corners, so the list reads as the box opening upward.
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .ahGlass(quiet: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Suggestions")
         .accessibilityIdentifier("suggestions")
@@ -2569,7 +2569,7 @@ struct QueueTrayView: View {
             }
             .padding(.bottom, 4)
             // The composer's glass, warmed with the accent: these are yours, waiting their turn.
-            .glassEffect(.regular.tint(theme.accent.opacity(0.06)), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .ahGlass(tint: theme.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             // Folding and unfolding, the rows fade inside the tray as it closes onto the box or
             // grows out of it: unclipped, they went with the line above as it moved, over the
             // box and below it.

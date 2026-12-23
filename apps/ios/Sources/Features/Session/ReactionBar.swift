@@ -12,7 +12,8 @@ final class ReactionOverlay: UIView {
     private static let size = CGSize(width: 44, height: 44)
     private static let inset: CGFloat = 5
 
-    private let bar = UIVisualEffectView(effect: UIGlassEffect())
+    private let bar = UIView()
+    private let glass = UIVisualEffectView(effect: UIGlassEffect())
     private let wash = UIView()
     private var buttons: [UIButton] = []
     private let pick: (Reaction) -> Void
@@ -20,7 +21,7 @@ final class ReactionOverlay: UIView {
     private(set) var isDismissed = false
 
     /// `block`: where the block is, in the window; `room`: what of the transcript shows, in the window.
-    init(in window: UIWindow, block: CGRect, room: CGRect, tint: UIColor, pick: @escaping (Reaction) -> Void, gone: @escaping () -> Void) {
+    init(in window: UIWindow, block: CGRect, room: CGRect, theme: Theme, pick: @escaping (Reaction) -> Void, gone: @escaping () -> Void) {
         self.pick = pick
         self.gone = gone
         super.init(frame: window.bounds)
@@ -29,7 +30,7 @@ final class ReactionOverlay: UIView {
 
         // The block lit, as the web's `.reacting`: a wash a little past its words.
         wash.frame = block.insetBy(dx: -6, dy: -3)
-        wash.backgroundColor = tint.withAlphaComponent(0.14)
+        wash.backgroundColor = theme.uiAccent.withAlphaComponent(0.14)
         wash.layer.cornerRadius = 8
         wash.layer.cornerCurve = .continuous
         wash.isUserInteractionEnabled = false
@@ -43,7 +44,12 @@ final class ReactionOverlay: UIView {
         let above = block.minY - height - 8
         let y = above >= room.minY + 4 ? above : min(block.maxY + 8, room.maxY - height - 4)
         bar.frame = CGRect(x: x, y: y, width: width, height: height)
-        bar.cornerConfiguration = .capsule()
+        let ground = GlassGroundView(frame: bar.bounds)
+        ground.paint(theme)
+        glass.frame = bar.bounds
+        glass.cornerConfiguration = .capsule()
+        ground.lie(on: glass)
+        bar.addSubview(glass)
         bar.accessibilityLabel = "React"
         bar.accessibilityIdentifier = "reactions"
         addSubview(bar)
@@ -66,7 +72,7 @@ final class ReactionOverlay: UIView {
                     button.transform = pressed ? CGAffineTransform(scaleX: 1.3, y: 1.3) : .identity
                 }
             }
-            bar.contentView.addSubview(button)
+            glass.contentView.addSubview(button)
             buttons.append(button)
         }
     }
