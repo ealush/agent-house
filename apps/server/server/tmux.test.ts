@@ -3,29 +3,26 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { livePath, codexInput, pendingInput, allRows, wholeRows } from './tmux.ts';
+import { livePath, codexInput, pendingInput, allRows, wholeRows, END, SEP } from './tmux.ts';
 
 const dialogs = fileURLToPath(new URL('./fixtures/question-dialog', import.meta.url));
 
 test('a list cut anywhere is not a list: only whole rows are read', () => {
-  const rows = [['a', '@1', 'Séance', '/tmp/a', 'uid-1', '41'], ['b', '@2', '', '/tmp/two\nlines', 'uid-2', '41']];
-  // tmux before 3.5 writes its control characters out.
-  for (const [sep, end] of [['\x1f', '\x1e'], ['\\037', '\\036']]) {
-    const lines = rows.map((r) => Buffer.from(`${r.join(sep)}${end}\n`));
-    const all = Buffer.concat(lines);
-    assert.deepEqual(wholeRows(all.toString(), 6), rows, 'whole, with a line break inside a value');
-    // Every byte: between and inside fields, inside the é, inside the last number, before the last line break.
-    for (let n = 0; n < all.length; n++) {
-      // Except where the first row ends: that's allRows' to tell.
-      if (n !== lines[0].length) assert.equal(wholeRows(all.subarray(0, n).toString(), 6), null, `${n} of ${all.length} bytes`);
-    }
-    // The first row's end missing, the second whole. (Cut inside its first field the two read as
-    // one: a row too few, allRows' again.)
-    for (let n = 1 + sep.length; n < lines[0].length - 1; n++) {
-      for (const nl of ['', '\n']) {
-        const cut = Buffer.concat([lines[0].subarray(0, n), Buffer.from(nl), lines[1]]).toString();
-        assert.equal(wholeRows(cut, 6), null, `first row cut at ${n}`);
-      }
+  const rows = [['a', '@1', 'Séance', '/tmp/a', 'uid-1', '41'], ['b', '@2', '', '/tmp/two\nlines\x1f\x1e\n', 'uid-2', '41']];
+  const lines = rows.map((r) => Buffer.from(`${r.join(SEP)}${END}\n`));
+  const all = Buffer.concat(lines);
+  assert.deepEqual(wholeRows(all.toString(), 6), rows, 'whole, whatever is inside a value');
+  // Every byte: between and inside fields, inside the é, inside the last number, before the last line break.
+  for (let n = 0; n < all.length; n++) {
+    // Except where the first row ends: that's allRows' to tell.
+    if (n !== lines[0].length) assert.equal(wholeRows(all.subarray(0, n).toString(), 6), null, `${n} of ${all.length} bytes`);
+  }
+  // The first row's end missing, the second whole. (Cut inside its first field the two read as
+  // one: a row too few, allRows' again.)
+  for (let n = 1 + SEP.length; n < lines[0].length - 1; n++) {
+    for (const nl of ['', '\n']) {
+      const cut = Buffer.concat([lines[0].subarray(0, n), Buffer.from(nl), lines[1]]).toString();
+      assert.equal(wholeRows(cut, 6), null, `first row cut at ${n}`);
     }
   }
 });

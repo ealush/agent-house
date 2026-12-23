@@ -3,7 +3,7 @@
 // the app can crash or restart without losing anything.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -11,28 +11,27 @@ import { tmpdir } from 'node:os';
 import { imagePieces } from './imagePaths.ts';
 
 const run = promisify(execFile);
-const SEP = '\x1f';
-
 /**
- * Splits one line of `-F` output. tmux ≥ 3.5 prints the separator raw (with `-u`,
- * whatever the locale); older releases (3.4, as shipped by Ubuntu LTS) escape
- * control characters in output, so it arrives as the four characters "\037". Values
- * are escaped the same way, so splitting on the escaped form is unambiguous there too.
+ * What parts the fields of a `-F` list, and what ends each row before its line break. New for
+ * each run of ah, so no value can hold them: a folder's name, a title or a user option may
+ * have any character in it, control characters and line breaks too, and one odd window must
+ * not spoil the list of all the others. In plain letters, since tmux before 3.5 writes control
+ * characters out as "\037".
  */
-export function fields(line: string): string[] {
-  return line.includes(SEP) ? line.split(SEP) : line.split('\\037');
-}
+const mark = randomBytes(6).toString('hex');
+export const SEP = `~${mark}~`;
+export const END = `~${mark}.`;
 
-/** Ends a row of `-F` output, before its line break: without it, the row was cut short. */
-const END = '\x1e';
+/** Splits one row of a list asked for with SEP between its fields. */
+export const fields = (row: string): string[] => row.split(SEP);
 
 /**
  * The rows of a list asked for as `<fields joined by SEP><END>`, or null unless every one is
  * whole. tmux's answer sometimes comes back with the end of a line, or of everything, missing
- * (a Mac, tmux 3.8a, 2026-12-23; why isn't known). A line break inside a value stays in it.
+ * (a Mac, tmux 3.8a, 2026-12-23; why isn't known).
  */
 export function wholeRows(out: string, width: number): string[][] | null {
-  const parts = out.split(out.includes(END) ? `${END}\n` : '\\036\n');
+  const parts = out.split(`${END}\n`);
   // Nothing after the last row; tmux never answers with no rows (an empty server is an error).
   if (parts.pop() !== '' || !parts.length) return null;
   const rows = parts.map(fields);
@@ -183,7 +182,7 @@ export async function listWindows(): Promise<RawWindow[]> {
     if (!whole) whole = read((out = await list()));
     if (!whole) {
       // Only counts: names, folders and what agents are asked are in it.
-      const n = out.split('\n').filter(Boolean).map((line) => fields(line).length).find((n) => n !== WINDOW_FIELDS.length);
+      const n = out.split(`${END}\n`).filter(Boolean).map((row) => fields(row).length).find((n) => n !== WINDOW_FIELDS.length);
       throw new Error(`tmux's window list came back cut short, twice: ${n === undefined ? 'rows are missing' : `${n} fields in a row of ${WINDOW_FIELDS.length}`}, ${out.length} characters in all`);
     }
   } catch (err) {

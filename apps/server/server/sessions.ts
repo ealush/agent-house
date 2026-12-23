@@ -738,13 +738,8 @@ export function buildWindows(config: Config, viewerMap: Map<string, string[]>, r
 
 async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>): Promise<WindowView[]> {
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
-  // A window without a uid that a running session is in keeps that session's: a new one would
-  // end it, and its conversation and queue with it. The same window is the same id on the same
-  // tmux server, which never gives one out twice; or, after ah restarted, also made at the same time.
   const server = serverSeen().pid;
   const sameServer = server > 0 && server === lastRead;
-  const running = (w: RawWindow) =>
-    registry.all().find((r) => r.lifecycle === 'live' && r.tmux?.windowId === w.windowId && (sameServer || (w.createdAt > 0 && r.createdAt === w.createdAt)))?.id;
   const procs = await withArgv(tree, raw.map((w) => w.panePid));
   const forkCounts = new Map<string, number>();
   for (const r of registry.all()) {
@@ -841,7 +836,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let uid = w.uid;
       if (!uid && (launching.has(w.windowId) || [...launching].some((x) => !x.startsWith('@')))) return null;
       if (!uid) {
-        uid = running(w) ?? registry.freshId();
+        // One a running session is in keeps that session's uid: a new one would end the session,
+        // and its conversation and queue with it.
+        uid = registry.inWindow(w, sameServer) ?? registry.freshId();
         await setWindowOption(w.windowId, '@ah-uid', uid).catch(() => {});
       }
       alive.add(uid);

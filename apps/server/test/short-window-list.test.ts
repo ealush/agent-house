@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +22,7 @@ function shortTmux() {
     `#!/bin/sh
 case " $* " in *" list-windows "*) ;; *) exec '${real}' "$@" ;; esac
 all='${bin}'/all.$$
+printf '%s' "$*" > '${bin}/asked'
 '${real}' "$@" > "$all" || { rc=$?; rm -f "$all"; exit $rc; }
 if [ -e '${bin}/half' ] && rm '${bin}/skip' 2>/dev/null; then
   cat "$all"
@@ -42,6 +43,8 @@ mv "$all" '${bin}/whole'
     bin,
     /** The last list, whole. */
     whole: () => readFileSync(join(bin, 'whole')),
+    /** What parts the fields, from the list ah asked for. */
+    sep: () => /#\{session_name\}(.+?)#\{session_id\}/.exec(readFileSync(join(bin, 'asked'), 'utf8'))![1],
     cuts,
     cut(from: number, to?: number) {
       writeFileSync(join(bin, 'cut.new'), `${from} ${to ?? ''}\n`);
@@ -98,15 +101,17 @@ test('a window list cut short changes nothing: same uid, conversation and queue'
     // The first agent's row, where each of its fields starts, and the middle of the é in its name.
     const row = list.indexOf(10) + 1;
     const end = list.indexOf(10, row);
-    const starts = [row, ...[...list.entries()].filter(([i, c]) => i >= row && i < end && c === 0x1f).map(([i]) => i + 1)];
+    const sep = short.sep();
+    const starts = [row];
+    for (let i; (i = list.indexOf(sep, starts.at(-1))) >= 0 && i < end; ) starts.push(i + sep.length);
     assert.ok(starts.length >= 25, `the row has its fields (${starts.length})`);
     const letter = list.indexOf(Buffer.from('é')) + 1;
     assert.ok(letter > row && letter < end, 'its name has a letter of two bytes');
     const at: [string, number, number?][] = [
       // The rest of its row is missing, the next one is whole. (server/tmux.test.ts tries every byte.)
       ['its row ends inside a letter', letter, end],
-      ['its row ends before its uid', starts[16] - 1, end],
-      ['its row ends before its conversation', starts[20] - 1, end],
+      ['its row ends before its uid', starts[16] - sep.length, end],
+      ['its row ends before its conversation', starts[20] - sep.length, end],
       // Everything from there on is missing.
       ['all ends with its row', end],
       // Only whole rows: the next agent's is missing.
@@ -128,13 +133,41 @@ test('a window list cut short changes nothing: same uid, conversation and queue'
     }
     // Short every other time: the second look is whole, so what's new still shows.
     writeFileSync(join(short.bin, 'half'), '');
-    short.cut(starts[16] - 1, end);
+    short.cut(starts[16] - sep.length, end);
     ah.tmux('rename-window', '-t', b.id, 'Séance 2');
     await until(async () => (await state()).windows[2]?.title === 'Séance 2' || (await state()).windows[2]?.name === 'Séance 2', 10_000, 'the new name, from the second look');
     short.mend();
     await same('short every other time');
   } finally {
     short.mend();
+    await cleanup(ah);
+  }
+});
+
+test("a window whose folder has a name like a list's own marks is read like any other, and so are the rest", { timeout: 60_000 }, async () => {
+  const ah = await startAh({ auth: { mode: 'off' } });
+  try {
+    const state = async () => (await http(ah, 'GET', '/api/state')).json();
+    const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'shell', cwd: `${ah.dir}/files` } });
+    assert.equal(made.status, 201, made.body);
+    const before = (await state()).windows.map((w: any) => w.uid);
+    const names = ['a\x1fb', 'a\x1e\nb', 'a\\037b\\036'];
+    for (const [i, name] of names.entries()) {
+      const dir = join(ah.dir, 'files', name);
+      mkdirSync(dir);
+      ah.tmux('new-session', '-d', '-s', `odd-${i}`, '-c', dir);
+    }
+    await until(async () => (await state()).windows.length === before.length + names.length, 15_000, 'the odd windows beside the others');
+    const windows = (await state()).windows;
+    assert.ok(before.every((uid: string) => windows.some((w: any) => w.uid === uid)));
+    // Read again and again, each keeps the uid it got.
+    const uids = windows.map((w: any) => w.uid).sort();
+    for (let i = 0; i < names.length; i++) await until(() => ah.tmux('show-options', '-wqv', '-t', `odd-${i}`, '@ah-uid').trim(), 10_000, 'its uid on the window');
+    await sleep(3000);
+    const s = await state();
+    assert.deepEqual(s.windows.map((w: any) => w.uid).sort(), uids);
+    assert.deepEqual(s.history, [], 'nothing ended');
+  } finally {
     await cleanup(ah);
   }
 });
