@@ -31,6 +31,30 @@ enum SessionSnippet {
         return text.hasSuffix(":") ? String(text.dropLast()) + "…" : text
     }
 
+    /// The host sends a message as one line with its marks taken out, but a table comes as its bars
+    /// and dashes. A list says what stands around it; a message that's only a table, its headings.
+    static func plain(_ line: String) -> String {
+        let text = line.replacing(/(^|[\s(])\*([^\s*](?:[^*]*[^\s*])?)\*(?=$|[\s).,:;!?])/) { "\($0.output.1)\($0.output.2)" }
+        guard let dashes = text.firstMatch(of: /\|?(?:\s*:?-{2,}:?\s*\|)+(?:\s*:?-{2,}:?(?=\s|$))?/) else { return text }
+        let columns = String(dashes.output).split(separator: "|").filter { $0.contains("--") }.count
+        // The headings are that many cells back from the dashes, between their bars.
+        var start = dashes.range.lowerBound, bars = 0
+        while start > text.startIndex, bars < columns + 1 {
+            let before = text.index(before: start)
+            if text[before] == "|" { bars += 1 }
+            start = before
+        }
+        guard bars == columns + 1 else { return text }
+        let ahead = text[..<start].trimmingCharacters(in: .whitespaces)
+        // Cut short by the host inside the table, its end is a piece of a cell.
+        let cut = text.hasSuffix("…")
+        let after = cut ? "" : text.lastIndex(of: "|").map { text[text.index(after: $0)...].trimmingCharacters(in: .whitespaces) } ?? ""
+        if ahead.isEmpty, after.isEmpty {
+            return text[start..<dashes.range.lowerBound].split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+        return after.isEmpty ? ahead : ahead.isEmpty ? after : "\(ending(ahead)) \(after)"
+    }
+
     private static func said(_ dto: SessionDTO, open: Bool) -> String? {
         if dto.status == .waiting {
             let ask = AskParts.line(dto.ask)
@@ -38,7 +62,10 @@ enum SessionSnippet {
         }
         if showsDraft(dto, open: open), let draft = dto.draft?.text { return "\(draftLabel) \(draft)" }
         if dto.status != .busy, let limit = dto.limit, !limit.isEmpty { return limit }
-        if let reply = dto.reply, !reply.text.isEmpty { return reply.isYours ? "You: \(reply.text)" : reply.text }
+        if let reply = dto.reply, !reply.text.isEmpty {
+            let words = plain(reply.text)
+            return reply.isYours ? "You: \(words)" : words
+        }
         // A host without last messages, or an agent without a transcript: what it's doing,
         // only while it's doing it.
         guard dto.status == .busy || dto.status == .waiting, let detail = dto.detail, !detail.isEmpty else { return nil }

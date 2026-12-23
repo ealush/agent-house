@@ -7,6 +7,8 @@ struct WidgetView: View {
     /// In a turn the conversation has moved past: choices and actions are kept to read,
     /// not to press (a late tap would answer a question nobody's asking).
     var answered = false
+    /// What you said next, once it's answered.
+    var answer: String? = nil
     /// Sends a reply to the agent (choices, card actions).
     let reply: (String) -> Void
     @Environment(\.theme) private var theme
@@ -22,8 +24,12 @@ struct WidgetView: View {
     @State private var asTable = false
 
     var body: some View {
-        // On the page, as the words around it: what's raised is what waits for you.
-        content.frame(maxWidth: .infinity, alignment: .leading)
+        if answered || picked != nil, case .choices(let prompt, let options) = model {
+            SettledChoices(question: prompt, options: options, chosen: picked ?? model.chosen(by: answer))
+        } else {
+            // On the page, as the words around it: what's raised is what waits for you.
+            content.padding(.vertical, MacCheck.on ? 8 : 0).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     /// How a verdict turned out, as a shape before its title; nothing on one that only informs.
@@ -48,10 +54,19 @@ struct WidgetView: View {
                     }
                 }
                 if !body.isEmpty { MarkdownView(body, compact: true) }
-                if !actions.isEmpty {
+                if !actions.isEmpty, answered {
+                    // Out of date, a button is only words: what you answered, or that nobody did.
+                    let used = picked ?? model.chosen(by: answer)
+                    HStack(spacing: 6) {
+                        if used != nil { Image(systemName: "checkmark") }
+                        Text(used.flatMap { actions.indices.contains($0) ? actions[$0].label : nil } ?? "\(actions.map(\.label).joined(separator: ", ")) · not used")
+                    }
+                    .font(.ah(.caption)).foregroundStyle(theme.muted)
+                    .accessibilityElement(children: .combine)
+                } else if !actions.isEmpty {
                     HStack {
                         ForEach(Array(actions.enumerated()), id: \.offset) { i, action in
-                            ReplyButton(label: action.label, prominent: i == 0, disabled: answered || picked != nil) {
+                            ReplyButton(label: action.label, prominent: i == 0, disabled: picked != nil) {
                                 picked = i
                                 reply(action.reply)
                             }
@@ -60,41 +75,27 @@ struct WidgetView: View {
                 }
             }
         case .choices(let prompt, let options):
-            if answered || picked != nil {
-                // Answered: one line says what was asked, and what you chose (from another device,
-                // or before now, what there was to choose from).
-                VStack(alignment: .leading, spacing: 2) {
-                    if !prompt.isEmpty { Text(prompt).font(.ah(.subheadline)).foregroundStyle(theme.muted) }
-                    if let picked, options.indices.contains(picked) {
-                        Label(options[picked].label, systemImage: "checkmark").font(.ah(.subheadline).weight(.medium)).foregroundStyle(theme.text2)
-                    } else {
-                        Text(options.map(\.label).joined(separator: " · ")).font(.ah(.subheadline)).foregroundStyle(theme.faint)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !prompt.isEmpty { Text(prompt).font(.ah(.headline)) }
-                    // Each is an answer sent at once: a plain row, as a permission's are.
-                    VStack(spacing: 0) {
-                        ForEach(Array(options.enumerated()), id: \.offset) { i, option in
-                            Button {
-                                guard picked == nil else { return }
-                                Haptics.selection()
-                                withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { picked = i }
-                                reply(option.reply)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.label).foregroundStyle(theme.text)
-                                    if let d = option.description { Text(d).font(.ah(.footnote)).foregroundStyle(theme.muted) }
-                                }
-                                .frame(maxWidth: .infinity, minHeight: Self.choiceHeight, alignment: .leading)
-                                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 4) {
+                if !prompt.isEmpty { Text(prompt).font(.ah(.headline)) }
+                // Each is an answer sent at once: a plain row, as a permission's are.
+                VStack(spacing: 0) {
+                    ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+                        Button {
+                            guard picked == nil else { return }
+                            Haptics.selection()
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { picked = i }
+                            reply(option.reply)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.label).foregroundStyle(theme.text)
+                                if let d = option.description { Text(d).font(.ah(.footnote)).foregroundStyle(theme.muted) }
                             }
-                            .buttonStyle(.plain)
-                            .ahHover()
-                            if i < options.count - 1 { Rectangle().fill(theme.line).frame(height: 0.5) }
+                            .frame(maxWidth: .infinity, minHeight: Self.choiceHeight, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .ahHover()
+                        if i < options.count - 1 { Rectangle().fill(theme.line).frame(height: 0.5) }
                     }
                 }
             }
@@ -228,7 +229,7 @@ struct WidgetView: View {
                             ForEach(0..<width, id: \.self) { c in
                                 Text(c < rows[r].count ? rows[r][c] : "")
                                     .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
-                                    .fontWeight(c == 0 ? .medium : .regular)
+                                    .fontWeight(c == 0 ? .rests : .regular)
                                     .foregroundStyle(theme.text)
                                     .layoutValue(key: TableLayout.Cell.self, value: .init(row: r + top, column: c))
                             }
@@ -268,6 +269,63 @@ struct WidgetView: View {
         case .hostFile: return "doc"
         case .unsupported: return "nosign"
         }
+    }
+}
+
+/// A question the conversation has moved past, on one line: what it asked and what you answered.
+/// What there was to choose from is behind it.
+private struct SettledChoices: View {
+    let question: String
+    let options: [WidgetModel.Reply]
+    let chosen: Int?
+    @Environment(\.theme) private var theme
+    @Environment(\.rowWillResize) private var rowWillResize
+    @State private var open = false
+
+    private var line: String {
+        let answer = chosen.flatMap { options.indices.contains($0) ? options[$0].label : nil }
+        let said = [question, answer ?? ""].filter { !$0.isEmpty }
+        return said.isEmpty ? "\(options.count) choices" : said.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                rowWillResize?()
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(line).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.forward").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .foregroundStyle(theme.muted)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle().inset(by: MacCheck.on ? 0 : -6))
+            }
+            .buttonStyle(.plain)
+            .ahHover()
+            .accessibilityHint(open ? "Hides the choices" : "Shows the choices")
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "checkmark").foregroundStyle(theme.muted).opacity(i == chosen ? 1 : 0).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.label).foregroundStyle(i == chosen ? theme.text : theme.text2)
+                                if let more = option.description { Text(more).foregroundStyle(theme.muted) }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(i == chosen ? .isSelected : [])
+                    }
+                }
+                .padding(.bottom, 8)
+                .transition(.opacity)
+            }
+        }
+        .font(.ah(.caption))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -52,7 +52,15 @@ struct Themed<Content: View>: View {
             // automatic indicator so icon-only menus don't pick up a trailing chevron.
             .menuIndicator(.hidden)
             #endif
+            #if DEBUG
+            .transaction { if Self.still { $0.disablesAnimations = true; $0.animation = nil } }
+            #endif
     }
+
+    #if DEBUG
+    /// Unattended snapshots (`AH_STILL`, `DebugHooks`): nothing animates.
+    private static var still: Bool { ProcessInfo.processInfo.environment["AH_STILL"] == "1" }
+    #endif
 }
 
 /// The root of a window. Chooses setup, sign-in or the app; presents every sheet and
@@ -333,11 +341,22 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         return nil
     }
 
+    /// The palette and the switcher come and go with a key on a Mac: there and gone at once, the
+    /// next key already theirs. They fade in by themselves, in 80 ms.
+    private static func atOnce(_ modal: Modal?) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        modal == .palette || modal == .switcher
+        #else
+        false
+        #endif
+    }
+
     /// One modal at a time, from window state. The window hears when one covers it and when
     /// all are gone, so the keyboard goes back where it was (or where a command sent it).
     private func syncModal(allowed: Bool) {
         let wanted: Modal? = allowed ? wantedModal : nil
         guard wanted != shownModal else { return }
+        let quick = Self.atOnce(shownModal)
         shownModal = wanted
         if wanted != nil { scene.modalWillPresent() }
         let present = { [weak self] in
@@ -360,11 +379,11 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
                 self.modalGone(controller)
             }
             self.modalController = controller
-            self.topPresenter().present(controller, animated: true)
+            self.topPresenter().present(controller, animated: !Self.atOnce(wanted))
         }
         if let current = modalController, current.presentingViewController != nil {
             modalController = nil
-            current.dismiss(animated: true) { present() }
+            current.dismiss(animated: !quick) { present() }
         } else {
             present()
         }
@@ -617,6 +636,15 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         scene.open(in: opener)
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// Review ▸ an item (`ReviewMenuItem`).
+    @objc func runReviewItem(_ sender: UICommand) {
+        guard let item = (sender.propertyList as? String).flatMap(ReviewMenuItem.init) else { return }
+        if item == .github, let url = scene.shownStack?.layer.flatMap({ URL(string: $0.url) }) { UIApplication.shared.open(url) }
+        scene.perform(item)
+    }
+    #endif
+
     /// File ▸ Close (⌘W, the Mac): the focused pane when the window is split, else the window.
     @objc func closePaneOrWindow(_ sender: Any?) {
         #if targetEnvironment(macCatalyst)
@@ -665,6 +693,12 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             guard case .main = phase, !scene.modalShown, let number = ((sender as? UICommand)?.propertyList as? String).flatMap(Int.init) else { return false }
             return scene.numberedSessions.indices.contains(number - 1)
         }
+        #if targetEnvironment(macCatalyst)
+        if action == #selector(runReviewItem(_:)) {
+            guard case .main = phase, let item = ((sender as? UICommand)?.propertyList as? String).flatMap(ReviewMenuItem.init) else { return false }
+            return scene.allows(item)
+        }
+        #endif
         if action == #selector(openFolderIn(_:)) {
             guard case .main = phase, !scene.modalShown else { return false }
             return scene.localFolder != nil
@@ -769,16 +803,17 @@ struct FloatingPanel<Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color.black.opacity(0.25).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
+            Color.black.opacity(MacCheck.on ? 0.15 : 0.25).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
             // The panel settles into place as the dim fades in, as Spotlight's does, rather
             // than only dissolving with it.
             content
                 .padding(.top, 70)
-                .scaleEffect(shown || reduceMotion ? 1 : 0.96, anchor: .top)
-                .offset(y: shown || reduceMotion ? 0 : -8)
+                .scaleEffect(shown || reduceMotion || MacCheck.on ? 1 : 0.96, anchor: .top)
+                .offset(y: shown || reduceMotion || MacCheck.on ? 0 : -8)
         }
+        .opacity(MacCheck.on && !shown && !reduceMotion ? 0 : 1)
         .onAppear {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { shown = true }
+            withAnimation(MacCheck.on ? .linear(duration: 0.08) : .spring(response: 0.3, dampingFraction: 0.82)) { shown = true }
         }
     }
 }
@@ -832,14 +867,14 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         // detail out under the sidebar, on an iPad too, which every page's margins would have to undo.
         primaryBackgroundStyle = .none
         #if targetEnvironment(macCatalyst)
-        preferredPrimaryColumnWidth = 300
+        preferredPrimaryColumnWidth = 260
         #else
         preferredPrimaryColumnWidth = 320
         #endif
         minimumPrimaryColumnWidth = Self.sidebarWidth.lowerBound
         maximumPrimaryColumnWidth = Self.sidebarWidth.upperBound
         #if targetEnvironment(macCatalyst)
-        setViewController(root.host(SidebarView(scene: root.scene)), for: .primary)
+        setViewController(root.host(MacSidebar(scene: root.scene)), for: .primary)
         #else
         setViewController(root.host(PadSidebar(scene: root.scene)), for: .primary)
         #endif
@@ -974,13 +1009,11 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
     }
 
     /// The sidebar's width beside the detail, flat.
-    private static let sidebarWidth: ClosedRange<CGFloat> = {
-        #if targetEnvironment(macCatalyst)
-        280...380
-        #else
-        300...380
-        #endif
-    }()
+    #if targetEnvironment(macCatalyst)
+    private static let sidebarWidth: ClosedRange<CGFloat> = 220...380
+    #else
+    private static let sidebarWidth: ClosedRange<CGFloat> = 300...380
+    #endif
 
     /// The phone's tab bar's top in the window, while it's on screen (a pushed session hides it).
     func visibleTabBarTop(in window: UIWindow) -> Double? {

@@ -18,7 +18,7 @@ import Testing
     let body = AhType.size(.body), font = AhType.uiFont(.body).pointSize
     scale.step = 2
     #if targetEnvironment(macCatalyst)
-    #expect(AhType.size(.body) == (13 * AppTextScale.factor(2)).rounded())
+    #expect(AhType.size(.body) == (14 * AppTextScale.factor(2)).rounded())
     #expect(AhType.uiFont(.body).pointSize > font, "UIKit's text gets a font of its own at the new size")
     #else
     #expect(AhType.size(.body) == body && AhType.uiFont(.body).pointSize == font, "iPhone and iPad follow the system's text size")

@@ -3,8 +3,9 @@ import UIKit
 
 /// A note (scratchpad) where a session would be: a pane, the iPad's detail, a phone's pushed
 /// page. Its Markdown fills it, typed or dictated, saved as you go; the bar under it hands it
-/// on (to an agent, a new session, a file). No agent, model, queue or terminal is shown: there
-/// is none.
+/// on (to an agent, a new session, a file). On a Mac the window's bar and menus do that, and
+/// nothing stands under the words but a dictation while it runs. No agent, model, queue or
+/// terminal is shown: there is none.
 struct NoteScreen: View {
     let scene: SceneModel
     let key: String
@@ -21,7 +22,21 @@ struct NoteScreen: View {
     @State private var barTop: CGFloat = 0
 
     /// How much of the text's foot the floating bar covers: the text scrolls up past it.
-    private var floor: CGFloat { max(0, textBottom - barTop) }
+    private func floor(_ doc: NoteDocument) -> CGFloat { showsBar(doc) ? max(0, textBottom - barTop) : 0 }
+
+    /// Always on a phone; on a Mac only while there's something being said.
+    private func showsBar(_ doc: NoteDocument) -> Bool {
+        !MacCheck.on || doc.dictation.isBusy || DictationCard.shows(doc.dictation)
+    }
+
+    /// The Mac's window bar has the title, where it's filed and its actions (`MacWindowToolbar`).
+    private var inWindowBar: Bool {
+        #if targetEnvironment(macCatalyst)
+        return pane == nil
+        #else
+        return false
+        #endif
+    }
 
     private var notes: NotesModel { scene.notes }
     private var id: String? { NoteKey.id(notes.current(key)) }
@@ -45,7 +60,7 @@ struct NoteScreen: View {
 
     private func content(id: String, summary: NotesModel.Summary, doc: NoteDocument) -> some View {
         VStack(spacing: 0) {
-            if !inNavigationBar {
+            if !inNavigationBar && !inWindowBar {
                 NoteHeader(scene: scene, id: id, summary: summary, doc: doc, compact: compactHeader, pane: pane)
             }
             if summary.sync == .conflict { NoteConflictBar(scene: scene, id: id) }
@@ -57,7 +72,7 @@ struct NoteScreen: View {
                 ZStack(alignment: .bottom) {
                     VStack(spacing: 0) {
                         if doc.preview {
-                            NotePreview(markdown: doc.markdown, floor: floor) { doc.preview = false }
+                            NotePreview(markdown: doc.markdown, floor: floor(doc)) { doc.preview = false }
                         } else {
                             // What it carries (SCR-7): tiles over the words, as in a session's box.
                             if !doc.box.attachments.isEmpty {
@@ -65,10 +80,11 @@ struct NoteScreen: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(.horizontal, 14)
                                     .padding(.top, 10)
+                                    .frame(maxWidth: MacCheck.on ? 788 : nil, alignment: .leading)
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("note-attachments")
                             }
-                            NoteEditor(scene: scene, key: NoteKey.key(id), doc: doc, takesMedia: doc.api != nil, floor: floor)
+                            NoteEditor(scene: scene, key: NoteKey.key(id), doc: doc, takesMedia: doc.api != nil, floor: floor(doc))
                         }
                     }
                     .ignoresSafeArea(.container, edges: .bottom)
@@ -80,11 +96,19 @@ struct NoteScreen: View {
                                 .frame(maxWidth: 560)
                                 .padding(.horizontal, 10)
                         }
-                        NoteBar(scene: scene, id: id, doc: doc)
-                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                        if showsBar(doc) {
+                            NoteBar(scene: scene, id: id, doc: doc)
+                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                        }
                     }
                 }
             }
+        }
+        .modifier(NotePickers(box: doc.box))
+        .alert("Rename Note", isPresented: Binding(get: { inWindowBar && scene.renamingNote == id }, set: { if !$0 { scene.renamingNote = nil } })) {
+            NoteRenameFields(scene: scene, id: id)
+        } message: {
+            Text("Leave it empty to use the first line.")
         }
         // A Markdown file it links reads as a page.
         .markdownDocument($document) { [api = doc.api] path in
@@ -219,7 +243,7 @@ private struct NoteHeader: View {
                 }
                 Image(systemName: "note.text")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(MacCheck.on ? theme.text2 : theme.accent)
                     .frame(width: 24)
                     .modifier(PaneDragHandle(pane: pane))
                     .accessibilityHidden(true)
@@ -253,6 +277,13 @@ private struct NoteHeader: View {
                         .onTapGesture(count: 2) { scene.renamingNote = id }
                 }
                 Spacer(minLength: 8)
+                if MacCheck.on {
+                    Button { scene.sheet = .noteSend(id, insert: false) } label: { Image(systemName: "paperplane").headerGlyph() }
+                        .buttonStyle(.borderless)
+                        .disabled(!NoteActions.ready(scene: scene, id: id))
+                        .accessibilityLabel("Send")
+                        .help("Send to an Agent")
+                }
                 Button {
                     doc.preview.toggle()
                 } label: {
@@ -263,7 +294,7 @@ private struct NoteHeader: View {
             .help(doc.preview ? "Edit" : "Preview")
                 .accessibilityIdentifier("note-preview-toggle")
                 Menu {
-                    NoteMenuItems(scene: scene, id: id)
+                    NoteMenuItems(scene: scene, id: id, open: MacCheck.on)
                 } label: {
                     Image(systemName: "ellipsis").headerGlyph()
                 }
@@ -302,12 +333,33 @@ private struct NoteHeader: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, compact ? 8 : 12)
+        // A button on a Mac is ink.
+        .tint(MacCheck.on ? theme.text2 : theme.accent)
     }
 
     private func commit() {
         guard scene.renamingNote == id else { return }
         scene.notes.rename(id, to: name)
         scene.renamingNote = nil
+    }
+}
+
+/// A note's new name, asked in an alert where the window's bar has its title.
+private struct NoteRenameFields: View {
+    let scene: SceneModel
+    let id: String
+    @State private var name: String
+
+    init(scene: SceneModel, id: String) {
+        self.scene = scene
+        self.id = id
+        _name = State(initialValue: scene.notes.note(id)?.title ?? "")
+    }
+
+    var body: some View {
+        TextField("Title", text: $name)
+        Button("Rename") { scene.notes.rename(id, to: name) }.keyboardShortcut(.defaultAction)
+        Button("Cancel", role: .cancel) {}
     }
 }
 
@@ -359,7 +411,7 @@ private struct NotePreview: View {
                 }
             }
             .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: MacCheck.on ? .center : .leading)
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
@@ -378,7 +430,7 @@ private struct NoteBar: View {
     let id: String
     let doc: NoteDocument
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = MacCheck.on ? 32 : 44
 
     var body: some View {
         VStack(spacing: 8) {
@@ -399,17 +451,23 @@ private struct NoteBar: View {
             GlassEffectContainer {
                 HStack(spacing: 8) {
                     tools
-                    Spacer(minLength: 4)
-                    ViewThatFits(in: .horizontal) {
-                        actions(words: true)
-                        actions(words: false)
+                    if !MacCheck.on {
+                        Spacer(minLength: 4)
+                        ViewThatFits(in: .horizontal) {
+                            actions(words: true)
+                            actions(words: false)
+                        }
                     }
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, MacCheck.on ? 0 : 12)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        .padding(.bottom, MacCheck.on ? 12 : 8)
+        // On a Mac, on the words' own edges.
+        .frame(maxWidth: MacCheck.on ? 776 : nil)
+        .padding(.horizontal, MacCheck.on ? 12 : 0)
+        .frame(maxWidth: .infinity)
         // A soft edge, as a scroll view has under a toolbar: the words fade out there rather
         // than run into the glass. Down to the screen's edge; it takes no touches.
         .background(alignment: .top) {
@@ -428,7 +486,7 @@ private struct NoteBar: View {
                 DictationCancel(dictation: doc.dictation, composer: doc.box).frame(width: control)
             }
             // Pictures and files, uploaded to its host and kept in it (SCR-7).
-            if doc.api != nil, !doc.dictation.isDictating {
+            if doc.api != nil, !doc.dictation.isDictating, !MacCheck.on {
                 AttachMenu(composer: doc.box).frame(width: control).accessibilityIdentifier("note-attach")
             }
             // No Send of its own to wait: the ring turns around the microphone while the words are written down.
@@ -443,9 +501,9 @@ private struct NoteBar: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, ButtonGroup.inset)
+        .padding(.horizontal, MacCheck.on ? 0 : ButtonGroup.inset)
         .frame(minHeight: control + 4)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .modifier(NoteBarGround())
     }
 
     private func actions(words: Bool) -> some View {
@@ -457,7 +515,7 @@ private struct NoteBar: View {
         }
         .padding(.horizontal, words ? 8 : ButtonGroup.inset)
         .frame(minHeight: control + 4)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .modifier(NoteBarGround())
     }
 
     private func action(_ title: String, symbol: String, words: Bool, id: String, run: @escaping () -> Void) -> some View {
@@ -490,22 +548,56 @@ private struct NoteBar: View {
     }
 }
 
+private struct NoteBarGround: ViewModifier {
+    func body(content: Content) -> some View { content.glassEffect(.regular.interactive(), in: Capsule()) }
+}
+
+/// A Mac's note has no + over its words: its menu and ⌥⌘A open what Attach does.
+private struct NotePickers: ViewModifier {
+    let box: ComposerModel
+    @State private var choosingPhotos = false
+    @State private var takingPhoto = false
+    @State private var importingFiles = false
+
+    func body(content: Content) -> some View {
+        if MacCheck.on {
+            content
+                .onChange(of: box.attachFilesRequest) { importingFiles = true }
+                .onChange(of: box.attachPhotosRequest) { choosingPhotos = true }
+                .onChange(of: box.takePhotoRequest) { takingPhoto = true }
+                .modifier(AttachPickers(composer: box, choosingPhotos: $choosingPhotos, takingPhoto: $takingPhoto, importingFiles: $importingFiles))
+        } else {
+            content
+        }
+    }
+}
+
 /// Everything a note's menu offers: the header's, the phone bar's (`NoteHostController`), a
 /// row's long press.
 struct NoteMenuItems: View {
     let scene: SceneModel
     let id: String
+    /// The open note's own menu (`NoteActions.items`).
+    var open = false
 
     var body: some View {
-        let items = NoteActions.items(scene: scene, id: id).filter { !$0.isEmpty }
+        let items = NoteActions.items(scene: scene, id: id, open: open).filter { !$0.isEmpty }
         ForEach(Array(items.enumerated()), id: \.offset) { _, section in
             Section {
                 ForEach(section, id: \.title) { item in
-                    Button(role: item.destructive ? .destructive : nil) { item.run() } label: { Label(item.title, systemImage: item.symbol) }
-                        .disabled(!item.enabled)
+                    if item.children.isEmpty {
+                        button(item)
+                    } else {
+                        Menu(item.title, systemImage: item.symbol) { ForEach(item.children, id: \.title) { button($0) } }
+                    }
                 }
             }
         }
+    }
+
+    private func button(_ item: NoteActions.Item) -> some View {
+        Button(role: item.destructive ? .destructive : nil) { item.run() } label: { Label(item.title, systemImage: item.symbol) }
+            .disabled(!item.enabled)
     }
 }
 
@@ -517,10 +609,19 @@ enum NoteActions {
         let symbol: String
         var destructive = false
         var enabled = true
+        var children: [Item] = []
         let run: () -> Void
     }
 
-    static func items(scene: SceneModel, id: String) -> [[Item]] {
+    /// Whether it can be handed on: not while its words or files are still coming, what goes
+    /// would be missing them.
+    static func ready(scene: SceneModel, id: String) -> Bool {
+        !scene.notes.isUploading(id) && !scene.notes.isDictating(id)
+    }
+
+    /// `open`: for the note on screen on a Mac, whose Send is a button beside this menu, and
+    /// whose words have no tools under them: what puts something in comes first here.
+    static func items(scene: SceneModel, id: String, open onScreen: Bool = false) -> [[Item]] {
         let notes = scene.notes
         guard let note = notes.note(id) else { return [] }
         let open = { scene.goTo(note.key) }
@@ -535,19 +636,24 @@ enum NoteActions {
                 if let copy = notes.duplicate(id, syncOrigin: .some(nil)) { scene.open(copy.key) }
             })
         }
-        // Not while a file it carries is still on its way: what goes would be missing it.
-        let ready = !notes.isUploading(id)
+        let ready = ready(scene: scene, id: id)
         // The session it went to, while it runs (SCR-8).
         let went = scene.noteWentTo(note.sessions.first).flatMap { w in w.key.map { key in Item(title: "Open “\(w.title)”", symbol: "text.bubble") { scene.open(key) } } }
-        return [
-            went.map { [$0] } ?? [],
-            [
+        let hand: [Item] = onScreen ? [
+            Item(title: "New Session from Note", symbol: "plus.square", enabled: ready) { scene.startSession(fromNote: id, attached: false) },
+            Item(title: "Put in a Session’s Box…", symbol: "text.insert", enabled: ready) { scene.sheet = .noteSend(id, insert: true) },
+            Item(title: "Save as File…", symbol: "square.and.arrow.down", enabled: ready) { scene.sheet = .noteSaveFile(id) },
+        ] : [
                 Item(title: "Send to Agent…", symbol: "paperplane", enabled: ready) { open(); scene.sheet = .noteSend(id, insert: false) },
                 Item(title: "Put in a Session’s Box…", symbol: "text.insert", enabled: ready) { open(); scene.sheet = .noteSend(id, insert: true) },
                 Item(title: "New Session from Note", symbol: "plus.square", enabled: ready) { scene.startSession(fromNote: id, attached: false) },
                 Item(title: "New Session with Note Attached", symbol: "doc.badge.plus", enabled: ready) { scene.startSession(fromNote: id, attached: true) },
                 Item(title: "Save as File…", symbol: "square.and.arrow.down", enabled: ready) { open(); scene.sheet = .noteSaveFile(id) },
-            ],
+        ]
+        return [
+            went.map { [$0] } ?? [],
+            onScreen ? writing(scene: scene, id: id) : [],
+            hand,
             [
                 Item(title: note.project.map { "Space: \($0.name)…" } ?? "File Under a Space…", symbol: "folder") { open(); scene.sheet = .noteProject(id) },
                 Item(title: "Rename…", symbol: "pencil") { open(); scene.renamingNote = id },
@@ -564,13 +670,34 @@ enum NoteActions {
         ]
     }
 
-    static func menu(scene: SceneModel, id: String) -> [UIMenuElement] {
-        items(scene: scene, id: id).map { section in
-            UIMenu(options: .displayInline, children: section.map { item in
-                let action = UIAction(title: item.title, image: UIImage(systemName: item.symbol), attributes: item.destructive ? .destructive : []) { _ in item.run() }
-                if !item.enabled { action.attributes.insert(.disabled) }
-                return action
-            })
+    /// What puts something in the note.
+    private static func writing(scene: SceneModel, id: String) -> [Item] {
+        guard let doc = scene.notes.document(id) else { return [] }
+        let writes = { doc.preview = false }
+        let listening = doc.dictation.isListening
+        var out = [Item(title: listening ? "Stop Dictating" : "Dictate", symbol: listening ? "stop.circle" : "mic", enabled: listening || !doc.dictation.isBusy) {
+            writes()
+            Task { await doc.dictation.toggle(into: doc.box) }
+        }]
+        guard doc.api != nil else { return out }
+        var kinds = [
+            Item(title: "Choose Files…", symbol: "folder") { writes(); doc.box.attachFilesRequest += 1 },
+            Item(title: "Photo Library…", symbol: "photo.on.rectangle") { writes(); doc.box.attachPhotosRequest += 1 },
+        ]
+        if CameraPicker.isAvailable { kinds.append(Item(title: "Take Photo…", symbol: "camera") { writes(); doc.box.takePhotoRequest += 1 }) }
+        if UIPasteboard.general.hasImages { kinds.append(Item(title: "Paste Image", symbol: "doc.on.clipboard") { writes(); AttachPickers.pasteImage(into: doc.box) }) }
+        out.append(Item(title: "Attach", symbol: "paperclip", children: kinds) {})
+        return out
+    }
+
+    static func menu(scene: SceneModel, id: String, open: Bool = false) -> [UIMenuElement] {
+        func element(_ item: Item) -> UIMenuElement {
+            let image = UIImage(systemName: item.symbol)
+            guard item.children.isEmpty else { return UIMenu(title: item.title, image: image, children: item.children.map(element)) }
+            let action = UIAction(title: item.title, image: image, attributes: item.destructive ? .destructive : []) { _ in item.run() }
+            if !item.enabled { action.attributes.insert(.disabled) }
+            return action
         }
+        return items(scene: scene, id: id, open: open).map { UIMenu(options: .displayInline, children: $0.map(element)) }
     }
 }

@@ -79,6 +79,7 @@ private final class ScriptedReviewHost: HTTPTransport, @unchecked Sendable {
         let rest = Array(parts[(at + 2)...])
         if rest.isEmpty {
             // A second stack takes its time, so what's up while it loads can be looked at.
+            if id == "gone" { return (Data(#"{"error":"stack not found"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!) }
             if id != "s1" { try await Task.sleep(for: .milliseconds(200)) }
             return ok(try JSONEncoder().encode(stack(id)))
         }
@@ -329,6 +330,14 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     #expect(Outcome.merged(next: 102, restack: [102, 103], waiting: nil).toast(pr: 101) == "Merged #101 · #102, #103 need a restack")
     #expect(Outcome.changed("#101 changed since you looked").toast(pr: 101) == nil)
     #expect(Outcome.changed("#101 changed since you looked").failure == "#101 changed since you looked")
+}
+
+@MainActor
+@Test func aReviewTheHostNoLongerHasSaysWhatThatMeans() async {
+    let model = reviewModel(ScriptedReviewHost())
+    await model.open(ReviewRoute(stack: "gone", pr: nil))
+    #expect(model.stack == nil)
+    #expect(model.error == "Your host doesn’t have this review any more. It may have been deleted.", "not the host's own “stack not found”")
 }
 
 @MainActor

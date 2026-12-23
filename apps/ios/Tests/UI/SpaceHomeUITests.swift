@@ -182,12 +182,22 @@ final class SpaceHomeUITests: XCTestCase {
     }
 
     /// Typed into, a note says where it's kept: in the bar as it's typed, on Done, and on the
-    /// way back (a Space's notes need a note in it on the demo host).
+    /// way back. The note is this test's own: it needs none on the demo host.
     func testANoteSaysItsSaved() throws {
         let (app, _) = try openSpace()
         let notes = app.segmentedControls.buttons["Notes"].firstMatch
         XCTAssertTrue(notes.waitForExistence(timeout: 10), "Notes, by the title")
         notes.tap()
+        let box = app.buttons["space-notes-new"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "New Note")
+        box.tap()
+        let new = app.descendants(matching: .any)["note-editor"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 8), "the new note")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard up")
+        new.typeText("Kept.")
+        app.buttons["note-done"].firstMatch.tap()
+        XCTAssertTrue(notes.waitForExistence(timeout: 5), "back on the Space")
+
         let note = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'note:'")).firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 5), "a note in the Space")
         note.tap()

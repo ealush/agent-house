@@ -329,7 +329,7 @@ private struct ParagraphView: View {
                 let direction = Bidi.direction(inlines)
                 InlineText.text(inlines, theme: theme, direction: direction)
                     .foregroundStyle(theme.text2)
-                    .textRenderer(MentionChipRenderer(font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft))
+                    .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft)
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))
                     .textSelection(.enabled)
@@ -528,6 +528,9 @@ enum InlineText {
         return out
     }
 
+    /// Whether any of it needs `MentionChipRenderer`.
+    static func hasChips(_ inlines: [MarkdownInline]) -> Bool { inlines.contains(where: marked) }
+
     /// Whether a chip, or a link with a mark (`LinkMark`), is in it, at any depth.
     private static func marked(_ inline: MarkdownInline) -> Bool {
         switch inline {
@@ -634,13 +637,16 @@ private struct TableBlock: View {
     private var least: CGFloat {
         guard !rows.contains(where: { $0.contains { $0.contains { $0.picture != nil } } }) else { return 0 }
         let lengths = header.indices.map { c in ([header] + rows).map { $0.indices.contains(c) ? $0[c].map(\.plain).joined().count : 0 } }
-        return TableFit.width(columns: lengths, spacing: 14) + 20
+        return TableFit.width(columns: lengths, spacing: 14) + 2 * Self.inset
     }
+
+    /// On a Mac it's part of the page, without a ground of its own.
+    private static let inset: CGFloat = MacCheck.on ? 0 : 10
 
     var body: some View {
         FittedTable(columns: header.count, rows: rows.count, least: least) {
             ScrollView(.horizontal) {
-                TableLayout(room: width > 0 ? width - 20 : 480, alignments: header.indices.map(alignment)) {
+                TableLayout(room: width > 0 ? width - 2 * Self.inset : 480, alignments: header.indices.map(alignment)) {
                     ForEach(header.indices, id: \.self) { i in
                         cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: i))
                     }
@@ -651,7 +657,7 @@ private struct TableBlock: View {
                     }
                     Divider()
                 }
-                .padding(10)
+                .padding(.vertical, MacCheck.on ? 4 : 10).padding(.horizontal, Self.inset)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .scrollEdgeFade()
@@ -668,8 +674,8 @@ private struct TableBlock: View {
         } said: { row, column in
             row.map { rows[$0].indices.contains(column) ? rows[$0][column] : [] } .map { $0.map(\.plain).joined() } ?? header[column].map(\.plain).joined()
         }
-        .padding(.horizontal, 2)
-        .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, MacCheck.on ? 0 : 2)
+        .background(theme.sunken.opacity(MacCheck.on ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     /// A cell's words: its chips drawn as a paragraph's are, each link led by its mark (`LinkMark`).
@@ -677,7 +683,7 @@ private struct TableBlock: View {
         let direction = Bidi.direction(inlines)
         let font = AhType.uiFont(style)
         return InlineText.text(inlines, theme: theme, style: style, direction: direction)
-            .textRenderer(MentionChipRenderer(font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft))
+            .chips(InlineText.hasChips(inlines), font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
     }
 
@@ -890,7 +896,10 @@ struct DiffLinesView: View {
                     .padding(8)
             }
         }
+        // On a Mac it's on the page's own ground: a change is a band across it.
+        #if !targetEnvironment(macCatalyst)
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        #endif
     }
 }
 
@@ -918,9 +927,9 @@ struct DiffLineRow: View {
                 .padding(.trailing, 10)
         }
         .font(.ahMono(.footnote))
-        .padding(.vertical, 1)
+        .padding(.vertical, MacCheck.on ? 1.5 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(background)
+        .background(background, in: Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
     }
@@ -940,7 +949,7 @@ struct DiffLineRow: View {
         switch line.kind {
         case .add: return theme.done.opacity(0.12)
         case .del: return theme.danger.opacity(0.12)
-        case .hunk, .file: return theme.raised.opacity(0.6)
+        case .hunk, .file: return MacCheck.on ? .clear : theme.raised.opacity(0.6)
         case .ctx: return .clear
         }
     }
@@ -1154,7 +1163,12 @@ struct EmptyState: View {
             if !message.isEmpty { Text(message) }
         } actions: {
             if let action {
+                #if targetEnvironment(macCatalyst)
+                // The system's came out 16 pt high here, and grey.
+                Button(action.title, action: action.run).buttonStyle(MacRaisedStyle())
+                #else
                 Button(action.title, action: action.run).buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                #endif
             }
         }
     }

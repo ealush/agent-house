@@ -66,6 +66,7 @@ fastlane/test_output
 .build/
 .swiftpm/
 DerivedData/
+DerivedDataMac/
 *.xcresult/
 xcuserdata/
 *.xcuserstate
