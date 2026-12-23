@@ -64,3 +64,5 @@ The tests use temporary folders and their own tmux. They don't touch your sessio
 
 [AGENTS.md](AGENTS.md) has the rules that don't bend, such as never listening on the network and never
 breaking apps people already installed. They apply to people and to coding agents.
+
+What you contribute is under the [MIT license](LICENSE), like the rest.

@@ -233,3 +233,8 @@ talk to their own providers. See [SECURITY.md](SECURITY.md) for the threat model
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a change. For bugs and ideas,
 [open an issue](https://github.com/ealush/agent-house/issues). Report security problems
 [privately](SECURITY.md#reporting).
+
+## License
+
+[MIT](LICENSE). The bundled Rubik and JetBrains Mono fonts are under the SIL Open Font License. Agent names
+and logos belong to their owners.
