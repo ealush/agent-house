@@ -713,6 +713,9 @@ button.pill {
   color: var(--muted);
   font-size: var(--type-12);
   line-height: 24px;
+  /* Room for its link's focus ring inside what it clips. */
+  margin: -4px;
+  padding: 4px;
 }
 .requests .card-age {
   font-size: var(--type-12);

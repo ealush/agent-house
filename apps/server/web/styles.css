@@ -56,6 +56,11 @@ a {
   outline: none;
 }
 
+/* Tab reached it and then it was clicked: the browser still calls that :focus-visible. */
+:root[data-pressed] :focus-visible {
+  outline: none !important;
+}
+
 /* What you type into without an edge of its own: its box has the ring. */
 :root[data-tabbed] :is(.composer, .message-box, .sidechat-compose, .ended-bar, .ask-other, .quick-open-bar, .pick-filter, .review-composer-box):has(:is(input, textarea):focus-visible) {
   outline: 2px solid var(--text);
