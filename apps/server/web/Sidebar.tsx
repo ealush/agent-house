@@ -16,7 +16,7 @@ import { commandLabel, runCommand, runCommandSoon, type CommandId } from './shor
 import { shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
-import { AhMenu, type MenuEntry } from './AhMenu.tsx';
+import { AhMenu, under, type MenuEntry } from './AhMenu.tsx';
 import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
@@ -485,19 +485,20 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
   const items: MenuEntry[] = menu
     ? [
         { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
-        ...(there ? [inSession('panel-terminal')] : []),
-        { separator: true },
         inSession('rename'),
+        ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
+        ...(w.agent ? [inSession('send-to')] : []),
         inSession('pin', w.pinned ? 'Unpin' : undefined),
         { separator: true },
-        ...(w.agent ? [inSession('send-to')] : []),
-        ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
         // To paste into another session's box.
         { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
         ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
-        ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
         ...(handoff?.key === w.key ? [{ id: 'handoff', label: `Hide “From ${handoff.device}”`, onAction: go(handoff.dismiss) }] : []),
-        ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
+        ...under('more', 'More', [
+          ...(there ? [inSession('panel-terminal')] : []),
+          ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
+          ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
+        ]),
         { separator: true },
         {
           id: 'terminate',

@@ -62,7 +62,7 @@ import { Glide } from './Glide.tsx';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
-import { AhMenu, type MenuEntry } from './AhMenu.tsx';
+import { AhMenu, under, type MenuEntry } from './AhMenu.tsx';
 import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
@@ -944,45 +944,13 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           },
         ]
       : [];
-  const menuItems: MenuEntry[] = [
-    { id: 'rename', label: L('rename'), onAction: startRename, end: <ShortcutHint id="rename" /> },
-    // Here on every device, so the menu is the same wherever it opens (the desktop header's pill is a shortcut to it).
-    ...(w.branch && there ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
-    ...(turns && there ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
-    // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
-    ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
-    ...(w.feed ? [{ id: 'send-to', label: L('send-to'), onAction: go(() => setSending(true)), end: <ShortcutHint id="send-to" /> }] : []),
-    ...(w.feed && onStartSession && otherAgents.length > 0
-      ? [
-          {
-            section: 'Continue in',
-            id: 'continue-in',
-            className: 'menu-agents',
-            style: { '--agents': otherAgents.length } as React.CSSProperties,
-            items: otherAgents.map((p) => ({
-              id: `continue-${p.id}`,
-              label: p.name,
-              ariaLabel: `Continue in ${p.name}`,
-              className: 'menu-agent',
-              labelClassName: 'menu-agent-name',
-              icon: <AgentLogo id={p.id} size={16} />,
-              onAction: go(() => void continueIn(p.id)),
-            })),
-          },
-        ]
-      : []),
-    { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
-    ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
-    ...(movable ? [{ id: 'move-machine', label: L('move-machine'), onAction: go(() => actions!.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
-    // Its usage, per model, in a sheet (as the app's session menu has it): App shows it (web/SessionUsage.tsx).
-    ...(w.agent && there ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
-    { separator: true },
+  // At most ten at the first level, the frequent ones first; the rest one step further, by name.
+  const panels: MenuEntry[] = [
     ...(terminalSupported
       ? [
           {
             id: 'panel-terminal',
             label: 'Terminal',
-            icon: <Icon name="terminal" size={14} />,
             onAction: go(() => togglePanel('terminal')),
             end: w.terminal ? <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-hidden>●</span> : undefined,
           },
@@ -994,11 +962,15 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     ...(queueShown && !onStrip('queue')
       ? [{ id: 'panel-queue', label: L('panel-queue'), onAction: go(() => togglePanel('queue')), end: <>{w.queued > 0 && <span className="menu-value">{w.queued}</span>}<ShortcutHint id="panel-queue" /></> }]
       : []),
-    ...(w.queued > 0 ? [{ id: 'send-now', label: L('send-now'), onAction: go(() => runCommand('send-now')), end: <ShortcutHint id="send-now" /> }] : []),
     ...(!onStrip('snapshots') ? [{ id: 'panel-snapshots', label: L('panel-snapshots'), onAction: go(() => togglePanel('snapshots')), end: <ShortcutHint id="panel-snapshots" /> }] : []),
     ...(!onStrip('preview') ? [{ id: 'panel-preview', label: L('panel-preview'), onAction: go(() => togglePanel('preview')), end: <ShortcutHint id="panel-preview" /> }] : []),
     ...(stackTab && !onStrip('stack') ? [{ id: 'panel-stack', label: L('panel-stack'), onAction: go(() => togglePanel('stack')), end: <ShortcutHint id="panel-stack" /> }] : []),
-    ...(onSplit || onReplace || onClosePane ? [{ separator: true } as const] : []),
+  ];
+  const agents: MenuEntry[] =
+    w.feed && onStartSession
+      ? otherAgents.map((p) => ({ id: `continue-${p.id}`, label: otherAgents.length > 1 ? p.name : `Continue in ${p.name}`, ariaLabel: `Continue in ${p.name}`, icon: <AgentLogo id={p.id} size={16} />, onAction: go(() => void continueIn(p.id)) }))
+      : [];
+  const splits: MenuEntry[] = [
     ...(onSplit
       ? [
           { id: 'split-right', label: 'Split right', onAction: go(() => onSplit('right')), end: <ShortcutHint id="split-right" /> },
@@ -1008,6 +980,16 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       : []),
     ...(onReplace ? [{ id: 'replace-pane', label: 'Replace pane…', onAction: go(onReplace), end: <ShortcutHint id="replace-pane" /> }] : []),
     ...(onClosePane ? [{ id: 'close-pane', label: 'Close pane', onAction: go(onClosePane), end: <ShortcutHint id="close-pane" /> }] : []),
+  ];
+  const rest: MenuEntry[] = [
+    // Here on every device, so the menu is the same wherever it opens (the desktop header's pill is a shortcut to it).
+    ...(w.branch && there ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
+    // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
+    ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
+    ...(w.queued > 0 ? [{ id: 'send-now', label: L('send-now'), onAction: go(() => runCommand('send-now')), end: <ShortcutHint id="send-now" /> }] : []),
+    ...(movable ? [{ id: 'move-machine', label: L('move-machine'), onAction: go(() => actions!.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
+    // Its usage, per model, in a sheet (as the app's session menu has it): App shows it (web/SessionUsage.tsx).
+    ...(w.agent && there ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
     ...recovery,
     { separator: true },
     { id: 'scrollback', label: 'Scrollback as text', onAction: () => void act(async () => setCapture(await client.capture(w.uid))) },
@@ -1028,6 +1010,18 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         ]),
     // Everything else this session can do; on a touch screen, the palette's only way in.
     { id: 'all-commands', label: 'All commands…', onAction: go(() => runCommand('command-palette')), end: <ShortcutHint id="command-palette" /> },
+  ];
+  const menuItems: MenuEntry[] = [
+    { id: 'rename', label: L('rename'), onAction: startRename, end: <ShortcutHint id="rename" /> },
+    ...(turns && there ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
+    ...(w.feed ? [{ id: 'send-to', label: L('send-to'), onAction: go(() => setSending(true)), end: <ShortcutHint id="send-to" /> }] : []),
+    { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
+    ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
+    { separator: true },
+    ...under('panels', 'Open panel', panels),
+    ...under('continue-in', 'Continue in', agents),
+    ...under('split', 'Split', splits),
+    ...under('more', 'More', rest),
     { separator: true },
     { id: 'terminate', label: L('terminate'), danger: true, onAction: () => void kill(), end: <ShortcutHint id="terminate" /> },
   ];

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { openLevel } from './menus.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -115,7 +116,8 @@ test('desktop: Send to terminal runs beside the conversation, reuses its attachm
   // Hiding and reopening via the session menu keeps the same process.
   await page.getByRole('button', { name: 'Close panel', exact: true }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('menu').getByRole('menuitem', { name: 'Terminal', exact: true }).click();
+  await openLevel(page, 'Open panel');
+  await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click();
   await page.getByLabel('Attached terminal', { exact: true }).waitFor();
   assert.equal((await terminal())?.id, shell.id);
   assert.deepEqual(errors, []);

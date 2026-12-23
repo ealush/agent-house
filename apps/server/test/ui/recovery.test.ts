@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, startBed, windows } from '../fake-agents.ts';
+import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -62,6 +63,7 @@ test('desktop: a limited session says until when; switching recovery on schedule
   assert.match(await pill.innerText(), /limited until/);
   await shot(page, 'recovery-1-limited.png');
   await page.getByRole('button', { name: 'More' }).first().click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitemcheckbox', { name: /Keep going after limits/ }).click();
   await page.locator('.session-pills .pill', { hasText: 'going on at' }).waitFor();
   await shot(page, 'recovery-2-scheduled.png');

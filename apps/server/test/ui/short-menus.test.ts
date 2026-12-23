@@ -1,0 +1,145 @@
+// A session's ··· menu and its sidebar row's: at most ten lines at first, the rest one step further by
+// name, and nothing lost. On a phone the second level slides in the same sheet, with a way back.
+// Stand-in agents (test/fake-agents.ts).
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
+import { cleanup } from '../helpers.ts';
+import { launch, say, startBed } from '../fake-agents.ts';
+import { menuEntries, openLevel } from './menus.ts';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
+const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+
+let ah: Awaited<ReturnType<typeof startBed>>;
+let browser: Browser;
+let scratch: string;
+let uid: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-ui-'));
+  let dist = process.env.AH_UI_DIST;
+  if (!dist) {
+    dist = join(scratch, 'dist');
+    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  // A third agent, by a long name: with one other alone, Continue in has no level of its own.
+  ah = await startBed({ more: [{ id: 'third', name: 'Third Assistant With a Long Name', command: process.execPath }] }, { AH_DIST: dist });
+  browser = await chromium.launch({ executablePath: CHROME });
+  uid = (await launch(ah, 'claude', ah.project, 'Many ways')).uid;
+  await say(ah, uid, 'Say something');
+});
+
+after(async () => {
+  if (skip) return;
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function open(opts: BrowserContextOptions) {
+  const ctx = await browser.newContext(opts);
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'networkidle' });
+  await page.locator('.session-head').waitFor();
+  return { ctx, page, errors };
+}
+
+const PANELS = ['Terminal', 'Diff', 'Files', 'Chat', 'Queue', 'Snapshots', 'Preview', 'Stack'];
+/** What the menu held when it was one long list, and holds still (what an install without a clone, a split or the app adds is left out). */
+const KEPT = ['Rename session', 'Fork session…', 'Send to…', 'Pin', 'Move to Space…', 'Send later…', 'Usage…', 'Files', 'Chat', 'Snapshots', 'Preview', 'Continue in Codex', 'Keep going after limits and crashes', 'Scrollback as text', 'Copy attach command', 'All commands…', 'Terminate session'];
+
+test("the session's menu shows at most ten lines, the destructive one last, and every action is still in it", { skip, timeout: 90_000 }, async () => {
+  for (const opts of [{ viewport: { width: 1440, height: 900 } }, { ...devices['iPhone 15 Pro'] }]) {
+    const { ctx, page, errors } = await open(opts);
+    const phone = !!(opts as BrowserContextOptions).hasTouch;
+    const more = page.getByRole('button', { name: 'More', exact: true }).first();
+    await (phone ? more.tap() : more.click());
+    await page.getByRole('menu', { name: 'More' }).waitFor();
+    const { first, behind, all } = await menuEntries(page);
+    assert.ok(first.length <= 10, `${first.length} at the first level: ${first}`);
+    assert.deepEqual(first.slice(0, 4), ['Rename session', 'Fork session…', 'Send to…', 'Pin'], 'the frequent ones first');
+    assert.equal(first.at(-1), 'Terminate session');
+    assert.equal(await page.locator('[role=menu] > :nth-last-child(2)').last().getAttribute('role'), 'separator', 'and apart');
+    for (const item of KEPT) assert.ok(all.includes(item), `${item} is in it: ${all}`);
+    assert.equal(new Set(all).size, all.length, `each once: ${all}`);
+    assert.ok(behind['Continue in'].includes('Continue in Third Assistant With a Long Name'));
+    assert.ok(behind['Open panel'].every((p) => PANELS.includes(p)), `the panels: ${behind['Open panel']}`);
+    if (!phone) assert.deepEqual(behind.Split.slice(0, 2), ['Split right', 'Split below']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('desktop: a second level opens and closes from the keyboard, and Escape there keeps the first', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  await page.getByRole('button', { name: 'More', exact: true }).first().click();
+  const on = (text: RegExp) => page.waitForFunction((t) => new RegExp(t).test(document.activeElement?.textContent ?? ''), text.source, { timeout: 5000 });
+  const menus = (n: number) => page.waitForFunction((c) => document.querySelectorAll('[role=menu]').length === c, n, { timeout: 5000 });
+  await on(/^Rename/);
+  await page.keyboard.type('Open');
+  await on(/^Open panel/);
+  assert.equal(await page.evaluate(() => document.activeElement!.getAttribute('aria-haspopup')), 'menu', 'a screen reader hears that there is more');
+  await page.keyboard.press('ArrowRight');
+  await menus(2);
+  await on(/^(Terminal|Diff|Files)/);
+  await page.keyboard.press('ArrowLeft');
+  await menus(1);
+  await on(/^Open panel/);
+  await page.keyboard.press('Enter');
+  await menus(2);
+  await page.keyboard.type('Fil');
+  await on(/^Files/);
+  await page.keyboard.press('Enter');
+  await menus(0);
+  await page.getByRole('button', { name: 'Close panel', exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a second level slides in the same sheet; its first line goes back to where you were', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open({ ...devices['iPhone 15 Pro'] });
+  await page.getByRole('button', { name: 'More', exact: true }).first().tap();
+  const sheet = page.locator('.action-sheet');
+  await sheet.getByRole('menuitem', { name: 'Rename session' }).waitFor();
+  await openLevel(page, 'Continue in');
+  assert.equal(await page.locator('.action-sheet').count(), 1, 'the same sheet');
+  assert.equal(await sheet.getByRole('menuitem', { name: 'Rename session' }).count(), 0);
+  // The agents by their whole names, a thumb's height each.
+  const codex = sheet.getByRole('menuitem', { name: 'Continue in Codex' });
+  for (const name of ['Codex', 'Third Assistant With a Long Name']) assert.equal(await sheet.getByText(name, { exact: true }).evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().width > 0), true, `${name} is whole`);
+  assert.ok((await codex.boundingBox())!.height >= 48);
+  await sheet.getByRole('menuitem', { name: 'Back from Continue in' }).tap();
+  await sheet.getByRole('menuitem', { name: 'Rename session' }).waitFor();
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Continue in/, 'on the line it came from');
+  // A hardware keyboard's Escape: back first, then away.
+  await openLevel(page, 'More');
+  await page.keyboard.press('Escape');
+  await sheet.getByRole('menuitem', { name: 'Rename session' }).waitFor();
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("a sidebar row's menu has the same shape", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  await page.locator('.side-row', { hasText: 'Many ways' }).first().click({ button: 'right' });
+  await page.getByRole('menu', { name: 'Actions for Many ways' }).waitFor();
+  const { first, all } = await menuEntries(page);
+  assert.ok(first.length <= 10, `${first}`);
+  assert.deepEqual(first.slice(0, 5), ['Open', 'Rename session', 'Fork session…', 'Send to…', 'Pin']);
+  assert.equal(first.at(-1), 'Terminate session');
+  for (const item of ['Terminal', 'Open in new tab', 'Copy link']) assert.ok(all.includes(item), `${item}: ${all}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
