@@ -2446,12 +2446,15 @@ a.side-session {
 
 /* ---------- key bar */
 
-.keybar {
+.keybar-ground {
   flex: none;
+  background: var(--term-bg, var(--sunken));
+}
+
+.keybar {
   display: flex;
   gap: 4px;
   padding: 8px 8px calc(8px + var(--safe-pad));
-  background: var(--term-bg, var(--sunken));
   overflow-x: auto;
   scrollbar-width: none;
   touch-action: pan-x pinch-zoom;
@@ -7268,14 +7271,14 @@ ul.queue-items {
   --faint: var(--glass-secondary);
 }
 
-/* Beside a sidebar the header is the page's own ground, blurred over what passes under it: no second shade. */
-:where(.app:not(.narrow)) .mobile-session-chrome.floating {
+/* The header is the page's own ground, blurred over what passes under it: no second shade, on a phone too. */
+.mobile-session-chrome.floating {
   --glass-panel-fill: var(--canvas);
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) and (not (prefers-contrast: more)) {
-    :where(.app:not(.narrow)) .mobile-session-chrome.floating {
+    .mobile-session-chrome.floating {
       --glass-panel-fill: color-mix(in srgb, var(--canvas) 86%, transparent);
     }
   }

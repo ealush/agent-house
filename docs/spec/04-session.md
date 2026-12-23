@@ -101,7 +101,8 @@ older pages on demand). Same live session; switching views restarts nothing.
   columns don't fit side by side is stacked: each row a block, each cell with its
   column's name (`TableBox.tsx`), so no column is ever cut off. Where the names stand over their
   cells, a row's first cell is its heading, and its column is named once.
-- **Steps** are quiet lines with no box; opened, one is a card.
+- **Steps** are quiet lines with no box. Opened, one keeps its line, with how long it took at its end, and what it
+  did stands under it on one ground: no boxes in it, and Copy and Run are plain marks.
 - **Agent prose** as markdown (GFM tables, code with copy, links; local paths
   and `file://` URLs open through Files). A link into an agent's own artifact
   folder (`files.artifacts`: Gemini's ~/.gemini/antigravity-cli/brain, where it

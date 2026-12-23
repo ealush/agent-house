@@ -420,8 +420,8 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   const outcome = tests && status === 'done' ? 'Passed' : STATUS[status];
   // The mark says done, and the words beside it ("Running a command") say running: a word is for the rest.
   const state = status === 'running' || (status === 'done' && !tests) ? null : outcome;
-  // How long it took is a detail, and nothing at all is not a time.
-  const took = (status === 'done' || status === 'error') && result?.ms != null && result.ms >= 100 ? `${outcome} ${status === 'done' ? 'in' : 'after'} ${toolDuration(result.ms)}` : null;
+  // How long it took is a detail: in the line once it's open. Nothing at all is not a time.
+  const took = (status === 'done' || status === 'error') && result?.ms != null && result.ms >= 100 ? toolDuration(result.ms) : null;
   const testLabel = tests && (status === 'running' ? 'Testing' : status === 'done' || status === 'error' ? 'Ran tests' : null);
   const summary = tests ?? toolDetail(view.summary(call, result));
   const Body = view.Body ?? Default.Body!;
@@ -435,6 +435,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
         <span className={`tool-summary ${answered ? 'answers' : view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
         {state && <span className="tool-state">{state}</span>}
         {result?.truncated && <span className="tool-state">trimmed</span>}
+        {open && took && <span className="tool-state tool-took">{took}</span>}
         <span className="tool-caret" aria-hidden>
           ›
         </span>
@@ -443,7 +444,6 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
         <div className="tool-body">
           {thoughts.map((t, i) => <div key={i} className="tool-thought"><Markdown text={t} /></div>)}
           <Body call={call} result={result} />
-          {took && <p className="tool-took">{took}</p>}
         </div>
       )}
     </div>

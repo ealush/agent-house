@@ -792,6 +792,11 @@
     background: var(--sunken);
     box-shadow: -14px 0 10px -4px var(--sunken), 5px 0 0 var(--sunken);
   }
+
+  .gui .tool-body :is(.code-copy, .code-run) {
+    background: var(--ground);
+    box-shadow: -14px 0 10px -4px var(--ground);
+  }
 }
 
 :where(:root:not([data-touch])) .gui .code-copy:hover,
@@ -802,6 +807,41 @@
 
 .gui .tool-body :is(.code-snippet, .code-block, .gui-diff) {
   margin: 0;
+}
+
+/* In a step they stand on its one ground: no box of their own, and Copy and Run are plain marks. */
+.gui .tool-body .code-block {
+  padding-block: 0;
+  padding-inline-start: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.gui .tool-body .code-snippet {
+  min-height: 20px;
+}
+
+/* A diff's coloured lines run to the ground's edges. */
+.gui .tool-body .gui-diff {
+  margin-inline: -12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.gui .tool-body :is(.code-copy, .code-run) {
+  top: -6px;
+  border: 0;
+  background: var(--ground);
+}
+
+.gui .tool-body .code-copy {
+  right: -8px;
+}
+
+.gui .tool-body .code-run {
+  right: 24px;
 }
 
 .gui .code-block.command {
@@ -1086,17 +1126,21 @@
   align-items: flex-start;
 }
 
-/* A step is a quiet line between the words, its mark on their left edge; opened, it's a card. */
+/* A step is a quiet line between the words, its mark on their left edge; opened, the same line over one
+   ground that holds what it did. */
 .gui .tool {
   width: calc(100% + 16px);
   margin-inline: -8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
 }
 
+/* An opened one's ground stands as far from the words after it as two paragraphs do, 16. A finger's row
+   of steps gives 10 px of its room back (above), a pointer's 4. */
 .gui .tool.open {
-  border-color: var(--line);
-  background: var(--surface);
+  margin-bottom: 8px;
+}
+
+.narrow .gui .tool.open:last-child {
+  margin-bottom: 14px;
 }
 
 :where(:root:not([data-touch])) .gui .tool:not(.open) > .tool-head:hover {
@@ -1109,8 +1153,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 7px;
-  border-radius: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
   border: 0;
   background: none;
   text-align: left;
@@ -1178,11 +1222,9 @@
   line-height: 20px;
 }
 
-/* How long a step took, under what it did. */
+/* How long a step took, in its line once it's open. */
 .gui .tool-took {
-  margin: 0;
-  font-size: var(--type-12);
-  color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Finished steps in a row are one line, on the same edges as a step's own. */
@@ -1248,7 +1290,11 @@
 }
 
 .gui .tool-body {
-  padding: 0 8px 8px;
+  --ground: color-mix(in srgb, var(--text) 6%, var(--canvas, var(--bg)));
+  margin-inline: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ground);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1267,7 +1313,7 @@
 @keyframes unfold {
   from {
     height: 0;
-    padding-bottom: 0;
+    padding-block: 0;
     opacity: 0;
   }
 }
