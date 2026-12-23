@@ -265,8 +265,3 @@ export function recentRows(tree: PaletteNode, keys: string[], limit = RECENT_SHO
   walk(tree, []);
   return keys.flatMap((k) => found.get(k) ?? []).slice(0, limit);
 }
-
-/** Count of runnable leaves under a category (shown beside it). */
-export function leafCount(node: PaletteNode): number {
-  return (node.children ?? []).reduce((n, c) => n + (c.children ? leafCount(c) : 1), 0);
-}

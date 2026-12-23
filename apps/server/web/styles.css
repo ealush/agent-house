@@ -79,7 +79,6 @@ li,
 .badge,
 .when,
 .card-age,
-.cmd-count,
 .msg-time,
 .pill,
 kbd {
@@ -515,6 +514,12 @@ kbd {
   color: var(--faint);
 }
 
+/* What needs you, counted by the Inbox: a quiet number, as the rows under it say which. */
+.nav-item .count {
+  font: 600 var(--type-13) var(--ui);
+  color: var(--text-2);
+}
+
 .badge {
   display: inline-grid;
   place-items: center;
@@ -727,29 +732,6 @@ kbd {
   white-space: nowrap;
 }
 
-/* Under the title, what waits on you there (Sidebar.tsx): its question, a draft, a limit. */
-.side-session .side-snippet {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--type-12);
-  color: var(--faint);
-}
-
-.side-session.on .side-snippet,
-.side-session.visible .side-snippet {
-  color: var(--muted);
-}
-
-
-/* What it last said is one rest of the pointer away; a finger has no pointer, so there it is written out. */
-@media not (pointer: coarse) {
-  .side-snippet.said {
-    display: none;
-  }
-}
-
 /* In the one list nothing groups the rows: the Space each is in, quiet beside its title. */
 .side-space {
   flex: 0 1 auto;
@@ -764,6 +746,29 @@ kbd {
 
 .side-away {
   color: var(--muted);
+}
+
+/* A session on another machine: which one, quiet, before its state. */
+.side-machine {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  color: var(--muted);
+}
+
+/* One that can't be reached: dimmed, and "Offline" says why. */
+:is(.side-session, .row).away {
+  color: var(--muted);
+}
+:is(.side-session, .row).away :is(.name, .title) {
+  color: var(--muted);
+}
+:is(.side-session, .row).away .chip {
+  opacity: 0.55;
 }
 
 .side-foot {
@@ -1157,7 +1162,7 @@ button.pill {
 
 .card-age {
   color: var(--muted);
-  font-size: var(--type-12);
+  font-size: var(--type-13);
 }
 
 .card-kind {
@@ -1361,7 +1366,7 @@ a.side-session {
 }
 
 .row .when {
-  font-size: var(--type-12);
+  font-size: var(--type-13);
   color: var(--muted);
   text-align: right;
 }
@@ -2501,7 +2506,8 @@ a.btn {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  min-height: 32px;
+  padding: 5px 10px;
   border: 0;
   /* Concentric with the card: 12px corner less its 4px inset. */
   border-radius: 8px;
@@ -5470,14 +5476,14 @@ a.btn {
   display: inline-flex;
 }
 
-.side-row:has(> .row-more[aria-expanded='true']) .side-model {
+.side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
 /* The actions take the model's place, like History's times, so the title
    keeps its width under the pointer. */
-:where(:root:not([data-touch])) .side-row:hover .side-model,
-.side-row:focus-within .side-model {
+:where(:root:not([data-touch])) .side-row:hover :is(.side-model, .side-machine, .from-device),
+.side-row:focus-within :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
@@ -5501,10 +5507,17 @@ a.btn {
     pointer-events: auto;
   }
 
-  /* A finger's row, as an iPadOS sidebar's: 44pt, not a pointer's 33px. */
-  .side-session,
+  /* A finger's row: a session as tall as any list's, a page's name 44pt. */
+  .side-session {
+    min-height: var(--row);
+  }
+
   .nav-item {
     min-height: 44px;
+  }
+
+  .app:not(.narrow, .book) .sidebar {
+    width: 304px;
   }
 }
 
@@ -9135,17 +9148,6 @@ li:first-child > .palette-section {
   font-size: var(--type-15);
 }
 
-.cmd-count {
-  font-size: var(--type-12);
-  /* Small text needs more than the faint grey it inherited (3.9:1). */
-  color: var(--muted);
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--line);
-  text-align: center;
-}
-
 .cmd-row.on .cmd-more {
   color: var(--text);
 }
@@ -9809,7 +9811,6 @@ li:first-child > .palette-section {
 /* A session's line in any list (sessionLine.tsx): words in the UI face, a command as code. */
 .row .sub .mono,
 .row .detail .mono,
-.side-snippet .mono,
 .switch-item .sub .mono,
 .pane-picker-text .hint .mono {
   font-family: var(--mono);
@@ -10050,101 +10051,22 @@ li:first-child > .palette-section {
   }
 }
 
-/* ---------- Handoff: continue what another device was on (web/Handoff.tsx) */
+/* ---------- Handoff: the device a session was last used on, by the session (web/Handoff.tsx) */
 
-.handoff {
-  display: flex;
+.from-device {
+  display: inline-flex;
   align-items: center;
-  border-radius: var(--radius-sm);
+  flex: none;
+  gap: 4px;
   color: var(--muted);
-  animation: handoff-in var(--dur-sheet) var(--ease);
-}
-
-.handoff-open {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--control);
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: 4px 4px 4px 10px;
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
-}
-
-.handoff-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: var(--type-12);
   white-space: nowrap;
-  color: var(--text);
 }
 
-:where(:root:not([data-touch])) .handoff:hover {
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-}
-
-/* A phone's: as tall as a row, its words from the page's own edge. */
-.narrow .handoff {
-  margin: 0 0 var(--space-12);
-}
-
-.narrow .handoff-open {
-  min-height: var(--row);
-  padding-inline-start: 0;
-  font-size: var(--type-16);
-}
-
-/* The offer's room opens and closes with it (Handoff.tsx Reveal). */
-.reveal {
-  display: grid;
-  grid-template-rows: 1fr;
-  animation: reveal-in var(--dur-move) var(--ease);
-  transition:
-    grid-template-rows var(--dur-move) var(--ease),
-    opacity var(--dur-2) var(--ease);
-}
-
-.reveal > .reveal-in {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.reveal.out {
-  grid-template-rows: 0fr;
-  opacity: 0;
-}
-
-@keyframes reveal-in {
-  from {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .reveal {
-    animation: none;
-    transition: none;
-  }
-}
-
-@keyframes handoff-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .handoff {
-    animation: none;
-  }
+/* In a line of words it's the first of them. */
+.sub > .from-device {
+  margin-inline-end: 8px;
+  vertical-align: bottom;
 }
 
 /* The prompt's question, above its screen text (inbox needs-you card). */
@@ -11081,7 +11003,7 @@ select:not([multiple]) {
 
 .tabbar > .glide {
   border-radius: 999px;
-  background: var(--accent-bg);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 /* Disclosures unfold rather than snap (where the browser can animate to auto). */

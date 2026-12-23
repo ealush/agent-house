@@ -2,7 +2,7 @@
 // Shortcuts), loaded when one opens, not with the page (App and Settings import it on demand).
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from './icons.tsx';
-import { leafCount, loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
+import { loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
 import {
   COMMANDS,
   bindingError,
@@ -566,7 +566,6 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
                 {chord && <Keycaps chord={chord} />}
                 {node.children && (
                   <span className="cmd-more">
-                    <span className="cmd-count">{leafCount(node)}</span>
                     <span aria-hidden>›</span>
                   </span>
                 )}

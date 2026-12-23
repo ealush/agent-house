@@ -48,7 +48,7 @@ import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from
 import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
-import { HandoffOffer } from './Handoff.tsx';
+import { HandoffContext, type Handoff } from './Handoff.tsx';
 import { Workspace, focusPaneNow } from './Workspace.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
@@ -1150,24 +1150,16 @@ export function App({ onLock }: { onLock: () => void }) {
       document.removeEventListener('visibilitychange', report);
     };
   }, [onScreen, !!state]);
-  // …and offer the one another device was on last, for a quarter of an hour.
+  // …and mark the one another device was on last, for a quarter of an hour (Handoff.tsx).
   const [handoffSeen, setHandoffSeen] = useState(0);
   const lastFocus = state?.focus;
-  const handoffWin =
+  const continues =
     lastFocus && lastFocus.client !== CLIENT_ID && lastFocus.at !== handoffSeen && Date.now() - lastFocus.at < 15 * 60_000 && !visibleKeys.includes(lastFocus.key)
-      ? (state?.windows.find((w) => w.key === lastFocus.key) ?? null)
+      ? lastFocus
       : null;
-  const handoff = handoffWin && lastFocus && (
-    <HandoffOffer
-      w={handoffWin}
-      device={lastFocus.device}
-      at={lastFocus.at}
-      onOpen={() => {
-        setHandoffSeen(lastFocus.at);
-        open(handoffWin.key);
-      }}
-      onDismiss={() => setHandoffSeen(lastFocus.at)}
-    />
+  const handoff = useMemo<Handoff | null>(
+    () => (continues ? { key: continues.key, device: continues.device, dismiss: () => setHandoffSeen(continues.at) } : null),
+    [continues?.key, continues?.device, continues?.at],
   );
 
   const current = state?.windows.find((w) => w.key === selected) ?? null;
@@ -1506,7 +1498,6 @@ export function App({ onLock }: { onLock: () => void }) {
           onSettings={() => go({ page: 'settings', selected: null })}
           onOpenNote={openNote}
           onReview={openReview}
-          handoff={narrow ? handoff : null}
           onResume={(h) => resume(h.host, h.ref)}
           onOpenHistory={(h) => open(keyFor(h.host, h.ref))}
           search={inboxSearch}
@@ -1572,7 +1563,6 @@ export function App({ onLock }: { onLock: () => void }) {
           selected={focusKey ?? selected}
           visibleKeys={visibleKeys}
           device={deviceName()}
-          handoff={handoff}
           onCollapse={tight ? () => setSideOver(false) : toggleSide}
           onPage={over(showPage)}
           onSelect={over(open)}
@@ -1649,6 +1639,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
+    <HandoffContext.Provider value={handoff}>
     <SessionActionsContext.Provider value={sessionActions}>
     <div
       className={`app ${narrow ? 'narrow' : ''} ${book && sideOpen ? 'book' : ''}`}
@@ -2032,6 +2023,7 @@ export function App({ onLock }: { onLock: () => void }) {
       </Suspense>
     </div>
     </SessionActionsContext.Provider>
+    </HandoffContext.Provider>
     </ReviewContext.Provider>
     </ResumeContext.Provider>
     </HostFeaturesContext.Provider>

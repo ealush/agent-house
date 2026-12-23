@@ -1,6 +1,6 @@
-// What each command does, in a sentence: the second line of its row in the command palette and
-// the shortcut table. Apart from shortcuts.ts so it loads with those (loadCommandDetails), not
-// on the page's critical path.
+// What each command does, in a sentence, where its name doesn't say it all: the second line of
+// its row in the command palette and the shortcut table. Apart from shortcuts.ts so it loads with
+// those (loadCommandDetails), not on the page's critical path.
 import type { CommandId } from './shortcuts.ts';
 
 export const DETAILS: Partial<Record<CommandId, string>> = {
@@ -8,7 +8,6 @@ export const DETAILS: Partial<Record<CommandId, string>> = {
   'switcher': 'Open the switcher. Also works while a text field or another dialog is open.',
   'cycle-prev': 'The previous session in sidebar order. From the inbox, this opens the last one. Also works while a text field is focused.',
   'cycle-next': 'The next session in sidebar order. From the inbox, this opens the first one. Also works while a text field is focused.',
-  'new-session': 'Open the new-session dialog.',
   'new-project': 'A place for sessions from any projects, sharing preferences and a memory.',
   'toggle-sidebar': 'Show or hide the sidebar.',
   'go-inbox': 'Leave the session or split and show the inbox.',
@@ -19,11 +18,9 @@ export const DETAILS: Partial<Record<CommandId, string>> = {
   'new-note': 'Start a Markdown note, with no agent behind it.',
   'go-search': "The Inbox's search: every session and past conversation, and what was said in them.",
   'worktrees': 'Managed worktrees: dirty, ahead, orphaned, and their size; clean up.',
-  'go-settings': 'Open settings.',
   'focus-sidebar': 'Move focus to the current session in the sidebar. On a phone, open the Sessions tab. Arrows move, Enter opens.',
   'focus-main': 'Back to the open session: its composer in the GUI, the terminal otherwise.',
   'reload-page': 'Load the app again on this device. Sessions keep running.',
-  'show-shortcuts': 'Open the shortcut table.',
   'toggle-view': 'Switch the focused session between the terminal and the transcript GUI.',
   'panel-terminal': 'Open this session’s attached shell. It stays running when hidden.',
   'toggle-steps': 'In the GUI, fold tool calls and thinking to one line per run, so the conversation reads as prose. Applies to every session on this device.',

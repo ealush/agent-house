@@ -17,7 +17,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** A decision that waits, by its title. */ decision?: string };
+type More = { /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -41,6 +41,7 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   let state = stateOf(sessions, more);
+  if (more?.from) state.focus = { client: more.from.client, device: more.from.device, at: Date.now(), key: state.windows.find((w: { title: string }) => w.title === more.from!.title).uid };
   const sent: string[] = [];
   await page.addInitScript(() => {
     const w = window as unknown as { push: (s: unknown) => void; feeds: EventTarget[] };
@@ -117,7 +118,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     const quiet = page.locator('.quiet-toggle');
     assert.equal(await quiet.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('main .new-btn, main .inbox-search').count(), 0, 'the sidebar has New session and Search');
-    assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.badge').innerText(), '1', 'the badge is what needs you');
+    assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1', 'its count is what needs you');
     await quiet.click();
     await reads(page, [...closed, 'Rests', 'Sleeps'], 'opened by a click');
     await page.reload();
@@ -141,7 +142,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       const lines = page.locator('.need-line');
       assert.match(await lines.first().innerText(), /B[\s\S]*Where should sessions live\?/, 'its question on the line');
       assert.match(await page.locator('.section-label').first().innerText(), /3$/);
-      assert.equal(await page.locator(size.width > 500 ? '.nav-item .badge' : '.tabbar .badge').first().innerText(), '3');
+      assert.equal(await page.locator(size.width > 500 ? '.nav-item .count' : '.tabbar .badge').first().innerText(), '3');
       assert.match(await page.title(), /^\(3\) /);
       // Opened in place, with the keyboard in it; the first stays open.
       await lines.filter({ hasText: 'C' }).focus();
@@ -338,6 +339,27 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await tip.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
     await ctx.close();
+  });
+
+  await t.test('a session last used on another device says so on its own row, and only there', async () => {
+    for (const size of [desktop, { width: 393, height: 852 }]) {
+      const { ctx, page, errors, push } = await open(browser, dist, size, { Here: 'busy', There: 'attention' }, { from: { client: 'another', device: 'iPad', title: 'There' } });
+      const mark = page.locator('main .from-device');
+      await mark.waitFor();
+      assert.equal(await mark.count(), 1);
+      assert.equal(await page.locator('main .rows .row', { hasText: 'There' }).locator('.from-device').innerText(), 'From iPad');
+      if (size.width > 500) {
+        assert.equal(await page.locator('.side-row .from-device').count(), 1);
+        // Its menu stops it saying so.
+        await page.locator('.side-row', { hasText: 'There' }).locator('.side-session').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Hide “From iPad”' }).click();
+        await mark.waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.from-device').count(), 0);
+      }
+      assert.deepEqual(errors, []);
+      await push({ Here: 'busy' });
+      await ctx.close();
+    }
   });
 
   await t.test('a long title takes two lines at most, and pushes nothing off the page', async () => {

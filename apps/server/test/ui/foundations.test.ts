@@ -523,21 +523,32 @@ test("desktop: the sidebar row's and the inbox title's menus are menus: named, i
   await ctx.close();
 });
 
-test("desktop: a session's dot says its status in words, and it's working that pulses, not needing you", { skip, timeout: 90_000 }, async () => {
+test("desktop: a session's mark says its status in words, and it's working that pulses, not needing you", { skip, timeout: 90_000 }, async () => {
   ah.tmux('new-window', '-t', 'fdn', '-n', 'busy-dot', "bash -c 'i=0; while true; do i=$((i+1)); echo tick $i; sleep 0.4; done'");
   await asking('ask-dot', 3);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
   const row = (name: string) => page.locator('.side-row', { hasText: name }).locator('.side-session');
   await row('busy-dot').locator('.dot.busy').waitFor({ timeout: 20_000 });
-  await row('ask-dot').locator('.dot.waiting').waitFor({ timeout: 20_000 });
+  await row('ask-dot').locator('.need-label').waitFor({ timeout: 20_000 });
   // A screen reader hears the status with the name (a colour says nothing to one).
   assert.match((await row('busy-dot').getAttribute('aria-label')) ?? (await row('busy-dot').innerText()), /working/);
-  assert.match(await row('ask-dot').innerText(), /needs you/);
+  assert.match(await row('ask-dot').innerText(), /Needs you/);
   // Working pulses; needs you is still (its pink and its word carry it), as in the app.
   const moving = (sel: string) => page.evaluate((s) => document.querySelector(s)!.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length, sel);
   assert.ok((await moving('.side-row:has(.dot.busy) .dot.busy')) > 0, 'working pulses');
-  assert.equal(await moving('.side-row:has(.dot.waiting) .dot.waiting'), 0, 'needs you is still');
+  assert.equal(await moving('.side-row:has(.need-label) .need-label'), 0, 'needs you is still');
+  // The title comes before the label: with no room for both, the words become a round "?", and a
+  // screen reader still hears them.
+  const ends = () => row('ask-dot').evaluate((r) => {
+    const [name, word, mark] = ['.name', '.need-word', '.need-mark'].map((s) => r.querySelector<HTMLElement>(s)!);
+    return { cut: name.scrollWidth > name.clientWidth, words: word.offsetWidth > 20, mark: mark.offsetWidth, slot: mark.parentElement!.offsetWidth };
+  });
+  assert.deepEqual({ ...(await ends()), slot: 0 }, { cut: false, words: true, mark: 0, slot: 0 }, 'room for both');
+  ah.tmux('rename-window', '-t', 'fdn:ask-dot', 'ask-dot with far more to say than a row has room for');
+  await row('far more to say').waitFor({ timeout: 20_000 });
+  assert.deepEqual(await ends(), { cut: true, words: false, mark: 16, slot: 16 }, 'cut only once the label is as small as it gets');
+  assert.match(await row('ask-dot').ariaSnapshot(), /Needs you/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

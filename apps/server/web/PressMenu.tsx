@@ -12,6 +12,7 @@ import { elsewhere } from './sessionKeys.ts';
 import { canShare, shareLink } from './share.ts';
 import { sessionLink } from './sessionKeys.ts';
 import type { SwipeAction } from './Swipe.tsx';
+import type { Handoff } from './Handoff.tsx';
 
 export type PressItem = { label: string; icon?: IconName; danger?: boolean; run: () => void };
 
@@ -188,7 +189,7 @@ export type SessionActions = {
 export const SessionActionsContext = createContext<SessionActions | null>(null);
 
 /** A session row's menu: the desktop sidebar row's choices, in its words (Sidebar.tsx). */
-export function sessionItems(w: Win, a: SessionActions): PressItem[] {
+export function sessionItems(w: Win, a: SessionActions, handoff: Handoff | null = null): PressItem[] {
   const away = elsewhere();
   const there = a.works(w, SESSION_THERE);
   const thenRun = (id: Parameters<typeof runCommandSoon>[0]) => () => {
@@ -211,6 +212,7 @@ export function sessionItems(w: Win, a: SessionActions): PressItem[] {
           ...(there ? [{ label: commandLabel('fork'), icon: 'fork' as const, run: () => a.fork(w) }] : []),
         ]
       : []),
+    ...(handoff?.key === w.key ? [{ label: `Hide “From ${handoff.device}”`, icon: 'close' as const, run: handoff.dismiss }] : []),
     ...(a.movable(w.host, w.agent) ? [{ label: commandLabel('move-machine'), icon: 'reload' as const, run: () => a.move(w) }] : []),
     {
       label: commandLabel('terminate'),
