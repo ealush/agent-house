@@ -159,6 +159,7 @@ struct SpaceChiefStrip: View {
     var body: some View {
         if hostState?.supports("supervision") == true, !chiefs.isEmpty {
             Section {
+                InboxLead()
                 if let error = portal.error {
                     Banner(text: error, tone: .error).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                 }
@@ -225,7 +226,7 @@ struct SpaceChiefStrip: View {
             ChiefBox(chief: chief, scene: scene)
         }
         .padding(.vertical, 2)
-        .ahRow()
+        .inboxRow(CardPlace(chiefs.firstIndex { $0.key == chief.key } ?? 0, of: chiefs.count), air: 8)
     }
 }
 

@@ -284,7 +284,12 @@ struct InboxSections: Equatable, Sendable {
             teams[chief.key, default: []].append(row)
             return false
         }
-        workers = teams
+        // Those at work first, in the list's own order (it doesn't move as they talk), then those with
+        // news, then the ones at rest, the latest first. Who needs you is on top of the Inbox already.
+        workers = teams.mapValues { team in
+            let resting = team.filter { $0.word != .working }.sorted { $0.lastActive > $1.lastActive }
+            return team.filter { $0.word == .working } + resting.filter { $0.word != .idle } + resting.filter { $0.word == .idle }
+        }
         func isHeld(_ row: SessionRow) -> Bool { row.word == .limited || row.dto.unsent > 0 || (row.dto.queued > 0 && row.dto.status != .busy) }
         held = pinsFirst(topLevel.filter { $0.dto.status != .waiting && isHeld($0) }.sorted { $0.lastActive > $1.lastActive })
         running = pinsFirst(topLevel.filter { $0.dto.status == .busy && !isHeld($0) })
@@ -318,6 +323,7 @@ struct InboxSections: Equatable, Sendable {
     /// (the page animates it, rather than cutting).
     var order: [String] {
         waiting.map { "w \($0.key)" } + held.map { "h \($0.key)" } + running.map { "r \($0.key)" } + finished.map { "f \($0.key)" } + quiet.map { "i \($0.key)" }
+            + workers.sorted { $0.key < $1.key }.flatMap { team in team.value.map { "t \($0.key)" } }
     }
 }
 

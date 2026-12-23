@@ -46,6 +46,18 @@ private final class HexColors: @unchecked Sendable {
         return pair
     }
 
+    /// The same for a list's cards: every row asks, and each tone is stepped toward its contrast.
+    private var cards: [ThemePalette: CardTones] = [:]
+
+    func cards(of palette: ThemePalette) -> CardTones {
+        lock.lock()
+        defer { lock.unlock() }
+        if let tones = cards[palette] { return tones }
+        let tones = CardTones(palette)
+        cards[palette] = tones
+        return tones
+    }
+
     static let dynamicChart = UIColor { $0.userInterfaceStyle == .dark ? chartDark : chartLight }
     static let chartDark = UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1)
     static let chartLight = UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)
@@ -242,6 +254,13 @@ struct Theme: Hashable, Sendable {
     var glassTint: Color { pair(\.glassTint) }
     var card: Color { pair(\.card) }
     var tile: Color { pair(\.tile) }
+    /// A tone of the Inbox's cards (`CardTones`).
+    func cards(_ key: KeyPath<CardTones, String>) -> Color {
+        if followsSystem { return Color(uiColor: .dynamic(dark: CardTones.dark[keyPath: key], light: CardTones.light[keyPath: key])) }
+        return Color(uiColor: .cached(hex: HexColors.shared.cards(of: palette)[keyPath: key]))
+    }
+    /// A session's second line and its time, on a card or on the page.
+    var said: Color { cards(\.said) }
     /// Data in charts: blue, never the signal pink.
     var chart: Color {
         Color(uiColor: followsSystem ? HexColors.dynamicChart : (palette.isDark ? HexColors.chartDark : HexColors.chartLight))
@@ -1052,8 +1071,11 @@ struct AgentMark: View {
     /// Grows with the text beside it (Dynamic Type), as list icons do.
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
+    /// How wide it is at this text size: what lines up with the words beside it goes by it too.
+    static func side(_ size: CGFloat, scale: CGFloat) -> CGFloat { (size * min(scale, 2)).rounded() }
+
     var body: some View {
-        let size = (self.size * min(scale, 2)).rounded()
+        let size = Self.side(size, scale: scale)
         let shape = RoundedRectangle(cornerRadius: size / 4, style: .continuous)
         Group {
             if let agent, let key = AgentLogo.key(agent) {
