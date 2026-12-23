@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useContext, useImperativeHandle, useRef, useSt
 import { showError, showNotice } from './ask.tsx';
 import { clipboardFiles, readClipboard } from './clipboard.ts';
 import { shellQuote } from './api.ts';
+import { useStanding } from './standing.ts';
 import { useMayAnswer } from './askGuard.ts';
 import { Terminal, type TerminalHandle } from './Terminal.tsx';
 import { KeyBar } from './KeyBar.tsx';
@@ -26,6 +27,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const [pasting, setPasting] = useState(false);
   const askRef = useRef<AskHandle>(null);
   const may = useMayAnswer(w);
+  const standing = useStanding(w);
 
   useImperativeHandle(ref, () => ({
     insert: (text) => {
@@ -107,7 +109,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
             <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} compact head />
           ) : (
             <>
-              <div className="actions">
+              <div className="actions" {...standing}>
                 {w.answerable ? (
                   <>
                     <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
