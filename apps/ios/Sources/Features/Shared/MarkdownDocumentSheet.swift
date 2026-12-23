@@ -124,14 +124,14 @@ private struct MarkdownDocumentPage: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.surface)
-            .navigationTitle(document.name)
+            .sheetTitle(document.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if closes {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                    ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 }
                 if case .read(let text, _) = shown {
-                    ToolbarItemGroup(placement: .primaryAction) {
+                    ToolbarItemGroup(placement: .ahActions) {
                         Button {
                             withAnimation(.snappy) { source.toggle() }
                         } label: {

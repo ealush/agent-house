@@ -297,6 +297,18 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(files[0].additions == 1 && files[0].deletions == 1)
 }
 
+@Test func aSettledChoiceKnowsTheAnswerGiven() throws {
+    func widget(_ json: String) throws -> WidgetModel { WidgetModel(try JSONDecoder().decode(Widget.self, from: Data(json.utf8))) }
+    let next = try widget(#"{"type":"choices","prompt":"Next?","options":[{"label":"Keep going","reply":"Carry on with the tests"},{"label":"Stop here","reply":"Stop here"}]}"#)
+    #expect(next.chosen(by: "Carry on with the tests\n") == 0)
+    #expect(next.chosen(by: "Stop here") == 1)
+    #expect(next.chosen(by: "Keep going") == 0, "typed by hand, its label counts")
+    #expect(next.chosen(by: "Add an audit log first") == nil && next.chosen(by: nil) == nil && next.chosen(by: "") == nil)
+    let verdict = try widget(#"{"type":"card","title":"Ready after one fix","body":"","actions":[{"label":"Fix it","reply":"Fix it"}]}"#)
+    #expect(verdict.chosen(by: "Fix it") == 0)
+    #expect(try widget(#"{"type":"stats","items":[]}"#).chosen(by: "Fix it") == nil)
+}
+
 @Test func widgetsDecodeEveryDocumentedTypeAndKeepUnknownOnesAsData() throws {
     func widget(_ json: String) throws -> WidgetModel { WidgetModel(try JSONDecoder().decode(Widget.self, from: Data(json.utf8))) }
     #expect(try widget(#"{"type":"card","title":"T","body":"**b**","tone":"weird","actions":[{"label":"Go","reply":"go now"},{}]}"#)

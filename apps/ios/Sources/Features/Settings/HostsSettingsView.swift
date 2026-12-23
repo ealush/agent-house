@@ -74,7 +74,7 @@ private struct MachineRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "desktopcomputer").foregroundStyle(machine.online ? theme.accent : theme.faint).accessibilityHidden(true)
+            Image(systemName: "desktopcomputer").foregroundStyle(machine.online ? (MacCheck.on ? theme.text2 : theme.accent) : theme.faint).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(machine.name).foregroundStyle(theme.text).lineLimit(1)
                 Text([machine.isHub ? "This host" : nil, HouseRules.system(machine.os), HouseRules.sessionWords(sessions)].compactMap(\.self).joined(separator: " · "))
@@ -271,10 +271,10 @@ private struct AddMachineSheet: View {
                     command
                 }
             }
-            .navigationTitle("Add a Machine")
+            .sheetTitle("Add a Machine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
             }
         }
         .task(id: hosts.address) {

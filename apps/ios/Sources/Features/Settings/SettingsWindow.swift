@@ -103,7 +103,9 @@ final class SettingsWindowController: UIViewController, UIAdaptivePresentationCo
 
     private func root() -> Themed<SettingsWindowRoot> {
         Themed(app: scene.app, theme: theme) {
-            SettingsWindowRoot(scene: scene, section: section, opening: opening, targets: targets)
+            SettingsWindowRoot(scene: scene, section: section, opening: opening, targets: targets) { [weak self] section in
+                self?.view.window?.windowScene?.title = section?.title ?? "Settings"
+            }
         }
     }
 
@@ -184,9 +186,10 @@ struct SettingsWindowRoot: View {
     let section: String?
     let opening: Int
     let targets: OverlayTargets
+    let named: (SettingsSection?) -> Void
 
     var body: some View {
-        SettingsView(scene: scene, section: section.flatMap(SettingsSection.init(rawValue:)))
+        SettingsView(scene: scene, section: section.flatMap(SettingsSection.init(rawValue:)), named: named)
             .id(opening)
             .environment(\.settingsWindow, true)
             .overlay(alignment: .bottom) { ToastStack(scene: scene, targets: targets) }

@@ -76,7 +76,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.onTouch = { [weak root] in root?.touched() }
         window.makeKeyAndVisible()
         #if targetEnvironment(macCatalyst)
-        macToolbar = MacWindowToolbar(windowScene: windowScene, scene: model)
+        macToolbar = MacWindowToolbar(windowScene: windowScene, root: root)
         if session.stateRestorationActivity == nil {
             // Once the window is on screen, size a fresh Mac window to desktop proportions instead
             // of Mac Catalyst's 1024×768 iPad default.

@@ -258,8 +258,19 @@ struct PageView: View {
         if let hub = scene.hub {
             switch route {
             case .inbox, .settings, .worktrees, .session:
+                #if targetEnvironment(macCatalyst)
+                // Its search and its notes are the page every device has.
+                if let search, scene.searchOpen || scene.inboxShowsNotes { InboxView(scene: scene, hub: hub, search: search) } else {
+                    MacInbox(scene: scene, hub: hub).onAppear {
+                        let model = search ?? SearchModel(api: hub.api)
+                        search = model
+                        scene.searchModel = model
+                    }
+                }
+                #else
                 // The Inbox's search keeps its query and results while the page comes and goes.
                 if let search { InboxView(scene: scene, hub: hub, search: search) } else { Color.clear.onAppear { search = SearchModel(api: hub.api) } }
+                #endif
             case .review(let target):
                 let review = scene.review(for: hub)
                 if target.stack != nil {
@@ -426,8 +437,15 @@ struct WorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let minimumPane = CGSize(width: WorkspaceModel.minimumPane.width, height: WorkspaceModel.minimumPane.height)
+    #if targetEnvironment(macCatalyst)
+    /// A Mac's panes meet at a hairline: the ground between them is the line's color.
+    private let gap: CGFloat = 1
+    private var ground: Color { theme.line }
+    #else
     /// Panes are cards with a gutter between them, as iPadOS tiles windows.
     private let gap: CGFloat = 10
+    private var ground: Color { theme.background }
+    #endif
     private let stripHeight: CGFloat = 36
 
     private struct Entry: Identifiable {
@@ -497,8 +515,12 @@ struct WorkspaceView: View {
             }
             .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: fold)
         }
-        // ah's ground behind the panels.
-        .background(theme.background)
+        // ah's ground behind the panels; a Mac's stops at the window's bar.
+        #if targetEnvironment(macCatalyst)
+        .background(ground, ignoresSafeAreaEdges: [])
+        #else
+        .background(ground)
+        #endif
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: geometry.tiles.map(\.box))
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: workspace.zoom)
         .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: focused)
@@ -545,6 +567,13 @@ private struct PaneView: View {
         }
         .background(theme.surface)
         .overlay { if let zone { DropZoneHighlight(zone: zone) } }
+        #if targetEnvironment(macCatalyst)
+        .clipped()
+        // The one the keys go to: a line along its top.
+        .overlay(alignment: .top) {
+            if focused, count > 1 { Rectangle().fill(MacCheck.on ? theme.text : theme.accentStrong).frame(height: 2).allowsHitTesting(false).transition(.opacity) }
+        }
+        #else
         .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
         // The focused pane wears a tint ring; the rest a hairline.
         .overlay {
@@ -552,6 +581,7 @@ private struct PaneView: View {
                 .strokeBorder(focused ? theme.accentStrong.opacity(0.9) : theme.line, lineWidth: focused ? 1.5 : 0.5)
                 .allowsHitTesting(false)
         }
+        #endif
         .simultaneousGesture(TapGesture().onEnded { Task { await scene.tapPane(tile.path) } })
         .onContinuousHover { phase in
             if case .active = phase { scene.hoverFocus(tile.path) }
@@ -811,7 +841,7 @@ private struct ChooserContent: View {
         VStack(spacing: 14) {
             Text("Open in This Pane").font(.ah(.headline))
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
+                Image(systemName: "magnifyingglass").foregroundStyle(theme.muted).frame(width: MacCheck.on ? 18 : nil)
                 TextField("Search Sessions", text: $query)
                     .textFieldStyle(.plain)
                     .focused($focused)
@@ -824,10 +854,10 @@ private struct ChooserContent: View {
                     .onKeyPress(.downArrow) { let n = choiceKeys.count; if n > 0 { selection = (selection + 1) % n }; return .handled }
                     .onKeyPress(.escape) { scene.cancelChooser(path); return .handled }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(theme.tile, in: Capsule())
-            VStack(spacing: 2) {
+            .padding(.horizontal, MacCheck.on ? 10 : 12)
+            .padding(.vertical, MacCheck.on ? 7 : 9)
+            .background(theme.tile, in: RoundedRectangle(cornerRadius: MacCheck.on ? 12 : 100, style: .continuous))
+            VStack(spacing: MacCheck.on ? 0 : 2) {
                 // What the web's pane picker leads with: a shell here, or a new session.
                 if query.isEmpty {
                     action("New Shell", "terminal") { Task { await scene.newShell(into: path) } }
@@ -839,6 +869,14 @@ private struct ChooserContent: View {
                     Divider().padding(.vertical, 4)
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.key) { index, row in
+                    #if targetEnvironment(macCatalyst)
+                    MacSessionRow(row: row, section: "", multiHost: scene.hub?.multiHost ?? false, isOpen: false)
+                        .padding(.horizontal, 10)
+                        .background(index == selection ? theme.text.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .onTapGesture { scene.fillPane(path, with: row.key) }
+                        .onHover { if $0 { selection = index } }
+                        .accessibilityAddTraits(index == selection ? .isSelected : [])
+                    #else
                     HStack(spacing: 10) {
                         AgentMark(agent: row.dto.agent, size: 22)
                         VStack(alignment: .leading, spacing: 1) {
@@ -850,31 +888,38 @@ private struct ChooserContent: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(index == selection ? theme.accentStrong.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(index == selection ? theme.text.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .contentShape(Rectangle())
                     .onTapGesture { scene.fillPane(path, with: row.key) }
                     .onHover { if $0 { selection = index } }
                     // One stop a row, which says when it's the one picked.
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(index == selection ? [.isButton, .isSelected] : .isButton)
+                    #endif
                 }
             }
             let notes = noteRows
             if !notes.isEmpty {
-                VStack(spacing: 2) {
+                VStack(spacing: MacCheck.on ? 0 : 2) {
                     ForEach(Array(notes.enumerated()), id: \.element.id) { offset, note in
                         let index = rows.count + offset
-                        HStack(spacing: 10) {
-                            Image(systemName: "note.text").foregroundStyle(theme.accent).frame(width: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(note.title).font(.ah(.callout)).lineLimit(1)
-                                Text(note.project?.name ?? "Note").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                        Group {
+                            #if targetEnvironment(macCatalyst)
+                            MacNoteRow(note: note).padding(.horizontal, 10)
+                            #else
+                            HStack(spacing: 10) {
+                                Image(systemName: "note.text").foregroundStyle(theme.text2).frame(width: 22)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(note.title).font(.ah(.callout)).lineLimit(1)
+                                    Text(note.project?.name ?? "Note").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                                }
+                                Spacer()
                             }
-                            Spacer()
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            #endif
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(index == selection ? theme.accentStrong.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(index == selection ? theme.text.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .contentShape(Rectangle())
                         .onTapGesture { scene.fillPane(path, with: note.key) }
                         .onHover { if $0 { selection = index } }
@@ -901,13 +946,14 @@ private struct ChooserContent: View {
 
     private func action(_ title: String, _ symbol: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.ah(.body)).foregroundStyle(theme.accent).frame(width: 22)
-                Text(title).font(.ah(.callout))
+            HStack(spacing: MacCheck.on ? 8 : 10) {
+                Image(systemName: symbol).font(MacCheck.on ? .system(size: 13) : .ah(.body)).foregroundStyle(theme.text2).frame(width: MacCheck.on ? 18 : 22)
+                Text(title).font(MacCheck.on ? .ah(.body) : .ah(.callout))
                 Spacer()
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, MacCheck.on ? 0 : 8)
+            .frame(height: MacCheck.on ? 34 : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

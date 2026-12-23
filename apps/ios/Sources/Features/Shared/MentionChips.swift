@@ -124,6 +124,15 @@ struct MentionChipAttribute: TextAttribute {
     var trail: CGFloat = 0
 }
 
+extension View {
+    /// Draws the chips in a `Text` that has some (`InlineText.hasChips`). Words without any are left
+    /// to SwiftUI: in a window nobody can see, a renderer's words kept the old ink after a switch
+    /// between light and dark.
+    @ViewBuilder func chips(_ any: Bool, font: UIFont, tint: Color, rightToLeft: Bool) -> some View {
+        if any { textRenderer(MentionChipRenderer(font: font, tint: tint, rightToLeft: rightToLeft)) } else { self }
+    }
+}
+
 /// Draws a chip behind each run marked `MentionChipAttribute`, then the text: SwiftUI's own
 /// background on a run is a square band as tall as the line, with no room round the letters.
 struct MentionChipRenderer: TextRenderer {

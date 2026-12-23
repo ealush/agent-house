@@ -189,3 +189,180 @@ Hyprland.
 Every control is named; focus is managed after every action (KEY-6); reduced
 motion removes transitions; Reduce Transparency and Increase Contrast make
 glass solid; light-theme secondary text meets AA (tested).
+
+## PLT-8 · Mac app (native)
+
+The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
+
+- **One bar.** Each window has one toolbar, and no page draws a header under it.
+  Over the sidebar: Show/Hide Sidebar. Past the divider: what the window shows,
+  then that page's own actions, and New Session last, the same on every page (a
+  note, a review, a Space and a window are in the File menu and the palette). A
+  button is its symbol on the bar, 13 pt at the text's weight, with no capsule round it; only a choice
+  (Messages or Terminal) and a word (Start a Review, Cancel) have a shape.
+  - A page says its name. A session says its agent, title and state, with its
+    project and branch in one quiet line; idle says nothing. A note says where
+    it's kept, and how it syncs only when that's news.
+  - Inbox: what it shows and how it's grouped. Review: Start a Review. Session:
+    Messages or Terminal, a red shield while its permissions are dangerous,
+    Review, the side panel, and ··· for the rest (its Space, its Chief of Staff,
+    splits, a new window). New Session: Cancel.
+  - Search is the sidebar's field; it's in the bar only while the sidebar is hidden, and
+    not on the Search page, which then has the field itself.
+  - In a split each pane has a header of its own, one 40 pt line: the agent's mark,
+    the title and its state, project and branch while there's room, then the other
+    view, the side panel, ··· and close. Too narrow, the view and the panels go in
+    ···. The bar has no title. Panes meet at a hairline, with no gutters or rounded
+    frames, and the one the keys go to has a line along its top in the text's color.
+  - A side panel starts on the same line: its name (a menu of the other panels), its
+    own actions, close.
+- **New Session** is one group at most 720 pt wide: the agents (one 32 pt row, the one
+  picked on a neutral tint), the folder and machine, the composer. The composer's
+  middle stands at 49% of the window's height, and stays there. Every option, with its
+  value, is in the menu of one control in the composer; only those that aren't at the
+  agent's default stand under it, as their value ("Opus 5.6", "High effort", "Plan
+  mode"), each a menu to change it. It explains only a problem, or a folder it will
+  make. Sent, the choices go and the composer is where a session's is.
+- **Reading width.** A conversation, its cards and its composer share one column of at
+  most 752 pt, their edges the same, and at least 16 pt from the pane's.
+- **The composer** is 48 pt tall at rest, 12 pt from the window's foot, with 32 pt
+  controls: + (files, then @, # and / for who types), the text, the session's settings,
+  the microphone, Send. It says only whom it messages ("Message Claude Code") and what
+  holds a message back. The settings are one menu, each with its value under it, then
+  the session's subagents and commits; there's no handle to pull. Panels are the
+  window bar's.
+- **A session with nothing said** has its suggestions, flat 36 pt rows without a box, and
+  one quiet row that opens Search for an earlier one. Whose it is and where it works are in
+  the bar.
+- **The conversation** is flat: a finished step is one 32 pt line (its mark, what it did, a
+  chevron) and says how long it took in its details. A finding, a table and a verdict are
+  headings, words and a small button on the page's ground; a verdict's tone is a dot before
+  its title. A turn has one quiet time under it, with how long it took in the tooltip.
+- **Answers.** The filled "Yes" is a 36 pt button as wide as its word. The others are rows,
+  36 pt or 48 with a description, 8 apart, in a column at most 480 pt wide with their keys
+  at its end. The terminal and talking it over are under "More ways to answer". The ring is
+  on the answer the keys are on.
+- **Needs you is said once.** While the request is on screen the session's header leaves it
+  out; scrolled away, the round button at the foot says "Question" and goes there. In the
+  sidebar the title comes first: without room for both, the label is a 16 pt pink circle
+  with a question mark.
+- **A permission** says what it wants in the text's color: the plum says it's yours to
+  answer, and the pink is the answer's alone. Its command is one flat block, and in the
+  Inbox its answers start where the command does.
+- **A side panel's** header is 36 pt, its name quieter than the session's title. Its rows
+  lie flat on the panel, from the name's left edge; a diff's lines are flat bands to its
+  sides. An empty panel is one line ("No uncommitted changes.").
+- Every control's tooltip names its keys. No keycaps rest on a button.
+- **The sidebar** runs to the top, beside the window's buttons: the search field,
+  Inbox and Review, then every session on one 34 pt line, the same list on every
+  page. A line is the agent's mark (no tile behind it), the name, and one mark at its end: a turning cyan ring and how long (working), a green dot and
+  a bolder name (finished, not seen), *Needs you* filled in pink, *Limited*. Idle
+  says nothing. The count beside Inbox is a quiet number: the lines under it say
+  which. A session open on another device has that device's symbol, with "From iPad"
+  where there's room; opening it carries on from there. Its project, uncommitted files, pull request, terminal, fork and last words
+  are in its tooltip and on its page.
+  - A Space heads its sessions in sentence case; with no Spaces there's no heading.
+    New Session there, Pin and Terminate come up under the pointer, and are on the
+    right-click menu with the rest.
+  - The foot names the host, with an amber dot only while it can't be reached live,
+    and ··· holds Jobs, Usage, Worktrees, Settings and every command.
+- **The Inbox** is only what wants attention, in one centred column of at most
+  920 pt: what needs you, *Held up* (at its plan's limit, or a message that
+  wasn't sent), *Working*, *Finished* (not seen since), each with its last words.
+  The other sessions are one closed row, "6 quiet"; it starts open while the
+  sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
+  under their Spaces. Nothing to say, it says "Nothing needs you."
+  - What needs you comes first, under "Needs you 3". The first request is open: its card,
+    as tall as what it asks, on the one quiet plum surface. The others wait as 48 pt
+    lines, a hairline apart (who, what it asks, since when: the heading says they wait); a click, or Return, opens one where it
+    is, and it stays open. Their count, in the sidebar, is all of them: sessions,
+    reviews, jobs' decisions and interruptions.
+  - Sessions that were cut off are one plain 48 pt line above it, with Dismiss and Restore at
+    its end; when, why and which are under it, a click away. What didn't come back is always said.
+  - *Finished* shows its three newest, then "4 more".
+  - Every word starts on one edge, 48 pt into the column: headings, titles, a card's
+    question, answers and buttons. Marks, circles and flags hang left of it, with no tile. A row
+    with words is 48 pt, without them 36.
+  - A row's last words are plain words, in every list: a table in a message isn't read out as bars
+    and dashes, only what stands around it.
+  - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
+    end it, Esc lets go. While the pointer moves over the list, rows keep their
+    places; a change of order waits until it rests.
+- **A question's card** (in the Inbox and over the composer) has no outline. Its answers are
+  48 pt, 36 without a description. The answer the arrows are on has a 2 pt ring in ink.
+  Chat About This and Answer in Terminal are behind "More ways to answer".
+- **The palette and the switcher** come and go with their keys at once (an 80 ms fade), and
+  each step inside them is at once too. A row is one 32 pt line: its mark, its name, where a
+  session is, and one thing at its end (a session's state, a command's keys, › for more
+  inside). Only the picked command says what it does. The picked row has the neutral tint.
+  The pointer picks a row by moving onto it, not by the list scrolling under it.
+- **A sheet with a Close** has a Mac's bar: its name at the left, on the edge its rows start
+  on; what it does, then Close, at the right. Esc closes it. Usage's period is in its bar, 28 pt high and 13 pt like the rest there. The
+  shortcuts' search is their first row. A sheet you fill in keeps Cancel and its one button.
+- **Jobs, Usage, Worktrees and Keyboard Shortcuts** are flat lists on their sheet: one text
+  edge, hairlines between rows, quiet headings, no cards. A job says when it runs next, or
+  what stops it; being scheduled says nothing more. One whose question stands over the list, under
+  "Needs you", doesn't ask again in its row. A schedule is in words where they're exact ("Mondays
+  at 10:00", "Every 15 minutes"), else as it was written; its time, like every other in the app's
+  Jobs and Usage, has the device's own 12 or 24 hours. Usage's totals are four numbers in a
+  row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
+  full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
+  a word in its color, not a pill: on a Mac a pill is something to click.
+- **Type.** What you read is 14 pt, what goes with it 13 or 12, and nothing you read is
+  under 12, code and line numbers included. Bold is for what's new or asks; a group's heading
+  is 12 pt, semibold. ⌘+ and ⌘− scale all of it.
+- **Search** (⇧⌘F) is typed in one place, the sidebar's field; the results are the page,
+  in the Inbox's column: one line a session, past conversation or note, and what was said
+  with the words that matched. Groups are 24 pt apart, as the Inbox's; every time is short ("20m",
+  in full for VoiceOver), and a row with nothing to mark ends with it on the marks' edge. ↑ and ↓ move through all of them while you type, Return opens
+  the marked one, Esc empties the field and then goes back to where you were. The filters are
+  the bar's one menu (Status, Look In, Said By, When, Host, Space, Clear Filters); over the
+  results stand only those that are on, each a 28 pt button that takes it off. ⌘K is the
+  switcher, as before. **A note's** words are at most
+  760 pt wide in the middle of the window, its scroll bar at the window's edge, and nothing
+  stands under them. Send and Preview are in the bar; its ··· has Dictate (⌃⌥V), Attach
+  (⌥⌘A), New Session from Note, Put in a Session's Box and Save as File (⇧⌘S), and File in the
+  menu bar has New Session From Note and Save Note as File too. While it listens, the waves
+  with cancel and done are at the foot, and go with the last word.
+- **Settings is a window** (⌘,) named after the section it shows; no page repeats the name
+  under its bar. The sections stand on the main window's sidebar ground. A row that does
+  something is ink, not pink; the palette in use wears a ring of ink. A section's link is in
+  its row's right-click menu. Shortcuts has its search as the first row, and every key of a
+  shortcut is drawn. An agent the host doesn't have says "Not installed" at the row's end.
+- **Weights.** 600 is for what's new, what asks and headings. Everything else is 400, the answers in
+  a job's question too, which are 36 pt rows in a column of at most 480. No 500 beside a 600.
+- **A menu has about ten entries at its first level.** A session's own menu starts with Rename and
+  Pin, then its review, Fork and what's waiting to be sent, then one step further by name:
+  Continue In, Open, Copy, Split and More. Terminate is last, on its own. A row's right-click menu
+  has the ways to open it under Open In, and another agent or machine under Continue In.
+  Every action stays, there and in the palette.
+- **The message rail** is drawn only while the pointer is on the conversation's leading edge, the
+  message in view in the text's color. VoiceOver always has it.
+- **A conversation's rhythm.** 24 where the speaker changes, 16 before a request, 8 between one
+  turn's own rows and before its time, none between two steps.
+- **One canvas.** The sidebar has the quieter ground and everything beside it one other, the bar
+  too: opening a session, or one that has ended, never changes the shade.
+- **The Review menu** holds what Review's page does: start a review, all stacks, next and
+  previous layer (⌥⌘↑ and ⌥⌘↓, the way the rail reads), stack details, mark reviewed, ask
+  the reviewer, merge, manage, sync, open on GitHub. An item that does nothing now is dimmed.
+- **Review** lists each stack once, on one 52 pt row in the Inbox's column: its title,
+  repository, size and what holds it, and "0 of 3 reviewed". An open one is a 240 pt rail
+  beside the layer being read. The rail alone has the stack's order and progress: `main` at
+  the bottom, the newest layer on top, a hollow ring to review, a check once reviewed, the
+  merge glyph once merged. Reading goes up it, and so do ⌥⌘↑, ↑ and K (⌥⌘↓, ↓ and J go
+  down). Under 760 pt of room the rail is a menu, "0 of 3 reviewed".
+  - A review the host doesn't have any more says that, that it may have been deleted, and has a
+    button back to the list: an empty page's one button is 28 pt high, neutral.
+  - *Stack · 0 of 3 reviewed*, over the rail, opens its details: what it's for, who made it and where
+    fixes go, decisions, plan, drafts, and *Review #101*, the next to read (⌘↩).
+  - A layer's name, number, branches and author are in the window's bar. Under it, one row:
+    Changes (where it opens), Overview, Conversation, History and Architecture, the one shown
+    on the neutral tint; which diff (*This PR*), and *Files · 0/2*. Then one line of only what
+    holds it: a failing check, a draft, a conflict, what it waits for. Each is said once.
+  - A diff runs edge to edge on the page's own ground, its first line at most 200 pt from the
+    window's top: a change is a band, a finding is words under its lines, and nothing is a box.
+  - Overview says what the layer does; the rest of the model's briefing is a click away, by its
+    parts' names. The other pages are flat on the page; words are at most 752 pt wide.
+  - The foot has the reviewer and the feedback on its left, the next layer and the one thing
+    to do on its right. Mark Reviewed is raised, not pink; sending, accepting and merging are
+    pink.
