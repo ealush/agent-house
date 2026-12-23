@@ -61,7 +61,7 @@ one service call → `send()`; any `DomainError` on the way becomes its status a
    route shadowed by an earlier one and on a public route admission doesn't let
    through). *(checked)*
 9. **Wire shapes are contracts.** Paths, field names, status codes, error `code`s, SSE
-   frames and WebSocket close codes are consumed by ah-native and the web client.
+   frames and WebSocket close codes are consumed by the native app and the web client.
    Change them only additively, and announce new capabilities in `features.ts`;
    `API_VERSION` (core.ts) stays 28 while the native app checks it for equality.
    `test/contract.test.ts` pins what clients read (hello, auth status, state,
@@ -107,14 +107,15 @@ Locks (all in-process, per session): the **input lock** (`Core.withInput`) seria
 everything typed into a session; snapshots have their own (`TurnSnapshots.exclusive`).
 Nothing holding the input lock may wait on a pass (`tick()`): a pass delivers queued
 follow-ups through the same lock, so the two would wait on each other forever.
+Neither lock survives a restart: what must survive is on disk first (the queue, the
+delivered-id ledger, the dispatch row).
+
 Reading tmux into windows (`buildWindows`) is one read at a time: a read registers what
 it finds (a new window gets its uid), so two overlapping reads could register one
 window twice. The list counts only when it's whole (every field of every row, and as many
 rows as tmux says there are). One cut short is read again, then fails the pass: the last
 state stands, and nothing is registered or ended. A window that has lost its uid gets its
 running session's back.
-Neither survives a restart: what must survive is on disk first (the queue, the
-delivered-id ledger, the dispatch row).
 
 ## Bounded contexts
 
@@ -138,6 +139,7 @@ delivered-id ledger, the dispatch row).
 | Hosts of this House | Machines that joined this ah: pairing, their connection, the sessions on them | `hosts/`: `protocol.ts`, `operations.ts` pure; `hub.ts`, `elsewhere.ts` on the hub; `runner.ts`, `execute.ts` on the host; `api/hosts.ts` | `HostStore` (`Host`), `Launches` (`Launch`), `Elsewhere` (`RemoteWindow`, the last inventory) |
 | Files & uploads | Rooted file access, streamed uploads | `files.ts`, `uploads.ts` | `safePath`, `receive` |
 | Voice, side chats, subscriptions | Provider calls through your subscriptions | `voice.ts`, `sidechat.ts` | `VoiceService`, `SideChatStore` |
+| Updates | Moving the checkout to GitHub's main, rebuild, watched restart and going back, on every machine of the House | `update.ts`, `updateWatchdog.ts`, `houseUpdate.ts` | `/api/system/version`, `/api/system/update` |
 | Attention | Web Push, APNs, Live Activities | `push.ts`, `apns.ts` | `Push.alert` |
 | Supervision & fleet | Cross-session roles/ownership, fail-open alert muting, external approval guardrails, durable async mailbox & task ledger, pure CLI helpers | `supervision.ts` (pure), `cliHelpers.ts` (pure), `fleet/` (`mailbox.ts`, `tasks.ts`, `api.ts`) | `Core.setSupervision`, `MailboxStore`, `TaskStore`, `/api/fleet/*` |
 | Reaching you | What agents ask you and tell you: questions are decisions (`jobs/question.ts` (pure), `Scheduler.ask`), notices their own store; a muted session's push held until its supervisor has had its time, then told together | `notices/store.ts`, `heldAlerts.ts` | `NoticeDeps`, `HeldAlerts` sources, `/api/notices`, `/api/jobs/ask` |
@@ -167,7 +169,7 @@ delivered-id ledger, the dispatch row).
 2. **`Core.tick` is one long pass**: reading tmux, adopting transcripts, queue delivery,
    snapshots, alerts. Its pure parts (the state diff, turn boundaries, answer holds)
    are out; the pass's own ordering is still implicit.
-3. **`review/service.ts` (1,900 lines)** still holds sync, merge and dispatch decisions
+3. **`review/service.ts`** still holds sync, merge and dispatch decisions
    next to their gh/git effects (`layerNeeds`, merge runs, the dispatch watcher). Its
    merge state (`merging`, `settle`) lives in memory and is lost on restart.
 4. **Locks are per process.** A second server on one state folder is refused
@@ -178,6 +180,5 @@ delivered-id ledger, the dispatch row).
    out (so a sent message is never unrecorded), but a crash between the two leaves a
    row whose message never went: it settles as "no push". Re-sending pending rows
    under their own id at start (the send ledger makes that safe) would close it.
-6. **Tests aren't type-checked** (`tsconfig.json` covers `server/` and `web/`), and a
-   dozen unit tests leave their temporary databases and folders in `/tmp`.
+6. **Tests aren't type-checked** (`tsconfig.json` covers `server/` and `web/`).
 

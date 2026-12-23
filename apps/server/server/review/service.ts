@@ -1,5 +1,5 @@
 // Stack review: the loop of read → review → send findings to the agent that
-// owns the branch → re-review what changed → merge → next (docs/stack-review.md).
+// owns the branch → re-review what changed → merge → next (docs/spec/12-review.md).
 // GitHub is the source of truth for PR state; ah.db holds the rest. Runtime
 // (sessions, sending, notifications) comes in as narrow callbacks from main.ts.
 import { randomUUID } from 'node:crypto';

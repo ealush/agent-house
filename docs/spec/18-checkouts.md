@@ -2,7 +2,7 @@
 
 Worktrees solve filesystem isolation; they do not by themselves solve concurrent agent
 coordination. This spec makes concurrent agent work in a Git repository a first-class
-concept in ah: **Repository (Space) → Checkouts → Sessions**.
+concept in ah: **Project (repository) → Checkouts → Sessions**.
 
 Asked for by the owner on 22 November 2026: automatic isolation by default, exclusive
 writer ownership enforced on the server across every launch path, runtime resource
@@ -11,9 +11,9 @@ and storage view, and automatic disk-pressure-aware worktree reclamation.
 
 ## Vocabulary and relationship to Spaces and Workspaces
 
-- A **Space** ([17](17-spaces.md)) is the canonical repository identity (`repoRoot`).
+- A **Project** is a repository, known by its git root (`repoRoot`). It may be attached to a [Space](17-spaces.md).
 - A **Workspace** ([05](05-workspace.md)) remains a device-local screen/pane layout (Workspaces 1–9).
-- A **Checkout** (`CHK`) is one working tree of a repository Space: either the canonical
+- A **Checkout** (`CHK`) is one working tree of a repository: either the canonical
   **main checkout** (`kind: "main"`) or an ah-managed **worktree** (`kind: "worktree"`)
   under `<parent>/.worktrees/<repo>/<slug>`.
 - A **Session** belongs to a Checkout, not directly to a raw repository path.
@@ -186,7 +186,7 @@ checkout; any branch with work stays.
   `409 checkout_owned`, the client surfaces who owns the checkout and lets the user launch
   an isolated checkout instead. Against a host without the `checkouts` feature, both keep
   the old opt-in switch, off by default.
-- **Checkouts & storage view (web & native):** Groups checkouts by repository Space,
+- **Checkouts & storage view (web & native):** Groups checkouts by repository,
   showing owner agent and status, branch, ahead/dirty counts, overlapping files,
   compatibility check status, pin toggle, a new session in the repository, and what they take on
   disk with a Cleanup trigger. On the web it's the *Worktrees* dialog: a row is one worktree and

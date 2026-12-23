@@ -3,7 +3,7 @@
 ## KEY-1 · One command catalog — shipped
 
 Every app action is a **command** in `web/shortcuts.ts` (id, group, label,
-detail, chords, scopes, search terms): 84 commands in three groups
+detail, chords, scopes, search terms), in three groups
 (Navigate, Session, Workspace; the last includes workspace 1–9 and send to
 workspace 1–9). Menus,
 the palette, the shortcut table, which-key and chord hints all read labels
@@ -45,8 +45,8 @@ stops the turn.
 
 ## KEY-4 · Navigation chords — shipped
 
-⌃⇧P palette · ⌘K / ⌃⇧K switcher · ⌃⇧↵ new session · ⌃⇧1/3/4/5 Inbox /
-Settings / Review / Search (the Inbox's field, with History; ⌃⇧2 is free) · ⌃⇧0 sidebar ·
+⌃⇧P palette · ⌘K / ⌃⇧K switcher · ⌃⇧↵ new session · ⌃⇧1/3/4/5/6/7/8 Inbox /
+Settings / Review / Search (the Inbox's field, with History; ⌃⇧2 is free) / Jobs / Usage / Notes · ⌃⇧0 sidebar ·
 ⌃⇧9 or Esc back to the session · Alt+↑/↓ previous / next session · ⌃⇧E sidebar · ⌃⇧G Terminal / Chat · ⌃⇧J side panel · ⌃⇧/ shortcut
 table.
 

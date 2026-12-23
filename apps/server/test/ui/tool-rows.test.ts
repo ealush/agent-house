@@ -1,4 +1,4 @@
-// What an agent does, in words (docs/spec/08-gui.md): Codex runs commands from a script of its own,
+// What an agent does, in words (docs/gui.md): Codex runs commands from a script of its own,
 // and waits for a slow one with more calls. The page shows one row for one command: what it is, how
 // it stands in words and shape, its time when it's done, and the command and script on a tap.
 // AH_TOOL_SHOTS=<dir> saves screenshots.

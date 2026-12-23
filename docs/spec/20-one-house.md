@@ -1,10 +1,10 @@
-# 20 · One House, multiple hosts — in progress
+# 20 · One House, multiple hosts — shipped (automatic placement not built)
 
 A session belongs to a Space and runs on a host. You sign in once, to one address, and open one
 Inbox with every session in it, whichever machine runs it. Only placement, and operations that
 need a particular machine, show the difference. The owner asked for this on 20 December 2026.
 
-This is not peers ([FND-13](01-foundation.md#fnd-13--hosts--shipped-f31-open)). A peer is an
+This is not peers ([FND-13](01-foundation.md#fnd-13--hosts--shipped)). A peer is an
 independent ah with its own database, reached under `/h/<host>/`. Peers stay as they are. A
 **joined host** has no sign-ins, Spaces, tasks or supervision of its own: it runs sessions for
 the one ah it joined, its **hub**, and never shows up as a peer.
@@ -192,15 +192,14 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   From 9 Review, its layer, the Stack panel and the commits it made.
 - Hidden at any version, because only the machine itself can: Copy attach command (`ah attach`
   opens a local window).
-- **Usage** and **Checkouts** (web, 7) have a machine to pick, this ah first, once another joined.
+- **Usage** and **Checkouts** (7) have a machine to pick, this ah first, once another joined.
   One that's away is listed and can't be picked. Export is this ah's own usage only.
 - **Start Chief of Staff** (web) asks for the machine as New session does, and says the folder it
   runs in there. **Search** finds what was said on every machine, says which, and opens the session.
 - **Rows and the header** say the machine of a session that runs on a joined host. Away, its status
   reads *offline*, since what it was doing when last seen isn't what it's doing.
-- **Its files** aren't reached from here yet, and this ah's at the same path are others: no Files
-  panel for it, a path it names opens nothing, files can't be attached, and ones waiting in its box
-  when it moves are let go, which is said.
+- **Its files** are reached from `multiHostExecution` 6. Below that there's no Files panel for it, a
+  path it names opens nothing, and nothing can be attached.
 - **Move to Another Machine…** (`multiHostExecution` 4: Claude Code, Codex and Muse), in a
   session's menu, its row's and History's, and the command palette (web): pick the machine, see the folder it would work in (and
   change it) and what to know first, agree to that, and it's moved. It's the same session, with

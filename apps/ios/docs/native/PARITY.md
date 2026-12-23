@@ -1,3 +1,6 @@
+> **Historical record** of the app's port from the web, October–December 2026. Not current. Start with the
+> [app's README](../../README.md) and [ARCHITECTURE](../../docs/native/ARCHITECTURE.md).
+
 # Native completion and parity tracker
 
 Prepared from the supplied audit and executable source catalog at `be111749eea838c0103293ced5821cb843981439`.

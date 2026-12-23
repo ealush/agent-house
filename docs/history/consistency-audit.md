@@ -1,3 +1,6 @@
+> **Historical record**, October–November 2026. Statuses and “next” lists are from then. What the product does
+> today is in the [spec](../spec/README.md).
+
 # Consistency audit — 17 October 2026
 
 How well ah's features agree with one another. Method: the spec was written

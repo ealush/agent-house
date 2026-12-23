@@ -64,7 +64,7 @@ trackpad).
 
 ## PLT-3 · Phone — shipped
 
-- Floating glass **tab bar**: Inbox, Review, and Commands (ATT-8).
+- Floating glass **tab bar**: Inbox, Review and More, with Search apart (ATT-8).
 - **Large titles** that collapse into a frosted bar on scroll.
 - Sessions push in and pop out like an iOS navigation stack; **swipe back**
   from the edge (the page underneath follows the finger; commits past ⅓ or on

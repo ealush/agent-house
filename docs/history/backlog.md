@@ -1,3 +1,6 @@
+> **Historical record**, October–November 2026. Statuses and “next” lists are from then. What the product does
+> today is in the [spec](../spec/README.md).
+
 # Backlog status
 
 ✅ done · ◐ partial · ✗ not yet · — not applicable by design
@@ -244,7 +247,7 @@ product decisions rather than guessing at conversation or workspace ownership.
 ## Phase 8 — Feature freeze (from 17 October 2026)
 
 No new features. Every shipped feature is specified in
-[docs/spec/](docs/spec/README.md), reverse-written from the code and the
+[docs/spec/](../spec/README.md), reverse-written from the code and the
 running product, with IDs (FND, SES, ATT, VIEW, WS, KEY, CON, SET, CLI, PLT,
 DS). Work until the freeze lifts:
 
@@ -284,7 +287,7 @@ new stack opens at once and fills in.
 ## Conductor (from 14 November 2026)
 
 The owner lifted the freeze for ah as an always-on conductor. Spec and protocol:
-[docs/spec/13-conductor.md](docs/spec/13-conductor.md).
+[docs/spec/13-conductor.md](../spec/13-conductor.md).
 
 | # | Item | | Notes |
 |---|---|---|---|

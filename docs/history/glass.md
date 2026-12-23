@@ -1,3 +1,6 @@
+> **Historical record**, October–November 2026. Statuses and “next” lists are from then. What the product does
+> today is in the [spec](../spec/README.md).
+
 # Web glass materials
 
 The shared glass material filters content behind floating controls. Its tint
@@ -22,9 +25,9 @@ The session header completes the frame with a soft theme-aware tint, a compact
 agent mark, and a clearer title hierarchy. Its view and action controls share
 one softly lit glass capsule, with the active view held in a subtle lens.
 
-![Desktop sidebar and active session chrome](screenshots/desktop-sidebar-chrome.png)
+![Desktop sidebar and active session chrome](../screenshots/desktop-sidebar-chrome.png)
 
-![Desktop session header and glass controls](screenshots/desktop-chrome-polish.png)
+![Desktop session header and glass controls](../screenshots/desktop-chrome-polish.png)
 
 ## Mobile conversation
 
@@ -65,9 +68,9 @@ theme tokens, including Omarchy's palette.
 
 ## Evidence and limits
 
-![Translucent mobile conversation controls](screenshots/mobile-glass-followup.png)
+![Translucent mobile conversation controls](../screenshots/mobile-glass-followup.png)
 
-![Integrated close control on the settings drawer](screenshots/mobile-drawer-close-followup.png)
+![Integrated close control on the settings drawer](../screenshots/mobile-drawer-close-followup.png)
 
 `test/ui/glass.test.ts` paints the production CSS over changing backgrounds
 and reads screenshot pixels. It checks transmission, real blur, small-label
@@ -79,7 +82,7 @@ Verified for the combined native/mobile release on 2026-10-26: typecheck and
 all 43 Chromium UI checks pass. The UI run includes seven material paint and
 contrast checks, seven composer flows, and the existing desktop/phone/iPad
 smoke suite. The first-keystroke pane regression passes with the focus fix.
-See [release evidence](releases/2026-10-26-mobile-native.md) and screenshots.
+See [release evidence](2026-10-26-mobile-native.md) and screenshots.
 
 The mobile conversation test also exercises the production app hierarchy:
 real transcript text and a controlled backdrop must produce different pixels

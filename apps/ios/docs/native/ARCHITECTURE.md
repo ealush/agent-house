@@ -2,7 +2,7 @@
 
 ## Target and authority
 
-iPhone and iPad, iOS/iPadOS 26+, Swift 6 with complete strict concurrency. The `ah` server (`apps/server`) stays the authority for sessions, tmux, queues, drafts, review state, providers and files; the app is another client of it. Backend changes are additive and live on their own stacked branches in `ah` (native device auth, APNs).
+iPhone and iPad, iOS/iPadOS 26+, Swift 6 with complete strict concurrency. The `ah` server (`apps/server`) stays the authority for sessions, tmux, queues, drafts, review state, providers and files; the app is another client of it. Backend changes are additive.
 
 ## Modules and where they compile
 
@@ -14,7 +14,7 @@ iPhone and iPad, iOS/iPadOS 26+, Swift 6 with complete strict concurrency. The `
 | Connection | `Sources/Connection` | Linux + Apple | `StateStream` (per-connection reducer, backoff, polling while down, foreground resync), `FeedStream` |
 | Feed | `Sources/Feed` | Linux + Apple | Transcript schema, reducer, projection to blocks/tools/widgets, diff parsing, hand-off text |
 | Terminal | `Sources/Terminal` | Linux + Apple | `TerminalConnection` (PTY WebSocket, re-resolves the tmux window per attach, never replays keys), input/resize/scroll frames |
-| Keyboard | `Sources/Keyboard` | Linux + Apple | The 89-command catalog, chords, bindings, matcher, which-key, palette tree |
+| Keyboard | `Sources/Keyboard` | Linux + Apple | The command catalog (shared with the web through `packages/protocol/keymap.json`), chords, bindings, matcher, which-key, palette tree |
 | Workspace | `Sources/Workspace` | Linux + Apple | Pane layout tree, tiles/seams geometry, neighbors, the journal's slot |
 | Persistence | `Sources/Persistence` | Linux + Apple | GRDB `AppDatabase` (migrations), scene journal, accounts, preferences, sealed cache, credential vault |
 | Models | `Sources/Models` | Linux + Apple | `AppModel`, `AccountSession`, `HubStore`, `SceneModel`, `SessionModel`, composer/outbox/drafts/queue, launch plans, panel and settings models |

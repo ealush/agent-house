@@ -149,7 +149,7 @@ model Setting {
   value String
 }
 
-// Stack review (docs/stack-review.md): a tree of PRs reviewed one layer at a
+// Stack review (docs/spec/12-review.md): a tree of PRs reviewed one layer at a
 // time. GitHub stays the source of truth for PR state; these rows hold what
 // GitHub doesn't: merge order, roles, revisions you reviewed, findings,
 // what was sent to which agent, and decisions you accepted. Threads are

@@ -6,16 +6,17 @@ Native iPhone, iPad and Mac client for [Agent House](../../README.md), in the sa
 
 **Stack:** iOS/iPadOS 26+, Swift 6 (complete strict concurrency), UIKit lifecycle/scenes/navigation/keyboard, SwiftUI content in `UIHostingController`, Observation, GRDB 7.11.1, SwiftTerm 1.99.1, Keychain and the Secure Enclave. The `ah` host stays the authority for sessions and agents.
 
-Start with [AUDIT.md](AUDIT.md) and [SPEC.md](SPEC.md) (the port's source documents) and [WORKSPACE-SPEC.md](WORKSPACE-SPEC.md) (the owner's keyboard-first workspace spec), then [ARCHITECTURE](docs/native/ARCHITECTURE.md), [TRANSPORT](docs/native/TRANSPORT.md) and [DECISIONS](docs/native/DECISIONS.md). [PARITY](docs/native/PARITY.md) tracks every capability, command and setting with its evidence; [TEST-MATRIX](docs/native/TEST-MATRIX.md) records what ran; [RISKS](docs/native/RISKS.md) lists the open gates.
+Start with [ARCHITECTURE](docs/native/ARCHITECTURE.md), [TRANSPORT](docs/native/TRANSPORT.md) and [DECISIONS](docs/native/DECISIONS.md). What the app does is in the [product spec](../../docs/spec/README.md), with the server's and the web app's.
 
-To install the app and set up a host for it, follow [Install](../../README.md#install) (it's [on the App Store](https://apps.apple.com/app/agenthouse/id6834570872)). This page is for building it.
+The port from the web app left records, which are history now: [AUDIT](AUDIT.md), [SPEC](SPEC.md), [WORKSPACE-SPEC](WORKSPACE-SPEC.md), [PARITY](docs/native/PARITY.md), [TEST-MATRIX](docs/native/TEST-MATRIX.md) and [RISKS](docs/native/RISKS.md).
+
+To install the app and set up a host for it, follow the [install guide](../../docs/install.md) (it's [on the App Store](https://apps.apple.com/app/agenthouse/id6834570872)). This page is for building it.
 
 ## Status
 
-- The whole app is written: pairing and Face ID sign-in, Inbox, sessions (GUI transcript with tools and widgets, composer with queue/drafts/attachments, asks and forms, SwiftTerm terminal), panels (diff, files, side chat, queue, snapshots, preview, stack), History, Search, the iPad split/panes/workspaces/scratchpad, all 89 keyboard commands in the menu bar, palette and switcher, stack review through exact-head merge, every Settings section, APNs with Approve/Deny actions, deep links, restoration and an encrypted transcript cache.
-- Everything except the UI layer compiles and passes on Linux: **141 unit tests** and **19 integration tests against a disposable `ah`** (real tmux, fake agents).
-- **The whole app builds in Xcode** (27.1, Swift 6 strict concurrency). `./scripts/verify.sh` passes on an iOS 27 simulator, run by hand on 25 October 2026 (122 unit tests, 2 UI tests); CI hasn't run it yet.
-- **It runs on the Mac too** (Mac Catalyst), and has been walked against a disposable demo host on the iPad and iPhone simulators and the Mac: Inbox, sessions, Files, Preview, branches, forks, worktrees, panes and the keyboard (`scripts/demo/`, see TEST-MATRIX).
+- **iPhone and iPad:** [on the App Store](https://apps.apple.com/app/agenthouse/id6834570872).
+- **Mac:** built from source. No download is published yet.
+- **CI** builds the app, runs its unit tests on Linux and on an iOS simulator, and runs its client against a real `ah` server. UI tests that need a demo host are run by hand (`scripts/demo/`).
 
 ## On a Mac
 
@@ -30,13 +31,13 @@ brew install xcodegen
 
 The Mac app ships outside the App Store, as a Developer ID-signed, notarized DMG on GitHub Releases (none published yet): [docs/native/MAC-RELEASE.md](docs/native/MAC-RELEASE.md).
 
-Device builds sign with the owner's Personal Team (`Config/Base.xcconfig`); to use another, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` with your team and bundle ID. A Personal Team can't sign push, so the entitlements are empty for now (see RISKS). With a paid team, APNs also needs an auth key configured on the host (`apns` in its config: `teamId`, `keyId`, `keyFile`, `topic`).
+To run it on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put in your own team and bundle ID. The default build has no push entitlement. For notifications from your host, use a paid team, add the Push Notifications capability and entitlement, and [give your host the key](../../docs/apps.md#use-your-own-apple-key).
 
-## Anywhere with Swift 6.2
+## On Linux, or anywhere with Swift 6
 
 ```bash
 ./scripts/verify.sh --static    # workspace, links, plists, provenance
-swift test                      # every non-UI source, 141 tests
+swift test                      # every non-UI source
 ./scripts/integration.sh        # against a disposable host from this repository's server
 ```
 
@@ -44,4 +45,4 @@ swift test                      # every non-UI source, 141 tests
 
 ## Shipping
 
-Follow the repository's [AGENTS.md](../../AGENTS.md) and `~/code/CLAUDE.md`: stacked PRs through `gh stack`, one logical layer each, never directly to `main`, and nothing pushed without the owner's go-ahead.
+Follow the repository's [AGENTS.md](../../AGENTS.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md): stacked pull requests, one logical change each, never directly to `main`.

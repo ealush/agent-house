@@ -1,3 +1,6 @@
+> **Historical record** of the app's port from the web, October–December 2026. Not current. Start with the
+> [app's README](README.md) and [ARCHITECTURE](docs/native/ARCHITECTURE.md).
+
 <!-- Adapted from port/agent-hub-uikit-port-claude-prompt.md; original SHA-256 recorded in SOURCE.json. -->
 > **Scope of this delivery:** prepare `ah-native` as an independent sibling workspace; do not execute the complete implementation mission yet. The requirements below govern the subsequent port. UIKit/SwiftUI/Observation/GRDB groundwork is present; production feature parity is not claimed. The source app remains in `../ah`. Every source path such as `web/…`, `server/…`, `SECURITY.md` and `docs/spec/…` below is relative to that source app; native `App/`, `Sources/`, `Tests/`, root documents and `docs/native/…` are relative to this workspace.
 >

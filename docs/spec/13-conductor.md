@@ -38,6 +38,9 @@ TypeScript sources of truth are named beside each section.
   `delivered`, with nothing typed twice: each session remembers the ids of its last 64
   delivered messages, across restarts. Without an id, every send is a new message.
 
+Every feature and its current version is in [`versions.json`](../../packages/protocol/versions.json). The
+ones this page is about:
+
 | Feature | Version | Routes |
 |---|---|---|
 | `capabilities` | 1 | `GET /api/capabilities` |
@@ -45,10 +48,10 @@ TypeScript sources of truth are named beside each section.
 | `concurrentCreate` | 1 | `POST /api/windows` safe under concurrent requests |
 | `portable` | 1 | `/api/portable/*` |
 | `migration` | 1 | `/api/migrations/*` |
-| `jobs` | 2 | `/api/jobs/*`, state `jobs` (v2: `every` interval triggers, `session` `waiting`/`stalled`/`repeat`/`*`, `overlap` triggers, `skipIfBusy`/`ifLive` policies, non-transcript settlement) |
+| `jobs` | 3 | `/api/jobs/*`, state `jobs` (v2: `every` interval triggers, `session` `waiting`/`stalled`/`repeat`/`*`, `overlap` triggers, `skipIfBusy`/`ifLive` policies, non-transcript settlement) |
 | `sessionForward` | 1 | `POST /api/sessions/:uid/forward` (escalate a session prompt to user devices), canonical permission levels (`plan`/`ask`/`edits`/`auto`/`bypass`) |
 | `supervision` | 1 | `PUT /api/sessions/:uid/supervision`, `GET /api/system/audit`, `X-AH-Session` actor attribution, strict unidirectional control (`CoS > session`: children cannot control parents/chiefs or siblings, only communicate up or broadcast to siblings), transitive spawn hierarchy inheritance, cycle prevention, fail-open alert muting, external approval guardrails, `WindowView.supervision`/`busySince`/`contentAt` |
-| `fleet` | 1 | `/api/fleet/mailbox/*` (durable cross-session async mailbox with `siblings` broadcast scope) and `/api/fleet/tasks/*` (durable fleet work ledger) |
+| `fleet` | 2 | `/api/fleet/mailbox/*` (durable cross-session async mailbox with `siblings` broadcast scope) and `/api/fleet/tasks/*` (durable fleet work ledger) |
 | `recovery` | 1 | windows' and history's `recovery`, `/api/recovery`, `/api/sessions/:uid/recovery` |
 | `usage` | 1 | `/api/usage`, `/api/usage/limits`, `/api/usage/export`, `/api/sessions/:uid/usage` |
 | `activityPush` | 1 | `PUT /api/push/apns/activity`, `DELETE /api/push/apns/activity/:uid` |
@@ -100,10 +103,9 @@ stays, `older_messages_dropped` says so) and read in one streaming pass whatever
 transcript's size. A line that doesn't parse is counted (`unparsed_lines`); a
 half-written last line is left out (`partial_last_line`).
 
-Readers: Claude Code, Codex (exact); Gemini, Grok, opencode, Hermes (messages only:
-no model or summary metadata yet); Muse (`format_unverified`). Agents without a
-transcript reader (Cursor, Copilot, Crush, pi) can **receive** a continuation but
-can't be the source of one (`unsupported_source`).
+Readers: every agent with a transcript adapter. Muse's document says its
+format wasn't checked against a real install (`format_unverified`). Agents without a transcript reader (Crush, Qwen Code)
+can **receive** a continuation but can't be the source of one (`unsupported_source`).
 
 ### Continuation strategies
 
@@ -323,7 +325,7 @@ History items gain `moved: { host, uid, at } | null` on the source.
 - **CLI:** `ah move <target> --to HOST [--cwd DIR] [--preview] [--yes]`,
   `ah migrations [--json]`, `ah migrations retry|cancel <id>`.
 
-## CND-4 Scheduled and conditional work (`jobs` v1)
+## CND-4 Scheduled and conditional work (`jobs` v3)
 
 Sources: `server/jobs/{cron,scheduler,transcript,api}.ts`. ah runs it from its own tick:
 no page or app needs to stay open.
@@ -592,7 +594,7 @@ Sources: `server/usage/{ingest,prices,service}.ts`. Read every minute, increment
 | tokens (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`) | `local_telemetry` | read from the agent's own transcript on this host. Claude Code: each message's `usage`, counted **once** per message id (it repeats it on every line of a message). Codex: each turn's `token_count` (`cached_input_tokens` split out of input; reasoning is part of output) |
 | rate-limit windows | `provider_telemetry` | what Codex recorded the provider told it (`used_percent`, window length, reset) |
 | cooldowns | `screen` / `transcript` | a limit notice or error line (from recovery, CND-5) with its reset |
-| `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's as of 2026-10-06) or your price (`configured`); **never a bill** |
+| `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's and OpenAI's as of 2026-12-12) or your price (`configured`); **never a bill** |
 | `cost.billing` | your config | `api`, `subscription` or `unknown` per provider: a subscription doesn't bill per token |
 | anything else | unknown | agents that record no usage (Gemini, Grok, opencode, Hermes, Cursor, …) are unknown, not zero; tokens with no price are `unpricedTokens`, left out of the estimate, not counted as free |
 

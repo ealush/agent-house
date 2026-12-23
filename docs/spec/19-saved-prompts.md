@@ -1,8 +1,7 @@
 # 19 · Saved prompts — proposed, not built
 
 Words you send often ("Run the tests and fix what fails", "Summarize where this stands"), kept
-once and a tap away in every session. This is a proposal: it adds a capability, so it waits for
-the owner to lift the freeze for it ([README](README.md)). Nothing here is in the product.
+once and a tap away in every session. This is a proposal. Nothing here is in the product.
 
 ## What it is, and isn't
 
@@ -65,5 +64,5 @@ palette.
 
 ## Open for the owner
 
-- Whether the freeze lifts for it.
+- Whether to build it.
 - Whether some come with ah. Proposed: none; an empty list that says how to add one.

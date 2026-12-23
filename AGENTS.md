@@ -1,8 +1,8 @@
 # AGENTS.md — Agent House
 
 One product, one repository: the self-hosted server (`ah`) with its web client and CLI, and
-the native iPhone, iPad and Mac app that talks to it. `~/code/CLAUDE.md` / `AGENTS.md` (stacked
-PRs through `gh stack`, every layer independently green with proof) apply on top of this.
+the native iPhone, iPad and Mac app that talks to it. Changes land as stacked pull requests, one logical
+change each, every layer green on its own with proof.
 
 ## Layout
 
@@ -10,10 +10,11 @@ PRs through `gh stack`, every layer independently green with proof) apply on top
 |---|---|---|
 | `apps/server/` | The `ah` server (Node 26, TypeScript run directly: `server/`), the React web client (`web/`), the CLI and hooks (`bin/`), the SQLite schema and migrations (`prisma/`), their tests (`test/`, `server/*.test.ts`), the systemd units (`contrib/`). One pnpm package | pnpm |
 | `apps/ios/` | The native app: Swift 6, UIKit + SwiftUI, Observation, GRDB, SwiftTerm. `Package.swift` is its portable half (everything but `Sources/Features` and `Sources/Platform`); `project.yml` generates the Xcode project | SwiftPM, XcodeGen, xcodebuild |
-| `docs/` | The product spec (`docs/spec/`, both clients), the server's architecture, releases | — |
+| `docs/` | User guides ([index](docs/README.md)), the product spec (`docs/spec/`, both clients), the server's architecture | — |
 | `bin/` | `ah.js`, `ah-hook.js`: the stable entry points installs already use (the systemd unit's `node bin/ah.js serve`, hooks written by `ah hooks install`). They only import `apps/server/bin`; keep them | — |
 | `packages/protocol/` | The contract between the app and the server: route, shape, error and version pins, and real captured answers | the server's tests (Node) and the app's (Swift) |
-| `scripts/` | Workspace scripts: `check.sh` (every check) | — |
+| `packages/design/` | Palettes and status colors as data, for both clients | — |
+| `scripts/` | Workspace scripts: `check.sh` (every check), what CI runs | — |
 | `mise.toml` | Tool pins and the task interface below. It calls the tools; it builds nothing itself | mise |
 
 Each app keeps its own guide: [`docs/architecture.md`](docs/architecture.md) for the server (its paths are inside `apps/server`)
@@ -60,7 +61,7 @@ installed apps decode strictly.
 |---|---|
 | `mise run setup` | `pnpm install` at the root (the workspace: builds node-pty, generates Prisma); on macOS also `ios:bootstrap` |
 | `mise run server:dev` · `server:start` | The server on 127.0.0.1:7681 (dev: `--watch` and Vite) |
-| `mise run server:typecheck` · `server:build` · `server:test` · `server:test:ui` · `server:prisma` | Typecheck, web build, server tests (real tmux), the page in Chromium, schema vs migrations |
+| `mise run server:typecheck` · `server:build` · `server:test` · `server:test:ui` · `server:test:security` · `server:prisma` | Typecheck, web build, server tests (real tmux), the page in Chromium, the attack suite, schema vs migrations |
 | `mise run ios:static` · `ios:coverage` | The app's portable static checks; every server route reachable from the app |
 | `mise run ios:test:core` | `swift test` on the portable package (Linux or macOS) |
 | `mise run ios:bootstrap` · `ios:build` · `ios:test` | Generate the Xcode project; simulator + Mac Catalyst build; `verify.sh` (simulator unit + UI tests) — macOS |
