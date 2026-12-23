@@ -560,7 +560,7 @@ export class Core {
         }));
     }
     this.ticking = (async () => {
-      const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching);
+      const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
       // Kept with the session, once: an ah restart doesn't forget it (Codex's review of the fixes).
       for (const w of windows) {
         if (!w.agent || this.agentSeen.has(w.uid)) continue;
@@ -2140,7 +2140,7 @@ export class Core {
       // Nothing typed meanwhile (a send, another device's answer) changed what it asks.
       // Read here, never through tick(): a pass in flight may be waiting for this very
       // lock to deliver a queued follow-up, and waiting on that pass would hold both.
-      const now = check((await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid));
+      const now = check((await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid));
       if (now.askId !== w.askId) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
       // Enter takes the highlighted row: a yes only when that row says yes, never a trust prompt's "No, exit".
       if (answer === 'approve' && keys.includes('Enter')) {
@@ -2161,7 +2161,7 @@ export class Core {
    */
   private async stillAsking(uid: string, prompt: string | undefined): Promise<void> {
     if (!prompt) return;
-    const now = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((w) => w.uid === uid);
+    const now = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((w) => w.uid === uid);
     if (!now) throw new CoreError(404, 'session not found', 'session_not_found');
     if (now.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
     if (now.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
@@ -2756,13 +2756,13 @@ export class Core {
    * True when there was a turn to stop.
    */
   private async stopTurn(uid: string): Promise<boolean> {
-    const live = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+    const live = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
     if (!live || (live.status !== 'busy' && live.status !== 'waiting' && !this.justSent(uid))) return false;
     await this.sendInterrupt(live);
     this.sentAt.delete(uid);
     for (let i = 0, tries = this.stopWaits(live); i < tries; i++) {
       await sleep(500);
-      const cur = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+      const cur = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
       if (!cur || (cur.status !== 'busy' && cur.status !== 'waiting')) break;
     }
     return true;
@@ -2972,7 +2972,7 @@ export class Core {
       // waited for the lock. Decide the interrupt from a fresh read inside
       // the lock: pasting onto that stale input state appends this message
       // to the previous text instead of starting a new turn.
-      const live = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+      const live = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
       if (!live) throw new CoreError(404, 'session is not running', 'not_running');
       // Its agent gone, its shell left behind: typed now, the message would run as a command
       // there. It stays first in the queue, for the agent back in the window or a resume.
@@ -3014,7 +3014,7 @@ export class Core {
         this.sentAt.delete(uid);
         const tries = this.stopWaits(live);
         for (let i = 0; i < tries; i++) {
-          const cur = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+          const cur = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
           if (!cur) throw new CoreError(404, 'session is not running', 'not_running');
           if (cur.status !== 'busy' && cur.status !== 'waiting') break;
           if (i === tries - 1) throw new CoreError(409, 'the agent is working; it did not stop after the interrupt', 'did_not_stop');
@@ -3124,7 +3124,7 @@ export class Core {
       w = (await this.tick()).windows.find((x) => x.uid === uid);
     }
     const out = await this.withInput(uid, async () => {
-      w = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+      w = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
       if (w && (w.status === 'busy' || w.status === 'waiting' || this.justSent(uid))) {
         if (!opts.interrupt) throw new CoreError(409, 'the agent is working; stop it first or confirm the interrupt', 'busy');
         await this.sendInterrupt(w);
@@ -3132,7 +3132,7 @@ export class Core {
         const tries = this.stopWaits(w);
         for (let i = 0; i < tries; i++) {
           await sleep(500);
-          w = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+          w = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
           if (!w || (w.status !== 'busy' && w.status !== 'waiting')) break;
         }
         if (w && (w.status === 'busy' || w.status === 'waiting')) throw new CoreError(409, 'the agent is working; it did not stop after the interrupt', 'did_not_stop');
