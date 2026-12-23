@@ -44,9 +44,54 @@ a {
   text-underline-offset: 3px;
 }
 
+/* Where the keyboard is: one ring, in the page's ink, clear of the thing itself. Pink and the
+   accent are for what needs you. A text box counts as :focus-visible from a click too: there its
+   caret says it, so it's ringed only when Tab brought the keyboard (pointer.ts, data-tabbed). */
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+:where(:root:not([data-tabbed])) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible {
+  outline: none;
+}
+
+/* Tab reached it and then it was clicked: the browser still calls that :focus-visible. */
+:root [data-clicked]:focus-visible {
+  outline: none !important;
+}
+
+/* What you type into without an edge of its own: its box has the ring. */
+:root[data-tabbed] :is(.composer, .message-box, .sidechat-compose, .ended-bar, .ask-other, .quick-open-bar, .pick-filter, .review-composer-box):has(:is(input, textarea):focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* A sidebar's row has it whole, inside its edge: the row's buttons come with the keyboard and lie within. */
+:root .side-row:has(> .side-session:focus-visible:not([data-clicked]))::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  pointer-events: none;
+}
+.side-row > .side-session:focus-visible {
+  outline: none;
+}
+/* Lit as under the pointer: its buttons have that fill. */
+:root .side-row > .side-session:focus-visible:not(.on, [data-clicked]) {
+  background: var(--raised);
+}
+
+/* As wide as what clips it (a sheet, a scroller, a card's frame): the ring lies inside. */
+:is(.switcher, .commands.palette-tree) > input:focus-visible,
+:is(.note-title, .note-text, .stack-card):focus-visible,
+:is(.settings-nav, .tabs-scroll, .seg-tabs, .keybar) > :focus-visible,
+.session-head :is(.name, .session-pills > *):focus-visible {
+  outline-offset: -2px;
 }
 
 /* A dialog takes focus itself when it opens, so its first control isn't chosen for
@@ -1964,9 +2009,11 @@ a.side-session {
   touch-action: none;
 }
 
-:where(:root:not([data-touch])) .panel-divider.divider.v:hover,
-.panel-divider.divider.v:focus-visible {
+:where(:root:not([data-touch])) .panel-divider.divider.v:hover {
   background: linear-gradient(var(--accent-line), var(--accent-line)) center / 3px 100% no-repeat;
+}
+.panel-divider.divider.v:focus-visible {
+  background: linear-gradient(var(--text), var(--text)) center / 3px 100% no-repeat;
 }
 
 .tabs {
@@ -2850,7 +2897,7 @@ a.btn {
 }
 
 .preset:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
 }
 
 .field {
@@ -2884,12 +2931,9 @@ a.btn {
   font-family: var(--mono);
 }
 
-/* A focused field lights its own border and a soft halo, as macOS and iOS
-   fields do; the page-wide 2px outline drew a second ring 2px outside it. */
+/* A field with the caret in it: its own edge, a little stronger. */
 .field :is(input, select, textarea):focus-visible {
-  outline: none;
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 3px var(--accent-bg);
+  border-color: var(--faint);
 }
 
 /* A button beside a field (Rename) stands as tall as the field. */
@@ -3113,7 +3157,6 @@ a.btn {
   border-bottom: 1px solid var(--line);
   background: none;
   font-size: var(--type-16);
-  outline: none;
 }
 
 .switcher input::placeholder {
@@ -3335,7 +3378,7 @@ a.btn {
 }
 
 .title-pick:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 4px;
   border-radius: 8px;
 }
@@ -6664,7 +6707,7 @@ ul.queue-items {
 }
 
 .composer-file-open:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -7590,7 +7633,7 @@ ul.queue-items {
 }
 
 .dictation-done:focus-visible .disc {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 3px;
 }
 
@@ -8457,7 +8500,7 @@ ul.queue-items {
 .ask-row:focus-visible,
 .ask-option:focus-visible,
 .ask-other-row:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 
@@ -8972,7 +9015,6 @@ ul.queue-items {
     border-radius: 0;
     background: none;
     font-size: var(--type-16);
-    outline: none;
   }
 
   .switch-item.on {
@@ -9394,10 +9436,10 @@ li:first-child > .palette-section {
   flex: none;
 }
 
-/* Keyboard-focused dividers light up like a hovered one. */
+/* A divider is a line: with the keyboard on it, the line is the ring. */
 .divider:focus-visible {
   outline: none;
-  background: var(--brand);
+  background: var(--text);
 }
 
 /* Resize mode, like a Hyprland submap: says which keys mean what until you leave it. */
@@ -9454,7 +9496,7 @@ li:first-child > .palette-section {
 }
 
 .dl[tabindex='0']:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 
@@ -9489,7 +9531,7 @@ li:first-child > .palette-section {
 }
 
 .ws-root.tiled > .divider:focus-visible {
-  background: var(--brand);
+  background: var(--text);
 }
 
 .ws-root.tiled > .divider.v {
@@ -9686,11 +9728,10 @@ li:first-child > .palette-section {
   background: var(--sunken);
   color: var(--text);
   font: inherit;
-  outline: none;
 }
 
 .pane-picker-filter:focus {
-  border-color: var(--accent-line);
+  border-color: var(--faint);
 }
 
 .pane-picker-list {
@@ -11529,7 +11570,7 @@ a:active {
 
   .sheet-bar .sheet-x:focus-visible,
   .sheet-bar .sheet-back:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--text);
     outline-offset: 1px;
   }
 
@@ -12233,7 +12274,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 
 :root:not([data-native-switch]) input[type='checkbox'][switch]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -12614,7 +12655,7 @@ label:has(> input[type='checkbox'][switch]) {
   margin: 8px 0 0;
 }
 .usage-chart svg:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -13051,7 +13092,6 @@ label:has(> input[type='checkbox'][switch]) {
 :where(:root:not([data-touch])) .note-title:hover,
 .note-title:focus {
   background: var(--sunken);
-  outline: none;
 }
 .note-text {
   flex: 1;
@@ -13585,8 +13625,7 @@ button.note-went {
 }
 .space-input:focus,
 .space-select:focus {
-  outline: none;
-  border-color: var(--accent);
+  border-color: var(--faint);
 }
 .space-pane {
   display: grid;
