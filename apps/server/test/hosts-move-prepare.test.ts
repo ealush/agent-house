@@ -141,3 +141,29 @@ test('commits only on the machine it leaves go with it: there at its commit, and
     await h.close();
   }
 });
+
+test('its branch is in the checkout there already, at another commit: said before a worktree is made on it', async () => {
+  const { h, bare } = await house();
+  try {
+    const { s, branch, head } = await worktreeSession(h, true);
+    await say(h.hub, s.uid, 'Still the same work');
+    // The other machine's clone has the session's commit, and the branch where it was before it.
+    const demo = join(realpathSync(join(h.far.dir, 'files')), 'demo');
+    execFileSync('git', ['clone', '-q', bare, demo]);
+    // The same repository, spelled so the far machine's git doesn't rewrite it to the stand-in.
+    git(demo, 'remote', 'set-url', 'origin', REMOTE.replace(/\.git$/, ''));
+    git(demo, 'branch', '--no-track', branch, 'main');
+    const plan = async () => (await move(h, s.uid, { hostId: h.farId, preview: true, prepare: true })).json();
+    let pre = await plan();
+    assert.equal(pre.prepare?.kind, 'worktree', JSON.stringify(pre));
+    const differs = pre.requirements.find((r: any) => r.code === 'commit_differs');
+    assert.ok(differs && !differs.blocking, JSON.stringify(pre));
+    assert.match(differs.message, new RegExp(`1 commit behind ${head.slice(0, 7)}`));
+    // At the session's commit, there's nothing of that to say.
+    git(demo, 'branch', '-f', branch, head);
+    pre = await plan();
+    assert.deepEqual(pre.requirements.map((r: any) => r.code), ['will_prepare']);
+  } finally {
+    await h.close();
+  }
+});

@@ -8,30 +8,33 @@ import Foundation
 @MainActor
 final class AnswerGate {
     /// How long a request is up before a key can answer it.
-    static let settle: TimeInterval = 0.5
+    static let settle: Duration = .milliseconds(500)
 
     private var request: String?
-    private var up = Date.distantPast
+    /// A clock that only goes forward: the wall clock, set back or ahead, would hold a key for ever
+    /// or let one through.
+    private var up: ContinuousClock.Instant?
     private let keys: KeysDown
 
     init(keys: KeysDown = .shared) { self.keys = keys }
 
     /// The request that waits now (the host's `askId`), nil when none does. The same one again changes nothing.
-    func asks(_ id: String?, at now: Date = Date()) {
+    func asks(_ id: String?, at now: ContinuousClock.Instant = .now) {
         guard id != request else { return }
         request = id
-        if id != nil { up = now }
+        up = id == nil ? nil : now
     }
 
     /// It has just come on screen: its session was opened, perhaps with a Return still held.
-    func shown(at now: Date = Date()) { up = max(up, now) }
+    func shown(at now: ContinuousClock.Instant = .now) { up = max(up ?? now, now) }
 
     /// An answer is on its way: what comes next is another request, the same words or not.
-    func answered(at now: Date = Date()) { shown(at: now) }
+    func answered(at now: ContinuousClock.Instant = .now) { shown(at: now) }
 
     /// Whether the key being pressed may answer.
-    func takes(at now: Date = Date()) -> Bool {
-        let ready = up.addingTimeInterval(Self.settle)
+    func takes(at now: ContinuousClock.Instant = .now) -> Bool {
+        guard let up else { return true }
+        let ready = up + Self.settle
         return now >= ready && (keys.last.map { $0.at >= ready } ?? true)
     }
 }
@@ -43,10 +46,10 @@ final class KeysDown {
     static let shared = KeysDown()
 
     /// Nil once it's up, and for a key no hardware pressed.
-    private(set) var last: (code: Int, at: Date)?
-    private var held: [Int: Date] = [:]
+    private(set) var last: (code: Int, at: ContinuousClock.Instant)?
+    private var held: [Int: ContinuousClock.Instant] = [:]
 
-    func down(_ code: Int, at now: Date = Date()) {
+    func down(_ code: Int, at now: ContinuousClock.Instant = .now) {
         let first = held[code] ?? now
         held[code] = first
         last = (code, first)
