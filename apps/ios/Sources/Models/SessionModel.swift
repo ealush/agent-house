@@ -388,6 +388,23 @@ final class SessionModel: Identifiable {
         return nil
     }
 
+    /// The call whose request is on the card under the conversation, with its command or question:
+    /// the conversation leaves it out until it's answered. An edit or a plan stays in it: what
+    /// it would do is shown there.
+    var callOnCard: String? {
+        guard waiting, let ask = row?.dto.ask, let call = awaitingCall else { return nil }
+        for entry in feed.entries.reversed() {
+            for case .toolCall(let found) in entry.parts where found.id == call {
+                switch ToolKind(name: found.name) {
+                case .shell: return AskParts(ask, detail: row?.dto.detail).command == nil ? nil : call
+                case .question: return call
+                default: return nil
+                }
+            }
+        }
+        return nil
+    }
+
     /// The structured tool kind currently executing in the open transcript (newest unfinished call).
     var activeToolKind: ToolKind? {
         guard working else { return nil }

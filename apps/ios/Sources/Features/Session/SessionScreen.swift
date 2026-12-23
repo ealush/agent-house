@@ -525,7 +525,8 @@ private struct SessionHeader: View {
                 .labelStyle(.titleAndIcon)
                 .fixedSize()
                 .transition(.opacity)
-        } else if let row = session.row {
+        } else if let row = session.row, !(session.surface == .gui && session.hasGUI && AskRow.shows(session)) {
+            // What it asks is on its card, and the button at the foot says so when that's out of sight.
             StatusMark(word: row.word, since: row.dto.workingSince)
         }
     }

@@ -9,6 +9,12 @@ enum TableFit {
     /// A character's width in the table's text, near enough to choose a layout by.
     static let character: Double = 7.6
 
+    /// A number with no unit and no words ("412", "1,204", "-3.5"): alone it doesn't say of what.
+    static func isBareNumber(_ text: String) -> Bool {
+        let core = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
+        return core.contains(where: \.isNumber) && Double(core) != nil
+    }
+
     /// `columns`: each column's cells by their character counts, its header's included.
     static func width(columns: [[Int]], spacing: Double) -> Double {
         columns.map { min(readable, Double($0.max() ?? 0) * character) }.reduce(0, +) + spacing * Double(max(0, columns.count - 1))

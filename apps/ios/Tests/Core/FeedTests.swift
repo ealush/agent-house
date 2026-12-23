@@ -581,6 +581,26 @@ private struct UnsavedDrafts: HTTPTransport {
     #expect(items.map(\.id) == ["b.0", "b.2"])
 }
 
+@Test func aRequestOnItsCardIsNotAStepAsWell() {
+    let read = ToolCall(id: "c1", name: "Read", args: [:]), run = ToolCall(id: "c2", name: "Bash", args: [:])
+    let said = FeedItem.part(key: "b.0", part: .text("Looking."))
+    let blocks: [FeedBlock] = [
+        .user(key: "u", seq: 1, at: 0, parts: [.text("go")]),
+        .agent(key: "b", seq: 2, at: 0, items: [said, .tools(key: "b.1", calls: [read, run])]),
+    ]
+    #expect(FeedProjection.without(call: "c2", in: blocks) == [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [said, .tools(key: "b.1", calls: [read])])])
+    // Nothing left of its run, or of the message: they go as well.
+    #expect(FeedProjection.without(call: "c2", in: [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [said, .tools(key: "b.1", calls: [run])])])
+        == [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [said])])
+    #expect(FeedProjection.without(call: "c2", in: [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [.tools(key: "b.1", calls: [run])])]) == [blocks[0]])
+    #expect(FeedProjection.without(call: "other", in: blocks) == blocks)
+}
+
+@Test func onlyANumberWithoutAUnitNeedsItsColumnsName() {
+    for text in ["412", " 1,204 ", "-3.5", "0"] { #expect(TableFit.isBareNumber(text), "\(text)") }
+    for text in ["412 ms", "12%", "$3", "v2", "", "nan", "inf", "3 of 4"] { #expect(!TableFit.isBareNumber(text), "\(text)") }
+}
+
 @Test func focusModeKeepsAQuestionYouAnsweredWithoutTheStepsAroundIt() {
     let read = ToolCall(id: "c1", name: "Read", args: [:])
     let asked = ToolCall(id: "c2", name: "AskUserQuestion", args: [:])

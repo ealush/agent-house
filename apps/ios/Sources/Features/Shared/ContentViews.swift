@@ -134,13 +134,15 @@ struct MarkdownView: View {
                 // Selectable: prose that follows on is one text view, so a drag selects across it.
                 ForEach(Array(Self.runs(blocks).enumerated()), id: \.offset) { _, entry in
                     switch entry.run {
-                    case .prose(let prose): SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) })
-                    case .block(let block): BlockView(block: block, source: sources?[entry.at])
+                    case .prose(let prose):
+                        SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) })
+                            .spaceOver(space(over: entry.at, in: blocks))
+                    case .block(let block): BlockView(block: block, source: sources?[entry.at]).spaceOver(space(over: entry.at, in: blocks))
                     }
                 }
             } else {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                    BlockView(block: block, source: sources?[index])
+                    BlockView(block: block, source: sources?[index]).spaceOver(space(over: index, in: blocks))
                 }
             }
         }
@@ -187,6 +189,10 @@ struct MarkdownView: View {
 }
 
 extension MarkdownView {
+    private func space(over index: Int, in blocks: [MarkdownBlock]) -> CGFloat? {
+        index == 0 ? nil : MarkdownRhythm.space(after: blocks[index - 1], before: blocks[index], compact: compact)
+    }
+
     /// `Markdown.runs`, each with the place of its first block among `blocks`.
     private static func runs(_ blocks: [MarkdownBlock]) -> [(run: MarkdownRun, at: Int)] {
         var at = 0
@@ -261,7 +267,6 @@ private struct BlockView: View {
                 .font(level <= 2 ? .ah(style).bold() : .ah(style))
                 .foregroundStyle(theme.text)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.top, 4)
         case .paragraph(let inlines):
             ParagraphView(inlines: inlines)
         case .code(let language, let text):
@@ -361,6 +366,24 @@ extension View {
     }
 }
 
+/// The room between two blocks: a heading stands off what's over it and close to what it heads.
+enum MarkdownRhythm {
+    static func space(after: MarkdownBlock, before: MarkdownBlock, compact: Bool) -> CGFloat {
+        if case .heading = after { return compact ? 6 : 8 }
+        if case .heading = before { return compact ? 10 : 16 }
+        return compact ? 6 : 10
+    }
+}
+
+/// The room a block wants over it in a `BlockStack`; nil takes the stack's own.
+private struct SpaceOverKey: LayoutValueKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension View {
+    fileprivate func spaceOver(_ space: CGFloat?) -> some View { layoutValue(key: SpaceOverKey.self, value: space) }
+}
+
 /// Blocks one under another, as a leading `VStack` stacks them, but each at the side its own
 /// words start from: a Hebrew paragraph narrower than the stack sits at its right, an English
 /// one under it at its left. The stack is as wide as its widest block (a bubble hugs its words).
@@ -375,7 +398,7 @@ struct BlockStack: Layout {
         for (i, view) in subviews.enumerated() {
             let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
             width = max(width, size.width)
-            height += size.height + (i > 0 ? spacing : 0)
+            height += size.height + (i > 0 ? view[SpaceOverKey.self] ?? spacing : 0)
         }
         return CGSize(width: width, height: height)
     }
@@ -383,7 +406,7 @@ struct BlockStack: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for (i, view) in subviews.enumerated() {
-            if i > 0 { y += spacing }
+            if i > 0 { y += view[SpaceOverKey.self] ?? spacing }
             let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             // SwiftUI mirrors a layout's placements in a right-to-left place, so its leading side
             // is always minX here: a block reading against the stack's way goes to the far side.
@@ -635,31 +658,35 @@ private struct TableBlock: View {
         } cell: { row, column in
             if let row {
                 if rows[row].indices.contains(column) {
-                    cell(rows[row][column], row: row + 1, column: column).font(.ah(.callout)).foregroundStyle(theme.text2)
+                    cell(rows[row][column], row: row + 1, column: column, style: column == 1 ? .footnote : .callout)
+                        .font(.ah(column == 1 ? .footnote : .callout))
+                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : theme.text2)
                 }
             } else {
-                words(header[column]).font(.ah(.footnote)).foregroundStyle(theme.muted)
+                words(header[column], style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.muted)
             }
+        } said: { row, column in
+            row.map { rows[$0].indices.contains(column) ? rows[$0][column] : [] } .map { $0.map(\.plain).joined() } ?? header[column].map(\.plain).joined()
         }
         .padding(.horizontal, 2)
         .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     /// A cell's words: its chips drawn as a paragraph's are, each link led by its mark (`LinkMark`).
-    private func words(_ inlines: [MarkdownInline]) -> some View {
+    private func words(_ inlines: [MarkdownInline], style: Font.TextStyle = .callout) -> some View {
         let direction = Bidi.direction(inlines)
-        let font = AhType.uiFont(.callout)
-        return InlineText.text(inlines, theme: theme, style: .callout, direction: direction)
+        let font = AhType.uiFont(style)
+        return InlineText.text(inlines, theme: theme, style: style, direction: direction)
             .textRenderer(MentionChipRenderer(font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft))
             .lineSpacing(MentionChip.leading(font))
     }
 
     /// A cell's words, and under them its pictures (a table of screenshots, side by side).
     /// Row 0 is the header. Its words are marked for the row's selection (`selectsAcross`).
-    @ViewBuilder private func cell(_ inlines: [MarkdownInline], row: Int, column: Int) -> some View {
+    @ViewBuilder private func cell(_ inlines: [MarkdownInline], row: Int, column: Int, style: Font.TextStyle = .callout) -> some View {
         let pictures = inlines.compactMap(\.picture)
         if pictures.isEmpty {
-            words(inlines)
+            words(inlines, style: style)
                 .background { mark(inlines, row: row, column: column) }
         } else {
             VStack(alignment: .leading, spacing: 6) {

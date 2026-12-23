@@ -244,8 +244,11 @@ struct WidgetView: View {
             } cell: { row, c in
                 let cells = row.map { rows[$0] } ?? columns
                 Text(c < cells.count ? cells[c] : "")
-                    .font(row == nil ? .ah(.footnote) : .ah(.callout))
-                    .foregroundStyle(row == nil ? theme.muted : theme.text)
+                    .font(row == nil || c == 1 ? .ah(.footnote) : .ah(.callout))
+                    .foregroundStyle(row == nil || c == 1 ? theme.muted : theme.text)
+            } said: { row, c in
+                let cells = row.map { rows[$0] } ?? columns
+                return c < cells.count ? cells[c] : ""
             }
         }
     }

@@ -183,7 +183,7 @@ struct BlockRow: View {
                     LinkButtons(place: messagePlace, scene: scene)
                 }
         case .agent(_, _, _, let items):
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(items) { item in
                     switch item {
                     case .part(_, let part):
@@ -576,7 +576,8 @@ private struct PartView: View {
                             Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(showReasoning ? 90 : 0))
                         }
                         .font(.ah(.footnote))
-                        .contentShape(Rectangle())
+                        .frame(minHeight: ToolRowView.height)
+                        .contentShape(Rectangle().inset(by: -ToolRowView.reach))
                     }
                     .buttonStyle(.plain)
                     .ahHover()
@@ -641,8 +642,6 @@ private struct ToolGroupView: View {
                 }
             }
         }
-        // A row is as tall as a finger needs; its words sit as close to the prose as a line does.
-        .padding(.vertical, -ToolRowView.slack)
     }
 
     private func fold(_ id: String, _ words: String, running: Bool, failed: Bool) -> some View {
@@ -665,7 +664,7 @@ private struct ToolGroupView: View {
             .font(.ah(.footnote))
             .foregroundStyle(failed ? theme.danger : theme.muted)
             .frame(minHeight: ToolRowView.height)
-            .contentShape(Rectangle())
+            .contentShape(Rectangle().inset(by: -ToolRowView.reach))
         }
         .buttonStyle(.plain)
         .ahHover()
@@ -689,14 +688,12 @@ struct ToolRowView: View {
     @Environment(\.rowWillResize) private var rowWillResize
     @Environment(\.openSubagent) private var openSubagent
 
-    /// A finger's row, or a pointer's; what's empty over and under its line of words (`slack`)
-    /// overlaps the space the conversation leaves around it.
-    #if targetEnvironment(macCatalyst)
+    /// A line, not a card. A finger's reach goes past it, over and under (`reach`).
     static let height: CGFloat = 32
-    static let slack: CGFloat = 4
+    #if targetEnvironment(macCatalyst)
+    static let reach: CGFloat = 0
     #else
-    static let height: CGFloat = 44
-    static let slack: CGFloat = 10
+    static let reach: CGFloat = 6
     #endif
 
     /// What a tap does on a delegated task: opens the agent it started.
@@ -750,7 +747,7 @@ struct ToolRowView: View {
                     Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open && opens == nil ? 90 : 0))
                 }
                 .frame(minHeight: Self.height)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: -Self.reach))
             }
             .buttonStyle(.plain)
             .ahHover()
@@ -926,23 +923,20 @@ struct ChecklistView: View {
     }
 }
 
-/// The end of an answered turn: how long the agent took, and (at the other edge) when it
-/// finished, so a glance says how long ago that was.
+/// The end of an answered turn: when it finished, the one time a turn shows. How long the agent
+/// took is said by VoiceOver and shown under a pointer.
 struct TurnFooter: View {
     let end: TurnEnd
     @Environment(\.theme) private var theme
 
     var body: some View {
         let clock = end.clock()
-        HStack(alignment: .firstTextBaseline) {
-            Label("Done in \(WorkingRow.elapsed(end.seconds))", systemImage: "checkmark.circle")
-            Spacer(minLength: 12)
-            Text(clock).monospacedDigit()
-        }
-        .font(.ah(.caption2))
-        .foregroundStyle(theme.faint)
-        .lineLimit(1)
-        .padding(.horizontal, 4)
+        Text(clock)
+            .monospacedDigit()
+            .font(.ah(.caption))
+            .foregroundStyle(theme.muted)
+            .lineLimit(1)
+            .help("Took \(WorkingRow.elapsed(end.seconds))")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The agent took \(WorkingRow.elapsed(end.seconds)), finished at \(clock)")
     }

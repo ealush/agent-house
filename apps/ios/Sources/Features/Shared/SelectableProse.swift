@@ -602,7 +602,7 @@ struct ProseText {
         for (i, block) in blocks.enumerated() {
             let from = lines.count
             let source = sources.flatMap { $0.indices.contains(i) ? $0[i] : nil }
-            append(block, to: &lines, before: i == 0 ? 0 : (compact ? 6 : 10), indent: 0, items: source?.items)
+            append(block, to: &lines, before: i == 0 ? 0 : MarkdownRhythm.space(after: blocks[i - 1], before: block, compact: compact), indent: 0, items: source?.items)
             if let source, source.items.isEmpty { mark(&lines, from: from, source.text) }
         }
         // One paragraph per line: each ends in a newline that keeps its own paragraph's style.
@@ -662,8 +662,7 @@ struct ProseText {
             let style: Font.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
             let direction = Bidi.direction(inlines)
             let line = inline(inlines, style: style, weight: level <= 2 ? .bold : nil, color: UIColor(theme.text), rtl: direction == .rightToLeft)
-            // BlockView pads a heading 4 points above.
-            lines.append(paragraph(line, before: before + 4, first: indent, rest: indent, direction: direction))
+            lines.append(paragraph(line, before: before, first: indent, rest: indent, direction: direction))
         case .paragraph(let inlines):
             let direction = Bidi.direction(inlines)
             lines.append(paragraph(inline(inlines, style: .body, color: UIColor(theme.text2), rtl: direction == .rightToLeft), before: before, first: indent, rest: indent, direction: direction))

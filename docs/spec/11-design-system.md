@@ -234,11 +234,19 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One bar on an iPad**: the agent's mark, the name with how it stands right after it, and where
   it is under them (Space, branch). Review, the view switch, panels, split and ··· on the right.
   Not in a Space, or open on another device as well, isn't said there.
-- **A step is a line, not a card**: finished steps in a row are one line saying what was done. What
-  runs, failed, or waits on you is a row of its own, and so is a delegated task.
+- **A step is a line, not a card**: 32 high, no ground, no border, a finger's reach past it. Finished
+  steps in a row are one line saying what was done. What runs or failed is a row of its own, and so
+  is a delegated task.
+- **What waits for a yes isn't running**: a command or question that's on its card isn't a step as
+  well. An edit or a plan stays: it shows what it would do. The header doesn't say "Needs you" over a
+  card; with the card out of sight, the button at the foot says "Question" and goes there.
+- **Rhythm**: 8 from words to a step and back, 16 over a heading and 8 under it, 16 over what the
+  agent is doing or asks, 24 where the speaker changes.
+- **One time a turn**: when it finished. How long it took is for a pointer and VoiceOver.
 - **A delegated task opens its agent** with one tap; its details are in its menu.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
-  read (a phone), each row is stacked: its first cell as its name, the others beside their columns'.
-  Only a table of pictures, and code, scroll sideways.
+  read (a phone), each row is a block: its first two cells on one line, the others under them at full
+  width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table
+  of pictures, and code, scroll sideways.
 - **An agent's choices** are plain rows, sent by a tap, and fold into the one you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.
