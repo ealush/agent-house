@@ -530,15 +530,51 @@ button.pill {
 }
 /* A sidebar row that needs you says so in words: color alone doesn't. */
 .need-label {
-  flex: none;
-  padding: 0 7px;
-  border-radius: var(--radius-full);
-  background: var(--accent-strong);
-  color: var(--accent-ink);
+  /* The title comes first: this gives way to it, down to the round "?". */
+  flex: 0 99999 var(--need-room);
+  --need-room: 6.4em;
+  min-width: 16px;
+  container-type: inline-size;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  height: 20px;
   font-size: var(--type-12);
   font-weight: 600;
   line-height: 20px;
   white-space: nowrap;
+}
+.need-word,
+.need-mark {
+  flex: none;
+  border-radius: var(--radius-full);
+  background: var(--accent-strong);
+  color: var(--accent-ink);
+}
+.need-word {
+  padding: 0 7px;
+}
+.need-mark {
+  display: none;
+  width: 16px;
+  text-align: center;
+  line-height: 16px;
+}
+@container (max-width: 6.3em) {
+  /* Out of sight, still in the row's name. */
+  .need-word {
+    position: absolute;
+    width: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .need-mark {
+    display: block;
+  }
+}
+.side-session:has(> .need-label) > .side-text {
+  flex: 1 1 auto;
 }
 .status-word {
   flex: none;
