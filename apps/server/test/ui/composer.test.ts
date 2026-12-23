@@ -789,6 +789,58 @@ async function asIOSKeyboard(page: import('playwright-core').Page) {
   });
 }
 
+test('phone: a conversation opens on its end, and a table finding out whether it fits leaves it there', { skip, timeout: 60_000 }, async () => {
+  // More than a screen, whatever ran before. The last reply's table names a file: once the page knows it's
+  // there the name becomes a link, and the table is measured again with the conversation already on its end.
+  writeFileSync(join(ah.dir, 'files', 'table-notes.md'), 'notes for the table\n');
+  for (const text of ['Table one', 'Table two', 'Read @table-notes.md and `@table-notes.md` please']) {
+    ah.tmux('send-keys', '-t', 'it:', '-l', text);
+    ah.tmux('send-keys', '-t', 'it:', 'Enter');
+  }
+  await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=500`)).body.includes('Echoed **Read @table-notes.md'), 20_000, 'the replies');
+  const { ctx, page, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', (page) =>
+    page.addInitScript(() => {
+      // Where the conversation was last put, and what's left of it as a table is measured.
+      const w = window as unknown as { measured: number; moved: string[] };
+      w.measured = 0;
+      w.moved = [];
+      let put = 0;
+      const top = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
+      const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
+      Object.defineProperty(Element.prototype, 'scrollTop', {
+        ...top,
+        set(this: Element, v: number) {
+          top.set!.call(this, v);
+          if (this.classList.contains('gui-scroll')) put = top.get!.call(this);
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        ...width,
+        get(this: HTMLElement) {
+          const r = width.get!.call(this);
+          const feed = this.tagName === 'TABLE' && this.closest('.gui-scroll');
+          if (feed) {
+            w.measured++;
+            const now = top.get!.call(feed);
+            if (now < put - 1) w.moved.push(`${put} to ${now}`);
+          }
+          return r;
+        },
+      });
+    }),
+  );
+  await page.waitForFunction(() => (window as unknown as { measured: number }).measured > 0 && document.querySelector('.gui-scroll')!.scrollTop > 0, null, { timeout: 15_000 });
+  await page.waitForTimeout(700);
+  const { moved, short } = await page.evaluate(() => {
+    const el = document.querySelector('.gui-scroll')!;
+    return { moved: (window as unknown as { moved: string[] }).moved, short: el.scrollHeight - el.clientHeight - el.scrollTop };
+  });
+  assert.deepEqual(moved, [], 'measuring moves nothing');
+  assert.ok(short <= 1, `on its end, not ${short} px above it`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('iPhone Safari: the box rides the keyboard up and down, the header stays, and the shell takes its height after', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', asIOSKeyboard);
   await page.locator('html[data-keyboard-ride-on]').waitFor({ state: 'attached', timeout: 10_000 });
