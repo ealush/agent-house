@@ -223,6 +223,49 @@ test('a menu keeps its lines where they stood when it opened: one that comes mea
   }
 });
 
+test('desktop: an open second level stays open, and in its place, when a heading above the first goes', { skip, timeout: 60_000 }, async () => {
+  const parent = (await launch(ah, 'claude', ah.project, 'Open in two places')).uid;
+  const url = `http://localhost:${ah.port}/#${parent}`;
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await (await other.newPage()).goto(url, { waitUntil: 'networkidle' });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  // When the page has been told that nobody else has it open: a menu that holds still doesn't say so.
+  await page.addInitScript((uid) => {
+    const parse = JSON.parse;
+    JSON.parse = (text, reviver) => {
+      const got = parse(text, reviver);
+      const all = JSON.stringify(got)?.includes(uid) ? [got] : [];
+      for (let at = all.pop(); at; at = all.pop()) {
+        if (at.uid === uid && Array.isArray(at.devices)) (window as unknown as { alone: boolean }).alone = at.devices.length < 2;
+        for (const v of Object.values(at)) if (v && typeof v === 'object') all.push(v);
+      }
+      return got;
+    };
+  }, parent);
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.locator('.session-head').getByRole('button', { name: 'More', exact: true }).click();
+  await page.locator('.menu-section-label', { hasText: 'Also open on' }).waitFor();
+  await openLevel(page, 'More');
+  const last = page.getByRole('menuitem', { name: /^All commands/ });
+  await last.waitFor();
+  await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.timeline !== document.timeline || x.effect?.getComputedTiming().endTime === Infinity));
+  const lines = () => page.locator('[role=menu]').evaluateAll((menus) => menus.map((m) => [...m.querySelectorAll<HTMLElement>('[role^=menuitem]')].map((e) => `${e.innerText.split('\n')[0]} at ${Math.round(e.getBoundingClientRect().top)}`)));
+  const stood = await lines();
+  assert.equal(stood.length, 2, 'both levels are open');
+  const box = (await last.boundingBox())!;
+  await other.close();
+  await until(async () => ((await windows(ah)).find((w) => w.uid === parent)?.devices ?? []).length < 2, 10_000, 'the host knows the other device left');
+  await page.waitForFunction(() => (window as unknown as { alone?: boolean }).alone, null, { timeout: 10_000 });
+  await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+  // A level that closes does so a moment after the one before it moved.
+  await page.waitForTimeout(300);
+  assert.deepEqual(await lines(), stood, 'both levels, every line where it stood');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.locator('dialog.commands').waitFor({ timeout: 5000 });
+  await ctx.close();
+});
+
 test("a sidebar row's menu has the same shape", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
   await page.locator('.side-row', { hasText: 'Many ways' }).first().click({ button: 'right' });
