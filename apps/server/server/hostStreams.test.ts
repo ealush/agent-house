@@ -291,6 +291,27 @@ test('a connection that’s behind still says what runs before it names a window
   });
 });
 
+test('a host says what time it is there with what it runs, and the time alone is nothing new to say', async () => {
+  const sent: any[] = [];
+  const ws = { readyState: WebSocket.OPEN, bufferedAmount: 0, send: (s: string) => sent.push(JSON.parse(s)) };
+  const runner = new Runner({
+    joined: { hub: 'http://127.0.0.1:1', hostId: 'far', token: 'x', name: 'far', roots: [] },
+    info: async () => ({ name: 'far', os: 'linux', version: null, features: {}, agents: [], roots: [] }),
+    ops: {},
+    connected: () => {},
+    sayState: async () => {},
+  });
+  Object.assign(runner, { ws, welcome: true });
+  runner.tellState({ epoch: 'e1', windows: [], starting: [] });
+  await new Promise((r) => setTimeout(r, 1100));
+  runner.tellState({ epoch: 'e1', windows: [], starting: [] });
+  assert.equal(sent.length, 1, 'the clock moved, nothing else');
+  runner.tellState({ epoch: 'e2', windows: [], starting: [] });
+  assert.deepEqual(sent.map((f) => f.epoch), ['e1', 'e2']);
+  for (const f of sent) assert.ok(Math.abs(parseInventory(f)!.now! - Date.now() / 1000) < 60, 'its own clock');
+  assert.equal(parseInventory({ ...sent[0], now: 'noon' })!.now, undefined, 'a time that isn’t one is not said');
+});
+
 test('a host’s streams end with its connection, which says what runs before it names a window', async () => {
   const server = await listening(new WebSocketServer({ port: 0, host: '127.0.0.1' }));
   const heard: string[] = [];

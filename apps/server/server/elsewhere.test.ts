@@ -14,7 +14,7 @@ import { Elsewhere, type ElsewhereDeps } from './hosts/elsewhere.ts';
 import type { HostLinks } from './hosts/hub.ts';
 import { Launches } from './hosts/launches.ts';
 import { Readers } from './hosts/reading.ts';
-import type { HostInfo, Inventory } from './hosts/protocol.ts';
+import { parseInventory, type HostInfo, type Inventory } from './hosts/protocol.ts';
 import { HostError, HostStore } from './hosts/store.ts';
 import { Registry } from './registry.ts';
 
@@ -427,5 +427,31 @@ test('what a host’s ah is too old for, or what it doesn’t have, is refused b
   await h.hosts.described(h.host.id, h.host.generation, info({ multiHostExecution: 9, hostPresets: 2 }, [{ ...claude, command: 'claude', version: null, models: [{ id: 'fable', name: 'Fable' }] }]));
   await begin('one-press', { model: 'fable' });
   assert.deepEqual(asked, ['start']);
+  await h.registry.settled();
+});
+
+// Hours off, as a machine with no network time can be: what's an hour old is told by the clock that
+// said when it happened, the host's own.
+test('a session cut off there is announced once, by how long ago it was there, whatever that machine’s clock says', async () => {
+  const at = Math.floor(Date.now() / 1000);
+  const h = await house();
+  let n = 0;
+  // [what its clock is ahead by, how long ago it was cut off, whether it sends its clock, announced]
+  for (const [ahead, ago, sends, told] of [
+    [0, 60, true, true], [0, 7200, true, false],
+    [-10_800, 60, true, true], [86_400 * 8, 86_400 * 7, true, false], [10_800, 60, true, true], [-10_800, 7200, true, false],
+    // A host too old to send it: by the hub's clock, as before.
+    [0, 60, false, true], [0, 7200, false, false],
+  ] as const) {
+    const said: string[] = [];
+    const uid = `cut${++n}`;
+    const e = h.make({ interrupted: (incident) => void said.push(incident) });
+    await e.inventory(h.host.id, says(win(uid, '@1')));
+    const there = at + ahead;
+    const frame = { ...says(), ...(sends ? { now: there } : {}), past: [{ uid, interrupted: { cause: 'tmux_server', at: there - ago, lastSeenAt: there - ago - 5, incident: 'i1', lastStatus: 'busy', midTurn: true, queued: 0, reviving: false } }] };
+    for (let twice = 0; twice < 2; twice++) await e.inventory(h.host.id, parseInventory(JSON.parse(JSON.stringify(frame)))!);
+    assert.deepEqual(said, told ? [`${h.host.id}-i1`] : [], `clock ${ahead}s ahead, cut off ${ago}s ago, ${sends ? 'its clock sent' : 'an older host'}`);
+    assert.equal(e.interruptions().length, 1, 'listed either way');
+  }
   await h.registry.settled();
 });

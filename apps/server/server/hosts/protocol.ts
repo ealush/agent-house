@@ -61,8 +61,10 @@ export type Result = { t: 'result'; id: string; status: number; body: unknown };
 /**
  * Everything that runs there now, whole: a later one replaces it, so one that couldn't be sent
  * is simply skipped. `epoch` is its tmux server: window numbers mean something only with it.
+ * `now`: its own clock as it said this (epoch seconds), which every time in it is by; absent from
+ * a host too old to say.
  */
-export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[]; past?: Past[] };
+export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[]; past?: Past[]; now?: number };
 
 /** What was said in a conversation after some point: how far it is now, the messages to the agent, its replies. */
 export type Said = { size: number; user: string[]; replies: Array<{ text: string; at: number }> };
@@ -158,7 +160,7 @@ export function parseInventory(f: Record<string, unknown> | null): Inventory | n
   const seen = new Set<string>();
   const windows = f.windows.slice(0, WINDOWS_MAX).map(parseWindow).filter((w) => w !== null).filter((w) => !seen.has(w.uid) && seen.add(w.uid));
   const past = (Array.isArray(f.past) ? f.past : []).slice(0, WINDOWS_MAX).map(parsePast).filter((p) => p !== null);
-  return { t: 'state', epoch: f.epoch.slice(0, 80), windows, ...(past.length ? { past } : {}), starting: f.starting.slice(0, WINDOWS_MAX).filter((u): u is string => typeof u === 'string' && SESSION.test(u)) };
+  return { t: 'state', epoch: f.epoch.slice(0, 80), windows, ...(past.length ? { past } : {}), ...(count(f.now) ? { now: Math.floor(f.now) } : {}), starting: f.starting.slice(0, WINDOWS_MAX).filter((u): u is string => typeof u === 'string' && SESSION.test(u)) };
 }
 
 /** The hello of a connecting host, every field checked and bounded; null when it isn't one. */
