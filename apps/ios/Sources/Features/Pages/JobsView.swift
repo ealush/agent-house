@@ -609,9 +609,9 @@ struct JobEditor: View {
                         .disabled(missing != nil || saving)
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .edgeBar(.bottom) {
                 if let missing {
-                    Text(missing).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar)
+                    Text(missing).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.vertical, 8).frame(maxWidth: .infinity)
                 }
             }
         }

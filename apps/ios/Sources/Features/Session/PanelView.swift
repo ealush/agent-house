@@ -296,7 +296,7 @@ private struct FilesPanel: View {
         }
         .listStyle(.plain)
         .focused($listFocused)
-        .safeAreaInset(edge: .top, spacing: 0) { pathBar }
+        .edgeBar(.top) { pathBar }
         .overlay {
             if dropping {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -433,11 +433,10 @@ private struct FilesPanel: View {
         .menuStyle(.button)
         .frame(height: 36)
         .background(theme.surface)
+        .overlay(alignment: .bottom) { Divider() }
         #else
         .padding(.vertical, 8)
-        .background(.bar)
         #endif
-        .overlay(alignment: .bottom) { Divider() }
     }
 
     // MARK: Rows

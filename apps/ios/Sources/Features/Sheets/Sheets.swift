@@ -1179,7 +1179,7 @@ struct WorktreesView: View {
             .modifier(SheetList())
             .sheetTitle("Worktrees")
             .navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .bottom, spacing: 0) { if model.cleaningUp { cleanupBar } }
+            .edgeBar(.bottom) { if model.cleaningUp { cleanupBar } }
             .toolbar {
                 ToolbarItem(placement: .ahClose) {
                     if model.cleaningUp { Button(role: .cancel) { model.endCleanup() }.keyboardShortcut(.cancelAction).tint(.primary) } else { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
@@ -1310,8 +1310,6 @@ struct WorktreesView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
     }
 
     private func size(_ tree: WorktreeInfo) -> String {
