@@ -9,7 +9,6 @@ import { shellQuote, type HostApi } from './api.ts';
 import { AttachmentTiles, attachmentChips, thumbnail, type Attachment } from './attachments.tsx';
 import { FilePreview } from './FilePreview.tsx';
 import { Pictures } from './gui/Gallery.tsx';
-import './gui/gui.css';
 import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
 import { MentionLayer, TEXT_LAYOUT, type Chip } from './MentionLayer.tsx';

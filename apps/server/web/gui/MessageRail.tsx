@@ -38,6 +38,8 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
   const chosen = useRef<string | null>(null);
   const windowRef = useRef<HTMLDivElement>(null);
   const scrub = useRef<number | null>(null);
+  // A pointer at the edge: the rail shows, saying where you are.
+  const [near, setNear] = useState(false);
   // Where a finger scrubbing the rail is (px below the rail's top): the bubble rides above it.
   const [finger, setFinger] = useState<number | null>(null);
   const nav = useRef<HTMLElement>(null);
@@ -77,8 +79,21 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
       }
       setActive(i);
     };
+    // Under a finger the rail comes with your own scroll, as a scroll bar does, and goes after it.
+    let hide = 0;
+    let dragged = false;
+    const drag = () => {
+      dragged = true;
+    };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(measure);
+      if (!dragged || !nav.current) return;
+      nav.current.dataset.scrolling = '';
+      clearTimeout(hide);
+      hide = window.setTimeout(() => {
+        dragged = false;
+        delete nav.current?.dataset.scrolling;
+      }, 1200);
     };
     // Your own scrolling lets go of a clicked tick.
     const release = () => {
@@ -86,10 +101,14 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
     };
     measure();
     el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('touchmove', drag, { passive: true });
     for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) el.addEventListener(type, release, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(hide);
+      delete nav.current?.dataset.scrolling;
       el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('touchmove', drag);
       for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) el.removeEventListener(type, release);
     };
   }, [scroller, items]);
@@ -117,7 +136,7 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
   // The window follows the keyboard while you're on the rail, the scroll otherwise.
   const lead = focused ?? lit;
   const first = n > MAX ? Math.max(0, Math.min(n - MAX, lead - Math.floor(MAX / 2))) : 0;
-  const tip = hover ?? focused;
+  const tip = hover ?? focused ?? (near ? lit : null);
   const at = (y: number) => {
     const box = windowRef.current?.getBoundingClientRect();
     if (!box) return null;
@@ -144,7 +163,8 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
       aria-label="Your messages"
       data-rove
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        const box = windowRef.current?.getBoundingClientRect();
+        if (e.button !== 0 || !box || e.clientY < box.top || e.clientY > box.bottom) return;
         const i = at(e.clientY);
         if (i === null) return;
         e.preventDefault();
@@ -154,6 +174,8 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
         setHover(i);
         haptic('tick');
       }}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setNear(true)}
+      onPointerLeave={() => setNear(false)}
       onPointerMove={onScrub}
       onPointerUp={() => {
         const i = scrub.current;
@@ -195,6 +217,7 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
       {tip !== null && items[tip] && (
         // Beside the tick for a pointer; above the finger for a touch, where the finger would hide it.
         <div className={`gui-rail-tip ${finger !== null ? 'above' : ''}`} style={{ top: finger ?? (tip - first) * PITCH + PITCH / 2 }} dir="auto" aria-hidden>
+          <b>{tip + 1} of {n}</b>
           {items[tip].text.replace(/\s+/g, ' ').trim().slice(0, 160) || 'Attachment'}
         </div>
       )}

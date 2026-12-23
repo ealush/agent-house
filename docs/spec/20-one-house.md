@@ -196,7 +196,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - **Start Chief of Staff** (web) asks for the machine as New session does, and says the folder it
   runs in there. **Search** finds what was said on every machine, says which, and opens the session.
 - **Rows and the header** say the machine of a session that runs on a joined host. Away, its status
-  reads *unavailable*, since what it was doing when last seen isn't what it's doing.
+  reads *offline*, since what it was doing when last seen isn't what it's doing.
 - **Its files** aren't reached from here yet, and this ah's at the same path are others: no Files
   panel for it, a path it names opens nothing, files can't be attached, and ones waiting in its box
   when it moves are let go, which is said.

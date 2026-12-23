@@ -4,9 +4,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { devices } from 'playwright-core';
+import { devices, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
+import { openLevel } from './menus.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_PULL_LINK_SHOTS');
@@ -93,6 +94,41 @@ const stackOf = (stackId: string) => ({
   start: null,
 });
 
+/** The tab a press opens. Should none come, the error says what the press hit, whether a menu is still
+ *  open, and whether the page asked for the tab: with no press of its own behind it, a browser refuses one. */
+async function opens(page: Page, press: () => Promise<void>): Promise<Page> {
+  const asked: string[] = [];
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Page.enable');
+  cdp.on('Page.windowOpen', (e) => asked.push(`the browser was asked for ${e.url}, by a press: ${e.userGesture}`));
+  await page.evaluate(() => {
+    const w = window as unknown as { hits: string[]; open: (...a: Parameters<typeof window.open>) => Window | null };
+    w.hits = [];
+    const say = (what: string) => w.hits.push(`${Math.round(performance.now())} ${what}`);
+    for (const kind of ['pointerdown', 'click']) window.addEventListener(kind, (e) => {
+      const el = e.target as Element;
+      say(`${kind} on ${(el.closest('[role=menuitem], button, a') ?? el).textContent?.slice(0, 40) || el.tagName}`);
+    }, true);
+    const real = window.open.bind(window);
+    w.open = (...a) => {
+      say(`the page opens ${a[0]}, a press behind it: ${navigator.userActivation?.isActive}`);
+      return real(...a);
+    };
+  });
+  const tab = page.context().waitForEvent('page');
+  // Told below, with the rest; not on its own if the press fails first.
+  tab.catch(() => {});
+  await press();
+  try {
+    return await tab;
+  } catch (cause) {
+    const seen = await page.evaluate(() => ({ hits: (window as unknown as { hits: string[] }).hits, menus: [...document.querySelectorAll('[role=menu]')].map((m) => m.textContent?.slice(0, 80)) }));
+    throw new Error(`no tab came: ${JSON.stringify({ ...seen, asked, tabs: page.context().pages().map((p) => p.url()) })}`, { cause });
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
 test('desktop: the session’s pull request in its header and its stack panel open the review on a plain click; GitHub is its own link', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!, 'dark');
   await page.route(`**/api/sessions/${host.agentUid}/pull`, (route) => route.fulfill({ json: PR2 }));
@@ -100,9 +136,13 @@ test('desktop: the session’s pull request in its header and its stack panel op
   await page.reload({ waitUntil: 'domcontentloaded' });
   const pill = page.getByRole('link', { name: 'Open #2 in Review' });
   await pill.waitFor({ timeout: 20_000 });
-  const gh = page.getByRole('link', { name: 'Open #2 on GitHub' });
-  assert.equal(await gh.getAttribute('href'), PR2.url);
-  assert.equal(await gh.getAttribute('target'), '_blank');
+  // GitHub is in the session's menu, in a tab of its own.
+  await ctx.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }));
+  await page.locator('.session-head').getByRole('button', { name: 'More' }).click();
+  await openLevel(page, 'More');
+  const tab = await opens(page, () => page.getByRole('menuitem', { name: /^Open on GitHub/ }).click());
+  assert.equal(tab.url(), PR2.url);
+  await tab.close();
   await pill.click();
   await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
   // The stack panel: its titles open the review too.
@@ -126,6 +166,7 @@ test('phone: the branch sheet opens the review of the session’s pull request; 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /More|Session menu/ }).first().tap();
   // A menu's item, in the ··· action sheet.
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: /Switch branch|Branch/ }).first().tap();
   const sheet = page.getByRole('dialog', { name: 'Branch' });
   await sheet.waitFor({ timeout: 10_000 });
