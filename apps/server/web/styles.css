@@ -177,7 +177,7 @@ code,
   min-height: var(--hit);
   padding: 8px 10px;
   border: 1px solid var(--line-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--corner-button);
   background: var(--p-bg);
   color: var(--p-fg);
   font-size: var(--type-13);
@@ -652,7 +652,7 @@ kbd {
   margin: -7px -7px -7px auto;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--faint);
   cursor: pointer;
@@ -679,7 +679,7 @@ kbd {
   margin: -7px -10px -7px -8px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--faint);
   cursor: pointer;
@@ -1991,7 +1991,7 @@ a.side-session {
   .app:not(.narrow) .session-head .nav-group .icon-btn {
     width: 30px;
     height: 30px;
-    border-radius: 10px;
+    border-radius: var(--corner-icon);
     color: var(--muted);
   }
 
@@ -2012,7 +2012,7 @@ a.side-session {
   display: flex;
   padding: 2px;
   gap: 2px;
-  border-radius: 10px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line);
   background: var(--surface);
 }
@@ -2026,7 +2026,7 @@ a.side-session {
   gap: 5px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-full);
   background: none;
   color: var(--muted);
   font-size: var(--type-13);
@@ -2233,7 +2233,7 @@ a.side-session {
   height: 34px;
   min-width: 34px;
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
   border: 0;
   /* The composer's one primary action wears the primary color, like every
      other primary button; with nothing to send it steps back to a quiet cap. */
@@ -2279,7 +2279,7 @@ a.side-session {
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--corner-icon);
   border: 0;
   background: none;
   color: var(--muted);
@@ -2467,7 +2467,7 @@ a.side-session {
   min-width: 40px;
   height: 44px;
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
   border: 0;
   background: var(--raised);
   font: 500 var(--type-13) var(--mono);
@@ -2496,7 +2496,7 @@ a.side-session {
      the field (.field + .btn). */
   min-height: var(--control);
   padding: 5px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
   border: 1px solid var(--line-2);
   background: transparent;
   font-weight: 500;
@@ -3841,7 +3841,7 @@ a.btn {
   margin: -4px -6px -4px 0;
   padding: 6px 8px;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--corner-button);
   background: none;
   color: var(--accent);
   font: inherit;
@@ -4352,7 +4352,7 @@ a.btn {
   justify-content: center;
   padding: 13px;
   font-size: var(--type-15);
-  border-radius: 12px;
+  border-radius: var(--corner-button);
 }
 
 .code-input {
@@ -4998,7 +4998,7 @@ a.btn {
 .sidechat-msg.user .sidechat-bubble {
   max-width: min(100%, 42ch);
   padding: 8px 12px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--accent) 14%, var(--raised));
   border: 1px solid var(--accent-line);
   white-space: pre-wrap;
@@ -5313,7 +5313,7 @@ a.btn {
   margin: 0 0 12px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--corner-button);
   background: var(--sunken);
 }
 .new-token p {
@@ -5601,7 +5601,7 @@ a.btn {
   height: 32px;
   margin: -3px 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--faint);
 }
@@ -5746,7 +5746,7 @@ a.btn {
   justify-content: center;
   gap: 8px;
   background: var(--sunken);
-  border-radius: 10px;
+  border-radius: 0;
   margin: 8px;
   padding: 20px;
   text-align: center;
@@ -6314,7 +6314,7 @@ ul.queue-items {
   gap: 8px;
   padding: 4px 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--muted);
   font: inherit;
@@ -6404,7 +6404,7 @@ ul.queue-items {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--faint);
   cursor: grab;
@@ -6501,7 +6501,7 @@ ul.queue-items {
 .queue-steer {
   padding: 4px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-button);
   background: none;
   font: inherit;
   font-size: var(--type-13);
@@ -6784,7 +6784,7 @@ ul.queue-items {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-icon);
   background: var(--raised);
   color: var(--muted);
   cursor: pointer;
@@ -8353,7 +8353,7 @@ ul.queue-items {
   min-height: 38px;
   align-items: center;
   /* It may wrap to a second line: a rounded box, not a stretched capsule. */
-  border-radius: 16px;
+  border-radius: var(--radius-full);
 }
 
 .seg.modes button {
@@ -9504,7 +9504,7 @@ li:first-child > .palette-section {
   align-self: flex-end;
   max-width: 85%;
   padding: 8px 12px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--text) 8%, transparent);
   white-space: pre-wrap;
 }
@@ -9661,7 +9661,7 @@ li:first-child > .palette-section {
 .ws-root .pane {
   margin: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 0;
   transition: border-color var(--dur-1), box-shadow var(--dur-1);
 }
 
@@ -9724,7 +9724,7 @@ li:first-child > .palette-section {
   height: 22px;
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: none;
   color: var(--muted);
   font: 600 var(--type-12) var(--mono);
@@ -10069,7 +10069,7 @@ li:first-child > .palette-section {
   font: inherit;
   font-size: var(--type-12);
   padding: 3px 6px;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   border: 1px solid var(--line-2);
   background: var(--raised);
   color: var(--text);
@@ -10142,7 +10142,7 @@ li:first-child > .palette-section {
 
 .ended-bar .btn {
   flex: none;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
 }
 
 .ended-session {
@@ -11095,12 +11095,12 @@ select:not([multiple]) {
 }
 
 .glide.thumb {
-  border-radius: 10px;
+  border-radius: var(--radius-full);
   background: var(--raised);
 }
 
 .view-toggle > .glide {
-  border-radius: 8px;
+  border-radius: var(--radius-full);
 }
 
 .seg > .glide {
@@ -11178,7 +11178,7 @@ select:not([multiple]) {
 
 /* The current workspace's fill slides to the number you went to. */
 .ws-glide {
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: var(--brand);
 }
 
@@ -11394,7 +11394,7 @@ a:active {
   flex: none;
   min-height: 56px;
   border: 1px solid transparent;
-  border-radius: 16px;
+  border-radius: var(--corner-button);
   background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
@@ -11692,7 +11692,7 @@ a:active {
     height: 44px;
     justify-self: end;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--corner-icon);
     background: transparent;
     box-shadow: none;
     color: var(--muted);
@@ -11742,7 +11742,7 @@ a:active {
     width: 44px;
     height: 44px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--corner-icon);
     background: transparent;
     box-shadow: none;
     color: var(--muted);
@@ -13871,7 +13871,7 @@ button.note-went {
   min-width: 28px;
   height: 22px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   font-size: var(--type-11);
   font-weight: 700;
   background: var(--raised);
@@ -14293,7 +14293,7 @@ button.note-went {
   gap: 5px;
   margin: 0;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   outline: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
