@@ -7,6 +7,8 @@ struct WidgetView: View {
     /// In a turn the conversation has moved past: choices and actions are kept to read,
     /// not to press (a late tap would answer a question nobody's asking).
     var answered = false
+    /// What you said next, once it's answered.
+    var answer: String? = nil
     /// Sends a reply to the agent (choices, card actions).
     let reply: (String) -> Void
     @Environment(\.theme) private var theme
@@ -16,14 +18,24 @@ struct WidgetView: View {
     @State private var asTable = false
 
     var body: some View {
+        if answered, case .choices(let prompt, let options) = model {
+            SettledChoices(question: prompt, options: options, chosen: picked ?? model.chosen(by: answer))
+        } else {
+            live
+        }
+    }
+
+    private var live: some View {
         content
-            .padding(12)
+            // On a Mac it's part of the page: no ground or outline of its own.
+            .padding(.vertical, MacCheck.on ? 8 : 12).padding(.horizontal, MacCheck.on ? 0 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(MacCheck.on ? .clear : theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(border, lineWidth: 1))
     }
 
     private var border: Color {
+        if MacCheck.on { return .clear }
         if case .card(_, _, let tone, _) = model {
             switch tone {
             case .success: return theme.done.opacity(0.5)
@@ -35,17 +47,37 @@ struct WidgetView: View {
         return .clear
     }
 
+    private var toneDot: Color? {
+        guard case .card(_, _, let kind, _) = model, kind != .info else { return nil }
+        return tone(kind)
+    }
+
     @ViewBuilder
     private var content: some View {
         switch model {
         case .card(let title, let body, _, let actions):
             VStack(alignment: .leading, spacing: 10) {
-                if !title.isEmpty { Text(title).font(.ah(.headline)) }
+                if !title.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        // Without the card's outline, its tone is a dot before its title.
+                        if MacCheck.on, let dot = toneDot { Circle().fill(dot).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+                        Text(title).font(.ah(.headline))
+                    }
+                }
                 if !body.isEmpty { MarkdownView(body, compact: true) }
-                if !actions.isEmpty {
+                if !actions.isEmpty, answered {
+                    // Out of date, a button is only words: what you answered, or that nobody did.
+                    let used = picked ?? model.chosen(by: answer)
+                    HStack(spacing: 6) {
+                        if used != nil { Image(systemName: "checkmark") }
+                        Text(used.flatMap { actions.indices.contains($0) ? actions[$0].label : nil } ?? "\(actions.map(\.label).joined(separator: ", ")) · not used")
+                    }
+                    .font(.ah(.caption)).foregroundStyle(theme.muted)
+                    .accessibilityElement(children: .combine)
+                } else if !actions.isEmpty {
                     HStack {
                         ForEach(Array(actions.enumerated()), id: \.offset) { i, action in
-                            ReplyButton(label: action.label, prominent: i == 0, disabled: answered || picked != nil) {
+                            ReplyButton(label: action.label, prominent: i == 0, disabled: picked != nil) {
                                 picked = i
                                 reply(action.reply)
                             }
@@ -77,10 +109,9 @@ struct WidgetView: View {
                     }
                     .buttonStyle(.plain)
                     .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .disabled(answered || (picked != nil && picked != i))
+                    .disabled(picked != nil && picked != i)
                 }
             }
-            .opacity(answered && picked == nil ? 0.55 : 1)
         case .table(let title, let columns, let rows):
             tableView(title: title, columns: columns, rows: rows)
         case .checklist(let title, let items):
@@ -195,31 +226,27 @@ struct WidgetView: View {
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
             ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
+                let top = columns.isEmpty ? 0 : 1
+                TableLayout(room: tableWidth > 0 ? tableWidth - 4 : 480, alignments: numeric.map { $0 ? .trailing : .leading }, gap: 20, lead: 7, ruled: true) {
                     if !columns.isEmpty {
-                        GridRow {
-                            ForEach(0..<width, id: \.self) { c in
-                                Text(c < columns.count ? columns[c] : "")
-                                    .font(.ah(.caption).weight(.semibold))
-                                    .foregroundStyle(theme.muted)
-                                    .gridColumnAlignment(numeric[c] ? .trailing : .leading)
-                            }
+                        ForEach(0..<width, id: \.self) { c in
+                            Text(c < columns.count ? columns[c] : "")
+                                .font(.ah(.caption).weight(.semibold))
+                                .foregroundStyle(theme.muted)
+                                .layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: c))
                         }
-                        .padding(.bottom, 6)
                     }
                     ForEach(rows.indices, id: \.self) { r in
-                        Divider().gridCellUnsizedAxes(.horizontal).overlay(theme.faint.opacity(0.2))
-                        GridRow {
-                            ForEach(0..<width, id: \.self) { c in
-                                let cell = c < rows[r].count ? rows[r][c] : ""
-                                Text(cell)
-                                    .modifier(CappedWidth(limit: tableWidth > 0 ? max(140, (tableWidth - 4 - 20 * CGFloat(width - 1)) / CGFloat(width)) : 240))
-                                    .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
-                                    .fontWeight(c == 0 ? .medium : .regular)
-                                    .foregroundStyle(theme.text)
-                            }
+                        ForEach(0..<width, id: \.self) { c in
+                            Text(c < rows[r].count ? rows[r][c] : "")
+                                .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
+                                .fontWeight(c == 0 ? .rests : .regular)
+                                .foregroundStyle(theme.text)
+                                .layoutValue(key: TableLayout.Cell.self, value: .init(row: r + top, column: c))
                         }
-                        .padding(.vertical, 7)
+                        if r + top > 0 {
+                            Divider().overlay(theme.faint.opacity(0.2)).layoutValue(key: TableLayout.Rule.self, value: r + top - 1)
+                        }
                     }
                 }
                 .padding(.horizontal, 2)
@@ -255,6 +282,63 @@ struct WidgetView: View {
         case .hostFile: return "doc"
         case .unsupported: return "nosign"
         }
+    }
+}
+
+/// A question the conversation has moved past, on one line: what it asked and what you answered.
+/// What there was to choose from is behind it.
+private struct SettledChoices: View {
+    let question: String
+    let options: [WidgetModel.Reply]
+    let chosen: Int?
+    @Environment(\.theme) private var theme
+    @Environment(\.rowWillResize) private var rowWillResize
+    @State private var open = false
+
+    private var line: String {
+        let answer = chosen.flatMap { options.indices.contains($0) ? options[$0].label : nil }
+        let said = [question, answer ?? ""].filter { !$0.isEmpty }
+        return said.isEmpty ? "\(options.count) choices" : said.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                rowWillResize?()
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(line).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.forward").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .foregroundStyle(theme.muted)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle().inset(by: MacCheck.on ? 0 : -6))
+            }
+            .buttonStyle(.plain)
+            .ahHover()
+            .accessibilityHint(open ? "Hides the choices" : "Shows the choices")
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "checkmark").foregroundStyle(theme.muted).opacity(i == chosen ? 1 : 0).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.label).foregroundStyle(i == chosen ? theme.text : theme.text2)
+                                if let more = option.description { Text(more).foregroundStyle(theme.muted) }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(i == chosen ? .isSelected : [])
+                    }
+                }
+                .padding(.bottom, 8)
+                .transition(.opacity)
+            }
+        }
+        .font(.ah(.caption))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

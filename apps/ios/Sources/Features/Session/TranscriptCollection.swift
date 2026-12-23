@@ -165,6 +165,8 @@ struct TranscriptCollection: View {
             // trust question, a sign-in) the question is the transcript's last row, and this
             // would cover it and take its taps. The question says what it is; this steps aside.
             .overlay { if !AskRow.shows(session) { status(blocks) } }
+            .onChange(of: AskRow.shows(session) && !scroll.askOffscreen, initial: true) { session.requestShown = $1 }
+            .onDisappear { session.requestShown = false }
             .overlay(alignment: .bottom) {
                 // Animated here alone: on the whole transcript, leaving the end handed the
                 // animation to every row that changed with it (a page going in), and they grew
@@ -185,12 +187,17 @@ struct TranscriptCollection: View {
                                 scroll.controller?.toEnd(animated: true)
                             }
                         } label: {
-                            Image(systemName: waiting ? "hand.point.up.fill" : "arrow.down")
-                                .font(.system(size: 15, weight: .semibold))
-                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                                .foregroundStyle(emphasized ? theme.accentInk : theme.text2)
-                                .frame(width: 40, height: 40)
-                                .glassEffect(emphasized ? .regular.tint(theme.accentStrong).interactive() : .regular.interactive(), in: Circle())
+                            HStack(spacing: 6) {
+                                // A Mac's header leaves "Needs you" to the request: out of sight, this says it.
+                                if MacCheck.on, waiting { Text("Question").font(.ah(.callout).weight(.semibold)) }
+                                Image(systemName: waiting && !MacCheck.on ? "hand.point.up.fill" : "arrow.down")
+                                    .font(.system(size: MacCheck.on ? 13 : 15, weight: .semibold))
+                                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            }
+                            .foregroundStyle(emphasized ? theme.accentInk : theme.text2)
+                            .padding(.horizontal, MacCheck.on && waiting ? 14 : 0)
+                            .frame(minWidth: MacCheck.on ? 32 : 40, minHeight: MacCheck.on ? 32 : 40)
+                            .glassEffect(emphasized ? .regular.tint(theme.accentStrong).interactive() : .regular.interactive(), in: Capsule())
                                 .touchTarget()
                         }
                         .buttonStyle(.ahPress)
@@ -480,6 +487,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         super.viewDidLoad()
         let layout = TranscriptLayout()
         layout.item = { [weak self] path in self?.dataSource.itemIdentifier(for: path) }
+        if MacCheck.on { layout.gap = { [weak self] above, below in self?.gap(above, below) ?? TranscriptLayout.spacing } }
         collectionView = TranscriptCollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
@@ -541,6 +549,19 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     // MARK: Rows
 
+    /// A Mac's rhythm: the widest gap is where the speaker changes, and one turn's rows stand close.
+    private func gap(_ above: TranscriptItem, _ below: TranscriptItem) -> CGFloat {
+        func yours(_ item: TranscriptItem) -> Bool {
+            switch item {
+            case .outgoing: true
+            case .block(let id): blocksByID[id]?.block.isPrompt == true
+            default: false
+            }
+        }
+        if yours(above) != yours(below) { return MacSpace.xl }
+        return below == .ask ? MacSpace.l : MacSpace.s
+    }
+
     @ViewBuilder
     private func row(_ item: TranscriptItem, in cell: TranscriptCell) -> some View {
         let arrives = arriving.contains(item)
@@ -563,7 +584,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                             DayDivider(at: day)
                                 .padding(.bottom, TranscriptLayout.spacing)
                         }
-                        BlockRow(block: block, session: session, scene: scene, stepsHidden: content.stepsHidden, isLast: index == content.blocks.count - 1)
+                        BlockRow(block: block, session: session, scene: scene, stepsHidden: content.stepsHidden, isLast: index == content.blocks.count - 1,
+                                 answer: content.blocks.indices.contains(index + 1) && content.blocks[index + 1].isUser ? content.blocks[index + 1].text : nil)
                             .padding(.horizontal, 2)
                             .modifier(JumpHighlight(blockID: block.id, active: content.linked == block.id, nonce: content.highlightNonce, light: content.highlightLight, browsing: browsing == index))
                             .accessibilityActions {
@@ -586,7 +608,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                         if let end = content.ends[block.id] {
                             // The line under a reply and the room over it: a tap there is on the reply.
                             TurnFooter(end: end)
-                                .padding(.top, 18)
+                                .padding(.top, MacCheck.on ? MacSpace.s : 18)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture { [weak self] in self?.messageTapped(item) }
@@ -1331,6 +1353,8 @@ final class TranscriptLayout: UICollectionViewLayout {
     static let estimate: CGFloat = 80
 
     var item: (IndexPath) -> TranscriptItem? = { _ in nil }
+    /// The room between two neighbours.
+    var gap: (TranscriptItem, TranscriptItem) -> CGFloat = { _, _ in TranscriptLayout.spacing }
     private var heights: [TranscriptItem: CGFloat] = [:]
 
     /// The height a row drew at, as the layout keeps it.
@@ -1351,18 +1375,22 @@ final class TranscriptLayout: UICollectionViewLayout {
         // off the notch, and iPhone Duo's vertical bar (its clock and buttons) takes one edge only.
         let insets = collectionView.safeAreaInsets
         let usable = max(0, width - insets.left - insets.right)
-        let side = (usable - min(usable, SessionScreen.readableWidth)) / 2 + 16
+        let side = (usable - min(usable, SessionScreen.readableWidth)) / 2 + max(16, SessionScreen.gutter)
         let count = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
         var y = Self.margin
+        var above: TranscriptItem?
         rows = (0..<count).map { index in
             let path = IndexPath(item: index, section: 0)
+            let item = item(path)
+            if index > 0 { y += above.flatMap { above in item.map { gap(above, $0) } } ?? Self.spacing }
+            above = item
             let row = UICollectionViewLayoutAttributes(forCellWith: path)
-            let height = item(path).flatMap { heights[$0] } ?? Self.estimate
+            let height = item.flatMap { heights[$0] } ?? Self.estimate
             row.frame = CGRect(x: insets.left + side, y: y, width: max(0, usable - 2 * side), height: height)
-            y += height + Self.spacing
+            y += height
             return row
         }
-        height = count == 0 ? 0 : y - Self.spacing + Self.end
+        height = count == 0 ? 0 : y + Self.end
     }
 
     override var collectionViewContentSize: CGSize {

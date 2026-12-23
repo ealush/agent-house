@@ -17,8 +17,11 @@ struct ArchitectureSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Read from this layer’s diff at \(short(overview.head)): names, imports and lines, not a model’s summary. “Likely” marks a reading worth checking.")
-                .font(.ah(.caption)).foregroundStyle(theme.faint)
+            // On a Mac it's the tooltip of what it read.
+            if !MacCheck.on {
+                Text("Read from this layer’s diff at \(short(overview.head)): names, imports and lines, not a model’s summary. “Likely” marks a reading worth checking.")
+                    .font(.ah(.caption)).foregroundStyle(theme.faint)
+            }
             if stale {
                 Banner(text: "The layer moved on to \(short(currentHead)) since this was read at \(short(overview.head)).", tone: .warning, action: ("Read Again", reload))
             }
@@ -28,11 +31,11 @@ struct ArchitectureSection: View {
                     HStack {
                         Text("Dependencies").font(.ah(.subheadline).weight(.semibold))
                         Spacer()
-                        Button { zoom = max(0.5, zoom - 0.25) } label: { Image(systemName: "minus.magnifyingglass") }
+                        Button { zoom = max(0.5, zoom - 0.25) } label: { Image(systemName: "minus.magnifyingglass").foregroundStyle(MacCheck.on ? AnyShapeStyle(theme.text2) : AnyShapeStyle(.tint)) }
                             .keyboardShortcut("-", modifiers: .command)
                             .accessibilityLabel("Zoom out")
                             .help("Zoom out")
-                        Button { zoom = min(2, zoom + 0.25) } label: { Image(systemName: "plus.magnifyingglass") }
+                        Button { zoom = min(2, zoom + 0.25) } label: { Image(systemName: "plus.magnifyingglass").foregroundStyle(MacCheck.on ? AnyShapeStyle(theme.text2) : AnyShapeStyle(.tint)) }
                             .keyboardShortcut("=", modifiers: .command)
                             .accessibilityLabel("Zoom in")
                         Picker("Show", selection: $after) {
@@ -76,6 +79,7 @@ struct ArchitectureSection: View {
             }
         }
         .scrollClipDisabled()
+        .help("Read from this layer’s diff at \(short(overview.head)): names, imports and lines, not a model’s summary. “Likely” marks a reading worth checking.")
     }
 
     private func icon(_ role: ArchitectureOverview.Component.Role) -> String {

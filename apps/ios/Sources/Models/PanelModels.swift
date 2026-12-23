@@ -258,6 +258,34 @@ final class SearchModel {
     private(set) var response: SearchResponse?
     private(set) var status: SearchStatus?
     private(set) var searching = false
+    /// The rows on screen, top to bottom, and the one the keyboard moved to (a Mac's).
+    var order: [String] = []
+    var moved: String?
+    /// The row Return opens: the one moved to, else the first of what the words found.
+    var pick: String? {
+        if let moved, order.contains(moved) { return moved }
+        return query.q.trimmingCharacters(in: .whitespaces).isEmpty ? nil : order.first
+    }
+
+    func move(by step: Int) { moved = InboxKeyNav.moved(order, from: pick, by: step) }
+
+    static func key(ofHit index: Int) -> String { "hit:\(index)" }
+
+    func hit(_ key: String) -> SearchHit? {
+        guard key.hasPrefix("hit:"), let index = Int(key.dropFirst(4)), let found = response?.results, found.indices.contains(index) else { return nil }
+        return found[index]
+    }
+
+    /// More than the words narrows it.
+    var filtered: Bool { !statuses.isEmpty || query.scope != nil || query.role != nil || query.from != nil || query.host != nil }
+
+    func clearFilters() {
+        statuses = []
+        query.scope = nil
+        query.role = nil
+        query.from = nil
+        query.host = nil
+    }
     private(set) var error: String?
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Bumped by each new search: a page asked for under an older one is dropped.

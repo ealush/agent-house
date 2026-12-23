@@ -163,6 +163,25 @@ def check(port_kit: Path | None) -> list[str]:
             if numbered.search(line):
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: interpolate the number as String(…) so it isn't grouped (\"#1,356\")")
 
+    # Package.swift compiles these on Linux too, where Apple's frameworks aren't. A Mac builds a
+    # stray one without a word, so it's named here. What only an Apple platform has goes under #if.
+    portable = {"Foundation", "Testing", "Observation", "GRDB", "SwiftTerm"}
+    imported = re.compile(r"^\s*(?:@\w+\s+)*import\s+(?:(?:struct|class|enum|protocol|typealias|func|let|var)\s+)?(\w+)")
+    apart = {"Sources": {"Features", "Platform"}, "Tests": {"UI"}}
+    for folder, left_out in apart.items():
+        for swift in sorted((ROOT / folder).rglob("*.swift")):
+            if swift.relative_to(ROOT / folder).parts[0] in left_out:
+                continue
+            depth = 0
+            for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+                word = line.strip()
+                if word.startswith("#if"):
+                    depth += 1
+                elif word.startswith("#endif"):
+                    depth -= 1
+                elif depth == 0 and (found := imported.match(line)) and found[1] not in portable:
+                    problems.append(f"{swift.relative_to(ROOT)}:{n}: imports {found[1]}, but this file is also built on Linux; Foundation has CGFloat, CGSize and CGRect, anything else goes under #if canImport({found[1]})")
+
     print(f"Scanned {len(files)} native workspace files; checked scaffold, links, plist, provenance and 89 command rows.")
     if not skipped:
         print(f"Compared {len(provenance['sourceFiles'])} audited source hashes at {provenance['sourceCommit'][:12]} in this repository's history.")

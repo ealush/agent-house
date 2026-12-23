@@ -24,6 +24,21 @@ struct PanelView: View {
     }
 }
 
+/// A panel's list: cards on a phone and iPad; on the Mac its rows lie flat on the panel, on the
+/// line of its title.
+struct PanelList: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.listStyle(.plain)
+            .environment(\.plainRows, true)
+            .environment(\.defaultMinListRowHeight, 32)
+            .contentMargins(.horizontal, 0, for: .scrollContent)
+        #else
+        content.listStyle(.insetGrouped)
+        #endif
+    }
+}
+
 // MARK: Diff
 
 private struct DiffPanel: View {
@@ -46,10 +61,18 @@ private struct DiffPanel: View {
         ScrollViewReader { proxy in
             List {
                 Group {
-                if let changes = model.changes {
+                if model.changes != nil, model.files.isEmpty, model.untracked.isEmpty {
+                    // Nothing changed is one line: no totals of nothing, no keys with nothing to walk.
+                    Text("No uncommitted changes.").foregroundStyle(theme.muted)
+                        .listRowSeparator(.hidden)
+                } else if let changes = model.changes {
                     Section {
                         HStack {
+                            #if targetEnvironment(macCatalyst)
+                            Text(changes.branch).foregroundStyle(theme.text2).lineLimit(1).truncationMode(.middle)
+                            #else
                             Label(changes.branch, systemImage: "arrow.triangle.branch")
+                            #endif
                             Spacer()
                             Text("+\(model.totals.add)").foregroundStyle(theme.done)
                             Text("−\(model.totals.del)").foregroundStyle(theme.danger)
@@ -59,9 +82,6 @@ private struct DiffPanel: View {
                         if commentable {
                             Text(scene.hardwareKeyboard ? "↑↓ walk the lines; Return comments for the agent." : "Tap a line to comment for the agent.").font(.ah(.caption)).foregroundStyle(theme.muted)
                         }
-                    }
-                    if model.files.isEmpty && model.untracked.isEmpty {
-                        Text("No uncommitted changes.").foregroundStyle(theme.muted)
                     }
                     ForEach(Array(model.files.enumerated()), id: \.element.id) { fileIndex, file in
                         Section {
@@ -92,7 +112,7 @@ private struct DiffPanel: View {
                 // The theme's raised rows on the panel's surface, not the system's grey.
                 .ahRow()
             }
-            .listStyle(.insetGrouped)
+            .modifier(PanelList())
             .focusable(commentable && commenting == nil)
             .focused($listFocused)
             .onKeyPress(phases: .down) { press in
@@ -295,8 +315,7 @@ private struct FilesPanel: View {
             upload(providers)
             return true
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+        .panelActions {
                 Menu {
                     Button("Upload Files…", systemImage: "square.and.arrow.up") { importing = true }
                     Button("New Folder…", systemImage: "folder.badge.plus") { newFolder = "" }
@@ -313,7 +332,6 @@ private struct FilesPanel: View {
                 .tint(.primary)
                 .accessibilityLabel("Folder actions")
                 .help("Folder actions")
-            }
         }
         .task { await model.open(cwd) }
         .onChange(of: model.showHidden) { _, _ in Task { await model.reload() } }
@@ -382,7 +400,7 @@ private struct FilesPanel: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "folder.fill").foregroundStyle(theme.accent)
+                    Image(systemName: "folder.fill").foregroundStyle(theme.muted)
                     Text(cwd.map { FilesModel.relative(path, to: $0) == "." ? (path as NSString).lastPathComponent : FilesModel.relative(path, to: $0) } ?? path)
                         .font(.ah(.callout).weight(.semibold))
                         .foregroundStyle(theme.text)
@@ -409,8 +427,16 @@ private struct FilesPanel: View {
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 14)
+        #if targetEnvironment(macCatalyst)
+        // The system's bar material was near black here, its folder's name in the accent.
+        .tint(theme.text)
+        .menuStyle(.button)
+        .frame(height: 36)
+        .background(theme.surface)
+        #else
         .padding(.vertical, 8)
         .background(.bar)
+        #endif
         .overlay(alignment: .bottom) { Divider() }
     }
 
@@ -558,11 +584,11 @@ private struct FileTextSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(theme.surface)
-            .navigationTitle((file.path as NSString).lastPathComponent)
+            .sheetTitle((file.path as NSString).lastPathComponent)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItemGroup(placement: .ahActions) {
                     // Says it worked: a check for a moment, and a tap under the finger.
                     Button {
                         UIPasteboard.general.string = file.text
@@ -704,12 +730,10 @@ private struct ChatPanel: View {
         .task { await model.load() }
         // In the panel's bar, as Files keeps its actions (a row under the bar said "Side chat"
         // under a bar that says "Chat"), beside an iPad's panel as in a phone's sheet.
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { browsing = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Past Chats").tint(.primary)
-                Button { confirmClear = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear the Chat").tint(.primary)
-                    .disabled(model.messages.isEmpty)
-            }
+        .panelActions {
+            Button { browsing = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Past Chats").help("Past Chats").tint(.primary)
+            Button { confirmClear = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear the Chat").help("Clear the Chat").tint(.primary)
+                .disabled(model.messages.isEmpty)
         }
         .sheet(isPresented: $browsing) { PastChatsView(api: model.api) }
         .confirmationDialog("Clear this chat?", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -769,9 +793,9 @@ private struct PastChatsView: View {
             }
             .ahFormGround()
             .searchable(text: $query)
-            .navigationTitle("Past Chats")
+            .sheetTitle("Past Chats")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             .task(id: query) {
                 // A pause while typing; the first list asks at once.
                 if answered != nil { try? await Task.sleep(for: .milliseconds(250)) }

@@ -324,7 +324,7 @@ private struct ParagraphView: View {
                 let direction = Bidi.direction(inlines)
                 InlineText.text(inlines, theme: theme, direction: direction)
                     .foregroundStyle(theme.text2)
-                    .textRenderer(MentionChipRenderer(font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft))
+                    .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft)
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))
                     .textSelection(.enabled)
@@ -505,6 +505,9 @@ enum InlineText {
         return out
     }
 
+    /// Whether any of it needs `MentionChipRenderer`.
+    static func hasChips(_ inlines: [MarkdownInline]) -> Bool { inlines.contains(where: marked) }
+
     /// Whether a chip, or a link with a mark (`LinkMark`), is in it, at any depth.
     private static func marked(_ inline: MarkdownInline) -> Bool {
         switch inline {
@@ -571,22 +574,6 @@ enum InlineText {
     }
 }
 
-/// Proposes its child at most `limit` wide even when its parent proposes nothing (a horizontal
-/// scroll view does), so a long cell wraps there instead of running to its one-line width.
-struct CappedWidth: ViewModifier {
-    let limit: CGFloat
-    func body(content: Content) -> some View { CappedLayout(limit: limit) { content } }
-    private struct CappedLayout: Layout {
-        let limit: CGFloat
-        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-            subviews[0].sizeThatFits(ProposedViewSize(width: min(proposal.width ?? limit, limit), height: proposal.height))
-        }
-        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
-        }
-    }
-}
-
 extension View {
     /// A horizontal scroll view's edge fades where there is more to scroll to (as the web's tables
     /// do), so a cut-off column reads as more, not as the end.
@@ -621,36 +608,27 @@ private struct TableBlock: View {
     @Environment(\.selectsAcross) private var selectsAcross
     /// Tells this table's cells from another's, in what a selection copies.
     @State private var key = Int.random(in: 0..<Int.max)
-    /// A cell wraps past this width, so one long sentence doesn't push every column off the screen.
-    /// (An equal share of the table's own width, never under 140 pt; a one-column table gets all of it.)
     @State private var width: CGFloat = 0
-    private var widest: CGFloat {
-        let n = CGFloat(max(1, header.count))
-        return width > 0 ? max(140, (width - 20 - 14 * (n - 1)) / n) : 240
-    }
 
     var body: some View {
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                GridRow {
-                    ForEach(header.indices, id: \.self) { i in
-                        cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).gridColumnAlignment(alignment(i))
+            TableLayout(room: width > 0 ? width - (MacCheck.on ? 0 : 20) : 480, alignments: header.indices.map(alignment)) {
+                ForEach(header.indices, id: \.self) { i in
+                    cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: i))
+                }
+                ForEach(rows.indices, id: \.self) { r in
+                    ForEach(rows[r].indices, id: \.self) { i in
+                        cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
                     }
                 }
                 Divider()
-                ForEach(rows.indices, id: \.self) { r in
-                    GridRow {
-                        ForEach(rows[r].indices, id: \.self) { i in
-                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2)
-                        }
-                    }
-                }
             }
-            .padding(10)
+            // On a Mac it's part of the page, without a ground of its own.
+            .padding(.vertical, MacCheck.on ? 4 : 10).padding(.horizontal, MacCheck.on ? 0 : 10)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .scrollEdgeFade()
-        .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(theme.sunken.opacity(MacCheck.on ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     /// A cell's words: its chips drawn as a paragraph's are, each link led by its mark (`LinkMark`).
@@ -658,7 +636,7 @@ private struct TableBlock: View {
         let direction = Bidi.direction(inlines)
         let font = AhType.uiFont(.callout)
         return InlineText.text(inlines, theme: theme, style: .callout, direction: direction)
-            .textRenderer(MentionChipRenderer(font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft))
+            .chips(InlineText.hasChips(inlines), font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
     }
 
@@ -669,7 +647,6 @@ private struct TableBlock: View {
         if pictures.isEmpty {
             words(inlines)
                 .background { mark(inlines, row: row, column: column) }
-                .modifier(CappedWidth(limit: widest))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }
@@ -871,7 +848,10 @@ struct DiffLinesView: View {
                     .padding(8)
             }
         }
+        // On a Mac it's on the page's own ground: a change is a band across it.
+        #if !targetEnvironment(macCatalyst)
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        #endif
     }
 }
 
@@ -899,9 +879,9 @@ struct DiffLineRow: View {
                 .padding(.trailing, 10)
         }
         .font(.ahMono(.footnote))
-        .padding(.vertical, 1)
+        .padding(.vertical, MacCheck.on ? 1.5 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(background)
+        .background(background, in: Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
     }
@@ -921,7 +901,7 @@ struct DiffLineRow: View {
         switch line.kind {
         case .add: return theme.done.opacity(0.12)
         case .del: return theme.danger.opacity(0.12)
-        case .hunk, .file: return theme.raised.opacity(0.6)
+        case .hunk, .file: return MacCheck.on ? .clear : theme.raised.opacity(0.6)
         case .ctx: return .clear
         }
     }
@@ -1135,7 +1115,12 @@ struct EmptyState: View {
             if !message.isEmpty { Text(message) }
         } actions: {
             if let action {
+                #if targetEnvironment(macCatalyst)
+                // The system's came out 16 pt high here, and grey.
+                Button(action.title, action: action.run).buttonStyle(MacRaisedStyle())
+                #else
                 Button(action.title, action: action.run).buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                #endif
             }
         }
     }

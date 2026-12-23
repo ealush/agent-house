@@ -21,6 +21,13 @@ struct PaletteView: View {
     }
 
     private var tree: PaletteNode { scene.paletteTree() }
+    static let listHeight: CGFloat = MacCheck.on ? 396 : 440
+
+    private func session(_ node: PaletteNode) -> SessionRow? {
+        guard case .openSession(let key) = node.action, !NoteKey.isNote(key) else { return nil }
+        return scene.hub?.row(key)
+    }
+
     private var query: String { scene.palette?.query ?? "" }
     private var path: [String] { scene.palette?.path ?? [] }
 
@@ -77,14 +84,14 @@ struct PaletteView: View {
                                     .padding(.bottom, 4)
                                     .accessibilityAddTraits(.isHeader)
                             }
-                            PaletteRow(node: item.node, trail: item.trail, selected: index == selection, bindings: scene.app.keyBindings)
+                            PaletteRow(node: item.node, trail: item.trail, selected: index == selection, bindings: scene.app.keyBindings, session: session(item.node))
                                 .id(item.id)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     selection = index
                                     activate(items)
                                 }
-                                .onHover { inside in if inside { selection = index } }
+                                .modifier(PointerPicks { selection = index })
                         }
                         if items.isEmpty {
                             Text(query.isEmpty ? "Nothing here can run right now" : "Nothing matches “\(query)”")
@@ -96,12 +103,12 @@ struct PaletteView: View {
                     .padding(.vertical, 6)
                 }
                 .id(path.joined(separator: "/"))
-                .transition(reduceMotion ? .opacity : .push(from: forward ? .trailing : .leading))
+                .transition(reduceMotion || MacCheck.on ? .identity : .push(from: forward ? .trailing : .leading))
                 .onChange(of: selection) { _, new in
                     if items.indices.contains(new) { proxy.scrollTo(items[new].id, anchor: nil) }
                 }
             }
-            .frame(maxHeight: 440)
+            .frame(maxHeight: Self.listHeight)
             .clipped()
             // Its key legend only with keys to press (the palette opens from the More menu too).
             if scene.hardwareKeyboard {
@@ -109,10 +116,7 @@ struct PaletteView: View {
                 footer(items)
             }
         }
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.faint.opacity(0.35), lineWidth: 0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: theme.shadow, radius: 30, y: 16)
+        .modifier(FloatingGround())
         .frame(maxWidth: 640)
         .padding(.horizontal, 16)
         .onAppear { focused = true }
@@ -135,7 +139,7 @@ struct PaletteView: View {
             TextField(trail.isEmpty ? "Search commands and sessions" : "Search \(trail.last!.label)", text: Binding(get: { query }, set: { scene.palette?.query = $0; selection = 0 }))
                 .textFieldStyle(.plain)
                 // The title's size on a big screen; on a phone it cut its own prompt short.
-                .font(scene.narrow ? .custom(AhType.ui, size: 17, relativeTo: .body) : .ah(.title3))
+                .font(MacCheck.on ? .ah(.headline).weight(.regular) : scene.narrow ? .custom(AhType.ui, size: 17, relativeTo: .body) : .ah(.title3))
                 .focused($focused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -204,7 +208,8 @@ struct PaletteView: View {
 
     private func walk(_ change: () -> Void, forward isForward: Bool) {
         forward = isForward
-        if reduceMotion { change() } else { withAnimation(.snappy(duration: 0.18)) { change() } }
+        // Keys walk a Mac's palette: each press shows its answer at once.
+        if reduceMotion || MacCheck.on { change() } else { withAnimation(.snappy(duration: 0.18)) { change() } }
         selection = 0
     }
 
@@ -252,6 +257,8 @@ private struct PaletteRow: View {
     let trail: [PaletteNode]
     let selected: Bool
     let bindings: KeyBindings
+    /// The session it opens, for its mark.
+    var session: SessionRow?
     @Environment(\.theme) private var theme
 
     /// A session's row draws its agent's mark; a note's keeps its own glyph.
@@ -261,6 +268,39 @@ private struct PaletteRow: View {
     }
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        // One line: what it is, then in quiet ink where a session is, or what the picked command does.
+        MacOverlayRow(selected: selected) {
+            if sessionKey != nil || node.agent != nil {
+                AgentMark(agent: node.agent, size: 16, bare: true)
+            } else {
+                Image(systemName: node.icon ?? (node.isCategory ? "folder" : "command")).font(.system(size: 14)).foregroundStyle(theme.muted)
+            }
+        } title: {
+            HStack(spacing: 4) {
+                ForEach(trail) { crumb in
+                    Text(crumb.label).foregroundStyle(theme.muted)
+                    Image(systemName: "chevron.compact.right").font(.ah(.caption2)).foregroundStyle(theme.faint)
+                }
+                Text(node.label).foregroundStyle(theme.text)
+            }
+        } detail: {
+            if selected || sessionKey != nil, let detail = node.detail, !detail.isEmpty { Text(detail) }
+        } trailing: {
+            if let session { MacStatusMark(row: session) }
+            if node.isCategory || node.hasChoices {
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.faint)
+            } else if case .command(let id) = node.action, let chord = bindings.hint(id) {
+                Keycaps(chord)
+            }
+        }
+        .accessibilityHint(node.isCategory ? "Opens \(node.label)" : sessionKey != nil ? "Session" : node.detail ?? "")
+        #else
+        touchBody
+        #endif
+    }
+
+    private var touchBody: some View {
         HStack(spacing: 12) {
             if sessionKey != nil || node.agent != nil {
                 AgentMark(agent: node.agent, size: 22)
@@ -269,7 +309,7 @@ private struct PaletteRow: View {
                     .symbolRenderingMode(.hierarchical)
                     .font(.ah(.body))
                     .frame(width: 22)
-                    .foregroundStyle(selected ? theme.accent : theme.muted)
+                    .foregroundStyle(selected ? theme.text : theme.muted)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
@@ -292,8 +332,8 @@ private struct PaletteRow: View {
         .padding(.vertical, 7)
         .background {
             if selected {
-                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(theme.accentStrong.opacity(0.16))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(theme.accentStrong.opacity(0.35), lineWidth: 0.5))
+                // Picked, not needing you: neutral, as every selection is.
+                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(theme.text.opacity(0.09))
             }
         }
         .padding(.horizontal, 6)
@@ -336,6 +376,8 @@ struct SwitcherView: View {
     @State private var content: SwitcherContent?
     @FocusState private var focused: Bool
     @Environment(\.theme) private var theme
+
+    private static let listHeight = PaletteView.listHeight
 
     private enum Row: Identifiable {
         case link(AppLink, String)
@@ -382,7 +424,7 @@ struct SwitcherView: View {
                 TextField(tile ? "Open as a new pane…" : "Jump, resume or search…",
                           text: Binding(get: { query }, set: { scene.switcher?.query = $0; selection = 0; content?.update($0) }))
                     .textFieldStyle(.plain)
-                    .font(.ah(.title3))
+                    .font(MacCheck.on ? .ah(.headline).weight(.regular) : .ah(.title3))
                     .focused($focused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -415,7 +457,7 @@ struct SwitcherView: View {
                                 .id(row.id)
                                 .contentShape(Rectangle())
                                 .onTapGesture { selection = index; choose(all, split: false) }
-                                .onHover { if $0 { selection = index } }
+                                .modifier(PointerPicks { selection = index })
                         }
                         if found.hits.isEmpty, let note = content?.note, !tile {
                             Text(note).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.horizontal, 18).padding(.vertical, 8)
@@ -440,7 +482,7 @@ struct SwitcherView: View {
                 }
                 .onChange(of: selection) { _, new in if all.indices.contains(new) { proxy.scrollTo(all[new].id) } }
             }
-            .frame(maxHeight: 440)
+            .frame(maxHeight: Self.listHeight)
             // Keys to press only where there are keys: under a finger they were a legend for
             // a keyboard that isn't there.
             if scene.hardwareKeyboard {
@@ -459,11 +501,8 @@ struct SwitcherView: View {
                 .accessibilityHidden(true)
             }
         }
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.faint.opacity(0.35), lineWidth: 0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: theme.shadow, radius: 30, y: 16)
-        .frame(maxWidth: 600)
+        .modifier(FloatingGround())
+        .frame(maxWidth: MacCheck.on ? 640 : 600)
         .padding(.horizontal, 16)
         .onAppear {
             focused = true
@@ -479,7 +518,7 @@ struct SwitcherView: View {
         case .link(_, let summary):
             return SwitcherViewRow(title: "Open Link", detail: [summary])
         case .live(let r):
-            return SwitcherViewRow(agent: r.dto.agent, title: r.title, fork: r.dto.fork != nil, host: r.host, detail: [r.dto.host?.name ?? "", r.dto.project, r.dto.branch ?? ""], status: r.word)
+            return SwitcherViewRow(agent: r.dto.agent, title: r.title, fork: r.dto.fork != nil, host: r.host, detail: [r.dto.host?.name ?? "", r.dto.project, r.dto.branch ?? ""], status: r.word, live: r)
         case .note(let note):
             return SwitcherViewRow(symbol: "note.text", title: note.title, host: note.project?.host ?? "", detail: [note.project?.name ?? "", NoteScreen.syncWords(note, scene: scene)], tag: "Note")
         case .past(let h):
@@ -544,6 +583,34 @@ private struct SwitcherRow: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        VStack(alignment: .leading, spacing: 0) {
+            MacOverlayRow(selected: false) {
+                if let symbol = row.symbol {
+                    Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(theme.muted)
+                } else {
+                    AgentMark(agent: row.agent, size: 16, bare: true)
+                }
+            } title: {
+                Text(row.title + (row.fork ? " ⑂" : "")).foregroundStyle(theme.text)
+            } detail: {
+                Text(row.subtitle(multiHost))
+            } trailing: {
+                if let live = row.live { MacStatusMark(row: live) }
+            }
+            if let snippet = row.snippet {
+                HighlightedSnippet(snippet: snippet).padding(.leading, 42).padding(.trailing, 18).padding(.bottom, MacSpace.s)
+            }
+        }
+        .background { if selected { MacInboxRow.lit(theme).padding(.horizontal, 6) } }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        #else
+        touchBody
+        #endif
+    }
+
+    private var touchBody: some View {
         HStack(alignment: .top, spacing: 10) {
             if let symbol = row.symbol {
                 Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.accent).frame(width: 22, height: 22)
@@ -565,13 +632,70 @@ private struct SwitcherRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background {
-            if selected { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(theme.accentStrong.opacity(0.16)) }
+            if selected { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(theme.text.opacity(0.09)) }
         }
         .padding(.horizontal, 6)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }
+
+/// The pointer picks a row by moving onto it, never by the list scrolling under it as it rests: the
+/// arrow keys lost their place to whatever row came by.
+private struct PointerPicks: ViewModifier {
+    let pick: () -> Void
+    @MainActor private static var last = CGPoint.zero
+
+    func body(content: Content) -> some View {
+        content.onContinuousHover(coordinateSpace: .global) { phase in
+            guard case .active(let point) = phase, point != Self.last else { return }
+            Self.last = point
+            pick()
+        }
+    }
+}
+
+/// What the palette and the switcher stand on.
+private struct FloatingGround: ViewModifier {
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MacCheck.on ? 12 : 16, style: .continuous)
+        content
+            .background(theme.surface, in: shape)
+            .overlay(shape.strokeBorder(theme.faint.opacity(0.35), lineWidth: 0.5))
+            .clipShape(shape)
+            .shadow(color: theme.shadow, radius: 30, y: 16)
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+/// A row of the palette or the switcher on a Mac: one 32 pt line, its mark, its name, what tells it
+/// from the others in quiet ink, and one thing at its end.
+private struct MacOverlayRow<Mark: View, Title: View, Detail: View, Trailing: View>: View {
+    let selected: Bool
+    @ViewBuilder let mark: Mark
+    @ViewBuilder let title: Title
+    @ViewBuilder let detail: Detail
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: MacSpace.s) {
+            mark.frame(width: 18)
+            title.font(.ah(.body)).lineLimit(1).layoutPriority(1)
+            detail.font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+            Spacer(minLength: MacSpace.s)
+            trailing.fixedSize()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background { if selected { MacInboxRow.lit(theme) } }
+        .padding(.horizontal, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+#endif
 
 /// What a switcher row shows, whatever it came from.
 struct SwitcherViewRow {
@@ -583,6 +707,8 @@ struct SwitcherViewRow {
     var host: String?
     var detail: [String]
     var status: StatusWord?
+    /// The session it is, for the Mac's mark.
+    var live: SessionRow?
     var tag: String?
     var snippet: String?
 
@@ -596,6 +722,7 @@ struct SwitcherViewRow {
 struct ShortcutsView: View {
     let scene: SceneModel
     @State private var query = ""
+    @FocusState private var searching: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -603,16 +730,19 @@ struct ShortcutsView: View {
         let found = KeymapSearch.commands(query, bindings: bindings).filter { !bindings.chords($0.id).isEmpty }
         NavigationStack {
             List {
+                #if targetEnvironment(macCatalyst)
+                Section { AhSearchField(text: $query, prompt: "Name or keys, like “ctrl shift p”", focused: $searching).ahRow().listRowSeparator(.hidden) }.sheetTop()
+                #endif
                 ForEach([CommandGroup.navigate, .session, .workspace], id: \.self) { group in
                     let commands = found.filter { $0.group == group }
                     if !commands.isEmpty {
-                        Section(group.rawValue) {
+                        Section {
                             ForEach(commands) { c in
                                 HStack(spacing: 10) {
-                                    Image(systemName: CommandCatalog.icon(c.id)).frame(width: 22).foregroundStyle(theme.muted)
+                                    if !MacCheck.on { Image(systemName: CommandCatalog.icon(c.id)).frame(width: 22).foregroundStyle(theme.muted) }
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(c.title).foregroundStyle(scene.isAvailable(c.id) ? theme.text : theme.faint)
-                                        Text(CommandCatalog.whenLabel(c.id)).font(.ah(.caption2)).foregroundStyle(theme.faint)
+                                        if !MacCheck.on { Text(CommandCatalog.whenLabel(c.id)).font(.ah(.caption2)).foregroundStyle(theme.faint) }
                                     }
                                     Spacer()
                                     HStack(spacing: 6) {
@@ -627,18 +757,24 @@ struct ShortcutsView: View {
                                     .fixedSize()
                                 }
                                 .accessibilityElement(children: .combine)
+                                .help(CommandCatalog.whenLabel(c.id))
                                 .ahRow()
                             }
+                        } header: {
+                            if MacCheck.on { AhSectionHeader(title: group.rawValue).ahRow() } else { Text(group.rawValue) }
                         }
                     }
                 }
             }
-            .ahFormGround()
-            .searchable(text: $query, prompt: "Name or keys, like “ctrl shift p”")
-            .navigationTitle("Keyboard Shortcuts")
+            .modifier(SheetList())
+            .modifier(BarSearch(on: !MacCheck.on, query: $query, prompt: "Name or keys, like “ctrl shift p”"))
+            .sheetTitle("Keyboard Shortcuts")
+            #if targetEnvironment(macCatalyst)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.showingShortcuts = false }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItem(placement: .primaryAction) { Button("Edit…") { scene.showingShortcuts = false; scene.sheet = .settings(SettingsSection.shortcuts.rawValue) } }
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.showingShortcuts = false }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahActions) { Button { scene.showingShortcuts = false; scene.sheet = .settings(SettingsSection.shortcuts.rawValue) } label: { Text("Edit…").foregroundStyle(theme.text) } }.macFlat()
             }
         }
     }

@@ -29,11 +29,11 @@ struct LineageSheet: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .navigationTitle("Conversation Lineage")
+            .sheetTitle("Conversation Lineage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahActions) {
                     Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) }
                 }
             }
@@ -51,7 +51,7 @@ struct LineageSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(node.title).font(.ah(.body).weight(node.current ? .semibold : .regular)).foregroundStyle(theme.text).lineLimit(2)
-                        if node.current { Text("This one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.accent) }
+                        if node.current { Text("This one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.mark) }
                     }
                     Text([node.harnessName ?? node.harness, node.host].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     if let incoming {
