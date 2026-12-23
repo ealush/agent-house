@@ -24,7 +24,7 @@ import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
 import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
-import { ahSays } from '../envelope.ts';
+import { ahSays, type MessageFrom } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
@@ -783,6 +783,20 @@ export class Scheduler {
       if (notNow(err)) return this.later(run, (err as Error).message);
       await this.fail(run.id, (err as Error).message, false);
     }
+  }
+
+  /** What sessions were told of their questions before that was signed (server/envelope.ts recallPlain): the very words, and what they'd be now. */
+  async toldPlainly(): Promise<Array<{ said: string; from: MessageFrom; body: string }>> {
+    const runs = await this.db.jobRun.findMany({ where: { deliveryJson: { contains: '"text":"[ah] ' } } });
+    const jobs = new Map((await this.db.job.findMany({ where: { id: { in: runs.map((r) => r.jobId) } } })).map((j) => [j.id, j]));
+    return runs.flatMap((run) => {
+      const job = jobs.get(run.jobId);
+      const asked = askedOf(run);
+      const put = job ? putTo(run, actionOf(job.actionJson)) : null;
+      if (asked?.action.kind !== 'send' || asked.from || !put || !asked.action.text.startsWith('[ah] ') || !asked.action.text.includes(run.id)) return [];
+      const { text: body, from } = tellAsker(asked.action.target, run.id, put.title, parse<Partial<Answered>>(run.outcomeJson, {}));
+      return [{ said: asked.action.text, from, body }];
+    });
   }
 
   /** Not now: the same run again in a few seconds, as it was before it was tried. */

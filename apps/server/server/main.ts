@@ -27,7 +27,7 @@ import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
-import { ahSays, setEnvelopeKey } from './envelope.ts';
+import { ahSays, recallPlain, setEnvelopeKey } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
 import { afresh, dial, listeners } from './procs.ts';
@@ -1639,6 +1639,8 @@ if ((await ensureClient().catch((err) => (console.error((err as Error).message),
   devlog.stopping('database client regenerated (exit 75)');
   process.exit(75);
 }
+// Before any conversation is read: the answers ah passed on in plain words are known by their runs.
+recallPlain(await scheduler.toldPlainly().catch((err) => (console.warn('questions told before:', (err as Error).message), [])));
 await importLegacyJson(getDb()).then(
   (c) => console.log('imported legacy state:', JSON.stringify(c)),
   (err) => console.error('legacy import failed:', err),

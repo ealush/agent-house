@@ -47,6 +47,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from 'node:test';
 import { ensureMigrated, getDb } from './db.ts';
+import { recallPlain } from './envelope.ts';
+import { ADAPTERS } from './feed/feed.ts';
+import { linesFor } from './feed/landed.ts';
 import { Scheduler, type SchedulerDeps } from './jobs/scheduler.ts';
 import { askFingerprint, type WindowView } from './sessions.ts';
 import { parsePicker } from './choices.ts';
@@ -1591,4 +1594,27 @@ test('scheduler: what a session set to be said to itself is ah’s word; to anot
   await b.sched.decide(run, { approve: true });
   await b.settle();
   assert.deepEqual(b.sent.find((x) => x.text === 'Go: ship it')?.from, { kind: 'event', event: 'decided', question: 'Ship it?', run, session: 'w1', title: 'Agent House', by: 'ah' });
+});
+
+test('scheduler: an answer told in plain words before ah signed them is known by its run, and only by it', async () => {
+  const b = await bed();
+  b.sessions.set('w1', { uid: 'w1', status: 'idle', queue: [], transcript: [] });
+  const { run } = await b.sched.ask({ question: 'Which database?', options: ['Postgres', 'SQLite'], createdBy: 'session:w1' });
+  await b.sched.decide(run.id, { choice: 'SQLite', note: 'one file' });
+  await b.settle();
+  // As main at 433d3458b kept and typed it.
+  const said = `[ah] The user answered your question ${run.id} ("Which database?"): SQLite\nThey added: one file`;
+  const row = await b.db.jobRun.findUniqueOrThrow({ where: { id: run.id } });
+  const kept = JSON.parse(row.deliveryJson);
+  delete kept.asked.from;
+  kept.asked.action.text = said;
+  await b.db.jobRun.update({ where: { id: run.id }, data: { deliveryJson: JSON.stringify(kept) } });
+  const line = (text: string) => ADAPTERS.claude({ type: 'user', uuid: 'u', timestamp: '2026-12-01T10:00:00Z', message: { role: 'user', content: text } }, 1)!;
+  assert.equal(line(said).from, undefined, 'until it’s looked up');
+  recallPlain(await b.sched.toldPlainly());
+  const entry = line(said);
+  assert.deepEqual([entry.from, entry.parts], [{ kind: 'answer', question: 'Which database?', run: run.id, session: 'w1', title: 'Agent House', by: 'ah' }, [{ type: 'text', text: 'SQLite\n\nNote: one file' }]]);
+  // Still queued as ah was updated, it's found where it went in, and not typed again.
+  assert.deepEqual(linesFor(said), [run.id, 'SQLite', 'Note:onefile']);
+  for (const other of [said.replace('SQLite', 'Postgres'), said.replace(run.id, 'jr-00000000'), `${said}\nAnd one more thing`]) assert.equal(line(other).from, undefined, other);
 });

@@ -80,7 +80,9 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
     that you `decided` on, `mail` of yours waiting.
 
   None is a prompt of yours: not in the rail, recent prompts, titles, or your side of search. A
-  machine whose ah is older gets answers as an event it can sign.
+  machine whose ah is older gets answers as an event it can sign. Answers passed on before this, in
+  plain words ("[ah] The user answered …"), are drawn the same only when they're word for word what
+  the question's run kept; anything else stays as it is.
 - **A turn nobody sent isn't yours**: Claude Code's background-task notices, other agents' reports and
   its own scheduled prompts are left out by the origin it records with each (`origin`, `turnOrigin`),
   never by how they read. A turn that doesn't say, or says something unknown, stays your message.
