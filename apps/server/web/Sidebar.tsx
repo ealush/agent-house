@@ -1,6 +1,6 @@
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { contextMenu } from './contextMenu.ts';
-import { SESSION_THERE, machineNote, movesMachine } from './machines.ts';
+import { SESSION_THERE, machineName, machineNote, movesMachine } from './machines.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
@@ -461,6 +461,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
   const handoff = useContext(HandoffContext);
   // On a machine joined to this one: which, and whether it's there.
   const machine = machineNote(w, false);
+  const itsMachine = machineName(w, false);
   const { color } = look(w.agent);
   const modelLabel = shortModel(w.model);
   // Its ··· menu, from a secondary click or a finger held on the row too.
@@ -546,7 +547,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         href={sessionLink(w.key, location.origin)}
         onAuxClick={(e) => void opensElsewhere(e)}
         draggable={false}
-        className={`side-session ${w.agent ? '' : 'shellish'}${active ? ' on' : ''}${seen && !active ? ' visible' : ''}${unseen(w) ? ' unseen' : ''}`}
+        className={`side-session ${w.agent ? '' : 'shellish'}${active ? ' on' : ''}${seen && !active ? ' visible' : ''}${unseen(w) ? ' unseen' : ''}${w.runsOn?.online === false ? ' away' : ''}`}
         style={{ '--agent': color } as React.CSSProperties}
         onClick={(e) => {
           if (opensElsewhere(e)) return;
@@ -586,6 +587,8 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         )}
         <ScmMark scm={w.scm} />
         <FromDevice session={w.key} />
+        {/* On another machine: which. One on this one says nothing; one that can't be reached says so in its state's place. */}
+        {itsMachine && <span className="side-machine"><bdi>{itsMachine}</bdi></span>}
         <StatusMark key={w.status} w={w} pop={pop} dense />
         {w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} title={w.terminal.busy ? `Attached terminal running ${w.terminal.command}` : 'Terminal attached'} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Terminal attached'}><Icon name="terminal" size={13} /></span>}
       </a>

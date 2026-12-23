@@ -104,14 +104,16 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     await page.locator('.tool-body', { hasText: 'pnpm test payments' }).waitFor();
     await page.locator('.tool-head').click();
     await page.locator('.queue-text').waitFor();
+    // Stop and the queue are at the box: the header doesn't say them again.
+    await page.locator('.composer .send-btn.stop').waitFor();
+    assert.equal(await page.locator('.session-head :is(.stop-btn, .queue-link)').count(), 0);
     if (width > 500) {
-      await page.locator('.stop-btn').waitFor();
-    }
-    if (width > 500) {
-      await page.locator('.queue-link').click();
+      // With a message waiting, Queue stands among the side panel's tabs, with its count.
+      await page.getByRole('button', { name: 'Toggle panel' }).click();
+      await page.locator('.side-panel').getByRole('tab', { name: /^Queue/ }).click();
       await page.locator('.queue-dock .queue-text').waitFor();
       assert.equal(await page.locator('.queue-text').count(), 1);
-      await page.locator('.queue-link').click();
+      await page.getByRole('button', { name: 'Close panel' }).click();
       await page.locator('.queue-tray + .composer').waitFor();
     }
     // A toast never covers what you type in: above the composer on a desktop, at the top on a phone.

@@ -91,7 +91,6 @@ const Shell: ToolView = {
     const script = s(call.args.input);
     return (
       <>
-        {s(call.args.description) && <p className="muted small">{s(call.args.description)}</p>}
         {cmd && (
           <CodeBlock className="code-block command" text={cmd} runnable>
             $ {cmd}
@@ -373,7 +372,29 @@ const STATUS = { awaiting: 'Waiting for you', stopped: 'Didn’t finish', runnin
 type Status = keyof typeof STATUS;
 const Mark = ({ status }: { status: Status }) => <span className={`tool-dot ${status}`} role="img" aria-label={STATUS[status]} />;
 
-export function ToolRow({ call, result }: ToolProps) {
+/** Something the agent did, or what it thought before doing it. */
+export type Step = ToolCall | { id: string; thought: string };
+const isCall = (step: Step): step is ToolCall => 'name' in step;
+
+/** What it thought, by its first words on one line (the app's reasoning preview): they say more than the word would. */
+export function Reasoning({ id = '', text, onOpen }: { id?: string; text: string; onOpen?: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  // Thinking is a step too: with steps hidden it isn't drawn at all.
+  if (useStepsHidden()) return null;
+  const peek = text.replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
+  return (
+    <div className={`reasoning ${open ? 'open' : ''}`}>
+      <button className="reasoning-head" title="Thinking" aria-label={open ? 'Thinking' : `Thinking: ${peek}`} onClick={() => { if (!open) onOpen?.(id); setOpen(!open); }} aria-expanded={open}>
+        {open || !peek ? <span>Thinking</span> : <span className="reasoning-peek" dir="auto">{peek}</span>}
+        <span aria-hidden>›</span>
+      </button>
+      {open && <Markdown text={text} />}
+    </div>
+  );
+}
+
+/** `onOpen`: a row someone opened stays where they opened it. `thoughts`: what came before it, first in its details. */
+export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { onOpen?: (id: string) => void; thoughts?: string[] }) {
   const view = TOOLS[call.name] ?? Default;
   const [open, setOpen] = useState(!!view.open);
   // A command that handed back what it had so far is still going.
@@ -389,14 +410,16 @@ export function ToolRow({ call, result }: ToolProps) {
   const status: Status = awaiting ? 'awaiting' : stopped ? 'stopped' : running ? 'running' : result!.isError ? 'error' : 'done';
   const tests = view === Shell && !call.args.description ? testTarget(command(call)) : null;
   const outcome = tests && status === 'done' ? 'Passed' : STATUS[status];
-  const state = (status === 'done' || status === 'error') && result?.ms != null
-    ? `${outcome} ${status === 'done' ? 'in' : 'after'} ${toolDuration(result.ms)}` : outcome;
+  // The mark says done, and the words beside it ("Running a command") say running: a word is for the rest.
+  const state = status === 'running' || (status === 'done' && !tests) ? null : outcome;
+  // How long it took is a detail, and nothing at all is not a time.
+  const took = (status === 'done' || status === 'error') && result?.ms != null && result.ms >= 100 ? `${outcome} ${status === 'done' ? 'in' : 'after'} ${toolDuration(result.ms)}` : null;
   const testLabel = tests && (status === 'running' ? 'Testing' : status === 'done' || status === 'error' ? 'Ran tests' : null);
   const summary = tests ?? toolDetail(view.summary(call, result));
   const Body = view.Body ?? Default.Body!;
   return (
     <div className={`tool ${status} ${open ? 'open' : ''}`}>
-      <button className="tool-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setOpen(!open); }} aria-expanded={open}>
         <Mark status={status} />
         <span className="tool-label">{testLabel || worded(status === 'running' ? view.now : awaiting || stopped ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
         <span className={`tool-summary ${view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
@@ -408,59 +431,111 @@ export function ToolRow({ call, result }: ToolProps) {
       </button>
       {open && (
         <div className="tool-body">
+          {thoughts.map((t, i) => <div key={i} className="tool-thought"><Markdown text={t} /></div>)}
           <Body call={call} result={result} />
+          {took && <p className="tool-took">{took}</p>}
         </div>
       )}
     </div>
   );
 }
 
-/** Consecutive calls: a long run collapses to its last few, with the rest a click away.
- *  With steps hidden, the whole run is one line, unless something in it is asking you;
- *  a question you answered stays out of that line, since its answers are what you said. */
-export function ToolGroup({ calls, results }: { calls: ToolCall[]; results: Record<string, ToolResult> }) {
-  const [all, setAll] = useState(false);
-  const [unfolded, setUnfolded] = useState(false);
+/** What a run of finished steps came to, in the order each kind first came: "Ran 3 commands, read 2 files". */
+function tally(calls: ToolCall[]): string {
+  const kinds = new Map<string, number>();
+  for (const c of calls) {
+    const v = TOOLS[c.name];
+    const kind = v === Shell || v === Waiting ? 'ran' : v === Edit || v === Write || v === Patch ? 'edited' : v === Read ? 'read' : v === Search ? 'searched' : v === Web ? 'fetched' : v === WebSearch ? 'web' : v === Agent ? 'delegated' : 'other';
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+  }
+  const some = (n: number, one: string, many = `${one}s`) => (n === 1 ? `a ${one}` : `${n} ${many}`);
+  const said: Record<string, (n: number) => string> = {
+    ran: (n) => `ran ${some(n, 'command')}`,
+    edited: (n) => (n === 1 ? 'made an edit' : `made ${n} edits`),
+    read: (n) => `read ${some(n, 'file')}`,
+    searched: (n) => (n === 1 ? 'searched once' : `searched ${n} times`),
+    fetched: (n) => `fetched ${some(n, 'page')}`,
+    web: (n) => (n === 1 ? 'searched the web' : `searched the web ${n} times`),
+    delegated: (n) => `delegated ${some(n, 'task')}`,
+    other: (n) => (kinds.size === 1 ? `${n} step${n === 1 ? '' : 's'}` : `${n} other step${n === 1 ? '' : 's'}`),
+  };
+  const words = [...kinds].map(([k, n]) => said[k](n)).join(', ');
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+/** A run of steps as one line; a click lists them under it. */
+function Fold({ steps, results, running = false }: { steps: Step[]; results: Record<string, ToolResult>; running?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const calls = steps.filter(isCall);
+  const failed = calls.filter((c) => results[c.id]?.isError).length;
+  return (
+    <>
+      <button className={`tool-fold ${open ? 'open' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Mark status={running ? 'running' : failed ? 'error' : 'done'} />
+        <span className="tool-fold-words">{tally(calls)}</span>
+        {failed > 0 && <span className="tool-fold-failed">{failed} failed</span>}
+        <span className="tool-caret" aria-hidden>
+          ›
+        </span>
+      </button>
+      {open && (
+        <div className="tool-fold-steps">
+          {steps.map((s) => (isCall(s) ? <ToolRow key={s.id} call={s} result={results[s.id]} /> : <Reasoning key={s.id} text={s.thought} />))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** What the agent thought and did between two things it said. Finished steps in a row are one line, with what it
+ *  thought on the way inside it; one that failed, is still going, is asking you or is
+ *  worth reading by itself (a plan, a question you answered) stays a row of its own, where it happened. The newest
+ *  step of a turn that's still going stays too, until something follows it. With steps hidden the whole run is one
+ *  line, unless something in it is asking you. */
+export function ToolGroup({ steps, results, newest }: { steps: Step[]; results: Record<string, ToolResult>; newest?: boolean }) {
   const stepsHidden = useStepsHidden();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const keep = (id: string) => setOpened((s) => new Set(s).add(id));
   const awaiting = useContext(AwaitingTool);
   const turnLive = useContext(TurnLive);
+  const calls = steps.filter(isCall);
   const asking = calls.some((c) => c.id === awaiting || (TOOLS[c.name] === Question && !results[c.id] && turnLive));
-  const KEEP = 3;
   if (stepsHidden && !asking) {
     const said = calls.filter((c) => TOOLS[c.name] === Question);
-    const steps = calls.filter((c) => TOOLS[c.name] !== Question);
-    const running = turnLive && steps.some((c) => !results[c.id] || results[c.id].running);
-    const failed = steps.filter((c) => results[c.id]?.isError).length;
+    const rest = calls.filter((c) => TOOLS[c.name] !== Question);
+    if (!calls.length) return null;
     return (
-      <div className={`tool-group ${unfolded ? 'unfolded' : 'folded'}`}>
-        {steps.length > 0 && (
-          <button className="tool-fold" onClick={() => setUnfolded(!unfolded)} aria-expanded={unfolded}>
-            {running && <Mark status="running" />}
-            {steps.length} step{steps.length === 1 ? '' : 's'}
-            {failed > 0 && <span className="tool-fold-failed">· {failed} failed</span>}
-            <span className="tool-caret" aria-hidden>
-              ›
-            </span>
-          </button>
-        )}
-        {unfolded && steps.map((c) => <ToolRow key={c.id} call={c} result={results[c.id]} />)}
+      <div className="tool-group">
+        {rest.length > 0 && <Fold steps={rest} results={results} running={turnLive && rest.some((c) => !results[c.id] || results[c.id].running)} />}
         {said.map((c) => (
           <ToolRow key={c.id} call={c} result={results[c.id]} />
         ))}
       </div>
     );
   }
-  const hidden = all ? 0 : Math.max(0, calls.length - KEEP);
+  const quiet = (s: Step, i: number) => {
+    if (opened.has(s.id) || (newest && i === steps.length - 1)) return false;
+    if (!isCall(s)) return true;
+    const r = results[s.id];
+    return !!r && !r.running && !r.isError && s.id !== awaiting && !TOOLS[s.name]?.open;
+  };
+  const runs: Step[][] = [];
+  steps.forEach((s, i) => {
+    if (i > 0 && quiet(s, i) && quiet(steps[i - 1], i - 1)) runs[runs.length - 1].push(s);
+    else runs.push([s]);
+  });
+  const line = (run: Step[]) => {
+    const did = run.filter(isCall);
+    if (did.length > 1) return <Fold key={run[0].id} steps={run} results={results} />;
+    const thoughts = run.flatMap((s) => (isCall(s) ? [] : [s]));
+    // One step says what it was; what was thought around it is in its details.
+    if (did.length) return <ToolRow key={run[0].id} call={did[0]} result={results[did[0].id]} thoughts={thoughts.map((t) => t.thought)} onOpen={keep} />;
+    return thoughts.map((t) => <Reasoning key={t.id} id={t.id} text={t.thought} onOpen={keep} />);
+  };
   return (
     <div className="tool-group">
-      {hidden > 0 && (
-        <button className="tool-more" onClick={() => setAll(true)}>
-          {hidden} earlier step{hidden === 1 ? '' : 's'}
-        </button>
-      )}
-      {calls.slice(hidden).map((c) => (
-        <ToolRow key={c.id} call={c} result={results[c.id]} />
-      ))}
+      {/* Keyed by its first step: a run that grows is the same line, open or not. */}
+      {runs.map(line)}
     </div>
   );
 }

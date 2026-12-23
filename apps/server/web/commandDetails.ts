@@ -21,7 +21,7 @@ export const DETAILS: Partial<Record<CommandId, string>> = {
   'focus-sidebar': 'Move focus to the current session in the sidebar. On a phone, open the Sessions tab. Arrows move, Enter opens.',
   'focus-main': 'Back to the open session: its composer in the GUI, the terminal otherwise.',
   'reload-page': 'Load the app again on this device. Sessions keep running.',
-  'toggle-view': 'Switch the focused session between the terminal and the transcript GUI.',
+  'toggle-view': 'Switch the focused session between the conversation and its terminal.',
   'panel-terminal': 'Open this session’s attached shell. It stays running when hidden.',
   'toggle-steps': 'In the GUI, fold tool calls and thinking to one line per run, so the conversation reads as prose. Applies to every session on this device.',
   'toggle-panel': 'Show or hide the session side panel.',

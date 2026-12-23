@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
-import { openLevel } from './menus.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -113,11 +112,10 @@ test('desktop: Send to terminal runs beside the conversation, reuses its attachm
   await until(() => capture(shell.id).split('\nsnippets-ran').length === 3, 15_000, 'second output');
   assert.equal((await terminal())?.id, shell.id);
   assert.equal((await windows()).length, before);
-  // Hiding and reopening via the session menu keeps the same process.
+  // Hiding and reopening the panel keeps the same process.
   await page.getByRole('button', { name: 'Close panel', exact: true }).click();
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await openLevel(page, 'Open panel');
-  await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle panel' }).click();
+  await page.locator('.side-panel').getByRole('tab', { name: 'Terminal' }).click();
   await page.getByLabel('Attached terminal', { exact: true }).waitFor();
   assert.equal((await terminal())?.id, shell.id);
   assert.deepEqual(errors, []);

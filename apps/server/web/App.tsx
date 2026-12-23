@@ -55,7 +55,7 @@ import { lastCwd } from './lastCwd.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
-import { API_VERSION } from './api.ts';
+import { API_VERSION, askMovedOn } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError } from './ask.tsx';
@@ -1210,7 +1210,7 @@ export function App({ onLock }: { onLock: () => void }) {
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
-      void showError(e, "Couldn't answer");
+      if (!askMovedOn(e)) void showError(e, "Couldn't answer");
     }
     refresh(w.host);
   }
