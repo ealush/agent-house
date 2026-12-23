@@ -95,12 +95,19 @@ export function hideTooltip() {
 /** The element whose description shows for this event's target, if any. */
 const owner = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>('[title], [data-tip]') : null);
 
+/** Where the pointer last was: a control that arrives under a still pointer (a page changed by a key) wasn't pointed at. */
+let resting = '';
+
 export function installTooltips() {
   if (typeof document === 'undefined') return;
+  document.addEventListener('pointermove', (e) => void (resting = `${e.clientX},${e.clientY}`), { capture: true, passive: true });
   document.addEventListener('pointerover', (e) => {
     if (e.pointerType === 'touch') return;
     const el = owner(e.target);
     if (el === showing) return;
+    // The page changed under a pointer that lies still: that says nothing, and takes nothing away from the keyboard.
+    // (`pointerover` comes before the `pointermove` of a pointer that did move.)
+    if (resting === `${e.clientX},${e.clientY}`) return;
     hideTooltip();
     if (el !== pressed) pressed = null;
     if (!el || pressed) return;

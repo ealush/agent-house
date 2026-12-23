@@ -666,6 +666,11 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   await tip.waitFor();
   assert.equal(await tip.innerText(), 'More');
   assert.equal(await more.getAttribute('aria-label'), 'More', 'still named while the tooltip shows');
+  // Something new under a mouse that lies still (a terminal draws) isn't the mouse moving: the tooltip stays.
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement('div'), { id: 'arrives', style: 'position:fixed;inset:0;z-index:9999' })));
+  await page.waitForFunction(() => document.querySelector('#arrives')!.matches(':hover'));
+  assert.equal(await tip.isVisible(), true, 'the mouse did not move');
+  await page.evaluate(() => document.querySelector('#arrives')!.remove());
   await page.keyboard.press('Escape');
   await tip.waitFor({ state: 'hidden' });
   assert.equal(await more.getAttribute('title'), 'More', 'its title back');
