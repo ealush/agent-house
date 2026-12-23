@@ -42,6 +42,12 @@ test('the critical path stays under its budget, and the font is preloaded', { ti
     // What each command does is read in the palette and the shortcut table, which load it themselves.
     const described = scripts.filter((f) => readFileSync(join(dist!, f), 'utf8').includes('Search the actions you can run right now'));
     assert.deepEqual(described, [], "the commands' sentences load with the palette, not the page");
+    // A conversation's styles come with the first conversation (web/gui/styles.ts); the page names them, so an idle browser and the service worker have them.
+    const sheets = [...html.matchAll(/<link rel="stylesheet"[^>]*href="\/(assets\/[^"]+)"/g)].map((m) => readFileSync(join(dist!, m[1]), 'utf8')).join('\n');
+    assert.ok(sheets.includes('.side-session'), "the page's own styles");
+    assert.ok(!sheets.includes('.gui-feed'), "the conversation's styles are in the page's first load");
+    const ahead = /<link rel="prefetch" as="style" href="\/(assets\/gui-[^"]+\.css)">/.exec(html);
+    assert.ok(ahead && readFileSync(join(dist, ahead[1]), 'utf8').includes('.gui-feed'), 'named to be fetched ahead');
     assert.match(html, /<link rel="preload" as="font" type="font\/woff2" crossorigin(="")? href="\/assets\/rubik-latin-wght-normal-[\w-]+\.woff2">/);
   } finally {
     if (scratch) rmSync(scratch, { recursive: true, force: true });

@@ -6,7 +6,6 @@ import { Markdown } from './Markdown.tsx';
 import { MermaidDiagram, fenceOf } from './Mermaid.tsx';
 import { CodeBlock } from './gui/CodeBlock.tsx';
 import { folderOf, isMarkdownPath, linkedPathIn, mediaKind, type MediaKind } from './media.ts';
-import './gui/gui.css';
 import { Loading } from './states.tsx';
 import { calm, EASE_SHEET } from './motion.ts';
 
