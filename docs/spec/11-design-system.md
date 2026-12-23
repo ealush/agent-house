@@ -248,5 +248,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
   width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table
   of pictures, and code, scroll sideways.
+- **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says
+  how it turned out with a mark before its title.
 - **An agent's choices** are plain rows, sent by a tap, and fold into the one you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.

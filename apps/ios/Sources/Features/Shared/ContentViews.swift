@@ -708,11 +708,12 @@ private struct TableBlock: View {
     }
 
     private func alignment(_ i: Int) -> HorizontalAlignment {
-        guard alignments.indices.contains(i) else { return .leading }
-        switch alignments[i] {
+        switch alignments.indices.contains(i) ? alignments[i] : nil {
         case .center: return .center
         case .trailing: return .trailing
-        default: return .leading
+        case .leading: return .leading
+        // Not said by whoever wrote it: numbers line up on the right, as in a widget's table.
+        default: return TableFit.isNumbers(rows.map { $0.indices.contains(i) ? $0[i].map(\.plain).joined() : "" }) ? .trailing : .leading
         }
     }
 }

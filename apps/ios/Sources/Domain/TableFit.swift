@@ -15,6 +15,18 @@ enum TableFit {
         return core.contains(where: \.isNumber) && Double(core) != nil
     }
 
+    /// A column of numbers (signs, a currency before and a unit after: "412 ms", "+24", "12%",
+    /// "$3.20") lines up on the right. "p95" and "v2" are names.
+    static func isNumbers(_ cells: [String]) -> Bool {
+        let cells = cells.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return !cells.isEmpty && cells.allSatisfy { cell in
+            let units = CharacterSet(charactersIn: "€£%× ").union(.letters)
+            var core = Substring(cell).drop { "+-−$€£~ ".contains($0) }
+            while let last = core.unicodeScalars.last, units.contains(last) { core = core.dropLast() }
+            return core.contains(where: \.isNumber) && Double(core.replacingOccurrences(of: ",", with: "")) != nil
+        }
+    }
+
     /// `columns`: each column's cells by their character counts, its header's included.
     static func width(columns: [[Int]], spacing: Double) -> Double {
         columns.map { min(readable, Double($0.max() ?? 0) * character) }.reduce(0, +) + spacing * Double(max(0, columns.count - 1))

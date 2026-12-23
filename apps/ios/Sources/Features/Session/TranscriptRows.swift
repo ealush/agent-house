@@ -506,9 +506,7 @@ struct UserBubble: View {
                 MarkdownView(split.rest, compact: true, keepingLineBreaks: true, uploads: split.uploads, gallery: split.attachments.filter { $0.look != .file }.map(\.source))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    // ah's Message: your words on a raised card with a hairline.
                     .background(theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(theme.line, lineWidth: 1))
             }
             if let pending, !captionHangs {
                 Text(pending).font(.ah(.caption2)).foregroundStyle(theme.faint)

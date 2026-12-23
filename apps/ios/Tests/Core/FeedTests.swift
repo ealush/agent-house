@@ -596,6 +596,11 @@ private struct UnsavedDrafts: HTTPTransport {
     #expect(FeedProjection.without(call: "other", in: blocks) == blocks)
 }
 
+@Test func numbersLineUpAndNamesWithDigitsDont() {
+    for column in [["412 ms", "1.2 s"], ["+24", "-3", ""], ["12%", "7%"], ["$3.20", "€1,204"], ["3x", "4×"]] { #expect(TableFit.isNumbers(column), "\(column)") }
+    for column in [["p95", "p99"], ["v2"], ["", ""], ["412", "none"], ["ms"], ["3 of 4"], ["2026-12-23"]] { #expect(!TableFit.isNumbers(column), "\(column)") }
+}
+
 @Test func onlyANumberWithoutAUnitNeedsItsColumnsName() {
     for text in ["412", " 1,204 ", "-3.5", "0"] { #expect(TableFit.isBareNumber(text), "\(text)") }
     for text in ["412 ms", "12%", "$3", "v2", "", "nan", "inf", "3 of 4"] { #expect(!TableFit.isBareNumber(text), "\(text)") }

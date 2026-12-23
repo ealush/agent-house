@@ -22,31 +22,31 @@ struct WidgetView: View {
     @State private var asTable = false
 
     var body: some View {
-        content
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(border, lineWidth: 1))
+        // On the page, as the words around it: what's raised is what waits for you.
+        content.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var border: Color {
-        if case .card(_, _, let tone, _) = model {
-            switch tone {
-            case .success: return theme.done.opacity(0.5)
-            case .warning: return theme.limited.opacity(0.5)
-            case .danger: return theme.danger.opacity(0.5)
-            case .info: return .clear
-            }
+    /// How a verdict turned out, as a shape before its title; nothing on one that only informs.
+    private func mark(_ tone: WidgetModel.Tone) -> String? {
+        switch tone {
+        case .success: "checkmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .danger: "xmark.octagon.fill"
+        case .info: nil
         }
-        return .clear
     }
 
     @ViewBuilder
     private var content: some View {
         switch model {
-        case .card(let title, let body, _, let actions):
-            VStack(alignment: .leading, spacing: 10) {
-                if !title.isEmpty { Text(title).font(.ah(.headline)) }
+        case .card(let title, let body, let tone, let actions):
+            VStack(alignment: .leading, spacing: 8) {
+                if !title.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let mark = mark(tone) { Image(systemName: mark).imageScale(.small).foregroundStyle(self.tone(tone)).accessibilityHidden(true) }
+                        Text(title).font(.ah(.headline))
+                    }
+                }
                 if !body.isEmpty { MarkdownView(body, compact: true) }
                 if !actions.isEmpty {
                     HStack {
@@ -208,7 +208,7 @@ struct WidgetView: View {
 
     private func tableView(title: String, columns: [String], rows: [[String]]) -> some View {
         let width = max(columns.count, rows.map(\.count).max() ?? 0)
-        let numeric = (0..<width).map { Self.isNumeric(column: $0, rows: rows) }
+        let numeric = (0..<width).map { c in TableFit.isNumbers(rows.map { c < $0.count ? $0[c] : "" }) }
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
             let lengths = (0..<width).map { c in ([columns] + rows).map { $0.indices.contains(c) ? $0[c].count : 0 } }
@@ -250,17 +250,6 @@ struct WidgetView: View {
                 let cells = row.map { rows[$0] } ?? columns
                 return c < cells.count ? cells[c] : ""
             }
-        }
-    }
-
-    /// A column of numbers (units and signs allowed: "412 ms", "+24", "12%", "$3.20") lines
-    /// up on the right.
-    static func isNumeric(column: Int, rows: [[String]]) -> Bool {
-        let cells = rows.compactMap { column < $0.count ? $0[column].trimmingCharacters(in: .whitespaces) : nil }.filter { !$0.isEmpty }
-        guard !cells.isEmpty else { return false }
-        return cells.allSatisfy { cell in
-            let core = cell.trimmingCharacters(in: CharacterSet(charactersIn: "+-−$€£%×x ").union(.letters))
-            return !core.isEmpty && Double(core.replacingOccurrences(of: ",", with: "")) != nil
         }
     }
 
