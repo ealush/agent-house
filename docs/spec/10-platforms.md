@@ -5,7 +5,7 @@ sideways) is one media query shared by script and CSS.
 
 ## PLT-1 · Desktop — shipped
 
-Floating glass sidebar beside a main area with the same 16 px corners; split
+The window runs edge to edge: the sidebar, one hairline, the page. Split
 workspace; keyboard first; hover reveals row actions; popovers grow from their
 button.
 

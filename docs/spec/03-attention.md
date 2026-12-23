@@ -5,7 +5,7 @@ conversation. Every list here sorts and labels sessions the same way (FND-8).
 
 ## ATT-1 · Sidebar (desktop and iPad) — shipped
 
-A floating glass panel, top to bottom:
+On the window's own ground beside the page (glass when it slides over one), top to bottom:
 
 1. **ah.** mark, this host's name (marked only while it can't be reached), collapse
    button (⌃⇧E toggles the sidebar).

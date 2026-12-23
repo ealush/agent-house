@@ -63,7 +63,10 @@ ground, pink cursor) use the same values.
 
 ## DS-4 · Material
 
-- **Glass** for floating chrome (sidebar, tab bar, bar buttons, nav
+- **Frame**: a desktop window runs edge to edge: the sidebar on the ground colour,
+  one hairline, the page on the surface. No gutters round rounded panels. Raised
+  surfaces are for decisions, inputs and what floats.
+- **Glass** for floating chrome (the sidebar slid over a page, tab bar, bar buttons, nav
   capsules, menus): translucent `--glass-fill`, live `--glass-blur`,
   `--glass-depth` for thin inset edges before the elevation shadow. Never
   paint a rim gradient under a translucent fill: `border-box` also covers
