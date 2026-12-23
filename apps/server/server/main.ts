@@ -79,6 +79,7 @@ import { TaskStore } from './fleet/tasks.ts';
 import { fleetApi } from './fleet/api.ts';
 import { SpacesService } from './spaces/service.ts';
 import { nodeSpaceFs } from './spaces/files.ts';
+import { Unanswered } from './unanswered.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
@@ -192,6 +193,7 @@ setEnvelopeKey(auth.hostKey('ah-message'));
 const core = new Core(config, viewers);
 // Checkouts (server/checkouts, docs/spec/18-checkouts.md): automatic worktree isolation,
 // atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, GC.
+const unanswered = new Unanswered();
 const CHECKOUT_TEMP_DIR = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'ah', 'checkouts');
 const checkouts = new CheckoutsService(getDb(), {
   config: () => config.checkouts,
@@ -218,6 +220,7 @@ const checkouts = new CheckoutsService(getDb(), {
       worktree: r.meta['ah.worktree'] as Worktree | undefined,
     })),
   changed: () => void core.tick().catch(() => {}),
+  quiet: () => unanswered.quiet(),
 });
 // What every other context needs from sessions, written once (server/sessionGateway.ts).
 const sessions = new SessionGateway(core, config, checkouts);
@@ -1458,6 +1461,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   const t0 = performance.now();
   let failure: string | undefined;
   if (devlog.enabled) res.once('close', () => logRequest(req, res, t0, failure));
+  unanswered.add(res);
   const verdict = gate.check(req);
   if (!verdict.ok) {
     failure = verdict.reason;

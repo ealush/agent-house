@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sqliteAdapter } from './sqliteAdapter.ts';
@@ -20,6 +22,7 @@ import {
 } from './checkouts/model.ts';
 import { DEFAULT_CHECKOUTS, type CheckoutsConfig } from './checkouts/settings.ts';
 import { CheckoutsService, type LiveSessionFact, type SessionRecordFact } from './checkouts/service.ts';
+import { Unanswered } from './unanswered.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -348,4 +351,105 @@ test('CheckoutsService: auto-isolation, rollback, exclusive ownership, overlaps,
     await db.$disconnect();
     rmSync(parent, { recursive: true, force: true });
   }
+});
+
+// The sweep runs every few minutes with nobody waiting for it, over every worktree there is: 70 of
+// them were 610 git commands each time, two thirds of them asking again what commits had settled.
+test('a second look at the checkouts asks git once each, and still sees every change', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'ah-checkouts-look-'));
+  const repo = makeRepo(parent, 'proj');
+  const at = (name: string) => join(parent, '.worktrees', 'proj', name);
+  const commit = (dir: string, file: string) => (writeFileSync(join(dir, file), `${file}\n`), git(dir, 'add', '-A'), git(dir, 'commit', '-qm', file));
+  for (const f of ['a', 'b', 'c']) commit(repo, `${f}.txt`);
+  const names = ['plain', 'edited', 'committed', 'renamed', 'conflict', 'detached', 'two words'];
+  for (const n of names) git(repo, 'worktree', 'add', '-q', ...(n === 'detached' ? ['--detach'] : ['-b', n.replace(' ', '-')]), at(n));
+  for (const n of ['committed', 'conflict', 'detached']) commit(at(n), `${n}.txt`);
+
+  // git, as a stand-in that writes down each time it's run.
+  const bin = join(parent, 'bin');
+  const log = join(parent, 'git.log');
+  mkdirSync(bin);
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  const db = await makeDb(parent);
+  let asked = 0;
+  const svc = new CheckoutsService(db, {
+    config: () => ({ ...DEFAULT_CHECKOUTS, minFreeBytes: null }),
+    tempRoot: join(parent, 'tmp'),
+    // Three windows in one folder are one question about it.
+    liveWindows: async () => ['1', '2', '3'].map((id) => ({ uid: `u${id}`, id: `@${id}`, name: 's', title: 's', agent: null, status: 'idle', cwd: repo })),
+    records: () => [],
+    changed: () => {},
+    quiet: async () => void asked++,
+  });
+  const look = async () => {
+    writeFileSync(log, '');
+    process.env.PATH = `${bin}:${path}`;
+    const { checkouts } = await svc.list().finally(() => (process.env.PATH = path));
+    const ran = readFileSync(log, 'utf8').trim().split('\n');
+    const seen = Object.fromEntries(checkouts.map((c) => [c.kind === 'main' ? 'main' : c.path.split('/').at(-1), { branch: c.branch, dirty: c.dirty, ahead: c.ahead, merged: c.merged, files: c.changedFiles }]));
+    return { ran, seen, perCheckout: ran.filter((l) => !l.startsWith(`-C ${repo} `)) };
+  };
+  try {
+    const first = await look();
+    assert.deepEqual(first.seen.plain, { branch: 'plain', dirty: 0, ahead: 0, merged: true, files: [] });
+    assert.deepEqual(first.seen.committed, { branch: 'committed', dirty: 0, ahead: 1, merged: false, files: ['committed.txt'] });
+    assert.deepEqual([first.seen.detached.dirty, first.seen.detached.ahead, first.seen.detached.files], [0, 1, ['detached.txt']]);
+
+    const second = await look();
+    assert.deepEqual(second.seen, first.seen);
+    assert.equal(second.perCheckout.length, names.length, second.perCheckout.join('\n'));
+    assert.ok(second.perCheckout.every((l) => / status /.test(l)));
+    assert.ok(second.ran.length <= names.length + 10, `${second.ran.length} in all:\n${second.ran.join('\n')}`);
+
+    // An edit moves no commit, no ref and no index: seen all the same.
+    writeFileSync(join(at('edited'), 'b.txt'), 'changed\n');
+    git(at('renamed'), 'mv', 'c.txt', 'c two.txt');
+    writeFileSync(join(at('two words'), 'new file.txt'), 'new\n');
+    commit(at('committed'), 'again.txt');
+    writeFileSync(join(repo, 'conflict.txt'), 'other\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-qm', 'the same file on main');
+    assert.throws(() => git(at('conflict'), 'merge', 'main'));
+    const third = await look();
+    assert.deepEqual(third.seen.edited, { branch: 'edited', dirty: 1, ahead: 0, merged: true, files: ['b.txt'] });
+    assert.deepEqual([third.seen.renamed.dirty, third.seen.renamed.files], [1, ['c two.txt']]);
+    assert.deepEqual([third.seen['two words'].dirty, third.seen['two words'].files], [1, ['new file.txt']]);
+    assert.deepEqual([third.seen.committed.ahead, third.seen.committed.files], [2, ['again.txt', 'committed.txt']]);
+    assert.deepEqual([third.seen.conflict.dirty, third.seen.conflict.files], [1, ['conflict.txt']]);
+
+    // Merged on main without anything happening in its worktree.
+    git(repo, 'merge', '-q', '--no-edit', 'committed');
+    assert.equal((await look()).seen.committed.merged, true);
+
+    // You wait for the page, never it for others; the sweep lets every request go first.
+    assert.equal(asked, 0);
+    await svc.runGc({ background: true });
+    assert.equal(asked, names.length + 1);
+  } finally {
+    process.env.PATH = path;
+    await db.$disconnect();
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('work nobody waits for goes after the requests that wait, though not for ever', async () => {
+  const answers = new Unanswered();
+  const request = (headersSent = false) => Object.assign(new EventEmitter(), { headersSent }) as unknown as ServerResponse & { headersSent: boolean };
+  const took = async (ms?: number) => { const t = performance.now(); await answers.quiet(ms); return performance.now() - t; };
+  assert.ok((await took()) < 100, 'nothing waits');
+  const stream = request(true);
+  answers.add(stream);
+  assert.ok((await took()) < 100, 'a stream has its answer');
+  const one = request();
+  answers.add(one);
+  let quiet = false;
+  const waiting = answers.quiet(10_000).then(() => (quiet = true));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(quiet, false);
+  one.emit('close');
+  await waiting;
+  answers.add(request());
+  assert.ok((await took(50)) >= 45, 'one that takes its time is waited for only so long');
 });
