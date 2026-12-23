@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type DialogHTMLAttributes, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
+import { lettingGo } from './letGo.ts';
 import { useSheet } from './sheet.tsx';
 
 // Every modal dialog, one way (A11Y-07, PLT-14, DS-03): a native <dialog> (top layer, focus
@@ -33,7 +34,7 @@ function name(el: HTMLElement, fallbackId: string) {
 }
 
 export function useAhDialog<E extends HTMLElement = HTMLDialogElement>(ref: RefObject<E | null>, onClose: () => void) {
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, escape } = useSheet(ref, onClose);
   const id = useId();
   const pressed = useRef(false);
   // Named once it's drawn, and again if its heading came later (a dialog that loads first).
@@ -54,10 +55,10 @@ export function useAhDialog<E extends HTMLElement = HTMLDialogElement>(ref: RefO
     onCancel: (e: SyntheticEvent<E>) => {
       if (e.target !== e.currentTarget) return;
       e.preventDefault();
-      dismiss();
+      escape();
     },
-    // Closed some other way (a form with method="dialog"): it's gone already.
-    onClose: (e: SyntheticEvent<E>) => e.target === e.currentTarget && onClose(),
+    // Closed some other way (a form with method="dialog"): it's gone already. Not one that only let go of the keys.
+    onClose: (e: SyntheticEvent<E>) => e.target === e.currentTarget && !lettingGo(e.currentTarget) && onClose(),
   };
   return { dismiss, props };
 }

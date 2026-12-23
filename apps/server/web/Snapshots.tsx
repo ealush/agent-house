@@ -108,20 +108,16 @@ export function SnapshotsPanel({ client, w, onChange }: { client: HostApi; w: Wi
 
   return (
     <div className="queue-panel snapshots-panel">
-      {data?.available !== false && (
-        <p className="hint">A snapshot of the files is taken before each turn starts. Restoring one returns the files to that state.</p>
-      )}
       {error && <p role="alert">{error}</p>}
       {data && !data.available && <p className="hint">Snapshots unavailable: this session's folder is not a git repository.</p>}
-      {data?.partial && data.available && <p className="hint">Snapshots may be partial for turns typed straight into the terminal (no hooks).</p>}
       {data?.available && (
-        <label className="snapshot-toggle">
-          <input type="checkbox" switch="" checked={data.enabled} disabled={busy} onChange={(e) => toggle(e.target.checked)} /> Take snapshots for this
-          session
+        <label className="snapshot-toggle" title="The files as they were before each turn. Kept in this repository under refs/ah-snapshots, out of git gc's reach.">
+          <input type="checkbox" switch="" checked={data.enabled} disabled={busy} onChange={(e) => toggle(e.target.checked)} /> Keep a snapshot before each turn
         </label>
       )}
       {data === null && !error && <Loading />}
-      {data?.snapshots.length === 0 && data.available && <p className="hint">No snapshots yet. The next turn will take the first one.</p>}
+      {data?.snapshots.length === 0 && data.available && <p className="hint">None yet: the next turn takes the first one, and Restore puts the files back as they were.</p>}
+      {data?.partial && data.available && data.snapshots.length > 0 && <p className="hint">Turns typed straight into the terminal may be missing here.</p>}
       {/* Each row names its turn: no list numbers beside "Before turn 4". */}
       <ul className="queue-items">
         {data?.snapshots.map((s) => (
@@ -135,7 +131,7 @@ export function SnapshotsPanel({ client, w, onChange }: { client: HostApi; w: Wi
             </div>
             {s.promptExcerpt && <pre className="queue-preview">{s.promptExcerpt}</pre>}
             <p className="hint">
-              {s.filesChanged} file{s.filesChanged === 1 ? '' : 's'} changed since the previous snapshot (+{s.insertions} / -{s.deletions})
+              {s.filesChanged} file{s.filesChanged === 1 ? '' : 's'} changed since the one before{s.filesChanged ? <> <span className="add-n">+{s.insertions}</span> <span className="del-n">−{s.deletions}</span></> : null}
               {s.skipped.length ? ` · ${s.skipped.length} oversized file${s.skipped.length === 1 ? '' : 's'} skipped` : ''}
               {s.submodules ? ' · has submodules' : ''}
             </p>
@@ -147,9 +143,6 @@ export function SnapshotsPanel({ client, w, onChange }: { client: HostApi; w: Wi
           </li>
         ))}
       </ul>
-      {data && data.snapshots.length > 0 && (
-        <p className="hint">Snapshot commits are kept by refs under refs/ah-snapshots, so your own git gc cannot collect them while they are listed here.</p>
-      )}
     </div>
   );
 }

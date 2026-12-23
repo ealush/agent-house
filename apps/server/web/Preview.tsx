@@ -86,7 +86,7 @@ export function PreviewPanel({ client, uid }: { client: HostApi; uid: string }) 
         <span>Port</span>
         <input inputMode="numeric" placeholder="6006" value={typed} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ''))} />
       </label>
-      <button type="submit" className="btn small primary" disabled={busy || !typed}>
+      <button type="submit" className="btn" disabled={busy || !typed}>
         Preview
       </button>
     </form>
@@ -96,10 +96,7 @@ export function PreviewPanel({ client, uid }: { client: HostApi; uid: string }) 
     return (
       <div className="preview-panel">
         <div className="preview-empty">
-          <Icon name="globe" size={22} />
-          <p>Preview a dev server running in this session (Storybook, Vite, Next…). It runs on the host and shows here, on any device.</p>
-          {!info.live && <p className="hint">The session isn’t running.</p>}
-          {info.live && !info.ports.length && <p className="hint">Nothing in this session is listening on a port yet. Start the dev server, or type its port.</p>}
+          <p>{!info.live ? 'The session isn’t running.' : info.ports.length ? 'Choose what to preview.' : 'Start a dev server here, or type its port.'}</p>
           {info.live && picker}
         </div>
       </div>
