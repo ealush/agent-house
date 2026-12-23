@@ -54,8 +54,8 @@ test('desktop: Settings → Voice: a subscription hears you, tidies, and reads a
   const hears = page.getByLabel('Hears You');
   await hears.waitFor({ timeout: 20_000 });
   // Nothing picked: this browser writes it down.
-  assert.equal(await hears.locator('option:checked').textContent(), 'This Browser');
-  await page.getByText('This browser writes down what you say').waitFor();
+  assert.equal(await hears.locator('option:checked').textContent(), 'This browser');
+  await page.getByText('Free. A Groq or OpenAI key hears more languages').waitFor();
 
   // A subscription hears you, on its fastest Whisper.
   await hears.selectOption({ label: 'Groq' });
@@ -99,7 +99,7 @@ test('desktop: Settings → Voice: a subscription hears you, tidies, and reads a
   await page.getByRole('button', { name: 'Hear a Sample' }).click();
   await until(async () => (await played(page)).filter((p) => p === 'voice-samples/hannah-calm.m4a').length === 2, 5000, 'again');
   assert.equal(host.provider.spoken().length, 0, 'a shipped sample costs the provider nothing');
-  await page.getByText('Open an agent’s message menu (its ⋯, or a long press), then Read Aloud.', { exact: false }).waitFor();
+  await page.getByText('Open an agent’s message menu, then Read aloud.', { exact: false }).waitFor();
 
   // A voice with no shipped sample is read by the host, the sample sentence.
   await host.use({ reading: { subscriptionId: host.groq, model: 'canopylabs/orpheus-v1-english', voice: 'troy', narration: null } });
@@ -116,7 +116,7 @@ test('desktop: Settings → Voice: a subscription hears you, tidies, and reads a
 
   await page.getByLabel('Read By').selectOption({ label: 'Off' });
   await until(async () => (await voice()).reading === null, 10_000, 'nobody reads');
-  await page.getByLabel('Hears You').selectOption({ label: 'This Browser' });
+  await page.getByLabel('Hears You').selectOption({ label: 'This browser' });
   await until(async () => (await voice()).speech === null, 10_000, 'the browser hears');
   assert.deepEqual(errors, []);
   await ctx.close();

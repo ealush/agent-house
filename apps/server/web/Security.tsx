@@ -4,6 +4,7 @@ import { authApi, explain, passkeysAvailable, type Overview } from './auth.ts';
 import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';
 import { copyText } from './selection.ts';
+import { SettingRow } from './SettingRow.tsx';
 
 const sec = (ms: number) => Math.floor(ms / 1000);
 
@@ -60,8 +61,9 @@ const EVENT_TEXT: Record<string, string> = {
   'host.revoke': 'Removed a machine',
 };
 
-/** Anything not named above still reads as words: "worktree.remove-bulk" → "Worktree remove bulk". */
-const eventText = (e: string) => EVENT_TEXT[e] ?? (e.charAt(0).toUpperCase() + e.slice(1)).replace(/[._-]+/g, ' ');
+const PAST: Record<string, string> = { add: 'added', cancel: 'cancelled', create: 'created', delete: 'deleted', dismiss: 'dismissed', edit: 'edited', export: 'exported', forget: 'forgotten', merge: 'merged', move: 'moved', pause: 'paused', remove: 'removed', rename: 'renamed', restore: 'restored', resume: 'resumed', save: 'saved', send: 'sent', start: 'started', update: 'updated' };
+/** Anything not named above still reads as words: "job.create" → "Job created", "worktree.remove-bulk" → "Worktree remove bulk". */
+const eventText = (e: string) => EVENT_TEXT[e] ?? (e.charAt(0).toUpperCase() + e.slice(1)).replace(/\.(\w+)$/, (_, v: string) => ` ${PAST[v] ?? v}`).replace(/[._-]+/g, ' ');
 
 /** Who can get in, from where, and what happened lately. */
 export function Security({ onLocked }: { onLocked: () => void }) {
@@ -86,6 +88,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
     await act(async () => setMade({ name, secret: (await authApi.newToken(name)).token }));
   };
   const [error, setError] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = () =>
@@ -119,39 +122,17 @@ export function Security({ onLocked }: { onLocked: () => void }) {
 
   return (
     <div className="security">
-      {/* Settings is the page; this is its first section, introduced in a line. */}
-      <div className="settings-intro">
-        {signin ? (
-          <>
-            <p className="hint">
-              Tailscale decides which devices can reach ah; signing in decides who can use it. Devices sign out after {o?.idleHours ?? '…'}h unused, and after {o?.maxDays ?? '…'} days
-              regardless.
-            </p>
-            <button
-              className="btn"
-              onClick={() =>
-                act(async () => {
-                  await authApi.signOut();
-                  onLocked();
-                })
-              }
-            >
-              Lock now
-            </button>
-          </>
-        ) : (
-          <p className="hint">
-            Sign-in is off on this host (<code>"auth": {'{'} "mode": "off" {'}'}</code> in its config), so anyone who can reach ah gets a shell. Remove that line and restart ah to require passkeys again.
-          </p>
-        )}
-      </div>
+      {!signin && (
+        <p className="warn">
+          Sign-in is off on this host (<code>"auth": {'{'} "mode": "off" {'}'}</code> in its config), so anyone who can reach ah gets a shell. Remove that line and restart ah to require passkeys again.
+        </p>
+      )}
 
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="hint">{notice}</p>}
 
       <section className="sec-card">
         <h2>This device</h2>
-        <p className="hint">Other devices call it this: in “Continue from …”, on a draft you started here, and when it is viewing a session.</p>
         <form
           className="device-name"
           onSubmit={(e) => {
@@ -166,10 +147,113 @@ export function Security({ onLocked }: { onLocked: () => void }) {
           </label>
           <button className="btn" disabled={name.trim() === deviceName()}>Rename</button>
         </form>
+        {signin && (
+          <SettingRow name="Lock ah on this device" sub={o ? `It locks by itself after ${o.idleHours} hours unused, and after ${o.maxDays} days regardless.` : undefined}>
+            <button
+              className="btn"
+              onClick={() =>
+                act(async () => {
+                  await authApi.signOut();
+                  onLocked();
+                })
+              }
+            >
+              Lock now
+            </button>
+          </SettingRow>
+        )}
       </section>
 
       {signin && (
       <>
+      {!!o?.sessions.length && (
+      <section className="sec-card">
+      <h2>Signed-in devices</h2>
+      <ul className="rows">
+        {o?.sessions.map((s) => (
+          <li key={s.id} className="sec-row">
+            <span className="stack">
+              <span className="name">
+                {s.label} {s.current && <span className="dim">this device</span>}
+              </span>
+              <span className="sub">
+                via {s.via} · signed in {age(sec(s.createdAt))} · last seen {age(sec(s.lastSeenAt))}
+              </span>
+            </span>
+            {!s.current && (
+              <button
+                className="btn ghost small danger quiet-act"
+                onClick={() =>
+                  void askConfirm({ title: `Sign out ${s.label}?`, body: 'That sign-in ends now; it needs to sign in again to reach this host.', confirm: 'Sign Out', danger: true }).then(
+                    (ok) => ok && void act(() => authApi.revoke(s.id), `Signed out ${s.label}.`),
+                  )
+                }
+              >
+                Sign out
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {o && o.sessions.length > 1 && (
+        <p>
+          <button
+            className="btn small"
+            onClick={() =>
+              void askConfirm({
+                title: 'Sign out every other device?',
+                body: 'Those devices will need to sign in again.',
+                confirm: 'Sign out',
+                danger: true,
+              }).then((ok) => {
+                if (ok) void act(() => authApi.signOutEverywhere(), 'Every other device was signed out.');
+              })
+            }
+          >
+            Sign out everywhere else
+          </button>
+        </p>
+      )}
+      </section>
+      )}
+
+      {!!o?.devices?.length && (
+        <section className="sec-card">
+          <h2>Enrolled devices</h2>
+          <ul className="rows">
+            {o.devices.map((d) => (
+              <li key={d.id} className="sec-row">
+                <span className="stack">
+                  <span className="name">
+                    {d.label} {d.current && <span className="dim">this device</span>}
+                  </span>
+                  <span className="sub">
+                    enrolled {age(sec(d.createdAt))} · {d.lastUsedAt ? `used ${age(sec(d.lastUsedAt))}` : 'never used'}
+                  </span>
+                </span>
+                {!d.current && (
+                  <button
+                    className="btn ghost small danger quiet-act"
+                    onClick={() =>
+                      void askConfirm({
+                        title: `Remove ${d.label}?`,
+                        body: 'Every sign-in from that device ends and its key is deleted. It needs a new setup code to come back.',
+                        confirm: 'Remove',
+                        danger: true,
+                      }).then((ok) => {
+                        if (ok) void act(() => authApi.removeDevice(d.id), `Removed ${d.label}.`);
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="sec-card">
         <h2>Add a device</h2>
         {code ? (
@@ -189,8 +273,8 @@ export function Security({ onLocked }: { onLocked: () => void }) {
           </>
         ) : (
           <>
-            <p className="hint">Creates a one-time setup code for another phone, tablet or computer. Passkeys synced through iCloud or Google work without one.</p>
-            <button className="btn primary" onClick={() => void issueCode()}>
+            <p className="hint">Another phone, tablet or computer signs in once with a setup code. Passkeys synced through iCloud or Google work without one.</p>
+            <button className="btn" onClick={() => void issueCode()}>
               Create setup code
             </button>
           </>
@@ -228,10 +312,11 @@ export function Security({ onLocked }: { onLocked: () => void }) {
         )}
       </section>
 
+      {!!o?.passkeys.length && (
       <section className="sec-card">
       <h2>Passkeys</h2>
       <ul className="rows">
-        {o?.passkeys.map((p) => (
+        {o.passkeys.map((p) => (
           <li key={p.id} className="sec-row">
             <span className="stack">
               <span className="name">{p.label}</span>
@@ -240,7 +325,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
               </span>
             </span>
             <button
-              className="btn ghost small danger"
+              className="btn ghost small danger quiet-act"
               onClick={() =>
                 void askConfirm({
                   title: `Remove passkey "${p.label}"?`,
@@ -256,102 +341,13 @@ export function Security({ onLocked }: { onLocked: () => void }) {
             </button>
           </li>
         ))}
-        {o && !o.passkeys.length && <li className="sec-row hint">No passkeys yet.</li>}
       </ul>
       </section>
-
-      {!!o?.devices?.length && (
-        <section className="sec-card">
-          <h2>Enrolled devices</h2>
-          <p className="hint">The app on an iPhone, iPad or Mac: each signs in with its own key, enrolled with a setup code.</p>
-          <ul className="rows">
-            {o.devices.map((d) => (
-              <li key={d.id} className="sec-row">
-                <span className="stack">
-                  <span className="name">
-                    {d.label} {d.current && <span className="pill attention">this device</span>}
-                  </span>
-                  <span className="sub">
-                    enrolled {age(sec(d.createdAt))} · {d.lastUsedAt ? `used ${age(sec(d.lastUsedAt))}` : 'never used'}
-                  </span>
-                </span>
-                {!d.current && (
-                  <button
-                    className="btn ghost small danger"
-                    onClick={() =>
-                      void askConfirm({
-                        title: `Remove ${d.label}?`,
-                        body: 'Every sign-in from that device ends and its key is deleted. It needs a new setup code to come back.',
-                        confirm: 'Remove',
-                        danger: true,
-                      }).then((ok) => {
-                        if (ok) void act(() => authApi.removeDevice(d.id), `Removed ${d.label}.`);
-                      })
-                    }
-                  >
-                    Remove
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
       )}
 
-      <section className="sec-card">
-      <h2>Signed-in devices</h2>
-      <ul className="rows">
-        {o?.sessions.map((s) => (
-          <li key={s.id} className="sec-row">
-            <span className="stack">
-              <span className="name">
-                {s.label} {s.current && <span className="pill attention">this device</span>}
-              </span>
-              <span className="sub">
-                via {s.via} · signed in {age(sec(s.createdAt))} · last seen {age(sec(s.lastSeenAt))}
-              </span>
-            </span>
-            {!s.current && (
-              <button
-                className="btn ghost small danger"
-                onClick={() =>
-                  void askConfirm({ title: `Sign out ${s.label}?`, body: 'That sign-in ends now; it needs to sign in again to reach this host.', confirm: 'Sign Out', danger: true }).then(
-                    (ok) => ok && void act(() => authApi.revoke(s.id), `Signed out ${s.label}.`),
-                  )
-                }
-              >
-                Sign out
-              </button>
-            )}
-          </li>
-        ))}
-        {o && !o.sessions.length && <li className="sec-row hint">No signed-in devices (sign-in is off).</li>}
-      </ul>
-      {o && o.sessions.length > 1 && (
-        <p>
-          <button
-            className="btn small"
-            onClick={() =>
-              void askConfirm({
-                title: 'Sign out every other device?',
-                body: 'Those devices will need to sign in again.',
-                confirm: 'Sign out',
-                danger: true,
-              }).then((ok) => {
-                if (ok) void act(() => authApi.signOutEverywhere(), 'Every other device was signed out.');
-              })
-            }
-          >
-            Sign out everywhere else
-          </button>
-        </p>
-      )}
-      </section>
-
-      {o && (
+      {o && (made || o.tokens.length > 0) && (
         <section className="sec-card">
           <h2>API tokens</h2>
-          <p className="hint">For scripts, tools and other hosts that call this host’s API. A token is shown once, when it’s made.</p>
           {made && (
             <div className="new-token" role="status">
               <p>
@@ -379,7 +375,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
                   </span>
                 </span>
                 <button
-                  className="btn ghost small danger"
+                  className="btn ghost small danger quiet-act"
                   onClick={() =>
                     void askConfirm({ title: `Revoke “${t.name}”?`, body: 'Anything still using it is refused from now on. A token can’t be shown again, so a new one has to be made.', confirm: 'Revoke', danger: true }).then(
                       (ok) => ok && void act(() => authApi.removeToken(t.id), `Revoked “${t.name}”.`),
@@ -390,33 +386,61 @@ export function Security({ onLocked }: { onLocked: () => void }) {
                 </button>
               </li>
             ))}
-            {!o.tokens.length && <li className="sec-row hint">No tokens yet.</li>}
           </ul>
-          <p>
-            <button className="btn small" onClick={() => void newToken()}>
-              New token…
-            </button>
-          </p>
+          <button className="btn" onClick={() => void newToken()}>
+            New token…
+          </button>
         </section>
       )}
 
+      {/* What isn't set up is a line each here, not a card saying there's none. */}
       <section className="sec-card">
-        <h2>Master password</h2>
-        <p className="hint">
-          {o?.password ? 'Set. ' : 'Not set. '}A fallback for browsers without passkeys; it can only be set or removed on the host: <code>node bin/ah.js auth password</code>.
-        </p>
+        <h2>Other ways in</h2>
+        {o && !o.passkeys.length && (
+          <SettingRow name="Passkeys" sub={pk.ok ? 'None yet' : pk.why} />
+        )}
+        {o && !o.tokens.length && !made && (
+          <SettingRow name="API tokens" sub="For scripts and tools that call this host’s API">
+            <button className="btn" onClick={() => void newToken()}>
+              New token…
+            </button>
+          </SettingRow>
+        )}
+        <SettingRow
+          name="Master password"
+          sub={
+            <>
+              {o?.password ? 'Set.' : 'Not set.'} For browsers without passkeys; change it on the host with <code>node bin/ah.js auth password</code>
+            </>
+          }
+        />
       </section>
-
       </>
       )}
 
       <section className="sec-card">
-        <h2>Prompt history</h2>
-        <p className="hint">
-          Recently sent messages are kept on the host (for “recent prompts”) and may contain anything you pasted. Set <code>promptHistory</code> to 0 in the config to keep none.
-        </p>
+      <h2>Recent activity</h2>
+      <ul className="rows audit">
+        {(all ? o?.audit : o?.audit.slice(0, 6))?.map((a, i) => (
+          <li key={i} className="sec-row">
+            <span className={`stack ${a.event === 'auth.failed' ? 'bad' : ''}`}>
+              <span className="name">{eventText(a.event)}</span>
+              <span className="sub">{[a.device, a.label, a.via, a.reason, a.from, a.by].filter(Boolean).join(' · ')}</span>
+            </span>
+            <span className="when">{age(sec(Date.parse(a.at)))}</span>
+          </li>
+        ))}
+      </ul>
+      {o && !o.audit.length && <p className="hint">Sign-ins, failures and session actions show here.</p>}
+      {o && !all && o.audit.length > 6 && (
+        <button className="btn ghost" onClick={() => setAll(true)}>
+          Show all {o.audit.length}
+        </button>
+      )}
+      <SettingRow name="Prompt history" sub={<>Recently sent messages, kept on the host. <code>promptHistory: 0</code> in its config keeps none.</>}>
         <button
-          className="btn small"
+          className="btn"
+          aria-label="Clear prompt history"
           onClick={() =>
             void askConfirm({
               title: 'Delete the saved prompt history?',
@@ -428,24 +452,9 @@ export function Security({ onLocked }: { onLocked: () => void }) {
             })
           }
         >
-          Clear prompt history
+          Clear…
         </button>
-      </section>
-
-      <section className="sec-card">
-      <h2>Recent activity</h2>
-      <ul className="rows audit">
-        {o?.audit.map((a, i) => (
-          <li key={i} className="sec-row">
-            <span className={`stack ${a.event === 'auth.failed' ? 'bad' : ''}`}>
-              <span className="name">{eventText(a.event)}</span>
-              <span className="sub">{[a.device, a.label, a.via, a.reason, a.from, a.by].filter(Boolean).join(' · ')}</span>
-            </span>
-            <span className="when">{age(sec(Date.parse(a.at)))}</span>
-          </li>
-        ))}
-      </ul>
-      {o && !o.audit.length && <p className="hint">Nothing yet. Sign-ins, failures and session actions show here.</p>}
+      </SettingRow>
       </section>
     </div>
   );

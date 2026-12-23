@@ -55,5 +55,5 @@ test('the languages offered: the common ones, and the one set when it is not amo
   assert.equal(languages('auto').length, 17);
   assert.deepEqual(languages('he'), languages('auto'));
   assert.deepEqual(languages('sv').at(-1), 'sv');
-  assert.deepEqual(STYLES.map((s) => s.label), ['As Said', 'Clean', 'Structured']);
+  assert.deepEqual(STYLES.map((s) => s.label), ['As said', 'Clean', 'Structured']);
 });

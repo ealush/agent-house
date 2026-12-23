@@ -20,6 +20,7 @@ export function AgentsPanel() {
   const [pick, setPick] = useState(ANOTHER);
   const [name, setName] = useState('');
   const [command, setCommand] = useState('');
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     api
@@ -57,106 +58,139 @@ export function AgentsPanel() {
   };
 
   async function add() {
-    if (await act('add', () => api.addHarness({ name: name.trim(), command: command.trim() }), "Couldn't add the agent")) choose(ANOTHER);
+    if (await act('add', () => api.addHarness({ name: name.trim(), command: command.trim() }), "Couldn't add the agent")) {
+      choose(ANOTHER);
+      setAdding(false);
+    }
   }
 
   const agents = data?.agents ?? [];
+  const installed = agents.filter((a) => a.installed);
+  const missing = agents.filter((a) => !a.installed);
   const checked = agents.map((a) => a.checkedAt ?? 0).reduce((a, b) => Math.max(a, b), 0);
 
   return (
     <div className="system-panels">
       <section className="sec-card">
-        <h2>Agents</h2>
-        <p className="hint">
-          New session offers the agents installed on this host. ah asks each one its version, and when it updates, reads what the new version offers: new permission
-          modes and effort levels show up, and ones it dropped go.
-        </p>
+        <h2 className="sr-only">Agents</h2>
         {error && <p className="form-error" role="alert">{error}</p>}
         {!data && !error && <Loading />}
-        {agents.length > 0 && (
-          <ul className="rows agent-rows">
-            {agents.map((a) => (
-              <li key={a.id} className={`sec-row ${a.installed ? '' : 'absent'}`}>
-                <span className="chip" style={{ '--agent': look(a.id).color } as React.CSSProperties}>
-                  <AgentLogo id={a.id} size={16} />
-                </span>
-                <span className="stack">
-                  <span className="name">{a.name}</span>
-                  <span className="sub">
-                    {a.installed ? [a.version ?? a.command, a.custom ? 'added here' : null].filter(Boolean).join(' · ') : `Not installed (${a.command.split(/\s+/)[0]})`}
+        {installed.length > 0 && (
+          <>
+            <p className="hint">New session offers the ones switched on.</p>
+            <ul className="rows agent-rows">
+              {installed.map((a) => (
+                <li key={a.id} className="sec-row">
+                  <span className="chip" style={{ '--agent': look(a.id).color } as React.CSSProperties}>
+                    <AgentLogo id={a.id} size={16} />
                   </span>
-                  {a.installed && a.changes.length > 0 && <span className="sub changes">{a.changes.join(' · ')}</span>}
-                </span>
-                {a.installed && (
-                  <label className="agent-shown">
-                    <input type="checkbox" switch="" checked={!a.hidden} disabled={busy === 'check' || busy === 'add'} onChange={(e) => void show(a.id, e.target.checked)} />
-                    <span>New session</span>
-                  </label>
-                )}
-                {a.custom && (
-                  <button
-                    className="btn ghost small danger"
-                    disabled={!!busy}
-                    onClick={() =>
-                      void askConfirm({ title: `Remove ${a.name}?`, body: 'New session stops offering it. Sessions already running keep running.', confirm: 'Remove', danger: true }).then(
-                        (ok) => ok && act(a.id, () => api.removeHarness(a.id), "Couldn't remove it"),
-                      )
-                    }
-                  >
-                    Remove
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+                  <span className="stack">
+                    <span className="name" title={a.command}>{a.name}</span>
+                    {a.changes.length > 0 && <span className="sub changes">{a.changes.join(' · ')}</span>}
+                  </span>
+                  {a.custom && <Remove a={a} busy={!!busy} onRemove={() => act(a.id, () => api.removeHarness(a.id), "Couldn't remove it")} />}
+                  {a.version && <span className="sub">{a.version}</span>}
+                  <input
+                    type="checkbox"
+                    switch=""
+                    aria-label={`New session offers ${a.name}`}
+                    checked={!a.hidden}
+                    disabled={busy === 'check' || busy === 'add'}
+                    onChange={(e) => void show(a.id, e.target.checked)}
+                  />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
-        {data && (
+        {missing.length > 0 && (
+          <details className="agents-missing">
+            <summary>{missing.length === 1 ? '1 more not installed' : `${missing.length} more not installed`}</summary>
+            <ul className="rows agent-rows">
+              {missing.map((a) => (
+                <li key={a.id} className="sec-row absent">
+                  <span className="chip" style={{ '--agent': look(a.id).color } as React.CSSProperties}>
+                    <AgentLogo id={a.id} size={16} />
+                  </span>
+                  <span className="stack">
+                    <span className="name">{a.name}</span>
+                  </span>
+                  {a.custom && <Remove a={a} busy={!!busy} onRemove={() => act(a.id, () => api.removeHarness(a.id), "Couldn't remove it")} />}
+                  <span className="sub mono">{a.command.split(/\s+/)[0]}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {data && !adding && (
           <div className="system-actions agents-check">
             <button className="btn" disabled={!!busy} onClick={() => void act('check', () => api.checkHarnesses(), "Couldn't check the agents")}>
               {busy === 'check' ? 'Checking…' : 'Check for updates'}
             </button>
-            {checked > 0 && <span className="hint">Last checked {age(checked / 1000)}.</span>}
+            <button className="btn ghost" onClick={() => setAdding(true)}>
+              Add an agent…
+            </button>
+            {checked > 0 && <span className="hint">Checked {age(checked / 1000)}</span>}
           </div>
         )}
       </section>
 
-      <section className="sec-card">
-        <h2>Add an agent</h2>
-        <p className="hint">
-          Any agent CLI on this host can run in a session: ah starts it in a terminal and keeps track of it like the others, without the GUI view, which needs ah to
-          know its transcripts.
-        </p>
-        <form
-          className="add-agent"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void add();
-          }}
-        >
-          <label className="field">
-            <span>Agent</span>
-            <select value={pick} onChange={(e) => choose(e.target.value)}>
-              {data?.suggestions.map((s) => (
-                <option key={s.command} value={s.command}>
-                  {s.name} (on this host)
-                </option>
-              ))}
-              <option value={ANOTHER}>Another command…</option>
-            </select>
-          </label>
-          <label className="field">
-            <span>Name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Aider" maxLength={40} />
-          </label>
-          <label className="field">
-            <span>Command</span>
-            <input className="mono" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="aider --no-auto-commits" maxLength={200} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-          </label>
-          <button className="btn primary" disabled={!!busy || !name.trim() || !command.trim()}>
-            {busy === 'add' ? 'Adding…' : 'Add agent'}
-          </button>
-        </form>
-      </section>
+      {adding && (
+        <section className="sec-card">
+          <h2>Add an agent</h2>
+          <p className="hint">Any agent CLI on this host. It runs in a terminal, without the conversation view.</p>
+          <form
+            className="add-agent"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void add();
+            }}
+          >
+            <label className="field">
+              <span>Agent</span>
+              <select autoFocus value={pick} onChange={(e) => choose(e.target.value)}>
+                {data?.suggestions.map((s) => (
+                  <option key={s.command} value={s.command}>
+                    {s.name} (on this host)
+                  </option>
+                ))}
+                <option value={ANOTHER}>Another command…</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Name</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Aider" maxLength={40} />
+            </label>
+            <label className="field">
+              <span>Command</span>
+              <input className="mono" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="aider --no-auto-commits" maxLength={200} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            </label>
+            <div className="actions">
+              <button type="button" className="btn ghost" onClick={() => setAdding(false)}>
+                Cancel
+              </button>
+              <button className="btn primary" disabled={!!busy || !name.trim() || !command.trim()}>
+                {busy === 'add' ? 'Adding…' : 'Add agent'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
     </div>
+  );
+}
+
+/** One you added can go again: shown on its row under the pointer or the keyboard. */
+function Remove({ a, busy, onRemove }: { a: Harnesses['agents'][number]; busy: boolean; onRemove: () => Promise<unknown> }) {
+  return (
+    <button
+      className="btn ghost small danger quiet-act"
+      disabled={busy}
+      onClick={() =>
+        void askConfirm({ title: `Remove ${a.name}?`, body: 'New session stops offering it. Sessions already running keep running.', confirm: 'Remove', danger: true }).then((ok) => ok && void onRemove())
+      }
+    >
+      Remove
+    </button>
   );
 }

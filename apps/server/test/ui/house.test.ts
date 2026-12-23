@@ -550,7 +550,10 @@ test('Settings → Hosts: a machine is added with the command it shows, then ren
     await page.keyboard.press('Escape');
   }
 
-  const act = (name: string, what: string) => row(name).getByRole('button', { name: what }).click();
+  const act = async (name: string, what: string) => {
+    await row(name).getByRole('button', { name: `Actions for ${name}` }).click();
+    await page.getByRole('menuitem', { name: what }).click();
+  };
   await act('attic', 'Rename…');
   await page.getByRole('textbox', { name: 'Name' }).fill('loft');
   await page.getByRole('button', { name: 'Rename', exact: true }).click();
@@ -659,21 +662,24 @@ test('Settings → Hosts: what keeps a machine out of step is said, and its agen
   await page.goto(url('#settings/hosts'), { waitUntil: 'domcontentloaded' });
   const far = page.locator('.house-hosts [data-host="far"]');
   await page.locator('.house-summary', { hasText: 'All in step.' }).waitFor();
-  await far.getByText('All in step with this one.').waitFor();
   assert.equal(await page.locator('.house-hosts [data-host="desk"]').getByText(/in step/).count(), 0);
-  assert.equal(await page.locator('.house-hosts [data-host="desk"]').getByRole('button', { name: 'Check agents' }).count(), 0, 'this one’s are in Settings → Agents');
+  assert.equal(await page.locator('.house-hosts [data-host="desk"]').getByRole('button').count(), 0, 'this one’s are in Settings → Agents');
 
   // An older CLI there: known once it's asked, and it says so by itself.
+  const checkAgents = async () => {
+    await far.getByRole('button', { name: 'Actions for far' }).click();
+    await page.getByRole('menuitem', { name: 'Check agents' }).click();
+  };
   writeFileSync(join(farBin, 'codex'), '#!/bin/sh\necho "codex 0.9.0"\n', { mode: 0o755 });
   try {
-    await far.getByRole('button', { name: 'Check agents' }).click();
+    await checkAgents();
     await far.getByText('Codex is older there: 0.9.0, and 1.0.0 here.').waitFor();
     await page.locator('.house-summary', { hasText: 'far needs attention.' }).waitFor();
     assert.equal(await far.getByText('All in step').count(), 0);
   } finally {
     copyFileSync(join(hub.dir, 'bin', 'codex'), join(farBin, 'codex'));
   }
-  await far.getByRole('button', { name: 'Check agents' }).click();
+  await checkAgents();
   await page.locator('.house-summary', { hasText: 'All in step.' }).waitFor();
   await page.context().close();
 
@@ -707,7 +713,9 @@ test('Settings → Hosts: what keeps a machine out of step is said, and its agen
   await old.reload({ waitUntil: 'domcontentloaded' });
   await old.locator('[data-host="far"]').getByText('Claude Code, Codex').waitFor();
   assert.equal(await old.getByText(/in step|needs attention/).count(), 0);
-  assert.equal(await old.getByRole('button', { name: 'Check agents' }).count(), 0);
+  await old.getByRole('button', { name: 'Actions for far' }).click();
+  await old.getByRole('menuitem', { name: 'Test' }).waitFor();
+  assert.equal(await old.getByRole('menuitem', { name: 'Check agents' }).count(), 0);
   await old.context().close();
 });
 

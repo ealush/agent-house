@@ -76,13 +76,13 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
           <label className="check">
             <input type="checkbox" switch="" disabled={busy || blocked} checked={choice.waiting} onChange={(e) => save({ ...choice, waiting: e.target.checked })} />
             <span>
-              <strong>Needs you</strong> <span className="hint">— an agent is waiting for input or permission</span>
+              Needs you <small>An agent waits for an answer or permission.</small>
             </span>
           </label>
           <label className="check">
             <input type="checkbox" switch="" disabled={busy || blocked} checked={choice.done} onChange={(e) => save({ ...choice, done: e.target.checked })} />
             <span>
-              <strong>Finished</strong> <span className="hint">— an agent completed a turn</span>
+              Finished <small>An agent completed a turn.</small>
             </span>
           </label>
           <label className="check">
@@ -94,10 +94,9 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
               onChange={(e) => save({ ...choice, preview: e.target.checked ? 'private' : 'full' })}
             />
             <span>
-              <strong>Hide what they say</strong> <span className="hint">— a lock screen shows only that a session needs you or finished</span>
+              Hide what they say <small>A lock screen shows only that a session needs you or finished.</small>
             </span>
           </label>
-          <p className="hint">{active ? 'Push is on for this device, even when ah is closed.' : 'Off for this device.'}</p>
         </>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}

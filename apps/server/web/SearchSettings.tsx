@@ -46,33 +46,31 @@ export function SearchSettingsPanel() {
 
   return (
     <div className="sec-card">
-      <h2>Search</h2>
-      <p className="hint">
-        Content search indexes this host's agent transcripts and side chats so Cmd-K and the search page can find what was said, not just session titles. The index
-        stays on this host, in the same database file as the chats themselves, and is only served to your signed-in devices.
-      </p>
+      <h2 className="sr-only">Search</h2>
       {error && <p className="panel-msg">{error}</p>}
       {!status && !error && <Loading className="panel-msg" />}
       {status && (
         <>
           <label className="search-toggle">
             <input type="checkbox" switch="" checked={status.enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
-            <span>Content search on this host</span>
+            <span>
+              Find what was said, not only titles
+              <small>Transcripts and side chats, indexed on this host only.</small>
+            </span>
           </label>
           {status.enabled ? (
             <>
               <p className="hint">
                 {status.building
                   ? `Indexing… ${status.sourcesIndexed} of ${status.sourcesKnown} sources so far, ${status.entries} entries.`
-                  : `${status.entries} entries indexed (${status.transcriptEntries} from transcripts, ${status.chatEntries} from chats) across ${status.sourcesIndexed} sources.`}
-                {status.lastBuiltAt ? ` Last pass ${clock(new Date(status.lastBuiltAt))}.` : ''}
+                  : `${status.entries.toLocaleString()} entries from ${status.sourcesIndexed.toLocaleString()} conversations${status.lastBuiltAt ? `, up to date at ${clock(new Date(status.lastBuiltAt))}` : ''}.`}
               </p>
               <button className="btn" disabled={busy} onClick={() => void rebuild()}>
                 Rebuild index
               </button>
             </>
           ) : (
-            <p className="hint">The index is deleted. Turning search back on rebuilds it from the transcripts and chats on this host.</p>
+            <p className="hint">The index is deleted. Turning this on builds it again.</p>
           )}
         </>
       )}
