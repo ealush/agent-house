@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// How wide a table's columns are (`TableBlock`): what each asks for while they all fit; past that,
 /// the short ones keep their width and the long ones share what's left, so a table of findings gives
