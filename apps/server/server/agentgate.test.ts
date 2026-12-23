@@ -424,3 +424,46 @@ test("Claude's code-paste sign-in reads as one at any width, hooks or not, with 
   assert.equal(readGate(talk, claude), null, 'its words in a reply above the prompt box');
   assert.equal(readGate(talk, claude, [], { hooked: true }), null);
 });
+
+// In a demo (2026-12-22) a busy worker whose folder was "sign-in-on-iphone-b5a1" waited on
+// "Needs you to sign in": the path was on its screen. Its folder, its branch, what you asked it and
+// what you're typing to it are an agent's own words, at work and at rest.
+const HR = '─'.repeat(64);
+const PLACES = ['~/code/orbit', '~/code/.worktrees/orbit/sign-in-on-iphone-b5a1', 'feature/login-page', 'log-in', 'fix/authorize_url'];
+const ASKED = ['Tidy the notes', 'Fix the login page', 'press enter to log in does nothing', 'type the code from the mail', 'Sign in: enter the token from https://acme.test/login', 'It says waiting for approval on https://acme.test/'];
+const AT_PROMPT: Record<string, (said: string, place: string, busy: boolean, draft: string) => string[]> = {
+  claude: (said, place, busy, draft) => [`❯ ${said}`, '⏺ Reading the page', ...(busy ? ['✻ Crafting… (12s · ↓ 1.2k tokens)'] : []), HR, `❯ ${draft}`, HR, `  ${place}`, `  ⏵⏵ auto mode on (shift+tab to cycle)${busy ? ' · esc to interrupt' : ''}`],
+  codex: (said, place, busy, draft) => [`› ${said}`, '• Reading the page', ...(busy ? ['• Working (12s • esc to interrupt)'] : []), HR, `› ${draft || 'Ask Codex to do anything'}`, HR, `  GPT-6.2-Sol default · ${place}`, '  ← for agents · ? for shortcuts'],
+  'codex, before its rules': (said, place, busy, draft) => [`› ${said}`, '• Reading the page', ...(busy ? ['• Working (12s • esc to interrupt)'] : []), `› ${draft || 'Ask Codex to do anything'}`, `  gpt-6.2-sol high · ${place}`],
+  gemini: (said, place, busy, draft) => [`  ${place}`, HR, `> ${said}`, busy ? '⣾ Generating...' : '  Done.', HR, `> ${draft}`, HR, `${busy ? 'esc to cancel' : '? for shortcuts'}       auto · Gemini 4 Neon · high`],
+};
+
+test("an agent's folder, its branch, your message and your draft are never a sign-in, at work or at rest", () => {
+  const taken: string[] = [];
+  for (const [agent, draw] of Object.entries(AT_PROMPT)) {
+    const gates = compileGates(DEFAULT_PRESETS.find((p) => p.id === agent.split(',')[0])!);
+    for (const said of ASKED) for (const place of PLACES) for (const busy of [true, false]) for (const draft of ['', ...ASKED, 'On the login page, type the code from the mail\n  and press enter to continue']) {
+      const tail = draw(said, place, busy, draft).join('\n').split('\n');
+      if (readGate(tail, gates)) taken.push(`${agent}, ${busy ? 'working' : 'at rest'}, in ${place}: “${said}”, typing “${draft}”`);
+    }
+  }
+  assert.equal(taken.length, 0, `${taken.length} taken for a sign-in, such as ${taken.slice(0, 3).join('; ')}`);
+});
+
+test("a path with sign-in in it, above a turn's own row, isn't a sign-in", () => {
+  const claude = compileGates(DEFAULT_PRESETS.find((p) => p.id === 'claude')!);
+  const demo = (said: string, row: string) => ['✻ Welcome to the demo agent', '  cwd: /home/me/code/.worktrees/orbit/sign-in-on-iphone-b5a1', '  scenario: none', `╭${'─'.repeat(50)}╮`, `│ > ${' '.repeat(47)}│`, `╰${'─'.repeat(50)}╯`, '  ? for shortcuts', `> ${said}`, row];
+  for (const said of ['/delegate 200', ...ASKED]) assert.equal(readGate(demo(said, '✻ Delegating… (171s · esc to interrupt)'), claude), null, said);
+  // The path alone, over a line that asks for something: no word of a sign-in on the screen.
+  assert.equal(readGate(['  ~/code/sign-in-on-iphone-b5a1', '  Name the release and enter the token', '  Press enter to continue'], none), null);
+  assert.equal(readGate(['  Log ~/code/orbit in', '  Enter the token', '  Press enter to continue'], none), null, 'nor two words with a path between them');
+  // The same screen that does say it's a sign-in still is one, whatever its folder; so is one with a spinner of its own.
+  assert.equal(readGate(['  ~/code/sign-in-on-iphone-b5a1', '  Log in to Acme', '  Enter the token', '  Press enter to continue'], none)?.gate.input, 'Enter the token');
+  assert.equal(readGate(['  Sign in at https://acme.test/device', '⠙ Waiting for approval... (12s · esc to cancel)'], none)?.gate.kind, 'signin');
+  // Only a link says so: still read.
+  assert.equal(readGate(['  Open https://acme.test/login', '  Press esc to cancel'], none)?.gate.kind, 'signin');
+  // Nor does the message that asked for it, over a screen that closes with a rule: that's no long draft.
+  for (const way of ['  https://acme.test/device', '  JUC6-GKWC4']) assert.equal(readGate([HR, '> log me in', '  Finish signing in via your browser', way, HR, '  Press esc to cancel'], none)?.gate.kind, 'signin', way);
+  // A turn that ended above it doesn't hide a sign-in that came after.
+  assert.equal(readGate(['• Working (12s • esc to interrupt)', ...CODEX_DEVICE], none)?.gate.code, 'JUC6-GKWC4');
+});
