@@ -44,9 +44,9 @@ function Item({ a, close }: { a: MenuAction; close: () => void }) {
 }
 
 /** A line with a second level: a flyout beside it, or (a phone's sheet, `into`) the sheet turns to it. */
-function Sub({ e, close, into }: { e: MenuSub; close: () => void; into?: (id: string) => void }) {
+function Sub({ e, close, into, left }: { e: MenuSub; close: () => void; into?: (id: string) => void; left?: boolean }) {
   const line = (
-    <MenuItem id={e.id} textValue={e.label} shouldCloseOnSelect={false} className="ah-item" data-sub={e.id} {...(into ? { onAction: () => into(e.id) } : {})}>
+    <MenuItem id={e.id} textValue={e.label} shouldCloseOnSelect={false} className="ah-item" data-sub={e.id} data-left={left ? '' : undefined} {...(into ? { onAction: () => into(e.id) } : {})}>
       {e.icon}
       <span className="grow">{e.label}</span>
       <Icon name="chevron-right" size={14} />
@@ -56,7 +56,7 @@ function Sub({ e, close, into }: { e: MenuSub; close: () => void; into?: (id: st
   return (
     <SubmenuTrigger>
       {line}
-      <Popover className="ah-menu-popover" data-sub="" offset={-2} crossOffset={-6} containerPadding={8}>
+      <Popover className="ah-menu-popover" data-sub="" placement={left ? 'left top' : 'right top'} offset={-2} crossOffset={-6} containerPadding={8}>
         <Menu className="menu ah-menu" onClose={close}>
           {entries(e.sub, close)}
         </Menu>
@@ -65,9 +65,9 @@ function Sub({ e, close, into }: { e: MenuSub; close: () => void; into?: (id: st
   );
 }
 
-function entries(items: MenuEntry[], close: () => void, into?: (id: string) => void): ReactNode {
+function entries(items: MenuEntry[], close: () => void, into?: (id: string) => void, left?: boolean): ReactNode {
   return items.map((e, i) => {
-    if ('sub' in e) return <Sub key={e.id} e={e} close={close} into={into} />;
+    if ('sub' in e) return <Sub key={e.id} e={e} close={close} into={into} left={left} />;
     if ('separator' in e) return <Separator key={`sep-${i}`} className="menu-sep" />;
     if ('section' in e)
       return (
@@ -109,6 +109,9 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
   const level = useLevels(items);
   // Beside its row: down from the row's top, or near the window's foot up from its bottom.
   const low = !!beside && open && (trigger.current?.getBoundingClientRect().bottom ?? 0) > innerHeight / 2;
+  // A second level opens to the right, or to the left where the window ends; its line's arrow points there.
+  const at = open && !sheet ? trigger.current?.getBoundingClientRect() : undefined;
+  const left = !!at && (beside ? at.right + 260 : align === 'end' ? at.right : at.left + 260) + 260 > innerWidth;
   // The sheet keeps the first level's height when it turns, so the way back is always in one place;
   // a longer list scrolls under it.
   const tall = useRef(0);
@@ -182,7 +185,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     );
   const menu = (
     <Menu ref={body} aria-label={label} className={`menu ah-menu ${className}`} autoFocus="first" onClose={close}>
-      {entries(items, close)}
+      {entries(items, close, undefined, left)}
     </Menu>
   );
   return (

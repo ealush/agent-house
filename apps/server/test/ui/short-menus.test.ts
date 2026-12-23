@@ -91,6 +91,12 @@ test('desktop: a second level opens and closes from the keyboard, and Escape the
   assert.equal(await page.evaluate(() => document.activeElement!.getAttribute('aria-haspopup')), 'menu', 'a screen reader hears that there is more');
   await page.keyboard.press('ArrowRight');
   await menus(2);
+  // At the window's right end the level opens to the left, and the arrow points there.
+  const side = await page.evaluate(() => {
+    const [one, two] = [...document.querySelectorAll('[role=menu]')].map((m) => m.getBoundingClientRect());
+    return { opens: two.left < one.left ? 'left' : 'right', arrow: getComputedStyle(document.querySelector('[role=menuitem][data-sub] > svg:last-child')!).scale === '-1 1' ? 'left' : 'right' };
+  });
+  assert.deepEqual(side, { opens: 'left', arrow: 'left' });
   await on(/^(Terminal|Diff|Files)/);
   await page.keyboard.press('ArrowLeft');
   await menus(1);
@@ -149,6 +155,7 @@ test("a sidebar row's menu has the same shape", { skip, timeout: 60_000 }, async
   const { first, all } = await menuEntries(page);
   assert.ok(first.length <= 10, `${first}`);
   assert.deepEqual(first.slice(0, 5), ['Open', 'Rename session', 'Fork session…', 'Send to…', 'Pin']);
+  assert.deepEqual([first.length, all.length], [9, 9], 'nine lines fit: nothing is a step further');
   assert.equal(first.at(-1), 'Terminate session');
   for (const item of ['Terminal', 'Open in new tab', 'Copy link']) assert.ok(all.includes(item), `${item}: ${all}`);
   assert.deepEqual(errors, []);
