@@ -1,0 +1,235 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { Ask, Win } from './api.ts';
+import { lastPress } from './pointer.ts';
+
+// A key pressed before you could have read a question never answers it. Keys come in bursts (held down,
+// pressed twice, words being typed): a burst that began before the question was on screen, or before the
+// keyboard was on it, still belongs to what came before, however many presses it has. A pause ends it.
+// A press of the mouse or a finger is always a new one: you aimed at what's there.
+
+/** A burst is over once nothing was pressed for this long: longer than a key's repeat takes to start. */
+export const PAUSE_MS = 600;
+
+let began = Infinity;
+let last = -Infinity;
+/** What was pressed: a mouse or a finger, on its choice; a digit, which names its choice; or a key that
+ *  presses whatever the keyboard is on. */
+let by: 'pointer' | 'digit' | 'key' = 'key';
+let repeat = false;
+
+/** Keys with a name that act or write as a letter does: 'Process' and 'Unidentified' are what an input
+ *  method and a phone's keyboard say instead of the letter. */
+const WRITES = new Set(['Enter', 'Backspace', 'Delete', 'Process', 'Unidentified', 'Dead']);
+
+/** What a key says: letters, digits, Enter and Space act or type; arrows, Tab and Escape only move you. */
+export function pressed(key: string, at: number, repeating = false): void {
+  if (key.length !== 1 && !WRITES.has(key)) return;
+  // A repeating key goes on with what it began, however late its first repeat; one held since before
+  // anything here was pressed is older than any question.
+  if (repeating) began = last === -Infinity ? -Infinity : began;
+  else if (at - last > PAUSE_MS || began === Infinity) began = at;
+  last = at;
+  by = /^\d$/.test(key) ? 'digit' : 'key';
+  repeat = repeating;
+}
+
+/** What's written changed, by whatever means: words composed, pasted, cut, dictated, corrected. */
+export function edited(at: number): void {
+  if (at - last > PAUSE_MS || began === Infinity) began = at;
+  last = at;
+  by = 'key';
+}
+
+export function pointed(at: number): void {
+  began = at;
+  last = -Infinity;
+  by = 'pointer';
+  repeat = false;
+}
+
+/**
+ * Whether what was just pressed may answer something on screen since `shown`. A finger is on its choice
+ * and needs no more than that (the keyboard comes to the card because of it, after it). A digit needs
+ * the keyboard to have been in the card (`came`), and Enter and Space on that very choice (`landed`).
+ */
+export function mayAnswer(shown: number, came = shown, landed = came): boolean {
+  return !repeat && began >= (by === 'pointer' ? shown : by === 'digit' ? Math.max(shown, came) : Math.max(shown, came, landed));
+}
+
+/** The key press being handled now, if one is. */
+let handling: number | null = null;
+
+/** When the keyboard lands somewhere: now, or, moved by a key being handled, at that key. */
+export const landing = (): number => handling ?? performance.now();
+
+/** When a dialog last gave the keyboard back that way. */
+let back = -Infinity;
+
+/**
+ * A dialog left by a key gives the keyboard back at once, sooner than you can see where it went (letGo.ts).
+ * What's pressed right after goes on with that key, which is older than where the keyboard lands: until a
+ * pause it answers nothing there. Say it before the keyboard goes back.
+ */
+export function left(): void {
+  back = landing();
+  began = back - 1;
+  last = performance.now();
+  by = 'key';
+  repeat = false;
+}
+
+/** The question a session is at: the host's fingerprint of it, else (an older host) its words. A sign-in is
+ *  what you answer it with: the words around that move as it waits ("Waiting…", its dots), and it's still the same one. */
+export const nameOf = (w: Pick<Win, 'ask' | 'askId'> | undefined): string | null => {
+  const ask = w?.ask;
+  if (!ask) return null;
+  if (ask.gate?.kind === 'signin') return JSON.stringify([ask.gate, ask.options?.map((o) => [o.key, o.label])]);
+  return w.askId ?? JSON.stringify([ask.text, ask.options, ask.questions, ask.dialog?.question]);
+};
+
+/** Since when this part of the page has shown the question the session is at now; -Infinity with none. */
+export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
+  const seen = useRef<{ ask: string | null; at: number }>({ ask: null, at: -Infinity });
+  const ask = nameOf(w);
+  if (seen.current.ask !== ask) seen.current = { ask, at: ask === null ? -Infinity : performance.now() };
+  return seen.current.at;
+}
+
+/** A card that opens by itself, or asks something else than it did, takes no press for the first 400 ms it
+ *  stands: it came under a finger that was after something else, or pressed twice. */
+export const SETTLE_MS = 400;
+
+/** The request you last pressed something in, whichever card it stood in: that card may have gone since. */
+let usedIn: string | null = null;
+const requestOf = (w: Win | undefined) => (w?.ask ? `${w.uid} ${nameOf(w)}` : null);
+const wasUsed = (w: Win | undefined) => usedIn !== null && usedIn === requestOf(w);
+
+/**
+ * Whether a session now asks the next part of what it asked before. Nothing names a question over its parts,
+ * so everything that can must agree: the session, its turn, how many parts, and one more of them answered.
+ * If one doesn't, or isn't known, it's another request. The look back, which sends it all, is no part.
+ */
+export const nextPart = (was?: Win, now?: Win): boolean => {
+  const [a, b] = [was?.ask?.dialog, now?.ask?.dialog];
+  return !!a && !!b && was!.uid === now!.uid && !!now!.turnSince && was!.turnSince === now!.turnSince && b.total === a.total && b.answered === a.answered + 1;
+};
+
+/**
+ * That rule for one card, made `inert` while `held`; tell it with `used` when you press something in it.
+ * `itself`: it opened by itself. `before`: what it asked when it last stood here.
+ * The next part of a question you answered counts from your last press, however late it comes: nothing is
+ * sent before the look back, so a wrong pick there can be put right. One answered elsewhere came unasked.
+ */
+export function useSettling(w: Win | undefined, itself: boolean, before?: Win): { asked: number; held: boolean; used: () => void } {
+  const asked = useAskShown(w);
+  // Counted, so one that changes again while it waits waits from then.
+  const [wait, setWait] = useState(itself ? 1 : 0);
+  const [was, setWas] = useState({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w) });
+  const now = useRef(w);
+  now.current = w;
+  if (asked !== was.at) {
+    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w) });
+    // The host's name for a request stays when its screen is only drawn again. An older host has none, and there
+    // the words may change under your eyes: only once you used it.
+    if (w?.askId || wasUsed(was.by)) setWait(wait + 1);
+  }
+  const part = was.part;
+  // Before it's drawn: a part that comes late enough is never seen taking no press.
+  useLayoutEffect(() => {
+    if (!wait) return;
+    const stood = performance.now();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      const left = (part ? lastPress() : stood) + SETTLE_MS - performance.now();
+      if (left <= 0) setWait(0);
+      else t = setTimeout(look, left);
+    };
+    look();
+    return () => clearTimeout(t);
+  }, [wait, part]);
+  const [used] = useState(() => () => void (usedIn = requestOf(now.current)));
+  return { asked, held: !!wait, used };
+}
+
+/** For a plain Approve or Deny. The session works between two prompts, so its button goes and comes back
+ *  new; a second Enter on that one would answer a prompt nobody read. Should a host ever go straight
+ *  from one prompt to the next, the button would stay, and so would a key held on it. A dialog left by
+ *  Escape may put the keyboard back on it (`left`). */
+export function useMayAnswer(w: Pick<Win, 'ask' | 'askId'> | undefined): () => boolean {
+  const shown = useAskShown(w);
+  return () => mayAnswer(shown, back);
+}
+
+/** Whether a message sent now would answer the question: one of its keys alone ("2", "y"), or any words
+ *  where it has neither choices nor a form. Anything else waits in the queue until it's answered. */
+export function answersAsk(ask: Ask, text: string): boolean {
+  const typed = text.trim().toLowerCase();
+  if (ask.options?.length) return ask.options.some((o, i) => o.key === typed || (o.key.startsWith('nav:') && String(i + 1) === typed));
+  return ask.kind !== 'choice' && !ask.gate;
+}
+
+/** How long after a finger, a button or a key is let go its click may still come. */
+const CLICK_MS = 400;
+
+export function listen(target: EventTarget): void {
+  // Space or Enter from its press until just after it's let go: a click in that time is its own. Space
+  // clicks as it's let go, which may be long after the question it was pressed for is gone.
+  let held: { key: string; began: number; repeat: boolean; up?: number } | null = null;
+  target.addEventListener('keydown', (event) => {
+    const e = event as KeyboardEvent;
+    pressed(e.key, e.timeStamp, e.repeat);
+    // With Command down macOS never says a key was let go, and such a key clicks nothing.
+    if ((e.key === ' ' && !(e.repeat && held?.key === ' ')) || e.key === 'Enter') held = e.metaKey ? null : { key: e.key, began, repeat };
+    handling = e.timeStamp;
+    // Over once every listener has had it; the timer is for one that stops it on its way.
+    setTimeout(() => handling === e.timeStamp && (handling = null));
+  }, true);
+  target.addEventListener('keydown', () => (handling = null));
+  target.addEventListener('keyup', (event) => {
+    const was = held;
+    if (!was || (event as KeyboardEvent).key !== was.key) return;
+    was.up = event.timeStamp;
+    setTimeout(() => held === was && (held = null));
+  }, true);
+  // The window left with a key down: its release is told elsewhere.
+  target.addEventListener('blur', () => (held = null));
+  let down = false;
+  let lifted: ReturnType<typeof setTimeout> | undefined;
+  const over = () => {
+    clearTimeout(lifted);
+    down = false;
+  };
+  target.addEventListener('pointerdown', (e) => {
+    clearTimeout(lifted);
+    down = true;
+    pointed(e.timeStamp);
+  }, true);
+  // A press that ends without a click (a scroll, a drag, words selected) is over too.
+  target.addEventListener('pointerup', () => {
+    clearTimeout(lifted);
+    lifted = setTimeout(over, CLICK_MS);
+  }, true);
+  target.addEventListener('pointercancel', over, true);
+  // Only text says how it changed (a ticked box doesn't). While a finger is down it's the finger's doing:
+  // leaving the field finishes the word.
+  target.addEventListener('input', (e) => {
+    if (!down && (e as InputEvent).inputType) edited(e.timeStamp);
+  }, true);
+  target.addEventListener('click', (e) => {
+    if (down) {
+      // Its label's or its button's own click comes in the same breath, and is the same press.
+      clearTimeout(lifted);
+      lifted = setTimeout(over);
+    } else if (held && (held.up === undefined || e.timeStamp - held.up <= CLICK_MS)) {
+      ({ began } = held);
+      by = 'key';
+      // Enter clicks again with every repeat; Space only once, however long it was down.
+      repeat = held.key === 'Enter' && held.repeat;
+    } else if (handling === null) {
+      // Neither a pointer's nor a key's: a screen reader's press, one of its own.
+      pointed(e.timeStamp);
+    }
+  }, true);
+}
+
+if (typeof window !== 'undefined') listen(window);

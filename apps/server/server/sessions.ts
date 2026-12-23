@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
-import { captureHistory, capturePane, listWindows, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
+import { captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -18,7 +18,7 @@ import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
@@ -156,6 +156,8 @@ export { continuedOf, type Continued };
 export type Ask = {
   kind: 'command' | 'tool' | 'question' | 'screen' | 'choice';
   text: string;
+  /** Read off the screen: whether the beginning of `text` may be missing (it had scrolled away). */
+  cut?: boolean;
   /** `choice`: the agent's multiple-choice questions (Claude's AskUserQuestion), answerable from the GUI. */
   questions?: Question[];
   /** A numbered picker on screen ("1. Yes / 2. Yes, don't ask again / 3. No"); each one is a key to type. */
@@ -171,15 +173,37 @@ export type Ask = {
   dialog?: ScreenQuestion;
 };
 
+/** What the end of the screen asks, for an agent whose hooks don't say. */
+function asksOnScreen(tail: string[]): Ask {
+  const { context, cut } = promptAbove(tail);
+  return { kind: 'screen', text: context, cut };
+}
+
 /**
  * A short, stable fingerprint of what a waiting session asks: the same prompt on screen
  * gives the same id, a change to its substantive text or choices a new one. Display
- * countdowns and progress rows aren't part of the question. Opaque to clients.
+ * countdowns and progress rows aren't part of the question, nor is what's ticked in it or
+ * where its cursor is. `asked`: the questions the agent's hook gave, whatever the screen shows
+ * of them. Opaque to clients.
  */
-export function askFingerprint(ask: Ask | null): string | null {
+export function askFingerprint(ask: Ask | null, asked?: Question[]): string | null {
   if (!ask) return null;
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
-  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}`).digest('hex').slice(0, 16);
+  const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
+  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}${rows && `\u0000${rows}`}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * The rows an answer's numbers stand for. The hook's questions, all of them, when the one on
+ * screen is theirs: they stay the same while it's answered and however small the pane is.
+ * Else the rows on screen, which are read whole or not at all (parseQuestionDialog). Without
+ * spaces and with the line under each: a narrower pane wraps a label into it.
+ */
+function askRows({ questions, dialog }: Ask, asked = questions): string {
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  const theirs = asked?.length && (!dialog || asked.some((q) => bare(q.question) === bare(dialog.question)));
+  const shown = theirs ? asked : dialog ? [dialog] : [];
+  return shown.map((q) => [q.question, ...q.options.map((o) => `${o.label}${o.description ?? ''}`)].map(bare).join('\u0001')).join('\u0002');
 }
 
 /**
@@ -411,7 +435,7 @@ export type StatusInput = {
   viewers: number;
   idleAfter: number;
   /** Hook state, only when the hooked agent is still the one running. */
-  hook: { state: string; at: number } | null;
+  hook: { state: string; at: number; /** When a turn last ended; none has without it. */ doneAt?: number } | null;
   /** True when a terminal rule says the agent is asking something (non-hooked agents). */
   screenWaiting: boolean;
   /** A question dialog is drawn: unambiguous, so it needs no quiet period. */
@@ -438,13 +462,15 @@ export function computeStatus(s: StatusInput): { status: Status; source: WindowV
   const quiet = s.quiet ?? outputQuiet(s.now, s.activity, s.idleAfter);
   const unread = (t: number) => t > s.seen && s.viewers === 0;
   if (s.hook) {
-    const { state, at } = s.hook;
+    const { state, at, doneAt = 0 } = s.hook;
     if (state === 'waiting') return { status: 'waiting', source: 'hook' };
     // An interrupted turn may never send Stop; long silence overrides "working".
     if (state === 'working') return { status: s.toolRunning || s.now - Math.max(s.activity, at) < 30 ? 'busy' : unread(s.activity) ? 'attention' : 'idle', source: 'hook' };
     // A finished turn stays finished: trailing tmux output is the TUI repainting
     // its idle screen, not more work (its next turn opens with a fresh hook).
-    if (state === 'done' || state === 'idle') return { status: unread(at) ? 'attention' : 'idle', source: 'hook' };
+    if (state === 'done') return { status: unread(at) ? 'attention' : 'idle', source: 'hook' };
+    // Started, cleared or resumed: that itself is nothing to read. An answer from before it is.
+    if (state === 'idle') return { status: unread(doneAt) ? 'attention' : 'idle', source: 'hook' };
   }
   if (s.dialog || (quiet && s.screenWaiting)) return { status: 'waiting', source: 'screen' };
   if (s.toolRunning) return { status: 'busy', source: 'activity' };
@@ -727,6 +753,8 @@ const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' :
  * the input lock's waits inside it, so queueing here can't hold that lock up.)
  */
 let reading: Promise<unknown> = Promise.resolve();
+/** The tmux server whose windows the registry has: the last finished read's (its pid; 0 before the first). */
+let lastRead = 0;
 
 export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set()): Promise<WindowView[]> {
   const run = reading.then(() => readWindows(config, viewerMap, registry, launching));
@@ -736,6 +764,8 @@ export function buildWindows(config: Config, viewerMap: Map<string, string[]>, r
 
 async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>): Promise<WindowView[]> {
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
+  const server = serverSeen().pid;
+  const sameServer = server > 0 && server === lastRead;
   const procs = await withArgv(tree, raw.map((w) => w.panePid));
   const forkCounts = new Map<string, number>();
   for (const r of registry.all()) {
@@ -820,7 +850,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         viewers,
         idleAfter: config.idleAfter,
         quiet,
-        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: w.hookAt } : null,
+        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: w.hookAt, doneAt: w.doneAt } : null,
         screenWaiting: asks,
         dialog,
         // Codex's own row says whether a turn runs; a shell under it without one is a background
@@ -832,7 +862,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let uid = w.uid;
       if (!uid && (launching.has(w.windowId) || [...launching].some((x) => !x.startsWith('@')))) return null;
       if (!uid) {
-        uid = registry.freshId();
+        // One a running session is in keeps that session's uid: a new one would end the session,
+        // and its conversation and queue with it.
+        uid = registry.inWindow(w, sameServer) ?? registry.freshId();
         await setWindowOption(w.windowId, '@ah-uid', uid).catch(() => {});
       }
       alive.add(uid);
@@ -868,7 +900,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           ...(gate.accept ? { trust: { accept: gate.accept } } : {}),
         };
       } else if (status === 'waiting') {
-        ask = hooked ? (hookAsk ?? { kind: 'question', text: 'Waiting for your input' }) : { kind: 'screen', text: tail.slice(-4).join('\n') };
+        ask = hooked ? (hookAsk ?? { kind: 'question', text: 'Waiting for your input' }) : asksOnScreen(tail);
         if (agent && isQuestionDialog(tail)) {
           // Answered from the questions, never by its first row's digit. The hook's
           // full set answers in one go while the dialog is untouched; otherwise the
@@ -879,7 +911,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         } else if (agent) {
           const picker = parsePicker(tail);
           // What the picker is about (the command, a dialog's summary) beats the hook's one-liner.
-          if (picker) ask = { ...ask, options: picker.options, text: picker.context || ask.text };
+          if (picker) ask = { ...ask, options: picker.options, text: picker.context || ask.text, cut: picker.cut };
         }
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
@@ -939,7 +971,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ask,
         // Approve / Deny type the preset's keys: never into a sign-in or trust screen.
         answerable: status === 'waiting' && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
-        askId: status === 'waiting' ? askFingerprint(ask) : null,
+        askId: status === 'waiting' ? askFingerprint(ask, hookAsk?.questions) : null,
         viewers,
         devices,
         activity: w.activity,
@@ -978,6 +1010,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
     }),
   );
   registry.reconcile(alive);
+  lastRead = server;
   screenAudit.sweep(waitingEpisodes);
   // Screens of dead windows never change again; drop their clocks.
   const liveIds = new Set(raw.map((w) => w.windowId));
