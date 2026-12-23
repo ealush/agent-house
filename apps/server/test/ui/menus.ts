@@ -18,13 +18,15 @@ export async function menuEntries(page: Page): Promise<{ first: string[]; behind
     page.locator('[role=menu]').last().evaluate((m) => [...m.querySelectorAll<HTMLElement>('[role^=menuitem]:not(.menu-back)')].map((e) => ({ level: 'sub' in e.dataset, name: (e.getAttribute('aria-label') ?? e.querySelector('.grow')?.textContent ?? e.textContent ?? '').trim() })));
   const lines = await read();
   const behind: Record<string, string[]> = {};
+  // The page may hold a menu of its own beside this one (a side panel's): back means as many as before.
+  const open = await page.locator('[role=menu]').count();
   for (const l of lines.filter((x) => x.level)) {
     await openLevel(page, l.name);
     behind[l.name] = (await read()).map((x) => x.name);
     const back = page.locator('.menu-back');
     if (await back.count()) await press(page, back);
     else await page.keyboard.press('ArrowLeft');
-    await page.waitForFunction((n) => document.querySelectorAll('[role=menu]').length === n && !document.querySelector('.menu-back'), 1);
+    await page.waitForFunction((n) => document.querySelectorAll('[role=menu]').length === n && !document.querySelector('.menu-back'), open);
   }
   return { first: lines.map((l) => l.name), behind, all: [...lines.filter((l) => !l.level).map((l) => l.name), ...Object.values(behind).flat()] };
 }
