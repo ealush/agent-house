@@ -95,8 +95,8 @@ export class Gate {
     if (!this.known(host)) return { ok: false, status: 421, reason: 'host not allowed' };
     if (this.isServeHost(host)) {
       const who = req.headers['tailscale-user-login'];
-      if (!this.tailnet?.owner) return { ok: false, status: 503, reason: 'tailscale identity unavailable' };
-      if (who !== this.tailnet.owner) return { ok: false, status: 403, reason: 'this ah belongs to another Tailscale user' };
+      if (!this.tailnet?.owner) return { ok: false, status: 503, reason: "this ah can't tell whose device this is: Tailscale isn't running or signed in on its machine" };
+      if (who !== this.tailnet.owner) return { ok: false, status: 403, reason: 'this ah belongs to another Tailscale user: sign in to Tailscale on this device as the user its machine is signed in as' };
       return { ok: true, via: 'serve' };
     }
     return { ok: true, via: 'local' };
