@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
+import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -17,7 +18,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -30,8 +31,8 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
     status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
     activity: title === more.used ? now + 60 : one.activity,
-    busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : null,
-    ask: status === 'waiting' ? { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] } : null,
+    busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
+    ask: status !== 'waiting' ? null : more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] },
   }));
   return state;
 }
@@ -242,6 +243,108 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     // Enter opens it, and lands on its title: a second Enter gives no answer.
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement?.classList.contains('card-title') && document.activeElement.textContent === 'Two');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('phone: the next part of a question counts from your last tap, another request from when it stands', async () => {
+    const part = (n: number, total = 3) => ({ question: `Part ${n + 1}: which one?`, multiSelect: false, options: [{ label: `First of ${n + 1}` }, { label: `Second of ${n + 1}` }], total, answered: n });
+    const asks = (dialog: ReturnType<typeof part>) => ({ dialog: { A: dialog } });
+    const start = async (first: More = {}) => {
+      const o = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting' }, { ...asks(part(0)), ...first });
+      const box = (await o.page.locator('.ask-row', { hasText: 'First of 1' }).boundingBox())!;
+      // Not on a text: only where the finger is counts. Both parts have an answer there.
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const tap = () => o.page.touchscreen.tap(at.x, at.y);
+      const under = () => o.page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).some((e) => e.closest('.ask-row, .ask-option')), at);
+      /** The session asks this now; whether its card took no press as it first stood there. */
+      const next = (sessions: Record<string, Status>, more: More, words: string) => o.page.evaluate(async ({ s, words }) => {
+        (window as unknown as { push: (s: unknown) => void }).push(s);
+        while (!document.querySelector('.need-open')?.textContent?.includes(words)) await new Promise(requestAnimationFrame);
+        return document.querySelector('.need-open')!.hasAttribute('inert');
+      }, { s: stateOf(sessions, more), words });
+      return { ...o, tap, under, next };
+    };
+
+    // Two taps in a row are one answer, with a host that's quick, one that answers between them, and a slow one.
+    for (const [gap, host] of [[80, 10], [150, 10], [250, 10], [250, 150], [80, 600], [250, 600]]) {
+      const { ctx, page, errors, sent, tap, next, under } = await start();
+      await tap();
+      const first = Date.now();
+      await until(() => sent.length === 1, 'the first answers');
+      const arrives = page.waitForTimeout(Math.max(0, host - (Date.now() - first))).then(() => next({ A: 'waiting' }, asks(part(1)), 'Part 2'));
+      await page.waitForTimeout(Math.max(0, gap - (Date.now() - first)));
+      await tap();
+      await arrives;
+      assert.ok(await page.evaluate(() => document.querySelector('.need-open')!.textContent!.includes('Part 2')));
+      await page.locator('.need-open:not([inert])').waitFor();
+      assert.ok(await under(), 'an answer is where the finger was');
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 1, `taps ${gap} ms apart, the next part after ${host} ms: only the first answers`);
+      // The next tap, meant for this part, does.
+      await tap();
+      await until(() => sent.length === 2, 'and the next one answers the part you see');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+
+    // Another request that looks like the next part: a second tap meant for the first answers nothing, however late it stands there.
+    const others: Array<[string, Record<string, Status>, More, string, More?]> = [
+      ['another session, whose question was half answered elsewhere', { A: 'idle', B: 'waiting' }, { dialog: { B: { ...part(1), question: 'B asks part 2?' } } }, 'B asks part 2?'],
+      ['the same session, a new question of as many parts', { A: 'waiting' }, { dialog: { A: { ...part(0), question: 'Something else?' } } }, 'Something else?'],
+      ['the same session a turn later, half answered elsewhere', { A: 'waiting' }, { dialog: { A: { ...part(1), question: 'A later part 2?' } }, turn: now }, 'A later part 2?'],
+      ['a part from an older host, which doesn’t name the turn', { A: 'waiting' }, { ...asks(part(1)), turn: null }, 'Part 2', { turn: null }],
+    ];
+    for (const [what, sessions, more, words, first] of others) {
+      const { ctx, page, errors, sent, tap, next, under } = await start(first);
+      await tap();
+      await until(() => sent.length === 1, 'the first answers');
+      // Past the 400 ms from the tap: only from when it stands does it still wait.
+      await page.waitForTimeout(450);
+      assert.equal(await next(sessions, more, words), true, `${what}: takes no press at first`);
+      await page.waitForTimeout(100);
+      await tap();
+      await page.locator('.need-open:not([inert])').waitFor();
+      // Asked now: nothing is under a finger while the card takes no press.
+      assert.ok(await under(), 'an answer is where the finger was');
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 1, `${what}: not answered by it`);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+    // And right after the tap, as a double tap finds it.
+    {
+      const { ctx, page, sent, tap, next } = await start();
+      await tap();
+      await until(() => sent.length === 1, 'the first answers');
+      await next({ A: 'idle', B: 'waiting' }, { dialog: { B: part(1) } }, 'Part 2');
+      await page.waitForTimeout(150);
+      await tap();
+      await page.locator('.need-open:not([inert])').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(sent.length, 1, 'the second of two taps answers no other session');
+      await ctx.close();
+    }
+
+    // However late the part comes: 400 ms after your tap it takes the next at once, and the keyboard has a place.
+    const { ctx, page, errors, sent, tap, next } = await start();
+    await tap();
+    await until(() => sent.length === 1, 'answered');
+    await page.waitForTimeout(450);
+    assert.equal(await next({ A: 'waiting' }, asks(part(1)), 'Part 2'), false, 'the next part waits for nothing');
+    await tap();
+    await until(() => sent.length === 2, 'so a tap answers it at once');
+    // The look back sends it all, and another request can't be taken back: both wait from when they stand.
+    await page.waitForTimeout(450);
+    assert.equal(await next({ A: 'waiting' }, { asks: { A: 'Ready to submit your answers?' } }, 'Ready to submit'), true, 'the look back');
+    await tap();
+    await page.locator('.need-open:not([inert])').waitFor();
+    await page.locator('.need-open .ask-option').tap();
+    await until(() => sent.length === 3, 'sent');
+    await page.waitForTimeout(450);
+    assert.equal(await next({ A: 'waiting' }, asks(part(0)), 'Part 1'), true, 'another question, at its first part');
+    await page.locator('.need-open:not([inert])').waitFor();
+    assert.equal(sent.length, 3, 'the tap on the look back before it could be read sent nothing');
     assert.deepEqual(errors, []);
     await ctx.close();
   });

@@ -628,8 +628,22 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
 /** One thing that waits on you: as a line (its mark, title, question and time), and as its card. */
 type Need = { key: string; /** The session that asks: it can ask again in the same card. */ asks?: Win; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
 
-/** How long a card that took another's place, or changed after you used it, takes no press: it moved under your finger. Keys are askGuard.ts's. */
+/**
+ * How long a card that took another's place, or changed after you used it, takes no press: it moved under
+ * your finger. Counted from when it stands; the next part of the same question from your last press, however
+ * late it comes: nothing is sent before the look back, so a wrong pick there can be put right. Keys are askGuard.ts's.
+ */
 const SETTLE_MS = 400;
+
+/**
+ * Whether a session now asks the next part of what it asked before. Nothing names a question over its parts,
+ * so everything that can must agree: the session, its turn, how many parts, and one more of them answered.
+ * If one doesn't, or isn't known, it's another request. The look back, which sends it all, is no part.
+ */
+const nextPart = (was?: Win, now?: Win) => {
+  const [a, b] = [was?.ask?.dialog, now?.ask?.dialog];
+  return !!a && !!b && was!.uid === now!.uid && !!now!.turnSince && was!.turnSince === now!.turnSince && b.total === a.total && b.answered === a.answered + 1;
+};
 
 /**
  * Which cards are open: the ones you opened, and always at least the first. An open card stays open
@@ -698,19 +712,36 @@ function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?
   const landed = useRef(-Infinity);
   // Counted, so one that changes again while it waits waits from then.
   const [wait, setWait] = useState(settle ? 1 : 0);
-  const [was, setWas] = useState(asked);
+  const [was, setWas] = useState({ at: asked, by: asks, part: false });
   // Only after you did something in it: a screen that redraws under your eyes takes your next press as before.
   const used = useRef(false);
-  if (asked !== was) {
-    setWas(asked);
+  if (asked !== was.at) {
+    setWas({ at: asked, by: asks, part: nextPart(was.by, asks) });
     if (used.current) setWait(wait + 1);
     used.current = false;
   }
+  // Your last press, on the card or, while it takes none, where it is.
+  const press = useRef(-Infinity);
   useEffect(() => {
+    const on = () => void (press.current = performance.now());
+    const kinds = ['pointerdown', 'pointerup', 'keydown'] as const;
+    kinds.forEach((k) => window.addEventListener(k, on, { capture: true, passive: true }));
+    return () => kinds.forEach((k) => window.removeEventListener(k, on, { capture: true }));
+  }, []);
+  const part = was.part;
+  // Before it's drawn: a part that comes late enough is never seen taking no press.
+  useLayoutEffect(() => {
     if (!wait) return;
-    const t = setTimeout(() => setWait(0), SETTLE_MS);
+    const stood = performance.now();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      const left = (part ? press.current : stood) + SETTLE_MS - performance.now();
+      if (left <= 0) setWait(0);
+      else t = setTimeout(look, left);
+    };
+    look();
     return () => clearTimeout(t);
-  }, [wait]);
+  }, [wait, part]);
   const waited = useRef(false);
   useEffect(() => {
     if (waited.current && !wait) onSettled();
