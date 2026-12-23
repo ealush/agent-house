@@ -9,6 +9,8 @@ import { WebSocket, type RawData } from 'ws';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { peerUrlAllowed } from './peerUrl.ts';
+import { tailscaleBin } from './tailscale.ts';
 
 /**
  * Tokens other hosts issued to us (`ah auth token <name>` on the peer, then
@@ -38,7 +40,7 @@ const AGAIN_TIMES = 3;
 /** Our own Tailscale identity, and the machines owned by the same user. */
 export async function tailnet(): Promise<{ login: string | null; candidates: Array<{ name: string; dns: string; ip: string }> }> {
   try {
-    const { stdout } = await exec('tailscale', ['status', '--json'], { timeout: 5000 });
+    const { stdout } = await exec(tailscaleBin(), ['status', '--json'], { timeout: 5000 });
     const s = JSON.parse(stdout);
     const me = s.Self?.UserID;
     const login = s.User?.[me]?.LoginName ?? null;
@@ -49,16 +51,6 @@ export async function tailnet(): Promise<{ login: string | null; candidates: Arr
     return { login, candidates };
   } catch {
     return { login: null, candidates: [] };
-  }
-}
-
-/** Peers are reached over https (their own `tailscale serve`), or loopback http for local setups/tests. */
-export function peerUrlAllowed(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname));
-  } catch {
-    return false;
   }
 }
 

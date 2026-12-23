@@ -24,6 +24,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 |---|---|---|
 | `serve [--port N]` | run the daemon on loopback (default) | — |
 | `open [id\|name]` | open this tmux window, or that session, in ah's desktop window | — |
+| `doctor [--json]` | what this machine still needs to run ah and be reached from other devices, each with the command that fixes it. Only looks, and works with ah stopped. Exits 1 when something ah can't run without is missing | — |
 | `setup tailscale [--off]` | `tailscale serve` for ah, once | — |
 | `setup desktop [--off]` | add ah to the app launcher | Settings → System → Desktop app |
 | `update [--check] [--json]` | update this host from GitHub's main: build, restart, and go back to what ran when the new server doesn't start; `--check` only looks | Settings → System → Version |

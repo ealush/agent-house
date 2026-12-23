@@ -155,8 +155,9 @@ refused (`not_a_yes`) and nothing is typed. On a list picked with the arrows,
   regex on the process), `waitingPatterns`, `approveKeys` / `denyKeys`,
   modes, models, effort flags, and `feed` (GUI adapter).
 - Built in: Shell, Claude Code, Codex, Gemini, Grok, Muse, Hermes, opencode,
-  Cursor Agent, Copilot, Crush, pi. Presets whose command is not on tmux's
-  PATH are hidden. Hosts can hide any agent and add any CLI (SET-5).
+  Cursor Agent, Copilot, Crush, pi. Presets whose command is not on the PATH
+  sessions have (tmux's, and what the user's own shell profile adds, asked at start and
+  whenever agents are checked: `server/shellPath.ts`) are hidden. Hosts can hide any agent and add any CLI (SET-5).
 - **Detection:** the window's process tree (`/proc`), so `node …/claude`
   reads as Claude; agents that `exec` over their shell are still found.
 - **Settings follow the CLI** (`server/harnesses.ts`): each installed CLI's

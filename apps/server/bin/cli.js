@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { expandHome, isExecutableOnPath, loadConfig } from '../server/config.ts';
 import { permissionLevelOf, resolvePermissionMode } from '../server/launch.ts';
 import { buildChiefBrief } from '../server/supervision.ts';
+import { tailscaleBin } from '../server/tailscale.ts';
 import { statusWord } from '../web/status.ts';
 import { readableConversation } from '../server/portable/readable.ts';
 import {
@@ -49,6 +50,7 @@ export const HELP = `usage: ah <command>
   serve [--port N]                            run the daemon on loopback (default command)
   mcp                                         run the built-in stdio MCP server (role-scoped tools for agents)
   open [id|name]                              open this tmux window (or that session) in ah's window
+  doctor [--json]                             what this machine still needs, and the command that fixes each
   setup tailscale [--off]                     expose ah on your tailnet via \`tailscale serve\` (once)
   setup desktop [--off]                       add ah to the app launcher, in its own window (Omarchy web app)
   update [--check] [--json]                   update this host from GitHub's main: build, restart, and go back
@@ -214,7 +216,7 @@ async function call(method, path, body, { throwOnError = false, lost = false } =
   } catch (err) {
     // It went out, and no answer came back: whether it was done isn't known.
     if (lost && err.cause?.code !== 'ECONNREFUSED') throw Object.assign(new Error('ah stopped before it answered'), { code: 'answer_lost' });
-    fail(`ah isn't running on ${BASE} (start it with \`systemctl --user start ah\` or \`pnpm start\`)`);
+    fail(`ah isn't running on ${BASE} (\`ah doctor\` says what's missing)`);
   }
   const text = await res.text();
   if (!res.ok) {
@@ -393,7 +395,7 @@ async function streamEvents(onState, { signal } = {}) {
     });
   } catch (err) {
     if (signal?.aborted) return;
-    fail(`ah isn't running on ${BASE} (start it with \`systemctl --user start ah\` or \`pnpm start\`)`);
+    fail(`ah isn't running on ${BASE} (\`ah doctor\` says what's missing)`);
   }
   if (!res.ok || !res.body) fail(`event stream failed (${res.status})`);
   const reader = res.body.getReader();
@@ -2253,6 +2255,14 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       }
       fail('usage: ah auth code | password [--remove] | token <name> | status');
     }
+    case 'doctor': {
+      const json = flag(args, '--json');
+      const { describe, diagnose, thisMachine } = await import('../server/doctor.ts');
+      const report = await diagnose(await thisMachine({ root: resolve(dirname(AH), '..'), port: PORT, config, stateDir: STATE }));
+      console.log(json ? JSON.stringify(report, null, 2) : describe(report));
+      process.exitCode = report.ok ? 0 : 1;
+      return;
+    }
     case 'setup': {
       if (args[0] === 'desktop') {
         // A launcher entry (SUPER+SPACE on Omarchy) that opens ah in its own app window.
@@ -2272,7 +2282,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const off = flag(args, '--off');
       const cmd = off ? ['serve', '--https=443', 'off'] : ['serve', '--bg', '--https=443', `http://127.0.0.1:${PORT}`];
       console.log(`$ tailscale ${cmd.join(' ')}`);
-      const r = spawnSync('tailscale', cmd, { stdio: 'inherit' });
+      const r = spawnSync(tailscaleBin(), cmd, { stdio: 'inherit' });
       if (r.error?.code === 'ENOENT') {
         fail(`there is no \`tailscale\` command here. ${process.platform === 'darwin' ? 'Install Tailscale from https://tailscale.com/download, then in its Settings turn on CLI integration' : 'Install Tailscale (https://tailscale.com/download) and sign in with `sudo tailscale up`'}, then run this again.`);
       }
@@ -2281,7 +2291,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
   A link: open it to turn on Serve and HTTPS for your tailnet, then run this again.
   Logged out or stopped: sign in${process.platform === 'linux' ? ' with `sudo tailscale up`' : ' from the Tailscale app'}.${process.platform === 'linux' ? '\n  Access denied: run `sudo tailscale set --operator=$USER` once, then run this again.' : ''}`);
       }
-      if (!off) spawnSync('tailscale', ['serve', 'status'], { stdio: 'inherit' });
+      if (!off) spawnSync(tailscaleBin(), ['serve', 'status'], { stdio: 'inherit' });
       return;
     }
     case 'peers': {

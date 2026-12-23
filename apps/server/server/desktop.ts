@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tailscaleBin } from './tailscale.ts';
 
 const NAME = 'ah';
 const ICON = fileURLToPath(new URL('../web/public/icon-512.png', import.meta.url));
@@ -23,9 +24,9 @@ export type DesktopStatus = { installed: boolean; omarchy: boolean; url: string;
  */
 export function appUrl(port: number): string {
   try {
-    const status = JSON.parse(spawnSync('tailscale', ['status', '--json'], { encoding: 'utf8', timeout: 3000 }).stdout || '{}');
+    const status = JSON.parse(spawnSync(tailscaleBin(), ['status', '--json'], { encoding: 'utf8', timeout: 3000 }).stdout || '{}');
     const name = String(status?.Self?.DNSName ?? '').replace(/\.$/, '');
-    const serve = JSON.parse(spawnSync('tailscale', ['serve', 'status', '--json'], { encoding: 'utf8', timeout: 3000 }).stdout || '{}');
+    const serve = JSON.parse(spawnSync(tailscaleBin(), ['serve', 'status', '--json'], { encoding: 'utf8', timeout: 3000 }).stdout || '{}');
     const web = serve?.Web?.[`${name}:443`]?.Handlers?.['/']?.Proxy;
     if (name && typeof web === 'string' && web.endsWith(`:${port}`)) return `https://${name}`;
   } catch {}

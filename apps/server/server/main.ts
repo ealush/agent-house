@@ -46,6 +46,7 @@ import { Peers, proxyHttp, proxyWs } from './peers.ts';
 import { SearchIndexer } from './search.ts';
 import { Auth, type Caller, safeEqual } from './auth.ts';
 import { Gate, LOOPBACK_BIND, servedAt } from './gate.ts';
+import { tailscaleBin } from './tailscale.ts';
 import { Apns } from './apns.ts';
 import { errorReply } from './errors.ts';
 import { admitRequest, admitUpgrade } from './admission.ts';
@@ -1613,7 +1614,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
 /** Read-only: is Tailscale Serve set up to forward to us? (ah never changes it.) */
 async function serveStatus(port: number): Promise<string | null> {
   try {
-    const { stdout } = await promisify(execFile)('tailscale', ['serve', 'status', '--json'], { timeout: 5000 });
+    const { stdout } = await promisify(execFile)(tailscaleBin(), ['serve', 'status', '--json'], { timeout: 5000 });
     return servedAt(JSON.parse(stdout || '{}'), port);
   } catch {}
   return null;
