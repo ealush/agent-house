@@ -1093,14 +1093,27 @@ a.card-title {
 
 .sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
 
-/* Terminate and ··· appear over the end of the row under a pointer, so they never take the title's width. */
+/* Terminate and ··· stand at the end of the row under a pointer, and what it said there gives its place
+   whole: never a cut word. So it does when Tab is in the row; focus a click left there isn't somebody at it.
+   It keeps its room (and its word for a screen reader), so the title neither moves nor changes its width;
+   one long enough to reach the buttons fades out before them. */
 :where(:root:not([data-touch])) .side-row .row-kill,
 :where(:root:not([data-touch])) .side-row .row-more {
   position: absolute;
   inset-block-start: 50%;
   translate: 0 -50%;
   margin: 0;
-  background: var(--raised);
 }
 :where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 0; }
 :where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 32px; }
+:where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session {
+  container-type: inline-size;
+}
+:where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session > .side-text {
+  /* Where the buttons begin, from the title's own start: its mark (20) and gap (10) before it, the buttons (64) less the row's inset (10) after. */
+  --row-acts: calc(100cqw - 84px);
+  mask-image: linear-gradient(to right, #000 calc(var(--row-acts) - 16px), transparent var(--row-acts));
+}
+:where(:root:not([data-touch])) .side-row:is(:hover, :root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) > .side-session > .side-text ~ * {
+  opacity: 0;
+}
