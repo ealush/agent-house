@@ -38,28 +38,32 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
 @Test func aFamilyIsOneCard() throws {
     let chief = try session("chief", status: "busy", worker: false), other = try session("other", status: "busy", worker: false)
     let team = try [session("a", status: "busy"), session("b")]
-    let closed = InboxCardRow.rows([chief, other], workers: ["chief": team], open: [])
+    let card = CardName(group: "working")
+    let closed = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], open: [])
     #expect(closed.map(\.id) == ["chief", "team:chief", "other"])
-    #expect(closed.map(\.place) == [CardPlace(first: true, joins: true), CardPlace(), CardPlace(last: true, line: .words)])
+    #expect(closed.map(\.place) == [CardPlace(0, of: 3, on: card, joins: true), CardPlace(1, of: 3, on: card, line: .none), CardPlace(2, of: 3, on: card, line: .words)])
 
-    let open = InboxCardRow.rows([chief, other], workers: ["chief": team], open: ["chief"])
+    let open = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], open: ["chief"])
     #expect(open.map(\.id) == ["chief", "team:chief", "a", "b", "other"])
     #expect(open.map(\.place.first) == [true, false, false, false, false] && open.map(\.place.last) == [false, false, false, false, true])
     #expect(open.map(\.place.line) == [.none, .none, .worker, .worker, .words], "nothing parts a Chief from its workers' line")
+    #expect(open.allSatisfy { $0.place.card == card && $0.place.count == 5 }, "the same card, now of five rows")
     #expect(open[2].part == .worker(under: chief))
 
-    let alone = InboxCardRow.rows([chief], workers: ["chief": team], open: ["chief"])
-    #expect(alone.last?.place == CardPlace(last: true, line: .worker), "the last worker rounds the card")
-    let more = InboxCardRow.rows([chief], workers: [:], open: [], more: true)
-    #expect(more.map(\.place) == [CardPlace(first: true)], "\"4 more\" ends the card")
+    let alone = InboxCardRow.rows([chief], on: "quiet", workers: ["chief": team], open: ["chief"])
+    #expect(alone.last?.place == CardPlace(3, of: 4, on: CardName(group: "quiet"), line: .worker) && alone.last?.place.last == true, "the last worker ends the card")
+    let more = InboxCardRow.rows([chief], on: "finished", workers: [:], open: [], more: true)
+    #expect(more.map(\.place) == [CardPlace(0, of: 2, on: "finished")] && more[0].place.last == false, "\"4 more\" ends the card")
 }
 
 @Test func theOpenRequestPartsTheOthersCards() {
-    let places = (0..<4).map { CardPlace.waiting($0, of: 4, open: 2) }
-    #expect(places[0] == CardPlace(first: true) && places[1] == CardPlace(last: true, line: .words))
-    #expect(places[3] == .alone)
-    #expect(CardPlace.waiting(1, of: 3, open: 0) == CardPlace(first: true) && CardPlace.waiting(2, of: 3, open: 0) == CardPlace(last: true, line: .words))
-    #expect(CardPlace(0, of: 1) == .alone)
+    let over = CardName(group: "needs"), under = CardName(group: "needs", part: 1)
+    let places = (0..<4).map { CardPlace.waiting($0, of: 4, open: 2, on: "needs") }
+    #expect(places[0] == CardPlace(0, of: 2, on: over) && places[1] == CardPlace(1, of: 2, on: over))
+    #expect(places[3] == CardPlace(0, of: 1, on: under) && places[3].first && places[3].last)
+    #expect((1..<3).map { CardPlace.waiting($0, of: 3, open: 0, on: "needs") } == [CardPlace(0, of: 2, on: under), CardPlace(1, of: 2, on: under)])
+    #expect((0..<2).map { CardPlace.waiting($0, of: 2, open: nil, on: "needs") } == [CardPlace(0, of: 2, on: over), CardPlace(1, of: 2, on: over)], "none open: one card")
+    #expect(places[0].line == .none && places[1].line == .words, "a line between two rows, none over the first")
 }
 
 @Test func aCardStandsOutInEveryPalette() {
