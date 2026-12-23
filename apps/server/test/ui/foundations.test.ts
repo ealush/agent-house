@@ -545,6 +545,17 @@ test("desktop: a session's mark says its status in words, and it's working that 
   const moving = (sel: string) => page.evaluate((s) => document.querySelector(s)!.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length, sel);
   assert.ok((await moving('.side-row:has(.dot.busy) .dot.busy')) > 0, 'working pulses');
   assert.equal(await moving('.side-row:has(.need-label) .need-label'), 0, 'needs you is still');
+  // The title comes before the label: with no room for both, the words become a round "?", and a
+  // screen reader still hears them.
+  const ends = () => row('ask-dot').evaluate((r) => {
+    const [name, word, mark] = ['.name', '.need-word', '.need-mark'].map((s) => r.querySelector<HTMLElement>(s)!);
+    return { cut: name.scrollWidth > name.clientWidth, words: word.offsetWidth > 20, mark: mark.offsetWidth, slot: mark.parentElement!.offsetWidth };
+  });
+  assert.deepEqual({ ...(await ends()), slot: 0 }, { cut: false, words: true, mark: 0, slot: 0 }, 'room for both');
+  ah.tmux('rename-window', '-t', 'fdn:ask-dot', 'ask-dot with far more to say than a row has room for');
+  await row('far more to say').waitFor({ timeout: 20_000 });
+  assert.deepEqual(await ends(), { cut: true, words: false, mark: 16, slot: 16 }, 'cut only once the label is as small as it gets');
+  assert.match(await row('ask-dot').ariaSnapshot(), /Needs you/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
