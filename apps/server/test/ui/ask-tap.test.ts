@@ -132,6 +132,30 @@ for (const view of ['gui', 'terminal'])
         await page.context().close();
       });
 
+for (const [view, asks] of [['gui', 'rows'], ['terminal', 'plain']])
+  test(`${view === 'gui' ? 'Chat' : 'Terminal'}: a request that just came doesn’t feel a press, so none looks taken`, { skip, timeout: 60_000 }, async () => {
+    const { page } = await asking(`zz-new-${view}`, { view, asks });
+    // From the frame its yes is drawn in, each frame: what a press on it would reach.
+    const { first, felt } = await page.evaluate(() => new Promise<{ first: boolean; felt: number }>((done) => {
+      let since = 0;
+      let first = false;
+      const look = (now: number) => {
+        const yes = [...document.querySelectorAll<HTMLElement>('.approval button, .ask-banner button')].find((b) => /^\s*(1\s*)?(Yes|Approve)\s*$/.test(b.textContent!) && b.offsetWidth);
+        if (yes) {
+          const r = yes.getBoundingClientRect();
+          const on = yes.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          if (!since) [since, first] = [now, on];
+          if (on) return done({ first, felt: now - since });
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }));
+    assert.equal(first, false, 'not as it comes');
+    assert.ok(felt > 300 && felt < 2000, `felt ${Math.round(felt)} ms after it was drawn`);
+    await page.context().close();
+  });
+
 test('answered on another device as you tap: your tap isn’t for the prompt that came in its place', { skip, timeout: 60_000 }, async () => {
   const it = await asking('zz-elsewhere', { phone: true });
   const { page, row, press, answers } = it;
@@ -157,6 +181,7 @@ test('Inbox: a second tap answers neither the same session’s next prompt nor t
   const answered = () => readdirSync(scratch).filter((f) => f.endsWith('.log')).reduce((n, f) => n + readFileSync(join(scratch, f), 'utf8').split('\n').filter(Boolean).length, 0);
   const first = page.locator('.card-needs button:visible').filter({ hasText: /^\s*(1\s*)?Yes\s*$/ }).first();
   await first.waitFor({ timeout: 20_000 });
+  const at = page.url();
   for (const gap of [150, 250]) {
     await page.waitForTimeout(900);
     const had = answered();
@@ -168,6 +193,7 @@ test('Inbox: a second tap answers neither the same session’s next prompt nor t
     await until(() => answered() > had, 5000, 'the first tap answers');
     await page.waitForTimeout(900);
     assert.equal(answered(), had + 1, `taps ${gap} ms apart`);
+    assert.equal(page.url(), at, 'nor did it open the session');
   }
   await page.context().close();
 });

@@ -114,7 +114,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
           <h2 className="section-label waiting first">
             Needs your decision <span className="count">{waiting.length}</span>
           </h2>
-          <div className="cards" onClickCapture={steady}>
+          <div className="cards" {...steady}>
             {waiting.map((d) => (
               <DecisionCard key={d.runId} d={d} client={client} onDone={reload} />
             ))}

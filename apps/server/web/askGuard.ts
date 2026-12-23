@@ -78,8 +78,14 @@ export function left(): void {
   repeat = false;
 }
 
-/** The question a session is at: the host's fingerprint of it, else (an older host) its words. */
-const nameOf = (w: Pick<Win, 'ask' | 'askId'> | undefined) => (w?.ask ? (w.askId ?? JSON.stringify([w.ask.text, w.ask.options, w.ask.questions, w.ask.dialog?.question])) : null);
+/** The question a session is at: the host's fingerprint of it, else (an older host) its words. A sign-in is
+ *  what you answer it with: the words around that move as it waits ("Waiting…", its dots), and it's still the same one. */
+export const nameOf = (w: Pick<Win, 'ask' | 'askId'> | undefined): string | null => {
+  const ask = w?.ask;
+  if (!ask) return null;
+  if (ask.gate?.kind === 'signin') return JSON.stringify([ask.gate, ask.options?.map((o) => [o.key, o.label])]);
+  return w.askId ?? JSON.stringify([ask.text, ask.options, ask.questions, ask.dialog?.question]);
+};
 
 /** Since when this part of the page has shown the question the session is at now; -Infinity with none. */
 export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
