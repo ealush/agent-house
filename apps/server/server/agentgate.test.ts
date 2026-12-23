@@ -462,6 +462,8 @@ test("a path with sign-in in it, above a turn's own row, isn't a sign-in", () =>
   assert.equal(readGate(['  Sign in at https://acme.test/device', '⠙ Waiting for approval... (12s · esc to cancel)'], none)?.gate.kind, 'signin');
   // Only a link says so: still read.
   assert.equal(readGate(['  Open https://acme.test/login', '  Press esc to cancel'], none)?.gate.kind, 'signin');
+  // Nor does the message that asked for it, over a screen that closes with a rule: that's no long draft.
+  for (const way of ['  https://acme.test/device', '  JUC6-GKWC4']) assert.equal(readGate([HR, '> log me in', '  Finish signing in via your browser', way, HR, '  Press esc to cancel'], none)?.gate.kind, 'signin', way);
   // A turn that ended above it doesn't hide a sign-in that came after.
   assert.equal(readGate(['• Working (12s • esc to interrupt)', ...CODEX_DEVICE], none)?.gate.code, 'JUC6-GKWC4');
 });

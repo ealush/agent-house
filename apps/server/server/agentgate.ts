@@ -132,7 +132,8 @@ function atOwnPrompt(lines: string[], pickerUp: boolean): boolean {
   for (let i = lines.length - 1; i > 0; i--) {
     if (!/^\s*[❯›>](?:\s|$)/.test(lines[i]) || !RULE.test(lines[i - 1])) continue;
     const end = lines.findIndex((l, j) => j > i && RULE.test(l));
-    if (end < 0) continue;
+    // A link or a code on a line of its own is a sign-in under the message that asked for it, not a long draft.
+    if (end < 0 || lines.slice(i + 1, end).some((l) => /^\s*https?:\/\/\S+\s*$/.test(l) || CODE_LINE.test(l))) continue;
     const under = lines.slice(end + 1);
     return !(under.some(saysSignin) && (pickerUp || under.map(unbox).some((l) => l.includes('://') || l === '>' || CODE_LINE.test(l) || CODE_INLINE.test(l) || INPUT.test(l) || INPUT_URL.test(l) || PROMPT.test(l))));
   }
