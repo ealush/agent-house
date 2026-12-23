@@ -86,7 +86,8 @@ Sources, strongest first; each session records which it used (`statusSource`):
 2. **Screen rules** (`screen`): per-preset `waitingPatterns` (permission
    prompts, question dialogs, cursor pickers, usage-limit notices).
 3. **Activity** (`activity`): output in the last `idleAfter` seconds (4), or a
-   live tool shell below the agent, means working.
+   live tool shell below the agent, means working. An agent ah has just started
+   is working until it draws something (8 seconds at most): loading isn't idle.
 
 Then:
 

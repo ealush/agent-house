@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, notUp, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, notUp, undrawn, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { loadConfig } from './config.ts';
 import { parsePicker } from './choices.ts';
@@ -610,4 +610,15 @@ test("a new agent isn't up while it hasn't taken the terminal, or while the line
   // Nothing known of how it was started: as before.
   assert.equal(notUp(['$ codex'], null), false);
   assert.equal(notUp([], null, launched), false);
+});
+
+test('a started agent has drawn nothing while its screen is empty or ends with the line that started it', () => {
+  const line = 'exec claude --resume 2c0621cc --model deep';
+  assert.equal(undrawn([], line), true);
+  assert.equal(undrawn(['', '  '], line), true);
+  assert.equal(undrawn(['$ ' + line], line), true);
+  // A narrow window wraps the line, also right at a space.
+  assert.equal(undrawn(['$ exec claude --resume 2c06', '21cc --model', 'deep'], line), true);
+  assert.equal(undrawn(['$ ' + line, 'READY'], line), false);
+  assert.equal(undrawn(['› Ask anything'], line), false);
 });
