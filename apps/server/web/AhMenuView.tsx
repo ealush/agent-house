@@ -107,6 +107,8 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
   // On the current choice when there is one, as a native menu opens; else the first item.
   const body = useRef<HTMLDivElement>(null);
   const level = useLevels(items);
+  // Beside its row: down from the row's top, or near the window's foot up from its bottom.
+  const low = !!beside && open && (trigger.current?.getBoundingClientRect().bottom ?? 0) > innerHeight / 2;
   // The sheet keeps the first level's height when it turns, so the way back is always in one place;
   // a longer list scrolls under it.
   const tall = useRef(0);
@@ -174,7 +176,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     </Menu>
   );
   return (
-    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? 'right top' : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
+    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
       {menu}
     </Popover>
   );
