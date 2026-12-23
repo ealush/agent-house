@@ -35,27 +35,41 @@ async function cameBack() {
   await until(async () => (await stack()).layers.find((l) => l.pr === 2)?.status === 'rereview', 20_000, '#2 came back');
 }
 
-test('phone: a layer that came back opens on what changed since your review; a first read opens on its overview', { skip, timeout: 120_000 }, async () => {
+/** What the diff shows: a button that says it. */
+const scope = (page: import('playwright-core').Page, name: string) => page.locator('.scope-btn', { hasText: name });
+
+test('phone: a layer that came back opens on what changed since your review; a first read on its code', { skip, timeout: 120_000 }, async () => {
   await cameBack();
 
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   const tabs = page.getByRole('tablist', { name: 'Layer' });
   await tabs.waitFor({ timeout: 20_000 });
   await on(tabs, 'Changes', 'a re-review starts on the diff');
-  await on(page.getByRole('tablist', { name: 'Diff' }), 'Since review', 'its diff is since your review');
+  await page.locator('.phone-scope', { hasText: 'Since review' }).waitFor();
   // What came back, said where you read it, over the lines that changed.
   await page.locator('.layer-tab .layer-band', { hasText: /changed since your review|since your review/ }).waitFor();
   await page.locator('.layer-diff .dl.add', { hasText: 'export const c = () => 2;' }).waitFor({ timeout: 20_000 });
   if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-rereview-dark.png') }));
 
-  // The next layer is a first read: its overview.
+  // The next layer is a first read: the whole of it.
   await page.getByRole('button', { name: /^Next layer/ }).tap();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
-  await on(tabs, /Overview/, 'a first read starts on the overview');
+  await on(tabs, 'Changes', 'a first read starts on the code');
+  // What it compares, its files and wrapping are in the bar's ···, so the code is near the top.
+  await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
+  assert.equal(await page.locator('.phone-scope').count(), 0, 'the pull request itself goes unsaid');
+  await page.locator('.merge-bar').getByRole('button', { name: 'More', exact: true }).tap();
+  assert.equal(await page.getByRole('menuitemradio', { name: 'This PR' }).getAttribute('aria-checked'), 'true');
+  // Code scrolls sideways in its file until you ask for it wrapped.
+  const wrap = page.getByRole('menuitemcheckbox', { name: 'Wrap long lines' });
+  assert.equal(await wrap.getAttribute('aria-checked'), 'false');
+  await wrap.tap();
+  await until(async () => (await page.locator('.layer-diff.no-wrap').count()) === 0, 5000, 'wrapped');
   // And back: the one that came back opens on its diff again.
   await page.getByRole('button', { name: /^Previous layer/ }).tap();
   await until(async () => /\/2$/.test(page.url()), 20_000, 'on #2');
   await on(tabs, 'Changes', 'back on the diff');
+  await page.locator('.phone-scope', { hasText: 'Since review' }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -132,8 +146,8 @@ test('desktop: when GitHub itself fails to answer, the layer says it couldn\'t r
   host.gh((st) => (st.contextDown = false));
   await page.getByRole('tab', { name: /Changes/ }).click();
   await failed.getByRole('button', { name: 'Try again' }).click();
-  await failed.waitFor({ state: 'detached', timeout: 20_000 });
-  await about.getByText('GitHub had nothing to say about it.').waitFor();
+  // Read, and there's no description: nothing stands over the diff at all.
+  await about.waitFor({ state: 'detached', timeout: 20_000 });
   // Nothing on GitHub (no failure) isn't said as one in the conversation either.
   await page.getByRole('tab', { name: /Conversation/ }).click();
   await page.getByText('GitHub has nothing on this pull request.').waitFor({ timeout: 10_000 });
@@ -241,6 +255,8 @@ test('phone: resolving a GitHub thread asks what to reply, and a failed reply ke
   assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/3/threads`)).status, 200);
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`, 'dark');
   const card = page.locator('li.finding', { hasText: 'Say what c returns.' });
+  // The layer opens on its code, with what's open a tap away.
+  await page.getByRole('button', { name: /open finding/ }).tap();
   await card.locator('.finding-title').tap();
   await card.getByRole('button', { name: 'Resolve on GitHub' }).tap();
   const dialog = page.getByRole('dialog', { name: /Reply and resolve/ });
@@ -269,6 +285,7 @@ test("desktop: reply and resolve keeps your words when a selection is dragged ou
   assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/3/threads`)).status, 200);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
   const card = page.locator('li.finding', { hasText: 'Name the default.' });
+  await page.getByRole('button', { name: /open finding/ }).click();
   await card.locator('.finding-title').click();
   const resolve = card.getByRole('button', { name: 'Resolve on GitHub' });
   await resolve.click();
@@ -333,6 +350,7 @@ async function deepFinding() {
 test('phone: a finding opens the diff at its line, unfolding its file', { skip, timeout: 120_000 }, async () => {
   await deepFinding();
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  await page.getByRole('button', { name: '1 blocking' }).tap();
   const card = page.locator('li.finding', { hasText: 'Name the bound' });
   if (shots) {
     await card.getByText('Name the bound').first().tap();
@@ -354,16 +372,17 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
 test('desktop: the blocking-findings badge opens the findings, and a finding opens its line from any scope', { skip, timeout: 120_000 }, async () => {
   await deepFinding();
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
-  // Folded away, then the badge brings the findings back into view.
-  const fold = page.getByRole('button', { name: /Comments & Findings/ });
-  await fold.waitFor({ timeout: 20_000 });
-  if ((await fold.getAttribute('aria-expanded')) === 'true') await fold.click();
-  await page.getByRole('button', { name: '1 blocking' }).click();
-  assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+  // Not on show until asked for: the page opens on the code.
+  const badge = page.getByRole('button', { name: '1 blocking' });
+  await badge.waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByRole('region', { name: 'Findings' }).count(), 0);
+  await badge.click();
+  assert.equal(await badge.getAttribute('aria-expanded'), 'true');
   const card = page.locator('li.finding', { hasText: 'Name the bound' });
   await card.waitFor();
   // From trunk shows big.ts too; Since review wouldn't: jump from the cumulative scope works, by its line on the new side.
-  await page.getByRole('tablist', { name: 'Diff' }).getByRole('tab', { name: 'From trunk' }).click();
+  await scope(page, 'This PR').click();
+  await page.getByRole('menuitemradio', { name: 'From trunk' }).click();
   await card.getByRole('button', { name: 'Show big.ts:420 in the diff' }).click();
   const line = page.locator('.review-diff section[data-path="big.ts"] .dl[data-n="420"]');
   await until(async () => (await line.count()) === 1 && (await line.evaluate((el) => el === document.activeElement)), 20_000, 'the line has focus');
@@ -374,6 +393,7 @@ test('desktop: the blocking-findings badge opens the findings, and a finding ope
 test('phone: Overview says what changed, by folder and size, and a file opens in the diff', { skip, timeout: 120_000 }, async () => {
   await deepFinding();
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`, 'dark');
+  await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: /^Overview/ }).tap();
   const changed = page.getByRole('region', { name: 'What changed' });
   await changed.waitFor({ timeout: 20_000 });
   // The biggest first: big.ts (+450) before README.md (+1).
@@ -391,33 +411,36 @@ test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, a
   await deepFinding();
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
   const diff = page.locator('.layer-diff');
-  const progress = diff.getByRole('progressbar', { name: 'Files viewed' });
-  await progress.waitFor({ timeout: 20_000 });
-  assert.match(await diff.locator('.viewed-progress').innerText(), /0 of 2 viewed/);
+  // What you've viewed is counted on the Files button.
+  const seen = (n: number) => diff.getByRole('button', { name: new RegExp(`^Files\\s*, ${n} of 2 viewed`) });
+  await seen(0).waitFor({ timeout: 20_000 });
   // The scopes are the app's, always three; Wrap turns line wrapping off and is remembered.
-  const scopes = page.getByRole('tablist', { name: 'Diff' }).getByRole('tab');
-  assert.deepEqual(await scopes.allInnerTexts(), ['Since review', 'This PR', 'From trunk']);
-  const wrap = diff.getByRole('button', { name: 'Wrap' });
-  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  await scope(page, 'This PR').click();
+  assert.deepEqual((await page.getByRole('menuitemradio').allInnerTexts()).map((t) => t.trim()), ['Since review', 'This PR', 'From trunk']);
+  await page.keyboard.press('Escape');
+  const more = page.locator('header.layer-head').getByRole('button', { name: 'Layer', exact: true });
+  const wrap = page.getByRole('menuitemcheckbox', { name: 'Wrap long lines' });
+  await more.click();
+  assert.equal(await wrap.getAttribute('aria-checked'), 'true');
   await wrap.click();
   assert.equal(await diff.evaluate((e) => e.classList.contains('no-wrap')), true);
   if (shots) {
     await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, 'desktop-wrap-off.png') }));
   }
   await page.reload();
-  await diff.getByRole('button', { name: 'Wrap' }).waitFor({ timeout: 20_000 });
-  assert.equal(await diff.getByRole('button', { name: 'Wrap' }).getAttribute('aria-pressed'), 'false');
-  await diff.getByRole('button', { name: 'Wrap' }).click();
+  await more.waitFor({ timeout: 20_000 });
+  await more.click();
+  assert.equal(await wrap.getAttribute('aria-checked'), 'false');
+  await wrap.click();
   const readme = diff.locator('section[data-path="README.md"]');
   assert.equal(await readme.locator('.dl').count() > 0, true, 'README.md starts open');
   await readme.getByRole('checkbox', { name: 'Viewed README.md' }).check();
   assert.equal(await readme.locator('.dl').count(), 0, 'a viewed file folds');
-  assert.match(await diff.locator('.viewed-progress').innerText(), /1 of 2 viewed/);
-  assert.equal(await progress.evaluate((el) => (el as HTMLProgressElement).value), 1);
+  await seen(1).waitFor();
   if (shots) await page.screenshot({ path: join(shots, 'desktop-viewed.png') });
   // Kept for this head while the tab lives.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await diff.locator('.viewed-progress', { hasText: '1 of 2 viewed' }).waitFor({ timeout: 20_000 });
+  await seen(1).waitFor({ timeout: 20_000 });
   // The Files menu: by folder, with what you've viewed; picking one brings its header up.
   await diff.getByRole('button', { name: 'Files' }).click();
   const menu = page.getByRole('menu', { name: 'Files' });
@@ -426,7 +449,7 @@ test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, a
   // A new revision: nothing of it has been viewed yet.
   await host.push(3, 'README.md', '# c\n\nIt returns 1.\n');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await diff.locator('.viewed-progress', { hasText: '0 of 2 viewed' }).waitFor({ timeout: 20_000 });
+  await seen(0).waitFor({ timeout: 20_000 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -605,23 +628,28 @@ test('phone: Architecture sits in the overview, and a removed line opens in the 
   await ctx.close();
 });
 
-test('phone: a strip of the stack’s layers stays under the header on Changes and Conversation: where you are, and a tap to another', { skip, timeout: 120_000 }, async () => {
+test('phone: over a layer’s title, where you are in the stack on every tab, and a tap to another', { skip, timeout: 120_000 }, async () => {
   await fetched(2);
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   const tabs = page.getByRole('tablist', { name: 'Layer' });
+  const where = page.locator('.layer-picker');
   for (const tab of ['Changes', 'Conversation']) {
     await tabs.getByRole('tab', { name: new RegExp(`^${tab}`) }).tap();
-    const strip = page.getByRole('navigation', { name: 'Layers in this stack' });
-    await strip.waitFor({ timeout: 20_000 });
-    const segs = strip.getByRole('link');
-    assert.equal(await segs.count(), 3);
-    assert.equal(await strip.locator('[aria-current="page"]').count(), 1);
-    assert.match((await strip.locator('[aria-current="page"]').getAttribute('aria-label')) ?? '', /#2.*this layer/);
-    assert.match(await strip.innerText(), /2 of 3 · on #1 · #3 builds on it/);
-    for (const s of await segs.all()) assert.ok(((await s.boundingBox())?.height ?? 0) >= 24, 'a finger-sized target');
+    await where.waitFor({ timeout: 20_000 });
+    assert.match(await where.innerText(), /2 of 3 · on #1/);
+    assert.ok(((await where.boundingBox())?.height ?? 0) >= 24, 'a finger-sized target');
   }
-  if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-layer-strip.png') }));
-  await page.getByRole('navigation', { name: 'Layers in this stack' }).getByRole('link', { name: /^#3/ }).tap();
+  // One bar at the bottom: the layer's own, with the tabs a Back away.
+  assert.equal(await page.locator('.tabdock').isVisible(), false);
+  const bar = (await page.locator('.layer-bar').boundingBox())!;
+  const left = page.viewportSize()!.height - bar.y - bar.height;
+  assert.ok(left >= 8 && left <= 24, `at the bottom of the screen, however short the diff (${Math.round(left)}px off it)`);
+  await where.tap();
+  const layers = page.getByRole('menu', { name: 'Layers in this stack' }).getByRole('menuitemradio');
+  // The top layer is at the top, and this one is marked.
+  assert.deepEqual(await layers.evaluateAll((l) => l.map((b) => b.getAttribute('aria-checked'))), ['false', 'true', 'false']);
+  if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-layer-picker.png') }));
+  await layers.first().tap();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
   assert.deepEqual(errors, []);
   await ctx.close();

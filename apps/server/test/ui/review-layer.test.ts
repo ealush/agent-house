@@ -67,6 +67,8 @@ test('desktop: the layer’s title is whole beside the actions, with the role it
   await title.waitFor({ timeout: 20_000 });
   assert.equal(await title.innerText(), LONG);
   assert.equal(await page.locator('header.layer-head .role-chip').innerText(), 'F2');
+  // The button that waits for GitHub's word on whose it is: the header is whole with it.
+  await page.locator('header.layer-head .btn.second').waitFor({ timeout: 20_000 });
   const box = (await title.boundingBox())!;
   assert.ok(box.width > 500, `the title has room (${Math.round(box.width)}px)`);
   // Nothing in the header sits on it.
@@ -74,7 +76,7 @@ test('desktop: the layer’s title is whole beside the actions, with the role it
     const r = await b.boundingBox();
     if (!r) continue;
     const overlaps = r.x < box.x + box.width && box.x < r.x + r.width && r.y < box.y + box.height && box.y < r.y + r.height;
-    assert.ok(!overlaps, `${await b.innerText()} overlaps the title`);
+    assert.ok(!overlaps, `${(await b.getAttribute('aria-label')) || (await b.innerText())} (${JSON.stringify(r)}) overlaps the title (${JSON.stringify(box)})`);
   }
   // The send button names the agent, not its session's whole title.
   if (shots) await page.screenshot({ path: join(shots, 'desktop-layer-title.png') });
@@ -87,6 +89,8 @@ test('desktop: a finding with the agent closes from where it is, and any finding
   await http(host.ah, 'PATCH', `/api/review/stacks/${host.stackId}/findings/${sent.id}`, { body: { state: 'sent' } });
   const open = await finding({ title: 'Rename it', body: 'Too vague.' });
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  // The page opens on the code; what it says about the findings opens them.
+  await page.getByRole('button', { name: /open finding/ }).click();
   const list = page.getByRole('region', { name: 'Findings' });
   await list.locator('.finding-title', { hasText: 'Refresh the description' }).click();
   // The agent fixed it without a push (a description, a reply): Fixed, without reopening it first.
@@ -162,21 +166,34 @@ test('desktop: a layer says who opened it, when and why, where it sits, what was
   await page.route('**/layers/2/context', (route) => route.fulfill({ json: CONTEXT }));
   await page.reload();
   const about = page.getByRole('region', { name: 'About this pull request' });
-  await about.getByText('opened it').waitFor({ timeout: 20_000 });
-  const meta = await about.locator('.ctx-meta').innerText();
+  // Who and when, beside its number and branches under the title.
+  const under = page.locator('header.layer-head .layer-sub');
+  await under.getByText('opened it').waitFor({ timeout: 20_000 });
+  const meta = await under.innerText();
   assert.match(meta, /pat/);
   assert.match(meta, /Oct 3, 2026/);
-  assert.match(meta, /feature/);
-  // Why: the issue it closes, and the layer it names opens here, not on GitHub.
+  assert.match(meta, /feat → base/);
+  // The code starts within 200px of the top.
+  const code = (await page.locator('.review-diff .diff-block').first().boundingBox())!;
+  const top = (await page.locator('header.layer-head').boundingBox())!.y;
+  assert.ok(code.y - top <= 200, `the code starts at ${Math.round(code.y - top)}px`);
+  // Why: its first line, which opens the rest: the issue it closes, and the layer it names opens here, not on GitHub.
+  await about.getByRole('button', { name: 'Adds suite.changed(), built on #1.' }).click();
   assert.match(await about.locator('.ctx-refs').innerText(), /Closes[\s\S]*#12[\s\S]*Dependents never revalidate/);
+  assert.equal(await about.locator('.gh-label').innerText(), 'feature');
   await about.getByText('This is F2 of the relationships work.').waitFor();
-  // Where: the layer under it, this one, and what's built on it.
-  const pos = about.getByRole('complementary', { name: 'Where this layer sits in the stack' });
-  assert.match(await pos.innerText(), /2 of 3[\s\S]*Add b[\s\S]*You are here[\s\S]*Document c/i);
+  // Where: the rail beside it, from the top layer down to the trunk, with this one marked; said nowhere else.
+  const rail = page.getByRole('navigation', { name: 'Layers', exact: true });
+  const names = await rail.locator('li button').evaluateAll((l) => l.map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-current')]));
+  assert.equal(names.length, 3);
+  assert.match(names[0][0]!, /Document c/);
+  assert.equal(names[1][1], 'page');
+  assert.match(names[2][0]!, /Add b/);
+  assert.equal(await rail.locator('.rail-trunk').innerText(), 'main');
   if (shots) await page.screenshot({ path: join(shots, 'desktop-layer-context.png') });
 
   // What was said: the open thread first, people before bots, a bot folded to a line.
-  await about.getByRole('button', { name: /2 comments · 1 of 1 threads open · 1 review/ }).click();
+  await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: /^Conversation/ }).click();
   const talk = page.locator('.talk');
   await talk.getByText('Should this return 2?').waitFor();
   assert.match(await talk.locator('.talk-reviews').innerText(), /sam requested changes/);
@@ -206,10 +223,11 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   const about = page.getByRole('region', { name: 'About this stack' });
   await about.getByText('started it').waitFor({ timeout: 20_000 });
   assert.match(await about.locator('.ctx-meta').innerText(), /robin started it Oct 3, 2026[\s\S]*\d+ files \+\d+ −\d+[\s\S]*\d of 3 reviewed/);
-  const layers = page.getByRole('region', { name: 'Layers in merge order' }).getByRole('listitem');
+  const layers = page.getByRole('navigation', { name: 'Layers', exact: true }).getByRole('listitem');
   assert.equal(await layers.count(), 3);
   if (shots) await page.screenshot({ path: join(shots, 'desktop-stack-about.png') });
-  await layers.nth(2).getByRole('button').click();
+  // The top layer is at the top.
+  await layers.nth(0).getByRole('button').click();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -266,15 +284,15 @@ test("desktop: moving to another layer never shows the last one's diff under it"
   await ctx.close();
 });
 
-test('desktop: j / k and ⌘⌥↓ / ⌘⌥↑ (Ctrl+Alt) walk the layers, but not while typing', { skip, timeout: 120_000 }, async () => {
+test('desktop: j / k and ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt) walk the layers the way the rail shows them, but not while typing', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/1`);
   const at = (pr: number) => page.waitForFunction((n) => location.hash.endsWith(`/${n}`), pr, { timeout: 10_000 });
   await page.locator('.layer-main, .layer-diff').first().waitFor({ timeout: 20_000 });
-  await page.keyboard.press('Control+Alt+ArrowDown');
+  await page.keyboard.press('Control+Alt+ArrowUp');
   await at(2);
   await page.keyboard.press('j');
   await at(3);
-  await page.keyboard.press('Control+Alt+ArrowUp');
+  await page.keyboard.press('Control+Alt+ArrowDown');
   await at(2);
   await page.keyboard.press('k');
   await at(1);
@@ -285,7 +303,7 @@ test('desktop: j / k and ⌘⌥↓ / ⌘⌥↑ (Ctrl+Alt) walk the layers, but n
     document.body.append(t);
     t.focus();
   });
-  await page.keyboard.press('Control+Alt+ArrowDown');
+  await page.keyboard.press('Control+Alt+ArrowUp');
   await page.waitForTimeout(400);
   assert.ok(page.url().endsWith('/1'), `typing in a box keeps the layer`);
   assert.deepEqual(errors, []);

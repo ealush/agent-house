@@ -115,6 +115,12 @@ export function FilesMenu({ files, viewed, onOpen }: { files: FileDiff[]; viewed
       label={
         <>
           <Icon name="files" size={14} /> Files
+          <span className="sr-only">
+            , {files.filter((f) => viewed.has(f.path)).length} of {files.length} viewed
+          </span>
+          <span className="files-seen" aria-hidden>
+            {files.filter((f) => viewed.has(f.path)).length}/{files.length}
+          </span>
         </>
       }
       className="btn ghost small files-btn"
@@ -139,19 +145,5 @@ export function FilesMenu({ files, viewed, onOpen }: { files: FileDiff[]; viewed
         </div>
       )}
     </Popover>
-  );
-}
-
-/** How much of the patch you've marked viewed, beside the diff's scope. */
-export function ViewedProgress({ files, viewed }: { files: FileDiff[]; viewed: Set<string> }) {
-  if (!files.length) return null;
-  const n = files.filter((f) => viewed.has(f.path)).length;
-  return (
-    <span className="viewed-progress">
-      <progress max={files.length} value={n} aria-label="Files viewed" />
-      <span className="hint">
-        {n} of {files.length} viewed
-      </span>
-    </span>
   );
 }

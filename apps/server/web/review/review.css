@@ -384,9 +384,22 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 16px 20px 14px;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 16px 0 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.review-stack:not(.phone) .review-head .icon-btn.round {
+  width: 32px;
+  height: 32px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Its keys are in the button's tooltip. */
+.review-stack .confirm-keys {
+  display: none;
 }
 
 .review-head .grow {
@@ -396,17 +409,17 @@
 
 .review-title {
   margin: 0;
-  font-size: var(--type-22);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: var(--type-18);
+  font-weight: 600;
+  line-height: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .review-head .tagline {
-  margin: 2px 0 0;
-  font-size: var(--type-13);
+  margin: 0;
+  font-size: var(--type-12);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -433,21 +446,18 @@
     inset 0 0 0 1px var(--accent-line);
 }
 
-/* The layers, what you're looking at, and the reviewer beside it (or the rail it folds to): the
+/* The layers, what you're looking at, and the reviewer beside it when it's open: the
    same columns on the overview and on a layer, so nothing moves as you go between them. */
 .review-grid {
+  --rail-w: 240px;
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
 }
 
 .review-grid.panel-open {
-  grid-template-columns: 76px minmax(0, 1fr) minmax(320px, 360px);
-}
-
-.review-grid.panel-closed {
-  grid-template-columns: 76px minmax(0, 1fr) 56px;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr) minmax(320px, 360px);
 }
 
 .review-main {
@@ -501,136 +511,226 @@
   position: relative;
 }
 
-/* Beside a layer, the spine folds to its labels. */
-.spine-col {
+/* Beside the overview and a layer: the stack from its top down to the trunk. */
+.stack-rail {
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 0 24px;
+  padding: 8px;
   border-right: 1px solid var(--line);
 }
 
-.spine-col ol {
+.stack-rail ol {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
 }
 
-.spine-chip {
-  width: 62px;
-  min-height: 36px;
-  display: flex;
-  flex-direction: column;
+.rail-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: 1px;
-  margin: 0 auto;
-  padding: 4px 4px;
-  border-radius: var(--corner-mark);
-  border: 1px solid var(--line-2);
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--corner-row);
   background: none;
   color: var(--text);
-  font: 600 var(--type-12) var(--mono);
-  font-variant-ligatures: none;
-  transition:
-    background var(--dur-1) var(--ease),
-    color var(--dur-1) var(--ease);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.spine-chip .chip-top {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  max-width: 100%;
+.rail-row.top {
+  min-height: 32px;
+  font-size: var(--type-13);
+  color: var(--text-2);
 }
 
-.spine-chip .chip-top .sdot.sm {
-  width: 10px;
-  height: 10px;
-  border-width: 1.5px;
+:where(:root:not([data-touch])) .rail-row:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
-.spine-chip .chip-name {
+.rail-row.on {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+/* One line through every mark, from the top layer to the trunk. */
+.rail-node {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  color: var(--muted);
+}
+
+.stack-rail li .rail-node::before {
+  content: '';
+  position: absolute;
+  inset: -6px auto;
+  left: 50%;
+  width: 1px;
+  background: var(--line-2);
+}
+
+.stack-rail li:first-child .rail-node::before {
+  top: 50%;
+}
+
+.rail-node > * {
+  position: relative;
+}
+
+.rail-short {
+  display: none;
+}
+
+.rail-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rail-facts {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.spine-chip .chip-pr {
+/* Two lines: what tells one layer from the next is often at the end of its title. */
+.rail-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 18px;
+  font-size: var(--type-14);
+  font-weight: 500;
+}
+
+.rail-row.on .rail-title {
+  font-weight: 600;
+}
+
+.rail-facts {
   font-size: var(--type-12);
-  font-weight: 400;
-  color: var(--muted);
-  line-height: 1.1;
-}
-
-.spine-chip.needs .chip-pr {
-  color: color-mix(in srgb, var(--accent-ink) 80%, transparent);
-}
-
-.spine-chip.top {
-  height: 34px;
-  min-height: 34px;
-  border-color: transparent;
   color: var(--muted);
 }
 
-:where(:root:not([data-touch])) .spine-chip:hover {
-  background: var(--raised);
+.rail-facts > * + *::before {
+  content: ' · ';
+  color: var(--muted);
 }
 
-.spine-chip.merged {
-  border-color: transparent;
-  color: var(--faint);
-  background: color-mix(in srgb, var(--faint) 12%, transparent);
+.rail-facts .bad {
+  color: var(--danger);
 }
 
-.spine-chip.ready {
-  border-color: transparent;
-  color: var(--done);
-  background: color-mix(in srgb, var(--done) 12%, transparent);
+.rail-facts .needs {
+  color: var(--accent);
 }
 
-.spine-chip.needs {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 700;
-}
-
-.spine-chip.busy {
-  border-style: dashed;
-  border-color: var(--run);
+.rail-facts .busy {
   color: var(--run);
 }
 
-.spine-chip.off {
-  color: var(--faint);
-  text-decoration: line-through;
+.rail-facts .ready {
+  color: var(--done);
 }
 
-.spine-chip.top.on {
-  outline: 0;
-  background: color-mix(in srgb, var(--text) 9%, transparent);
-  color: var(--text);
+.rail-trunk {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: var(--type-12);
+  color: var(--muted);
 }
 
-.spine-chip.on:not(.top) {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+/* A layer without the room for titles beside it: the marks and their labels. */
+@container review (max-width: 1100px) {
+  .layer-mode .stack-rail {
+    padding: 8px 4px;
+  }
+
+  .layer-mode .rail-row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 6px 0;
+  }
+
+  .layer-mode .rail-row.top {
+    min-height: 32px;
+  }
+
+  .layer-mode .rail-node {
+    align-self: auto;
+  }
+
+  .layer-mode .rail-node::before {
+    content: none;
+  }
+
+  .layer-mode .rail-short {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--type-12);
+  }
+
+  .layer-mode .rail-text {
+    display: none;
+  }
+
+  .layer-mode .rail-trunk {
+    display: none;
+  }
+}
+
+.stack-details > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-left: 8px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.stack-details[open] > summary::after {
+  transform: translateY(1px) rotate(225deg);
+}
+
+.stack-details > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: var(--type-13);
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
 }
 
 /* ---- the overview: what's next, the layers, what it's for, who fixes, the plan, decisions */
 
 .cockpit {
-  max-width: 976px;
-  padding: 24px 28px 48px;
+  max-width: 784px;
+  padding: 24px 16px 48px;
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
+}
+
+.cockpit .bad {
+  color: var(--danger);
 }
 
 /* What's next: words and the one button. Only what needs you is a tinted card, as in the Inbox. */
@@ -644,8 +744,17 @@
   padding-block: 6px;
 }
 
-.cockpit .merge-all {
+.cockpit .section-label .merge-all {
   margin-inline-end: -10px;
+}
+
+.review-stack.phone .cockpit .section-label .merge-all {
+  margin-inline-end: 0;
+  padding-inline-end: 0;
+}
+
+.cockpit section > .merge-all {
+  margin-top: 12px;
 }
 
 .up-next.needs {
@@ -666,6 +775,23 @@
   font-weight: 600;
 }
 
+.up-next.bare {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.up-next.bare .grow {
+  flex: 0 1 auto;
+}
+
+.up-next.bare h2 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-13);
+  font-weight: 400;
+}
+
 .up-next p {
   margin: 0;
   font-size: var(--type-14);
@@ -678,9 +804,6 @@
 
 .up-next .btn.primary {
   flex: none;
-  min-height: 40px;
-  border-radius: var(--radius-full);
-  padding: 0 18px;
 }
 
 .card-label {
@@ -720,26 +843,18 @@
   min-height: 0;
 }
 
-.reviewer-rail {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 12px 0;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
+.reviewer-toggle {
+  position: relative;
 }
 
-.reviewer-rail .count {
-  min-width: 20px;
-  padding: 0 6px;
+.reviewer-toggle .badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
   border-radius: var(--radius-full);
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-size: var(--type-12);
-  font-weight: 600;
-  text-align: center;
 }
 
 .reviewer-head {
@@ -1122,32 +1237,53 @@
 .layer-head {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  row-gap: 6px;
-  padding: 12px 18px;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 16px 0 12px;
   border-bottom: 1px solid var(--line);
 }
 
-/* On a desktop the title is a row of its own under the actions, two lines at most. */
-.layer:not(.phone) .layer-head > .layer-title {
-  flex: 1 0 100%;
-  order: 1;
-  align-items: flex-start;
+/* Under the title on a desktop: whose it is, its number, its branches, its size, in one line. */
+.layer-sub {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  color: var(--muted);
 }
 
-.layer:not(.phone) .layer-head > .layer-title h2 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  line-height: 1.25;
+.layer-sub > * {
+  flex: none;
 }
 
-.layer:not(.phone) .layer-head > .layer-title .role-chip {
-  margin-top: 2px;
+.layer-sub > .branchline {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-sub button.glance-pill.clickable {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 400;
+}
+
+.layer:not(.phone) .layer-title {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.layer:not(.phone) .layer-title h2 {
+  font-size: var(--type-16);
+  font-weight: 600;
+  line-height: 20px;
 }
 
 .crumb-link {
@@ -1168,22 +1304,28 @@
   container: layerbox / inline-size;
 }
 
-@container layerbox (max-width: 900px) {
-  .layer-head .nav-pair,
-  .layer-head .head-sep,
-  .layer-head .confirm-keys {
+.second-n {
+  display: none;
+}
+
+/* The title's words come before a second button's: it's its mark and its count, named in the tooltip. */
+@container layerbox (max-width: 960px) {
+  .layer-head .second-text {
     display: none;
+  }
+
+  .layer-head .second-n {
+    display: inline;
   }
 }
 
 @container layerbox (max-width: 720px) {
-  .layer-head {
-    flex-wrap: wrap;
-    row-gap: 8px;
+  .layer-head .confirm-keys {
+    display: none;
   }
 
-  .layer-head .layer-id {
-    flex: 1 1 calc(100% - 64px);
+  .layer-sub .branchline {
+    display: none;
   }
 }
 
@@ -1241,35 +1383,8 @@
   color: var(--text);
 }
 
-.nav-pair {
-  display: flex;
-  gap: 6px;
-}
-
-.head-sep {
-  flex: none;
-  width: 1px;
-  height: 28px;
-  background: var(--line-2);
-}
-
-.nav-btn {
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: var(--radius-full);
-  color: var(--muted);
-  font-size: var(--type-13);
-}
-
-.nav-btn.next {
-  flex-direction: row-reverse;
-}
-
-.layer-head > .btn,
-.layer-head > button.btn {
-  min-height: 40px;
-  border-radius: var(--radius-full);
-  padding: 0 16px;
+.layer:not(.phone) .layer-head > .btn {
+  min-height: 32px;
 }
 
 /* What to know right now: a fix came back, the agent is on it, it needs a restack. */
@@ -1387,64 +1502,9 @@
   flex-direction: column;
 }
 
-/* Above the diff: the layer's findings, folding to one line. */
+/* Over the diff when you ask for them: the layer's findings. */
 .layer-findings {
-  margin: 12px 0 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--corner-block);
-  background: var(--surface);
-}
-
-.findings-fold {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.findings-fold .fold-mark {
-  display: inline-grid;
-  color: var(--faint);
-  transform: rotate(180deg);
-  transition: transform var(--dur-fade) ease;
-}
-
-.layer-findings.open .findings-fold .fold-mark {
-  transform: rotate(270deg);
-}
-
-.findings-word {
-  font-size: var(--type-14);
-  font-weight: 600;
-}
-
-.findings-fold .count {
-  padding: 0 7px;
-  border-radius: var(--radius-full);
-  background: var(--badge-bg);
-  color: var(--text-2);
-  font-size: var(--type-12);
-}
-
-.findings-fold .grow {
-  flex: 1;
-  font-size: var(--type-13);
-}
-
-.layer-findings .findings {
-  padding: 0 14px 12px;
-}
-
-.layer-findings .send-foot {
-  border-top: 1px solid var(--line);
+  margin: 8px 0 16px;
 }
 
 .finding-head .discuss {
@@ -1594,42 +1654,6 @@
   overflow-wrap: anywhere;
 }
 
-/* What merging waits on: a quiet row under the diff, green where it holds. */
-.gates {
-  flex: none;
-  list-style: none;
-  margin: 0;
-  padding: 10px 18px 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  border-top: 1px solid var(--line);
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-.gates li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.g-mark {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full);
-  box-shadow: inset 0 0 0 2px var(--faint);
-}
-
-.gates li.ok {
-  color: var(--done);
-}
-
-.gates li.ok .g-mark {
-  box-shadow: none;
-  background: var(--done);
-}
-
 /* The findings column's footer (Layer.tsx): its own class, so this lazily loaded sheet never
    restyles the main sidebar's .side-foot after a visit to Review. */
 .send-foot {
@@ -1663,19 +1687,16 @@
 
 /* ---- narrower windows: the cockpit stacks its cards, the side column goes under the diff */
 
-@container review (max-width: 1180px) {
-  .review-grid.panel-open {
-    grid-template-columns: 64px minmax(0, 1fr) 340px;
+@container review (max-width: 1100px) {
+  .layer-mode .review-grid {
+    --rail-w: 64px;
   }
 }
 
-@container review (max-width: 960px) {
-  .layer-head .nav-pair {
-    display: none;
-  }
-
+/* With the reviewer open beside a layer too, the titles need a wide screen. */
+@container review (max-width: 1500px) {
   .review-grid.panel-open {
-    grid-template-columns: 76px minmax(0, 1fr) 320px;
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 320px;
   }
 }
 
@@ -1723,11 +1744,11 @@
   gap: 16px;
 }
 
-.review-stack.phone .up-next {
+.review-stack.phone .up-next:not(.bare) {
   flex-wrap: wrap;
 }
 
-.review-stack.phone .up-next .grow {
+.review-stack.phone .up-next:not(.bare) .grow {
   flex: 1 1 100%;
 }
 
@@ -1760,19 +1781,51 @@
 }
 
 .layer.phone .layer-title h2 {
+  display: -webkit-box;
   font-size: var(--type-17);
+  line-height: 22px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.layer.phone > .seg {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+/* One surface: what floats is the bar, not each thing on it. */
+.layer.phone .layer-bar .icon-btn.round {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
-.layer.phone > .seg button {
-  padding-inline: 6px;
-  font-size: var(--type-13);
-  white-space: nowrap;
+.layer.phone > .view-tabs {
+  align-self: auto;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+
+.layer.phone > .view-tabs button {
+  font-size: var(--type-15);
+}
+
+.layer.phone > .layer-verdict-bar {
+  margin-block: -8px;
+}
+
+/* Which changes, when it isn't the pull request's own. */
+.phone-scope {
+  margin: 0 0 8px;
+}
+
+.review-stack.phone .layer-rows .list-row-main {
+  align-items: baseline;
+}
+
+.layer.phone .diff-file,
+.layer.phone .viewed-box {
+  min-height: 44px;
 }
 
 /* Overview: the layer's size and branches, then its description or briefing, before its findings. */
@@ -1821,17 +1874,6 @@
   overflow: visible;
 }
 
-.layer.phone .diff-bar {
-  position: static;
-  margin: 0;
-  padding: 0 0 8px;
-}
-
-.layer.phone .gates {
-  padding: 4px 0 0;
-  border: 0;
-}
-
 .layer.phone .findings {
   padding: 0;
 }
@@ -1854,6 +1896,13 @@
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-1);
+}
+
+.layer.phone .merge-bar {
+  /* Code can't be read through it. */
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  /* The page's own bottom padding already keeps it off the edge (below). */
+  bottom: 0;
 }
 
 .layer.phone .merge-bar .btn.primary,
@@ -1981,12 +2030,6 @@
   transform: rotate(-90deg);
 }
 
-.review-diff .file-n {
-  margin-left: 10px;
-  font: var(--type-12) var(--ui);
-  color: var(--muted);
-}
-
 .review-diff .diff-file-row {
   display: flex;
   align-items: center;
@@ -1997,7 +2040,7 @@
 .review-diff .diff-file {
   flex: 1;
   min-width: 0;
-  min-height: 40px;
+  min-height: 36px;
   border: 0;
   background: none;
   text-align: left;
@@ -2007,6 +2050,25 @@
   flex: none;
   margin-right: 4px;
   color: var(--faint);
+}
+
+:where(:root:not([data-touch])) .review-diff .file-ask {
+  opacity: 0;
+}
+
+:where(:root:not([data-touch])) .review-diff .diff-file-row:hover .file-ask,
+.review-diff .diff-file-row:focus-within .file-ask {
+  opacity: 1;
+}
+
+.review-diff .file-path b {
+  color: var(--text);
+  font-size: var(--type-14);
+  font-weight: 500;
+}
+
+.review-diff .file-dir {
+  font-size: var(--type-12);
 }
 
 :where(:root:not([data-touch])) .review-diff .file-ask:hover {
@@ -2255,9 +2317,19 @@ button.findings-label {
 
 .findings-add {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.findings-add > .add-finding {
+  flex: 1 1 240px;
+}
+
+/* Being written: the whole width. */
+.findings-add > .comment-box {
+  flex: 1 0 100%;
 }
 
 .add-finding {
@@ -2279,7 +2351,6 @@ button.findings-label {
 }
 
 .findings-add .import {
-  align-self: flex-start;
   min-height: 40px;
 }
 
@@ -2444,7 +2515,7 @@ button.findings-label {
   padding: 4px;
 }
 
-.review-menu button {
+.review-menu :is(button, a) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2454,12 +2525,26 @@ button.findings-label {
   border: 0;
   border-radius: var(--corner-row);
   background: none;
+  color: var(--text);
   text-align: left;
+  text-decoration: none;
   font-size: var(--type-14);
 }
 
-:where(:root:not([data-touch])) .review-menu button:hover,
-.review-menu button:focus-visible {
+.review-menu hr {
+  width: calc(100% - 4px);
+  margin: 4px 2px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.review-menu > .section-label {
+  margin: 0;
+  padding: 8px 10px 4px;
+}
+
+:where(:root:not([data-touch])) .review-menu :is(button, a):hover,
+.review-menu :is(button, a):focus-visible {
   background: var(--line);
 }
 
@@ -3287,7 +3372,7 @@ button.findings-label {
   font-weight: 600;
 }
 
-/* Lines picked by touch: what they are, and the two things to do with them, above the tab bar. */
+/* Lines picked by touch: what they are, and the two things to do with them, over the layer's own bar. */
 .pick-bar-touch {
   position: fixed;
   z-index: 30;
@@ -3444,10 +3529,32 @@ button.findings-label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  gap: 0 16px;
+  min-height: 32px;
+}
+
+.ctx-card:empty {
+  display: none;
+}
+
+/* Said in words: the colour is the state, and only what opens something answers the pointer. */
+.layer-verdict-bar .glance-pill {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: var(--type-13);
+  font-weight: 500;
+}
+
+/* What it merges after is worth knowing, not a warning. */
+.layer-verdict-bar .glance-pill:not(.bad, .warn, .ok, .run) {
+  color: var(--text-2);
+}
+
+:where(:root:not([data-touch])) .layer-verdict-bar .glance-pill.clickable:hover,
+.layer-verdict-bar .glance-pill.clickable.on {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .layer-verdict-bar .spacer {
@@ -3605,69 +3712,25 @@ button.findings-label {
 
 /* ---------- A layer's context: who, when, why, where it sits (Context.tsx) ---------- */
 
-/* On a desktop the context, the tabs and what's under them scroll as one column. */
+/* On a desktop everything under the header scrolls as one column, its bar staying at the top. */
 .layer-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 18px 12px;
+  padding: 0 16px 12px;
 }
 
-.layer-scroll .layer-diff {
-  flex: none;
-  overflow: visible;
-  padding: 0;
-}
-
+/* What it is, over the diff: words on the page, no box around them. */
 .ctx-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
-  grid-template-areas: 'meta pos' 'refs pos' 'desc pos';
-  align-items: start;
-  gap: 10px 18px;
-  margin: 12px 0 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--corner-block);
-  background: var(--surface);
-}
-
-.ctx-card > .ctx-meta {
-  grid-area: meta;
-}
-
-.ctx-card > .ctx-refs {
-  grid-area: refs;
+  gap: 4px;
+  margin: 2px 0;
 }
 
 .ctx-card > .ctx-desc-wrap {
-  grid-area: desc;
   min-width: 0;
-}
-
-.ctx-card > .stack-pos {
-  grid-area: pos;
-}
-
-/* One column: where it sits right under who and when, before the long read. */
-.ctx-card.narrow,
-.ctx-card:not(:has(.stack-pos)) {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'meta' 'pos' 'refs' 'desc';
-}
-
-@media (max-width: 1280px) {
-  .ctx-card {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'meta' 'pos' 'refs' 'desc';
-  }
-
-  .ctx-card .stack-pos {
-    padding: 10px 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
+  max-width: var(--measure-prose);
 }
 
 .ctx-meta {
@@ -3794,6 +3857,70 @@ button.findings-label {
   margin-top: 0;
 }
 
+/* Over a diff: one line that opens. */
+.ctx-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--type-13);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Its text starts where the files do, its mark in the gutter. */
+.layer:not(.phone) .ctx-line {
+  gap: 4px;
+  width: calc(100% + 16px);
+  margin-left: -16px;
+}
+
+.ctx-line .fold-mark {
+  display: inline-grid;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform var(--dur-fade) ease;
+}
+
+.ctx-line[aria-expanded='true'] .fold-mark {
+  transform: none;
+}
+
+:where(:root:not([data-touch])) .ctx-line:hover {
+  color: var(--text);
+}
+
+.review-stack.phone .review-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.ctx-open .ctx-desc {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ctx-open {
+  display: grid;
+  gap: 8px;
+  max-width: var(--measure-prose);
+  padding: 0 0 8px;
+}
+
+.ctx-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .ctx-desc.clamped {
   max-height: 16em;
   overflow: hidden;
@@ -3804,7 +3931,7 @@ button.findings-label {
   position: absolute;
   inset: auto 0 0;
   height: 5em;
-  background: linear-gradient(to bottom, transparent, var(--surface) 70%);
+  background: linear-gradient(to bottom, transparent, var(--bg) 70%);
   pointer-events: none;
 }
 
@@ -3812,95 +3939,75 @@ button.findings-label {
   margin-top: 4px;
 }
 
-/* Where the layer sits: the trunk, the layer under it, this one, what's built on it. */
-.stack-pos {
-  min-width: 0;
-  padding-left: 16px;
-  border-left: 1px solid var(--line);
-}
-
-.ctx-card.narrow .stack-pos {
-  padding: 10px 0 0;
-  border-left: 0;
-  border-top: 1px solid var(--line);
-}
-
-.stack-pos ol {
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.pos-trunk,
-.pos-more {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-.pos-row {
-  width: 100%;
-  display: flex;
-  align-items: flex-start;
+/* The one bar over what you read: the layer's views, and for its changes the scope, the files and the rest. */
+.layer-tools.diff-bar {
+  flex-wrap: nowrap;
   gap: 8px;
-  padding: 6px;
+  height: 36px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.view-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 16px;
+}
+
+.view-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
   border: 0;
-  border-radius: var(--corner-row);
   background: none;
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
-  text-align: left;
+  font-size: var(--type-14);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.pos-row .sdot {
-  margin-top: 4px;
+:where(:root:not([data-touch])) .view-tabs button:hover {
+  color: var(--text);
 }
 
-:where(:root:not([data-touch])) .pos-row:not(:disabled):hover {
-  background: var(--raised);
-}
-
-.pos-row.on {
-  background: var(--accent-bg);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-  cursor: default;
-}
-
-.pos-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.pos-text .t {
-  font-size: var(--type-13);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.pos-text .sub {
-  font-size: var(--type-12);
-  color: var(--muted);
-}
-
-.pos-row.on .sub {
-  color: var(--accent);
+.view-tabs button.on {
+  color: var(--text);
   font-weight: 600;
+  box-shadow: inset 0 -2px var(--text);
 }
 
-/* Changes · Conversation · History, under the context. */
-.layer-views {
-  display: flex;
-  margin: 4px 0 2px;
+.layer-tools .btn.small {
+  min-height: 32px;
+}
+
+.scope-btn {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: transparent;
+}
+
+.files-seen {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-menu [aria-checked] {
+  justify-content: space-between;
+}
+
+/* No room for one line: what you're reading, then how. */
+@container layerbox (max-width: 600px) {
+  .layer-tools.diff-bar {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
+  .layer-tools > .view-tabs {
+    flex: 1 0 100%;
+    min-height: 36px;
+  }
 }
 
 /* ---------- Conversation ---------- */
@@ -4134,14 +4241,6 @@ button.findings-label {
   flex-direction: column;
   gap: 12px;
   max-width: var(--measure-prose);
-}
-
-.purpose-src {
-  font-weight: 500;
-}
-
-.stack-purpose .card-label {
-  margin-bottom: 6px;
 }
 
 .stack-purpose .ctx-desc {
@@ -4436,36 +4535,6 @@ button.findings-label {
 
 .files-menu .inv-dir {
   margin: 8px 10px 2px;
-}
-
-.viewed-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-
-.viewed-progress progress {
-  width: 64px;
-  height: 6px;
-  border: 0;
-  border-radius: var(--radius-full);
-  overflow: hidden;
-  appearance: none;
-  background: var(--line-2);
-  accent-color: var(--done);
-}
-
-.viewed-progress progress::-webkit-progress-bar {
-  background: var(--line-2);
-}
-
-.viewed-progress progress::-webkit-progress-value {
-  background: var(--done);
-}
-
-.viewed-progress progress::-moz-progress-bar {
-  background: var(--done);
 }
 
 .viewed-box {
@@ -4833,57 +4902,68 @@ button.findings-label {
 
 /* ---------- a phone's layer strip: the stack in merge order under the header, this layer taller */
 
-.layer-strip {
+/* A phone's place in the stack, over the title. */
+.layer-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--type-13);
+  font-weight: 500;
+}
+
+.layer-menu {
+  width: min(320px, calc(100vw - 32px));
+}
+
+.layer-menu button .t {
+  color: var(--text);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-menu button .hint {
+  color: var(--muted);
+  display: block;
+  font-size: var(--type-12);
+}
+
+.layer-menu > .hint {
+  margin: 4px 0 4px 36px;
+  font-size: var(--type-12);
+}
+
+/* A pull request on a phone has one bar at the bottom, its own: the tabs are a Back away. */
+.narrow .main:has(.layer.phone) > .tabdock {
+  display: none;
+}
+
+/* So the page keeps no room for them, and a short diff still has the bar at the bottom of the screen. */
+.narrow :is(.main, .under):has(> .tabdock) .review-stack.phone:has(.layer.phone) {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  padding-bottom: max(var(--safe-pad), 12px);
 }
 
-.layer-strip .ls-segs {
+.review-stack.phone > .review-grid:has(> .layer.phone) {
+  flex: 1 0 auto;
   display: flex;
-  gap: 3px;
+  flex-direction: column;
 }
 
-.layer-strip .ls-seg {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  min-height: 24px;
+.review-grid > .layer.phone {
+  flex: 1 0 auto;
 }
 
-.layer-strip .ls-seg > span {
-  width: 100%;
-  height: 6px;
-  border-radius: var(--corner-mark);
-  background: var(--faint);
-  opacity: 0.45;
-}
-
-.layer-strip .ls-seg.here > span {
-  height: 10px;
-  opacity: 1;
-}
-
-.layer-strip .ls-seg.needs > span {
-  background: var(--accent);
-}
-
-.layer-strip .ls-seg.busy > span {
-  background: var(--run);
-}
-
-.layer-strip .ls-seg.ready > span {
-  background: var(--done);
-}
-
-.layer-strip .ls-seg:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-  border-radius: var(--corner-mark);
-}
-
-.layer-strip .ls-line {
-  font-size: var(--type-12);
+.layer.phone > .layer-bar {
+  margin-top: auto;
 }
 
 /* The session's commits (SessionStack, the app's Commits): by branch, newest first; each opens its review. */
@@ -4936,36 +5016,74 @@ button.findings-label {
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.layer-by {
-  margin: 2px 0 0;
-  flex-basis: 100%;
-  color: var(--muted);
-  font-size: var(--type-13);
-}
-.layer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 12px;
-}
-
 /* Desktop only: Wrap off keeps each line whole and the diff scrolls sideways; a phone always wraps. */
-.layer-diff.no-wrap .review-diff {
+.layer-diff.no-wrap .diff-lines {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr);
+  container-type: inline-size;
   overflow-x: auto;
-}
-
-.layer-diff.no-wrap .review-diff .dl {
-  min-width: max-content;
+  overscroll-behavior-x: contain;
 }
 
 .layer-diff.no-wrap .review-diff .dl .code {
   white-space: pre;
+  overflow: visible;
   overflow-wrap: normal;
+}
+
+/* The numbers stay while the code slides under them. */
+.layer-diff.no-wrap .dl .ln {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: linear-gradient(var(--line-tint, transparent), var(--line-tint, transparent)), var(--bg);
+}
+
+.dl.add {
+  --line-tint: color-mix(in srgb, var(--done) 9%, transparent);
+}
+
+.dl.del {
+  --line-tint: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+
+.dl.hunk {
+  --line-tint: color-mix(in srgb, var(--run) 5%, transparent);
+}
+
+.dl:is(.picked, .pickable:focus-visible) {
+  --line-tint: var(--accent-bg);
+}
+
+/* What's said about a line keeps to the screen. */
+.layer-diff.no-wrap .diff-lines :is(.finding-inline, .comment-box) {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: calc(100cqw - 70px);
+}
+
+.layer-diff.no-wrap .diff-lines .comment-box {
+  width: calc(100cqw - 54px);
+}
+
+/* Its menu stands on the bar's own glass, so it can't blur what's behind it: solid, and no taller than the screen. */
+.layer.phone .merge-bar .popover {
+  max-height: calc(var(--vh) - var(--safe-top) - 104px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--raised);
+}
+
+/* Reading is routine: its button is plain. Pink is for what sends or merges. */
+.btn.primary.calm {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, var(--surface));
+  color: var(--text);
 }
 
 /* The diff bar's buttons keep their words; the branch line gives way first. */
 .diff-bar .files-btn,
-.diff-bar .wrap-toggle,
 .diff-bar .popover-wrap {
   flex-shrink: 0;
 }

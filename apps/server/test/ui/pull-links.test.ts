@@ -53,7 +53,8 @@ for (const [name, options] of [
     page.on('request', (r) => r.url().includes('/api/review/pulls/open') && asked.push(r.url()));
     await chip.click();
     await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
-    await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
+    // The pull request's own title: the rail beside it has one too, hidden where there's no room.
+    await page.locator('.layer-title').getByText('Add c').first().waitFor({ timeout: 20_000 });
     assert.deepEqual(asked, []);
     if (shots) await page.screenshot({ path: join(shots, `${name}-review.png`) });
     assert.deepEqual(errors, []);

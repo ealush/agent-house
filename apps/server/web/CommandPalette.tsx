@@ -145,6 +145,12 @@ function stopRecording(setRecording: (id: CommandId | null) => void, setPending:
   setError(null);
 }
 
+/** A stack's own keys, read by its page (review/ReviewPage.tsx): shown here, not to be changed. Arrows go the way the rail does, trunk at the bottom. */
+const LAYER_KEYS = [
+  { label: 'Next layer', detail: 'Up the stack', arrow: 'ArrowUp', key: 'J' },
+  { label: 'Previous layer', detail: 'Down the stack, towards its trunk', arrow: 'ArrowDown', key: 'K' },
+];
+
 /** Searchable shortcut table. Click a keybinding to record; Enter saves, Escape cancels, Backspace clears. */
 export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean }) {
   useShortcutRevision();
@@ -203,6 +209,8 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
     const chords = resolved(cmd.id, overrides).map((c) => formatChord(c, mac));
     return [cmd.label, commandDetail(cmd.id), cmd.group, whenLabel(cmd.id), ...chords].join('\n').toLowerCase().includes(q);
   });
+
+  const layerKeys = LAYER_KEYS.map((k) => ({ ...k, chord: { key: k.arrow, alt: true, ...(mac ? { meta: true } : { ctrl: true }) } })).filter((k) => !q || ['Review', k.label, k.detail, k.key, formatChord(k.chord, mac)].join('\n').toLowerCase().includes(q));
 
   const start = (id: CommandId) => {
     setError(null);
@@ -322,7 +330,24 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                 </Fragment>
               );
             })}
-            {rows.length === 0 && (
+            {layerKeys.length > 0 && (
+              <tr className="keymap-group">
+                <td colSpan={3}>Review</td>
+              </tr>
+            )}
+            {layerKeys.map((k) => (
+              <tr key={k.label}>
+                <td>
+                  <div className="keymap-name">{k.label}</div>
+                  <div className="hint">{k.detail}</div>
+                </td>
+                <td />
+                <td className="keymap-keys">
+                  <Keycaps chord={k.chord} /> <Keycaps keys={[k.key]} />
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && layerKeys.length === 0 && (
               <tr>
                 <td colSpan={3} className="hint">
                   No shortcuts match.
