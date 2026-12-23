@@ -43,11 +43,12 @@ layers with the top one first and the trunk at the bottom, so review goes upward
 title (two lines at most), its number and what's wrong or still to do; where there's little room
 it's a strip of marks. ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt off a Mac) go the way they point, up to the next layer
 and down to the one before; j and k are next and previous. The shortcuts table lists them.
-The overview is one flat column, in the same order on a phone and a desktop: how far the stack is,
-with *Merge the stack…* beside it; **Up next** (the one thing to do, ⌘↵ on its button: what came
+The overview is one flat column, in the same order on a phone and a desktop: how far the stack is;
+**Up next** (the one thing to do, ⌘↵ on its button: what came
 back or needs you, then findings to send, then the next layer to read; a layer ready to merge is up
 next only once none above it is unread, so a stack is reviewed through before any of it lands), a
-line and its button, never a tinted card; and what the stack is for. What holds a layer (failing or
+line and its button, never a tinted card, with *Merge the stack…* beside it (on a phone it's by how
+far the stack is); and what the stack is for. What holds a layer (failing or
 running checks, findings, a draft) is on its row in the rail, and nowhere else on the page. On a
 phone, which has no rail beside it, the rail is in the page, under Up next. The rest
 folds into **Stack details**: **Made in** (the session that built the stack), **Fixes go to**,
