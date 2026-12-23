@@ -215,8 +215,11 @@ final class SessionModel: Identifiable {
     }
 
     private func takeRow(_ row: SessionRow?) {
+        // Told first when the row is gone: the same request back again is one that has just come up.
+        answerGate.asks(row?.asking)
         guard let row else { return }
-        answerGate.asks(row.asking)
+        // Answered or withdrawn: asked again in the same words, it's a new form.
+        if row.asking == nil { askForms.forget() }
         subagents.rowChanged(rev: row.dto.subagents?.rev)
         if reach.reviews { commits.rowChanged(working: row.dto.status == .busy) }
         var report = modelReport
@@ -638,14 +641,6 @@ final class SessionModel: Identifiable {
             let result = try await api.choose(ref, key: option.key, prompt: prompt)
             notify("Answered: \(result.label)")
         }
-    }
-
-    func answerQuestions(_ answers: [QuestionAnswer]) async {
-        await run("answer") { try await api.answerQuestions(ref, answers) }
-    }
-
-    func answerDialog(question: String, answer: QuestionAnswer) async {
-        await run("answer") { try await api.answerQuestion(ref, question: question, answer: answer) }
     }
 
     /// A widget's choice or card action: an ordinary message from you.

@@ -13,14 +13,18 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
     private var taken: [String] = []
     private var ids: [String?] = []
     var answers: [String] { lock.withLock { taken } }
+    /// Refuses them, as a host does whose agent has moved on.
+    let refuses: Bool
+    init(refuses: Bool = false) { self.refuses = refuses }
     /// The request each answer said it was for.
     var prompts: [String?] { lock.withLock { ids } }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let path = request.url?.path ?? ""
-        if path.hasSuffix("/answer") || path.hasSuffix("/choose") {
-            let prompt = request.httpBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }?["prompt"]
+        if ["/answer", "/choose", "/questions"].contains(where: path.hasSuffix) {
+            let prompt = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["prompt"] as? String
             lock.withLock { taken.append(path); ids.append(prompt) }
+            if refuses { return (Data(#"{"error":"it is asking something else now","code":"prompt_changed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!) }
         }
         return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
@@ -84,6 +88,67 @@ func aKeysAnswerNamesTheRequestThatWasOnScreen(_ key: KeyPress) async throws {
     #expect(session.row?.dto.askId == "a2")
     try await Task.sleep(for: .milliseconds(200))
     #expect(host.prompts == ["a1"])
+}
+
+/// A question's answers are row numbers, so a card's say which request it was drawn from.
+@MainActor
+@Test(arguments: 0..<3)
+func aCardsAnswerNamesTheRequestItWasDrawnFrom(_ shape: Int) async throws {
+    let host = AskingHost()
+    let (session, _) = try justAsked(host)
+    let card = AskTarget(session: session)
+    let next = try state(waiting: true, id: "a2")
+    session.hub.useCache(HubStore.StateCache(load: { next }, store: { _ in }))
+    let picked = QuestionAnswer(picked: [0])
+    let taken = switch shape {
+    case 0: await card.answerQuestions([picked])
+    case 1: await card.answerDialog(question: "Which?", answer: picked)
+    default: await card.chatAbout(question: nil)
+    }
+    #expect(taken)
+    #expect(host.prompts == ["a1"])
+}
+
+/// An answer the host refused isn't "sent": its form can still be answered.
+@MainActor
+@Test func aRefusedAnswerLeavesItsFormToAnswer() async throws {
+    let (session, _) = try justAsked(AskingHost(refuses: true))
+    let card = AskTarget(session: session)
+    let form = QuestionFormModel(form: twoRows()) { await card.answerQuestions($0) }
+    await form.send()
+    #expect(form.phase == .idle)
+    #expect(session.notices.map(\.text) == [SessionModel.askChanged])
+}
+
+/// The same question with other rows is another form: "2" there is another answer.
+@MainActor
+@Test func aFormIsItsRequestAndItsRows() {
+    let first = AskPanelView.form("a1", [("Which?", ["Keep", "Delete"])])
+    #expect(first == AskPanelView.form("a1", [("Which?", ["Keep", "Delete"])]))
+    #expect(first != AskPanelView.form("a1", [("Which?", ["Delete", "Keep"])]))
+    #expect(first != AskPanelView.form("a2", [("Which?", ["Keep", "Delete"])]))
+}
+
+/// Several can be picked, so it takes the Answer button; one is picked already.
+@MainActor
+func twoRows() -> QuestionForm {
+    QuestionForm(questions: [AskDTO.Question(question: "Which?", header: nil, multiSelect: true, options: [AskDTO.Option(label: "One", description: nil, checked: nil), AskDTO.Option(label: "Two", description: nil, checked: nil)])], initial: [[0]])
+}
+
+/// Answer's key is held back until the request has been read; a tap on it never is.
+@MainActor
+@Test func aTapOnAnswerIsNeverHeldBack() async throws {
+    let keys = AskKeyInput()
+    keys.takes = { false }
+    var sent = 0
+    let form = QuestionFormModel(form: twoRows()) { _ in sent += 1; return true }
+    keys.handle = { form.key($0) {} }
+    keys.press(.submit)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(sent == 0)
+    form.tapAnswer()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(sent == 1)
 }
 
 /// The other half: once it has been up for a moment, a key still answers it.

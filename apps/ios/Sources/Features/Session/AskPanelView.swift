@@ -72,17 +72,21 @@ struct AskTarget {
         return gate.takes()
     }
 
-    private func run(_ what: String, _ body: () async throws -> Void) async {
+    /// True once the host took it.
+    @discardableResult
+    private func run(_ what: String, _ body: () async throws -> Void) async -> Bool {
         gate?.answered()
         do {
             try await body()
             hub.refresh(host: row.isLocal ? nil : row.host)
+            return true
         } catch APIError.promptChanged {
             hub.resync()
             notify(SessionModel.askChanged, false)
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", true)
         }
+        return false
     }
 
     // `row` is the one the card was drawn from, so its `askId` is the request that was read,
@@ -99,12 +103,7 @@ struct AskTarget {
 
     /// What the screen in front of the prompt asks to have typed. True once the host took it.
     func answerGate(_ text: String) async -> Bool {
-        var ok = false
-        await run("send that") {
-            try await api.answerGate(row.uid, text: text)
-            ok = true
-        }
-        return ok
+        await run("send that") { try await api.answerGate(row.uid, text: text) }
     }
 
     func gateBack() async {
@@ -113,25 +112,20 @@ struct AskTarget {
 
     /// Hands the host the address the browser stopped on. True once the host took it.
     func finishSignIn(_ address: String) async -> Bool {
-        var ok = false
-        await run("finish the sign-in") {
-            try await api.gateCallback(row.uid, address: address)
-            ok = true
-        }
-        return ok
+        await run("finish the sign-in") { try await api.gateCallback(row.uid, address: address) }
     }
 
-    func answerQuestions(_ answers: [QuestionAnswer]) async {
-        await run("answer") { try await api.answerQuestions(row.uid, answers) }
+    func answerQuestions(_ answers: [QuestionAnswer]) async -> Bool {
+        await run("answer") { try await api.answerQuestions(row.uid, answers, prompt: row.dto.askId) }
     }
 
-    func answerDialog(question: String, answer: QuestionAnswer) async {
-        await run("answer") { try await api.answerQuestion(row.uid, question: question, answer: answer) }
+    func answerDialog(question: String, answer: QuestionAnswer) async -> Bool {
+        await run("answer") { try await api.answerQuestion(row.uid, question: question, answer: answer, prompt: row.dto.askId) }
     }
 
     /// "Chat about this": no answer; the conversation goes on in words.
-    func chatAbout(question: String?) async {
-        await run("open the chat") { try await api.chatAboutQuestions(row.uid, question: question) }
+    func chatAbout(question: String?) async -> Bool {
+        await run("open the chat") { try await api.chatAboutQuestions(row.uid, question: question, prompt: row.dto.askId) }
     }
 }
 
@@ -193,6 +187,12 @@ final class AskKeyInput {
 /// Return choose, Esc goes back to the input. The host re-checks the screen before typing
 /// anything, so a stale tap never lands in a live agent.
 struct AskPanelView: View {
+    /// Which form it is: the request, and every row an answer can name by its number (the host's id
+    /// doesn't cover a dialog's rows). Another one starts with nothing picked.
+    static func form(_ askId: String?, _ questions: [(question: String, options: [String])]) -> String {
+        ([askId ?? ""] + questions.flatMap { [$0.question] + $0.options }).joined(separator: "\n")
+    }
+
     let target: AskTarget
     var compact = false
     var keyboard: AskKeyboard? = nil
@@ -217,7 +217,7 @@ struct AskPanelView: View {
                     }
                 }
                 if ask.kind == .choice, !questions.isEmpty {
-                    let id = questions.map(\.question).joined(separator: "\n")
+                    let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })
                     QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, leave: leave, chat: { await target.chatAbout(question: nil) }, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
@@ -226,6 +226,7 @@ struct AskPanelView: View {
                     // Read off the screen, only the highlighted option's preview is known; the
                     // others still answer as a preview question does.
                     let options = dialog.previews == true ? dialog.options.map { AskDTO.Option(label: $0.label, description: $0.description, checked: $0.checked, preview: $0.preview ?? "") } : dialog.options
+                    let id = "dialog\n" + Self.form(row.dto.askId, [(dialog.question, dialog.options.map(\.label))])
                     let question = AskDTO.Question(question: dialog.question, header: nil, multiSelect: dialog.multiSelect, options: options)
                     QuestionFormView(
                         form: QuestionForm(questions: [question], initial: [dialog.options.enumerated().compactMap { $0.element.checked == true ? $0.offset : nil }]),
@@ -233,11 +234,12 @@ struct AskPanelView: View {
                         keys: keys,
                         leave: leave,
                         chat: { await target.chatAbout(question: dialog.question) },
-                        kept: target.forms.map { ($0, "dialog\n" + dialog.question) }
+                        kept: target.forms.map { ($0, id) }
                     ) { answers in
-                        if let answer = answers.first { await target.answerDialog(question: dialog.question, answer: answer) }
+                        guard let answer = answers.first else { return false }
+                        return await target.answerDialog(question: dialog.question, answer: answer)
                     }
-                    .id(dialog.question)
+                    .id(id)
                 } else {
                     if let gate = ask.gate {
                         GateActionsView(target: target, gate: gate)
@@ -702,11 +704,12 @@ final class QuestionFormModel {
     var phase: Phase = .idle
     /// The typed-answer field that should take the keyboard (the view moves focus there).
     var typing: Int?
-    @ObservationIgnored let submit: ([QuestionAnswer]) async -> Void
+    /// True once the host took them.
+    @ObservationIgnored let submit: ([QuestionAnswer]) async -> Bool
 
     enum Phase { case idle, sending, sent }
 
-    init(form: QuestionForm, submit: @escaping ([QuestionAnswer]) async -> Void) {
+    init(form: QuestionForm, submit: @escaping ([QuestionAnswer]) async -> Bool) {
         self.form = form
         self.submit = submit
     }
@@ -774,11 +777,13 @@ final class QuestionFormModel {
         return true
     }
 
+    /// The Answer button. Only keys are held back (`AskKeyInput.press`): a tap is always meant.
+    func tapAnswer() { Task { await send() } }
+
     func send() async {
         guard form.complete, phase == .idle else { return }
         phase = .sending
-        await submit(form.answers)
-        phase = .sent
+        phase = await submit(form.answers) ? .sent : .idle
     }
 }
 
@@ -790,7 +795,7 @@ struct QuestionFormView: View {
     let keys: AskKeyInput
     var leave: () -> Void = {}
     /// The dialog's "Chat about this": decline the questions and talk it over instead.
-    var chat: (() async -> Void)? = nil
+    var chat: (() async -> Bool)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @FocusState private var typing: Int?
@@ -799,7 +804,7 @@ struct QuestionFormView: View {
 
     /// `kept`: the session's store and this form's identity there, so the form drawn again (a
     /// transcript row scrolled back to) has what was picked.
-    init(form: QuestionForm, progress: String?, keys: AskKeyInput, leave: @escaping () -> Void = {}, chat: (() async -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Void) {
+    init(form: QuestionForm, progress: String?, keys: AskKeyInput, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
         let make = { QuestionFormModel(form: form, submit: submit) }
         _model = State(initialValue: kept.map { $0.0.model($0.1, make: make) } ?? make())
         self.progress = progress
@@ -845,22 +850,30 @@ struct QuestionFormView: View {
                     HStack(spacing: 12) {
                         if !model.form.instant {
                             Button {
-                                guard keys.takes() else { return }
-                                Task { await model.send() }
+                                model.tapAnswer()
                             } label: {
                                 Text(model.phase == .sending ? "Sending…" : "Answer").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(theme.accentStrong)
                             .disabled(!model.form.complete || model.phase == .sending)
-                            .keyboardShortcut(.return, modifiers: .command)
+                            // ⌘Return, from a typed answer too, is a key: held back as the card's
+                            // others are (`AnswerGate`). A tap never is.
+                            .background {
+                                Button("Answer") { keys.press(.submit) }
+                                    .keyboardShortcut(.return, modifiers: .command)
+                                    .disabled(!model.form.complete || model.phase == .sending)
+                                    .opacity(0)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
                             .modifier(CursorRing(on: keys.focused && model.cursor == .submit))
                         }
                         if let chat {
                             Button {
                                 Task {
                                     chatting = true
-                                    await chat()
+                                    chatting = await chat()
                                 }
                             } label: {
                                 Label("Chat about this", systemImage: "bubble.left.and.text.bubble.right")
