@@ -171,14 +171,21 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   to come in, or the one you tap; it stays open while others come and go, and once it's answered
   the next takes its place. The others are rows between hairlines: who asks, what in one line, and
   since when. A review alert is a row that opens its page.
-- **The card** (`decisionCard()`): one column, 16 pt inside, 16 pt corners, as tall as what it
-  says, no edge. A ring appears only while the keyboard answers it.
+- **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
+  Mac, as tall as what it says, no edge. The keyboard's place is a ring on the answer it's at (2 pt
+  in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
+- **Its words**: what it wants, or the question, is semibold in the text's color; the answers are
+  regular, their descriptions 13 pt and quieter. Pink is the filled answer's alone.
 - **One plum** (`DecisionGround`), solid: the same in the Inbox, in a session and over the terminal.
 - **A control looks like what it does.** Circles and squares, at the left, only where you pick
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
-  filled, right under the command it runs, and never one that grants more than this once; the
-  others are quiet rows the card's whole width, a hairline apart. No answer has a box. Rows are
-  48 pt under a finger, 36 under a pointer; their keys show at the end only with a keyboard.
+  filled, right under the command it runs, and never one that grants more than this once: a
+  capsule under a finger, a button under a pointer, as wide as its word but on a phone. The others
+  are plain rows, 8 pt apart, with no box or line. They're as wide as a phone's card, else a column
+  of 480 at most.
+  Rows are 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
+  the end only with a keyboard.
+- **One way to the rest**: talking it over and the terminal are under *More ways to answer*.
 - **A question isn't introduced**: no "Asked you" over it.
 - **One count.** The Inbox's tab, the iPad and Mac sidebar and the "Needs you" heading count the
   same things (`HubStore.needsYou`), job decisions and cut-off sessions included.
