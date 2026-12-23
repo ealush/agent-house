@@ -143,9 +143,18 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     return () => window.removeEventListener('keydown', onKey);
   }, [sheet, level.sub?.id]);
   // Back from a second level: on the line it was opened from.
+  // React Aria draws a menu's lines a pass after the menu itself, so it may take a frame.
   useEffect(() => {
-    if (level.from) body.current?.querySelector<HTMLElement>(`[data-sub="${level.from}"]`)?.focus();
-  }, [level.from]);
+    if (!level.from || level.sub) return;
+    let frame = 0;
+    const land = (tries: number) => {
+      const line = body.current?.querySelector<HTMLElement>(`[data-sub="${level.from}"]`);
+      if (line) line.focus();
+      else if (tries) frame = requestAnimationFrame(() => land(tries - 1));
+    };
+    land(5);
+    return () => cancelAnimationFrame(frame);
+  }, [level.from, level.sub]);
   // On the page itself: a header or a pane clips what's inside it.
   if (sheet)
     return createPortal(
@@ -156,7 +165,8 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
           aria-label={level.sub ? `${label}: ${level.sub.label}` : label}
           className={`menu ah-menu sheet ${level.sub ? 'turn-in' : level.from ? 'turn-back' : ''} ${className}`}
           style={level.sub ? { height: tall.current } : undefined}
-          autoFocus="first"
+          // Back from a level, the keyboard goes to its line (below), not to the first.
+          autoFocus={level.from && !level.sub ? undefined : 'first'}
           onClose={close}
         >
           {level.sub && (

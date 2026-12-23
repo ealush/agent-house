@@ -124,7 +124,8 @@ test('phone: a second level slides in the same sheet; its first line goes back t
   const at = await top();
   await sheet.getByRole('menuitem', { name: 'Back from Continue in' }).tap();
   await sheet.getByRole('menuitem', { name: 'Rename session' }).waitFor();
-  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Continue in/, 'on the line it came from');
+  // On the line it came from, not on the first.
+  await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('Continue in'), null, { timeout: 5000 });
   await openLevel(page, 'Open panel');
   await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'));
   assert.equal(await top(), at);
