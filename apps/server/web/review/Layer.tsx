@@ -948,7 +948,9 @@ export function LayerView({
   // else holds it. That you haven't marked it reviewed is the page's one button. Nothing for what's fine.
   // A draft has its own line with *Mark ready*, and a layer under it that holds it already says it merges first.
   const holds = layer.gates.filter((g) => !g.ok && g.key !== 'reviewed' && g.key !== 'checks' && g.key !== 'findings' && !(g.key === 'mergeable' && layer.draft));
-  const waits = holds.filter((g) => g.key !== 'order' || !holds.some((x) => x.key === 'below'));
+  // On a phone the line over the title says which layer it sits on; that one merging first is all there's room to add.
+  const sits = narrow && holds.some((g) => g.key === 'below' || g.key === 'order') && stack.layers.some((l) => l.state === 'open' && l.headRef === layer.baseRef);
+  const waits = holds.filter((g) => (g.key !== 'order' || !holds.some((x) => x.key === 'below')) && !(sits && g.key === 'base'));
   const findingsPill = (text: string, tone: string) => (
     <button type="button" className={`glance-pill clickable ${tone} ${!narrow && findingsShown ? 'on' : ''}`} aria-expanded={narrow ? undefined : findingsShown} onClick={() => (!narrow && findingsShown ? hideFindings() : showFindings())} title={narrow ? 'Show the findings' : findingsShown ? 'Hide the findings' : 'Show the findings'}>
       {text}
