@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
@@ -370,8 +370,9 @@ export function LayerView({
   const linkedSession = stack.owner ?? stack.origin;
   const sessionDisplay = linkedSession?.title ?? (linkedSession?.agent ? look(linkedSession.agent).name : null);
 
-  // A new layer starts on what matters for it; a re-review starts on what changed.
-  useEffect(() => {
+  // A new layer starts on what matters for it; a re-review starts on what changed. Before it's drawn:
+  // done after, it undid what you had pressed by then.
+  useLayoutEffect(() => {
     setMode(layer.status === 'rereview' && layer.reviewed ? 'since' : 'this');
     setCard(firstCard());
     setView('changes');
