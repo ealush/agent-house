@@ -2984,8 +2984,7 @@ a.btn {
   .field input,
   .field select,
   .field textarea,
-  .job-line > :is(input, select, textarea),
-  .path-tail {
+  .job-line > :is(input, select, textarea) {
     font-size: var(--type-13);
   }
 }
@@ -9356,10 +9355,6 @@ ul.queue-items {
   background: transparent;
 }
 
-.keymap-off {
-  color: var(--muted);
-}
-
 /* The gap between the two keys of a two-key chord (⌃K ⌃S). */
 .keycaps-then {
   display: inline-block;
@@ -14138,14 +14133,6 @@ button.note-went {
   gap: 14px;
   margin-top: 6px;
 }
-.space-portal-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.space-kind-pill,
 .chief-badge,
 .chief-tag {
   display: inline-flex;
@@ -14163,14 +14150,6 @@ button.note-went {
 .chief-badge {
   color: var(--accent);
   border-color: var(--accent);
-}
-.space-portal-path {
-  font-size: var(--type-12);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 320px;
 }
 /* The Space's menu (Inbox's header): its folder over its tools, as a menu section. */
 .menu.space-menu {
