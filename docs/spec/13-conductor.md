@@ -261,7 +261,9 @@ the rest need `acceptWarnings: true`):
 | `missing_project` | yes | no folder for it inside the roots |
 | `conflict` | yes | the destination already has a conversation under that id; nothing is overwritten |
 | `commit_missing` | no | the source's HEAD isn't in the destination's repository (push and pull first) |
-| `branch_differs` | no | the destination's checkout is on another branch |
+| `branch_differs` | no | the destination's checkout is on another branch, at another commit |
+| `commit_differs` | no | the destination has the source's HEAD, but its checkout (or the branch a worktree would be made on) is at another commit: behind it, past it, or both |
+| `checkout_dirty` | no | the destination's checkout has uncommitted changes of its own |
 | `not_a_repository` | no | the folder isn't a git checkout |
 | `uncommitted_changes` | no | they stay on the source |
 | `env_missing` | no | session variables set on the source but not here (values never travel) |
