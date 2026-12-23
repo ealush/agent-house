@@ -60,6 +60,16 @@ export function compileGates(p: { trust?: { pattern: string; accept: string }; g
 // Any agent's sign-in, preset or not: words that only a sign-in screen puts at the
 // bottom, next to a way in (a picker row, a link, a code, a box to paste into).
 const SIGNIN = /\b(?:sign(?:ing)?|log(?:ging)?)[ -]?in\b|\blogin\b|\bauthenticat|\bauthoriz|\bAPI key\b|\bdevice code\b|\bone-time code\b/i;
+/**
+ * Whether a line says so in words. A folder or a branch named after the work ("…/sign-in-on-iphone-b5a1",
+ * "fix/login-page", "authorize_url") doesn't: only words do, or a link ("https://…/login/device").
+ */
+function saysSignin(line: string): boolean {
+  if (!SIGNIN.test(line)) return false;
+  return SIGNIN.test(line.split(/\s+/).map((t) => (!/https?:\/\//.test(t) && isName(t.replace(/^\W+(?=\w)|\W+$/g, ''), t) ? '…' : t)).join(' '));
+}
+/** A path, or words joined into one name; "sign-in", "re-authenticate" and "one-time" are how the words are written. */
+const isName = (word: string, token: string) => /[/\\_]/.test(token) || (/\w-\w/.test(word) && !/^(?:(?:sign|log)(?:g?ing)?-in|re-\w+|one-time)$/i.test(word));
 /** A row that is a way in ("Sign in with Device Code", "Login with Google"); a permission row starts Yes/No. */
 const SIGNIN_ROW = /^(?:sign|log)[ -]?in\b|^login\b/i;
 /**
@@ -109,6 +119,27 @@ function promptBoxBelow(lines: string[], at: number): boolean {
   return false;
 }
 
+/** A turn's own row, or its footer: "✻ Delegating… (171s · esc to interrupt)". A sign-in is cancelled, never interrupted. */
+const WORKING = /\besc(?:ape)? to interrupt\b/i;
+/**
+ * The agent's own prompt is up: a turn's row near the bottom, or its input box, with what you're
+ * typing in it, however many lines. The words above the box, in it and in the status line under it
+ * (a branch) are yours or the agent's. A box left behind by an agent that prints line by line
+ * doesn't count: under that one is the sign-in, with its picker, link, code or question.
+ */
+function atOwnPrompt(lines: string[], pickerUp: boolean): boolean {
+  if (lines.slice(-8).some((l) => WORKING.test(l))) return true;
+  for (let i = lines.length - 1; i > 0; i--) {
+    if (!/^\s*[❯›>](?:\s|$)/.test(lines[i]) || !RULE.test(lines[i - 1])) continue;
+    const end = lines.findIndex((l, j) => j > i && RULE.test(l));
+    if (end < 0) continue;
+    const under = lines.slice(end + 1);
+    return !(under.some(saysSignin) && (pickerUp || under.map(unbox).some((l) => l.includes('://') || l === '>' || CODE_LINE.test(l) || CODE_INLINE.test(l) || INPUT.test(l) || INPUT_URL.test(l) || PROMPT.test(l))));
+  }
+  // Codex before it drew rules around its box: "› …" over its status line. A picker's "›" has its keys under it.
+  return !pickerUp && lines.slice(-5, -1).some((l) => /^\s*›\s/.test(l)) && !FOOTER.test(lines.at(-1)!);
+}
+
 /** A screen shorter than a sign-in reads that still talks about signing in: its scrollback may hold the rest. */
 export function mayHaveScrolled(tail: string[]): boolean {
   const lines = tail.filter((l) => l.trim());
@@ -130,7 +161,6 @@ function readScreen(tail: string[], gates: CompiledGates, above: string[], gener
   const picker = parsePicker(lines);
   const pickerUp = !!picker && lines.slice(picker.end + 1).filter((l) => !FRAME.test(l)).length <= 6;
   const bottom = [...above.filter((l) => l.trim()), ...lines].filter((l) => !isArt(l)).slice(-30);
-  const bottomText = bottom.join('\n');
   // A preset's screen counts near the bottom only: one an agent drew line by line stays
   // above its prompt once it has moved on (hermes, pi), and must not hold messages then.
   const near = words.slice(-16).join('\n');
@@ -177,10 +207,10 @@ function readScreen(tail: string[], gates: CompiledGates, above: string[], gener
     // A trust prompt is accepted from the row that trusts, once its picker shows it.
     const row = own.kind === 'trust' && pickerUp && gates.accept ? picker!.options.find((o) => gates.accept!.test(o.label)) : undefined;
     if (row) accept = row.key;
-  } else if (generic && SIGNIN.test(bottomText) && !promptBoxBelow(lines, lines.findLastIndex((l) => SIGNIN.test(l)))) {
+  } else if (generic && joinLinks(bottom).some(saysSignin) && !atOwnPrompt(lines, pickerUp)) {
     // A picker is a sign-in only by its rows: a permission prompt to run `gh auth
-    // login` (a link in its command, "Esc to cancel" under it) is not one. Nor are its
-    // words above the agent's prompt box: a message about logging in, echoed while agy
+    // login` (a link in its command, "Esc to cancel" under it) is not one. Nor are the
+    // words around the agent's own prompt: a message about logging in, echoed while agy
     // works ("esc to cancel" under its ">" box, which would read as pi's field).
     const footed = FOOTER.test(foot) || (!!input && foot.includes(input));
     if (pickerUp ? picker!.options.some((o) => SIGNIN_ROW.test(o.label)) : (links.length || code || input) && footed) kind = 'signin';
