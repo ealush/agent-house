@@ -337,7 +337,7 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     let model = reviewModel(ScriptedReviewHost())
     await model.open(ReviewRoute(stack: "gone", pr: nil))
     #expect(model.stack == nil)
-    #expect(model.error == "Your host doesn’t have it any more. It may have been deleted.", "not the host's own “stack not found”")
+    #expect(model.error == "Your host doesn’t have this review any more. It may have been deleted.", "not the host's own “stack not found”")
 }
 
 @MainActor

@@ -305,7 +305,7 @@ final class ReviewModel {
                 try await reload(id)
             } catch APIError.notFound {
                 // The host's own words ("stack not found") say neither what it means nor why.
-                throw APIError.notFound("Your host doesn’t have it any more. It may have been deleted.")
+                throw APIError.notFound("Your host doesn’t have this review any more. It may have been deleted.")
             }
         }
         let threading = Task { await loadThread() }
