@@ -5,8 +5,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-// With `--up-when=FILE`, still starting until it's there, and drawing: one that draws nothing for
-// `idleAfter` seconds is taken to be up. (Other arguments are an agent's own: --model, --resume.)
+// With `--up-when=FILE`, still starting until it's there, and drawing: one that has drawn, and then
+// nothing for `idleAfter` seconds, is taken to be up. (Other arguments are an agent's own: --model, --resume.)
 const go = process.argv.find((a) => a.startsWith('--up-when='))?.slice('--up-when='.length);
 while (go && !existsSync(go)) {
   process.stdout.write('.');
