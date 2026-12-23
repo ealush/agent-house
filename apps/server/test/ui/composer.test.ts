@@ -725,7 +725,8 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     assert.ok((await at(add)).x + (await at(add)).width <= field.x + 1 && (await at(corner)).x >= field.x + field.width - 1, 'the text sits between the corners');
     assert.equal(await send.count(), 0, 'nothing to send: no Send');
     assert.equal(await composer.locator('.tool-chip:visible, .composer-model:visible').count(), 0, 'the settings are not in the box');
-    assert.match(await composer.evaluate((el) => getComputedStyle(el).backdropFilter + getComputedStyle(el, '::before').backdropFilter), /blur\(/, 'the box is glass');
+    const flat = await composer.evaluate((el) => (({ backgroundImage, borderTopWidth, boxShadow, borderTopLeftRadius }) => ({ backgroundImage, borderTopWidth, boxShadow, radius: parseFloat(borderTopLeftRadius) }))(getComputedStyle(el)));
+    assert.deepEqual({ ...flat, radius: flat.radius >= rest.height / 2 }, { backgroundImage: 'none', borderTopWidth: '0px', boxShadow: 'none', radius: true }, 'one flat fill, a capsule while it is one line');
 
     await input.fill('Hi');
     await send.waitFor();
@@ -983,7 +984,7 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     assert.ok(viewport.y < top.y + top.height, 'the actual feed extends behind the header');
     const field = (await composer.boundingBox())!;
     assert.ok(viewport.y + viewport.height > field.y + field.height - 1, 'the actual feed extends behind the composer');
-    assert.match(await composer.evaluate((el) => getComputedStyle(el, '::before').backdropFilter), /blur\(/);
+    assert.match(await composer.evaluate((el) => getComputedStyle(el).backgroundColor), /^(rgb\(|color\(srgb [\d. ]+\)$)/, 'and nothing of it shows through');
     // A reader's scroll (a wheel's turn with it): a script's alone keeps the feed on its end.
     await scroll.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); el.scrollTop = (el.scrollHeight - el.clientHeight) * .4; });
     await page.locator('.gui-latest').waitFor();
@@ -1008,40 +1009,27 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     assert.ok(last.y + last.height <= (await dock.boundingBox())!.y, 'last message clears the composer');
     await input.fill('');
 
-    // Real lettering under the composer: the middle of the long reply's paragraph where the pixels
-    // are read. Scrolled to 40% of the feed, the composer sat over whatever the conversation had
-    // there, as often a reply's choice card, blank where it's read, with nothing to blur.
-    // A reader's scroll (a wheel's turn with it): a script's alone keeps the feed on its end.
-    const textBox = (await composer.boundingBox())!;
-    const prose = page.locator('.gui .msg.agent p', { hasText: 'Keep the conversation readable' }).last();
-    await prose.evaluate((p, y) => {
-      const r = p.getBoundingClientRect();
-      const scroller = p.closest('.gui-scroll')!;
-      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
-      scroller.scrollTop += r.top + r.height / 2 - y;
-    }, textBox.y + 20);
-    await page.locator('.gui-latest').waitFor();
-    const textPoints = Array.from({ length: 80 }, (_, i) => ({ x: textBox.x + textBox.width * .4 + (i % 20) * textBox.width * .025, y: textBox.y + 8 + Math.floor(i / 20) * 6 }));
-    const textBlurred = await readPixels(page, textPoints);
-    await composer.evaluate((el) => el.style.setProperty('--glass-blur', 'none'));
-    const textSharp = await readPixels(page, textPoints);
-    const textDelta = textBlurred.reduce((sum, rgb, i) => sum + rgb.reduce((s, n, channel) => s + Math.abs(n - textSharp[i][channel]), 0), 0) / (textPoints.length * 3);
-    assert.ok(textDelta > 1, `${name}: the real transcript's lettering is softened under the composer (pixel delta ${textDelta.toFixed(2)})`);
-    await composer.evaluate((el) => el.style.removeProperty('--glass-blur'));
-
     // A controlled paint probe in the REAL app tree catches ancestor captures
-    // or masks blocking blur. Preserve the transcript's layout, then restore it.
-    const probe = await page.addStyleTag({ content: '.gui-feed > * { visibility: hidden !important; } .gui-scroll { background: repeating-linear-gradient(90deg, #000 0 4px, #fff 4px 8px); }' });
+    // or masks blocking blur. The header's own words are sharp and no part of its glass.
+    // Preserve the transcript's layout, then restore it.
+    const probe = await page.addStyleTag({ content: '.gui-feed > *, .mobile-session-chrome > * { visibility: hidden !important; } .gui-scroll { background: repeating-linear-gradient(90deg, #000 0 4px, #fff 4px 8px); }' });
     const h = (await header.boundingBox())!;
     const c = (await composer.boundingBox())!;
-    const points = [{ x: h.x + h.width / 2, y: h.y + h.height - 4 }, { x: c.x + c.width / 2, y: c.y + 12 }];
-    const filtered = await readPixels(page, points);
+    // Across the header and the box, over several of the stripes each.
+    const across = (y: number, x: number) => Array.from({ length: 24 }, (_, i) => ({ x: x + i, y }));
+    const spread = (px: number[][]) => Math.max(...[0, 1, 2].map((channel) => Math.max(...px.map((rgb) => rgb[channel])) - Math.min(...px.map((rgb) => rgb[channel]))));
+    // Half-way down the header: at the glass's own edge Chromium's blur lets more through.
+    const under = across(h.y + h.height / 2, h.x + h.width / 2);
+    const filtered = spread(await readPixels(page, under));
+    const box = await readPixels(page, across(c.y + 6, c.x + c.width / 2));
     await header.evaluate((el) => el.style.setProperty('--glass-blur', 'none'));
-    await composer.evaluate((el) => el.style.setProperty('--glass-blur', 'none'));
-    const sharp = await readPixels(page, points);
-    for (let i = 0; i < points.length; i++) assert.ok(Math.max(...filtered[i].map((n, channel) => Math.abs(n - sharp[i][channel]))) >= 12, `${name}: ${i === 0 ? 'header' : 'composer'} blurs the real feed (${filtered[i]} vs ${sharp[i]})`);
+    const sharp = spread(await readPixels(page, under));
+    // However thick the glass: without its blur the stripes show through, with it they're gone.
+    assert.ok(sharp >= 12, `${name}: the feed is behind the header (its stripes differ by ${sharp})`);
+    assert.ok(filtered <= sharp / 4, `${name}: the header blurs the real feed (${filtered} left of ${sharp})`);
+    // The box is one flat colour: none of them comes through.
+    assert.ok(spread(box) <= 1, `${name}: nothing of the feed in the box (${box.join(' | ')})`);
     await header.evaluate((el) => el.style.removeProperty('--glass-blur'));
-    await composer.evaluate((el) => el.style.removeProperty('--glass-blur'));
     await probe.evaluate((el) => el.remove());
 
     if (name === 'phone') {

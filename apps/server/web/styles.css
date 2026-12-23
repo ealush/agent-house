@@ -2228,8 +2228,8 @@ a.side-session {
   box-shadow: 0 0 0 1.5px var(--danger);
 }
 
-.composer.refused::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1.5px var(--danger);
+.composer.refused {
+  box-shadow: inset 0 0 0 2px var(--danger);
 }
 
 /* The color only: the box's Send is a disc inside its target (background-clip), which a shorthand undid
@@ -6022,11 +6022,11 @@ ul.queue-items {
   height: 74%;
 }
 
-/* ---------- composer: the app's ComposerBox, one slim field of glass on every width: + in its
-   leading corner, the microphone and Send in its trailing one, the words between them; what's
-   attached and the chips above the words. 52px with a line in it, its corner 22px. */
+/* ---------- composer: one slim field on every width: + in its leading corner, the microphone and
+   Send in its trailing one, the words between them; what's attached and the chips above the words. */
 
-/* 48px for a pointer, its controls 32; 56 for a finger, its controls 44. */
+/* 48px for a pointer, its controls 32; 56 for a finger, its controls 44. One flat fill, no edge and
+   no shadow: a capsule while it's one line, corners of 24 once it grows. */
 .composer {
   --box-hit: 32px;
   position: relative;
@@ -6038,10 +6038,10 @@ ul.queue-items {
   min-height: 48px;
   margin: 10px 14px 14px;
   padding: 8px;
-  border-radius: calc(var(--radius-field) - 2px);
+  border-radius: 24px;
   border: 0;
-  background: none;
-  box-shadow: var(--elev-1);
+  /* Opaque: the conversation goes on behind it. */
+  background: color-mix(in srgb, var(--text) 7%, var(--bg));
 }
 
 /* By the device, not by what touched it last: the box keeps its height when an iPad's trackpad or
@@ -6051,33 +6051,28 @@ ul.queue-items {
     --box-hit: 44px;
     min-height: 56px;
     padding: 6px;
-    border-radius: calc(var(--radius-field) + 2px);
+  }
+
+  :root .composer:not([data-grown], .composer-like, :has(.composer-files, .composer-snippets, .composer-from)) {
+    border-radius: 999px;
   }
 }
 
-/* The glass is a plate behind the form, so suggestions and + filter the conversation above it
-   rather than being trapped in the form's backdrop. */
-.composer::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth);
-  pointer-events: none;
-  transition: box-shadow var(--dur-1);
+/* Where edges are asked for, or colours are the system's. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .composer {
+    outline: 1px solid var(--muted);
+    outline-offset: -1px;
+  }
 }
 
-/* Focused: its edge a little stronger. Not in the accent, which is Send's and what needs you. */
-.composer:focus-within::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1px color-mix(in srgb, var(--text) 32%, transparent);
+/* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
+.composer:focus-within {
+  background: color-mix(in srgb, var(--text) 9%, var(--bg));
 }
 
-.composer.listening::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1.5px var(--danger);
+.composer.listening {
+  box-shadow: inset 0 0 0 2px var(--danger);
 }
 
 /* The corners and the words between them. */

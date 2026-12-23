@@ -268,7 +268,8 @@ in words, and "Answer in terminal" switches view.
 ### VIEW-7 · Composer — shipped
 
 GUI only (the terminal is its own input). One slim field, 48 px high for a pointer and 56 for a finger: **+** in its leading corner, the
-words, then (with a pointer) the options, the microphone and Send. Its placeholder is one short
+words, then (with a pointer) the options, the microphone and Send. One flat opaque fill with no edge,
+shadow or ring (a shade stronger while you write): a capsule while it's one line, corners of 24 once it grows. Its placeholder is one short
 line at every size and says only what Send does now; the model is in the options, the keys are in
 the buttons' tooltips. While the agent works the box keeps still: the header's ring and the
 conversation's "Working" line say so.
