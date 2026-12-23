@@ -321,6 +321,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   Continue In, Open, Copy, Split and More. Terminate is last, on its own. A row's right-click menu
   has the ways to open it under Open In, and another agent or machine under Continue In.
   Every action stays, there and in the palette.
+- **The message rail** is drawn only while the pointer is on the conversation's leading edge, the
+  message in view in the text's color. VoiceOver always has it.
 - **A conversation's rhythm.** 24 where the speaker changes, 16 before a request, 8 between one
   turn's own rows and before its time, none between two steps.
 - **One canvas.** The sidebar has the quieter ground and everything beside it one other, the bar

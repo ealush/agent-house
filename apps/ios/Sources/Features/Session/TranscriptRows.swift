@@ -39,6 +39,8 @@ struct MessageRail: View {
     let jump: (RailItem) -> Void
     @State private var hover: Int?
     @State private var scrub: Int?
+    /// The pointer is on the edge it stands at: only then does a Mac draw it.
+    @State private var near = false
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let pitch: CGFloat = 12
@@ -50,8 +52,9 @@ struct MessageRail: View {
             ForEach(Array(range), id: \.self) { i in
                 let isScrubbed = i == scrub
                 Capsule()
-                    .fill(i == active || isScrubbed ? theme.accent : theme.faint.opacity(i == tip ? 0.95 : 0.55))
+                    .fill(i == active || isScrubbed ? theme.mark : theme.faint.opacity(i == tip ? 0.95 : 0.55))
                     .frame(width: isScrubbed ? 18 : (i == active || i == tip ? 14 : 8), height: isScrubbed ? 3.5 : 2.5)
+                    .opacity(!MacCheck.on || near || scrub != nil ? 1 : 0)
                     .frame(width: 26, height: pitch, alignment: .leading)
                     .contentShape(Rectangle())
                     .onHover { inside in
@@ -65,6 +68,7 @@ struct MessageRail: View {
             }
         }
         .padding(.vertical, 4)
+        .onHover { near = $0 }
         .mask {
             LinearGradient(stops: [
                 .init(color: range.lowerBound > 0 ? .clear : .black, location: 0),
@@ -106,6 +110,7 @@ struct MessageRail: View {
         })
         .animation(reduceMotion ? nil : .spring(duration: 0.2, bounce: 0.3), value: scrub)
         .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: active)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: near)
         .padding(.leading, 2)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your messages")

@@ -1764,7 +1764,7 @@ struct HistoryRowView: View {
     @ViewBuilder private var row: some View {
         #if targetEnvironment(macCatalyst)
         MacSearchRow(title: item.dto.title, detail: place, at: item.dto.at, pinned: item.dto.pinned) { scene.open(item.id) } mark: {
-            AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: 22)
+            AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: 16, bare: true).frame(width: 22)
         }
         #else
         Button {
