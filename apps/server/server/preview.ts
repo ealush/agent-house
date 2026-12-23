@@ -17,6 +17,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { tailscaleBin } from './tailscale.ts';
 
 /** Cookies that are ah's own sign-in: never forwarded to, or set by, a previewed app. */
 export const AH_COOKIES = new Set(['ah_session', '__Host-ah_session']);
@@ -269,10 +270,10 @@ const exec = promisify(execFile);
  */
 export const tailscalePublish = {
   add: async (port: number) => {
-    await exec('tailscale', ['serve', '--bg', '--yes', `--https=${port}`, `http://127.0.0.1:${port}`], { timeout: 15_000 });
+    await exec(tailscaleBin(), ['serve', '--bg', '--yes', `--https=${port}`, `http://127.0.0.1:${port}`], { timeout: 15_000 });
   },
   remove: async (port: number) => {
-    await exec('tailscale', ['serve', '--yes', `--https=${port}`, 'off'], { timeout: 15_000 });
+    await exec(tailscaleBin(), ['serve', '--yes', `--https=${port}`, 'off'], { timeout: 15_000 });
   },
 };
 
@@ -294,7 +295,7 @@ export function staleMappings(status: unknown, range: [number, number]): number[
 
 export async function removeStaleMappings(range: [number, number]): Promise<void> {
   try {
-    const { stdout } = await exec('tailscale', ['serve', 'status', '--json'], { timeout: 5000 });
+    const { stdout } = await exec(tailscaleBin(), ['serve', 'status', '--json'], { timeout: 5000 });
     for (const port of staleMappings(JSON.parse(stdout || '{}'), range)) await tailscalePublish.remove(port).catch(() => {});
   } catch {
     // No tailscale, or no Serve config: nothing to clean.

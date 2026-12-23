@@ -23,6 +23,7 @@ import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
 import { claudeTranscriptOf, discover } from './discovery.ts';
+import { joinPaths, shellPath } from './shellPath.ts';
 import { expandHome, isExecutableOnPath, type Config, type Preset } from './config.ts';
 import { buildLaunch, customModel, modelSwitch, resolvePermissionMode, resumesConversation, resumeSelection, LaunchError } from './launch.ts';
 import { withCatalog } from './catalog.ts';
@@ -320,6 +321,8 @@ export class Core {
   /** Subscribers get the whole state once, then what each pass changed (stateStream.ts). */
   private stream = new StateStream();
   private tmuxPath = process.env.PATH ?? '';
+  /** What the user's own shell adds to it in a session (server/shellPath.ts), once it has said. */
+  private shellPath: string | null = null;
   private ticking: Promise<State> | null = null;
   /** The pass queued behind the one in flight, for callers that changed something during it. */
   private again: Promise<State> | null = null;
@@ -484,7 +487,7 @@ export class Core {
   }
 
   start() {
-    this.refreshTmuxPath();
+    void this.refreshShellPath();
     this.stopped = false;
     const loop = () => {
       if (this.stopped) return;
@@ -748,7 +751,7 @@ export class Core {
   async checkHarnesses(force = false) {
     const h = this.harnesses;
     if (!h) return;
-    await this.refreshTmuxPath();
+    await this.refreshShellPath();
     const all = [...this.basePresets, ...h.custom().map(Harnesses.preset)];
     await h.check(all, { ...process.env, PATH: this.tmuxPath }, (p) => isExecutableOnPath(p.command, this.tmuxPath), force);
     this.applyHarnesses();
@@ -766,8 +769,17 @@ export class Core {
     // Agents launch inside tmux shells, so check availability against tmux's PATH.
     try {
       const out = await t.tmux('show-environment', '-g', 'PATH');
-      this.tmuxPath = out.trim().replace(/^PATH=/, '') + ':' + (process.env.PATH ?? '');
+      this.tmuxPath = joinPaths(out.trim().replace(/^PATH=/, ''), process.env.PATH, this.shellPath);
     } catch {}
+  }
+
+  /** Asks the shell sessions start what PATH the user's profile gives them: it may take seconds, so at the start and when agents are checked, never as a session starts. */
+  async refreshShellPath() {
+    await this.refreshTmuxPath();
+    const shell = await t.tmux('show-options', '-gv', 'default-shell').then((s) => s.trim(), () => '');
+    const said = await shellPath(shell || process.env.SHELL || '/bin/sh', { ...process.env, PATH: this.tmuxPath });
+    if (said) this.shellPath = said;
+    await this.refreshTmuxPath();
   }
 
   /** The agents this host knows, as each CLI's version describes them. */
@@ -775,7 +787,7 @@ export class Core {
     return this.config.presets;
   }
 
-  /** Whether an agent's command is on tmux's PATH (where sessions run). */
+  /** Whether an agent's command is on the PATH sessions have. */
   presetAvailable(id: string): boolean {
     const p = this.config.presets.find((x) => x.id === id);
     return !!p && isExecutableOnPath(p.command, this.tmuxPath);

@@ -5,6 +5,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { IncomingMessage } from 'node:http';
+import { tailscaleBin } from './tailscale.ts';
 
 const exec = promisify(execFile);
 
@@ -19,7 +20,7 @@ export async function readTailnet(): Promise<Tailnet | null> {
     return { dnsName: process.env.AH_TAILNET_DNS, owner: process.env.AH_TAILNET_OWNER };
   }
   try {
-    const { stdout } = await exec('tailscale', ['status', '--json'], { timeout: 5000 });
+    const { stdout } = await exec(tailscaleBin(), ['status', '--json'], { timeout: 5000 });
     const s = JSON.parse(stdout);
     const dnsName = String(s.Self?.DNSName ?? '').replace(/\.$/, '');
     const owner = s.User?.[s.Self?.UserID]?.LoginName;

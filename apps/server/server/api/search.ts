@@ -2,7 +2,8 @@
 // host at once (peers answer for themselves; their results are merged here).
 import { hostName } from '../host.ts';
 import { HttpError, readJson, send } from '../http.ts';
-import { peerUrlAllowed, type Peers } from '../peers.ts';
+import type { Peers } from '../peers.ts';
+import { peerUrlAllowed } from '../peerUrl.ts';
 import { type SearchParams, combineResponses } from '../search.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { PortableService } from '../portable/service.ts';

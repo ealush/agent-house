@@ -82,6 +82,9 @@ through Tailscale Serve (step 3). There is no plain-http fallback.
 Recommended: `ah hooks install`, so ah knows exactly when Claude Code or Codex is
 working, waiting for you, or done ([Agent hooks](#agent-hooks-recommended)).
 
+If something doesn't work, `ah doctor` lists what this machine still needs, each with the command that
+fixes it.
+
 ### 2. Sign in on the host
 
 Every device signs in with a one-time code that only the host can make:
@@ -485,7 +488,7 @@ preview proxies listen on and publish with `tailscale serve` (ah needs Tailscale
 operator permission, the same as for `tailscale serve` itself). `sourceControl: false` stops the
 session lists' source control glyphs (uncommitted changes, the branch's pull request and its
 checks) and the `git status` and `gh pr list` calls behind them. Presets whose command isn't
-on tmux's `PATH` are hidden. Any CLI can report status with
+on the `PATH` your shell has in a session are hidden. Any CLI can report status with
 `bin/ah-hook.js <preset> <working|waiting|done> [session-id]`.
 
 State lives in `~/.local/state/ah/` and uploads in `~/.cache/ah/uploads/`, all owner-only.

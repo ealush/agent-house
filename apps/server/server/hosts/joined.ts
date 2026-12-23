@@ -2,7 +2,7 @@
 // directory, owner-only) and how it joins. The credential is in that file and nowhere else.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { peerUrlAllowed } from '../peers.ts';
+import { peerUrlAllowed } from '../peerUrl.ts';
 import { HostError } from './store.ts';
 
 export type Joined = {
