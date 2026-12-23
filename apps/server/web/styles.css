@@ -5902,11 +5902,15 @@ ul.queue-items {
   box-shadow: var(--elev-1);
 }
 
-:root[data-touch] .composer {
-  --box-hit: 44px;
-  min-height: 56px;
-  padding: 6px;
-  border-radius: calc(var(--radius-field) + 2px);
+/* By the device, not by what touched it last: the box keeps its height when an iPad's trackpad or
+   keyboard takes over from a finger. */
+@media (pointer: coarse) {
+  :root .composer {
+    --box-hit: 44px;
+    min-height: 56px;
+    padding: 6px;
+    border-radius: calc(var(--radius-field) + 2px);
+  }
 }
 
 /* The glass is a plate behind the form, so suggestions and + filter the conversation above it
