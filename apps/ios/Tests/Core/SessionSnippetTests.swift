@@ -32,6 +32,16 @@ private func row(_ status: String, reply: [String: Any]? = nil, detail: String? 
     #expect(SessionSnippet.ending("Ratio 3:2") == "Ratio 3:2", "a colon inside the line stays")
 }
 
+@Test func aTableInAMessageIsntReadOutInAList() throws {
+    let table = "| Check | Before | After | |---|---:|---:| | p95 | 840 ms | 95 ms | | Cache hit rate | 12% | 97% |"
+    #expect(SessionSnippet.plain("Before and after the fix: \(table) Both read from the dashboard an hour apart.") == "Before and after the fix… Both read from the dashboard an hour apart.")
+    #expect(SessionSnippet.line(try row("idle", reply: ["role": "assistant", "text": "Before and after: \(table)", "at": 1])) == "Before and after…")
+    #expect(SessionSnippet.plain(table) == "Check, Before, After", "only a table: what it's about")
+    #expect(SessionSnippet.plain("The numbers. | A | B | |---|---| | one | tw…") == "The numbers.", "cut inside the table")
+    #expect(SessionSnippet.plain("Run a | b, then c --all | d") == "Run a | b, then c --all | d", "a pipe isn't a table")
+    #expect(SessionSnippet.plain("It was *never* 2 * 3 * 4.") == "It was never 2 * 3 * 4.")
+}
+
 @Test func textLeftInTheBoxShowsAsADraftOnceYouveSteppedOut() throws {
     let reply: [String: Any] = ["role": "assistant", "text": "Back to two queries and p95 176 ms.", "at": 1]
     let draft: [String: Any] = ["text": "and then the docs", "at": 2]

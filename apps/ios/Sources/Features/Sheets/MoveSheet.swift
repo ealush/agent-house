@@ -18,7 +18,7 @@ struct MoveSheet: View {
         } else {
             NavigationStack {
                 EmptyState(symbol: "desktopcomputer", title: "No Other Machine", message: "No machine is joined to this host now.")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
+                    .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
             }
         }
     }
@@ -106,7 +106,7 @@ private struct MoveForm: View {
                     if let word = machine.stateWord {
                         Text(word).font(.ah(.callout)).foregroundStyle(theme.muted)
                     } else if selected {
-                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(theme.accent)
+                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(theme.mark)
                     }
                 }
                 .contentShape(Rectangle())
@@ -131,7 +131,7 @@ private struct MoveForm: View {
             if let plan = model.plan {
                 Section {
                     HStack(spacing: 10) {
-                        Image(systemName: "folder").foregroundStyle(theme.accent)
+                        Image(systemName: "folder").foregroundStyle(theme.mark)
                         Text(plan.cwd ?? "No folder yet").font(plan.cwd == nil ? .ah(.body) : .ahMono(.body)).foregroundStyle(plan.cwd == nil ? theme.muted : theme.text).lineLimit(2).truncationMode(.head)
                         Spacer(minLength: 8)
                         Button(plan.cwd == nil ? "Choose…" : "Change…") { choosingFolder = true }.buttonStyle(.borderless)

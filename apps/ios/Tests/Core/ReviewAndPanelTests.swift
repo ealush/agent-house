@@ -278,3 +278,19 @@ private func snap(_ id: Int, turn: Int, kind: String = "turn", prompt: String = 
     #expect(LayerConfidence(layer: with(.rereview)).verdict == verdict, "pushed fixes, checked: accept them or not")
     #expect(LayerConfidence(layer: with(.unreviewed)).verdict == nil, "accepted: the layer is yours to mark reviewed")
 }
+
+@MainActor
+@Test func theReviewMenuMarksOnlyWhatsUnread() {
+    #expect(SceneModel.canMarkReviewed(layer(1, approved: false)))
+    #expect(!SceneModel.canMarkReviewed(layer(1)), "it's been read as it is")
+}
+
+@Test func theReviewMenuHoldsEachItemOnce() {
+    let items = ReviewMenuItem.groups.flatMap { $0 }
+    #expect(items.count == ReviewMenuItem.allCases.count && Set(items) == Set(ReviewMenuItem.allCases))
+    let keys = items.compactMap(\.chord)
+    #expect(Set(keys).count == keys.count)
+    for key in keys {
+        for command in CommandCatalog.all { #expect(!command.chords.contains(key), "\(command.id) has it") }
+    }
+}

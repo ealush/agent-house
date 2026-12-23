@@ -102,10 +102,10 @@ struct StackManageSheet: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Manage Stack")
+            .sheetTitle("Manage Stack")
             .navigationBarTitleDisplayMode(.inline)
             // Leading, with Esc, as every sheet's close in the app.
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             // A name or plan file typed and left without Return is kept: closing threw it away,
             // the only fields here that waited to be confirmed.
             .onDisappear { saveTyped() }

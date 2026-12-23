@@ -12,8 +12,11 @@ struct ReviewContextCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("About this pull request")
-                .font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+            // A Mac's tab says so already.
+            if !MacCheck.on {
+                Text("About this pull request")
+                    .font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+            }
             ReviewContextRefreshNotice(entry: entry, retry: retry)
             if let g = entry?.value?.github {
                 // "ghost" is GitHub's word for an account that isn't there: nobody to name.
@@ -32,16 +35,15 @@ struct ReviewContextCard: View {
                     .buttonStyle(.plain).foregroundStyle(theme.accent)
                 }
                 references(g.refs ?? [])
-                ReviewDescription(bodyText: g.body ?? "")
+                if !MacCheck.on || g.body?.isEmpty == false { ReviewDescription(bodyText: g.body ?? "") }
             } else {
                 ReviewContextUnavailable(entry: entry, retry: retry)
             }
             Text("\(layer.headRef) → \(layer.baseRef) · \(String(layer.headSha.prefix(7)))")
                 .font(.ahMono(.caption)).foregroundStyle(theme.faint).lineLimit(1).truncationMode(.middle)
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .modifier(ReviewBox(padding: 14))
         .accessibilityIdentifier("review-context")
     }
 
@@ -111,6 +113,18 @@ struct ReviewContextCard: View {
             }
         }
         .foregroundStyle(theme.accent)
+    }
+}
+
+/// A part of a layer's page: a box of its own on a phone and iPad, flat on a Mac's page, whose parts
+/// are told apart by their headings and the room between them.
+struct ReviewBox: ViewModifier {
+    var padding: CGFloat = 12
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        if MacCheck.on { content } else {
+            content.padding(padding).background(theme.tile, in: RoundedRectangle(cornerRadius: padding, style: .continuous))
+        }
     }
 }
 
@@ -222,13 +236,13 @@ struct ReviewConversationView: View {
                         .foregroundStyle(review.state == "CHANGES_REQUESTED" ? theme.danger : theme.muted)
                 }
                 if !context.discussions.isEmpty {
-                    Text("Threads on its lines").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                    Text("Threads on its lines").font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                     ForEach(Array(context.discussions.enumerated()), id: \.offset) { _, thread in
                         ReviewDiscussionView(thread: thread)
                     }
                 }
                 if !context.conversation.isEmpty {
-                    Text("Comments and reviews · \(context.conversation.count)").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                    Text("Comments and reviews · \(context.conversation.count)").font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                     ForEach(Array(context.conversation.enumerated()), id: \.offset) { _, event in
                         ReviewContextComment(who: event.who, at: event.at, bot: event.bot == true, bodyText: event.body ?? "", state: event.kind == "review" ? event.text : nil, url: event.url)
                     }
@@ -268,7 +282,7 @@ private struct ReviewDiscussionView: View {
                 if thread.outdated == true { Text("Outdated").font(.ah(.caption)).foregroundStyle(theme.faint) }
             }.font(.ah(.callout))
         }
-        .padding(12).background(theme.tile, in: RoundedRectangle(cornerRadius: 12))
+        .modifier(ReviewBox())
     }
 }
 
@@ -309,8 +323,8 @@ private struct ReviewContextComment: View {
                 }
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ReviewBox())
     }
 }
 
@@ -340,7 +354,7 @@ struct ReviewHistoryView: View {
         VStack(alignment: .leading, spacing: 16) {
             ReviewContextRefreshNotice(entry: entry, retry: retry)
             if let context = entry?.value {
-                Text("\(events.count) events").font(.ah(.caption)).foregroundStyle(theme.muted)
+                Text(events.count == 1 ? "1 event" : "\(events.count) events").font(.ah(.caption)).foregroundStyle(theme.muted)
                 if let earlier = context.github?.earlier, earlier > 0 {
                     Text("\(earlier) older events are only available on GitHub.").font(.ah(.caption)).foregroundStyle(theme.faint)
                 }
@@ -351,7 +365,7 @@ struct ReviewHistoryView: View {
                 if events.isEmpty { Text("No history was returned by the host.").font(.ah(.callout)).foregroundStyle(theme.muted) }
                 ForEach(Array(days.enumerated()), id: \.offset) { _, group in
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(group.0).font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                        Text(group.0).font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                         ForEach(Array(group.1.enumerated()), id: \.offset) { _, event in
                             historyRow(event)
                         }
@@ -367,13 +381,13 @@ struct ReviewHistoryView: View {
 
     private func historyRow(_ event: LayerContextEvent) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon(event.kind)).foregroundStyle(event.source == "review" ? theme.accent : theme.muted).frame(width: 18)
+            Image(systemName: icon(event.kind)).foregroundStyle(event.source == "review" && !MacCheck.on ? theme.accent : theme.muted).frame(width: 18)
             VStack(alignment: .leading, spacing: 5) {
                 Text("\(event.who.map { ReviewContextText.name($0) + " " } ?? "")\(event.text ?? event.kind ?? "Event")")
                     .font(.ah(.callout)).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if let date = ReviewContextText.date(event.at) { Text(date.formatted(date: .omitted, time: .shortened)) }
-                    if event.source == "review" { Text("Review").foregroundStyle(theme.accent) }
+                    if event.source == "review" { Text("Review").foregroundStyle(MacCheck.on ? theme.muted : theme.accent) }
                     if event.bot == true { Text("bot") }
                 }.font(.ah(.caption)).foregroundStyle(theme.faint)
                 if let ref = event.ref, ref.kind == "pr", let layer = stack.layers.first(where: { $0.pr == ref.number }) {
@@ -386,8 +400,8 @@ struct ReviewHistoryView: View {
                 }
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ReviewBox())
     }
 
     private func icon(_ kind: String?) -> String {
@@ -504,7 +518,7 @@ struct ReviewWhatChanged: View {
         let shown = all ? folders : Array(folders.prefix(4))
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Label("What changed", systemImage: "square.stack").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                Label("What changed", systemImage: "square.stack").font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("\(files.count) file\(files.count == 1 ? "" : "s") +\(add) −\(del)").font(.ahMono(.caption)).foregroundStyle(theme.muted)
             }

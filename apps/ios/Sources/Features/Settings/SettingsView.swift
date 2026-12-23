@@ -6,6 +6,8 @@ import UIKit
 struct SettingsView: View {
     let scene: SceneModel
     @State var section: SettingsSection?
+    /// The Mac's Settings window is named after the section it shows.
+    var named: (SettingsSection?) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.settingsWindow) private var windowed
@@ -15,6 +17,7 @@ struct SettingsView: View {
             List(selection: $section) {
                 Section("This device") {
                     NavigationLink(value: SettingsSection.security) { SettingsRowLabel(section: .security, title: SettingsSection.security.title) }
+                        .macContextMenu { LinkButtons(place: Place(.settings(nil)), scene: scene) }
                 }
                 .ahRow(sizeClass == .compact)
                 Section("Agent House") {
@@ -28,7 +31,7 @@ struct SettingsView: View {
             .settingsListGround(sizeClass == .compact)
             .macSettingsSidebar(windowed)
             .navigationTitle("Settings")
-            .toolbar { if !windowed { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() } }
+            .toolbar { if !windowed { ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() } }
         } detail: {
             NavigationStack {
                 if let section, let account = scene.account {
@@ -41,6 +44,7 @@ struct SettingsView: View {
             }
         }
         .onAppear { if section == nil && sizeClass == .regular { section = .security } }
+        .onChange(of: section, initial: true) { _, section in named(section) }
     }
 }
 
@@ -55,11 +59,24 @@ private extension View {
     @ViewBuilder func macSettingsSidebar(_ windowed: Bool) -> some View {
         #if targetEnvironment(macCatalyst)
         let dense = environment(\.defaultMinListRowHeight, 28)
-        if windowed { dense.toolbar(removing: .sidebarToggle) } else { dense }
+        if windowed {
+            // The window's own bar says where you are, and nothing under it says it again.
+            dense.toolbar(removing: .sidebarToggle).toolbar(.hidden, for: .navigationBar)
+                .navigationSplitViewColumnWidth(216)
+                .scrollContentBackground(.hidden).modifier(SettingsSidebarGround())
+        } else {
+            dense
+        }
         #else
         self
         #endif
     }
+}
+
+/// The sections stand on the ground the main window's sidebar does.
+private struct SettingsSidebarGround: ViewModifier {
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View { content.background(theme.background.ignoresSafeArea()) }
 }
 
 /// A section in Settings' list, as iOS Settings draws one: its symbol white on a colored
@@ -143,6 +160,7 @@ private struct SettingsDetail: View {
     let section: SettingsSection
     let scene: SceneModel
     let account: AccountSession
+    @Environment(\.settingsWindow) private var windowed
 
     var body: some View {
         Group {
@@ -178,6 +196,7 @@ private struct SettingsDetail: View {
         }
         .navigationTitle(section.title)
         #if targetEnvironment(macCatalyst)
+        .toolbar(windowed ? .hidden : .automatic, for: .navigationBar)
         // A Mac window's title is its bar's, 13 pt: not a phone's large title over the form.
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -240,7 +259,7 @@ private struct SecuritySection: View {
                                 Text(other.origin).font(.ahMono(.caption)).foregroundStyle(theme.muted)
                             }
                             Spacer()
-                            if other.origin == account.origin { Image(systemName: "checkmark").foregroundStyle(theme.brand) }
+                            if other.origin == account.origin { Image(systemName: "checkmark").foregroundStyle(MacCheck.on ? theme.text2 : theme.brand) }
                             Text(statusWord(other.status)).font(.ah(.caption)).foregroundStyle(theme.muted)
                         }
                     }
@@ -506,7 +525,7 @@ private struct AppearanceSection: View {
             // A grid of swatches, each a box on its ground with a line of its text and a dot of
             // its accent: a palette is picked for its look, which a name in a list didn't give.
             Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 4), spacing: 16) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: MacCheck.on ? 5 : 4), spacing: MacCheck.on ? 12 : 16) {
                     ForEach(choices, id: \.0) { appearance, name, palette in
                         Button {
                             // SwiftUI eases its colors; the window crosses its bars over in step
@@ -514,7 +533,7 @@ private struct AppearanceSection: View {
                             withAnimation(.smooth(duration: 0.3)) { app.preferences.appearance = appearance }
                         } label: {
                             VStack(spacing: 6) {
-                                PaletteSwatch(palette: palette, symbol: appearance == .omarchy ? "paintpalette" : nil, selected: app.preferences.appearance == appearance, ring: theme.accent)
+                                PaletteSwatch(palette: palette, symbol: appearance == .omarchy ? "paintpalette" : nil, selected: app.preferences.appearance == appearance, ring: MacCheck.on ? theme.text : theme.accent)
                                 Text(name).font(.ah(.caption)).foregroundStyle(theme.text).multilineTextAlignment(.center).lineLimit(2)
                             }
                         }
@@ -615,7 +634,7 @@ private struct PaletteSwatch: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(uiColor: UIColor(hex: palette.background)))
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color(uiColor: UIColor(hex: palette.card)))
-                .frame(height: 30)
+                .frame(height: MacCheck.on ? 24 : 30)
                 .padding(.horizontal, 10)
                 .overlay {
                     HStack(spacing: 6) {
@@ -628,7 +647,7 @@ private struct PaletteSwatch: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(6)
             }
         }
-        .aspectRatio(1.15, contentMode: .fit)
+        .aspectRatio(MacCheck.on ? 1.6 : 1.15, contentMode: .fit)
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(selected ? ring : Color.primary.opacity(0.12), lineWidth: selected ? 2 : 1)
@@ -655,6 +674,7 @@ private struct ShortcutsSection: View {
     @State private var problem: Problem?
     @State private var confirmReset = false
     @Environment(\.theme) private var theme
+    @Environment(\.settingsWindow) private var windowed
 
     struct Recording: Equatable {
         let id: CommandID
@@ -675,6 +695,19 @@ private struct ShortcutsSection: View {
         let commands = pressed.map { KeymapSearch.commands(pressing: $0, bindings: app.keyBindings) } ?? KeymapSearch.commands(query, bindings: app.keyBindings, filter: filter)
         List {
             Group {
+            if windowed {
+                // No bar to hold a search field: it's the first row, over what it finds.
+                Section {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
+                        TextField("Search by name or keys", text: $query).textFieldStyle(.plain).autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(theme.muted) }
+                                .buttonStyle(.plain).help("Clear").accessibilityLabel("Clear")
+                        }
+                    }
+                }
+            }
             Section {
                 // Panes and a pointer are an iPad's and a Mac's: a phone has neither.
                 if UIDevice.current.userInterfaceIdiom != .phone {
@@ -751,7 +784,7 @@ private struct ShortcutsSection: View {
         .ahFormGround()
         // Short enough for the bar's field on an iPad, where the longer prompt (with its
         // example) was cut to "Name, group or ke…"; Find by pressing keys is right below.
-        .searchable(text: $query, prompt: "Name or keys")
+        .modifier(BarSearch(on: !windowed, query: $query))
         .onChange(of: app.keyBindings) { _, _ in UIMenuSystem.main.setNeedsRebuild() }
         .confirmationDialog("Reset every shortcut to its default?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset All", role: .destructive) { app.keyBindings.resetAll() }
@@ -778,6 +811,17 @@ private struct ShortcutsSection: View {
         if let replacing = problem.replacing { bindings.remove(problem.id, replacing) }
         if bindings.set(problem.id, problem.chord, adding: true, takingOver: true) == nil { app.keyBindings = bindings }
         self.problem = nil
+    }
+}
+
+/// The bar's own search, where there's a bar for it.
+struct BarSearch: ViewModifier {
+    let on: Bool
+    @Binding var query: String
+    var prompt = "Name or keys"
+
+    func body(content: Content) -> some View {
+        if on { content.searchable(text: $query, prompt: prompt) } else { content }
     }
 }
 
@@ -823,8 +867,9 @@ private struct ShortcutRow: View {
                     }
                 }
                 Text(command.detail).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
-                Text(CommandCatalog.whenLabel(id)).font(.ah(.caption2)).foregroundStyle(theme.faint)
+                if !MacCheck.on { Text(CommandCatalog.whenLabel(id)).font(.ah(.caption2)).foregroundStyle(theme.faint) }
             }
+            .help(MacCheck.on ? CommandCatalog.whenLabel(id) : "")
     }
 
     @ViewBuilder
@@ -843,6 +888,11 @@ private struct ShortcutRow: View {
                         } label: {
                             Keycaps(chord)
                         }
+                        #if targetEnvironment(macCatalyst)
+                        // A Mac's borderless menu draws only the first view of its label: one key.
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                        .help("Change or remove")
+                        #endif
                         .accessibilityLabel("\(chord.formatted()), change or remove")
                     }
                     Button {
@@ -1055,9 +1105,10 @@ private struct AgentsSection: View {
                                 Text(agent.name)
                                 if let version = agent.version { Text(version).font(.ahMono(.caption)).foregroundStyle(theme.muted) }
                                 Spacer()
+                                if MacCheck.on, !agent.installed { Text("Not installed").font(.ah(.caption)).foregroundStyle(theme.muted) }
                                 Toggle("Offer", isOn: Binding(get: { !agent.hidden }, set: { on in Task { await model.setHidden(agent, !on) } })).labelsHidden()
                             }
-                            if !agent.installed { Text("Not installed on the host").font(.ah(.caption)).foregroundStyle(theme.limited) }
+                            if !MacCheck.on, !agent.installed { Text("Not installed on the host").font(.ah(.caption)).foregroundStyle(theme.limited) }
                             ForEach(agent.changes, id: \.self) { change in Text("• \(change)").font(.ah(.caption)).foregroundStyle(theme.muted) }
                         }
                         // Red by tint, not role: the row is there until the host has removed it.
@@ -1145,7 +1196,7 @@ private struct SubscriptionsSection: View {
                                 Text("\(s.model) · \(s.hasKey ? "key \(s.keyHint)" : "no key")").font(.ah(.caption)).foregroundStyle(theme.muted)
                             }
                             Spacer()
-                            if s.isDefault { Text("Default").font(.ah(.caption)).foregroundStyle(theme.accent) }
+                            if s.isDefault { Text("Default").font(.ah(.caption)).foregroundStyle(theme.mark) }
                         }
                     }
                     .swipeActions {

@@ -28,16 +28,17 @@ struct UsageView: View {
                             .accessibilityIdentifier("usage-machine")
                     }
                     Section {
-                        Picker("Period", selection: $model.period) {
-                            ForEach(UsageModel.Period.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                        tiles
+                        #if !targetEnvironment(macCatalyst)
+                        period
                             .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
+                            .listRowInsets(EdgeInsets())
+                        #endif
+                        tiles
+                            .listRowSeparator(MacCheck.on ? .hidden : .automatic)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(MacCheck.on ? EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16) : EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                     }
+                    .sheetTop()
                     if !model.loaded && model.error == nil {
                         ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).afterABeat(.milliseconds(300))
                     } else if model.loaded {
@@ -51,12 +52,15 @@ struct UsageView: View {
                 }
                 .ahRow()
             }
-            .ahFormGround()
-            .navigationTitle("Usage")
+            .modifier(SheetList())
+            .sheetTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                #if targetEnvironment(macCatalyst)
+                ToolbarItem(placement: .ahActions) { MacPeriodSwitch(period: $model.period) }.macFlat()
+                #endif
+                ToolbarItemGroup(placement: .ahActions) {
                     // The export is the host's own numbers, whichever machine is shown.
                     if model.machine == nil {
                         Menu {
@@ -74,6 +78,7 @@ struct UsageView: View {
                     Button { Task { await model.refresh() } } label: {
                         if model.refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise") }
                     }
+                    .tint(.primary)
                     .accessibilityLabel("Read the Transcripts Again")
                     .help("Read the Transcripts Again")
                     .disabled(model.refreshing)
@@ -93,6 +98,13 @@ struct UsageView: View {
     /// `Task.init` it means ("ambiguous use of 'init(name:priority:operation:)'").
     private func retry() {
         Task { await model.load() }
+    }
+
+    private var period: some View {
+        Picker("Period", selection: $model.period) {
+            ForEach(UsageModel.Period.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
     }
 
     // MARK: Totals
@@ -131,10 +143,22 @@ struct UsageView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Chart(series) { point in
                         BarMark(x: .value("Day", point.date, unit: .day), y: .value("Tokens", point.total))
-                            .foregroundStyle(picked.map { Calendar.current.isDate($0, inSameDayAs: point.date) } == false ? theme.accent.opacity(0.35) : theme.accent)
+                            .foregroundStyle(bar(point.date))
                             .cornerRadius(3)
                     }
+                    #if targetEnvironment(macCatalyst)
+                    // The day under the pointer, without a click.
+                    .chartOverlay { chart in
+                        GeometryReader { room in
+                            Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
+                                guard case .active(let point) = phase, let plot = chart.plotFrame else { picked = nil; return }
+                                picked = chart.value(atX: point.x - room[plot].minX, as: Date.self)
+                            }
+                        }
+                    }
+                    #else
                     .chartXSelection(value: $picked)
+                    #endif
                     .chartYAxis {
                         AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                             AxisGridLine().foregroundStyle(theme.line)
@@ -158,13 +182,22 @@ struct UsageView: View {
                 Spacer()
                 Button(asTable ? "Chart" : "Table") { withAnimation(.snappy) { asTable.toggle() } }
                     .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless).textCase(nil)
+                    .tint(MacCheck.on ? theme.text2 : nil)
             }
         }
     }
 
+    /// Quiet bars on a Mac, the day pointed at in full ink; the accent's elsewhere.
+    private func bar(_ day: Date) -> Color {
+        let here = picked.map { Calendar.current.isDate($0, inSameDayAs: day) }
+        if MacCheck.on { return here == true ? theme.text : theme.text.opacity(0.32) }
+        return here == false ? theme.accent.opacity(0.35) : theme.accent
+    }
+
     private func readout(_ series: [UsageModel.DayPoint]) -> String {
         guard let picked, let point = series.first(where: { Calendar.current.isDate($0.date, inSameDayAs: picked) }) else {
-            return "Most in a day: \(UsageModel.short(series.map(\.total).max() ?? 0)). Touch a day for its numbers."
+            let most = "Most in a day: \(UsageModel.short(series.map(\.total).max() ?? 0))"
+            return MacCheck.on ? most : "\(most). Touch a day for its numbers."
         }
         guard let row = point.row else { return "\(point.day): nothing recorded" }
         return "\(point.day): \(UsageModel.short(row.tokens.total)) tokens · in \(UsageModel.short(row.tokens.sent)) · out \(UsageModel.short(row.tokens.output)) · cache reads \(UsageModel.short(row.tokens.cacheRead))"
@@ -205,7 +238,7 @@ struct UsageView: View {
 
     private func tint(_ used: Double?) -> Color {
         guard let used else { return theme.muted }
-        return used >= 90 ? theme.danger : used >= 70 ? theme.limited : theme.done
+        return used >= 90 ? theme.danger : used >= 70 ? theme.limited : MacCheck.on ? theme.text2 : theme.done
     }
 
     // MARK: Breakdowns
@@ -334,6 +367,23 @@ private struct UsageTile: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        // Four numbers in a row, no boxes; what each counts is in its tooltip.
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.ah(.title2).weight(.semibold).monospacedDigit()).foregroundStyle(theme.text)
+            Text(label).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .help(hint)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(hint)
+        #else
+        touchBody
+        #endif
+    }
+
+    private var touchBody: some View {
         VStack(alignment: .leading, spacing: 4) {
             // Side by side when they fit; the tag under its label when a narrow tile can't hold
             // both (they broke mid-word: "Estimate d cost", "estima te").
@@ -412,9 +462,9 @@ struct SessionUsageSheet: View {
                 .ahRow()
             }
             .ahFormGround()
-            .navigationTitle("Usage")
+            .sheetTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             .task {
                 guard let uid = session.row?.uid else { return }
                 let m = SessionUsageModel(api: session.api, uid: uid)
@@ -424,3 +474,37 @@ struct SessionUsageSheet: View {
         }
     }
 }
+
+#if targetEnvironment(macCatalyst)
+/// 7, 30 or 90 days in the sheet's bar, as tall as the buttons beside it and in the app's type
+/// (the system's segmented control there is larger than the title, in the system's own).
+private struct MacPeriodSwitch: View {
+    @Binding var period: UsageModel.Period
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(UsageModel.Period.allCases) { choice in
+                let on = choice == period
+                Button { period = choice } label: {
+                    Text(choice.title)
+                        .font(.ah(.callout))
+                        .foregroundStyle(on ? theme.text : theme.text2)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background(on ? theme.text.opacity(0.12) : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .ahHover(mac: Capsule())
+            }
+        }
+        .padding(2)
+        .background(theme.text.opacity(0.06), in: Capsule())
+        .fixedSize()
+        .accessibilityRepresentation {
+            Picker("Period", selection: $period) { ForEach(UsageModel.Period.allCases) { Text($0.title).tag($0) } }
+        }
+    }
+}
+#endif

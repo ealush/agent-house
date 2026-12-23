@@ -295,6 +295,8 @@ final class NotesModel {
 
     /// A file it carries is still on its way to the host.
     func isUploading(_ id: String) -> Bool { documents[id]?.box.isUploading ?? false }
+    /// Its words are still being said or written down.
+    func isDictating(_ id: String) -> Bool { documents[id]?.dictation.isBusy ?? false }
 
     /// Typing not yet taken into the note (within the save delay), or a box that differs.
     func hasUnsavedText(_ id: String) -> Bool {

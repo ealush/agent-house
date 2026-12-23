@@ -56,7 +56,7 @@ struct SceneSheet: View {
         } else {
             NavigationStack {
                 EmptyState(symbol: "questionmark.square.dashed", title: "That Session Is Gone", message: "It ended or moved while this was opening.")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+                    .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             }
         }
     }
@@ -183,7 +183,7 @@ struct NewSessionSheet: View {
                 }
                 Section {
                     HStack(spacing: 10) {
-                        Image(systemName: dirState == .new ? "folder.badge.plus" : "folder").foregroundStyle(theme.accent)
+                        Image(systemName: dirState == .new ? "folder.badge.plus" : "folder").foregroundStyle(theme.mark)
                         if editingFolder || cwd.isEmpty {
                             TextField("~/code/project", text: $cwd)
                                 .font(.ahMono(.body))
@@ -595,7 +595,7 @@ struct FolderPicker: View {
                                 Label {
                                     Text(entry.name).foregroundStyle(theme.text)
                                 } icon: {
-                                    Image(systemName: "folder.fill").foregroundStyle(theme.accent)
+                                    Image(systemName: "folder.fill").foregroundStyle(theme.mark)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.faint)
@@ -673,7 +673,7 @@ struct ForksSheet: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(line.title).font(.ah(.body).weight(line.isCurrent ? .semibold : .regular)).lineLimit(1)
-                                if line.isCurrent { Text("this one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.accent) }
+                                if line.isCurrent { Text("this one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.mark) }
                             }
                             Text(detail(line)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                         }
@@ -700,11 +700,11 @@ struct ForksSheet: View {
                 }
             }
             .ahFormGround()
-            .navigationTitle("Forks")
+            .sheetTitle("Forks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss(); scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss(); scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahActions) {
                     if session.isLive, session.reach.actions { Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(session.key) } }
                 }
             }
@@ -1072,7 +1072,7 @@ struct BranchSheet: View {
                                         }
                                     }
                                     Spacer()
-                                    if b.current { Image(systemName: "checkmark").foregroundStyle(theme.accent).fontWeight(.semibold) }
+                                    if b.current { Image(systemName: "checkmark").foregroundStyle(theme.mark).fontWeight(.semibold) }
                                     if model.switching == b.name { ProgressView().controlSize(.small) }
                                 }
                             }
@@ -1160,30 +1160,31 @@ struct WorktreesView: View {
                     ContentUnavailableView("No Worktrees", systemImage: "square.on.square.dashed", description: Text("Start a session with “Its own worktree” to give an agent a branch and checkout of its own."))
                 }
                 if !sections.inUse.isEmpty {
-                    Section("In use") { ForEach(sections.inUse) { row($0) } }
+                    Section { ForEach(sections.inUse) { row($0) } } header: { heading("In use") }
                 }
                 if !sections.free.isEmpty {
                     Section {
                         ForEach(sections.free) { row($0) }
                     } header: {
-                        Text("Not in use")
+                        heading("Not in use")
                     } footer: {
                         Text("Removing a worktree deletes its checkout; its branch is kept.")
+                            .font(MacCheck.on ? .ah(.caption) : .ah(.footnote)).foregroundStyle(theme.muted)
                     }
                 }
                 }
                 // The theme's ground and cards, like the rest of the app's sheets.
                 .ahRow()
             }
-            .ahFormGround()
-            .navigationTitle("Worktrees")
+            .modifier(SheetList())
+            .sheetTitle("Worktrees")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom, spacing: 0) { if model.cleaningUp { cleanupBar } }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .ahClose) {
                     if model.cleaningUp { Button(role: .cancel) { model.endCleanup() }.keyboardShortcut(.cancelAction).tint(.primary) } else { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 }.macFlat()
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .ahActions) {
                     if !model.cleaningUp {
                         Menu {
                             Picker("Sort", selection: $model.bySize) {
@@ -1194,10 +1195,14 @@ struct WorktreesView: View {
                             Image(systemName: "arrow.up.arrow.down")
                         }
                         .accessibilityLabel("Sort")
-                        Button("Clean Up…") { model.startCleanup() }
-                            .disabled(model.orphans.isEmpty)
+                        .help("Sort")
+                        if !MacCheck.on || !model.orphans.isEmpty {
+                            Button("Clean Up…") { model.startCleanup() }
+                                .tint(.primary)
+                                .disabled(model.orphans.isEmpty)
+                        }
                     }
-                }
+                }.macFlat()
             }
             .task(id: model.machine) { await model.watch() }
             .onChange(of: scene.hub?.pageMachines) { _, machines in
@@ -1227,31 +1232,23 @@ struct WorktreesView: View {
     private func row(_ tree: WorktreeInfo) -> some View {
         let inUse = WorktreesModel.inUse(tree)
         let chosen = model.selected.contains(tree.path)
-        return HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: MacCheck.on ? .center : .top, spacing: 12) {
             if model.cleaningUp && tree.orphan {
                 Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
                     .font(.ah(.title3))
                     .foregroundStyle(chosen ? theme.accent : theme.faint)
             } else {
-                Image(systemName: "arrow.triangle.branch").foregroundStyle(inUse ? theme.run : theme.muted).frame(width: 22).padding(.top, 2)
+                Image(systemName: "arrow.triangle.branch").foregroundStyle(inUse && !MacCheck.on ? theme.run : theme.muted).frame(width: MacCheck.on ? 18 : 22).padding(.top, MacCheck.on ? 0 : 2)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(tree.branch).font(.ahMono(.callout)).lineLimit(1).truncationMode(.middle)
                 Text("\((tree.repo as NSString).lastPathComponent) · \(size(tree)) · \(age(tree))").font(.ah(.caption)).foregroundStyle(theme.muted)
-                HStack(spacing: 6) {
-                    if tree.dirty > 0 { StatusTag(text: "\(tree.dirty) uncommitted", color: theme.limited) }
-                    if tree.ahead > 0 { StatusTag(text: "\(tree.ahead) unpushed", color: theme.limited) }
-                    if tree.orphan { StatusTag(text: "orphaned", color: theme.faint) }
-                    ForEach(tree.live, id: \.id) { live in
-                        Button { open(live.id) } label: {
-                            Label(live.name, systemImage: "arrow.up.right.square").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.run)
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
+                if !MacCheck.on { marks(tree) }
             }
             Spacer(minLength: 0)
+            if MacCheck.on { marks(tree) }
         }
+        .frame(minHeight: MacCheck.on ? 34 : nil)
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onTapGesture { if model.cleaningUp && tree.orphan { model.toggle(tree) } }
@@ -1272,6 +1269,29 @@ struct WorktreesView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func heading(_ title: String) -> some View {
+        if MacCheck.on { AhSectionHeader(title: title) } else { Text(title) }
+    }
+
+    private func marks(_ tree: WorktreeInfo) -> some View {
+        HStack(spacing: MacCheck.on ? 12 : 6) {
+            if tree.dirty > 0 { StatusTag(text: "\(tree.dirty) uncommitted", color: theme.limited) }
+            if tree.ahead > 0 { StatusTag(text: "\(tree.ahead) unpushed", color: theme.limited) }
+            if tree.orphan { StatusTag(text: "orphaned", color: theme.faint) }
+            ForEach(tree.live, id: \.id) { live in
+                Button { open(live.id) } label: {
+                    if MacCheck.on {
+                        Text(live.name).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
+                    } else {
+                        Label(live.name, systemImage: "arrow.up.right.square").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.run)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help("Open \(live.name)")
+            }
+        }
     }
 
     private var cleanupBar: some View {
@@ -1348,11 +1368,11 @@ struct DraftSheet: View {
                 .background(theme.surface)
                 .focused($focused)
                 .onAppear { focused = true }
-                .navigationTitle("Message")
+                .sheetTitle("Message")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                    ToolbarItem(placement: .ahActions) {
                         Button("Send", systemImage: "arrow.up") {
                             if session.composer.submit(working: session.working) { scene.sheet = nil }
                         }
@@ -1383,11 +1403,11 @@ struct ScrollbackSheet: View {
                 .background(theme.surface)
                 .onAppear { proxy.scrollTo("end", anchor: .bottomLeading) }
             }
-            .navigationTitle("Scrollback")
+            .sheetTitle("Scrollback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
-                ToolbarItem(placement: .primaryAction) { ShareLink(item: text) }
+                ToolbarItem(placement: .ahClose) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
+                ToolbarItem(placement: .ahActions) { ShareLink(item: text) }
             }
         }
     }
@@ -1422,10 +1442,10 @@ struct LaunchPickerSheet: View {
                 .ahRow()
             }
             .ahFormGround()
-            .navigationTitle(setting == .model ? "Model" : "Reasoning Effort")
+            .sheetTitle(setting == .model ? "Model" : "Reasoning Effort")
             .navigationBarTitleDisplayMode(.inline)
             // A pick applies at once: there's nothing to cancel, only to close.
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
         }
         .presentationDetents([.medium, .large])
     }
@@ -1474,9 +1494,9 @@ struct SessionMenuSheet: View {
                 }
             }
             .ahFormGround()
-            .navigationTitle(session.title)
+            .sheetTitle(session.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
+            .toolbar { ToolbarItem(placement: .ahClose) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
         }
         .presentationDetents([.medium, .large])
     }

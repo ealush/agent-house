@@ -30,26 +30,7 @@ struct ReviewHomeView: View {
                     }
                     return "\(doneStacks.count) completed review\(doneStacks.count == 1 ? "" : "s")."
                 }()
-                #if targetEnvironment(macCatalyst)
-                // A Mac's page keeps its action on the title's line, labelled (as the Inbox's New Session).
-                HStack(alignment: .top, spacing: 12) {
-                    AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene))
-                    // As the phone's: the page's primary action in the text color, not a grey button
-                    // that reads as disabled (the Mac draws the prominent style grey, so said outright).
-                    Button { starting = true } label: {
-                        Label("Start a Review", systemImage: "plus")
-                            .font(.ah(.body).weight(.medium))
-                            .foregroundStyle(theme.background)
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(Capsule().fill(theme.text))
-                    }
-                    .buttonStyle(.plain)
-                        .help("Start a Review")
-                        .fixedSize()
-                        .padding(.top, 8)
-                }
-                .textCase(nil)
-                #else
+                #if !targetEnvironment(macCatalyst)
                 AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene)).textCase(nil)
                 #endif
             }
@@ -81,6 +62,15 @@ struct ReviewHomeView: View {
                 }
             }
         }
+        #if targetEnvironment(macCatalyst)
+        .listStyle(.plain)
+        .environment(\.plainRows, true)
+        .environment(\.defaultMinListRowHeight, 0)
+        .listSectionSpacing(MacSpace.xl)
+        .contentMargins(.horizontal, max(MacSpace.l, (width - 920) / 2), for: .scrollContent)
+        .contentMargins(.vertical, MacSpace.s, for: .scrollContent)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        #endif
         .ahPage("Review")
         #if targetEnvironment(macCatalyst)
         // As the Inbox: the title and its action are the page's own, no bar over them.
@@ -102,6 +92,11 @@ struct ReviewHomeView: View {
             loaded = true
         }
         .refreshable { await model.loadList() }
+        .onChange(of: scene.reviewStartAsked, initial: true) { _, asked in
+            guard asked else { return }
+            scene.reviewStartAsked = false
+            starting = true
+        }
         .sheet(item: $merging) { stack in
             StackMergeSheet(model: model, stack: stack) { layer in
                 scene.openReview(ReviewRoute(stack: stack.id, pr: layer.pr))
@@ -137,6 +132,19 @@ struct ReviewHomeView: View {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    @State private var width: CGFloat = 0
+
+    private func stackRow(_ stack: StackSummary) -> some View {
+        MacStackRow(stack: stack, removing: model.loading.contains("remove:\(stack.id)"), fetching: fetching == stack.id,
+                    open: { scene.openReview(ReviewRoute(stack: stack.id)) },
+                    merge: stack.offersMergeOnList ? { startMerge(stack) } : nil,
+                    actions: AnyView(actions(stack)))
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+    #else
     @ViewBuilder
     private func stackRow(_ stack: StackSummary) -> some View {
         let removing = model.loading.contains("remove:\(stack.id)")
@@ -194,22 +202,7 @@ struct ReviewHomeView: View {
                     }
 
                     Menu {
-                        Button("Open Review", systemImage: "square.stack.3d.up") {
-                            scene.openReview(ReviewRoute(stack: stack.id))
-                        }
-                        if let linked = stack.linkedSession {
-                            Button("Open Session “\(linked.title)”", systemImage: "terminal") {
-                                scene.open(linked.key)
-                            }
-                        }
-                        if canMerge(stack) {
-                            Button("Merge…", systemImage: "arrow.triangle.merge") { startMerge(stack) }
-                        }
-                        LinkButtons(place: Place(.review(ReviewRoute(stack: stack.id))), scene: scene)
-                        Divider()
-                        Button("Remove from Review", systemImage: "trash", role: .destructive) {
-                            confirmRemove = stack
-                        }
+                        actions(stack)
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.ah(.footnote).weight(.semibold))
@@ -290,24 +283,7 @@ struct ReviewHomeView: View {
             .tint(theme.swipe(\.danger))
             .disabled(removing)
         }
-        .contextMenu {
-            Button("Open Review", systemImage: "square.stack.3d.up") {
-                scene.openReview(ReviewRoute(stack: stack.id))
-            }
-            if let linked = stack.linkedSession {
-                Button("Open Session “\(linked.title)”", systemImage: "terminal") {
-                    scene.open(linked.key)
-                }
-            }
-            if canMerge(stack) {
-                Button("Merge…", systemImage: "arrow.triangle.merge") { startMerge(stack) }
-            }
-            LinkButtons(place: Place(.review(ReviewRoute(stack: stack.id))), scene: scene)
-            Divider()
-            Button("Remove from Review", systemImage: "trash", role: .destructive) {
-                confirmRemove = stack
-            }
-        }
+        .contextMenu { actions(stack) }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if canMerge(stack) {
                 Button { startMerge(stack) } label: { Label("Merge", systemImage: "arrow.triangle.merge") }
@@ -316,6 +292,27 @@ struct ReviewHomeView: View {
             }
         }
         .ahRow()
+    }
+
+    #endif
+
+    @ViewBuilder private func actions(_ stack: StackSummary) -> some View {
+        Button("Open Review", systemImage: "square.stack.3d.up") {
+            scene.openReview(ReviewRoute(stack: stack.id))
+        }
+        if let linked = stack.linkedSession {
+            Button("Open Session “\(linked.title)”", systemImage: "terminal") {
+                scene.open(linked.key)
+            }
+        }
+        if canMerge(stack) {
+            Button("Merge…", systemImage: "arrow.triangle.merge") { startMerge(stack) }
+        }
+        LinkButtons(place: Place(.review(ReviewRoute(stack: stack.id))), scene: scene)
+        Divider()
+        Button("Remove from Review", systemImage: "trash", role: .destructive) {
+            confirmRemove = stack
+        }
     }
 
     /// Something in it is still open to merge.
@@ -336,6 +333,7 @@ struct ReviewHomeView: View {
         }
     }
 
+    #if !targetEnvironment(macCatalyst)
     @ViewBuilder
     private func stackMetricsStrip(_ stack: StackSummary) -> some View {
         let checks = stack.checks
@@ -383,6 +381,7 @@ struct ReviewHomeView: View {
             .lineLimit(1)
         }
     }
+    #endif
 }
 
 /// The stack as one bar, bottom layer first: a segment per layer in its status's color, with
@@ -693,8 +692,6 @@ struct StackCockpitView: View {
     /// Its author, purpose, decisions to pin and plan: under the layers, closed until asked for.
     @State private var showsDetails = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Asking before every draft goes ready for review on GitHub.
-    @State private var confirmReady = false
     private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
     private var hostReadiesAll: Bool { scene.hub?.state(host: nil)?.supports("reviewReady") == true }
     @State private var showingReviewer = false
@@ -706,6 +703,9 @@ struct StackCockpitView: View {
     var body: some View {
         Group {
             if let stack = model.stack {
+                #if targetEnvironment(macCatalyst)
+                macPage(stack)
+                #else
                 if sizeClass == .regular && !scene.narrow {
                     HStack(spacing: 0) {
                         spine(stack).frame(width: 320)
@@ -719,14 +719,24 @@ struct StackCockpitView: View {
                 } else {
                     spine(stack)
                 }
+                #endif
             } else if let error = model.error {
-                Banner(text: error, tone: .error).padding()
+                if MacCheck.on {
+                    EmptyState(symbol: "exclamationmark.triangle", title: "This Review Didn’t Open", message: error)
+                } else {
+                    Banner(text: error, tone: .error).padding()
+                }
             } else if model.removed {
                 EmptyState(symbol: "trash", title: "Review Deleted", message: "It’s gone from the list too.")
             } else {
                 ProgressView()
             }
         }
+        #if targetEnvironment(macCatalyst)
+        // Loading, gone or failed stands on the page's ground too, not on the window's.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.surface)
+        #endif
         // Deleted from its Manage sheet: back to the list, not a page spinning for a stack
         // that isn't there.
         .onChange(of: model.removed) { _, gone in if gone { scene.reviewPath = [] } }
@@ -734,6 +744,20 @@ struct StackCockpitView: View {
         // the place (a truncated second copy of the title read as a mistake).
         .navigationTitle(scene.narrow ? "Stack" : (model.stack?.title ?? "Stack"))
         .navigationBarTitleDisplayMode(scene.narrow ? .inline : .automatic)
+        #if targetEnvironment(macCatalyst)
+        // The window's bar has the title and these actions, and asks for them here.
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: scene.reviewAsked, initial: true) { _, asked in
+            guard let asked, model.stack != nil else { return }
+            scene.reviewAsked = nil
+            switch asked {
+            case .reviewer: showingReviewer = true
+            case .merge: mergingStack = true
+            case .manage: managing = true
+            }
+        }
+        .onChange(of: route) { scene.reviewAbout = false }
+        #else
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 // Turns while it syncs, and takes no second tap meanwhile: nothing showed it had begun.
@@ -765,6 +789,7 @@ struct StackCockpitView: View {
             }
             .macFlat()
         }
+        #endif
         // On a phone a layer is its own page, which picks it; here it would only race that one.
         .task(id: route) { await model.open(route, selecting: !scene.narrow) }
         .sheet(isPresented: $mergingStack) {
@@ -787,6 +812,35 @@ struct StackCockpitView: View {
             DispatchSheet(scene: scene, model: model, layer: req.layer, initialExtra: req.initialExtra)
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// The rail beside what it picked; with no room for it, its menu starts the page's own row.
+    private func macPage(_ stack: ReviewStack) -> some View {
+        // The room it's given, not what its parts would take.
+        GeometryReader { room in
+        let folded = room.size.width < 760
+        HStack(spacing: 0) {
+            if !folded {
+                MacStackRail(scene: scene, model: model, stack: stack).frame(width: 240)
+                Rectangle().fill(theme.line).frame(width: 1)
+            }
+            Group {
+                if scene.reviewAbout {
+                    MacStackDetails(scene: scene, model: model, stack: stack, context: hostContext, readies: hostReadiesAll)
+                } else if model.layer != nil {
+                    LayerView(scene: scene, model: model)
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.macRailFolded, folded)
+        }
+        .frame(width: room.size.width, height: room.size.height)
+        }
+        .background(theme.surface)
+    }
+    #endif
 
     private func spine(_ stack: ReviewStack) -> some View {
         // On a phone a layer pushes, so no row stays lit after coming back.
@@ -894,28 +948,6 @@ struct StackCockpitView: View {
             return .handled
         }
         .onAppear { if scene.hardwareKeyboard && !scene.narrow { spineFocused = true } }
-        .confirmationDialog(model.drafts.count == 1 ? "Mark \(model.drafts[0].name) ready for review?" : "Mark all \(model.drafts.count) drafts ready for review?", isPresented: $confirmReady, titleVisibility: .visible) {
-            Button(model.drafts.count == 1 ? "Ready for Review" : "Ready All \(model.drafts.count)") {
-                Task {
-                    guard let out = await model.readyAll() else {
-                        Haptics.failure()
-                        if let error = model.error { scene.toast(error, error: true) }
-                        return
-                    }
-                    let name = { (pr: Int) in stack.layers.first { $0.pr == pr }?.name ?? "#\(String(pr))" }
-                    if out.failed.isEmpty {
-                        Haptics.success()
-                        scene.toast(out.ready.count == 1 ? "\(name(out.ready[0])) is ready for review" : "\(out.ready.count) layers ready for review")
-                    } else {
-                        Haptics.failure()
-                        scene.toast(out.failed.map { "\(name($0.pr)): \($0.why)" }.joined(separator: "; "), error: true)
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("\(model.drafts.map(\.name).joined(separator: ", ")) \(model.drafts.count == 1 ? "comes" : "come") out of draft on GitHub.")
-        }
     }
 
     /// Everything else about it: drafts still to open on GitHub, who started it and why, a decision
@@ -924,21 +956,7 @@ struct StackCockpitView: View {
     private func details(_ stack: ReviewStack) -> some View {
         // Drafts on GitHub: reviewers and checks that skip drafts don't see them yet.
         if hostReadiesAll, !model.drafts.isEmpty {
-            Button {
-                Haptics.selection()
-                confirmReady = true
-            } label: {
-                HStack(spacing: 10) {
-                    if model.loading.contains("ready") { ProgressView().controlSize(.small) } else { Image(systemName: "eye").foregroundStyle(theme.muted).accessibilityHidden(true) }
-                    Text(model.drafts.count == 1 ? "Mark the Draft Ready for Review" : "Mark \(model.drafts.count) Drafts Ready for Review").foregroundStyle(theme.text)
-                    Spacer(minLength: 0)
-                }
-                .font(.ah(.callout))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.loading.contains("ready"))
-            .accessibilityIdentifier("stack-ready-all")
+            StackReadyButton(scene: scene, model: model, stack: stack)
         }
         if hostContext, let root = stack.layers.first {
             ReviewStackAboutView(stack: stack, entry: model.context.entry(stack: stack.id, pr: root.pr), plan: model.plan?.text)
@@ -1094,6 +1112,74 @@ private struct StackTrunkRow: View {
     }
 }
 
+/// Takes every draft layer out of draft on GitHub, after asking.
+struct StackReadyButton: View {
+    let scene: SceneModel
+    let model: ReviewModel
+    let stack: ReviewStack
+    /// Asking before every draft goes ready for review on GitHub.
+    @State private var confirmReady = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let count = model.drafts.count
+        button(count)
+        .disabled(model.loading.contains("ready"))
+        .accessibilityIdentifier("stack-ready-all")
+        .confirmationDialog(count == 1 ? "Mark \(model.drafts[0].name) ready for review?" : "Mark all \(count) drafts ready for review?", isPresented: $confirmReady, titleVisibility: .visible) {
+            Button(count == 1 ? "Ready for Review" : "Ready All \(count)") {
+                Task {
+                    guard let out = await model.readyAll() else {
+                        Haptics.failure()
+                        if let error = model.error { scene.toast(error, error: true) }
+                        return
+                    }
+                    let name = { (pr: Int) in stack.layers.first { $0.pr == pr }?.name ?? "#\(String(pr))" }
+                    if out.failed.isEmpty {
+                        Haptics.success()
+                        scene.toast(out.ready.count == 1 ? "\(name(out.ready[0])) is ready for review" : "\(out.ready.count) layers ready for review")
+                    } else {
+                        Haptics.failure()
+                        scene.toast(out.failed.map { "\(name($0.pr)): \($0.why)" }.joined(separator: "; "), error: true)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(model.drafts.map(\.name).joined(separator: ", ")) \(count == 1 ? "comes" : "come") out of draft on GitHub.")
+        }
+    }
+
+    /// A Mac's button; on touch a row of the stack's details.
+    @ViewBuilder private func button(_ count: Int) -> some View {
+        let ask = {
+            Haptics.selection()
+            confirmReady = true
+        }
+        if MacCheck.on {
+            Button(action: ask) {
+                HStack(spacing: 6) {
+                    if model.loading.contains("ready") { ProgressView().controlSize(.small) }
+                    Text(count == 1 ? "Take #\(String(model.drafts[0].pr)) Out of Draft…" : "Take \(count) Out of Draft…")
+                }
+                .font(.ah(.subheadline).weight(.semibold))
+            }
+            .ahQuiet()
+        } else {
+            Button(action: ask) {
+                HStack(spacing: 10) {
+                    if model.loading.contains("ready") { ProgressView().controlSize(.small) } else { Image(systemName: "eye").foregroundStyle(theme.muted).accessibilityHidden(true) }
+                    Text(count == 1 ? "Mark the Draft Ready for Review" : "Mark \(count) Drafts Ready for Review").foregroundStyle(theme.text)
+                    Spacer(minLength: 0)
+                }
+                .font(.ah(.callout))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 /// A layer pushed on a phone. A link or a restored window can land here with its stack still
 /// to load.
 extension EnvironmentValues {
@@ -1215,10 +1301,18 @@ struct LayerView: View {
     @State private var atLine: Finding?
     /// Why (its context, intent, what it touches), what (the diff, findings, checks), what was
     /// said, and what happened: one at a time under the layer's header.
+    #if targetEnvironment(macCatalyst)
+    enum ContextSection: String, CaseIterable { case changes = "Changes", overview = "Overview", conversation = "Conversation", history = "History", architecture = "Architecture" }
+    @State var contextSection: ContextSection = .changes
+    /// A Mac opens on the code: what it's for is a tab away, and what holds it is over the first file.
+    private static func startSection(_ layer: Layer) -> ContextSection { .changes }
+    @Environment(\.macRailFolded) var railFolded
+    #else
     private enum ContextSection: String, CaseIterable { case overview = "Overview", changes = "Changes", conversation = "Conversation", history = "History" }
     @State private var contextSection: ContextSection = .overview
     /// A first read starts on why; a layer that came back starts on what changed.
     private static func startSection(_ layer: Layer) -> ContextSection { layer.status == .rereview ? .changes : .overview }
+    #endif
     private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
     private var hostVerdict: Bool { scene.hub?.state(host: nil)?.supports("reviewVerdict") == true }
     @State private var reviewingOnGitHub = false
@@ -1232,6 +1326,8 @@ struct LayerView: View {
         return model.context.entry(stack: stack.id, pr: layer.pr)?.value?.othersPR(author: layer.author) == false
     }
     private var hostChecks: Bool { scene.hub?.state(host: nil)?.supports("reviewChecks") == true }
+    /// A Mac's briefing, open past what the layer does.
+    @State private var briefed = false
     /// Files folded shut in the diff, by path.
     @State private var folded: Set<String> = []
     /// Files shown whole (past the first 300 lines): a line was asked for further down.
@@ -1246,6 +1342,9 @@ struct LayerView: View {
                     // on each tap), and the file being read keeps its name, its counts and
                     // its Viewed box pinned at the top.
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        #if targetEnvironment(macCatalyst)
+                        macContent(layer, confidence, stack, proxy)
+                        #else
                         header(layer).padding(.bottom, 10)
                         // Beside the stack's rail its place is there already.
                         if stack.layers.count > 1, scene.narrow || overSession {
@@ -1287,9 +1386,18 @@ struct LayerView: View {
                             ReviewHistoryView(stack: stack, entry: model.context.entry(stack: stack.id, pr: layer.pr), openLayer: { go(to: $0) }, retry: { readContext(stack, layer, force: true) })
                                 .id("history:\(layer.pr)")
                         }
+                        #endif
                     }
+                    #if targetEnvironment(macCatalyst)
+                    .padding(.horizontal, MacSpace.l)
+                    .padding(.bottom, MacSpace.xl)
+                    #else
                     .padding()
+                    #endif
                 }
+                #if targetEnvironment(macCatalyst)
+                .safeAreaInset(edge: .top, spacing: 0) { macTabs(layer, stack, proxy) }
+                #endif
                 .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
                 .refreshable {
                     await model.refresh()
@@ -1303,7 +1411,9 @@ struct LayerView: View {
                 #endif
                 .onChange(of: contextSection) { _, _ in
                     selectedLines = nil
+                    #if !targetEnvironment(macCatalyst)
                     withAnimation(.snappy) { proxy.scrollTo("layer-sections", anchor: .top) }
+                    #endif
                 }
                 // Another layer opens at its top, not wherever the last one was read to.
                 .id(layer.pr)
@@ -1332,7 +1442,7 @@ struct LayerView: View {
             // ⌘⌥↓ / ⌘⌥↑ walk the layers from anywhere on the page. They live here, on buttons that are
             // always built: a shortcut on an item inside the dock's menu isn't registered until the
             // menu has been opened, so from the page the chord did nothing.
-            .background { layerChords }
+            .background { if !MacCheck.on { layerChords } }
             .onChange(of: layer.pr, initial: true) {
                 selectedLines = nil
                 folded = []
@@ -1534,15 +1644,47 @@ struct LayerView: View {
     }
 
     private func section<Content: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: symbol).font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: MacCheck.on ? 8 : 12) {
+            if !title.isEmpty { Label(title, systemImage: symbol).font(ReviewHeading.font).foregroundStyle(ReviewHeading.color(theme)).accessibilityAddTraits(.isHeader) }
             content()
         }
     }
 
+    /// A Mac's: what the layer does, the rest of it a click away, and whose words they are.
+    private func briefing(_ briefing: ReviewBriefing) -> some View {
+        VStack(alignment: .leading, spacing: MacSpace.s) {
+            MarkdownView(briefing.lead, compact: true)
+            if !briefing.rest.isEmpty {
+                Button { briefed.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.forward").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(briefed ? 90 : 0))
+                        Text(briefing.restWords)
+                    }
+                    .font(.ah(.callout)).foregroundStyle(theme.text2)
+                    .frame(height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(briefed ? "Expanded" : "Collapsed")
+                if briefed { MarkdownView(briefing.rest, compact: true) }
+            }
+            HStack(spacing: MacSpace.s) {
+                Text("Written by a model from this diff").font(.ah(.caption)).foregroundStyle(theme.muted)
+                if model.summarizing {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Button("Write Again") { Task { await model.brief(force: true) } }
+                        .buttonStyle(.plain).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
+                        .help("Write the briefing again")
+                }
+            }
+        }
+    }
+
     private func understand(_ layer: Layer) -> some View {
-        section("Intent", "lightbulb") {
-            if let summary = layer.current?.summary, !summary.isEmpty {
+        section(MacCheck.on ? "Briefing" : "Intent", "lightbulb") {
+            if MacCheck.on, let summary = layer.current?.summary, !summary.isEmpty {
+                briefing(ReviewBriefing(summary))
+            } else if let summary = layer.current?.summary, !summary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Model briefing — a summary, not evidence").font(.ah(.caption)).foregroundStyle(theme.faint)
@@ -1554,13 +1696,13 @@ struct LayerView: View {
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                                 .font(.ah(.caption))
+                                .tint(MacCheck.on ? theme.text2 : nil)
                                 .help("Write the briefing again")
                         }
                     }
                     MarkdownView(summary, compact: true)
                 }
-                .padding(12)
-                .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .modifier(ReviewBox())
                 .transition(.opacity)
             } else if model.summarizing {
                 HStack(spacing: 10) {
@@ -1703,20 +1845,35 @@ struct LayerView: View {
                         // Stepping back while another scope's diff is on its way (the lines
                         // only: dimmed, the pinned header let them show through it).
                         .opacity(model.loading.contains("diff") ? 0.5 : 1)
+                        #if targetEnvironment(macCatalyst)
+                        .padding(.horizontal, -MacSpace.l)
+                        .padding(.bottom, MacSpace.s)
+                        #else
                         .padding(.bottom, 14)
+                        #endif
                         .transition(.opacity)
                     } else {
                         Color.clear.frame(height: 6)
                     }
                 } header: {
                     fileHeader(file, layer, proxy)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, Self.fileHeaderPad)
                         // The page's ground behind it, edge to edge: lines pass under it.
+                        #if targetEnvironment(macCatalyst)
+                        .background { theme.surface.padding(.horizontal, -16) }
+                        #else
                         .background { theme.background.padding(.horizontal, -16) }
+                        #endif
                 }
             }
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    private static let fileHeaderPad: CGFloat = 3
+    #else
+    private static let fileHeaderPad: CGFloat = 8
+    #endif
 
     /// A viewed file stays folded until it's opened again; any other is open until folded.
     private func isShut(_ path: String) -> Bool {
@@ -1791,7 +1948,7 @@ struct LayerView: View {
             .accessibilityHint(shut ? "Shows its changes" : "Folds its changes away")
             Button { toggleViewed(file.path, proxy) } label: {
                 Image(systemName: viewed ? "checkmark.circle.fill" : "circle")
-                    .font(.ah(.title3))
+                    .font(MacCheck.on ? .system(size: 14) : .ah(.title3))
                     .foregroundStyle(viewed ? theme.done : theme.faint)
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 36, height: 30)
@@ -1813,6 +1970,9 @@ struct LayerView: View {
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(theme.muted).frame(width: 32, height: 30).contentShape(Rectangle())
             }
+            #if targetEnvironment(macCatalyst)
+            .menuStyle(.button).buttonStyle(.plain).fixedSize()
+            #endif
             .accessibilityLabel("More for \(name)")
             .help("More for \(name)")
         }
@@ -1823,7 +1983,7 @@ struct LayerView: View {
     /// How the layer changes the system, read from its whole diff (This layer) at the head shown.
     @ViewBuilder
     private func architecture(_ layer: Layer, _ proxy: ScrollViewProxy) -> some View {
-        section("Architecture", "point.3.filled.connected.trianglepath.dotted") {
+        section(MacCheck.on ? "" : "Architecture", "point.3.filled.connected.trianglepath.dotted") {
             if let overview = model.architecture {
                 if overview.isEmpty {
                     Text("This layer’s diff is empty.").font(.ah(.callout)).foregroundStyle(theme.muted)
@@ -1978,7 +2138,7 @@ struct LayerView: View {
     }
 
     private func verify(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
-        section("Tests & Gates", "checkmark.shield") {
+        section(MacCheck.on ? "Tests and gates" : "Tests & Gates", "checkmark.shield") {
             // One checklist: your review and the checks first, then the host's gates, less the
             // two that would only say those again.
             let gates = layer.gates.filter { $0.key != "reviewed" && $0.key != "checks" }
@@ -1991,7 +2151,8 @@ struct LayerView: View {
                     CheckRow(state: gate.ok ? .ok : .no, text: gate.label, detail: gate.ok ? nil : gate.detail)
                 }
             }
-            .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, MacCheck.on ? -12 : 0)
+            .background(MacCheck.on ? .clear : theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             switch layer.needs {
             case "conflict":
                 Label("Conflicts with its base: needs a restack", systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited).font(.ah(.callout))
@@ -2077,9 +2238,17 @@ struct LayerView: View {
                     .transition(.blurReplace)
             }
         }
+        #if targetEnvironment(macCatalyst)
+        .frame(minHeight: 52)
+        .padding(.horizontal, MacSpace.l)
+        .frame(maxWidth: .infinity)
+        .background(theme.surface)
+        .overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }
+        #else
         .padding(.horizontal, 14)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        #endif
         .animation(.snappy(duration: 0.25), value: selectedLines?.index)
         .animation(.snappy(duration: 0.3), value: confidence)
     }
@@ -2159,7 +2328,11 @@ struct LayerView: View {
             .accessibilityLabel(title)
     }
 
+    @ViewBuilder
     private func decisionBar(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
+        #if targetEnvironment(macCatalyst)
+        macDecisionBar(layer, confidence)
+        #else
         // One row while it fits; at the largest type sizes the decision takes a row of its own
         // over the secondary actions and menu, rather than being cut to "I reviewe…".
         ViewThatFits(in: .horizontal) {
@@ -2177,6 +2350,7 @@ struct LayerView: View {
                 }
             }
         }
+        #endif
     }
 
     @ViewBuilder
@@ -2247,8 +2421,7 @@ struct LayerView: View {
             Label(layer.state == "merged" ? "Merged" : "Closed", systemImage: layer.state == "merged" ? "checkmark.circle.fill" : "xmark.circle")
                 .font(.ah(.subheadline).weight(.semibold))
                 .foregroundStyle(layer.state == "merged" ? theme.done : theme.muted)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .glassEffect(.regular, in: Capsule())
+                .modifier(DecisionNote())
         } else if confidence.verdict != nil {
             let accepting = model.loading.contains("accept")
             Button {
@@ -2269,11 +2442,9 @@ struct LayerView: View {
                 }
                 .font(.ah(.subheadline).weight(.semibold))
                 .foregroundStyle(theme.accentInk)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .modifier(DecisionLabel())
             }
-            .buttonStyle(.glassProminent)
-            .tint(theme.accentStrong)
+            .modifier(DecisionButton(tint: theme.accentStrong))
             .disabled(accepting)
         } else if confidence.readyToMerge {
             Button {
@@ -2282,13 +2453,11 @@ struct LayerView: View {
             } label: {
                 // Ink on the green, as ah's light controls carry it: white on it barely read.
                 Label("Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge")
+                    .foregroundStyle(MacCheck.on ? theme.accentInk : theme.background)
                     .font(.ah(.subheadline).weight(.semibold))
-                    .foregroundStyle(theme.background)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .modifier(DecisionLabel())
             }
-            .buttonStyle(.glassProminent)
-            .tint(theme.done)
+            .modifier(DecisionButton(tint: theme.done))
         } else if !reviewed {
             // Reviewing comes first, even with every other gate green: a green Approve & Merge
             // was the main action on a layer nobody had read yet (it's in ⋯ for that case).
@@ -2306,16 +2475,14 @@ struct LayerView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    if approving { ProgressView().tint(theme.accentInk) } else { Image(systemName: "checkmark.seal") }
+                    if approving { ProgressView().tint(MacCheck.on ? theme.text : theme.accentInk) } else { Image(systemName: "checkmark.seal") }
                     Text(approving ? "Saving…" : confidence.review == .changedSinceReview ? "Reviewed Changes" : "Mark Reviewed").lineLimit(1)
                 }
                 .font(.ah(.subheadline).weight(.semibold))
-                .foregroundStyle(theme.accentInk)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .foregroundStyle(MacCheck.on ? theme.text : theme.accentInk)
+                .modifier(DecisionLabel())
             }
-            .buttonStyle(.glassProminent)
-            .tint(theme.accentStrong)
+            .modifier(DecisionButton(tint: theme.accentStrong, routine: true))
             .disabled(approving)
         } else {
             VStack(spacing: 1) {
@@ -2326,8 +2493,7 @@ struct LayerView: View {
                     Text("Waiting on: \(waiting)").font(.ah(.caption2)).foregroundStyle(theme.muted).lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .glassEffect(.regular, in: Capsule())
+            .modifier(DecisionNote())
             .accessibilityElement(children: .combine)
         }
     }
@@ -2411,13 +2577,23 @@ struct LayerView: View {
                 }
             }
         } label: {
+            #if targetEnvironment(macCatalyst)
+            Image(systemName: "ellipsis").font(.system(size: 14, weight: .regular)).foregroundStyle(theme.text2)
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+                .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            #else
             Image(systemName: "ellipsis")
                 .font(.ah(.subheadline).weight(.semibold))
                 .frame(width: 22, height: 22)
                 .padding(.vertical, 6)
+            #endif
         }
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button).buttonStyle(.plain).fixedSize()
+        #else
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
+        #endif
         .accessibilityLabel("More for \(layer.name)")
     }
 
@@ -2430,14 +2606,17 @@ struct LayerView: View {
         withTransaction(quiet) { scene.reviewPath[scene.reviewPath.count - 1] = ReviewRoute(stack: id, pr: pr) }
     }
 
-    /// Hidden buttons carrying the layer chords (the visible ones only display them).
+    private static let nextKey = KeyEquivalent.downArrow, previousKey = KeyEquivalent.upArrow
+
+    /// Hidden buttons carrying the layer chords (the visible ones only display them). The Mac's
+    /// are its Review menu's.
     private var layerChords: some View {
         ZStack {
             if let next = model.neighbor(1) {
-                Button("Next layer") { go(to: next) }.keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Button("Next layer") { go(to: next) }.keyboardShortcut(Self.nextKey, modifiers: [.command, .option])
             }
             if let previous = model.neighbor(-1) {
-                Button("Previous layer") { go(to: previous) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Previous layer") { go(to: previous) }.keyboardShortcut(Self.previousKey, modifiers: [.command, .option])
             }
         }
         .opacity(0)
@@ -2456,6 +2635,244 @@ struct LayerView: View {
         }
     }
 }
+
+/// The layer's one decision: wide under a thumb, a plain filled button at the end of a Mac's row.
+private struct DecisionLabel: ViewModifier {
+    func body(content: Content) -> some View {
+        if MacCheck.on { content.fixedSize() } else { content.frame(maxWidth: .infinity).padding(.vertical, 6) }
+    }
+}
+
+private struct DecisionButton: ViewModifier {
+    let tint: Color
+    /// Nothing is sent or merged by it: on a Mac it's raised, not pink.
+    var routine = false
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        if routine { content.buttonStyle(MacRaisedStyle()) } else { content.ahFilled() }
+        #else
+        content.buttonStyle(.glassProminent).tint(tint)
+        #endif
+    }
+}
+
+private struct DecisionNote: ViewModifier {
+    func body(content: Content) -> some View {
+        if MacCheck.on { content.fixedSize() } else { content.frame(maxWidth: .infinity, minHeight: 44).glassEffect(.regular, in: Capsule()) }
+    }
+}
+
+enum MacCheck {
+    #if targetEnvironment(macCatalyst)
+    static let on = true
+    #else
+    static let on = false
+    #endif
+}
+
+#if targetEnvironment(macCatalyst)
+// The layer's page on a Mac: one row of tabs, one line of what holds it, then the code.
+extension LayerView {
+    /// Under the window's bar: what to look at; for the code, which of it and which file.
+    private func macTabs(_ layer: Layer, _ stack: ReviewStack, _ proxy: ScrollViewProxy) -> some View {
+        let tabs: [ContextSection] = hostContext ? ContextSection.allCases : [.changes, .overview, .architecture]
+        return HStack(spacing: MacSpace.xs) {
+            if railFolded { MacRailMenu(scene: scene, model: model, stack: stack) }
+            // Side by side while there's room, else the one shown and a menu of the rest.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MacSpace.xs) {
+                    ForEach(tabs, id: \.self) { tab in MacTab(title: tab.rawValue, on: contextSection == tab) { contextSection = tab } }
+                }
+                MacBarMenu(title: contextSection.rawValue, help: "What this page shows") {
+                    ForEach(tabs, id: \.self) { tab in Toggle(tab.rawValue, isOn: Binding(get: { contextSection == tab }, set: { _ in contextSection = tab })) }
+                }
+            }
+            .layoutPriority(-1)
+            Spacer(minLength: MacSpace.s)
+            if contextSection == .changes { macScope(proxy) }
+            Menu {
+                Button("Add a Finding…", systemImage: "flag") { selectedLines = nil; addingFinding = true }
+                Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { Task { let n = await model.importThreads(); scene.toast(n == 0 ? "No new threads" : "Imported \(n)") } }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14, weight: .regular)).foregroundStyle(theme.text2)
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain).fixedSize()
+            .help("Findings").accessibilityLabel("Findings menu")
+        }
+        .padding(.horizontal, MacSpace.s)
+        .frame(height: 36)
+        .background(theme.surface)
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1) }
+        .accessibilityIdentifier("review-context-tabs")
+    }
+
+    @ViewBuilder private func macScope(_ proxy: ScrollViewProxy) -> some View {
+        MacBarMenu(title: model.diffScope.label, help: "Which changes are shown") {
+            Section(model.diff.map { "\($0.from.prefix(7)) to \($0.to.prefix(7))\($0.kind == "range" ? ", range-diff" : "")" } ?? "") {
+                ForEach(DiffScope.allCases, id: \.self) { scope in
+                    Toggle(isOn: Binding(get: { model.diffScope == scope }, set: { _ in Task { await model.loadDiff(scope) } })) {
+                        Text(scope.label)
+                        Text(scope == .this ? "Against its base" : scope == .since ? "What changed after you read it" : "Everything up to this layer")
+                    }
+                }
+            }
+        }
+        let files = model.diffFiles
+        if !files.isEmpty {
+            let names = ReviewDiffPlaces.names(files.map(\.path))
+            MacBarMenu(title: "Files · \(files.filter { model.viewed.contains($0.path) }.count)/\(files.count)", help: "Go to a file; how many you’ve marked viewed") {
+                ForEach(files) { file in
+                    Button { withAnimation(.smooth(duration: 0.2)) { proxy.scrollTo(Self.fileID(file.path), anchor: .top) } } label: {
+                        Text(names[file.path] ?? file.path)
+                        Text("+\(file.additions) −\(file.deletions) · \((file.path as NSString).deletingLastPathComponent)")
+                        Image(systemName: model.viewed.contains(file.path) ? "checkmark.circle.fill" : "circle")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func macContent(_ layer: Layer, _ confidence: LayerConfidence, _ stack: ReviewStack, _ proxy: ScrollViewProxy) -> some View {
+        macFacts(layer, confidence, stack, proxy)
+        let entry = model.context.entry(stack: stack.id, pr: layer.pr)
+        switch contextSection {
+        case .changes:
+            macDiffNotes
+            diffFiles(layer, proxy)
+            VStack(alignment: .leading, spacing: MacSpace.xl) {
+                if !model.findings(for: layer.pr).isEmpty { challenge(layer, stack, proxy).id("challenge") }
+                if confidence.verdict != nil { verify(layer, confidence) }
+            }
+            .frame(maxWidth: 752, alignment: .leading)
+            .padding(.top, MacSpace.l)
+        case .overview:
+            VStack(alignment: .leading, spacing: MacSpace.xl) {
+                if hostContext {
+                    ReviewContextCard(stack: stack, layer: layer, entry: entry, openLayer: { go(to: $0) }, conversation: { contextSection = .conversation }, retry: { readContext(stack, layer, force: true) })
+                        .id("context:\(layer.pr)")
+                }
+                understand(layer)
+                if !model.diffFiles.isEmpty { ReviewWhatChanged(files: model.diffFiles, viewed: model.viewed) { path in openFile(path, proxy) } }
+                verify(layer, confidence)
+            }
+            .labelStyle(.titleOnly)
+            .frame(maxWidth: 752, alignment: .leading)
+            .padding(.top, MacSpace.s)
+        case .conversation:
+            ReviewConversationView(entry: entry, retry: { readContext(stack, layer, force: true) })
+                .id("conversation:\(layer.pr)").frame(maxWidth: 752, alignment: .leading).padding(.top, MacSpace.s)
+        case .history:
+            ReviewHistoryView(stack: stack, entry: entry, openLayer: { go(to: $0) }, retry: { readContext(stack, layer, force: true) })
+                .id("history:\(layer.pr)").frame(maxWidth: 752, alignment: .leading).padding(.top, MacSpace.s)
+        case .architecture:
+            architecture(layer, proxy).labelStyle(.titleOnly).padding(.top, MacSpace.s)
+        }
+    }
+
+    /// One line over the first file: what holds the layer, each a click from the reason. Checks that
+    /// pass and a review you haven't written yet aren't said: the button under the page asks for that.
+    private func macFacts(_ layer: Layer, _ confidence: LayerConfidence, _ stack: ReviewStack, _ proxy: ScrollViewProxy) -> some View {
+        FlowLayout(spacing: MacSpace.l) {
+            if layer.state == "open", confidence.readyToMerge { fact("Ready for \(layer.baseRef)", .plain) }
+            ForEach(Array(StackWords.exceptions(layer).enumerated()), id: \.offset) { _, one in
+                if one.words.contains("check") || one.words.contains("Checks") {
+                    if hostChecks { Button { showingChecks = true } label: { fact(one.words, one.tone, symbol: one.tone == .bad ? "xmark.circle.fill" : "clock") }.buttonStyle(.plain).help("Checks and their logs") } else { fact(one.words, one.tone) }
+                } else if one.words.contains("blocking") || one.words.contains("finding") {
+                    Button { toFindings(proxy) } label: { fact(one.words, one.tone, symbol: "flag.fill") }.buttonStyle(.plain).help("Go to the findings")
+                } else {
+                    fact(one.words, one.tone)
+                }
+            }
+            let proposed = model.findings(for: layer.pr).filter { $0.state == .proposed }.count
+            if proposed > 0 { Button { toFindings(proxy) } label: { fact("\(proposed) proposed", .needs, symbol: "sparkles") }.buttonStyle(.plain).help("Findings the reviewer proposed") }
+            if layer.state == "open", confidence.checks == .none { fact("No checks", .quiet) }
+            // The gates that say no and aren't said above, then the layer under it that merges first.
+            let said: Set = layer.draft ? ["reviewed", "findings", "checks", "mergeable"] : ["reviewed", "findings", "checks"]
+            let gates = confidence.blockers.filter { !said.contains($0.key) && !(layer.needs == "conflict" && $0.key == "mergeable") }
+            if layer.state == "open" {
+                ForEach(gates, id: \.key) { gate in fact(gate.detail ?? gate.label, .quiet) }
+                // One that names the layer under it has said this too.
+                if let order = confidence.order, !gates.contains(where: { $0.key == "below" || $0.key == "base" }) { fact(order.detail ?? order.label, .quiet) }
+            }
+            if let linked = model.linkedSession {
+                MacSessionLink(words: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes go to" : "Made in", owner: linked) { scene.open(linked.key) }.frame(height: 20)
+            }
+        }
+        .padding(.vertical, MacSpace.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fact(_ words: String, _ tone: StackWords.Tone, symbol: String? = nil) -> some View {
+        HStack(spacing: MacSpace.xs) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .medium)) }
+            Text(words).lineLimit(1)
+        }
+        .font(.ah(.callout)).monospacedDigit()
+        .foregroundStyle(StackWords.color(tone, theme))
+        .frame(height: 20)
+        .contentShape(Rectangle())
+    }
+
+    /// The findings sit under the whole diff, which is built as it's scrolled to: the first scroll
+    /// lands on an estimate, the next ones on them.
+    private func toFindings(_ proxy: ScrollViewProxy) {
+        contextSection = .changes
+        Task {
+            for delay in [0, 180, 280] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo("challenge", anchor: .top) }
+            }
+        }
+    }
+
+    /// What the diff can't say by itself: it failed, it's cut, it's empty, it's on its way.
+    @ViewBuilder private var macDiffNotes: some View {
+        if let failed = model.diffError {
+            Banner(text: failed, tone: .error, action: ("Try Again", { Task { await model.loadDiff(model.diffScope) } })).padding(.bottom, MacSpace.s)
+        }
+        if let diff = model.diff {
+            if diff.truncated { Text("This diff is long; only its start is shown here.").font(.ah(.callout)).foregroundStyle(theme.limited).padding(.bottom, MacSpace.s) }
+            if diff.text.isEmpty { Text(model.diffScope == .since ? "Nothing changed since your review." : "No changes.").font(.ah(.body)).foregroundStyle(theme.muted) }
+        } else if model.diffError == nil, model.loading.contains("diff") {
+            DiffPlaceholder()
+        }
+    }
+
+    /// The page's last row: ask and answer at its start, the next layer and the decision at its end.
+    private func macDecisionBar(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
+        HStack(spacing: MacSpace.s) {
+            Button { showingReviewer = true } label: {
+                let count = model.thread.filter { $0.pr == nil || $0.pr == layer.pr }.count
+                HStack(spacing: 6) {
+                    Text(count > 0 ? "Reviewer · \(count)" : "Ask Reviewer")
+                    if !model.attachments.isEmpty { Circle().fill(theme.brand).frame(width: 6, height: 6) }
+                }
+            }
+            .ahQuiet()
+            if layer.state == "open" {
+                if toAuthor(layer) {
+                    // Nobody here made it: your review goes to its author, on GitHub.
+                    Button(layer.open > 0 ? "Request Changes (\(layer.open))…" : "Review on GitHub…") { reviewingOnGitHub = true }
+                        .ahQuiet().accessibilityIdentifier("review-on-github")
+                } else {
+                    let name = model.linkedSession?.title ?? "Session"
+                    Button(layer.open > 0 ? "Send \(layer.open) Findings…" : "Send Feedback…") { dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "") }
+                        .ahQuiet().help("To \(name)")
+                }
+            }
+            Spacer(minLength: MacSpace.s)
+            more(layer, confidence)
+            if let next = model.neighbor(1) {
+                Button("Next Layer") { go(to: next) }.ahQuiet().help("\(next.title) (⌥⌘↑)")
+            }
+            primary(layer, confidence)
+        }
+        .lineLimit(1)
+    }
+}
+#endif
 
 /// The question for the reviewer: the box every composer has (`ComposerBox`), its chips (a long
 /// paste), its dictation and Return as a session's, and Send as its accent circle, a spinner
@@ -2590,7 +3007,7 @@ private struct InlineFinding: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "flag.fill").font(.ah(.caption2))
-                    Text(finding.severity.label).font(.ah(.caption2).weight(.bold)).textCase(.uppercase)
+                    Text(finding.severity.label).font(.ah(.caption2).weight(.bold)).textCase(MacCheck.on ? nil : .uppercase)
                     Spacer(minLength: 4)
                     Text(finding.state.label).font(.ah(.caption2)).foregroundStyle(theme.faint)
                 }
@@ -2601,10 +3018,11 @@ private struct InlineFinding: View {
                     Text(finding.body.replacingOccurrences(of: "\n", with: " ")).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
                 }
             }
-            .padding(10)
+            .padding(MacCheck.on ? 6 : 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Self.color(finding.severity, theme).opacity(0.5), lineWidth: 1))
+            // On a Mac it's words under its lines, whose edge has its color: no box.
+            .background(MacCheck.on ? .clear : theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(MacCheck.on ? .clear : Self.color(finding.severity, theme).opacity(0.5), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2644,6 +3062,11 @@ struct StatusTag: View {
     let color: Color
 
     var body: some View {
+        // A word in its color is enough on a Mac: a pill there is something to click.
+        if MacCheck.on { Text(text).font(.ah(.caption).weight(.medium)).foregroundStyle(color) } else { pill }
+    }
+
+    private var pill: some View {
         Text(text)
             .font(.ah(.caption2).weight(.semibold))
             .padding(.horizontal, 7)
@@ -3513,24 +3936,26 @@ private struct ReviewerChatSheet: View {
                                     Text("Ask about risks, edge cases, or whether this is ready to land. You can send any answer straight back to \(sessionTitle).")
                                         .font(.ah(.callout))
                                         .foregroundStyle(theme.muted)
-                                    VStack(alignment: .leading, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: MacCheck.on ? 0 : 8) {
                                         ForEach(Self.starters, id: \.self) { prompt in
                                             Button {
                                                 Haptics.tap()
                                                 Task { _ = await model.ask(prompt, wholeStack: wholeStack) }
                                             } label: {
                                                 HStack {
-                                                    Image(systemName: "sparkles").foregroundStyle(theme.accent)
+                                                    if !MacCheck.on { Image(systemName: "sparkles").foregroundStyle(theme.accent) }
                                                     Text(prompt).foregroundStyle(theme.text)
                                                     Spacer()
-                                                    Image(systemName: "arrow.up.right").font(.ah(.caption2)).foregroundStyle(theme.faint)
+                                                    if !MacCheck.on { Image(systemName: "arrow.up.right").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                                                 }
-                                                .font(.ah(.subheadline))
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 10)
-                                                .background(theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                .font(MacCheck.on ? .ah(.body) : .ah(.subheadline))
+                                                .padding(.horizontal, MacCheck.on ? 8 : 12)
+                                                .padding(.vertical, MacCheck.on ? 8 : 10)
+                                                .background(MacCheck.on ? .clear : theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                .contentShape(Rectangle())
                                             }
                                             .buttonStyle(.plain)
+                                            .modifier(StarterEdge())
                                             .disabled(busy)
                                         }
                                     }
@@ -3692,14 +4117,16 @@ private struct ReviewerChatSheet: View {
                 .padding(.vertical, 10)
                 .background(theme.background)
             }
-            .navigationTitle("Reviewer")
+            // Its own ground: a Mac's sheet has none, and the words were light on white.
+            .background(theme.surface.ignoresSafeArea())
+            .sheetTitle("Reviewer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .ahClose) {
                     Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary)
                 }.macFlat()
                 if !model.thread.isEmpty {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .ahActions) {
                         Button("Clear", systemImage: "trash", role: .destructive) {
                             confirmingClear = true
                         }
@@ -4008,14 +4435,14 @@ private struct ChecksDetailSheet: View {
                 }
             }
             .ahFormGround()
-            .navigationTitle("CI · \(layer.name)")
+            .sheetTitle("CI · \(layer.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .ahClose) {
                     Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary)
                 }.macFlat()
                 if hasRerunnable {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .ahActions) {
                         Button(rerunning ? "Rerunning…" : "Rerun Failed") { rerun() }
                             .disabled(rerunning)
                             .buttonStyle(.glassProminent)
@@ -4068,4 +4495,22 @@ private struct LineActionLabelStyle: LabelStyle {
             configuration.icon
         }
     }
+}
+
+/// A Mac's starters are flat rows whose words start on the sheet's edge; the pointer's tint runs past it.
+private struct StarterEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.horizontal, -8)
+        #else
+        content
+        #endif
+    }
+}
+
+/// A Review part's heading: a Mac's is small and quiet, its words are what's read.
+@MainActor
+enum ReviewHeading {
+    static var font: Font { MacCheck.on ? .ah(.caption).weight(.semibold) : .ah(.headline) }
+    static func color(_ theme: Theme) -> Color { MacCheck.on ? theme.text2 : theme.text }
 }
