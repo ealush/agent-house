@@ -1136,10 +1136,8 @@ private struct NoticeBanner: View {
         .font(.ah(.footnote).weight(.medium))
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(notice.tone == .error ? theme.danger.opacity(0.35) : theme.line, lineWidth: 0.75))
+        .floats(in: RoundedRectangle(cornerRadius: 20, style: .continuous), macLine: notice.tone == .error ? theme.danger.opacity(0.35) : nil)
         .ahShake(trigger: shakeTrigger, cornerRadius: 20)
-        .shadow(color: theme.shadow, radius: 12, y: 5)
         .padding(.horizontal, 16)
         .task {
             if notice.tone == .error { shakeTrigger += 1 }

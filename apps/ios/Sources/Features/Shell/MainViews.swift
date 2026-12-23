@@ -731,9 +731,7 @@ private struct ZoomBadge: View {
             .font(.ah(.caption).weight(.semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(theme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(theme.faint.opacity(0.35), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+            .floats(in: Capsule(), macShadow: 8)
         }
         .buttonStyle(.plain)
         .ahHover(mac: Capsule())

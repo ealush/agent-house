@@ -62,6 +62,9 @@ ground, pink cursor) use the same values.
   menus still use the viewport. Pressed glass
   swells (1.08) and springs back. Never put a view-transition-name, filter,
   opacity or mask on a glass element's ancestor (it stops the blur).
+- **In the app, what floats over content is the system's glass** on iPhone and iPad: toasts, nudges,
+  notices, dictation's cues, the terminal's state, the maximized pane's badge (`floats(in:)`). It has
+  its own edge and depth, so no line or shadow is drawn around it. An error leads with its glyph.
 - **Elevation**: two steps (`--elev-1` menus, popovers, toasts; `--elev-2`
   dialogs); one scrim.
 - Reduce Transparency / Increase Contrast: glass turns solid.
