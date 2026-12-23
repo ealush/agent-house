@@ -292,9 +292,9 @@ struct LocalHostSetup<Top: View>: View {
             let trimmed = manualCode.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { return }
             do {
-                let session = try await app.enroll(address: LocalHostConfig.defaultOrigin, code: trimmed, label: label)
-                await PushRegistrar.shared.registerIfAuthorized()
-                done(session)
+                try await app.pair(address: LocalHostConfig.defaultOrigin, code: trimmed, label: label, moved: done) {
+                    await PushRegistrar.shared.registerIfAuthorized()
+                }
             } catch {
                 manualError = (error as? LocalizedError)?.errorDescription ?? APIError.wrap(error).message
                 await manager.refresh()

@@ -214,7 +214,8 @@ final class LocalHostManager {
             let code = try await issueSetupCode()
             phase = "Enrolling this Mac…"
             let session = try await app.enroll(address: LocalHostConfig.defaultOrigin, code: code, label: label)
-            await PushRegistrar.shared.registerIfAuthorized()
+            // Not waited for: the window moves to this Mac when this returns (`AppModel.pair`).
+            Task { await PushRegistrar.shared.registerIfAuthorized() }
             return session
         } catch {
             self.error = (error as? LocalizedError)?.errorDescription ?? APIError.wrap(error).message
