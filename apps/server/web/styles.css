@@ -8350,13 +8350,16 @@ ul.queue-items {
 }
 
 /* Given the keyboard, the panel itself holds it (no choice picked yet): the digits that show on its
-   answers say so, or an edge round the card when its answers have none. */
+   answers say so, or a ring on its question when its answers have none. */
 .ask-panel:focus {
   outline: none;
 }
 
-:is(.approval, .ask-banner):has(> .ask-panel:focus-visible):not(:has(kbd)) {
-  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+.ask-panel:focus-visible:not(:has(kbd)) .card-kind {
+  align-self: flex-start;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Its secondary words, the same in the Inbox and over a terminal as in the conversation. */
@@ -8381,27 +8384,26 @@ ul.queue-items {
 }
 
 /* The way out of the card, its icon in the choices' column. */
-.ask-terminal {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.ask-more-btn {
   min-height: var(--control);
   margin: -4px -8px;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: var(--type-13);
+  font-size: var(--type-12);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.btn + .ask-terminal {
-  margin-left: 4px;
+.btn + .ask-more {
+  margin-inline-start: 8px;
 }
 
-:where(:root:not([data-touch])) .ask-terminal:hover {
+:where(:root:not([data-touch])) .ask-more-btn:hover,
+.ask-more-btn[aria-expanded='true'] {
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
@@ -8449,13 +8451,15 @@ ul.queue-items {
 .ask-options {
   display: flex;
   flex-direction: column;
+  gap: 8px;
 }
 
-/* Answers that act on a click have no control to tell them from words: a hairline parts them. */
+/* Answers that act on a click have no control to tell them from words: a hairline parts them, in the
+   middle of their gap. */
 :is(.ask-options, .ask-rows.acts) > :is(.ask-row, .ask-option) + :is(.ask-row, .ask-option)::before {
   content: '';
   position: absolute;
-  inset: 0 8px auto;
+  inset: -4px 8px auto;
   height: 1px;
   background: var(--line);
 }
@@ -8482,8 +8486,13 @@ ul.queue-items {
   color: var(--text);
   background: none;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
+}
+
+/* With its description, 48. */
+:is(.ask-row, .ask-option):has(.ask-desc) {
+  padding-block: 4px;
 }
 
 :where(:root:not([data-touch])) .ask-row:hover,
@@ -8501,7 +8510,7 @@ ul.queue-items {
 .ask-option:focus-visible,
 .ask-other-row:focus-visible {
   outline: 2px solid var(--text);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 /* The digit that picks it, at its end, while the keyboard is in the card (a tap's focus isn't a keyboard's). */
@@ -8537,7 +8546,7 @@ ul.queue-items {
   align-self: flex-start;
   align-items: center;
   min-width: 80px;
-  margin: 4px 0 8px;
+  margin: 0;
   padding: 8px 16px;
   background: var(--accent-strong);
   color: var(--accent-ink);
@@ -8715,8 +8724,7 @@ ul.queue-items {
   flex: none;
 }
 
-.ask-other-row .icon,
-.ask-terminal .icon {
+.ask-other-row .icon {
   flex: none;
   color: var(--faint);
 }
@@ -11445,24 +11453,15 @@ a:active {
   }
 
   /* A finger's answers: 48 tall and 8 apart, so a tap between two is nobody's. */
-  .ask-rows,
-  .ask-options {
-    gap: 8px;
-  }
-
   .ask-row,
   .ask-option {
     min-height: 48px;
     padding-block: 14px;
+    border-radius: 14px;
   }
 
   :is(.ask-row, .ask-option):has(.ask-desc) {
     padding-block: 8px;
-  }
-
-  /* The line between two is in the middle of their gap. */
-  :is(.ask-options, .ask-rows.acts) > :is(.ask-row, .ask-option) + :is(.ask-row, .ask-option)::before {
-    top: -4px;
   }
 
   .ask-other {
@@ -11471,7 +11470,7 @@ a:active {
 
   .ask-option.lead {
     align-self: stretch;
-    margin-block: 0;
+    border-radius: 999px;
     justify-content: center;
     text-align: center;
   }

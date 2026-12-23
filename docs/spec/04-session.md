@@ -251,10 +251,13 @@ answers in one column. An answer looks like what a click on it does. One that ac
 (a permission, a lone question) is a button: the "Yes" is the card's one filled one, the rest
 quiet full-width rows with a hairline between them. Radios and checkboxes are for what you pick and then submit, or move on
 from; Submit is grey until it can be pressed. The description is under the label, and no
-answer has a box around it. The digit that picks one shows at its end
-only while the keyboard is in the card. A waiting
-command's tool row stays folded, since the card shows the command. "Answer in
-terminal" switches view when ah can't drive the picker.
+answer has a box around it. One with a description is 48 px high and "Something else…" 36 (48 and up
+under a finger), 8 apart. The digit that picks one shows at its end only while the keyboard is in the
+card, and the answer the keyboard is on has a 2 px ring in the text's colour: the ring is never around
+the card. A waiting
+command's tool row stays folded, since the card shows the command. The ways out that aren't an
+answer are behind one quiet "More ways to answer": "Chat about this" declines the questions and goes on
+in words, and "Answer in terminal" switches view.
 
 ### VIEW-7 · Composer — shipped
 
