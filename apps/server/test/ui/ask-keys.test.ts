@@ -273,29 +273,36 @@ test('words being composed (Japanese, a phone) as the agent asks are not its ans
   await page.context().close();
 });
 
-test('Space held on Approve while another prompt takes its place answers neither as it is let go', { skip, timeout: 60_000 }, async () => {
-  const { page, answers } = await asking('zz-space', { view: 'terminal', plain: true });
+test('Space held while another prompt takes its place answers neither; held long on one, it answers that one as it is let go', { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-holding', { view: 'terminal', plain: true });
   const approve = page.locator('.ask-banner').getByRole('button', { name: 'Approve', exact: true });
-  const asks = (n: number) => until(async () => ah.tmux('capture-pane', '-p', '-t', 'it:zz-space').includes(`build-${n}`), 20_000, `prompt ${n}`);
+  const asks = (n: number) => until(async () => ah.tmux('capture-pane', '-p', '-t', 'it:zz-holding').includes(`build-${n}`), 20_000, `prompt ${n}`);
+  const second = () => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.name === 'zz-holding' && w.askId && w.ask?.text?.includes('build-2')), 10_000, 'the host reads the second');
   await asks(1);
   await approve.waitFor({ timeout: 30_000 });
   await page.waitForTimeout(700);
-  await page.evaluate(() => addEventListener('click', () => (document.documentElement.dataset.clicks = String(Number(document.documentElement.dataset.clicks ?? 0) + 1)), true));
   await approve.focus();
   await page.keyboard.down(' ');
-  // Answered from somewhere else meanwhile: the next one is on screen, under the same key.
-  ah.tmux('send-keys', '-t', 'it:zz-space', 'x');
+  // Answered from somewhere else meanwhile. (Its button is drawn anew, and the browser forgets the key;
+  // where one stays, test/askGuard.test.ts has it.)
+  ah.tmux('send-keys', '-t', 'it:zz-holding', 'x');
   await asks(2);
-  const { askId } = await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-space' && w.askId && w.ask?.text?.includes('build-2')), 10_000, 'the host reads the second');
-  assert.ok(askId);
+  await second();
   await page.waitForTimeout(900);
   await approve.focus();
   await page.keyboard.up(' ');
   await page.waitForTimeout(700);
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.clicks), '1', 'letting go does press the button');
-  assert.deepEqual(answers(), ['1:x'], 'and that press is not for this prompt');
-  await page.keyboard.press(' ');
-  await until(async () => answers().length > 1, 10_000, 'pressed for this one');
+  assert.deepEqual(answers(), ['1:x'], 'that press was not for this prompt');
+  await approve.focus();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.down(' ');
+    await page.waitForTimeout(80);
+  }
+  assert.equal(answers().length, 1, 'nothing while it is down');
+  await page.keyboard.up(' ');
+  await until(async () => answers().length > 1, 10_000, 'let go, it is a press');
+  await page.waitForTimeout(500);
+  assert.equal(answers().length, 2, 'and one press');
   await page.context().close();
 });
 
