@@ -2682,9 +2682,12 @@ a.btn {
   outline: none;
 }
 
-:root:not([data-touch]) .menu .ah-item {
-  min-height: 32px;
-  padding-block: 4px;
+/* By the device, not by what touched it last: rows that grew under a finger gave its tap to another. */
+@media (pointer: fine) {
+  .menu:not(.sheet) .ah-item {
+    min-height: 32px;
+    padding-block: 4px;
+  }
 }
 
 /* A second level: a flyout beside its line, or (a phone's sheet) the sheet turns to it and back. */

@@ -146,6 +146,22 @@ test('phone: a second level slides in the same sheet; its first line goes back t
   await ctx.close();
 });
 
+test('a finger after a mouse lands on the line it aims at: a menu keeps its rows\' height', { skip, timeout: 60_000 }, async () => {
+  for (const [device, opts] of [['phone', devices['iPhone 15 Pro']], ['tablet', { viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true }]] as const) {
+    const { ctx, page, errors } = await open({ ...opts });
+    await page.getByRole('button', { name: 'More', exact: true }).first().click();
+    const line = page.getByRole('menuitem', { name: 'Continue in' });
+    await line.waitFor();
+    await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'));
+    const box = (await line.boundingBox())!;
+    assert.ok(box.height >= 44, `${device}: a finger's height after a click too (${box.height})`);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.getByRole('menuitem', { name: 'Continue in Codex' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test("a sidebar row's menu has the same shape", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
   await page.locator('.side-row', { hasText: 'Many ways' }).first().click({ button: 'right' });
