@@ -67,6 +67,25 @@ a {
   outline-offset: 2px;
 }
 
+/* A sidebar's row has it whole, inside its edge: the row's buttons come with the keyboard and lie within. */
+:root:not([data-pressed]) .side-row:has(> .side-session:focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  pointer-events: none;
+}
+.side-row > .side-session:focus-visible {
+  outline: none;
+}
+/* Lit as under the pointer: its buttons have that fill. */
+:root:not([data-pressed]) .side-row > .side-session:focus-visible:not(.on) {
+  background: var(--raised);
+}
+
 /* As wide as what clips it (a sheet, a scroller, a card's frame): the ring lies inside. */
 :is(.switcher, .commands.palette-tree) > input:focus-visible,
 :is(.note-title, .note-text, .stack-card):focus-visible,

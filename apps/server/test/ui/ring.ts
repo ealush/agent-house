@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 
 // Where the keyboard is, as the page draws it (web/styles.css, :focus-visible): read from the focused
-// element or, for a text box without an edge of its own, from the box it's typed in.
+// element or, for a text box without an edge of its own and a sidebar's row, from what's round it.
 
 export type Ring = { what: string; ring: 'ink' | 'none' | string; cut: string | null };
 
@@ -24,6 +24,13 @@ export const ringNow = (page: Page): Promise<Ring | null> =>
     let at: HTMLElement | null = el;
     let style = lined(el);
     for (let i = 0; typed && !style && at && i < 6; i++) if ((at = at.parentElement)) style = lined(at);
+    // A sidebar's row draws it over its buttons, on a layer of its own.
+    const row = el.closest<HTMLElement>('.side-row');
+    if (!style && row && el.matches('.side-session') && lined(row, '::after')) {
+      const s = lined(row, '::after')!;
+      const over = [...row.querySelectorAll('button')].every((b) => (parseInt(getComputedStyle(b).zIndex) || 0) < parseInt(s.zIndex));
+      [at, style] = [row, over ? s : null];
+    }
     // Drawn on a part of it: a tick box's own square, a divider's line, a tick of the conversation's rail.
     const part = style ? null : [el.nextElementSibling, el.querySelector('.disc')].find((e) => e && lined(e));
     if (part) [at, style] = [part as HTMLElement, lined(part)];
