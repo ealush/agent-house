@@ -174,12 +174,28 @@ export type Ask = {
 /**
  * A short, stable fingerprint of what a waiting session asks: the same prompt on screen
  * gives the same id, a change to its substantive text or choices a new one. Display
- * countdowns and progress rows aren't part of the question. Opaque to clients.
+ * countdowns and progress rows aren't part of the question, nor is what's ticked in it or
+ * where its cursor is. `asked`: the questions the agent's hook gave, whatever the screen shows
+ * of them. Opaque to clients.
  */
-export function askFingerprint(ask: Ask | null): string | null {
+export function askFingerprint(ask: Ask | null, asked?: Question[]): string | null {
   if (!ask) return null;
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
-  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}`).digest('hex').slice(0, 16);
+  const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
+  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}${rows && `\u0000${rows}`}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * The rows an answer's numbers stand for. The hook's questions, all of them, when the one on
+ * screen is theirs: they stay the same while it's answered and however small the pane is.
+ * Else the rows on screen, which are read whole or not at all (parseQuestionDialog). Without
+ * spaces and with the line under each: a narrower pane wraps a label into it.
+ */
+function askRows({ questions, dialog }: Ask, asked = questions): string {
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  const theirs = asked?.length && (!dialog || asked.some((q) => bare(q.question) === bare(dialog.question)));
+  const shown = theirs ? asked : dialog ? [dialog] : [];
+  return shown.map((q) => [q.question, ...q.options.map((o) => `${o.label}${o.description ?? ''}`)].map(bare).join('\u0001')).join('\u0002');
 }
 
 /**
@@ -939,7 +955,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ask,
         // Approve / Deny type the preset's keys: never into a sign-in or trust screen.
         answerable: status === 'waiting' && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
-        askId: status === 'waiting' ? askFingerprint(ask) : null,
+        askId: status === 'waiting' ? askFingerprint(ask, hookAsk?.questions) : null,
         viewers,
         devices,
         activity: w.activity,
