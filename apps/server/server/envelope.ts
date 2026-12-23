@@ -112,3 +112,16 @@ export function unwrapMessage(text: string): { from: MessageFrom; body: string }
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
   return { from: Object.fromEntries(Object.entries(from).map(([k, v]) => [k, unescape(v)])) as MessageFrom, body };
 }
+
+/**
+ * What ah told sessions about their questions before it signed that ("[ah] The user answered your
+ * question jr-…"), by its words: taken from the runs it kept (Scheduler.toldPlainly), never from
+ * how a message looks.
+ */
+const plain = new Map<string, { from: MessageFrom; body: string }>();
+export function recallPlain(told: Array<{ said: string; from: MessageFrom; body: string }>): void {
+  for (const t of told) plain.set(squash(t.said), { from: t.from, body: t.body });
+}
+
+/** Who a message in a conversation is from and its body: one ah wrapped, or one of those it typed plainly. Null: yours. */
+export const readMessage = (text: string): { from: MessageFrom; body: string } | null => unwrapMessage(text) ?? (/^\s*\[ah\] /.test(text) ? (plain.get(squash(text)) ?? null) : null);

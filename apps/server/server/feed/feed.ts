@@ -5,7 +5,7 @@
 import { open, stat } from 'node:fs/promises';
 import type { Entry } from './schema.ts';
 import { withoutLinkHints } from '../sessionLinks.ts';
-import { unwrapMessage } from '../envelope.ts';
+import { readMessage } from '../envelope.ts';
 import { claudeAwaitsImageSources, claudePromptParent, claudeTypedAgain, parseClaudeLine, parseClaudeSubagentLine, withClaudeImageSources } from './adapters/claude.ts';
 import { codexWaits, parseCodexLine } from './adapters/codex.ts';
 import { parseGrokLine } from './adapters/grok.ts';
@@ -70,7 +70,7 @@ export const RESENDS: Record<string, Resend> = {
 function asTypedEntry(e: Entry | null): Entry | null {
   if (!e || e.role !== 'user') return e;
   const texts = e.parts.filter((p) => p.type === 'text');
-  const wrapped = texts.length === 1 ? unwrapMessage(texts[0].text) : null;
+  const wrapped = texts.length === 1 ? readMessage(texts[0].text) : null;
   if (wrapped) e = { ...e, from: wrapped.from, parts: e.parts.map((p) => (p === texts[0] ? { type: 'text', text: wrapped.body } : p)) };
   let changed = !!wrapped;
   const parts = e.parts.map((p) => {

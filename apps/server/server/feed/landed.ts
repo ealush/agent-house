@@ -5,7 +5,7 @@ import { open, stat } from 'node:fs/promises';
 import { IMAGE_PATH } from '../imagePaths.ts';
 import { ADAPTERS, DOC_ADAPTERS } from './feed.ts';
 import { isLinkHint } from '../sessionLinks.ts';
-import { isEnvelopeLine, unwrapMessage } from '../envelope.ts';
+import { isEnvelopeLine, readMessage } from '../envelope.ts';
 import type { Entry } from './schema.ts';
 
 /**
@@ -113,10 +113,11 @@ export function linesFor(text: string): string[] | null {
   // Never the line ah put after a session's link, nor the tag around a message it typed for
   // another session: transcripts are read without them (feed.ts).
   // The tag's lines go first, whole: a picture's path in a sender's title mustn't split one up.
-  const words = text.split('\n').filter((l) => !isEnvelopeLine(l)).join('\n');
+  const known = readMessage(text);
+  const words = (known?.body ?? text).split('\n').filter((l) => !isEnvelopeLine(l)).join('\n');
   const lines = words.split(IMAGE_PATH).flatMap((piece) => piece.split('\n')).filter((l) => !isLinkHint(l)).map((l) => squash(l)).filter(Boolean);
   // An answer to a session's question can be one short word: its question's run tells it apart.
-  const run = unwrapMessage(text)?.from.run;
+  const run = known?.from.run;
   if (run) lines.unshift(run);
   return lines.some((l) => l.length >= 4) ? lines : null;
 }
