@@ -16,11 +16,8 @@ struct WidgetView: View {
     @Environment(\.hostFiles) private var hostFiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: Int?
-    #if targetEnvironment(macCatalyst)
-    private static let choiceHeight: CGFloat = 36
-    #else
-    private static let choiceHeight: CGFloat = 48
-    #endif
+    /// What the conversation is drawn on (`Theme.page`).
+    private static var page: AnswerTones.Place { UIDevice.current.userInterfaceIdiom == .phone ? .ground : .surface }
     @State private var asTable = false
 
     var body: some View {
@@ -75,10 +72,10 @@ struct WidgetView: View {
                 }
             }
         case .choices(let prompt, let options):
-            VStack(alignment: .leading, spacing: 4) {
-                if !prompt.isEmpty { Text(prompt).font(.ah(.headline)) }
-                // Each is an answer sent at once: a plain row, as a permission's are.
-                VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                if !prompt.isEmpty { AskWords.text(prompt, theme, on: Self.page, style: .headline).font(.ah(.headline)).foregroundStyle(theme.text) }
+                // Each is an answer sent at once: a button, as a permission's are.
+                VStack(alignment: .leading, spacing: AnswerLayout.apart) {
                     ForEach(Array(options.enumerated()), id: \.offset) { i, option in
                         Button {
                             guard picked == nil else { return }
@@ -87,17 +84,17 @@ struct WidgetView: View {
                             reply(option.reply)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(option.label).foregroundStyle(theme.text)
-                                if let d = option.description { Text(d).font(.ah(.footnote)).foregroundStyle(theme.muted) }
+                                AskWords.text(option.label, theme, on: Self.page)
+                                if let d = option.description { AskWords.text(d, theme, on: Self.page, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet, on: Self.page)) }
                             }
-                            .frame(maxWidth: .infinity, minHeight: Self.choiceHeight, alignment: .leading)
-                            .contentShape(Rectangle())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: option.description != nil), alignment: .leading)
                         }
-                        .buttonStyle(.plain)
-                        .ahHover()
-                        if i < options.count - 1 { Rectangle().fill(theme.line).frame(height: 0.5) }
+                        .buttonStyle(AnswerStyle())
                     }
                 }
+                .frame(maxWidth: AnswerLayout.column, alignment: .leading)
+                .environment(\.answersStandOn, Self.page)
             }
         case .table(let title, let columns, let rows):
             tableView(title: title, columns: columns, rows: rows)

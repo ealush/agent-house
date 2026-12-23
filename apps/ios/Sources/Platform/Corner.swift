@@ -13,6 +13,8 @@ enum Corner {
     /// A text button on the Mac; on touch it's a capsule.
     static let button: CGFloat = 10
     static let field: CGFloat = 12
+    /// An answer of more than one line; a capsule while it's one.
+    static let answer: CGFloat = 14
     static let code: CGFloat = 12
     static let menu: CGFloat = 14
     /// The message box; a capsule while it's one line.

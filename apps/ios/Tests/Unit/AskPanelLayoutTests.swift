@@ -11,8 +11,7 @@ private func renderChoiceRow(key: String?, primary: Bool = false, label: String,
         description: description,
         key: key,
         primary: primary,
-        sending: sending,
-        focused: false
+        sending: sending
     )
     .frame(width: width)
     .environment(\.theme, Theme(palette: .light, followsSystem: false))

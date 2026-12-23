@@ -302,8 +302,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
     end it, Esc lets go. While the pointer moves over the list, rows keep their
     places; a change of order waits until it rests.
-- **A question's card** (in the Inbox and over the composer) has no outline. Its answers are
-  48 pt, 36 without a description. The answer the arrows are on has a 2 pt ring in ink.
+- **A question's card** (in the Inbox and over the composer) has no outline. Its answers are buttons
+  (DS-11), 36 pt high, 48 with a description. The answer the arrows are on has a 2 pt ring in ink.
   Chat About This and Answer in Terminal are behind "More ways to answer".
 - **The palette and the switcher** come and go with their keys at once (an 80 ms fade), and
   each step inside them is at once too. A row is one 32 pt line: its mark, its name, where a

@@ -173,6 +173,51 @@ struct AskParts: Equatable, Sendable {
         return words.range(of: #"\b(always|auto|all)\b|don't ask|for this session"#, options: .regularExpression) == nil
     }
 
+    /// An agent's words in runs: the plain ones and what stood in `backticks`, without the ticks. A
+    /// tick with no partner stays what it is. `limit`: at most so many letters, never with half of
+    /// a code run's ticks.
+    static func codeSpans(_ text: String, limit: Int? = nil) -> [(words: String, code: Bool)] {
+        // Every run of ticks, and for each the next one as long: once over the text, however many
+        // ticks an agent sends and however few of them close.
+        var runs: [Range<String.Index>] = [], lengths: [Int] = []
+        var at = text.startIndex
+        while let tick = text[at...].firstIndex(of: "`") {
+            let run = text[tick...].prefix { $0 == "`" }
+            runs.append(tick..<run.endIndex)
+            lengths.append(run.count)
+            at = run.endIndex
+        }
+        var closing = [Int?](repeating: nil, count: runs.count), next: [Int: Int] = [:]
+        for run in runs.indices.reversed() {
+            closing[run] = next[lengths[run]]
+            next[lengths[run]] = run
+        }
+        var out: [(words: String, code: Bool)] = []
+        var plain = text.startIndex, run = 0
+        while run < runs.count {
+            guard let close = closing[run] else { run += 1; continue }
+            if plain < runs[run].lowerBound { out.append((String(text[plain..<runs[run].lowerBound]), false)) }
+            let inside = text[runs[run].upperBound..<runs[close].lowerBound]
+            let bare = inside.first == " " && inside.last == " " && inside.contains { $0 != " " } ? inside.dropFirst().dropLast() : inside
+            out.append((String(bare), true))
+            plain = runs[close].upperBound
+            run = close + 1
+        }
+        if plain < text.endIndex { out.append((String(text[plain...]), false)) }
+        guard let limit else { return out }
+        var left = limit, kept: [(words: String, code: Bool)] = []
+        for span in out {
+            if span.words.count > left {
+                kept.append((String(span.words.prefix(left)), span.code))
+                kept.append(("…", false))
+                break
+            }
+            kept.append(span)
+            left -= span.words.count
+        }
+        return kept
+    }
+
     /// For display: a path in a choice ("./keys", "src/app") stays on one line when the
     /// choice wraps, instead of breaking after its slash. A word joiner (U+2060) after each
     /// slash that a word follows; it draws nothing and VoiceOver passes over it.

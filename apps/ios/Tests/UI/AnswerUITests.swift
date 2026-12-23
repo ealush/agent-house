@@ -20,6 +20,8 @@ final class AnswerUITests: XCTestCase {
     private var host: DemoHost!
     /// Its agent takes `/rotate` (a permission prompt with numbered answers) and `/ask` (two questions).
     private static let session = "Rotate API keys"
+    /// The run of a job's question this test put.
+    private var asked: String?
 
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
@@ -36,6 +38,7 @@ final class AnswerUITests: XCTestCase {
     override func tearDown() async throws {
         // No request is left over for the next test, or for another suite's Inbox.
         if let host { try? await host.reset(Self.session) }
+        if let host, let asked, try await host.decision(asked) == nil { try? await host.dismiss(asked) }
     }
 
     func testYesInTheSession() async throws {
@@ -73,6 +76,54 @@ final class AnswerUITests: XCTestCase {
         try tap(app.buttons["Answer"].firstMatch)
         try tap(answer("Submit answers"))
         try await answered("both questions answered", .questions("Postgres", "Sign-ins"))
+    }
+
+    // A job's question on the Inbox's card: an option, your own words, and Dismiss, which is neither.
+
+    func testAnOptionOfAJobsQuestion() async throws {
+        try await askFromAJob()
+        try tap(app.buttons["SQLite"].firstMatch)
+        try await decided("SQLite tapped", ["decision": "answered", "choice": "SQLite", "answer": "SQLite"])
+    }
+
+    func testYourOwnWordsForAJobsQuestion() async throws {
+        try await askFromAJob()
+        guard !app.buttons["Answer"].exists else { throw Failure("Answer is there with nothing typed") }
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Your answer to \(Self.question)")).firstMatch
+        try tap(field)
+        field.typeText("Neither yet")
+        try tap(app.buttons["Answer"].firstMatch)
+        try await decided("words typed", ["decision": "answered", "answer": "Neither yet"])
+    }
+
+    func testDismissingAJobsQuestion() async throws {
+        try await askFromAJob()
+        try tap(app.buttons["Dismiss"].firstMatch)
+        try await decided("Dismiss tapped", ["decision": "declined"])
+    }
+
+    private static let question = "Which database should the job queue use?"
+
+    private func askFromAJob() async throws {
+        try launch(touch: true)
+        asked = try await host.question(Self.question, options: ["Postgres", "SQLite"])
+        // Under another request it's a row, and a tap opens its card.
+        if !app.buttons["SQLite"].waitForExistence(timeout: 10) {
+            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.question)).firstMatch)
+        }
+        // A card that has just come up takes no answer for a moment (`AnswerGate`).
+        try await Task.sleep(for: .seconds(2))
+    }
+
+    private func decided(_ what: String, _ expected: [String: String]) async throws {
+        for _ in 0..<40 {
+            if let asked, let got = try await host.decision(asked) {
+                guard got == expected else { throw Failure("\(what): the job got \(got), not \(expected)") }
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw Failure("\(what): the job got no answer")
     }
 
     // Two taps in a row are one answer, wherever the next request comes up: a request that takes the

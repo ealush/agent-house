@@ -65,6 +65,17 @@ private final class HexColors: @unchecked Sendable {
         return deep
     }
 
+    private var answers: [ThemePalette: [AnswerTones.Place: AnswerTones]] = [:]
+
+    func answer(in palette: ThemePalette, on place: AnswerTones.Place) -> AnswerTones {
+        lock.lock()
+        defer { lock.unlock() }
+        if let kept = answers[palette]?[place] { return kept }
+        let tones = AnswerTones(palette, on: place)
+        answers[palette, default: [:]][place] = tones
+        return tones
+    }
+
     func dynamic(dark: String, light: String) -> UIColor {
         let key = dark + "|" + light
         lock.lock()
@@ -203,6 +214,25 @@ struct Theme: Hashable, Sendable {
     var limited: Color { pair(\.limited) }
     var danger: Color { pair(\.danger) }
 
+    /// An answer's ground, edge or quiet words (`AnswerTones`).
+    func answer(_ key: KeyPath<AnswerTones, String>, on place: AnswerTones.Place = .card) -> Color {
+        let tones = HexColors.shared.answer(in:on:)
+        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark, place)[keyPath: key], light: tones(.light, place)[keyPath: key])) }
+        return Color(uiColor: .cached(hex: tones(palette, place)[keyPath: key]))
+    }
+
+    /// What's behind `code` in an answer, or in what asks for one.
+    func codeFilm(on place: AnswerTones.Place) -> Color {
+        let film = { (palette: ThemePalette) in
+            let tones = HexColors.shared.answer(in: palette, on: place)
+            return UIColor.cached(hex: tones.code).withAlphaComponent(tones.codeAmount)
+        }
+        if followsSystem {
+            let dark = film(.dark), light = film(.light)
+            return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        }
+        return Color(uiColor: film(palette))
+    }
     /// A swipe action's fill: the palette's color, deep enough for the system's white label
     /// (`ThemePalette.underWhite`).
     func swipe(_ key: KeyPath<ThemePalette, String>) -> Color {
