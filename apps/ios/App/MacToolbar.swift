@@ -482,7 +482,7 @@ private struct MacBarTitle: View {
         Group {
             if case .session(let key) = scene.route, key != SceneModel.newSessionKey, !NoteKey.isNote(key), let session = scene.session(key) {
                 HStack(spacing: MacSpace.s) {
-                    AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 24)
+                    AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 18, bare: true)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
                             Text(session.title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)

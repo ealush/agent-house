@@ -212,7 +212,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     the title and its state, project and branch while there's room, then the other
     view, the side panel, ··· and close. Too narrow, the view and the panels go in
     ···. The bar has no title. Panes meet at a hairline, with no gutters or rounded
-    frames, and the one the keys go to has a line along its top.
+    frames, and the one the keys go to has a line along its top in the text's color.
   - A side panel starts on the same line: its name (a menu of the other panels), its
     own actions, close.
 - **New Session** is one group at most 720 pt wide: the agents (one 32 pt row, the one
@@ -230,8 +230,12 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   holds a message back. The settings are one menu, each with its value under it, then
   the session's subagents and commits; there's no handle to pull. Panels are the
   window bar's.
-- **A session with nothing said** has its suggestions, 36 pt each, and the conversations
-  to pick up. Whose it is and where it works are in the bar.
+- **A session with nothing said** has its suggestions, flat 36 pt rows without a box, and
+  the conversations to pick up, one line each with when at its end. Whose it is and where
+  it works are in the bar.
+- **A permission** says what it wants in the text's color: the plum says it's yours to
+  answer, and the pink is the answer's alone. Its command is one flat block, and in the
+  Inbox its answers start where the command does.
 - **A side panel's** header is 36 pt, its name quieter than the session's title. Its rows
   lie flat on the panel, from the name's left edge; a diff's lines are flat bands to its
   sides. An empty panel is one line ("No uncommitted changes.").

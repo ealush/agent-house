@@ -11,7 +11,8 @@ struct AskSummaryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(parts.kind).font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.accent)
+            // On a Mac the plum says it's yours to answer; the pink is the answer's alone.
+            Text(parts.kind).font(MacCheck.on ? .ah(.body).weight(.semibold) : .ah(.subheadline).weight(.semibold)).foregroundStyle(MacCheck.on ? theme.text : theme.accent)
             // A screen in front of the prompt is read whole: its words are the instructions.
             if let gate = parts.gate {
                 GateTextView(lines: parts.gateLines, gate: gate)
@@ -239,10 +240,12 @@ struct AskPanelView: View {
                     }
                     if let options = ask.options, !options.isEmpty {
                         ScreenChoicesView(target: target, options: options, keys: keys, showsKeys: keyboard?.scene.hardwareKeyboard == true, leave: leave)
+                            .padding(.leading, edge)
                             // A new request starts with nothing picked, the same words or not.
                             .id((row.dto.askId ?? "") + ask.text + options.map(\.label).joined(separator: "\n"))
                     } else if ask.gate == nil {
                         ApproveDenyView(target: target, compact: compact, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
+                            .padding(.leading, edge)
                             .id((row.dto.askId ?? "") + ask.text)
                     }
                 }
@@ -254,8 +257,14 @@ struct AskPanelView: View {
                             GateBackButton(target: target).modifier(AskSecondaryAction())
                         }
                         if let onUseTerminal, !formHasTerminal {
-                            Button(action: onUseTerminal) { Label("Answer in terminal", systemImage: "apple.terminal") }
-                                .modifier(AskSecondaryAction())
+                            if MacCheck.on {
+                                Button("Answer in terminal", action: onUseTerminal)
+                                    .buttonStyle(.plain).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.muted)
+                                    .padding(.horizontal, 14).frame(height: 28).contentShape(Rectangle())
+                            } else {
+                                Button(action: onUseTerminal) { Label("Answer in terminal", systemImage: "apple.terminal") }
+                                    .modifier(AskSecondaryAction())
+                            }
                         }
                     }
                 }
@@ -295,6 +304,9 @@ struct AskPanelView: View {
             .onDisappear { if keys.focused, keyboard?.scene.hardwareKeyboard == true { leave() } }
         }
     }
+
+    /// In a Mac's Inbox a permission's answers start where its command does, right of the marks.
+    private var edge: CGFloat { MacCheck.on && compact ? 32 : 0 }
 
     /// Esc from the answer controls: back to where you'd type.
     private var leave: () -> Void {
@@ -631,7 +643,7 @@ struct ScreenChoiceRow: View {
         }
         .padding(.horizontal, 14)
         .modifier(ChoiceSpace(first: !divided, inset: 14))
-        .background(primary ? theme.accentStrong : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(primary ? theme.accentStrong : .clear, in: RoundedRectangle(cornerRadius: MacCheck.on ? 10 : 12, style: .continuous))
         .modifier(CursorRing(on: focused))
     }
 }
