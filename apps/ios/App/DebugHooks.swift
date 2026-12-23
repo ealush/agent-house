@@ -130,6 +130,8 @@ enum DebugHooks {
                 trace("route group \(grouping.rawValue): \(model != nil)")
                 return
             }
+            // `cmd:review-about` shows the stack's details, as the rail's first row does.
+            if id == "review-about" { model?.reviewAbout = true; return trace("route review about") }
             // `cmd:review-tab:changes` opens that tab of the layer on screen (after a review/<stack>/<pr> route).
             if id.hasPrefix("review-tab:") {
                 NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.reviewTab"), object: String(id.dropFirst(11)))

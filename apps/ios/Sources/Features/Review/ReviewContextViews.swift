@@ -12,35 +12,41 @@ struct ReviewContextCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("About this pull request", systemImage: "text.bubble")
-                .font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+            // A Mac's tab says so already.
+            if !MacCheck.on {
+                Label("About this pull request", systemImage: "text.bubble")
+                    .font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+            }
             ReviewContextRefreshNotice(entry: entry, retry: retry)
             if let g = entry?.value?.github {
-                ReviewContextAuthor(login: g.author?.login, created: g.createdAt, updated: g.updatedAt)
+                if !MacCheck.on || ReviewContextText.name(g.author?.login) != "ghost" { ReviewContextAuthor(login: g.author?.login, created: g.createdAt, updated: g.updatedAt) }
                 if g.draft == true || !(g.labels ?? []).isEmpty {
                     ViewThatFits(in: .horizontal) {
                         labels(g)
                         ScrollView(.horizontal, showsIndicators: false) { labels(g) }
                     }
                 }
-                Button(action: conversation) {
-                    Label(said(g), systemImage: "bubble.left.and.bubble.right")
-                        .font(.ah(.callout)).multilineTextAlignment(.leading)
+                // Nothing said is no news on a Mac: its Conversation tab is right above.
+                if !MacCheck.on || said(g) != Self.silent {
+                    Button(action: conversation) {
+                        Label(said(g), systemImage: "bubble.left.and.bubble.right")
+                            .font(.ah(.callout)).multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(theme.accent)
                 }
-                .buttonStyle(.plain).foregroundStyle(theme.accent)
                 references(g.refs ?? [])
                 ReviewDescription(bodyText: g.body ?? "")
             } else {
                 ReviewContextUnavailable(entry: entry, retry: retry)
             }
-            if stack.layers.count > 1 {
+            // The Mac's rail has the stack.
+            if stack.layers.count > 1, !MacCheck.on {
                 Divider()
                 ReviewStackPositionView(stack: stack, layer: layer, openLayer: openLayer)
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .modifier(ReviewBox(padding: 14))
         .accessibilityIdentifier("review-context")
     }
 
@@ -53,13 +59,15 @@ struct ReviewContextCard: View {
         }
     }
 
+    private static let silent = "No comments on GitHub"
+
     private func said(_ g: GitHubLayerContext) -> String {
         var words: [String] = []
         // What was said, as the web says it: only what there is.
         if let comments = g.comments, comments > 0 { words.append("\(comments) comment\(comments == 1 ? "" : "s")") }
         if let total = g.threads?.total, total > 0, let open = g.threads?.open { words.append("\(open) of \(total) threads open") }
         if let reviews = g.reviews, !reviews.isEmpty { words.append("\(reviews.count) review\(reviews.count == 1 ? "" : "s")") }
-        return words.isEmpty ? "No comments on GitHub" : words.joined(separator: " · ")
+        return words.isEmpty ? Self.silent : words.joined(separator: " · ")
     }
 
     @ViewBuilder private func references(_ refs: [LayerContextReference]) -> some View {
@@ -110,6 +118,18 @@ struct ReviewContextCard: View {
             }
         }
         .foregroundStyle(theme.accent)
+    }
+}
+
+/// A part of a layer's page: a box of its own on a phone and iPad, flat on a Mac's page, whose parts
+/// are told apart by their headings and the room between them.
+struct ReviewBox: ViewModifier {
+    var padding: CGFloat = 12
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        if MacCheck.on { content } else {
+            content.padding(padding).background(theme.tile, in: RoundedRectangle(cornerRadius: padding, style: .continuous))
+        }
     }
 }
 
@@ -315,7 +335,7 @@ private struct ReviewDiscussionView: View {
                 if thread.outdated == true { Text("Outdated").font(.ah(.caption)).foregroundStyle(theme.faint) }
             }.font(.ah(.callout))
         }
-        .padding(12).background(theme.tile, in: RoundedRectangle(cornerRadius: 12))
+        .modifier(ReviewBox())
     }
 }
 
@@ -356,8 +376,8 @@ private struct ReviewContextComment: View {
                 }
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ReviewBox())
     }
 }
 
@@ -387,7 +407,7 @@ struct ReviewHistoryView: View {
         VStack(alignment: .leading, spacing: 16) {
             ReviewContextRefreshNotice(entry: entry, retry: retry)
             if let context = entry?.value {
-                Text("\(events.count) events").font(.ah(.caption)).foregroundStyle(theme.muted)
+                Text(events.count == 1 ? "1 event" : "\(events.count) events").font(.ah(.caption)).foregroundStyle(theme.muted)
                 if let earlier = context.github?.earlier, earlier > 0 {
                     Text("\(earlier) older events are only available on GitHub.").font(.ah(.caption)).foregroundStyle(theme.faint)
                 }
@@ -414,13 +434,13 @@ struct ReviewHistoryView: View {
 
     private func historyRow(_ event: LayerContextEvent) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon(event.kind)).foregroundStyle(event.source == "review" ? theme.accent : theme.muted).frame(width: 18)
+            Image(systemName: icon(event.kind)).foregroundStyle(event.source == "review" && !MacCheck.on ? theme.accent : theme.muted).frame(width: 18)
             VStack(alignment: .leading, spacing: 5) {
                 Text("\(event.who.map { ReviewContextText.name($0) + " " } ?? "")\(event.text ?? event.kind ?? "Event")")
                     .font(.ah(.callout)).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if let date = ReviewContextText.date(event.at) { Text(date.formatted(date: .omitted, time: .shortened)) }
-                    if event.source == "review" { Text("Review").foregroundStyle(theme.accent) }
+                    if event.source == "review" { Text("Review").foregroundStyle(MacCheck.on ? theme.muted : theme.accent) }
                     if event.bot == true { Text("bot") }
                 }.font(.ah(.caption)).foregroundStyle(theme.faint)
                 if let ref = event.ref, ref.kind == "pr", let layer = stack.layers.first(where: { $0.pr == ref.number }) {
@@ -433,8 +453,8 @@ struct ReviewHistoryView: View {
                 }
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ReviewBox())
     }
 
     private func icon(_ kind: String?) -> String {
