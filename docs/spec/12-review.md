@@ -13,9 +13,9 @@ reads the stack with you (a chat subscription, never an agent session).
 
 ## REV-1 · The Review page — shipped
 
-*In review*: one row per stack: its title, its repository, a segment per layer, and one thing it
-waits on: what needs you (the only filled one), who's fixing, failing checks, blocking findings,
-*Ready to merge*, or *Next #101*. On the web what can be done to it comes with the pointer or the
+*In review*: one row per stack: its title, its repository, how far you've read ("1 of 3
+reviewed"), and what it waits on when that isn't you reading on: what needs you (the only filled
+one), who's fixing, failing checks, blocking findings or *Ready to merge*. On the web what can be done to it comes with the pointer or the
 keyboard on the row (*Merge…* M, *Copy link* L, and a ··· with those, *Share*, its session and
 *Remove from Review…* Delete), a right click, or on a phone the ···, a hold and a swipe. *Merge…*
 opens the stack's merge (REV-10) without opening the stack (on the app: the row's ··· menu, a

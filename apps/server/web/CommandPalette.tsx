@@ -278,7 +278,9 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                   <tr className={[live && 'recording', off && 'unavailable'].filter(Boolean).join(' ') || undefined}>
                     <td>
                       <div className="keymap-name">{cmd.label}</div>
-                      <div className="hint">{commandDetail(cmd.id)}</div>
+                      <div className="hint" title={commandDetail(cmd.id)}>
+                        {commandDetail(cmd.id)}
+                      </div>
                       {off && <div className="keymap-when">Not available here</div>}
                     </td>
                     <td className="keymap-actions">
@@ -339,7 +341,9 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
               <tr key={k.label}>
                 <td>
                   <div className="keymap-name">{k.label}</div>
-                  <div className="hint">{k.detail}</div>
+                  <div className="hint" title={k.detail}>
+                    {k.detail}
+                  </div>
                 </td>
                 <td />
                 <td className="keymap-keys">

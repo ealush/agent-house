@@ -3,6 +3,7 @@ import { api, type Subscription } from './api.ts';
 import { showError } from './ask.tsx';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
+import { SettingRow } from './SettingRow.tsx';
 import { Loading } from './states.tsx';
 import {
   languageName,
@@ -22,13 +23,17 @@ import {
   type VoiceStyle,
 } from './voice.ts';
 
-// Settings → Voice, as the app's (SettingsView.swift's Voice page): who hears you, who tidies
-// what's heard, the language, the words to spell right, the microphone, and who reads agents'
-// messages aloud. Everything but the microphone is the host's (GET/PUT /api/voice), so the app
+// Settings → Voice, a row a setting: who hears you, who tidies what's heard, the language, the
+// words to spell right, the microphone, and who reads agents' messages aloud. Everything but the microphone is the host's (GET/PUT /api/voice), so the app
 // and every browser dictate and read the same way. A host without the `voice` feature hears
 // nothing: this browser's own speech recognition writes it down, as before.
 
 const NONE = '';
+/** The last thing in a provider's list with no key to pick: where one is added. */
+const ADD = '+';
+const toKeys = () => {
+  location.hash = 'settings/subscriptions';
+};
 // One sample at a time: a new pick stops the last.
 let sample: HTMLAudioElement | null = null;
 function play(src: string) {
@@ -174,66 +179,47 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
         </p>
       )}
       <section className="sec-card">
-        <h2>Speech to text</h2>
-        <div className="voice-fields">
-          <Choice label="Hears you" value={s.speech?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void hearWith(id)}>
-            <option value={NONE}>This browser</option>
-            {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        <h2 className="sr-only">Voice</h2>
+        <Choice
+          label="Speech to text"
+          sub={!s.speech && !canDictate ? 'This browser can’t write down what you say. A Groq or OpenAI key on the host can.' : undefined}
+          title={s.speech ? `Recordings go through your host to ${s.speech.name}. Its key stays on the host.` : undefined}
+          value={s.speech?.subscriptionId ?? NONE}
+          disabled={busy}
+          onChange={(id) => (id === ADD ? toKeys() : void hearWith(id))}
+        >
+          <option value={NONE}>This browser</option>
+          {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          {!hasKey && <option value={ADD}>Add a Groq key…</option>}
+        </Choice>
+        {s.speech && (
+          <Choice label="Speech model" value={s.speech.model} disabled={busy} onChange={(m) => m && m !== s.speech!.model && void save({ speech: { subscriptionId: s.speech!.subscriptionId, model: m } })}>
+            {withCurrent(speechModels, s.speech.model).map((m) => <option key={m}>{m}</option>)}
           </Choice>
-          {s.speech && (
-            <Choice label="Model" name="Speech model" value={s.speech.model} disabled={busy} onChange={(m) => m && m !== s.speech!.model && void save({ speech: { subscriptionId: s.speech!.subscriptionId, model: m } })}>
-              {withCurrent(speechModels, s.speech.model).map((m) => <option key={m}>{m}</option>)}
-            </Choice>
-          )}
-        </div>
-        {!s.speech && !hasKey && (
-          <a className="btn" href="#settings/subscriptions">
-            <Icon name="plus" size={14} /> Add a Groq key…
-          </a>
         )}
-        <p className="hint">
-          {s.speech
-            ? `Recordings go through your host to ${s.speech.name}. Its key stays on the host.`
-            : canDictate
-              ? 'Free. A Groq or OpenAI key hears more languages, and code words better.'
-              : 'This browser can’t write down what you say. A Groq or OpenAI key on the host can.'}
-        </p>
+        <Choice label="Text cleanup" title={s.cleanup ? undefined : 'Your words go in as said'} value={s.cleanup?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => (id === ADD ? toKeys() : void save({ cleanup: id ? { subscriptionId: id, model: '' } : null }, true))}>
+          <option value={NONE}>Off</option>
+          {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          {!subs.length && <option value={ADD}>Add a subscription…</option>}
+        </Choice>
+        {s.cleanup && (
+          <>
+            <Choice label="Cleanup model" value={s.cleanup.model} disabled={busy} onChange={(m) => void save({ cleanup: { subscriptionId: s.cleanup!.subscriptionId, model: m } })}>
+              <option value="">{subs.find((x) => x.id === s.cleanup!.subscriptionId)?.model ?? 'Its own'}</option>
+              {chatModels.filter((m) => m !== subs.find((x) => x.id === s.cleanup!.subscriptionId)?.model).map((m) => <option key={m}>{m}</option>)}
+            </Choice>
+            <Choice label="Cleanup style" sub={style.summary} value={s.style} disabled={busy} onChange={(v) => void save({ style: v as VoiceStyle })}>
+              {STYLES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+            </Choice>
+          </>
+        )}
+        <Choice label="Language" value={s.language} disabled={busy} onChange={(code) => void save({ language: code })}>
+          {/* This browser hears one language, its own; a provider finds out which it is. */}
+          <option value="auto">{s.speech ? 'Automatic' : `Automatic (${here})`}</option>
+          {languages(s.language).map((code) => <option key={code} value={code}>{languageName(code)}</option>)}
+        </Choice>
+        <Words words={s.vocabulary} disabled={busy} onChange={(vocabulary) => void save({ vocabulary })} />
       </section>
-
-      <section className="sec-card">
-        <h2>Tidy up</h2>
-        <div className="voice-fields">
-          <Choice label="Tidied by" value={s.cleanup?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void save({ cleanup: id ? { subscriptionId: id, model: '' } : null }, true)}>
-            <option value={NONE}>Nobody</option>
-            {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </Choice>
-          {s.cleanup && (
-            <>
-              <Choice label="Model" name="Tidying model" value={s.cleanup.model} disabled={busy} onChange={(m) => void save({ cleanup: { subscriptionId: s.cleanup!.subscriptionId, model: m } })}>
-                <option value="">{subs.find((x) => x.id === s.cleanup!.subscriptionId)?.model ?? 'Its own'}</option>
-                {chatModels.filter((m) => m !== subs.find((x) => x.id === s.cleanup!.subscriptionId)?.model).map((m) => <option key={m}>{m}</option>)}
-              </Choice>
-              <Choice label="Style" value={s.style} disabled={busy} onChange={(v) => void save({ style: v as VoiceStyle })}>
-                {STYLES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-              </Choice>
-            </>
-          )}
-        </div>
-        <p className="hint">{s.cleanup && s.style !== 'verbatim' ? `${style.summary} It never adds or answers anything.` : 'Your words go in as said.'}</p>
-      </section>
-
-      <section className="sec-card">
-        <h2>Language</h2>
-        <div className="voice-fields">
-          <Choice label="Language" quiet value={s.language} disabled={busy} onChange={(code) => void save({ language: code })}>
-            <option value="auto">Automatic</option>
-            {languages(s.language).map((code) => <option key={code} value={code}>{languageName(code)}</option>)}
-          </Choice>
-        </div>
-        {s.language === 'auto' && !s.speech && <p className="hint">This browser listens for {here}.</p>}
-      </section>
-
-      <Words words={s.vocabulary} disabled={busy} onChange={(vocabulary) => void save({ vocabulary })} />
 
       <section className="sec-card">
         <h2>On this device</h2>
@@ -244,43 +230,42 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
       {level.reads && (
         <section className="sec-card">
           <h2>Read aloud</h2>
-          <div className="voice-fields">
-            <Choice label="Read by" value={reading?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void readWith(id)}>
-              <option value={NONE}>Off</option>
-              {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </Choice>
-            {reading && (
-              <>
-                <Choice label="Model" name="Reading model" value={reading.model} disabled={busy} onChange={(m) => m !== reading.model && void readAs(reading, { model: m })}>
-                  {withCurrent(readers.models, reading.model).map((m) => <option key={m}>{m}</option>)}
-                </Choice>
-                {voices.length ? (
-                  <Choice label="Voice" value={reading.voice} disabled={busy} onChange={(v) => v !== reading.voice && void readAs(reading, { voice: v })}>
-                    {withCurrent(voices, reading.voice).map((v) => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)}</option>)}
-                  </Choice>
-                ) : (
-                  <TypedVoice voice={reading.voice} disabled={busy} onChange={(v) => void readAs(reading, { voice: v })} />
-                )}
-                <ReadingSpeed />
-                {level.narrates && narrations.length > 0 && (
-                  <Choice label="Narration" value={reading.narration ?? NONE} disabled={busy} onChange={(n) => void readAs(reading, { narration: n || null })}>
-                    {!reading.narration && <option value={NONE}>None</option>}
-                    {narrations.map((n) => <option key={n} value={n}>{narrationLabel(n)}</option>)}
-                  </Choice>
-                )}
-              </>
-            )}
-          </div>
+          <Choice
+            label="Read by"
+            sub={reading?.languages.length ? `Reads ${reading.languages.map((l) => languageName(l)).join(', ')} only` : undefined}
+            title={reading ? `Open an agent’s message menu, then Read aloud. The words go through your host to ${reading.name}.` : undefined}
+            value={reading?.subscriptionId ?? NONE}
+            disabled={busy}
+            onChange={(id) => (id === ADD ? toKeys() : void readWith(id))}
+          >
+            <option value={NONE}>Off</option>
+            {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            {!hasKey && <option value={ADD}>Add a Groq key…</option>}
+          </Choice>
           {reading && (
-            <button type="button" className="btn" onClick={() => void hear(reading)}>
-              <Icon name="speaker" size={14} /> Hear a sample
-            </button>
+            <>
+              <Choice label="Reading model" value={reading.model} disabled={busy} onChange={(m) => m !== reading.model && void readAs(reading, { model: m })}>
+                {withCurrent(readers.models, reading.model).map((m) => <option key={m}>{m}</option>)}
+              </Choice>
+              {voices.length ? (
+                <Choice label="Voice" value={reading.voice} disabled={busy} onChange={(v) => v !== reading.voice && void readAs(reading, { voice: v })}>
+                  {withCurrent(voices, reading.voice).map((v) => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)}</option>)}
+                </Choice>
+              ) : (
+                <TypedVoice voice={reading.voice} disabled={busy} onChange={(v) => void readAs(reading, { voice: v })} />
+              )}
+              <ReadingSpeed />
+              {level.narrates && narrations.length > 0 && (
+                <Choice label="Narration" value={reading.narration ?? NONE} disabled={busy} onChange={(n) => void readAs(reading, { narration: n || null })}>
+                  {!reading.narration && <option value={NONE}>None</option>}
+                  {narrations.map((n) => <option key={n} value={n}>{narrationLabel(n)}</option>)}
+                </Choice>
+              )}
+              <button type="button" className="btn ghost voice-sample" onClick={() => void hear(reading)}>
+                <Icon name="speaker" size={14} /> Hear a sample
+              </button>
+            </>
           )}
-          <p className="hint">
-            {reading
-              ? `Open an agent’s message menu, then Read aloud. The words go through your host to ${reading.name}.${reading.languages.length ? ` It reads ${reading.languages.map((l) => languageName(l)).join(', ')} only.` : ''}`
-              : 'A Groq or OpenAI subscription can read agents’ messages to you.'}
-          </p>
         </section>
       )}
     </div>
@@ -290,15 +275,14 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
 /** A list with the one in use in it, even when the provider's list has dropped it. */
 const withCurrent = (listed: string[], current: string) => (current && !listed.includes(current) ? [current, ...listed] : listed);
 
-/** A labelled picker; `quiet` when its card's title already says what it is (its name stays for screen readers). */
-function Choice({ label, name = label, quiet = false, value, disabled, onChange, children }: { label: string; name?: string; quiet?: boolean; value: string; disabled?: boolean; onChange: (v: string) => void; children: React.ReactNode }) {
+/** A setting picked from a list: its name at the start, the list at the end. */
+function Choice({ label, sub, title, value, disabled, onChange, children }: { label: string; sub?: string; title?: string; value: string; disabled?: boolean; onChange: (v: string) => void; children: React.ReactNode }) {
   return (
-    <label className="field">
-      <span className={quiet ? 'sr-only' : undefined}>{label}</span>
-      <select aria-label={name} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+    <SettingRow name={label} sub={sub}>
+      <select className="set-pick" aria-label={label} title={title} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         {children}
       </select>
-    </label>
+    </SettingRow>
   );
 }
 
@@ -311,10 +295,9 @@ function TypedVoice({ voice, disabled, onChange }: { voice: string; disabled: bo
     if (v && v !== voice) onChange(v);
   };
   return (
-    <label className="field">
-      <span>Voice</span>
-      <input value={typed} disabled={disabled} spellCheck={false} autoCapitalize="off" onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />
-    </label>
+    <SettingRow name="Voice">
+      <input className="set-pick" aria-label="Voice" value={typed} disabled={disabled} spellCheck={false} autoCapitalize="off" onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />
+    </SettingRow>
   );
 }
 
@@ -328,8 +311,26 @@ function Words({ words, disabled, onChange }: { words: string[]; disabled: boole
     onChange([...words, w]);
   };
   return (
-    <section className="sec-card">
-      <h2>Words to spell right</h2>
+    <>
+      <SettingRow name="Custom vocabulary">
+        <input
+          className="set-pick"
+          value={word}
+          placeholder="Add a word…"
+          aria-label="Add a word"
+          title="Names and terms dictation should write the way you do, like SwiftUI, GRDB or tmux"
+          disabled={disabled}
+          spellCheck={false}
+          autoCapitalize="off"
+          enterKeyHint="done"
+          onChange={(e) => setWord(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            add();
+          }}
+        />
+      </SettingRow>
       {words.length > 0 && (
         <ul className="voice-words">
           {words.map((w) => (
@@ -342,26 +343,7 @@ function Words({ words, disabled, onChange }: { words: string[]; disabled: boole
           ))}
         </ul>
       )}
-      <label className="field voice-word">
-        <span className="sr-only">Add a word</span>
-        <input
-          value={word}
-          placeholder="Add a word"
-          aria-label="Add a word"
-          disabled={disabled}
-          spellCheck={false}
-          autoCapitalize="off"
-          enterKeyHint="done"
-          onChange={(e) => setWord(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            add();
-          }}
-        />
-      </label>
-      <p className="hint">Names and terms dictation should write the way you do, like SwiftUI, GRDB or tmux.</p>
-    </section>
+    </>
   );
 }
 
@@ -396,8 +378,7 @@ function Microphone() {
     }
   }
   return (
-    <div className="voice-row">
-      <span className="grow">Microphone</span>
+    <SettingRow name="Microphone">
       {mic === 'granted' ? (
         <span className="dim">Allowed</span>
       ) : mic === 'denied' ? (
@@ -407,7 +388,7 @@ function Microphone() {
           Allow
         </button>
       )}
-    </div>
+    </SettingRow>
   );
 }
 

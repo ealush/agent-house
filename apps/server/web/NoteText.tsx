@@ -122,7 +122,7 @@ function caretPlace(box: HTMLTextAreaElement, at: number): { top: number; above:
   return { top: box.offsetTop + (above ? line - 4 : line + height + 4), above };
 }
 
-export type NoteTextHandle = { attach: (files: File[]) => void };
+export type NoteTextHandle = { attach: (files: File[]) => void; focus: () => void };
 
 type TextProps = {
   files: NoteFiles;
@@ -226,7 +226,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
     caretTo.current = files.attach(list, area.current?.selectionStart ?? text.length);
     area.current?.focus();
   }
-  useImperativeHandle(ref, () => ({ attach }));
+  useImperativeHandle(ref, () => ({ attach, focus: () => area.current?.focus() }));
   const drop = useFileDrop(attach);
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {

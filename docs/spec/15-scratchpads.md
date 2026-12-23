@@ -85,7 +85,11 @@ written into the folder, and the note lives in the database wherever it's filed.
 A note is saved as it's typed, not on leaving it, and the app says so: on a phone the bar
 reads "Saved to <project>" (how it syncs beside it only when that's news: not synced yet,
 changed on another device), Done (✓) saves and goes back as Back does, and going back
-from a changed note says "Saved to <project>" once more.
+from a changed note says "Saved to <project>" once more. The web says it under the note, and
+Back is the one way out there.
+
+A note is named by its title, else by its first line. On the web an untitled note opens on its
+text alone: *Add title* is in its ···, and a title emptied goes away again.
 
 `POST /api/notes/export` `{ dir, path, markdown, replace?, noteId?, revision? }` writes a
 snapshot of the note into `dir` (a project folder inside `files.roots`, server/files.ts)
