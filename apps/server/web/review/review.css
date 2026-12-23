@@ -1253,7 +1253,6 @@
   font-size: var(--type-12);
 }
 
-
 /* In the composer: the layer you're on, then what you attached. */
 .ctx-chips {
   display: flex;
@@ -1837,11 +1836,8 @@
 .verdicts {
   flex: 1 1 100%;
   list-style: none;
-  margin: 0;
   padding: 0;
-  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
 }
 
 .verdicts li {
@@ -1964,13 +1960,6 @@
 
 :where(:root:not([data-touch])) .finding-head .discuss:hover {
   color: var(--accent);
-}
-
-.layer-reviewer {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
 }
 
 .layer-diff {
@@ -2330,7 +2319,6 @@
   min-height: 40px;
 }
 
-.layer.phone .band-sha,
 .layer.phone .band-line .hint {
   display: none;
 }
@@ -2594,7 +2582,6 @@
   }
 }
 
-
 .review-diff .fold-mark {
   display: inline-grid;
   color: var(--muted);
@@ -2668,7 +2655,6 @@
   margin-bottom: 12px;
   border-radius: 0;
   border: 1px solid var(--line);
-  overflow: hidden;
   content-visibility: auto;
   contain-intrinsic-size: auto 600px;
 }
@@ -3041,13 +3027,11 @@ button.findings-label {
   margin-top: 6px;
 }
 
-
 .ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 
 .decisions {
   list-style: none;
@@ -3073,7 +3057,6 @@ button.findings-label {
 .decisions .icon-btn {
   margin: -8px -8px -8px 0;
 }
-
 
 .review-menu {
   display: flex;
@@ -3118,7 +3101,6 @@ button.findings-label {
   padding: 8px 10px;
 }
 
-
 .review-dispatch textarea {
   font: var(--type-14)/1.5 var(--ui);
 }
@@ -3140,7 +3122,6 @@ button.findings-label {
   overflow-wrap: anywhere;
   text-overflow: clip;
 }
-
 
 .review-plan .plan-text {
   max-height: 60vh;
@@ -3517,10 +3498,6 @@ button.findings-label {
 
 .gh-reply-head .when {
   color: var(--muted);
-}
-
-.pr-description .briefing-foot .btn {
-  gap: 6px;
 }
 
 /* Over a question in the stack's conversation: the layer it was asked on, and what it pointed at. */
@@ -4192,7 +4169,6 @@ button.findings-label {
   opacity: 0.45;
   transition: opacity var(--dur-fade) ease;
 }
-
 
 /* Rejecting a layer: what you want for it, one of three. */
 .review-reject .reject-choices {
