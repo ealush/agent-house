@@ -29,7 +29,7 @@ test('a list cut anywhere is not a list: only whole rows are read', () => {
 
 test('a list with a whole row missing is not all of it', () => {
   // session_id is the second field; the last two are its windows and the server's sessions.
-  const row = (session: string, windows: number, sessions: number | '') => [session, session, ...Array(23).fill(''), String(windows), String(sessions)];
+  const row = (session: string, windows: number, sessions: number | '') => [session, session, ...Array(24).fill(''), String(windows), String(sessions)];
   assert.ok(allRows([row('$1', 2, 2), row('$1', 2, 2), row('$2', 1, 2)]));
   assert.ok(!allRows([row('$1', 2, 2), row('$2', 1, 2)]), 'one of its windows');
   assert.ok(!allRows([row('$1', 2, 2), row('$1', 2, 2)]), 'a session');
