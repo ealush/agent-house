@@ -553,6 +553,11 @@
   color: var(--text);
 }
 
+/* Where you are: the one bold title of the rail. */
+.rail-row.on .rail-title {
+  font-weight: 600;
+}
+
 /* One line through every mark, from the top layer to the trunk. */
 .rail-node {
   position: relative;
@@ -1401,7 +1406,7 @@
   padding: 16px;
   border: 0;
   border-radius: var(--corner-card);
-  background: var(--ask-ground, var(--accent-bg));
+  background: var(--ask-ground);
 }
 
 .band-line {
@@ -1751,7 +1756,14 @@
   display: block;
 }
 
+/* Nothing to show yet: said where the words would start. */
+.layer .layer-tab > .panel-msg {
+  padding-inline: 0;
+}
+
 .layer.phone {
+  /* A phone's page is the canvas itself: files' names and findings stand on it too. */
+  --code-ground: var(--bg);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2053,7 +2065,7 @@
   display: flex;
   align-items: center;
   border-top: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--code-ground, var(--surface));
 }
 
 .review-diff .diff-file {
@@ -2161,7 +2173,7 @@
   gap: 4px;
   padding: 12px 16px 12px 56px;
   border-block: 1px solid var(--line-2);
-  background: var(--surface);
+  background: var(--code-ground, var(--surface));
   font: var(--type-13)/1.45 var(--ui);
   white-space: normal;
 }
@@ -2171,6 +2183,11 @@
   align-items: center;
   gap: 8px;
   font-weight: 600;
+}
+
+/* Bold is for what blocks. */
+:is(.finding-inline, .finding):not(.sev-blocking) :is(.fi-head > .grow, .finding-title) {
+  font-weight: 400;
 }
 
 .finding-inline .fi-body {
@@ -2279,23 +2296,19 @@ button.findings-label {
   gap: 6px 8px;
 }
 
+/* How bad a finding is: a word in its colour, no box. */
 .sev-chip {
-  padding: 1px 6px;
-  border-radius: var(--radius-full);
   font-size: var(--type-12);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--accent);
-  background: var(--accent-bg);
 }
 
 .sev-chip.sev-blocking {
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .sev-chip.sev-nit {
   color: var(--muted);
-  background: color-mix(in srgb, var(--muted) 12%, transparent);
 }
 
 .state-word {

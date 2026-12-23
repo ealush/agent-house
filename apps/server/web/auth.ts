@@ -40,14 +40,19 @@ export function deviceLabel(): string {
   return `${deviceName()} · ${browser}`;
 }
 
-/** Passkeys need WebAuthn and a domain name (the https://….ts.net address, or localhost). */
-export function passkeysAvailable(): { ok: boolean; why?: string } {
+/** Passkeys need WebAuthn and a domain name (the https://….ts.net address, or localhost). `here`: why, on Security itself. */
+export function passkeysAvailable(): { ok: boolean; why?: string; here?: string } {
   if (typeof window.PublicKeyCredential !== 'function') return { ok: false, why: "This browser can't use passkeys." };
-  if (!window.isSecureContext) return { ok: false, why: 'Passkeys need https. Open ah through its https://….ts.net address: a signed-in device shows it under Security, and on its machine `ah setup tailscale` prints it.' };
+  const signedIn = 'a signed-in device shows it under Security';
+  if (!window.isSecureContext) {
+    const open = 'Passkeys need https. Open ah through its https://….ts.net address';
+    return { ok: false, why: `${open}: ${signedIn}, and on its machine \`ah setup tailscale\` prints it.`, here: `${open}: on its machine \`ah setup tailscale\` prints it.` };
+  }
   if (/^[\d.]+$/.test(location.hostname)) {
     // The server listens on 127.0.0.1 and says so: on its own machine, the same page by name works.
-    const instead = location.hostname.startsWith('127.') ? `http://localhost${location.port ? `:${location.port}` : ''} instead` : 'its https://….ts.net address instead: a signed-in device shows it under Security';
-    return { ok: false, why: `Passkeys need a name, not an IP. Open ${instead}.` };
+    if (location.hostname.startsWith('127.')) return { ok: false, why: `Passkeys need a name, not an IP. Open http://localhost${location.port ? `:${location.port}` : ''} instead.` };
+    const open = 'Passkeys need a name, not an IP. Open its https://….ts.net address instead';
+    return { ok: false, why: `${open}: ${signedIn}.`, here: `${open}.` };
   }
   return { ok: true };
 }

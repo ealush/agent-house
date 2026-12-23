@@ -912,7 +912,7 @@ test('Usage, and Checkouts: a machine of their own choice, this ah first, one th
   });
   // A right click on it opens its menu over the dialog, where it can be pressed; Escape closes only that.
   await moon.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Keep from Cleanup' }).click({ trial: true });
+  await page.getByRole('menuitem', { name: 'Keep from cleanup' }).click({ trial: true });
   await page.keyboard.press('Escape');
   await page.getByRole('menu').waitFor({ state: 'detached' });
   assert.equal(await dialog.count(), 1);

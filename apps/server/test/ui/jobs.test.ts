@@ -224,6 +224,7 @@ for (const width of [320, 390]) {
     await row.getByRole('button', { name: 'Weekly dependency upgrade and changelog: more' }).click();
     const menu = page.getByRole('menu', { name: 'Weekly dependency upgrade and changelog' });
     for (const item of ['Run now', 'Pause', 'Edit…', 'Cancel job…']) await menu.getByRole('menuitem', { name: item }).waitFor();
+    assert.ok(await menu.getByRole('menuitem', { name: 'Cancel job…' }).evaluate((el) => el.previousElementSibling?.getAttribute('role') === 'separator'), "what can't be undone stands after a line");
     await shot(page, `jobs-phone-${width}-menu.png`);
     await menu.getByRole('menuitem', { name: 'Edit…' }).click();
     const editor = page.getByRole('dialog', { name: 'Edit job' });
@@ -233,6 +234,15 @@ for (const width of [320, 390]) {
     await editor.getByRole('button', { name: 'Save' }).scrollIntoViewIfNeeded();
     assert.ok(await editor.getByRole('button', { name: 'Save' }).isVisible());
     await shot(page, `jobs-phone-${width}-edit.png`);
+    await editor.getByRole('button', { name: 'Close' }).click();
+    await editor.waitFor({ state: 'detached' });
+    // What a new job is asked is the sheet's one big field, with no word beside it (a screen reader hears its name).
+    await page.getByRole('button', { name: 'New job' }).click();
+    const fresh = page.getByRole('dialog', { name: 'New job' });
+    const ask = await fresh.getByRole('textbox', { name: 'What to ask' }).boundingBox();
+    assert.ok(ask && ask.height >= 88 && ask.width >= width - 40, `the field has the sheet's width (${ask?.width} of ${width}, ${ask?.height} high)`);
+    assert.equal(await fresh.getByText('Ask', { exact: true }).isVisible(), false);
+    await shot(page, `jobs-phone-${width}-new.png`);
     await ctx.close();
   });
 }

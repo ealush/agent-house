@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from './api.ts';
+import { Icon } from './icons.tsx';
 import { calm } from './motion.ts';
-import { getOmarchyPalette, getPalette, setPalette, setThemeMode, type BuiltinPalette } from './theme.ts';
+import { getOmarchyPalette, getPalette, setOmarchyPalette, setPalette, setThemeMode, themeInUse, type BuiltinPalette, type ThemeMode } from './theme.ts';
 import palettes from '../../../packages/design/palettes.json' with { type: 'json' };
 import { useTheme } from './useTheme.ts';
 import { SettingRow } from './SettingRow.tsx';
@@ -33,7 +35,8 @@ function crossFade(apply: () => void) {
   document.startViewTransition(apply).ready.catch(() => {});
 }
 
-export function AppearancePanel({ narrow }: { narrow: boolean }) {
+/** `host`: it has a theme of its own (Omarchy's). */
+export function AppearancePanel({ narrow, host }: { narrow: boolean; host: boolean }) {
   const { mode } = useTheme();
   const look = usePictureLook();
   const sort = useSessionSort();
@@ -42,10 +45,7 @@ export function AppearancePanel({ narrow }: { narrow: boolean }) {
     <div className="system-panels">
       <div className="sec-card">
         <h2 className="sr-only">Appearance</h2>
-        <SettingRow name="Theme" sub={mode === 'omarchy' && !getOmarchyPalette() ? 'No Omarchy theme found on the host yet.' : undefined}>
-          <Seg label="Appearance" options={THEMES} value={mode} onPick={(id) => setThemeMode(id, crossFade)} />
-        </SettingRow>
-        <Palettes narrow={narrow} on={mode === 'palette' ? getPalette()?.id : undefined} />
+        <Theme mode={mode} host={host} />
         <SettingRow name="Pictures in messages">
           <Seg label="Pictures in messages" options={PICTURES} value={look} onPick={setPictureLook} />
         </SettingRow>
@@ -88,41 +88,85 @@ function Few<T extends string>({ narrow, label, options, value, onPick }: { narr
   );
 }
 
-/** On a phone the first few palettes, and the one in use: the rest on asking. */
-const FIRST_PALETTES = 4;
-
-/** The palettes both clients carry (packages/design/palettes.json), as in the app's Appearance. */
-function Palettes({ on, narrow }: { on?: string; narrow: boolean }) {
+/**
+ * One choice: ah's own colours by their mode, the host's theme, or one of the palettes both clients
+ * carry (packages/design/palettes.json). A row names the one in use; a press opens them all under it,
+ * and one is always marked.
+ */
+function Theme({ mode, host }: { mode: ThemeMode; host: boolean }) {
+  const { id: on, name } = themeInUse(mode);
+  const [open, setOpen] = useState(false);
+  const [omarchy, setOmarchy] = useState(getOmarchyPalette);
+  // Its colours, to show it in them; the page itself fetches them only while it wears them (App.tsx).
+  useEffect(() => {
+    if (open && host) void api.omarchyTheme().then(setOmarchy, () => {});
+  }, [open, host]);
   const every = palettes.palettes as BuiltinPalette[];
-  const [all, setAll] = useState(!narrow);
-  const shown = all ? every : every.filter((p, i) => i < FIRST_PALETTES || p.id === on);
+  const stored = getPalette();
+  // One kept here that ah no longer carries is still worn, so it's still in the list.
+  const shown = stored && stored.id === on && !every.some((p) => p.id === on) ? [...every, stored] : every;
   return (
     <>
-    <div className="palettes" role="radiogroup" aria-label="Palette">
-      {shown.map((p) => (
-        <button
-          key={p.id}
-          role="radio"
-          aria-checked={on === p.id}
-          className={on === p.id ? 'palette on' : 'palette'}
-          style={{ '--p-bg': p.colors.background, '--p-fg': p.colors.foreground, '--p-accent': p.colors.accent } as React.CSSProperties}
-          onClick={() => setPalette(p, crossFade)}
-        >
-          <span className="palette-swatch" aria-hidden>
-            <i style={{ background: p.colors.accent }} />
-            <i style={{ background: p.colors.green }} />
-            <i style={{ background: p.colors.red }} />
-          </span>
-          {p.name}
+      <SettingRow name="Theme" sub={mode === 'omarchy' && !host ? 'No Omarchy theme found on the host yet.' : undefined}>
+        <button type="button" className="btn ghost small themes-pick" aria-expanded={open} aria-label={`Theme: ${name}`} onClick={() => setOpen(!open)}>
+          {name}
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
         </button>
-      ))}
-    </div>
-    {!all && (
-      <button type="button" className="btn ghost palettes-all" onClick={() => setAll(true)}>
-        Show all themes
-      </button>
-    )}
+      </SettingRow>
+      {open && (
+        <div className="themes" role="radiogroup" aria-label="Theme">
+          <div className="theme-own">
+            <span id="theme-own">Agent House</span>
+            <div className="seg" role="group" aria-labelledby="theme-own">
+              {THEMES.filter((t) => t.id !== 'omarchy').map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={on === t.id} className={on === t.id ? 'on' : ''} title={t.hint} onClick={() => setThemeMode(t.id, crossFade)}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="palettes">
+            {(host || mode === 'omarchy') && (
+              <Swatch
+                name="Omarchy"
+                colors={omarchy?.colors}
+                on={on === 'omarchy'}
+                onPick={() => {
+                  if (omarchy) setOmarchyPalette(omarchy);
+                  setThemeMode('omarchy', crossFade);
+                }}
+              />
+            )}
+            {shown.map((p) => (
+              <Swatch key={p.id} name={p.name} colors={p.colors} on={on === p.id} onPick={() => setPalette(p, crossFade)} />
+            ))}
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+/** A theme, shown in its own colours. */
+function Swatch({ name, colors, on, onPick }: { name: string; colors?: Record<string, string>; on: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      className={on ? 'palette on' : 'palette'}
+      style={colors && ({ '--p-bg': colors.background, '--p-fg': colors.foreground, '--p-accent': colors.accent } as React.CSSProperties)}
+      onClick={onPick}
+    >
+      {colors && (
+        <span className="palette-swatch" aria-hidden>
+          <i style={{ background: colors.accent }} />
+          <i style={{ background: colors.green }} />
+          <i style={{ background: colors.red }} />
+        </span>
+      )}
+      {name}
+    </button>
   );
 }
 

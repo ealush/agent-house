@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReviewAlert, State } from '../api.ts';
 import { reviewApi, type Candidates, type Stack, type StackSummary } from '../reviewApi.ts';
-import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
+import { AhMenu, dangerApart, type MenuEntry } from '../AhMenu.tsx';
 import { askConfirm, showError } from '../ask.tsx';
 import { contextMenu } from '../contextMenu.ts';
 import { Icon, type IconName } from '../icons.tsx';
@@ -109,7 +109,7 @@ function StackRow({ stack: s, alerts, verbs, narrow, removing, onOpen }: { stack
   const done = s.state !== 'open';
   const says = done ? null : stackState(s, alerts);
   const swipes: SwipeAction[] = verbs.filter((v) => (v.id === 'merge' || v.id === 'remove') && !v.disabled).map((v) => ({ label: v.id === 'merge' ? 'Merge' : 'Remove', icon: v.icon, tone: v.danger ? 'danger' : 'accent', run: v.run }));
-  const items: MenuEntry[] = verbs.map((v) => ({ id: v.id, label: v.label, onAction: v.run, danger: v.danger, disabled: v.disabled, end: v.key ? <Keycaps keys={[v.key === 'Delete' ? 'Del' : v.key]} /> : undefined }));
+  const items: MenuEntry[] = dangerApart(verbs.map((v) => ({ id: v.id, label: v.label, onAction: v.run, danger: v.danger, disabled: v.disabled, end: v.key ? <Keycaps keys={[v.key === 'Delete' ? 'Del' : v.key]} /> : undefined })));
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const verb = verbs.find((v) => v.key && !v.disabled && (v.key.toLowerCase() === e.key.toLowerCase() || (v.key === 'Delete' && e.key === 'Backspace')));

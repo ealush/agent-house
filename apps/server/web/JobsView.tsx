@@ -6,7 +6,7 @@ import { contextMenu } from './contextMenu.ts';
 import { DecisionCard } from './DecisionCard.tsx';
 import { errorText } from './errors.ts';
 import { JobEditor, editable } from './JobEditor.tsx';
-import { AhMenu } from './AhMenu.tsx';
+import { AhMenu, dangerApart } from './AhMenu.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { cronWords, isOver, jobGroups, nextWords, triggerWords, whenWords } from './jobWords.ts';
 import { NewButton, PageHead, SectionLabel } from './PageHead.tsx';
@@ -213,7 +213,7 @@ function JobRow({ job: j, verbs, jobs, place, running, open, onToggle, children 
               <button ref={more} className="icon-btn small" aria-label={`${j.name}: more`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
                 <Icon name="more" size={16} />
               </button>
-              <AhMenu label={j.name} trigger={more} returnFocus={main} open={menu} onOpenChange={setMenu} sheet={!!main.current?.closest('.narrow')} items={verbs.map((v) => ({ id: v.id, label: v.label, onAction: v.run, danger: v.danger, end: <Keycaps keys={[v.key === 'Delete' ? 'Del' : v.key]} /> }))} />
+              <AhMenu label={j.name} trigger={more} returnFocus={main} open={menu} onOpenChange={setMenu} sheet={!!main.current?.closest('.narrow')} items={dangerApart(verbs.map((v) => ({ id: v.id, label: v.label, onAction: v.run, danger: v.danger, end: <Keycaps keys={[v.key === 'Delete' ? 'Del' : v.key]} /> })))} />
             </span>
           )}
         </div>

@@ -222,7 +222,7 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
 
         {needsLaunch && (
           <>
-            <div className="job-line">
+            <div className="job-line job-ask">
               <span className="job-word">Ask</span>
               <textarea aria-label="What to ask" value={d.prompt} onChange={(e) => set({ prompt: e.target.value })} rows={3} placeholder="Run the test suite and fix what fails." />
             </div>

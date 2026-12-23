@@ -136,7 +136,8 @@ The parts every page is made of, one component each:
   nudge that a session needs you stays until it doesn't. None for the session on screen.
 - **Menu** (`AhMenu`): lines up with what opened it (a title's with its start, a row's
   ··· with its end), near solid, the current item a neutral tint, what can't be undone
-  last and after a line. Sentence case.
+  last and after a line. About ten entries at most, the usual ones first; a button right
+  beside the menu isn't repeated in it. Sentence case.
 - **Palette and switcher**: one shell. Commands are one line; what the current one does is
   said once, in the footer. The path shows only inside a category.
 

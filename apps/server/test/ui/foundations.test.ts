@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import palettes from '../../../../packages/design/palettes.json' with { type: 'json' };
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { openLevel } from './menus.ts';
 
@@ -842,10 +843,17 @@ test("desktop: text follows the reader's text size: 14px at the browser's defaul
 test("desktop: Appearance has the app's palettes: picking one repaints the page and the terminal in it, and it's there again after a reload", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx, '#settings/appearance');
-  const group = page.getByRole('radiogroup', { name: 'Palette' });
-  // The app's fifteen, in its order (packages/design/palettes.json).
-  assert.equal(await group.getByRole('radio').count(), 15);
-  assert.equal((await group.getByRole('radio').first().textContent())?.trim(), 'Tokyo Night');
+  const group = page.getByRole('radiogroup', { name: 'Theme' });
+  // Under their row, on a press.
+  const themes = page.getByRole('button', { name: /^Theme: / });
+  await themes.waitFor();
+  assert.equal((await themes.textContent())?.trim(), 'Agent House · System', "ah's own to begin with");
+  assert.equal(await group.count(), 0, 'folded');
+  await themes.click();
+  // ah's own three, then the app's fifteen, in its order (packages/design/palettes.json); no Omarchy on this host.
+  const names = await group.getByRole('radio').allTextContents();
+  assert.equal(names.length, 18);
+  assert.deepEqual(names.slice(0, 4), ['System', 'Dark', 'Light', 'Tokyo Night']);
   await group.getByRole('radio', { name: 'Everforest' }).click();
   const painted = () =>
     page.evaluate(() => {
@@ -863,7 +871,7 @@ test("desktop: Appearance has the app's palettes: picking one repaints the page 
   assert.equal(await group.getByRole('radio', { name: 'Everforest' }).getAttribute('aria-checked'), 'true');
   await group.getByRole('radio', { name: 'Everforest', checked: true }).waitFor();
   // A light one turns the page light.
-  await group.getByRole('radio', { name: /Latte|Light/ }).first().click();
+  await group.getByRole('radio', { name: 'Catppuccin Latte' }).click();
   await until(async () => (await painted()).theme === 'light', 3000, 'light');
   await faded();
   await group.getByRole('radio', { name: 'Everforest' }).click();
@@ -877,9 +885,58 @@ test("desktop: Appearance has the app's palettes: picking one repaints the page 
   assert.equal(await page.evaluate(() => document.documentElement.style.background), 'rgb(45, 53, 59)');
   await page.waitForLoadState('networkidle');
   assert.deepEqual(await painted(), { theme: 'dark', bg: '#2d353b', limited: '#dbbc7f', term: '#2d353b' });
+  assert.equal((await themes.textContent())?.trim(), 'Everforest', 'the row names the one in use');
   // Back to ah's own: nothing of the palette is left on the page.
-  await page.getByRole('radiogroup', { name: 'Appearance' }).getByRole('radio', { name: 'Dark' }).click();
+  await themes.click();
+  await group.getByRole('radio', { name: 'Dark', exact: true }).click();
   await until(async () => (await painted()).bg !== '#2d353b', 3000, "ah's own");
+  assert.equal((await themes.textContent())?.trim(), 'Agent House · Dark');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('Appearance: what a device chose before is still worn and named, and exactly one theme is marked', { skip, timeout: 90_000 }, async () => {
+  // The host has an Omarchy theme, as the desktop leaves it.
+  const omarchy = join(ah.dir, 'home/.local/state/omarchy/current');
+  mkdirSync(join(omarchy, 'theme'), { recursive: true });
+  writeFileSync(join(omarchy, 'theme.name'), 'test-night\n');
+  writeFileSync(join(omarchy, 'theme/colors.toml'), 'mode = "dark"\nbackground = "#102030"\nforeground = "#c0d0e0"\naccent = "#40a0ff"\ngreen = "#50c060"\nred = "#e05060"\n');
+  const nord = JSON.stringify(palettes.palettes.find((p) => p.id === 'nord'));
+  // A palette ah no longer carries, from an older version: its colours are kept with the choice.
+  const old = JSON.stringify({ ...JSON.parse(nord), id: 'retired', name: 'Retired', colors: { ...JSON.parse(nord).colors, background: '#203040' } });
+  const cases: { stored: Record<string, string>; says: string; marked: string; bg?: string; theme: string }[] = [
+    { stored: {}, says: 'Agent House · System', marked: 'System', theme: 'light' },
+    { stored: { 'ah.theme': 'dark' }, says: 'Agent House · Dark', marked: 'Dark', theme: 'dark' },
+    { stored: { 'ah.theme': 'light' }, says: 'Agent House · Light', marked: 'Light', theme: 'light' },
+    // A palette picked once stays in storage after going back to ah's own: it isn't the one in use.
+    { stored: { 'ah.theme': 'light', 'ah.palette': nord }, says: 'Agent House · Light', marked: 'Light', theme: 'light' },
+    { stored: { 'ah.theme': 'palette', 'ah.palette': nord }, says: 'Nord', marked: 'Nord', bg: '#2e3440', theme: 'dark' },
+    { stored: { 'ah.theme': 'palette', 'ah.palette': old }, says: 'Retired', marked: 'Retired', bg: '#203040', theme: 'dark' },
+    { stored: { 'ah.theme': 'palette' }, says: 'Agent House · System', marked: 'System', theme: 'light' },
+    { stored: { 'ah.theme': 'omarchy' }, says: 'Omarchy', marked: 'Omarchy', bg: '#102030', theme: 'dark' },
+  ];
+  for (const c of cases) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await ctx.addInitScript((s) => Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)), c.stored);
+    const { page, errors } = await open(ctx, '#settings/appearance');
+    const row = page.getByRole('button', { name: /^Theme: / });
+    assert.equal((await row.textContent())?.trim(), c.says);
+    await row.click();
+    const group = page.getByRole('radiogroup', { name: 'Theme' });
+    await group.getByRole('radio', { name: 'Omarchy' }).waitFor();
+    assert.deepEqual(await group.locator('[aria-checked="true"]').allTextContents(), [c.marked], `${c.says}: exactly one`);
+    const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+    if (c.bg) await until(async () => (await bg()) === c.bg, 5000, `${c.says} painted`);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), c.theme, c.says);
+    // The host's theme can be picked from any other, and then it's the one.
+    if (c.marked === 'Nord') {
+      await group.getByRole('radio', { name: 'Omarchy' }).click();
+      await until(async () => (await bg()) === '#102030', 3000, "the host's theme");
+      assert.deepEqual(await group.locator('[aria-checked="true"]').allTextContents(), ['Omarchy']);
+      assert.equal((await row.textContent())?.trim(), 'Omarchy');
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  rmSync(omarchy, { recursive: true });
 });

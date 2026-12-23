@@ -573,7 +573,7 @@ function CheckoutsDialog({
             <span
               title={`In use ${fmtSize(s.activeBytes)}, kept ${fmtSize(s.retainedBytes)}. ${s.gcEnabled ? `A merged one with nothing uncommitted is cleaned up after ${data.policy.mergedRetentionHours} hours, an unmerged one after ${data.policy.unmergedRetentionDays} days. Branches are kept.` : ''}`}
             >
-              {fmtSize(s.totalBytes)} on disk{s.diskFreeBytes !== null && <>, {fmtSize(s.diskFreeBytes)} free</>}
+              {fmtSize(s.totalBytes)} on disk{s.diskFreeBytes !== null && s.underPressure && <>, {fmtSize(s.diskFreeBytes)} free</>}
               {warn && <span className="wt-warn"> · {warn}</span>}
             </span>
             {s.counts.reclaimable > 0 && (
@@ -673,12 +673,13 @@ function CheckoutRow({ c, busy, onOpen, onShell, onCheck, onPin, onRecreate, onR
     c.integration?.clean && 'merges cleanly',
     c.pinned && 'pinned',
   ].filter(Boolean);
+  const when = [c.sizeBytes !== null && fmtSize(c.sizeBytes), c.lastActivityAt && age(c.lastActivityAt)].filter(Boolean).join(' · ');
   const items: MenuEntry[] = [
-    ...(onOpen ? [{ id: 'open', label: 'Open Session', onAction: onOpen }] : []),
-    ...(c.exists ? [{ id: 'shell', label: 'Open a Shell', onAction: onShell }] : []),
+    ...(onOpen ? [{ id: 'open', label: 'Open session', onAction: onOpen }] : []),
+    ...(c.exists ? [{ id: 'shell', label: 'Open a shell', onAction: onShell }] : []),
     ...(tree && !c.exists ? [{ id: 'recreate', label: 'Recreate', disabled: busy, onAction: onRecreate }] : []),
-    ...(tree && c.exists && c.branch ? [{ id: 'check', label: 'Check That It Merges', disabled: busy, onAction: onCheck }] : []),
-    ...(tree ? [{ id: 'pin', label: c.pinned ? 'Allow Automatic Cleanup' : 'Keep from Cleanup', disabled: busy, onAction: onPin }] : []),
+    ...(tree && c.exists && c.branch ? [{ id: 'check', label: 'Check that it merges', disabled: busy, onAction: onCheck }] : []),
+    ...(tree ? [{ id: 'pin', label: c.pinned ? 'Allow automatic cleanup' : 'Keep from cleanup', disabled: busy, onAction: onPin }] : []),
     ...(tree && c.exists ? [{ separator: true as const }, { id: 'remove', label: c.lifecycle === 'active' ? 'Remove (in use)' : 'Remove…', danger: true, disabled: busy || c.lifecycle === 'active', onAction: onRemove }] : []),
   ];
   return (
@@ -697,15 +698,16 @@ function CheckoutRow({ c, busy, onOpen, onShell, onCheck, onPin, onRecreate, onR
           )}
           {c.overlaps.length > 0 && (
             <span className="wt-warn" title={c.overlaps.map((o) => `${o.branch ?? o.checkoutId}: ${o.files.slice(0, 5).join(', ')}${o.files.length > 5 ? ` and ${o.files.length - 5} more` : ''}`).join('\n')}>
-              {bad && ' · '}
+              {bad && <span className="wt-sep"> · </span>}
               {c.overlaps.length === 1 ? `Same files as ${c.overlaps[0].branch ?? 'another'}` : `Same files as ${c.overlaps.length} others`}
             </span>
           )}
-          {(bad || c.overlaps.length > 0) && facts.length > 0 && ' · '}
+          {(bad || c.overlaps.length > 0) && facts.length > 0 && <span className="wt-sep"> · </span>}
           {facts.join(' · ')}
+          {when && <span className="wt-when">{facts.length > 0 && ' · '}{when}</span>}
         </>
       }
-      trail={[c.sizeBytes !== null && fmtSize(c.sizeBytes), c.lastActivityAt && age(c.lastActivityAt)].filter(Boolean).join(' · ')}
+      trail={when}
       onOpen={onOpen}
       onMenu={() => setOpen(true)}
       actions={

@@ -164,7 +164,18 @@ code,
   position: fixed;
 }
 
-/* Settings → Appearance → Palettes: each one shown in its own colours. */
+/* Settings → Appearance → Theme, opened: ah's own on a line, then each other one in its own colours. */
+.theme-own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.themes {
+  align-self: stretch;
+}
 .palettes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
@@ -175,8 +186,8 @@ code,
   align-self: stretch;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.settings .palettes-all.palettes-all {
-  margin: 0 0 8px;
+.settings .btn.audit-all {
+  align-self: start;
   padding-inline: 0;
 }
 .palette {
@@ -3915,7 +3926,7 @@ a.btn {
 .dl {
   display: grid;
   grid-template-columns: 44px 1fr;
-  font: var(--type-13)/1.65 var(--mono);
+  font: var(--type-13)/20px var(--mono);
   font-variant-ligatures: none;
   cursor: pointer;
 }
@@ -4187,6 +4198,28 @@ a.btn {
 }
 .wt-bad {
   color: var(--danger);
+}
+/* A phone gives the branch the row's whole width: what it's about wraps under it, its size and age last. */
+.wt-when {
+  display: none;
+}
+.narrow .worktrees-dialog .list-row-trail {
+  display: none;
+}
+.narrow .worktrees-dialog .wt-when {
+  display: inline;
+  white-space: nowrap;
+}
+/* What needs you has a line of its own. */
+.narrow .worktrees-dialog :is(.wt-bad, .wt-warn) {
+  display: block;
+}
+.narrow .worktrees-dialog .wt-sep {
+  display: none;
+}
+.narrow .worktrees-dialog :is(.list-row-title, .list-row-sub) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .wt-gone > summary {
   padding: 8px 0;
@@ -4492,6 +4525,29 @@ label:has(> input[type='checkbox'][switch]) small {
   }
 }
 
+/* What a setup code still needs, beside its button; under it where there's no room. */
+.setup-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.setup-code > .hint {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
+/* The security log: many short lines, right under their heading. */
+.sec-card > .audit {
+  margin-top: -8px;
+}
+.sec-card > .audit .sec-row {
+  padding-block: 6px;
+}
+.audit .sub {
+  font-size: var(--type-12);
+}
+
 /* A row's action reads as text at its trailing edge, in line with the times and the
    hairlines, its button padding hanging past. */
 .sec-row > .btn.ghost:last-child {
@@ -4526,6 +4582,12 @@ label:has(> input[type='checkbox'][switch]) small {
   border-color: var(--faint);
 }
 /* On a phone the pick is its value at the end of the row; only what you type in keeps a box. */
+.narrow .themes-pick {
+  font-size: var(--type-16);
+}
+.narrow .set-row > .stack:has(+ .themes-pick) {
+  flex-basis: 80px;
+}
 .narrow .set-pick {
   width: 176px;
   font-size: var(--type-16);
@@ -11720,6 +11782,24 @@ a:active {
   .sheet-bar:has(.sheet-title) ~ .space-settings > .ns-head {
     position: absolute;
   }
+  .sheet-bar:has(.sheet-title) ~ .space-settings .space-back {
+    display: none;
+  }
+  /* What you write has the whole sheet, its button at the end of it. */
+  .space-settings-dialog[data-page='preferences'][open],
+  .space-settings-dialog[data-page='preferences'] :is(.space-settings, .space-section:not([hidden]), .field) {
+    display: flex;
+    flex-direction: column;
+  }
+  .space-settings-dialog[data-page='preferences'] :is(.space-settings, .space-section, .field, textarea) {
+    flex: 1;
+    min-height: 0;
+  }
+  .space-settings-dialog[data-page='preferences'] .field textarea {
+    min-height: 120px;
+    max-height: none;
+    resize: none;
+  }
   /* The bar took it from here: still the dialog's heading to a screen reader. */
   .dialog:not(.ask) [data-in-bar] {
     position: absolute;
@@ -12280,7 +12360,7 @@ a:active {
   padding: 0;
 }
 
-/* A phone's Settings, as iOS's (Settings.tsx): grouped inset lists of tiled rows that
+/* A phone's Settings (Settings.tsx): tiled rows on the page itself, a line between them, that
    go into a section; a section is a page of its own under the sheet's bar. */
 .ios-group {
   margin-top: 24px;
@@ -12291,7 +12371,7 @@ a:active {
 }
 
 .ios-group-name {
-  margin: 0 0 6px 16px;
+  margin: 0 0 8px;
   font-size: var(--type-13);
   font-weight: 600;
   color: var(--muted);
@@ -12301,9 +12381,6 @@ a:active {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: var(--corner-block);
-  background: var(--surface);
-  overflow: hidden;
 }
 
 .ios-row {
@@ -12311,8 +12388,8 @@ a:active {
   align-items: center;
   gap: 14px;
   width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
+  min-height: 52px;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text);
@@ -12335,7 +12412,7 @@ a:active {
   position: absolute;
   top: 0;
   right: 0;
-  left: 58px;
+  left: 44px;
   border-top: 1px solid var(--line);
 }
 
@@ -12863,6 +12940,8 @@ label:has(> input[type='checkbox'][switch]) {
   padding: 4px 20px 16px;
 }
 .narrow .job-editor textarea {
+  min-height: 88px;
+  border-radius: var(--corner-field);
   resize: none;
 }
 .narrow .job-line {
@@ -12876,6 +12955,10 @@ label:has(> input[type='checkbox'][switch]) {
 .narrow .job-line:has(> textarea) > .job-word {
   font-size: var(--type-13);
   font-weight: 400;
+}
+/* What the job is asked needs no word: it's the sheet's one big field. */
+.narrow .job-ask > .job-word {
+  display: none;
 }
 /* A pick is its value at the row's end; what's typed keeps its box. */
 .narrow .job-line > select {
@@ -13903,15 +13986,74 @@ button.note-went {
 }
 .space-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 20px;
 }
-.space-section {
+.space-section > * {
+  min-width: 0;
+}
+.space-section:not([hidden]) {
   display: grid;
   gap: 8px;
 }
-.space-section + .space-section {
-  margin-top: 8px;
+.space-settings > .ns-head {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.space-section > .actions > .btn {
+  min-width: 0;
+  max-width: 100%;
+}
+.space-back {
+  margin-inline-start: -8px;
+}
+/* What has a page of its own: rows, to the dialog's edges of text. */
+.space-pages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.space-pages > li + li {
+  border-top: 1px solid var(--line);
+}
+.space-pages button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+@media (pointer: coarse) {
+  .space-pages button {
+    min-height: 52px;
+  }
+}
+.space-pages .name {
+  flex: 1;
+}
+.space-pages :is(.sub, svg) {
+  color: var(--muted);
+}
+.space-pages .sub {
+  font-size: var(--type-12);
+}
+:where(:root:not([data-touch])) .space-pages button:hover .name {
+  text-decoration: underline;
+}
+@media (min-width: 761px) and (min-height: 501px) {
+  .space-settings-dialog {
+    max-height: calc(var(--vh) - 48px);
+  }
+  .space-settings-dialog[data-page='preferences'] textarea {
+    height: calc(var(--vh) * 0.6);
+    max-height: none;
+  }
 }
 :is(.space-section, .space-settings) .hint {
   margin: 0;
@@ -14046,6 +14188,12 @@ button.note-went {
 .space-tool-sheet[open] {
   display: flex;
   flex-direction: column;
+}
+/* What's in it scrolls, not the dialog: a menu may be taller than a dialog with two tasks. */
+@media (min-width: 761px) and (min-height: 501px) {
+  .space-tool-sheet[open] {
+    overflow: visible;
+  }
 }
 .space-tool-body {
   display: grid;
@@ -14296,6 +14444,25 @@ select.space-select {
   flex: 1 1 240px;
   min-width: 0;
 }
+.narrow .space-task-form .space-input {
+  flex-basis: 100%;
+}
+.narrow .space-task-form .space-select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+@media (pointer: coarse) {
+  :is(.space-tasks-pane, .space-memory-body) :is(.space-input, .space-select, .task-state, form .btn) {
+    height: 44px;
+  }
+}
+/* A phone's task has the row: its state is a word you can tap, not a box. */
+.narrow .space-task-info .name {
+  font-size: var(--type-16);
+}
+.narrow .space-task-row {
+  min-height: 60px;
+}
 .space-task-list {
   display: grid;
   margin: 0;
@@ -14325,6 +14492,8 @@ select.space-select {
 }
 .space-task-info .name {
   font-size: var(--type-14);
+  align-self: flex-start;
+  overflow-wrap: anywhere;
 }
 .space-task-desc {
   font-size: var(--type-12);
@@ -14334,15 +14503,13 @@ select.space-select {
   font-size: var(--type-12);
   color: var(--muted);
 }
-.space-task-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+/* Where a task stands, and the theme in use: quiet, its chevron on the page's edge. */
+.task-state,
+.themes-pick {
   flex-shrink: 0;
-}
-.task-status-select {
-  height: 30px;
-  font-size: var(--type-12);
+  gap: 2px;
+  margin-inline-end: -10px;
+  font-weight: 400;
 }
 .space-memory-body {
   display: grid;
