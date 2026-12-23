@@ -230,7 +230,9 @@ export function formatAsk(ask: Ask | null | undefined, { askId = null, answerabl
   const flags = [ask.kind, answerable ? 'approve/deny' : null, askId ? `id=${askId}` : null].filter(Boolean).join(', ');
   lines.push(`Ask (${flags}):`);
   if (ask.text) {
-    for (const l of ask.text.split('\n').slice(0, 12)) lines.push(`  ${l}`);
+    // Whole, or it says so: this is what an answer approves.
+    if (ask.cut) lines.push('  (Its beginning has scrolled off the screen: read it in the terminal before you answer.)');
+    for (const l of ask.text.split('\n')) lines.push(`  ${l}`);
   }
   if (ask.gate) {
     const g = ask.gate;
