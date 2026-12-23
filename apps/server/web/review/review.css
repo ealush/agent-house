@@ -19,7 +19,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text);
   font: 600 var(--type-12) var(--mono);
@@ -34,7 +34,7 @@
   height: 18px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 2px solid var(--line-2);
   background: var(--bg);
   color: var(--bg);
@@ -82,7 +82,7 @@
   gap: 6px;
   min-height: 24px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: var(--type-12);
   font-weight: 600;
   white-space: nowrap;
@@ -119,7 +119,7 @@
   gap: 10px;
   margin-bottom: 20px;
   padding: 6px 8px 6px 14px;
-  border-radius: 12px;
+  border-radius: var(--corner-field);
   border: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--muted);
@@ -130,7 +130,7 @@
 }
 
 .quick-open-bar:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--faint);
 }
 
 .quick-open-bar input {
@@ -159,7 +159,7 @@
   flex: none;
   margin: 10px 18px 0;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line-2);
   background: var(--surface);
   display: flex;
@@ -179,7 +179,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   background: color-mix(in srgb, var(--done) 12%, transparent);
   color: var(--done);
   font-size: var(--type-13);
@@ -212,7 +212,7 @@
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--muted);
 }
 
@@ -255,7 +255,7 @@
 .check-log pre {
   margin: 6px 0 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--corner-code);
   background: var(--bg);
   border: 1px solid var(--line);
   font-size: var(--type-12);
@@ -269,7 +269,7 @@
 .file-tag {
   flex: none;
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: var(--corner-mark);
   background: color-mix(in srgb, var(--muted) 14%, transparent);
   color: var(--muted);
   font-size: var(--type-11);
@@ -316,7 +316,7 @@
   align-items: center;
   gap: 24px;
   padding: 16px 18px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--elev-0);
@@ -388,7 +388,7 @@
 
 .spine-bar > span {
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--line-2);
 }
 
@@ -424,7 +424,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--surface);
   text-align: left;
@@ -459,7 +459,7 @@
   height: 32px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--corner-tile);
   background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--line-2);
   font-weight: 700;
@@ -486,7 +486,7 @@
   width: 6px;
   height: 6px;
   margin: 0 8px 1px 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--line-2);
 }
 
@@ -545,7 +545,7 @@
 .review-head .btn.ask {
   min-height: 44px;
   padding: 0 16px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border-color: transparent;
   background: var(--glass-fill);
   box-shadow: var(--glass-depth), var(--elev-0);
@@ -608,7 +608,7 @@
   margin-bottom: 6px;
   padding: 0 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-row);
   background: none;
   color: var(--muted);
   font-size: var(--type-14);
@@ -687,7 +687,7 @@
   gap: 10px;
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-row);
   background: none;
   text-align: left;
 }
@@ -789,7 +789,7 @@
   gap: 1px;
   margin: 0 auto;
   padding: 4px 4px;
-  border-radius: 8px;
+  border-radius: var(--corner-mark);
   border: 1px solid var(--line-2);
   background: none;
   color: var(--text);
@@ -892,7 +892,7 @@
   align-items: center;
   gap: 16px;
   padding: 18px 20px;
-  border-radius: 16px;
+  border-radius: var(--corner-card);
   border: 1px solid var(--line-2);
   background: var(--surface);
   box-shadow: var(--elev-0);
@@ -917,7 +917,7 @@
   height: 44px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--corner-tile);
   background: var(--raised);
   color: var(--muted);
 }
@@ -972,12 +972,12 @@
 .up-next .btn.primary {
   flex: none;
   min-height: 40px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 0 18px;
 }
 
 .merge-table {
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   overflow: hidden;
 }
@@ -1079,7 +1079,7 @@
   min-height: 36px;
   margin-top: -12px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
   border: 1px dashed var(--line-2);
   background: none;
   color: var(--muted);
@@ -1103,7 +1103,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--surface);
 }
@@ -1217,7 +1217,7 @@
 .reviewer-rail .count {
   min-width: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--accent-bg);
   color: var(--accent);
   font-size: var(--type-12);
@@ -1253,7 +1253,6 @@
   font-size: var(--type-12);
 }
 
-
 /* In the composer: the layer you're on, then what you attached. */
 .ctx-chips {
   display: flex;
@@ -1276,7 +1275,7 @@
   margin-right: -4px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: none;
   color: inherit;
   opacity: 0.7;
@@ -1310,7 +1309,7 @@
   width: 260px;
   min-height: 40px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line-2);
   color: var(--muted);
 }
@@ -1327,7 +1326,7 @@
 }
 
 .pick-filter:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--faint);
 }
 
 .pick-body {
@@ -1361,7 +1360,7 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--surface);
   overflow: hidden;
@@ -1450,7 +1449,7 @@
   height: 22px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: var(--type-12);
   font-weight: 700;
 }
@@ -1466,7 +1465,7 @@
   gap: 12px;
   min-height: 48px;
   padding: 0 16px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px dashed var(--line-2);
   color: var(--muted);
   font-size: var(--type-13);
@@ -1544,7 +1543,7 @@
   height: 22px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: var(--type-12);
@@ -1565,7 +1564,7 @@
   gap: 4px;
   margin: 4px 0;
   padding: 8px 6px 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line-2);
   background: var(--raised);
 }
@@ -1611,7 +1610,7 @@
 .pick-go .btn.primary {
   justify-content: center;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
   font-size: var(--type-15);
 }
 
@@ -1762,7 +1761,7 @@
 .nav-btn {
   min-height: 40px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--muted);
   font-size: var(--type-13);
 }
@@ -1774,7 +1773,7 @@
 .layer-head > .btn,
 .layer-head > button.btn {
   min-height: 40px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 0 16px;
 }
 
@@ -1787,7 +1786,7 @@
   gap: 10px;
   margin: 12px 18px 0;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line-2);
   background: var(--surface);
   font-size: var(--type-14);
@@ -1837,11 +1836,8 @@
 .verdicts {
   flex: 1 1 100%;
   list-style: none;
-  margin: 0;
   padding: 0;
-  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
 }
 
 .verdicts li {
@@ -1850,7 +1846,7 @@
   gap: 6px;
   min-height: 28px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-row);
   font-size: var(--type-13);
   background: var(--raised);
 }
@@ -1900,7 +1896,7 @@
 .layer-findings {
   margin: 12px 0 4px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   background: var(--surface);
 }
 
@@ -1937,7 +1933,7 @@
 
 .findings-fold .count {
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--badge-bg);
   color: var(--text-2);
   font-size: var(--type-12);
@@ -1964,13 +1960,6 @@
 
 :where(:root:not([data-touch])) .finding-head .discuss:hover {
   color: var(--accent);
-}
-
-.layer-reviewer {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
 }
 
 .layer-diff {
@@ -2070,7 +2059,7 @@
 .briefing {
   margin: 0 0 12px;
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--surface);
   font-size: var(--type-14);
@@ -2102,7 +2091,7 @@
 .range-diff {
   margin: 0;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--sunken);
   font: var(--type-12)/1.5 var(--mono);
   font-variant-ligatures: none;
@@ -2133,7 +2122,7 @@
 .g-mark {
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   box-shadow: inset 0 0 0 2px var(--faint);
 }
 
@@ -2172,7 +2161,7 @@
 .send-foot .btn.send {
   justify-content: center;
   min-height: 40px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
   background: var(--raised);
   font-weight: 600;
 }
@@ -2330,7 +2319,6 @@
   min-height: 40px;
 }
 
-.layer.phone .band-sha,
 .layer.phone .band-line .hint {
   display: none;
 }
@@ -2471,7 +2459,7 @@
   gap: 6px;
   margin: 0;
   padding: 8px;
-  border-radius: 16px;
+  border-radius: var(--radius-full);
   border: 1px solid transparent;
   background: var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -2484,7 +2472,7 @@
   flex: 1;
   justify-content: center;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
 }
 
 .layer.phone .merge-bar .bar-why {
@@ -2536,7 +2524,7 @@
   justify-content: center;
   padding: 0 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
   background: none;
   color: var(--text);
   text-align: left;
@@ -2577,7 +2565,7 @@
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--run);
   animation: review-pulse var(--dur-breathe) var(--ease) infinite;
 }
@@ -2593,7 +2581,6 @@
     animation: none;
   }
 }
-
 
 .review-diff .fold-mark {
   display: inline-grid;
@@ -2666,17 +2653,15 @@
 
 .review-diff .diff-block {
   margin-bottom: 12px;
-  border-radius: 12px;
+  border-radius: 0;
   border: 1px solid var(--line);
-  overflow: hidden;
   content-visibility: auto;
   contain-intrinsic-size: auto 600px;
 }
 
 .dl.pickable:focus-visible {
-  outline: none;
-  box-shadow: inset 2px 0 0 var(--accent);
-  background: var(--accent-bg);
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
 }
 
 .dl .ln .mark {
@@ -2684,7 +2669,7 @@
   width: 6px;
   height: 6px;
   margin-right: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   vertical-align: middle;
   background: var(--accent);
 }
@@ -2703,7 +2688,7 @@
   gap: 4px;
   margin: 6px 14px 8px 56px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-row);
   border: 1px solid var(--accent-line);
   background: var(--raised);
   font: var(--type-13)/1.45 var(--ui);
@@ -2797,7 +2782,7 @@ button.findings-label {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--bg);
 }
@@ -2839,7 +2824,7 @@ button.findings-label {
 
 .sev-chip {
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   font-size: var(--type-11);
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -2894,7 +2879,7 @@ button.findings-label {
   gap: 8px;
   min-height: 40px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-button);
   border: 1px dashed var(--line-2);
   background: none;
   color: var(--muted);
@@ -2935,7 +2920,7 @@ button.findings-label {
 .pick .box {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
   border: 1.5px solid var(--line-2);
   display: grid;
   place-items: center;
@@ -2957,7 +2942,7 @@ button.findings-label {
 }
 
 .pick input:focus-visible + .box {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -3042,13 +3027,11 @@ button.findings-label {
   margin-top: 6px;
 }
 
-
 .ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 
 .decisions {
   list-style: none;
@@ -3075,7 +3058,6 @@ button.findings-label {
   margin: -8px -8px -8px 0;
 }
 
-
 .review-menu {
   display: flex;
   flex-direction: column;
@@ -3091,7 +3073,7 @@ button.findings-label {
   min-height: 36px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-row);
   background: none;
   text-align: left;
   font-size: var(--type-14);
@@ -3119,7 +3101,6 @@ button.findings-label {
   padding: 8px 10px;
 }
 
-
 .review-dispatch textarea {
   font: var(--type-14)/1.5 var(--ui);
 }
@@ -3128,7 +3109,7 @@ button.findings-label {
   max-width: 100%;
   min-height: 32px;
   padding: 0 26px 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line-2);
   background-color: transparent;
   color: var(--muted);
@@ -3141,7 +3122,6 @@ button.findings-label {
   overflow-wrap: anywhere;
   text-overflow: clip;
 }
-
 
 .review-plan .plan-text {
   max-height: 60vh;
@@ -3180,7 +3160,7 @@ button.findings-label {
   align-items: flex-start;
   gap: 10px;
   padding: 8px 6px;
-  border-radius: 10px;
+  border-radius: var(--corner-row);
 }
 
 .ss-trunk {
@@ -3334,7 +3314,7 @@ button.findings-label {
   font: 0.88em var(--mono);
   font-variant-ligatures: none;
   padding: 0.12em 0.36em;
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
   background: var(--raised);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -3343,7 +3323,7 @@ button.findings-label {
 .gh-md pre {
   margin: 0.6em 0;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-code);
   background: var(--sunken);
   border: 1px solid var(--line);
   font: var(--type-12)/1.55 var(--mono);
@@ -3410,7 +3390,7 @@ button.findings-label {
 .gh-md details {
   margin: 0.6em 0;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--raised);
 }
@@ -3441,7 +3421,7 @@ button.findings-label {
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--sunken);
 }
@@ -3455,7 +3435,7 @@ button.findings-label {
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line);
   font-size: var(--type-12);
   color: var(--muted);
@@ -3464,7 +3444,7 @@ button.findings-label {
 /* A ```suggestion block: the lines it would put in, as an addition. */
 .gh-suggestion {
   margin: 0.6em 0;
-  border-radius: 10px;
+  border-radius: var(--corner-code);
   border: 1px solid var(--line);
   overflow: hidden;
 }
@@ -3520,10 +3500,6 @@ button.findings-label {
   color: var(--muted);
 }
 
-.pr-description .briefing-foot .btn {
-  gap: 6px;
-}
-
 /* Over a question in the stack's conversation: the layer it was asked on, and what it pointed at. */
 .asked-on {
   display: flex;
@@ -3545,7 +3521,7 @@ button.findings-label {
   max-width: 220px;
   min-height: 24px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--raised);
   border: 1px solid var(--line);
   color: var(--text-2);
@@ -3582,7 +3558,7 @@ button.findings-label {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   overflow: hidden;
 }
@@ -3618,7 +3594,7 @@ button.findings-label {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 2px dashed var(--faint);
 }
 
@@ -3709,7 +3685,7 @@ button.findings-label {
   gap: 10px;
   margin: 0;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-block);
   background: var(--sunken);
   font-size: var(--type-13);
   line-height: 1.45;
@@ -3778,7 +3754,7 @@ button.findings-label {
   .review-dispatch .actions > .btn {
     min-height: 52px;
     justify-content: center;
-    border-radius: 12px;
+    border-radius: var(--corner-button);
   }
 
   .review-merge-stack .actions > .btn.primary,
@@ -3840,7 +3816,7 @@ button.findings-label {
   height: calc(var(--vh, 100dvh) * 0.58);
   display: flex;
   flex-direction: column;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
   border-top: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--elev-2);
@@ -3874,7 +3850,7 @@ button.findings-label {
 .rs-grabber > span {
   width: 36px;
   height: 5px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--line-2);
 }
 
@@ -3924,7 +3900,7 @@ button.findings-label {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--accent-strong);
   color: var(--accent-ink);
   font-size: var(--type-11);
@@ -3942,7 +3918,7 @@ button.findings-label {
   display: grid;
   gap: 10px;
   padding: 12px;
-  border-radius: 16px;
+  border-radius: var(--corner-sheet);
   border: 1px solid transparent;
   /* Nearly opaque: the layer's own bar sits right under it. */
   background: color-mix(in srgb, var(--raised) 94%, transparent);
@@ -3983,7 +3959,7 @@ button.findings-label {
 .pick-bar-touch .ptb-actions .btn {
   justify-content: center;
   min-height: 48px;
-  border-radius: 12px;
+  border-radius: var(--corner-button);
 }
 
 /* A finger needs the full 44px on Discuss and on a file's button. */
@@ -4002,7 +3978,7 @@ button.findings-label {
 
 .stack-card-wrap {
   display: grid;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--border);
   background: var(--surface);
   overflow: hidden;
@@ -4037,7 +4013,7 @@ button.findings-label {
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: var(--type-11);
   font-weight: 600;
   background: color-mix(in srgb, var(--text) 7%, transparent);
@@ -4081,7 +4057,7 @@ button.findings-label {
   gap: 6px;
   max-width: 65%;
   padding: 4px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid transparent;
   background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--text);
@@ -4102,7 +4078,7 @@ button.findings-label {
 .dot-mini {
   width: 6px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   flex: none;
 }
 
@@ -4194,7 +4170,6 @@ button.findings-label {
   transition: opacity var(--dur-fade) ease;
 }
 
-
 /* Rejecting a layer: what you want for it, one of three. */
 .review-reject .reject-choices {
   display: grid;
@@ -4206,7 +4181,7 @@ button.findings-label {
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-row);
   border: 1px solid var(--border);
   cursor: pointer;
 }
@@ -4246,7 +4221,7 @@ button.findings-label {
   .review-reject .actions > .btn {
     min-height: 52px;
     justify-content: center;
-    border-radius: 12px;
+    border-radius: var(--corner-button);
     font-size: var(--type-17);
   }
 
@@ -4264,12 +4239,12 @@ button.findings-label {
 .review-composer-box {
   display: grid;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--corner-composer);
   background: var(--sunken);
 }
 
 .review-composer-box:focus-within {
-  border-color: var(--accent);
+  border-color: var(--faint);
 }
 
 .review-composer-box.listening {
@@ -4356,7 +4331,7 @@ button.findings-label {
   margin: 12px 0 10px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   background: var(--surface);
 }
 
@@ -4432,7 +4407,7 @@ button.findings-label {
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid color-mix(in srgb, var(--label) 55%, transparent);
   background: color-mix(in srgb, var(--label) 16%, transparent);
   color: var(--text);
@@ -4468,7 +4443,7 @@ button.findings-label {
   gap: 6px;
   padding: 3px 9px 3px 6px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--corner-mark);
   background: var(--raised);
   color: var(--text);
   font: inherit;
@@ -4578,7 +4553,7 @@ button.findings-label {
   gap: 8px;
   padding: 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-row);
   background: none;
   color: var(--text);
   font: inherit;
@@ -4657,7 +4632,7 @@ button.findings-label {
 .talk-item {
   padding: 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   background: var(--surface);
   font-size: var(--type-14);
   line-height: 1.55;
@@ -4710,7 +4685,7 @@ button.findings-label {
 
 .thread-state {
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: var(--type-12);
   font-weight: 600;
 }
@@ -4736,7 +4711,7 @@ button.findings-label {
 .bot-tag,
 .src-tag {
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line-2);
   font-size: var(--type-11);
   font-weight: 500;
@@ -4863,7 +4838,7 @@ button.findings-label {
   margin: 0 0 16px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   background: var(--surface);
 }
 
@@ -4897,7 +4872,7 @@ button.findings-label {
   place-items: center;
   padding: 0 2px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-mark);
   font-size: var(--type-11);
   font-weight: 600;
   color: var(--text);
@@ -4959,7 +4934,7 @@ button.findings-label {
   gap: 2px 10px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner-block);
   cursor: pointer;
 }
 
@@ -5025,7 +5000,7 @@ button.findings-label {
   gap: 10px;
   margin: 12px 0;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
   background: color-mix(in srgb, var(--danger) 8%, var(--surface));
   color: var(--text);
@@ -5111,7 +5086,7 @@ button.findings-label {
 }
 
 .review-diff .dl.pickable:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 
@@ -5196,7 +5171,7 @@ button.findings-label {
   min-height: 40px;
   padding: 6px 4px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-row);
   background: none;
   color: var(--text);
   font-size: var(--type-14);
@@ -5247,7 +5222,7 @@ button.findings-label {
   width: 64px;
   height: 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   overflow: hidden;
   appearance: none;
   background: var(--line-2);
@@ -5335,7 +5310,7 @@ button.findings-label {
 
 .arch-parts li {
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--sunken);
   font-size: var(--type-12);
 }
@@ -5359,7 +5334,7 @@ button.findings-label {
 .arch-diagram {
   margin: 0;
   overflow: auto;
-  border-radius: 12px;
+  border-radius: var(--corner-code);
   background: color-mix(in srgb, var(--sunken) 60%, transparent);
 }
 
@@ -5422,7 +5397,7 @@ button.findings-label {
   gap: 1px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--corner-block);
   background: var(--raised);
   color: var(--text);
   text-align: left;
@@ -5502,7 +5477,7 @@ button.findings-label {
   flex-direction: column;
   gap: 6px;
   padding: 10px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   background: color-mix(in srgb, var(--sunken) 50%, transparent);
 }
 
@@ -5522,7 +5497,7 @@ button.findings-label {
 .arch-certainty {
   flex: none;
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: var(--type-11);
   font-weight: 600;
 }
@@ -5550,7 +5525,7 @@ button.findings-label {
   align-items: center;
   padding: 2px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-mark);
   background: var(--surface);
   color: var(--text);
   font-size: var(--type-11);
@@ -5652,7 +5627,7 @@ button.findings-label {
 .layer-strip .ls-seg > span {
   width: 100%;
   height: 6px;
-  border-radius: 2px;
+  border-radius: var(--corner-mark);
   background: var(--faint);
   opacity: 0.45;
 }
@@ -5675,9 +5650,9 @@ button.findings-label {
 }
 
 .layer-strip .ls-seg:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
 }
 
 .layer-strip .ls-line {
@@ -5712,7 +5687,7 @@ button.findings-label {
   gap: 2px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-icon);
   background: none;
   color: var(--text);
   font: inherit;

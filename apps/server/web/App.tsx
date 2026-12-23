@@ -2,6 +2,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
 import { lazyRetry } from './hostReach.ts';
+import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { catalogOf } from './presets.ts';
 import { ResumeContext } from './recent.ts';
@@ -48,14 +49,14 @@ import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from
 import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
-import { HandoffOffer } from './Handoff.tsx';
+import { HandoffContext, type Handoff } from './Handoff.tsx';
 import { Workspace, focusPaneNow } from './Workspace.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
-import { API_VERSION } from './api.ts';
+import { API_VERSION, askMovedOn } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError } from './ask.tsx';
@@ -73,7 +74,7 @@ import { Sheet } from './sheet.tsx';
 import { trackViewport } from './viewport.ts';
 import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
-import { statusWord } from './status.ts';
+import { statusWord, needsYou } from './status.ts';
 import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
@@ -98,7 +99,7 @@ const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => 
 const ReviewPage = lazyRetry(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyRetry(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
 const UsageView = lazyRetry(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
-const NotesView = lazyRetry(() => import('./NotesView.tsx').then((m) => ({ default: m.NotesView })));
+const NotesView = lazyRetry(() => withGuiStyles(import('./NotesView.tsx')).then((m) => ({ default: m.NotesView })));
 const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
@@ -1150,30 +1151,22 @@ export function App({ onLock }: { onLock: () => void }) {
       document.removeEventListener('visibilitychange', report);
     };
   }, [onScreen, !!state]);
-  // …and offer the one another device was on last, for a quarter of an hour.
+  // …and mark the one another device was on last, for a quarter of an hour (Handoff.tsx).
   const [handoffSeen, setHandoffSeen] = useState(0);
   const lastFocus = state?.focus;
-  const handoffWin =
+  const continues =
     lastFocus && lastFocus.client !== CLIENT_ID && lastFocus.at !== handoffSeen && Date.now() - lastFocus.at < 15 * 60_000 && !visibleKeys.includes(lastFocus.key)
-      ? (state?.windows.find((w) => w.key === lastFocus.key) ?? null)
+      ? lastFocus
       : null;
-  const handoff = handoffWin && lastFocus && (
-    <HandoffOffer
-      w={handoffWin}
-      device={lastFocus.device}
-      at={lastFocus.at}
-      onOpen={() => {
-        setHandoffSeen(lastFocus.at);
-        open(handoffWin.key);
-      }}
-      onDismiss={() => setHandoffSeen(lastFocus.at)}
-    />
+  const handoff = useMemo<Handoff | null>(
+    () => (continues ? { key: continues.key, device: continues.device, dismiss: () => setHandoffSeen(continues.at) } : null),
+    [continues?.key, continues?.device, continues?.at],
   );
 
   const current = state?.windows.find((w) => w.key === selected) ?? null;
   // The tab's title says where you are ("Inbox · ah", a session's own title), after how many
-  // sessions need you; a screen reader reads it as the page's name.
-  const waitingCount = state?.windows.filter((w) => w.status === 'waiting').length ?? 0;
+  // things need you, the one count the sidebar, the tab bar and the Inbox show too (status.ts); a screen reader reads it as the page's name.
+  const waitingCount = needsYou(state);
   const where = current?.title ?? (inboxSearch.open ? 'Search' : PAGE_TITLE[page] ?? 'ah');
   useEffect(() => {
     document.title = `${waitingCount ? `(${waitingCount}) ` : ''}${where === 'ah' ? 'ah' : `${where} · ah`}`;
@@ -1214,11 +1207,11 @@ export function App({ onLock }: { onLock: () => void }) {
 
   async function answer(w: Win, a: 'approve' | 'deny') {
     try {
-      await clientFor(w.host).answer(w.uid, a);
+      await clientFor(w.host).answer(w.uid, a, w.askId);
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
-      void showError(e, "Couldn't answer");
+      if (!askMovedOn(e)) void showError(e, "Couldn't answer");
     }
     refresh(w.host);
   }
@@ -1327,7 +1320,6 @@ export function App({ onLock }: { onLock: () => void }) {
     }
   }
 
-  const waiting = state?.windows.filter((w) => w.status === 'waiting').length ?? 0;
   const forget = async (h: HistoryItem) => {
     await clientFor(h.host)
       .forget(h.ref)
@@ -1488,6 +1480,7 @@ export function App({ onLock }: { onLock: () => void }) {
         <Inbox
           state={state}
           narrow={narrow}
+          sidebar={!narrow && !tight && sideOpen}
           groupBy={inboxGroup}
           setGroupBy={setInboxGroup}
           project={inboxProject}
@@ -1504,10 +1497,8 @@ export function App({ onLock }: { onLock: () => void }) {
           hostHome={(h) => hostState(h)?.home ?? state.home}
           hostStateFor={(h) => hostState(h)}
           onSettings={() => go({ page: 'settings', selected: null })}
-          onNotes={() => go({ page: 'notes', selected: null })}
           onOpenNote={openNote}
           onReview={openReview}
-          handoff={narrow ? handoff : null}
           onResume={(h) => resume(h.host, h.ref)}
           onOpenHistory={(h) => open(keyFor(h.host, h.ref))}
           search={inboxSearch}
@@ -1523,7 +1514,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
       {narrow && (
         <>
-          <TabBar shown={tab} badges={{ inbox: waiting, review: state.review?.alerts.length ?? 0 }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
+          <TabBar shown={tab} badges={{ inbox: waitingCount }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
           <input ref={searchProxy} className="search-proxy" aria-hidden tabIndex={-1} />
         </>
       )}
@@ -1569,11 +1560,11 @@ export function App({ onLock }: { onLock: () => void }) {
           onWorkspace={switchWorkspace}
           state={state}
           error={error}
-          page={page}
-          selected={focusKey ?? selected}
+          page={creating ? null : page}
+          selected={creating ? null : (focusKey ?? selected)}
+          starting={!!creating}
           visibleKeys={visibleKeys}
           device={deviceName()}
-          handoff={handoff}
           onCollapse={tight ? () => setSideOver(false) : toggleSide}
           onPage={over(showPage)}
           onSelect={over(open)}
@@ -1650,6 +1641,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
+    <HandoffContext.Provider value={handoff}>
     <SessionActionsContext.Provider value={sessionActions}>
     <div
       className={`app ${narrow ? 'narrow' : ''} ${book && sideOpen ? 'book' : ''}`}
@@ -2033,6 +2025,7 @@ export function App({ onLock }: { onLock: () => void }) {
       </Suspense>
     </div>
     </SessionActionsContext.Provider>
+    </HandoffContext.Provider>
     </ReviewContext.Provider>
     </ResumeContext.Provider>
     </HostFeaturesContext.Provider>

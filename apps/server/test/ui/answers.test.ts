@@ -84,19 +84,25 @@ async function open(steps: 'hidden' | 'shown') {
   return { page, errors };
 }
 
-test('steps hidden: the read folds to one line, the questions you answered stay with your answers', { skip, timeout: 60_000 }, async () => {
+test('steps hidden: the read folds to one line, and what you answered is a line of its own', { skip, timeout: 60_000 }, async () => {
   const { page, errors } = await open('hidden');
-  await page.getByText('Answer: Warn, don’t block').waitFor({ timeout: 5_000 });
-  await page.getByText('Answer: Only ones ah created').waitFor({ timeout: 5_000 });
+  const asked = page.locator('.tool-head', { hasText: 'Asked:' });
+  await asked.waitFor({ timeout: 5_000 });
   // The fold counts the read alone; the question isn't a step inside it.
-  assert.deepEqual(await page.locator('.tool-fold').allInnerTexts().then((t) => t.map((s) => s.replace(/\s+/g, ' ').replace('›', '').trim())), ['1 step']);
+  assert.deepEqual(await page.locator('.tool-fold').allInnerTexts().then((t) => t.map((s) => s.replace(/\s+/g, ' ').replace('›', '').trim())), ['Read a file']);
   assert.deepEqual(errors, []);
 });
 
-test('steps shown: an answered question is open, its answers there without a click', { skip, timeout: 60_000 }, async () => {
+test('an answered question is one line of what you said; pressed, it shows what was asked and the options', { skip, timeout: 60_000 }, async () => {
   const { page, errors } = await open('shown');
+  const asked = page.locator('.tool-head', { hasText: 'Asked:' });
+  await asked.waitFor({ timeout: 5_000 });
+  assert.equal((await asked.innerText()).replace(/\s+/g, ' ').replace('›', '').trim(), 'Asked: Warn, don’t block, Only ones ah created');
+  assert.ok((await asked.boundingBox())!.height <= 36, 'one line');
+  assert.equal(await page.getByText('Answer: Warn, don’t block').count(), 0, 'folded');
+  assert.equal(await page.locator('.tool-fold').count(), 0);
+  await asked.click();
   await page.getByText('Answer: Warn, don’t block').waitFor({ timeout: 5_000 });
   await page.getByText('Answer: Only ones ah created').waitFor({ timeout: 5_000 });
-  assert.equal(await page.locator('.tool-fold').count(), 0);
   assert.deepEqual(errors, []);
 });

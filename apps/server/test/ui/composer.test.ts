@@ -179,12 +179,27 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
   for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['landscape', devices['iPhone 15 Pro landscape']], ['ipad', devices['iPad Pro 11']]] as const) {
     const { ctx, page, composer, input, errors } = await open(options);
     await input.fill('Keep this draft while choosing settings');
-    // Folded behind the grabber, as the app's: brought out, then opened.
-    await composer.getByRole('button', { name: 'Show session settings', exact: true }).tap();
-    // A chip opens its own page of the sheet; Back goes to the list of them.
-    await composer.getByRole('button', { name: /^Model:/ }).tap();
+    // Behind the box's one options button. On an upright phone a longer draft has the box's whole
+    // width, over its buttons; one line gives them its room, and the options are in the box's +.
+    if (name === 'phone') {
+      const at = (sel: string) => composer.locator(sel).evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; });
+      const [words, plus, box] = [await at('textarea'), await at('.composer-add'), (await composer.boundingBox())!];
+      assert.ok(words.bottom <= plus.top + 1, `the words are over the buttons: ${JSON.stringify({ words, plus })}`);
+      assert.ok(words.width >= box.width - 40, `and as wide as the box: ${words.width} of ${box.width}`);
+      await input.fill('Keep this');
+      assert.ok((await at('textarea')).bottom <= (await at('.composer-add')).top + 1, 'back under a line, it stays where it is');
+      await input.fill('');
+      await input.fill('Keep this');
+      assert.equal(await composer.locator('.composer-options-btn').isVisible(), false);
+      await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
+      await composer.getByRole('menuitem', { name: 'Session settings', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await input.fill('Keep this draft while choosing settings');
+    }
+    await composer.getByRole('button', { name: 'Session settings', exact: true }).tap();
+    // Each setting with what it's at; it opens its own page, and Back goes to the list of them.
     const sheet = page.getByRole('dialog', { name: 'Session settings', exact: true });
-    await sheet.waitFor();
+    await sheet.getByRole('button', { name: /^Model\s*\S/ }).tap();
     assert.equal(await sheet.locator('.sheet-title').innerText(), 'Model');
     await sheet.getByRole('button', { name: 'Back to Session settings' }).tap();
     await page.waitForFunction(() => document.querySelector('.composer-options .sheet-title')?.textContent === 'Session settings');
@@ -194,8 +209,8 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
     await sheet.screenshot(shots ? { path: join(shots, `${name}-settings-open.png`) } : {});
     const box = (await sheet.boundingBox())!;
     assert.ok(box.y > 0 && box.y + box.height <= page.viewportSize()!.height + 1, `sheet is bounded by the screen: ${JSON.stringify(box)}`);
-    await sheet.getByRole('button', { name: /^Reasoning effort/ }).tap();
-    assert.equal(await sheet.locator('.sheet-title').innerText(), 'Reasoning effort');
+    await sheet.getByRole('button', { name: /^Effort/ }).tap();
+    assert.equal(await sheet.locator('.sheet-title').innerText(), 'Effort');
     await sheet.getByRole('button', { name: 'Back to Session settings' }).tap();
     await page.waitForFunction(() => {
       const title = document.querySelector('.composer-options .sheet-title');
@@ -649,17 +664,31 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
     history = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/prompts');
   });
   await (await history).finished();
-  // The settings wait behind the grabber; the box's + holds Previous message (and ↑ still recalls).
+  // The settings are in the options button's menu; the box's + holds Previous message (and ↑ still recalls).
   assert.equal(await composer.locator('.tool-chip:visible').count(), 0);
-  await composer.getByRole('button', { name: 'Show session settings', exact: true }).click();
-  await until(async () => (await composer.locator('.tool-chip:visible').count()) === 3, 3000, 'the three settings');
+  await composer.getByRole('button', { name: 'Session settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Session settings', exact: true });
+  await until(async () => (await settings.locator('.composer-option-row').count()) === 3, 3000, 'the three settings');
   await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached' });
   await input.fill('Draft before history');
   await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
   await composer.getByRole('menuitem', { name: /^Previous message/ }).click();
   assert.notEqual(await input.inputValue(), 'Draft before history');
   await input.press('ArrowDown');
   assert.equal(await input.inputValue(), 'Draft before history');
+  // What was sent before is a page of the same menu; with words in the box it goes in beside them.
+  await input.fill('');
+  await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await composer.getByRole('menuitem', { name: 'Recent messages', exact: true }).click();
+  await composer.getByRole('menuitem', { name: 'Earlier prompt', exact: true }).first().click();
+  assert.equal(await input.inputValue(), 'Earlier prompt');
+  // And the agent's commands open as they do from "/".
+  await input.fill('');
+  await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await composer.getByRole('menuitem', { name: /^Agent commands/ }).click();
+  assert.equal(await input.inputValue(), '/');
+  assert.equal(await input.evaluate((el) => el === document.activeElement), true);
   await input.fill('Desktop keyboard send');
   const response = page.waitForResponse((r) => /\/send$/.test(r.url()) && r.request().method() === 'POST');
   await input.press('Enter');
@@ -672,10 +701,9 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
 
 // The app's ComposerBox: one slim field of glass, + in its leading corner and the microphone and
 // Send in its trailing one, centred on a line of text (on the last line of a longer one); Send
-// only once there's something to send; the settings folded behind the grabber, floating over
-// the conversation when brought out, the box staying where it is.
+// only once there's something to send; the settings in one menu over the box, which stays where it is.
 for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15 Pro']], ['ipad', devices['iPad Pro 11']]] as const) {
-  test(`${name}: the box is one slim field of glass, its controls in its corners on the text's line, Send only with something to send, the settings behind the grabber`, { skip, timeout: 60_000 }, async () => {
+  test(`${name}: the box is one slim field of glass, its controls in its corners on the text's line, Send only with something to send, the settings in one menu`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, composer, input, errors } = await open(options);
     const touch = name !== 'desktop';
     const press = (l: import('playwright-core').Locator) => (touch ? l.tap() : l.click());
@@ -685,8 +713,11 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     const corner = composer.locator('.composer-actions');
     const send = composer.getByRole('button', { name: 'Send', exact: true });
 
+    // Who it goes to, and nothing else (once an earlier test's turn has ended: until then it's "Add to the queue").
+    await composer.getByPlaceholder(/^Message [\w ]+$/).waitFor();
+    assert.equal(await composer.getByRole('button', { name: 'Session settings', exact: true }).count(), 1);
     const rest = await at(composer);
-    assert.ok(rest.height <= 54, `a line's box is slim: ${rest.height}`);
+    assert.equal(rest.height, touch ? 56 : 48, `a line's box is slim: ${rest.height}`);
     const field = await at(input);
     for (const [what, b] of [['+', await at(add)], ['the trailing corner', await at(corner)]] as const) {
       assert.ok(Math.abs(middle(b) - middle(rest)) <= 2, `${what} is centred in a one-line box: ${middle(b)} vs ${middle(rest)}`);
@@ -694,37 +725,41 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     assert.ok((await at(add)).x + (await at(add)).width <= field.x + 1 && (await at(corner)).x >= field.x + field.width - 1, 'the text sits between the corners');
     assert.equal(await send.count(), 0, 'nothing to send: no Send');
     assert.equal(await composer.locator('.tool-chip:visible, .composer-model:visible').count(), 0, 'the settings are not in the box');
-    assert.match(await composer.evaluate((el) => getComputedStyle(el).backdropFilter + getComputedStyle(el, '::before').backdropFilter), /blur\(/, 'the box is glass');
+    const flat = await composer.evaluate((el) => (({ backgroundImage, borderTopWidth, boxShadow, borderTopLeftRadius }) => ({ backgroundImage, borderTopWidth, boxShadow, radius: parseFloat(borderTopLeftRadius) }))(getComputedStyle(el)));
+    assert.deepEqual({ ...flat, radius: flat.radius >= rest.height / 2 }, { backgroundImage: 'none', borderTopWidth: '0px', boxShadow: 'none', radius: true }, 'one flat fill, a capsule while it is one line');
 
     await input.fill('Hi');
     await send.waitFor();
     // Measured at rest, not as it comes up.
     await send.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
     const line = await at(composer);
-    assert.ok(line.height <= 54, `with Send it's as slim: ${line.height}`);
+    assert.equal(line.height, touch ? 56 : 48, `with Send it's as slim: ${line.height}`);
     assert.ok(Math.abs(middle(await at(send)) - middle(line)) <= 2, 'Send comes up in the corner, on the line');
     const disc = await send.evaluate((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { w: r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), clip: cs.backgroundClip }; });
-    assert.ok(Math.abs(disc.w - 32) <= 1 && disc.clip === 'content-box', `Send is the app's 32px disc in a full touch target: ${JSON.stringify(disc)}`);
+    assert.ok(Math.abs(disc.w - 32) <= 1 && disc.clip === 'content-box', `Send is a 32px disc, in a full touch target for a finger: ${JSON.stringify(disc)}`);
 
     await input.fill('One\nTwo\nThree\nFour');
     const tall = await at(composer);
     assert.ok(tall.height > 90, `it grows with its lines: ${tall.height}`);
     const last = await input.evaluate((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.lineHeight) / 2; });
     for (const [what, b] of [['+', await at(add)], ['Send', await at(send)]] as const) {
-      assert.ok(Math.abs(middle(b) - last) <= 3, `${what} rides the last line: ${middle(b)} vs ${last}`);
+      // An upright phone's buttons are a row of their own under the words; elsewhere they're on the last line.
+      if (name === 'phone') assert.ok(b.y > last, `${what} is under the last line: ${b.y} vs ${last}`);
+      else assert.ok(Math.abs(middle(b) - last) <= 3, `${what} rides the last line: ${middle(b)} vs ${last}`);
     }
 
     // The settings: out of the way until asked for, then over the conversation, the box unmoved.
-    await press(composer.getByRole('button', { name: 'Show session settings', exact: true }));
-    const tray = page.getByRole('group', { name: 'Session settings', exact: true });
-    await tray.waitFor();
-    const trayBox = await at(tray);
-    assert.ok(trayBox.y + trayBox.height <= tall.y + 1, 'the settings float above the box');
+    await press(composer.getByRole('button', { name: 'Session settings', exact: true }));
+    const menu = page.getByRole('dialog', { name: 'Session settings', exact: true });
+    await menu.waitFor();
+    await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
+    const menuBox = await at(menu);
+    if (name !== 'phone') assert.ok(menuBox.y + menuBox.height <= (await at(corner)).y + 1, 'the menu is over its button, not on it');
     assert.equal((await at(composer)).y, tall.y, 'and the box stays where it is');
-    for (const setting of [/^Model/, /^Effort/, /^Permissions/]) assert.equal(await tray.getByRole('button', { name: setting }).count(), 1, `with what the session runs with: ${setting}`);
+    for (const setting of ['Model', 'Effort', 'Permissions']) assert.match((await menu.locator('.composer-option-row', { hasText: setting }).innerText()).replace(/\s+/g, ' '), new RegExp(`^${setting} \\S`), `with what the session runs with: ${setting}`);
     if (shots) await page.screenshot({ path: join(shots, `${name}-one-field-settings.png`) });
     await page.keyboard.press('Escape');
-    await tray.waitFor({ state: 'detached' });
+    await menu.waitFor({ state: 'detached' });
     assert.equal(await input.inputValue(), 'One\nTwo\nThree\nFour');
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -755,13 +790,64 @@ async function asIOSKeyboard(page: import('playwright-core').Page) {
   });
 }
 
+test('phone: a conversation opens on its end, and a table finding out whether it fits leaves it there', { skip, timeout: 60_000 }, async () => {
+  // More than a screen, whatever ran before. The last reply's table names a file: once the page knows it's
+  // there the name becomes a link, and the table is measured again with the conversation already on its end.
+  writeFileSync(join(ah.dir, 'files', 'table-notes.md'), 'notes for the table\n');
+  for (const text of ['Table one', 'Table two', 'Read @table-notes.md and `@table-notes.md` please']) {
+    ah.tmux('send-keys', '-t', 'it:', '-l', text);
+    ah.tmux('send-keys', '-t', 'it:', 'Enter');
+  }
+  await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=500`)).body.includes('Echoed **Read @table-notes.md'), 20_000, 'the replies');
+  const { ctx, page, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', (page) =>
+    page.addInitScript(() => {
+      // Where the conversation stands as a table begins to find out, and once it is laid out to be
+      // measured: the same call. What else changes in that draw (the working line goes as the
+      // agent finishes) has moved the page before the first of the two, and isn't the table's doing.
+      const w = window as unknown as { measured: number; moved: string[] };
+      w.measured = 0;
+      w.moved = [];
+      let before = 0;
+      const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
+      // The first thing it does, before it touches a rule: find its table.
+      const find = Element.prototype.querySelector;
+      Element.prototype.querySelector = function (this: Element, what: string) {
+        if (what === 'table' && this.classList.contains('md-table')) before = this.closest('.gui-scroll')?.scrollTop ?? 0;
+        return find.call(this, what);
+      } as typeof find;
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        ...width,
+        get(this: HTMLElement) {
+          const r = width.get!.call(this);
+          const feed = this.tagName === 'TABLE' && this.closest('.gui-scroll');
+          if (feed) {
+            w.measured++;
+            if (feed.scrollTop !== before) w.moved.push(`${before} to ${feed.scrollTop}`);
+          }
+          return r;
+        },
+      });
+    }),
+  );
+  await page.waitForFunction(() => (window as unknown as { measured: number }).measured > 0 && document.querySelector('.gui-scroll')!.scrollTop > 0, null, { timeout: 15_000 });
+  await page.waitForTimeout(700);
+  const seen = await page.evaluate(() => {
+    const el = document.querySelector('.gui-scroll')!;
+    const { measured, moved } = window as unknown as { measured: number; moved: string[] };
+    return { measured, moved, height: el.scrollHeight, short: el.scrollHeight - el.clientHeight - el.scrollTop };
+  });
+  assert.deepEqual(seen.moved, [], `measuring moves nothing (${JSON.stringify(seen)})`);
+  assert.ok(seen.short <= 1, `on its end (${JSON.stringify(seen)})`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('iPhone Safari: the box rides the keyboard up and down, the header stays, and the shell takes its height after', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', asIOSKeyboard);
   await page.locator('html[data-keyboard-ride-on]').waitFor({ state: 'attached', timeout: 10_000 });
-  // The whole conversation drawn, not its first part: one arriving later moves its foot, read
-  // below as the keyboard having left it somewhere else (CI, and main, now and then).
-  const lastSeq = (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=500`)).json().entries.at(-1).seq as number;
-  await page.locator(`.gui-feed [data-seq="${lastSeq}"]`).first().waitFor();
+  // The whole conversation drawn, its newest message and its oldest, before anything is measured.
+  const seqs = ((await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=500`)).json().entries as { seq: number; role?: string }[]).filter((e) => e.role === 'user' || e.role === 'assistant').map((e) => e.seq);
+  for (const seq of [seqs.at(-1), seqs[0]]) await page.locator(`.gui-feed [data-seq="${seq}"]`).first().waitFor({ state: 'attached' });
   await page.evaluate(() => localStorage.removeItem('ah.keyboardRide'));
   const keyboard = (h: number) => page.evaluate((h) => (window as unknown as { keyboard: (h: number) => void }).keyboard(h), h);
   // The slides: animations on .session-main's own parts (the box's, the conversation's).
@@ -898,7 +984,7 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     assert.ok(viewport.y < top.y + top.height, 'the actual feed extends behind the header');
     const field = (await composer.boundingBox())!;
     assert.ok(viewport.y + viewport.height > field.y + field.height - 1, 'the actual feed extends behind the composer');
-    assert.match(await composer.evaluate((el) => getComputedStyle(el, '::before').backdropFilter), /blur\(/);
+    assert.match(await composer.evaluate((el) => getComputedStyle(el).backgroundColor), /^(rgb\(|color\(srgb [\d. ]+\)$)/, 'and nothing of it shows through');
     // A reader's scroll (a wheel's turn with it): a script's alone keeps the feed on its end.
     await scroll.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); el.scrollTop = (el.scrollHeight - el.clientHeight) * .4; });
     await page.locator('.gui-latest').waitFor();
@@ -923,40 +1009,27 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     assert.ok(last.y + last.height <= (await dock.boundingBox())!.y, 'last message clears the composer');
     await input.fill('');
 
-    // Real lettering under the composer: the middle of the long reply's paragraph where the pixels
-    // are read. Scrolled to 40% of the feed, the composer sat over whatever the conversation had
-    // there, as often a reply's choice card, blank where it's read, with nothing to blur.
-    // A reader's scroll (a wheel's turn with it): a script's alone keeps the feed on its end.
-    const textBox = (await composer.boundingBox())!;
-    const prose = page.locator('.gui .msg.agent p', { hasText: 'Keep the conversation readable' }).last();
-    await prose.evaluate((p, y) => {
-      const r = p.getBoundingClientRect();
-      const scroller = p.closest('.gui-scroll')!;
-      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
-      scroller.scrollTop += r.top + r.height / 2 - y;
-    }, textBox.y + 20);
-    await page.locator('.gui-latest').waitFor();
-    const textPoints = Array.from({ length: 80 }, (_, i) => ({ x: textBox.x + textBox.width * .4 + (i % 20) * textBox.width * .025, y: textBox.y + 8 + Math.floor(i / 20) * 6 }));
-    const textBlurred = await readPixels(page, textPoints);
-    await composer.evaluate((el) => el.style.setProperty('--glass-blur', 'none'));
-    const textSharp = await readPixels(page, textPoints);
-    const textDelta = textBlurred.reduce((sum, rgb, i) => sum + rgb.reduce((s, n, channel) => s + Math.abs(n - textSharp[i][channel]), 0), 0) / (textPoints.length * 3);
-    assert.ok(textDelta > 1, `${name}: the real transcript's lettering is softened under the composer (pixel delta ${textDelta.toFixed(2)})`);
-    await composer.evaluate((el) => el.style.removeProperty('--glass-blur'));
-
     // A controlled paint probe in the REAL app tree catches ancestor captures
-    // or masks blocking blur. Preserve the transcript's layout, then restore it.
-    const probe = await page.addStyleTag({ content: '.gui-feed > * { visibility: hidden !important; } .gui-scroll { background: repeating-linear-gradient(90deg, #000 0 4px, #fff 4px 8px); }' });
+    // or masks blocking blur. The header's own words are sharp and no part of its glass.
+    // Preserve the transcript's layout, then restore it.
+    const probe = await page.addStyleTag({ content: '.gui-feed > *, .mobile-session-chrome > * { visibility: hidden !important; } .gui-scroll { background: repeating-linear-gradient(90deg, #000 0 4px, #fff 4px 8px); }' });
     const h = (await header.boundingBox())!;
     const c = (await composer.boundingBox())!;
-    const points = [{ x: h.x + h.width / 2, y: h.y + h.height - 4 }, { x: c.x + c.width / 2, y: c.y + 12 }];
-    const filtered = await readPixels(page, points);
+    // Across the header and the box, over several of the stripes each.
+    const across = (y: number, x: number) => Array.from({ length: 24 }, (_, i) => ({ x: x + i, y }));
+    const spread = (px: number[][]) => Math.max(...[0, 1, 2].map((channel) => Math.max(...px.map((rgb) => rgb[channel])) - Math.min(...px.map((rgb) => rgb[channel]))));
+    // Half-way down the header: at the glass's own edge Chromium's blur lets more through.
+    const under = across(h.y + h.height / 2, h.x + h.width / 2);
+    const filtered = spread(await readPixels(page, under));
+    const box = await readPixels(page, across(c.y + 6, c.x + c.width / 2));
     await header.evaluate((el) => el.style.setProperty('--glass-blur', 'none'));
-    await composer.evaluate((el) => el.style.setProperty('--glass-blur', 'none'));
-    const sharp = await readPixels(page, points);
-    for (let i = 0; i < points.length; i++) assert.ok(Math.max(...filtered[i].map((n, channel) => Math.abs(n - sharp[i][channel]))) >= 12, `${name}: ${i === 0 ? 'header' : 'composer'} blurs the real feed (${filtered[i]} vs ${sharp[i]})`);
+    const sharp = spread(await readPixels(page, under));
+    // However thick the glass: without its blur the stripes show through, with it they're gone.
+    assert.ok(sharp >= 12, `${name}: the feed is behind the header (its stripes differ by ${sharp})`);
+    assert.ok(filtered <= sharp / 4, `${name}: the header blurs the real feed (${filtered} left of ${sharp})`);
+    // The box is one flat colour: none of them comes through.
+    assert.ok(spread(box) <= 1, `${name}: nothing of the feed in the box (${box.join(' | ')})`);
     await header.evaluate((el) => el.style.removeProperty('--glass-blur'));
-    await composer.evaluate((el) => el.style.removeProperty('--glass-blur'));
     await probe.evaluate((el) => el.remove());
 
     if (name === 'phone') {
