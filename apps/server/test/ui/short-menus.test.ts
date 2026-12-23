@@ -218,7 +218,9 @@ test('a menu keeps its lines where they stood when it opened: one that comes mea
     await page.reload({ waitUntil: 'networkidle' });
     await more.tap();
     await into.waitFor();
-    assert.ok((await lines()).some((l) => l.startsWith('Forks')), `${device}: there the next time`);
+    // A phone has it in the menu, on whichever level; a wider screen may have it in the session's header instead.
+    if (device === 'phone') assert.ok((await menuEntries(page)).all.includes('Forks'), 'phone: there the next time');
+    else assert.ok((await lines()).some((l) => l.startsWith('Forks')) || (await page.getByRole('button', { name: /^Forks/ }).isVisible()), 'tablet: there the next time');
     await ctx.close();
   }
 });
