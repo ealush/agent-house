@@ -359,7 +359,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   of pictures, and code, scroll sideways.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says
   how it turned out with a mark before its title.
-- **An agent's choices** are plain rows, sent by a tap, and fold into the one you chose.
+- **An agent's choices** are buttons, as a request's answers are (DS-11), sent by a tap, and fold into the one
+  you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.
 
 ## DS-14 · The app's stack page: one rail — shipped

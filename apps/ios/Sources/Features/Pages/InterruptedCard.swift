@@ -30,7 +30,11 @@ struct InterruptedCard: View {
                         .ahQuiet()
                         .lineLimit(1).fixedSize()
                 }
-                .modifier(AnswerButton())
+                #if targetEnvironment(macCatalyst)
+                .buttonBorderShape(.roundedRectangle(radius: Corner.button))
+                #else
+                .buttonBorderShape(.capsule).controlSize(.large)
+                #endif
                 .disabled(busy)
             }
             .modifier(InboxTextEdge())

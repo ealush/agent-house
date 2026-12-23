@@ -1637,6 +1637,27 @@ struct DemoHost {
         _ = try await call("POST", "/api/focus", ["key": try await uid(title), "device": device, "client": "ui-tests-elsewhere"])
     }
 
+    /// A job's question put to you now; its run.
+    func question(_ title: String, options: [String]) async throws -> String {
+        let action: [String: Any] = ["kind": "decide", "title": title, "options": options, "freeText": true]
+        let job = try await call("POST", "/api/jobs", ["name": "UI tests", "trigger": ["kind": "manual"], "action": action]) as? [String: Any]
+        guard let id = job?["id"] as? String, let run = try await call("POST", "/api/jobs/\(id)/run", [:]) as? [String: Any], let asked = run["id"] as? String else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the question \(title) wasn't put"])
+        }
+        return asked
+    }
+
+    /// How a question was answered (`outcome`: its `decision`, and the `choice` or `answer`); nil until it is.
+    func decision(_ run: String) async throws -> [String: String]? {
+        let outcome = (try await call("GET", "/api/jobs/runs/\(run)") as? [String: Any])?["outcome"] as? [String: Any]
+        // Its `body` is the question's own text, not the answer.
+        return outcome?["decision"] == nil ? nil : outcome?.filter { ["decision", "choice", "answer"].contains($0.key) }.compactMapValues { $0 as? String }
+    }
+
+    func dismiss(_ run: String) async throws {
+        _ = try await call("POST", "/api/jobs/runs/\(run)/decide", ["approve": false])
+    }
+
     /// Nothing running and nothing queued.
     func reset(_ title: String) async throws {
         let uid = try await uid(title)

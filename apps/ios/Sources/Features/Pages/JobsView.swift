@@ -258,6 +258,7 @@ struct JobDecisionCard: View {
     @Environment(\.theme) private var theme
     @State private var expanded = false
     @State private var words = ""
+    @FocusState private var typing: Bool
 
     private var said: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
@@ -276,16 +277,18 @@ struct JobDecisionCard: View {
                 Image(systemName: "flag").font(MacCheck.on ? .system(size: 13, weight: .medium) : .system(size: 17)).foregroundStyle(MacCheck.on ? theme.text2 : theme.accent)
                     .frame(width: MacCheck.on ? 22 : InboxView.rowMark).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(decision.title).font(.ah(.headline)).foregroundStyle(theme.text)
+                    AskWords.text(decision.title, theme, style: .headline).font(.ah(.headline)).foregroundStyle(theme.text)
                     // On a Mac the title's tooltip says whose it is.
                     if !MacCheck.on { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 }
             }
             .help(MacCheck.on ? "From \(source)" : "")
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 if !decision.body.isEmpty {
-                    Text(expanded || decision.body.count <= 600 ? decision.body : String(decision.body.prefix(600)) + "…")
+                    AskWords.text(decision.body, theme, style: .callout, limit: expanded ? nil : 600)
                         .font(.ah(.callout)).foregroundStyle(theme.text2)
+                        // Whole: the list's first guess at the card's height cut it at one line.
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: 740, alignment: .leading)
                         .textSelection(.enabled)
                     if decision.body.count > 600 {
@@ -293,7 +296,12 @@ struct JobDecisionCard: View {
                             .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                     }
                 }
-                if decision.isQuestion { question } else { goAhead }
+                if decision.isQuestion {
+                    question
+                    dismiss
+                } else {
+                    goAhead
+                }
             }
             .modifier(InboxTextEdge())
             // A Mac's words share the page's edge; the flag hangs left of it.
@@ -305,55 +313,67 @@ struct JobDecisionCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private var question: some View {
-        // One under another: a label may be a sentence, and each is read whole.
-        ForEach(decision.options ?? [], id: \.self) { option in
-            Button { answer(.choice(option)) } label: {
-                Text(option).font(.ah(.callout)).foregroundStyle(theme.text)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(OptionRoom())
-            }
-            // Drawn here: the Mac's bordered style cuts a label off at one line.
-            .buttonStyle(ChoicePress())
-            .ahHover()
+    /// Not an answer: it closes the question. Small and quiet under the answers, as the other ways out are.
+    @ViewBuilder private var dismiss: some View {
+        let button = Button { answer(.approve(false)) } label: {
+            Text("Dismiss").frame(minHeight: MacCheck.on ? 28 : InboxView.answerRow).contentShape(Rectangle())
         }
-        if decision.freeText == true {
-            HStack(spacing: 8) {
-                TextField(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer", text: $words, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Your answer to \(decision.title)")
-                Button("Answer") { answer(.text(said)) }
-                    .ahFilled()
-                    .lineLimit(1).fixedSize()
-                    .disabled(said.isEmpty)
-            }
-        }
-        Button { answer(.approve(false)) } label: {
-            Text("Dismiss").frame(minHeight: InboxView.answerRow).contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless).tint(.primary)
         .accessibilityHint("Closes it without answering")
+        if MacCheck.on {
+            button.buttonStyle(.plain).font(.ah(.caption)).foregroundStyle(theme.muted)
+        } else {
+            button.modifier(AskSecondaryAction())
+        }
+    }
+
+    private var question: some View {
+        // One under another: a label may be a sentence, and each is read whole.
+        VStack(alignment: .leading, spacing: AnswerLayout.apart) {
+            ForEach(decision.options ?? [], id: \.self) { option in
+                Button { answer(.choice(option)) } label: {
+                    AskWords.text(option, theme).font(.ah(.body))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(AnswerStyle())
+            }
+            if decision.freeText == true {
+                HStack(alignment: .bottom, spacing: AnswerLayout.apart) {
+                    AnswerField(focus: { typing = true }) {
+                        TextField("Your answer", text: $words, prompt: Text(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer").foregroundStyle(theme.answer(\.hint)), axis: .vertical)
+                            .lineLimit(1...4)
+                            .font(.ah(.body))
+                            .focused($typing)
+                            .accessibilityLabel("Your answer to \(decision.title)")
+                    }
+                    if !said.isEmpty {
+                        Button { answer(.text(said)) } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
+                            .buttonStyle(AnswerStyle(look: .filled, centered: true))
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.snappy(duration: 0.18), value: said.isEmpty)
+            }
+        }
+        .frame(maxWidth: AnswerLayout.column, alignment: .leading)
     }
 
     private var goAhead: some View {
         // Side by side where both read whole, else one under the other (the largest text sizes).
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { yesAndNo }
-            VStack(alignment: .leading, spacing: ChoiceSpace.spacing) { yesAndNo }
+            HStack(spacing: AnswerLayout.apart) { yesAndNo }
+            VStack(alignment: .leading, spacing: AnswerLayout.apart) { yesAndNo }
         }
-        .modifier(AnswerButton())
-        .frame(maxWidth: answerColumn, alignment: .leading)
+        .frame(maxWidth: AnswerLayout.column, alignment: .leading)
     }
 
     @ViewBuilder private var yesAndNo: some View {
         // Across a phone's card, as wide as their words beside a sidebar.
         let phone = UIDevice.current.userInterfaceIdiom == .phone
         Button { answer(.approve(true)) } label: { Text("Go Ahead").fontWeight(.semibold).lineLimit(1).frame(maxWidth: phone ? .infinity : nil) }
-            .ahFilled()
+            .buttonStyle(AnswerStyle(look: .filled, centered: true))
         Button { answer(.approve(false)) } label: { Text("Stop Here").lineLimit(1).frame(maxWidth: phone ? .infinity : nil) }
-            .ahQuiet()
+            .buttonStyle(AnswerStyle(centered: true))
     }
 }
 
@@ -860,19 +880,6 @@ struct JobEditor: View {
             let result: JobDTO? = if let job { await model.update(job.id, draft) } else { await model.create(draft) }
             if let result { done(result) }
             saving = false
-        }
-    }
-}
-
-/// The room of an answer in a job's question: on a Mac a 36 pt row in a column of at most 480,
-/// its words on the question's edge and its lit ground reaching past them.
-private struct OptionRoom: ViewModifier {
-    func body(content: Content) -> some View {
-        if MacCheck.on {
-            content.padding(.horizontal, 10).frame(maxWidth: 480, minHeight: 36, alignment: .leading)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.leading, -10)
-        } else {
-            content.modifier(ChoiceSpace())
         }
     }
 }
