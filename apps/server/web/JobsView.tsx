@@ -7,6 +7,7 @@ import { errorText } from './errors.ts';
 import { JobEditor, editable } from './JobEditor.tsx';
 import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
+import { useSteady } from './standing.ts';
 import { EmptyState, Loading } from './states.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
 
@@ -90,6 +91,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
     ...(j.state === 'paused' ? [{ label: 'Resume', icon: 'reload' as const, run: () => act(j.id, 'resume') }] : ['scheduled', 'waiting'].includes(j.state) ? [{ label: 'Pause', icon: 'stop' as const, run: () => act(j.id, 'pause') }] : []),
   ];
   const waiting = state.jobs?.waiting ?? [];
+  const steady = useSteady(waiting.map((d) => d.runId));
   const uncertain = state.jobs?.uncertain ?? [];
 
   return (
@@ -112,7 +114,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
           <h2 className="section-label waiting first">
             Needs your decision <span className="count">{waiting.length}</span>
           </h2>
-          <div className="cards">
+          <div className="cards" {...steady}>
             {waiting.map((d) => (
               <DecisionCard key={d.runId} d={d} client={client} onDone={reload} />
             ))}

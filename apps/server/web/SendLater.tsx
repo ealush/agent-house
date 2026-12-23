@@ -6,6 +6,7 @@ import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { laterChoices, laterInput, sendLaterRequest } from './sendLater.ts';
+import { timeFmt } from './dates.ts';
 
 export function SendLater({ client, uid, title, onClose }: { client: HostApi; uid: string; title: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -32,7 +33,7 @@ export function SendLater({ client, uid, title, onClose }: { client: HostApi; ui
     setError(null);
     try {
       await client.createJob(sendLaterRequest(uid, title, text, at));
-      window.dispatchEvent(new CustomEvent('ah:toast', { detail: `Will send ${new Date(at * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` }));
+      window.dispatchEvent(new CustomEvent('ah:toast', { detail: `Will send ${timeFmt({ weekday: 'short' }).format(at * 1000)}` }));
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -61,7 +62,7 @@ export function SendLater({ client, uid, title, onClose }: { client: HostApi; ui
             ))}
           </div>
           {pick === 'custom' && <input type="datetime-local" aria-label="Date and time" value={custom} onChange={(e) => setCustom(e.target.value)} />}
-          {at > 0 && <small className="hint">{new Date(at * 1000).toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small>}
+          {at > 0 && <small className="hint">{timeFmt({ weekday: 'long', month: 'short', day: 'numeric' }).format(at * 1000)}</small>}
         </div>
         {error && (
           <p className="form-error" role="alert">
