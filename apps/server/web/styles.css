@@ -745,6 +745,29 @@ kbd {
   color: var(--muted);
 }
 
+/* A session on another machine: which one, quiet, before its state. */
+.side-machine {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  color: var(--muted);
+}
+
+/* One that can't be reached: dimmed, and "Offline" says why. */
+:is(.side-session, .row).away {
+  color: var(--muted);
+}
+:is(.side-session, .row).away :is(.name, .title) {
+  color: var(--muted);
+}
+:is(.side-session, .row).away .chip {
+  opacity: 0.55;
+}
+
 .side-foot {
   display: flex;
   align-items: center;
@@ -5500,14 +5523,14 @@ a.btn {
   display: inline-flex;
 }
 
-.side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .from-device) {
+.side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
 /* The actions take the model's place, like History's times, so the title
    keeps its width under the pointer. */
-:where(:root:not([data-touch])) .side-row:hover :is(.side-model, .from-device),
-.side-row:focus-within :is(.side-model, .from-device) {
+:where(:root:not([data-touch])) .side-row:hover :is(.side-model, .side-machine, .from-device),
+.side-row:focus-within :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
