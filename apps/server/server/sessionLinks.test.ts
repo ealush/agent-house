@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { linkHints, withoutLinkHints, isLinkHint } from './sessionLinks.ts';
-import { needleFor } from './feed/landed.ts';
+import { linesFor } from './feed/landed.ts';
 import { ADAPTERS } from './feed/feed.ts';
 
 const titles: Record<string, string> = { abcd1234: 'Rust migration plan' };
@@ -29,8 +29,8 @@ test('the line is the agent’s to read: messages read back without it, and deli
   assert.equal(withoutLinkHints(sent), typed);
   assert.ok(isLinkHint(sent.split('\n').at(-1)!));
   assert.equal(withoutLinkHints('a message\n\n[ah: something else]'), 'a message\n\n[ah: something else]', 'only its own lines');
-  // The longest line would be the hint: the needle comes from what was typed.
-  assert.equal(needleFor(sent), needleFor(typed));
+  // Never the hint: what's looked for comes from what was typed.
+  assert.deepEqual(linesFor(sent), linesFor(typed));
   // A transcript's user message, as every list and bubble reads it.
   const line = { type: 'user', uuid: 'u1', timestamp: new Date().toISOString(), message: { role: 'user', content: sent } };
   const entry = ADAPTERS.claude(line, 1)!;
