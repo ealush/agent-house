@@ -378,7 +378,7 @@ export class Auth {
       throw new AuthError(400, 'missing origin');
     }
     // WebAuthn needs a domain (not an IP) on https, or localhost.
-    if (/^[\d.]+$/.test(host) || host.includes(':')) throw new AuthError(400, 'Passkeys need a domain name — open ah through its https://….ts.net address.');
+    if (/^[\d.]+$/.test(host) || host.includes(':')) throw new AuthError(400, 'Passkeys need a name, not an IP. Open ah at http://localhost on its own machine, or at its https://….ts.net address.');
     if (!origin.startsWith('https://') && host !== 'localhost') throw new AuthError(400, 'Passkeys need https.');
     return { origin, rpID: host };
   }

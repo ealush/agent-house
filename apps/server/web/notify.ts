@@ -107,7 +107,7 @@ export async function enablePush(choice: PushChoice): Promise<void> {
   const events = { waiting: choice.waiting, done: choice.done };
   const preview = choice.preview ?? 'full';
   const reg = registerWorker();
-  if (!reg) throw new Error('Push needs HTTPS (pnpm serve) and, on iPhone/iPad, the home-screen app.');
+  if (!reg) throw new Error('Push needs HTTPS (ah’s https://….ts.net address) and, on iPhone/iPad, the home-screen app.');
   // Asked first, while the tap that asked is still the browser's to honour (WebKit drops it across an await).
   if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site.');
   const { key } = await (await fetch('/api/push/key')).json();

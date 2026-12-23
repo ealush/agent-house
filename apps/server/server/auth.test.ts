@@ -37,7 +37,7 @@ test('setup codes: single use, normalized, required to enroll', async () => {
   const { options } = await auth.registrationOptions(req(), null, code.toLowerCase().replace('-', ' '));
   assert.equal(options.rp.id, 'box.tail.ts.net');
   assert.equal(options.authenticatorSelection?.userVerification, 'required');
-  await assert.rejects(auth.registrationOptions(req({ origin: 'http://100.1.2.3:7681' }), null, code), /domain name/);
+  await assert.rejects(auth.registrationOptions(req({ origin: 'http://100.1.2.3:7681' }), null, code), /need a name, not an IP/);
 });
 
 test('master password: scrypt, wrong password counts toward throttling', async () => {

@@ -26,7 +26,10 @@ import {
   shellLine,
 } from '../server/cliHelpers.ts';
 import { asksHelp } from './serves.js';
+import { fileURLToPath } from 'node:url';
 
+/** The entry point to link as `ah`: the repository's own. */
+const AH = fileURLToPath(new URL('../../../bin/ah.js', import.meta.url));
 const STATE = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
 /** Written 0600 by the running server; proves we're on the host as its user. */
 function localToken() {
@@ -672,7 +675,7 @@ export async function run(cmd, args) {
       const { hooksStatus } = await import('../server/hooks.ts');
       const hooked = hooksStatus();
       const todo = [
-        ...(isExecutableOnPath('ah', process.env.PATH ?? '') ? [] : ['No `ah` on your PATH: agents here can use it only through their ah tools, not in a shell. `pnpm link --global` in its checkout puts it there.']),
+        ...(isExecutableOnPath('ah', process.env.PATH ?? '') ? [] : ['No `ah` on your PATH: agents here can use it only through their ah tools, not in a shell. Link it into a folder that is: ln -s ' + AH + ' ~/.local/bin/ah']),
         ...((hooked.claude.wired || !isExecutableOnPath('claude', process.env.PATH ?? '')) && (hooked.codex.wired || !isExecutableOnPath('codex', process.env.PATH ?? '')) ? [] : ['Agents here don\'t tell ah when they start and stop, so it reads that off their screens, later and less exactly. `ah hooks install` on this machine has them tell it.']),
       ];
       return console.log(`joined ${joined.hub} as ${joined.name}. Sessions from it may start in:\n${joined.roots.map((r) => `  ${r}`).join('\n')}\nStart it with \`ah serve\` (or restart it).${todo.map((t) => `\n\n${t}`).join('')}`);
@@ -2270,7 +2273,14 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const cmd = off ? ['serve', '--https=443', 'off'] : ['serve', '--bg', '--https=443', `http://127.0.0.1:${PORT}`];
       console.log(`$ tailscale ${cmd.join(' ')}`);
       const r = spawnSync('tailscale', cmd, { stdio: 'inherit' });
-      if (r.status !== 0) fail('tailscale serve failed (is Serve enabled on your tailnet? the command above prints a link if not)');
+      if (r.error?.code === 'ENOENT') {
+        fail(`there is no \`tailscale\` command here. ${process.platform === 'darwin' ? 'Install Tailscale from https://tailscale.com/download, then in its Settings turn on CLI integration' : 'Install Tailscale (https://tailscale.com/download) and sign in with `sudo tailscale up`'}, then run this again.`);
+      }
+      if (r.status !== 0) {
+        fail(`tailscale serve failed; what it said is above.
+  A link: open it to turn on Serve and HTTPS for your tailnet, then run this again.
+  Logged out or stopped: sign in${process.platform === 'linux' ? ' with `sudo tailscale up`' : ' from the Tailscale app'}.${process.platform === 'linux' ? '\n  Access denied: run `sudo tailscale set --operator=$USER` once, then run this again.' : ''}`);
+      }
       if (!off) spawnSync('tailscale', ['serve', 'status'], { stdio: 'inherit' });
       return;
     }

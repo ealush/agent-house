@@ -25,10 +25,14 @@ final class HostsUITests: XCTestCase {
 
         machine.tap()
         let test = app.buttons["machine-test"].firstMatch
-        XCTAssertTrue(test.waitForExistence(timeout: 5), "\(name)’s page")
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 5), "\(name)’s page")
+        // Its status, agents and folders come first: on a phone the buttons can be under the edge,
+        // where a list hasn't made them yet.
+        scroll(app, to: test, "Test Connection")
         test.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Answered in '")).firstMatch.waitForExistence(timeout: 8), "it answered")
         let drain = app.buttons["machine-drain"].firstMatch
+        scroll(app, to: drain, "Pause New Sessions")
         XCTAssertEqual(drain.label, "Pause New Sessions")
         drain.tap()
         XCTAssertTrue(app.buttons["Take Sessions Again"].waitForExistence(timeout: 8), "paused")
@@ -36,11 +40,17 @@ final class HostsUITests: XCTestCase {
         app.buttons["Take Sessions Again"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Pause New Sessions"].waitForExistence(timeout: 8), "and back")
         // Removing asks first; this one stays.
-        app.buttons["machine-remove"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'no longer sees them'")).firstMatch.waitForExistence(timeout: 5), "what removing does, before it does")
+        let remove = app.buttons["machine-remove"].firstMatch
+        scroll(app, to: remove, "Remove")
+        remove.tap()
+        let warning = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'no longer sees them'")).firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "what removing does, before it does")
         keep(app, "hosts-remove")
         let cancel = app.buttons["Cancel"].firstMatch
-        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
+        // A bubble without Cancel closes with a tap beside it: on the page's title, since one on the
+        // status bar did nothing, and Back then only closed the bubble.
+        if cancel.exists { cancel.tap() } else { app.navigationBars[name].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 5), "the question gone")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let add = app.buttons["add-machine"].firstMatch
@@ -61,6 +71,13 @@ final class HostsUITests: XCTestCase {
     func testASessionOnTheOtherMachineHasWhatOneHereHas() throws {
         let (app, name) = try openDemo()
         let row = app.descendants(matching: .any)["session:Landing page"].firstMatch
+        // Finished shows its three newest sessions: this one can be behind "2 more", or further down.
+        let more = app.buttons["inbox-more-finished"].firstMatch
+        if !row.waitForExistence(timeout: 5), more.exists {
+            app.reach(more)
+            more.tap()
+        }
+        app.reach(row)
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the session on \(name)")
         row.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.waitForExistence(timeout: 10), "its machine, under its title")
@@ -126,6 +143,15 @@ final class HostsUITests: XCTestCase {
         app.buttons["connectHost"].tap()
         XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing with the demo host")
         return (app, name)
+    }
+
+    /// By short drags that end at rest, until it can be tapped: a swipe flings past it.
+    private func scroll(_ app: XCUIApplication, to element: XCUIElement, _ what: String) {
+        for _ in 0..<12 where !(element.exists && element.isHittable) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: .default, thenHoldForDuration: 0.15)
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "\(what), in reach")
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {
