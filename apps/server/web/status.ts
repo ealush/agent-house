@@ -8,7 +8,7 @@ import type { State, Win } from './api.ts';
  */
 export function statusWord(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>) {
   // Its machine can't be asked: what it was doing when last seen isn't what it's doing now.
-  if (w.runsOn?.online === false) return 'unavailable';
+  if (w.runsOn?.online === false) return 'offline';
   // Stopped on the plan's usage limit is neither done nor idle: it can't go on yet.
   if (w.limit && w.status !== 'busy' && w.status !== 'waiting') return 'limited';
   switch (w.status) {
