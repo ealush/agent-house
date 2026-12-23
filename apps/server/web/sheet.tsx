@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { calm, DUR, EASE_SHEET as EASE, SPRINGS } from './motion.ts';
 import { Drag, project, settle } from './gesture.ts';
+import { left } from './askGuard.ts';
+import { letGo } from './letGo.ts';
 import { Icon } from './icons.tsx';
 
 /** A phone, portrait or sideways: the same query as App's `narrow` and styles.css. */
@@ -32,31 +34,37 @@ function fadeDim(el: HTMLElement, ms: number) {
  *
  * `dismiss` is the same exit for the close button: down, then `onClose`.
  * On a desktop both are just `onClose`; confirmation dialogs stay centered and
- * don't use this.
+ * don't use this. `escape` is it for the key: focus goes back at once (letGo.ts).
  */
 export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void) {
   const close = useRef(onClose);
   close.current = onClose;
   const leaving = useRef(false);
+  const free = useRef<ReturnType<typeof letGo>>(null);
 
   /**
    * Down and away, then `onClose`; `speed` (px/ms, down) is a released drag's, which it goes on
    * at. On a desktop (and under Reduce Motion) it fades out instead, as it faded in.
    */
-  const leave = (speed: number) => {
+  const leave = (speed: number, byKey = false) => {
     const el = ref.current;
     if (leaving.current) return;
     if (!el?.isConnected) return close.current();
     leaving.current = true;
+    // All the way off: a sheet that floats above the bottom edge has further to go than its height.
+    const away = Math.max(el.getBoundingClientRect().height, innerHeight - el.getBoundingClientRect().top);
+    const at = new DOMMatrix(getComputedStyle(el).transform).m42;
+    // After where it stands was read, before its motion: the dim that fades is a new one.
+    if (byKey) {
+      left();
+      free.current = letGo(el, opener.current);
+    }
     if (!phone() || calm()) {
       const out = el.animate([{ opacity: 1, transform: 'none' }, calm() ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.97)' }], { duration: DUR.fade, easing: EASE, fill: 'forwards' });
       fadeDim(el, DUR.fade);
       out.finished.then(() => done(el), () => done(el));
       return;
     }
-    // All the way off: a sheet that floats above the bottom edge has further to go than its height.
-    const away = Math.max(el.getBoundingClientRect().height, innerHeight - el.getBoundingClientRect().top);
-    const at = new DOMMatrix(getComputedStyle(el).transform).m42;
     // Without a finger it goes as a sheet does; flicked, a spring at the finger's speed.
     const a = speed > 0 ? settle(el, { transform: `translate3d(0, ${away}px, 0)` }, { speed, distance: away - at, spring: SPRINGS.smooth }) : el.animate([{ transform: `translate3d(0, ${at}px, 0)` }, { transform: `translate3d(0, ${away}px, 0)` }], { duration: 280, easing: EASE, fill: 'forwards' });
     fadeDim(el, Math.min(280, Number(a.effect?.getTiming().duration) || 280));
@@ -67,15 +75,19 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   const done = (el: HTMLElement) => {
     close.current();
     window.setTimeout(() => {
-      if (!el.isConnected) return;
+      const held = free.current;
+      free.current = null;
+      if (!el.isConnected) return held?.gone();
       leaving.current = false;
       el.getAnimations({ subtree: true }).forEach((a) => a.cancel());
       scrimOf(el)?.getAnimations().forEach((a) => a.cancel());
       el.style.removeProperty('--drag');
       el.style.transform = '';
+      held?.back();
     }, 120);
   };
   const dismiss = () => leave(0);
+  const escape = () => leave(0, true);
   const out = useRef(leave);
   out.current = leave;
 
@@ -88,6 +100,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   useEffect(() => {
     const before = opener.current as HTMLElement | null;
     return () => {
+      free.current?.gone();
       const now = document.activeElement;
       const lost = !now || now === document.body || !now.isConnected || !!ref.current?.contains(now);
       if (lost && before && before !== document.body && before.isConnected) before.focus({ preventScroll: true });
@@ -193,7 +206,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     };
   }, [ref]);
 
-  return { dismiss };
+  return { dismiss, escape };
 }
 
 /**
@@ -224,7 +237,7 @@ export function SheetBar({ onClose, title, onBack, backLabel }: { onClose: () =>
  */
 export function Sheet({ label, className = '', onClose, title, onBack, backLabel, style, children }: { label: string; className?: string; onClose: () => void; title?: string; onBack?: () => void; backLabel?: string; style?: CSSProperties; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, escape } = useSheet(ref, onClose);
   useEffect(() => {
     const d = ref.current;
     if (!d || d.open) return;
@@ -243,7 +256,7 @@ export function Sheet({ label, className = '', onClose, title, onBack, backLabel
         // Its own Escape, not one a dialog opened inside it bubbles up (dialog.tsx).
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        dismiss();
+        escape();
       }}
     >
       <SheetBar onClose={dismiss} title={title ?? label} onBack={onBack} backLabel={backLabel} />

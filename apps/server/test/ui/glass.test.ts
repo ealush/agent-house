@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, webkit, devices, type Browser, type Page } from 'playwright-core';
+import { ownPageOnly } from './ownPage.ts';
 import { readPixels } from './paint.ts';
 
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -21,6 +22,7 @@ let browser: Browser;
 
 before(async () => {
   if (skip) return;
+  ownPageOnly('it paints the styles in web/ (AH_GLASS_CSS_REF takes those of a commit)');
   browser = wk ? await webkit.launch({ executablePath: wk }) : await chromium.launch({ executablePath: chrome });
   if (shots) mkdirSync(shots, { recursive: true });
 });
