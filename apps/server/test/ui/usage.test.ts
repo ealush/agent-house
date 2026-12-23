@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed } from '../fake-agents.ts';
+import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -165,6 +166,7 @@ test('desktop: the chart steps day by day from the keyboard, the readout saying 
 
   // And from the session's own menu.
   await page.getByRole('button', { name: 'More' }).first().click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Usage…' }).click();
   await page.getByRole('dialog', { name: 'Usage of Metered' }).locator('.session-usage-model').first().waitFor();
   assert.deepEqual(errors, []);
@@ -177,6 +179,8 @@ test('phone: a finger drawn across the chart reads each day it passes', { skip, 
   await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
   const svg = page.locator('.usage-chart svg');
   await svg.waitFor();
+  // Scrolled to, clear of the tab bar.
+  await svg.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   // Where the chart is once the page has stopped moving it: measured mid-layout, its right edge
   // falls days short of today.
   let b = (await svg.boundingBox())!;

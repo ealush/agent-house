@@ -21,9 +21,8 @@ instead of bouncing to the Inbox. Panes after a reboot offer the same.
 ## CON-3 · Handoff — shipped
 
 Each device reports the session it is on (`/api/focus`). Opening ah on another
-device offers it: "Continue from iPhone · 2m" with the title, at the top of
-the sidebar or the phone's Inbox, until you open it, dismiss it, or use this
-device.
+device marks it for a quarter of an hour: its own row says "From iPhone" (ATT-7), until
+you open it, hide the mark, or use it on this device.
 
 ## CON-4 · Drafts follow you — shipped
 
