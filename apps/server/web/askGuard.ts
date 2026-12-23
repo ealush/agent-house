@@ -73,9 +73,14 @@ export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
   return seen.current.at;
 }
 
-/** A card that opens by itself, or asks something else once you used it, takes no press for the first 400 ms it
+/** A card that opens by itself, or asks something else than it did, takes no press for the first 400 ms it
  *  stands: it came under a finger that was after something else, or pressed twice. */
-const SETTLE_MS = 400;
+export const SETTLE_MS = 400;
+
+/** The request you last pressed something in, whichever card it stood in: that card may have gone since. */
+let usedIn: string | null = null;
+const requestOf = (w: Win | undefined) => (w?.ask ? `${w.uid} ${nameOf(w)}` : null);
+const wasUsed = (w: Win | undefined) => usedIn !== null && usedIn === requestOf(w);
 
 /**
  * Whether a session now asks the next part of what it asked before. Nothing names a question over its parts,
@@ -90,20 +95,21 @@ export const nextPart = (was?: Win, now?: Win): boolean => {
 /**
  * That rule for one card, made `inert` while `held`; tell it with `used` when you press something in it.
  * `itself`: it opened by itself. `before`: what it asked when it last stood here.
- * The next part of the same question counts from your last press, however late it comes: nothing is sent
- * before the look back, so a wrong pick there can be put right.
+ * The next part of a question you answered counts from your last press, however late it comes: nothing is
+ * sent before the look back, so a wrong pick there can be put right. One answered elsewhere came unasked.
  */
 export function useSettling(w: Win | undefined, itself: boolean, before?: Win): { asked: number; held: boolean; used: () => void } {
   const asked = useAskShown(w);
   // Counted, so one that changes again while it waits waits from then.
   const [wait, setWait] = useState(itself ? 1 : 0);
-  const [was, setWas] = useState({ at: asked, by: w, part: nextPart(before, w) });
-  // Only after you did something in it: a screen that redraws under your eyes takes your next press as before.
-  const touched = useRef(false);
+  const [was, setWas] = useState({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w) });
+  const now = useRef(w);
+  now.current = w;
   if (asked !== was.at) {
-    setWas({ at: asked, by: w, part: nextPart(was.by, w) });
-    if (touched.current) setWait(wait + 1);
-    touched.current = false;
+    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w) });
+    // The host's name for a request stays when its screen is only drawn again. An older host has none, and there
+    // the words may change under your eyes: only once you used it.
+    if (w?.askId || wasUsed(was.by)) setWait(wait + 1);
   }
   const part = was.part;
   // Before it's drawn: a part that comes late enough is never seen taking no press.
@@ -119,7 +125,7 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win): 
     look();
     return () => clearTimeout(t);
   }, [wait, part]);
-  const [used] = useState(() => () => void (touched.current = true));
+  const [used] = useState(() => () => void (usedIn = requestOf(now.current)));
   return { asked, held: !!wait, used };
 }
 
