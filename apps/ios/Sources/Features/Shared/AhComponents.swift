@@ -509,12 +509,16 @@ struct DecisionGround: View {
 
 private struct DecisionCard: ViewModifier {
     @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var insets: EdgeInsets {
         #if targetEnvironment(macCatalyst)
         EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
         #else
-        EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        // On a phone, on the page's margin. An iPad has room for the card to stand out by its own
+        // padding, so its mark and words are on the lines of the rows around it.
+        let side: CGFloat = sizeClass == .regular ? 0 : 16
+        return EdgeInsets(top: 6, leading: side, bottom: 6, trailing: side)
         #endif
     }
 

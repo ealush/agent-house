@@ -40,8 +40,29 @@ struct InboxView: View {
     /// The sessions at rest, shown or folded into their count: as you left it, else open only
     /// where no sidebar lists them.
     @State private var quietChosen: Bool?
+    /// Every session that finished, not only the newest (`newestFinished`).
+    @State private var showsAllFinished = false
+    private static let newestFinished = 3
     private var showsQuiet: Bool { quietChosen ?? !sidebarBeside }
     private var sidebarBeside: Bool { !scene.narrow && scene.workspace.sidebarVisible }
+
+    /// "4 more": the sessions that finished before the newest three.
+    private func moreFinished(_ count: Int) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showsAllFinished = true }
+        } label: {
+            Text("\(count) more").font(.ah(.callout)).foregroundStyle(theme.text2)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover()
+        .accessibilityLabel("\(count) more finished sessions")
+        .accessibilityIdentifier("inbox-more-finished")
+        .modifier(InboxTextEdge())
+        .inboxRow()
+    }
 
     /// "6 quiet": every session with nothing to say, one row until it's opened.
     private func quietRow(_ count: Int) -> some View {
@@ -170,7 +191,8 @@ struct InboxView: View {
                     InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
                         .modifier(InboxTextEdge())
                     if switches && !searching {
-                        InboxListSwitch(showsNotes: $showsNotes, sessions: rows.count, notes: notes.count)
+                        InboxListSwitch(showsNotes: $showsNotes)
+                            .padding(.trailing, 16 - Self.titleTrailing)
                             .transition(.opacity)
                     }
                     #if targetEnvironment(macCatalyst)
@@ -200,7 +222,7 @@ struct InboxView: View {
                         Section {
                             ForEach(notes) { note in NoteListRow(note: note, scene: scene, showsProject: project == nil) }
                         } header: {
-                            AhSectionHeader(title: "Notes", count: notes.count)
+                            AhSectionHeader(title: "Notes", count: notes.count).inboxHeading()
                         }
                     }
                 } else {
@@ -224,6 +246,16 @@ struct InboxView: View {
                         return mine.isEmpty ? nil : SessionOrdering.Section(id: section.id, rows: mine)
                     } } ?? scene.sidebarSections, notes: [], leavesOutWaiting: true)
                 } else {
+                if !inbox.held.isEmpty {
+                    Section {
+                        ForEach(inbox.held) { row in
+                            team(row, workers: inbox.workers[row.key] ?? [], space: space?.name)
+                        }
+                    } header: {
+                        AhSectionHeader(title: "Held up", count: inbox.held.count).inboxHeading()
+                    }
+                    .flatSection()
+                }
                 if !inbox.running.isEmpty {
                     Section {
                         ForEach(inbox.running) { row in
@@ -232,15 +264,20 @@ struct InboxView: View {
                     } header: {
                         AhSectionHeader(title: "Working", count: inbox.running.count).inboxHeading()
                     }
+                    .flatSection()
                 }
-                if !inbox.updates.isEmpty {
+                if !inbox.finished.isEmpty {
                     Section {
-                        ForEach(inbox.updates) { row in
+                        // One over the limit is shown, not counted: "1 more" takes its room.
+                        let folds = !showsAllFinished && inbox.finished.count > Self.newestFinished + 1
+                        ForEach(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished) { row in
                             team(row, workers: inbox.workers[row.key] ?? [], space: space?.name)
                         }
+                        if folds { moreFinished(inbox.finished.count - Self.newestFinished) }
                     } header: {
-                        AhSectionHeader(title: "Updates", count: inbox.updates.count).inboxHeading()
+                        AhSectionHeader(title: "Finished", count: inbox.finished.count).inboxHeading()
                     }
+                    .flatSection()
                 }
                 if !inbox.quiet.isEmpty {
                     Section {
@@ -252,6 +289,11 @@ struct InboxView: View {
                     } header: {
                         quietRow(inbox.quiet.count).inboxHeading()
                     }
+                    .flatSection()
+                    #if !targetEnvironment(macCatalyst)
+                    // A finger's height is its own air: with the list's too, it stood further off than a heading.
+                    .listSectionSpacing(0)
+                    #endif
                 }
                 }
                 if hub.awaitingState {
@@ -564,49 +606,20 @@ struct InboxTitle: View {
     }
 }
 
-/// Sessions or notes, on the title's line: what the list shows. A Space's notes were after its
-/// every session; now they're a tap away, each side a glyph and its count (their words had a
-/// line of their own under the search).
+/// Sessions or notes, on the title's line: what the list shows, in the system's segmented control.
+/// How many there are is in the headings under it.
 struct InboxListSwitch: View {
     @Binding var showsNotes: Bool
-    let sessions: Int
-    let notes: Int
-    @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 2) {
-            segment("Sessions", symbol: "rectangle.stack", count: sessions, on: !showsNotes, id: "inbox-show-sessions") { showsNotes = false }
-            segment("Notes", symbol: "note.text", count: notes, on: showsNotes, id: "inbox-show-notes") { showsNotes = true }
+        Picker("Show", selection: $showsNotes) {
+            Text("Sessions").tag(false)
+            Text("Notes").tag(true)
         }
-        .padding(3)
-        .frame(minHeight: 44)
-        .background(theme.tile, in: Capsule())
+        .pickerStyle(.segmented)
+        .labelsHidden()
         .fixedSize()
-        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inbox-list-switch")
-    }
-
-    private func segment(_ title: String, symbol: String, count: Int, on: Bool, id: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol).font(.ah(.callout))
-                if count > 0 {
-                    Text("\(count)")
-                        .font(.ah(.footnote).weight(.semibold).monospacedDigit())
-                        .contentTransition(.numericText())
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(maxHeight: .infinity)
-            .foregroundStyle(on ? theme.text : theme.muted)
-            .background(theme.text.opacity(on ? 0.14 : 0), in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .ahHover(mac: Capsule())
-        .accessibilityLabel(count > 0 ? "\(title), \(count)" : title)
-        .accessibilityAddTraits(on ? [.isSelected] : [])
-        .accessibilityIdentifier(id)
     }
 }
 
@@ -757,17 +770,20 @@ private struct NeedsYouSection: View {
 
     var body: some View {
         let open = open
+        // The row over the open card ends at the card: its own ground parts the two.
+        let above = needs.firstIndex { $0.id == open }.flatMap { $0 > 0 ? needs[$0 - 1].id : nil }
         Section {
             ForEach(needs) { need in
                 if need.id == open {
                     card(need)
                 } else {
-                    row(need)
+                    row(need).listRowSeparator(need.id == above ? .hidden : .automatic, edges: .bottom)
                 }
             }
         } header: {
             AhSectionHeader(title: "Needs you", count: needs.count).inboxHeading()
         }
+        .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.
         .onChange(of: open, initial: true) { _, open in chosen = open }
     }
@@ -804,7 +820,7 @@ private struct NeedsYouSection: View {
     }
 
     private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 20)).foregroundStyle(theme.accent).frame(width: InboxView.rowMark, height: InboxView.rowMark).accessibilityHidden(true)
+        Image(systemName: name).font(.system(size: 17)).foregroundStyle(theme.accent).frame(width: InboxView.rowMark, height: InboxView.rowMark).accessibilityHidden(true)
     }
 
     private func choose(_ need: NeedsYou) {
@@ -824,8 +840,6 @@ private struct NeedsYouRow<Mark: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var hairline: some View { Rectangle().fill(theme.line).frame(height: 1) }
-
     var body: some View {
         Button(action: open) {
             HStack(spacing: InboxView.markGap) {
@@ -840,6 +854,8 @@ private struct NeedsYouRow<Mark: View>: View {
                 }
                 Image(systemName: "chevron.forward").font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.faint).accessibilityHidden(true)
             }
+            // At the largest text sizes the words fill the row: they keep clear of its lines.
+            .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)
             .frame(minHeight: InboxView.waitingRow)
             .contentShape(Rectangle())
         }
@@ -848,10 +864,8 @@ private struct NeedsYouRow<Mark: View>: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint(hint)
         // On the page, between hairlines: only the open request is raised.
-        .overlay(alignment: .top) { hairline }
-        .overlay(alignment: .bottom) { hairline }
         .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+        .listRowSeparatorTint(theme.line)
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
     }
 }
@@ -870,11 +884,11 @@ private struct AskCard: View {
                 scene.open(row.key)
             } label: {
                 // The mark and the gap of the rows under it, so every name starts on one line.
-                HStack(spacing: InboxView.markGap) {
+                HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: InboxView.markGap) {
                     AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                        Text([row.place(multiHost: hub.multiHost), row.unavailable ? "unavailable" : nil, row.dto.project].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                        Text([row.place(multiHost: hub.multiHost), row.unavailable ? "Offline" : nil, row.dto.project].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                         if typeSize.isAccessibilitySize { Elapsed(seconds: row.lastActive).font(.ah(.caption)).foregroundStyle(theme.faint) }
                     }
                     Spacer()
@@ -885,16 +899,20 @@ private struct AskCard: View {
             }
             .buttonStyle(.plain)
             .ahHover()
-            if let ask = row.dto.ask {
-                // A question speaks for itself, in the form below.
-                if !AskParts.isForm(ask) {
-                    AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false)
+            VStack(alignment: .leading, spacing: 10) {
+                if let ask = row.dto.ask {
+                    // A question speaks for itself, in the form below.
+                    if !AskParts.isForm(ask) {
+                        AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false)
+                    }
                 }
+                AskPanelView(target: AskTarget(row: row, hub: hub) { text, error in scene.toast(text, error: error) }, compact: true, onReply: {
+                    scene.open(row.key)
+                    scene.requestFocus(.composer(row.key))
+                })
             }
-            AskPanelView(target: AskTarget(row: row, hub: hub) { text, error in scene.toast(text, error: error) }, compact: true, onReply: {
-                scene.open(row.key)
-                scene.requestFocus(.composer(row.key))
-            })
+            // What it asks and its answers, under its name.
+            .modifier(InboxTextEdge())
         }
         .decisionCard()
         .accessibilityElement(children: .contain)
@@ -960,7 +978,8 @@ struct SessionRowView: View, Equatable {
     /// Everything the row shows, in the order it matters: name, status, what's said, then
     /// pinned, queued, a terminal, a fork, and when (the label replaced all of those).
     private var spoken: String {
-        var parts = ["\(row.title), \(row.unavailable ? "its machine is unavailable" : row.word.rawValue)"]
+        var parts = ["\(row.title), \(row.unavailable ? "offline" : row.word.rawValue)"]
+        if let machine { parts.append("On \(machine)") }
         if row.dto.supervision?.role == .chief { parts.append("Chief of Staff") }
         if let openOn { parts.append("Open on \(openOn)") }
         if !detail.isEmpty { parts.append(detail) }
@@ -977,9 +996,14 @@ struct SessionRowView: View, Equatable {
         return parts.joined(separator: ". ")
     }
 
-    @ViewBuilder
     private var content: some View {
-        let onAccent = prominence == .increased
+        // A session that can't be reached is still listed, dimmed: it's as it was last seen.
+        laidOut.opacity(row.unavailable ? 0.5 : 1)
+    }
+
+    @ViewBuilder
+    private var laidOut: some View {
+        let onAccent = prominence == .increased && !SidebarRowGround.neutral(selectable)
         if typeSize.isAccessibilitySize {
             // At accessibility text sizes the mark goes under the words, so the title keeps the
             // row's width instead of a few letters.
@@ -994,15 +1018,19 @@ struct SessionRowView: View, Equatable {
                 }
                 Spacer(minLength: 0)
             }
+            .padding(.vertical, 12)
         } else if dense {
             // The sidebar's: the name and the mark. What was said is in the Inbox and the session.
-            HStack(spacing: 10) {
-                AgentMark(agent: row.dto.agent)
-                titleLine(onAccent: onAccent)
-                Spacer(minLength: 4)
-                if let openOn { OpenElsewhere(device: openOn, words: false) }
-                QueueCount(count: row.dto.queued, onAccent: onAccent)
-                mark(onAccent)
+            Group {
+                if row.word == .needsYou, !row.unavailable {
+                    // The name comes before its label: where both don't fit, the label is a mark.
+                    ViewThatFits(in: .horizontal) {
+                        denseLine(onAccent, short: false, whole: true)
+                        denseLine(onAccent, short: true, whole: false)
+                    }
+                } else {
+                    denseLine(onAccent, short: false, whole: false)
+                }
             }
             .frame(minHeight: InboxView.sidebarRow)
         } else {
@@ -1030,6 +1058,18 @@ struct SessionRowView: View, Equatable {
         }
     }
 
+    /// `whole`: the name at its full width, for finding out whether everything fits.
+    private func denseLine(_ onAccent: Bool, short: Bool, whole: Bool) -> some View {
+        HStack(spacing: 10) {
+            AgentMark(agent: row.dto.agent)
+            titleLine(onAccent: onAccent).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
+            Spacer(minLength: 4)
+            if let openOn { OpenElsewhere(device: openOn, words: false) }
+            QueueCount(count: row.dto.queued, onAccent: onAccent)
+            mark(onAccent, short: short)
+        }
+    }
+
     /// Where its checkout stands, for VoiceOver; on screen it's by the session's composer and in
     /// its Commits, where it can be acted on.
     private var scm: SourceControlMark? { SourceControlMark(row.dto.scm) }
@@ -1039,7 +1079,7 @@ struct SessionRowView: View, Equatable {
             if row.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(tertiary(onAccent)) }
             // Bold for what you haven't seen, plain once read: what to open next reads from the
             // names alone, without pinning a session to keep track of it.
-            Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : dense ? 1 : 2)
+            Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             // The one session that reaches down to others, by its name. Its workers are
             // sessions like any other.
             if row.dto.supervision?.role == .chief {
@@ -1055,7 +1095,7 @@ struct SessionRowView: View, Equatable {
     // increased prominence: the system's own styles there go white on it, as the pages'
     // rows above do, where the theme's grey stayed grey on pink.
     private func primary(_ onAccent: Bool) -> AnyShapeStyle {
-        onAccent ? AnyShapeStyle(.white) : selectable ? AnyShapeStyle(.primary) : AnyShapeStyle(theme.text)
+        onAccent ? AnyShapeStyle(.white) : selectable && !SidebarRowGround.neutral(selectable) ? AnyShapeStyle(.primary) : AnyShapeStyle(theme.text)
     }
 
     private func secondary(_ onAccent: Bool) -> AnyShapeStyle {
@@ -1066,14 +1106,23 @@ struct SessionRowView: View, Equatable {
         onAccent ? AnyShapeStyle(.white.opacity(0.8)) : selectable ? AnyShapeStyle(.tertiary) : AnyShapeStyle(theme.faint)
     }
 
-    /// The row's one mark, at its end: that its machine isn't there (its status is only as last
-    /// seen), else what it's doing, else, on a page, when it last moved.
-    @ViewBuilder private func mark(_ onAccent: Bool) -> some View {
-        if row.unavailable {
-            StateLabel(state: .unavailable).fixedSize()
-        } else {
-            HStack(spacing: 6) {
-                StatusMark(word: row.word, since: row.dto.workingSince)
+    /// The machine it runs on, when that isn't this window's: said on every row, where the time
+    /// stands. A session here says nothing.
+    private var machine: String? { row.place(multiHost: multiHost) }
+
+    /// The row's one mark, at its end: that its machine can't be reached (its status is only as last
+    /// seen), else what it's doing, then the machine it's on, else, on a page, when it last moved.
+    private func mark(_ onAccent: Bool, short: Bool = false) -> some View {
+        let quiet = onAccent ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(theme.muted)
+        return HStack(spacing: 6) {
+            if row.unavailable {
+                Text("Offline").font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).fixedSize()
+            } else {
+                StatusMark(word: row.word, since: row.dto.workingSince, short: short)
+            }
+            if let machine {
+                Text(machine).font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).lineLimit(1)
+            } else {
                 if !dense, row.word == .idle || row.word == .done || row.word == .newOutput {
                     Elapsed(seconds: row.lastActive, short: true)
                         .font(.ah(.caption).monospacedDigit())
@@ -1084,20 +1133,20 @@ struct SessionRowView: View, Equatable {
         }
     }
 
-    /// Where it is (host, Space/project) and the last thing said in it (`SessionSnippet`).
+    /// Where it is (Space, project) and the last thing said in it (`SessionSnippet`).
     private var detail: String {
         (place + [snippet].compactMap { $0 }).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// Where it is: the joined machine it runs on (or its host when there are several), the Space it's in and its project (the
-    /// project alone inside that Space's list, or for one in no Space).
+    /// Where it is: the Space it's in and its project (the project alone inside that Space's list, or
+    /// for one in no Space). Its machine is at the row's end (`machine`).
     private var place: [String] {
         let spaceLabel: String = {
             let project = row.dto.project
             guard let s = row.spaceName, s != shownSpace else { return project }
             return s == project || project.isEmpty ? s : "\(s) · \(project)"
         }()
-        return [row.place(multiHost: multiHost), spaceLabel].compactMap { $0 }.filter { !$0.isEmpty }
+        return [spaceLabel].filter { !$0.isEmpty }
     }
 
     private var snippet: String? { SessionSnippet.line(row.dto, open: isOpen) }
@@ -1180,6 +1229,14 @@ private struct GroupHeader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var targeted = false
 
+    /// On touch it's no higher than its words, so it stands close to its own rows and 24 from the
+    /// block above, and a finger finds it in the room around them.
+    #if targetEnvironment(macCatalyst)
+    private static let height: CGFloat = 32, reach: CGFloat = 0
+    #else
+    private static let height: CGFloat = 18, reach: CGFloat = -13
+    #endif
+
     private var collapsed: Bool { scene.isGroupCollapsed(section.id) }
     private var waiting: Int { section.rows.filter { $0.dto.status == .waiting }.count }
 
@@ -1217,8 +1274,8 @@ private struct GroupHeader: View {
                             .monospacedDigit()
                     }
                 }
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
+                .frame(minHeight: Self.height)
+                .contentShape(Rectangle().inset(by: Self.reach))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(section.id)
@@ -1251,8 +1308,8 @@ private struct GroupHeader: View {
                     .font(.ah(.caption).weight(.semibold))
                     // The glyph at the trailing edge, in line with the rows' statuses; the
                     // target reaches inward.
-                    .frame(width: 44, height: 32, alignment: .trailing)
-                    .contentShape(Rectangle())
+                    .frame(width: 44, height: Self.height, alignment: .trailing)
+                    .contentShape(Rectangle().inset(by: Self.reach))
             } primaryAction: {
                 scene.beginNewSession(newHere)
             }
@@ -1324,9 +1381,10 @@ struct SessionListView: View {
                 ForEach(Self.pages, id: \.title) { page in
                     let waiting = page.route.page == "inbox" ? hub.needsYou : 0
                     // Icons rest muted; the current page's in the accent (ah's nav item).
-                    Label { Text(page.title).font(.ah(.callout)) } icon: { Image(systemName: page.symbol).foregroundStyle(Self.tag(page.route) == selected ? theme.accent : theme.muted) }
-                        .badge(waiting)
+                    Label { Text(page.title).font(.ah(.callout)).modifier(SidebarInk()) } icon: { Image(systemName: page.symbol).foregroundStyle(Self.tag(page.route) == selected ? theme.accent : theme.muted) }
+                        .badge(waiting > 0 ? Text("\(waiting)").foregroundStyle(SidebarRowGround.neutral(true) ? theme.muted : Color.secondary) : nil)
                         .tag(Self.tag(page.route))
+                        .modifier(SidebarRowGround(selected: Self.tag(page.route) == selected))
                         .accessibilityLabel(waiting > 0 ? "\(page.title), \(waiting) need you" : page.title)
                 }
             }
@@ -1347,6 +1405,7 @@ struct SessionListView: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hub.phase)
         .refreshable { await hub.resyncAndWait() }
         .focused($listFocused)
+        .modifier(SidebarRows())
         .onChange(of: scene.focusRequest) { _, request in if request?.target == .sidebar { listFocused = true } }
     }
 }
@@ -1402,6 +1461,7 @@ struct SessionBlocks: View {
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
                             .ahRow(!sidebar)
+                            .modifier(SidebarRowGround(selected: row.key == openKey, on: sidebar))
                     }
                     // Only the arranged order is the one you move rows in; the others are the clock's.
                     .onMove(perform: recent || scene.app.preferences.sessionOrder != .manual ? nil : { (from: IndexSet, to: Int) in move(section: section, shown: rows, from: from, to: to) })
@@ -1434,6 +1494,7 @@ struct SessionBlocks: View {
 
     private func noteRow(_ note: NotesModel.Summary, showsProject: Bool) -> some View {
         NoteListRow(note: note, scene: scene, showsProject: showsProject, sidebar: sidebar)
+            .modifier(SidebarRowGround(selected: note.key == openKey, on: sidebar))
     }
 
     /// `shown` is the block as drawn (the Inbox leaves out who needs you); the new order is
@@ -2172,23 +2233,11 @@ extension SearchQuery {
 }
 
 extension InboxView {
-    /// A page row's agent mark: 32 pt on a phone and iPad, 24 on a Mac's denser rows.
-    static var rowMark: CGFloat {
-        #if targetEnvironment(macCatalyst)
-        return 24
-        #else
-        return 32
-        #endif
-    }
+    /// A page row's agent mark: 20 pt on a phone, 24 on an iPad and the Mac.
+    static var rowMark: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? 20 : 24 }
 
     /// From a row's mark to its words.
-    static var markGap: CGFloat {
-        #if targetEnvironment(macCatalyst)
-        return 12
-        #else
-        return 8
-        #endif
-    }
+    static let markGap: CGFloat = 12
 
     /// A session's row, with its line under its name.
     static var sessionRow: CGFloat {
@@ -2203,7 +2252,7 @@ extension InboxView {
         #if targetEnvironment(macCatalyst)
         return 32
         #else
-        return 60
+        return 44
         #endif
     }
 
@@ -2225,13 +2274,13 @@ extension InboxView {
         #endif
     }
 
-    /// A sidebar row's least height: a finger's on an iPad (the list adds its own insets), a
-    /// pointer's on a Mac.
+    /// A sidebar row's least height: a finger's on an iPad (`SidebarRowGround` takes the list's own
+    /// insets away), a pointer's on a Mac.
     static var sidebarRow: CGFloat {
         #if targetEnvironment(macCatalyst)
         return 24
         #else
-        return 38
+        return 44
         #endif
     }
 
@@ -2303,7 +2352,7 @@ private struct InboxMacActions: View {
 
 /// Where a page's words start: on an iPad the title and the headings stand over the rows' names,
 /// and the marks hang to their left. A phone has no width for that; the Mac sets its own.
-private struct InboxTextEdge: ViewModifier {
+struct InboxTextEdge: ViewModifier {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     func body(content: Content) -> some View {
@@ -2319,7 +2368,17 @@ private extension View {
     func inboxHeading() -> some View {
         modifier(InboxTextEdge())
         #if !targetEnvironment(macCatalyst)
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
+            // 8 to the open request, which keeps 6 round itself; a row's own air is more.
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 2, trailing: 16))
+        #endif
+    }
+
+    /// Lines stand between its rows, not over and under it.
+    @ViewBuilder func flatSection() -> some View {
+        #if targetEnvironment(macCatalyst)
+        self
+        #else
+        listSectionSeparator(.hidden)
         #endif
     }
 
@@ -2333,14 +2392,130 @@ private extension View {
     }
 }
 
-/// The Inbox's list: grouped cards on a phone and iPad; on a Mac, a full-width list, its rows
-/// edge to edge between hairlines as a Mac app's mailbox or file list.
+/// A row in the iPad's sidebar: 44 high, and the one that's open on a tint of ink. The system fills
+/// it with the app's accent, which is what "Needs you" is drawn in, and the icons in it are too. A
+/// Mac's is the system's own.
+struct SidebarRowGround: ViewModifier {
+    let selected: Bool
+    var on = true
+    @Environment(\.theme) private var theme
+
+    /// Whether a selected sidebar row keeps its ordinary colors.
+    static func neutral(_ sidebar: Bool) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        sidebar
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+        #else
+        if on {
+            content
+                .frame(minHeight: InboxView.sidebarRow)
+                .background { CellRing(ink: theme.text).allowsHitTesting(false).accessibilityHidden(true) }
+                .environment(\.backgroundProminence, .standard)
+                .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
+                .listRowSeparator(.hidden)
+                .listRowBackground(
+                    RoundedRectangle(cornerRadius: Corner.row, style: .continuous)
+                        .fill(selected ? theme.text.opacity(0.1) : .clear)
+                )
+        } else {
+            content
+        }
+        #endif
+    }
+}
+
+/// The iPad's sidebar list: rows as high as a finger needs and no higher.
+private struct SidebarRows: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+        #else
+        content
+            .environment(\.defaultMinListRowHeight, InboxView.sidebarRow)
+        #endif
+    }
+}
+
+/// A page's name in the sidebar in the text's own color: selected, the system turns it white, for
+/// a fill in the accent that isn't there.
+private struct SidebarInk: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+        #else
+        content.foregroundStyle(theme.text)
+        #endif
+    }
+}
+
+/// The keyboard's place on the list cell this is drawn in: the system's halo, round as the row is and
+/// in ink, once a key has moved it there. Left alone it's square, in the accent, and stands on the
+/// first row from the start wherever a keyboard is attached.
+private struct CellRing: UIViewRepresentable {
+    let ink: Color
+
+    func makeUIView(context: Context) -> Finder { Finder() }
+    func updateUIView(_ view: Finder, context: Context) {
+        view.ink = UIColor(ink)
+        view.draw()
+    }
+
+    final class Finder: UIView {
+        var ink = UIColor.label
+        private static var moved = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            NotificationCenter.default.addObserver(self, selector: #selector(focusMoved), name: UIFocusSystem.didUpdateNotification, object: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            draw()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            draw()
+        }
+
+        @objc private func focusMoved(_ note: Notification) {
+            guard let context = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+            Self.moved = !context.focusHeading.isEmpty
+            draw()
+        }
+
+        func draw() {
+            var view = superview
+            while let up = view, !(up is UICollectionViewCell) { view = up.superview }
+            guard let cell = view else { return }
+            guard Self.moved else { return cell.focusEffect = nil }
+            cell.tintColor = ink
+            cell.focusEffect = UIFocusHaloEffect(roundedRect: cell.bounds.insetBy(dx: 2, dy: 2), cornerRadius: Corner.row - 2, curve: .continuous)
+        }
+    }
+}
+
+/// The Inbox's list: flat rows between hairlines, on the page's own ground. Only the open request
+/// is raised.
 private struct InboxListStyle: ViewModifier {
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
         content.listStyle(.plain).environment(\.plainRows, true)
         #else
-        content.listStyle(.insetGrouped)
+        content.listStyle(.grouped).environment(\.plainRows, true)
         #endif
     }
 }

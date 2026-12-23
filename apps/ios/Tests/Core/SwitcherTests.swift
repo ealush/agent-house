@@ -296,7 +296,7 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
         try row("working-pin", status: "busy", activity: 9400, pinned: true),
     ]
     let sections = InboxSections(rows: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
-    #expect(sections.updates.map(\.key) == ["this-morning"], "finished and unread is worth a look")
+    #expect(sections.finished.map(\.key) == ["this-morning"], "finished and unread is worth a look")
     #expect(sections.quiet.map(\.key) == ["pinned", "shell", "last-night"], "the rest, pins first")
     #expect(sections.running.map(\.key) == ["working-pin", "working"])
     #expect(rows[0].lastActive == 1000)

@@ -230,19 +230,26 @@ struct JobDecisionCard: View {
         VStack(alignment: .leading, spacing: 10) {
             // The flag in the column of the rows' marks, so the title starts where every name does.
             HStack(alignment: .firstTextBaseline, spacing: InboxView.markGap) {
-                Image(systemName: "flag.fill").foregroundStyle(theme.accent).frame(width: InboxView.rowMark).accessibilityHidden(true)
-                Text(decision.title).font(.ah(.headline)).foregroundStyle(theme.text)
-            }
-            if !decision.body.isEmpty {
-                Text(expanded || decision.body.count <= 600 ? decision.body : String(decision.body.prefix(600)) + "…")
-                    .font(.ah(.callout)).foregroundStyle(theme.text2)
-                    .textSelection(.enabled)
-                if decision.body.count > 600 {
-                    Button(expanded ? "Show Less" : "Show All") { withAnimation(.snappy) { expanded.toggle() } }
-                        .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
+                // The flag its row has while another request is open.
+                Image(systemName: "flag").font(.system(size: 17)).foregroundStyle(theme.accent).frame(width: InboxView.rowMark).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(decision.title).font(.ah(.headline)).foregroundStyle(theme.text)
+                    Text(source).font(.ah(.caption)).foregroundStyle(theme.muted)
                 }
             }
-            if decision.isQuestion { question } else { goAhead }
+            VStack(alignment: .leading, spacing: 10) {
+                if !decision.body.isEmpty {
+                    Text(expanded || decision.body.count <= 600 ? decision.body : String(decision.body.prefix(600)) + "…")
+                        .font(.ah(.callout)).foregroundStyle(theme.text2)
+                        .textSelection(.enabled)
+                    if decision.body.count > 600 {
+                        Button(expanded ? "Show Less" : "Show All") { withAnimation(.snappy) { expanded.toggle() } }
+                            .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
+                    }
+                }
+                if decision.isQuestion { question } else { goAhead }
+            }
+            .modifier(InboxTextEdge())
         }
         .disabled(model.busy.contains(decision.runId))
         .settles(as: decision.runId)
@@ -279,32 +286,35 @@ struct JobDecisionCard: View {
                     .disabled(said.isEmpty)
             }
         }
-        HStack(spacing: 10) {
-            Button("Dismiss") { answer(.approve(false)) }
-                .buttonStyle(.borderless).tint(.primary)
-                .accessibilityHint("Closes it without answering")
-            Spacer(minLength: 4)
-            Text(source).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2).multilineTextAlignment(.trailing)
+        Button { answer(.approve(false)) } label: {
+            Text("Dismiss").frame(minHeight: InboxView.answerRow).contentShape(Rectangle())
         }
+        .buttonStyle(.borderless).tint(.primary)
+        .accessibilityHint("Closes it without answering")
     }
 
     private var goAhead: some View {
-        HStack(spacing: 10) {
-            // Each answer on one line; the job's name gives way first.
-            Button("Go Ahead") { answer(.approve(true)) }
-                .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                #if targetEnvironment(macCatalyst)
-                // The Mac drew the prominent style grey, the same as Stop Here: the accent, said outright.
-                .foregroundStyle(.white)
-                .background(Capsule().fill(theme.accentStrong))
-                #endif
-                .lineLimit(1).fixedSize()
-            Button("Stop Here") { answer(.approve(false)) }
-                .buttonStyle(.bordered).tint(.primary)
-                .lineLimit(1).fixedSize()
-            Spacer(minLength: 4)
-            Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1)
+        // Side by side where both read whole, else one under the other (the largest text sizes).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { yesAndNo }
+            VStack(alignment: .leading, spacing: ChoiceSpace.spacing) { yesAndNo }
         }
+        .modifier(AnswerButton())
+        .frame(maxWidth: answerColumn, alignment: .leading)
+    }
+
+    @ViewBuilder private var yesAndNo: some View {
+        // Across a phone's card, as wide as their words beside a sidebar.
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        Button { answer(.approve(true)) } label: { Text("Go Ahead").fontWeight(.semibold).lineLimit(1).frame(maxWidth: phone ? .infinity : nil) }
+            .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+            #if targetEnvironment(macCatalyst)
+            // The Mac drew the prominent style grey, the same as Stop Here: the accent, said outright.
+            .foregroundStyle(.white)
+            .background(RoundedRectangle(cornerRadius: Corner.button, style: .continuous).fill(theme.accentStrong))
+            #endif
+        Button { answer(.approve(false)) } label: { Text("Stop Here").lineLimit(1).frame(maxWidth: phone ? .infinity : nil) }
+            .buttonStyle(.bordered).tint(.primary)
     }
 }
 

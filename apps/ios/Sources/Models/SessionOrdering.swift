@@ -256,11 +256,14 @@ struct InboxSections: Equatable, Sendable {
     let waiting: [SessionRow]
     let workers: [String: [SessionRow]]
     let running: [SessionRow]
-    /// Finished and not yet seen, stopped on a limit, or holding messages: worth a look.
-    let updates: [SessionRow]
+    /// It can't go on, and not for want of an answer: its plan's limit, a message that wasn't sent,
+    /// or messages waiting in a session at rest.
+    let held: [SessionRow]
+    /// Finished, and not seen since.
+    let finished: [SessionRow]
     /// At rest, with nothing to say.
     let quiet: [SessionRow]
-    var rest: [SessionRow] { updates + quiet }
+    var rest: [SessionRow] { held + finished + quiet }
     let reviews: [ReviewStateDTO.Alert]
     /// "1 of 2 hosts online." when some aren't: a phone has no sidebar to say it.
     private let hosts: String
@@ -282,11 +285,13 @@ struct InboxSections: Equatable, Sendable {
             return false
         }
         workers = teams
-        running = pinsFirst(topLevel.filter { $0.dto.status == .busy })
+        func isHeld(_ row: SessionRow) -> Bool { row.word == .limited || row.dto.unsent > 0 || (row.dto.queued > 0 && row.dto.status != .busy) }
+        held = pinsFirst(topLevel.filter { $0.dto.status != .waiting && isHeld($0) }.sorted { $0.lastActive > $1.lastActive })
+        running = pinsFirst(topLevel.filter { $0.dto.status == .busy && !isHeld($0) })
         let still = topLevel.filter { $0.dto.status == .attention || $0.dto.status == .idle }.sorted { $0.lastActive > $1.lastActive }
-        func speaks(_ row: SessionRow) -> Bool { row.word != .idle || row.dto.queued > 0 || row.dto.unsent > 0 }
-        updates = pinsFirst(still.filter(speaks))
-        quiet = pinsFirst(still.filter { !speaks($0) })
+            .filter { !isHeld($0) }
+        finished = pinsFirst(still.filter { $0.word != .idle })
+        quiet = pinsFirst(still.filter { $0.word == .idle })
         self.reviews = reviews
         hosts = narrow && hostsOnline < hostsTotal ? "\(hostsOnline) of \(hostsTotal) hosts online." : ""
     }
@@ -301,7 +306,7 @@ struct InboxSections: Equatable, Sendable {
     }
 
     func visibleKeys(expanded: Set<String>, quiet showsQuiet: Bool = true) -> [String] {
-        (running + updates + (showsQuiet ? quiet : [])).flatMap { row in
+        (held + running + finished + (showsQuiet ? quiet : [])).flatMap { row in
             [row.key] + (expanded.contains(row.key) ? workers[row.key]?.map(\.key) ?? [] : [])
         }
     }
@@ -312,7 +317,7 @@ struct InboxSections: Equatable, Sendable {
     /// Which session is in which section, in order: what a move between sections changes
     /// (the page animates it, rather than cutting).
     var order: [String] {
-        waiting.map { "w \($0.key)" } + running.map { "r \($0.key)" } + updates.map { "u \($0.key)" } + quiet.map { "i \($0.key)" }
+        waiting.map { "w \($0.key)" } + held.map { "h \($0.key)" } + running.map { "r \($0.key)" } + finished.map { "f \($0.key)" } + quiet.map { "i \($0.key)" }
     }
 }
 

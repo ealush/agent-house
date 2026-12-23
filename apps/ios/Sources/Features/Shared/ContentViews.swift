@@ -769,10 +769,7 @@ struct CodeBlockView: View {
                 .accessibilityLabel(copied ? "Copied" : "Copy code")
             }
         }
-        .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(alignment: .leading) {
-            if tone == .command { RoundedRectangle(cornerRadius: 1.5).fill(theme.run.opacity(0.6)).frame(width: 3) }
-        }
+        .background(theme.sunken, in: RoundedRectangle(cornerRadius: Corner.code, style: .continuous))
         // Code is laid out left to right wherever it is (a Hebrew list's item, a quote).
         .environment(\.layoutDirection, .leftToRight)
     }

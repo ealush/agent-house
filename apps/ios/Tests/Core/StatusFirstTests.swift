@@ -32,6 +32,17 @@ private func member(_ uid: String, host: String = "studio", status: String = "bu
     #expect(rows[4].dto.workingSince == nil)
 }
 
+@Test func theInboxNamesWhatIsHeldUpApartFromWhatFinished() throws {
+    let rows = try [member("works", status: "busy", queued: 1), member("holds", status: "idle", queued: 1),
+                    member("finished", status: "attention"), member("rests", status: "idle")]
+    let inbox = InboxSections(rows: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
+    #expect(inbox.held.map(\.key) == ["holds"], "messages wait in it and nothing runs")
+    #expect(inbox.running.map(\.key) == ["works"], "a queue behind a running turn goes out by itself")
+    #expect(inbox.finished.map(\.key) == ["finished"])
+    #expect(inbox.quiet.map(\.key) == ["rests"])
+    #expect(inbox.visibleKeys(expanded: [], quiet: false) == ["holds", "works", "finished"])
+}
+
 @Test func theInboxesLineSaysOnlyWhatItsSectionsDont() throws {
     func inbox(_ rows: [SessionRow], online: Int = 2) -> InboxSections { InboxSections(rows: rows, reviews: [], hostsOnline: online, hostsTotal: 2, narrow: true) }
     #expect(try inbox([member("a"), member("b", queued: 1)]).summary(asked: 0) == "Nothing needs you.")

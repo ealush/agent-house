@@ -458,6 +458,8 @@ private struct CursorRing: ViewModifier {
     let on: Bool
     /// The answer's own corner; nil for a capsule.
     var corner: CGFloat? = Corner.row
+    /// How far past its sides, for an answer without a ground of its own.
+    var reach: CGFloat = 0
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
@@ -471,6 +473,7 @@ private struct CursorRing: ViewModifier {
                     }
                 }
                 .padding(-4)
+                .padding(.horizontal, -reach)
                 .allowsHitTesting(false)
             }
         }
@@ -479,10 +482,10 @@ private struct CursorRing: ViewModifier {
 
 /// Answers side by side or one under another: across a phone's card, a column on anything wider,
 /// so none is a bar from edge to edge.
-private let answerColumn: CGFloat = 480
+let answerColumn: CGFloat = 480
 
 /// A button that answers: the system's, a finger's capsule or a Mac's button.
-private struct AnswerButton: ViewModifier {
+struct AnswerButton: ViewModifier {
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
         content.buttonBorderShape(.roundedRectangle(radius: Corner.button))
@@ -683,10 +686,11 @@ struct ScreenChoiceRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, hugs && AnswerButton.corner == nil ? 20 : 14)
+        // Only the filled one has an edge to stand clear of: the others' words start on the card's.
+        .padding(.horizontal, !primary ? 0 : hugs && AnswerButton.corner == nil ? 20 : 14)
         .modifier(ChoiceSpace(tall: description != nil, hugs: hugs))
         .background { if primary { filled } }
-        .modifier(CursorRing(on: focused, corner: primary ? AnswerButton.corner : Corner.row))
+        .modifier(CursorRing(on: focused, corner: primary ? AnswerButton.corner : Corner.row, reach: primary ? 0 : ChoicePress.reach))
     }
 
     /// The filled answer is as wide as its words; on a phone, as its column.
@@ -719,11 +723,18 @@ struct ChoiceSpace: ViewModifier {
 
 /// An answer under the finger: its row lights at once.
 struct ChoicePress: ButtonStyle {
+    static let reach: CGFloat = 8
+    /// The filled answer has its own ground, and lights within it.
+    var filled = false
     @Environment(\.theme) private var theme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(theme.text.opacity(configuration.isPressed ? 0.1 : 0), in: RoundedRectangle(cornerRadius: Corner.row, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: Corner.row, style: .continuous)
+                    .fill(theme.text.opacity(configuration.isPressed && !filled ? 0.1 : 0))
+                    .padding(.horizontal, -Self.reach)
+            }
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
@@ -760,7 +771,7 @@ private struct ScreenChoicesView: View {
                         focused: keys.focused && cursor.index == index
                     )
                 }
-                .buttonStyle(ChoicePress())
+                .buttonStyle(ChoicePress(filled: index == primary))
                 .ahHover()
                 .disabled(cursor.sent != nil)
             }

@@ -11,12 +11,11 @@ struct NoteRowView: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 10) {
+            HStack(spacing: dense ? 10 : InboxView.markGap) {
                 Image(systemName: "note.text")
-                    .font(.system(size: dense ? 14 : 18, weight: .semibold))
-                    .foregroundStyle(theme.accent)
-                    .frame(width: dense ? 22 : 32, height: dense ? 22 : 32)
-                    .background(theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: dense ? 6 : 8, style: .continuous))
+                    .font(.system(size: dense ? 14 : 17))
+                    .foregroundStyle(theme.muted)
+                    .frame(width: dense ? 22 : InboxView.rowMark, height: 22)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(note.title).font(dense ? .ah(.callout) : .ah(.body)).foregroundStyle(theme.text).lineLimit(1)
                     let detail = [showsProject ? note.project?.name : nil, sync].compactMap { $0 }.joined(separator: " · ")
