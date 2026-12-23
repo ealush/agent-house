@@ -401,8 +401,8 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       const was = await row.boundingBox();
       await push(page, stateOf(of('waiting')));
       await page.locator('.need-line', { hasText: then }).waitFor();
-      // At rest: the ring of one that works turns for ever.
-      await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getComputedTiming().endTime === Infinity));
+      // At rest. Not counted: what never ends, the ring of one that works and the header's fade, which follows the scroll.
+      await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.timeline !== document.timeline || x.effect?.getComputedTiming().endTime === Infinity));
       assert.deepEqual(await row.boundingBox(), was, 'the answers stay where they were');
       await ctx.close();
     });
