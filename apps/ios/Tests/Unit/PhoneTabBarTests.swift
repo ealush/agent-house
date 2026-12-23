@@ -24,26 +24,44 @@ private struct Bar {
         window.layoutIfNeeded()
     }
 
+    /// Until the grounds are there by themselves: no layout is asked for here, as nobody does in the
+    /// app either. Two turns of the main queue are plenty; the rest is a slow machine's.
+    func settle() async throws {
+        for _ in 0..<40 where grounds.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
     var grounds: [PlatterGround] { tabs.tabBar.subviews.compactMap { $0 as? PlatterGround } }
+
+    /// The bar's parts, for a system whose bar is built another way: what a red test has to say.
+    var parts: String {
+        func lines(_ view: UIView, _ depth: Int) -> [String] {
+            let f = view.frame
+            let own = String(repeating: "  ", count: depth) + "\(type(of: view))\(view is UIControl ? " (control)" : "")\(view.isHidden ? " (hidden)" : "") \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
+            return [own] + (depth < 6 ? view.subviews.flatMap { lines($0, depth + 1) } : [])
+        }
+        return "iOS \(UIDevice.current.systemVersion)'s bar:\n" + lines(tabs.tabBar, 0).joined(separator: "\n")
+    }
 }
 
 /// This iOS's bar has the two platters the ground is made for. Red on a later one: the bar is
 /// built differently there and has lost its ground, so look at it again.
 @Test @MainActor
-func bothOfTheTabBarsPlattersAreFound() throws {
+func bothOfTheTabBarsPlattersAreFound() async throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else { return }
     let bar = try Bar()
+    try await bar.settle()
     let platters = PhoneTabBarController.platters(in: bar.tabs.tabBar)
-    #expect(platters.count == 2)
+    #expect(platters.count == 2, "\(bar.parts)")
     #expect(platters.filter { abs($0.bounds.width - $0.bounds.height) < 1 }.count == 1, "Search's circle")
-    #expect(bar.grounds.count == 2)
+    #expect(bar.grounds.count == 2, "\(bar.parts)")
 }
 
 @Test @MainActor
-func eachPlatterStandsOnAGroundOfItsOwnSizeBehindIt() throws {
+func eachPlatterStandsOnAGroundOfItsOwnSizeBehindIt() async throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else { return }
     let bar = try Bar()
-    #expect(bar.grounds.count == 2)
+    try await bar.settle()
+    #expect(bar.grounds.count == 2, "\(bar.parts)")
     func check(_ when: String) throws {
         for ground in bar.grounds {
             let platter = try #require(ground.platter)
@@ -61,9 +79,11 @@ func eachPlatterStandsOnAGroundOfItsOwnSizeBehindIt() throws {
     try check("grown")
     bar.window.frame.size = CGSize(width: 874, height: 402)
     bar.window.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
     try check("turned")
     bar.tabs.selectedTab = bar.tabs.tabs[1]
     bar.window.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
     try check("on another tab")
     #expect(bar.grounds.count == 2, "none left over")
 }
