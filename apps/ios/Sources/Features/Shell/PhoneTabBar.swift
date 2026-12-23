@@ -11,34 +11,7 @@ final class PhoneTabBarController: UITabBarController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // On iOS 26 the bar builds its platters in a layout of its own, after this one, and nothing
-        // here is told: so its layout is done first, and it's asked again in the next turn.
-        tabBar.layoutIfNeeded()
         placeGrounds()
-        guard !asksAgain else { return }
-        asksAgain = true
-        DispatchQueue.main.async { [weak self] in
-            self?.asksAgain = false
-            self?.placeGrounds()
-        }
-    }
-
-    private var asksAgain = false
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        placeGrounds()
-        // By now a bar this knows has its platters.
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            self?.sayIfUnknown()
-        }
-    }
-
-    private func sayIfUnknown() {
-        guard !saidUnknown, traitCollection.userInterfaceIdiom == .phone, tabBar.window != nil, !isTabBarHidden, Self.platters(in: tabBar).isEmpty else { return }
-        saidUnknown = true
-        Logger(subsystem: "dev.ealush.ah.native", category: "tab-bar").error("The tab bar's platters weren't found: it has no ground of ours")
     }
 
     private var grounds: [PlatterGround] { tabBar.subviews.compactMap { $0 as? PlatterGround } }
@@ -47,8 +20,8 @@ final class PhoneTabBarController: UITabBarController {
         grounds.forEach { $0.paint(theme) }
     }
 
-    /// The system makes and drops its platters when it likes (other tabs, another width), so asked
-    /// at each layout. A bar built another way than this knows (a later iOS) gets no ground
+    /// The system makes and drops its platters when it likes (the first layout, other tabs), so
+    /// asked at each layout. A bar built another way than this knows (a later iOS) gets no ground
     /// and is left as the system draws it.
     private func placeGrounds() {
         guard traitCollection.userInterfaceIdiom == .phone else { return }
@@ -60,6 +33,10 @@ final class PhoneTabBarController: UITabBarController {
             tabBar.insertSubview(ground, at: 0)
         }
         grounds.forEach { $0.follow() }
+        if platters.isEmpty, tabBar.window != nil, !tabBar.isHidden, !saidUnknown {
+            saidUnknown = true
+            Logger(subsystem: "dev.ealush.ah.native", category: "tab-bar").error("The tab bar's platters weren't found: it has no ground of ours")
+        }
     }
 
     private var saidUnknown = false
