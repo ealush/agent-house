@@ -48,6 +48,8 @@ after(async () => {
 
 async function open(ctx: BrowserContext, hash = ''): Promise<{ page: Page; errors: string[] }> {
   const page = await ctx.newPage();
+  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://localhost:${ah.port}/${hash}`, { waitUntil: 'networkidle' });

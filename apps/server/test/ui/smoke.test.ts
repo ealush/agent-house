@@ -88,6 +88,8 @@ after(async () => {
 /** A page that records every script error and console error, to be asserted empty. */
 async function open(ctx: BrowserContext, hash = ''): Promise<{ page: Page; errors: string[] }> {
   const page = await ctx.newPage();
+  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
@@ -107,7 +109,9 @@ test('desktop: the inbox boots clean and reads status one way', { skip, timeout:
   assert.equal(await busy.locator('.status-mark .dot.busy').count(), 1);
   assert.match((await busy.locator('.status-mark').textContent()) ?? '', /^working/);
   assert.equal(await busy.locator('.pill').count(), 0);
-  assert.match(await page.locator('.tagline').first().innerText(), /working\./);
+  // The count is its section's, not a sentence under the title: one, once zz-idle's new shell has printed its prompt.
+  await page.locator('.section-label', { hasText: /^Working\s*1$/ }).waitFor();
+  assert.equal(await page.locator('.page-head .tagline').count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -136,6 +140,8 @@ test("desktop: a row's age moves on with the clock, though nothing about its ses
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await page.clock.install();
+  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   const when = page.locator('.rows .row', { hasText: 'zz-idle' }).first().locator('.when');
   await when.waitFor();
@@ -309,13 +315,17 @@ test('phone: the Inbox groups by project, as the Sessions tab did, and its old l
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.locator('.rows .row', { hasText: 'zz-idle' }).first().waitFor();
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
-  await page.getByRole('tab', { name: 'Space' }).tap();
+  // How it's grouped is in the title's menu, not a control of its own.
+  assert.equal(await page.locator('.mission-inbox .seg').count(), 0);
+  await page.locator('.title-pick').tap();
+  const groups = page.getByRole('group', { name: 'Group by' }).getByRole('menuitemradio');
+  // One host: nothing to group by host.
+  assert.deepEqual(await groups.allInnerTexts(), ['Status', 'Space']);
+  await groups.filter({ hasText: 'Space' }).tap();
   // The status sections give way to the sidebar's blocks; the rows are all still there.
   await page.locator('.section-label', { hasText: 'Working' }).waitFor({ state: 'detached' });
   await page.locator('.rows .row', { hasText: 'zz-idle' }).first().waitFor();
   await page.locator('.rows .row', { hasText: 'zz-busy' }).first().waitFor();
-  // One host: nothing to group by host.
-  assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Status', 'Space']);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -328,9 +338,8 @@ test('Needs you leads the Inbox in every grouping, and its sessions are not repe
       const { page, errors } = await open(ctx);
       await page.locator('.card-needs', { hasText: 'zz-ask' }).waitFor({ timeout: 30_000 });
       await page.waitForFunction(() => !document.documentElement.dataset.vt);
-      const project = page.getByRole('tab', { name: 'Space' });
-      if (opts.viewport.width < 760) await project.tap();
-      else await project.click();
+      await page.locator('.title-pick').click();
+      await page.getByRole('group', { name: 'Group by' }).getByRole('menuitemradio', { name: 'Space' }).click();
       await page.locator('.section-label', { hasText: 'Working' }).waitFor({ state: 'detached' });
       // The card stays on top, first; the blocks under it have every other session, not this one.
       assert.match(await page.locator('.section-label').first().innerText(), /needs you/i);
@@ -356,7 +365,7 @@ test('phone: an old link to History opens the Inbox searching, which lists every
   await rows.filter({ hasText: 'zz-busy' }).first().waitFor();
   assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'no keyboard over the list');
   // Searching, the Inbox's own sections and grouping step aside.
-  assert.equal(await page.getByRole('tab', { name: 'Space' }).count(), 0);
+  assert.equal(await page.locator('.title-pick, .quiet-toggle').count(), 0);
   const field = page.getByLabel('Search sessions and conversations');
   await field.fill('zz busy');
   await rows.filter({ hasText: 'zz-idle' }).first().waitFor({ state: 'detached' });
@@ -399,9 +408,9 @@ test("desktop: the Inbox's title picks one Space, and the Inbox and its search s
     await menu.waitFor({ state: 'detached' });
     await rows.filter({ hasText: 'zz-idle' }).first().waitFor({ state: 'detached' });
     await rows.filter({ hasText: 'zz-orbit' }).first().waitFor();
-    // The title is the Space now; the tagline is its counts.
+    // The title is the Space now, said once.
+    assert.equal((await page.locator('.page-head').innerText()).match(/Orbit/g)?.length, 1);
     assert.equal((await title.textContent())?.trim(), 'Orbit.');
-    assert.doesNotMatch(await page.locator('.tagline').first().innerText(), /Orbit/);
     // New session starts in the Space's project.
     await page.locator('main.main').getByRole('button', { name: 'New session', exact: true }).click();
     const folder = page.locator('.ns-place-name');
@@ -410,7 +419,8 @@ test("desktop: the Inbox's title picks one Space, and the Inbox and its search s
     await page.keyboard.press('Escape');
     await folder.waitFor({ state: 'detached' });
     // Searching: the lists are the project's too.
-    await page.getByLabel('Search sessions and conversations').click();
+    await page.keyboard.press('/');
+    await page.getByLabel('Search sessions and conversations').waitFor();
     const found = page.locator('.search-lists .rows .row');
     await found.filter({ hasText: 'zz-orbit' }).first().waitFor();
     assert.equal(await found.filter({ hasText: 'zz-idle' }).count(), 0);
@@ -495,7 +505,7 @@ test('desktop: the keyboard lands where you are, and comes back after the palett
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.waitForTimeout(400);
   await page.keyboard.press('ArrowDown');
-  assert.match(await focused(page), /(a|button)\.row|button\.card-title/);
+  assert.match(await focused(page), /(a|button)\.row|(a|button)\.card-title/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -889,6 +899,8 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
     await page.waitForTimeout(150);
   };
   const shift = () => over.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).m41);
+  // Let go: until it has come to rest, however long this machine takes to draw it.
+  const rest = () => over.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)).then(() => undefined));
   // In from the edge: its right edge stays under the finger, over a page dimmed as far.
   await to(4, 90);
   const w = await over.evaluate((e) => (e as HTMLElement).offsetWidth);
@@ -901,21 +913,21 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
   // Most of the way out: it opens, and stays put.
   await to(4, w - 40);
   await touch('touchEnd');
-  await page.waitForTimeout(400);
+  await rest();
   assert.equal(await over.count(), 1);
   assert.equal(await shift(), 0);
   // Pushed back a little and let go: still open. A flick: gone.
   await to(200, 150);
   assert.ok((await shift()) < -40);
   await touch('touchEnd');
-  await page.waitForTimeout(400);
+  await rest();
   assert.equal(await shift(), 0);
-  await touch('touchStart', 200);
-  for (const x of [190, 170, 140]) {
-    await touch('touchMove', x);
-    await page.waitForTimeout(16);
+  // The flick's own times, 16 ms apart, however long this machine takes to send them.
+  const began = Date.now() / 1000;
+  for (const [i, x] of [200, 190, 170, 140, undefined].entries()) {
+    const type = i === 0 ? 'touchStart' : x === undefined ? 'touchEnd' : 'touchMove';
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 500, id: 1 }], timestamp: began + i * 0.016 });
   }
-  await touch('touchEnd');
   await over.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1101,8 +1113,10 @@ test('phone: a session row swipes left to Pin and Terminate, and a full swipe as
     const y = b.y + b.height / 2;
     const x0 = b.x + b.width - 30;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y, id: 1 }] });
+    // Past the 10 px that make it a drag with the first move: a finger that takes half a second over them is
+    // held, which opens the row's menu, and a busy machine took that long.
     for (let i = 1; i <= 12; i++) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - (dist * i) / 12, y, id: 1 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - Math.max(12, (dist * i) / 12), y, id: 1 }] });
       await page.waitForTimeout(20);
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -1203,7 +1217,11 @@ test('no control is smaller than 32px, on a desktop or a phone', { skip, timeout
     const ctx = await browser.newContext(opts);
     const { page, errors } = await open(ctx);
     const found: string[] = [];
-    const look = async (where: string) => found.push(...(await page.evaluate(SMALL)).map((s) => `${where}: ${s}`));
+    const look = async (where: string) => {
+      // At rest: a menu grows to its size as it opens.
+      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.timeline === document.timeline && a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+      found.push(...(await page.evaluate(SMALL)).map((s) => `${where}: ${s}`));
+    };
     await page.locator('.rows .row').first().waitFor();
     await look('inbox');
     await page.locator('.rows .row', { hasText: 'zz-idle' }).first().click();
@@ -1224,31 +1242,29 @@ test('no control is smaller than 32px, on a desktop or a phone', { skip, timeout
 
 test('phone: a finger slides along a segmented control to pick, and a tap still taps', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
-  const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'zz-idle' }).first().waitFor();
-  // The Inbox's Status | Space control (a session's panels are no longer a strip on a phone).
-  const strip = page.locator('.seg', { has: page.getByRole('tab', { name: 'Space' }) });
+  const { page, errors } = await open(ctx, '#settings/appearance');
+  const strip = page.getByRole('radiogroup', { name: 'Appearance' });
   await strip.waitFor();
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
   await page.waitForTimeout(300);
   const at = async (name: string) => {
-    const b = (await strip.getByRole('tab', { name }).boundingBox())!;
+    const b = (await strip.getByRole('radio', { name }).boundingBox())!;
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   };
   const cdp = await ctx.newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
-  const from = await at('Status');
-  const to = await at('Space');
+  const from = await at('Light');
+  const to = await at('Dark');
   await touch('touchStart', from);
   for (let i = 1; i <= 8; i++) await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y });
   // Mid-slide the thumb is under the finger; nothing is picked until it lifts.
-  assert.equal(await strip.locator('[data-held]').textContent(), 'Space');
+  assert.equal(await strip.locator('[data-held]').textContent(), 'Dark');
   await touch('touchEnd');
-  await strip.getByRole('tab', { name: 'Space', selected: true }).waitFor();
+  await strip.getByRole('radio', { name: 'Dark', checked: true }).waitFor();
   await page.waitForTimeout(150);
-  await strip.getByRole('tab', { name: 'Status' }).tap();
-  await strip.getByRole('tab', { name: 'Status', selected: true }).waitFor();
+  await strip.getByRole('radio', { name: 'Light' }).tap();
+  await strip.getByRole('radio', { name: 'Light', checked: true }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

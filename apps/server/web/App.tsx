@@ -73,7 +73,7 @@ import { Sheet } from './sheet.tsx';
 import { trackViewport } from './viewport.ts';
 import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
-import { statusWord } from './status.ts';
+import { statusWord, needsYou } from './status.ts';
 import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
@@ -1172,8 +1172,8 @@ export function App({ onLock }: { onLock: () => void }) {
 
   const current = state?.windows.find((w) => w.key === selected) ?? null;
   // The tab's title says where you are ("Inbox · ah", a session's own title), after how many
-  // sessions need you; a screen reader reads it as the page's name.
-  const waitingCount = state?.windows.filter((w) => w.status === 'waiting').length ?? 0;
+  // things need you, the one count the sidebar, the tab bar and the Inbox show too (status.ts); a screen reader reads it as the page's name.
+  const waitingCount = needsYou(state);
   const where = current?.title ?? (inboxSearch.open ? 'Search' : PAGE_TITLE[page] ?? 'ah');
   useEffect(() => {
     document.title = `${waitingCount ? `(${waitingCount}) ` : ''}${where === 'ah' ? 'ah' : `${where} · ah`}`;
@@ -1327,7 +1327,6 @@ export function App({ onLock }: { onLock: () => void }) {
     }
   }
 
-  const waiting = state?.windows.filter((w) => w.status === 'waiting').length ?? 0;
   const forget = async (h: HistoryItem) => {
     await clientFor(h.host)
       .forget(h.ref)
@@ -1488,6 +1487,7 @@ export function App({ onLock }: { onLock: () => void }) {
         <Inbox
           state={state}
           narrow={narrow}
+          sidebar={!narrow && !tight && sideOpen}
           groupBy={inboxGroup}
           setGroupBy={setInboxGroup}
           project={inboxProject}
@@ -1504,7 +1504,6 @@ export function App({ onLock }: { onLock: () => void }) {
           hostHome={(h) => hostState(h)?.home ?? state.home}
           hostStateFor={(h) => hostState(h)}
           onSettings={() => go({ page: 'settings', selected: null })}
-          onNotes={() => go({ page: 'notes', selected: null })}
           onOpenNote={openNote}
           onReview={openReview}
           handoff={narrow ? handoff : null}
@@ -1523,7 +1522,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
       {narrow && (
         <>
-          <TabBar shown={tab} badges={{ inbox: waiting, review: state.review?.alerts.length ?? 0 }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
+          <TabBar shown={tab} badges={{ inbox: waitingCount }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
           <input ref={searchProxy} className="search-proxy" aria-hidden tabIndex={-1} />
         </>
       )}

@@ -167,7 +167,9 @@ test('notes are found by their words: in Search (opening the note) and in the sw
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).first().waitFor();
+  // The page has no field until one is asked for: "/" (or ⌘K, or the sidebar's Search).
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).first().waitFor();
+  await page.keyboard.press('/');
 
   const field = page.getByLabel('Search sessions and conversations');
   await field.click();
@@ -199,7 +201,9 @@ test("desktop: When's Custom range… asks for From and To; the range narrows th
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).first().waitFor();
+  // The page has no field until one is asked for: "/" (or ⌘K, or the sidebar's Search).
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).first().waitFor();
+  await page.keyboard.press('/');
   const field = page.getByLabel('Search sessions and conversations');
   await field.click();
   await field.fill('redirect');

@@ -100,8 +100,12 @@ for (const [how, key, held] of [
       await page.keyboard.down(key);
     };
     await press();
-    await until(async () => answers().length > 0, 10_000, 'the first answer');
-    await on(page, 2).waitFor();
+    // On and on while the next question is still coming: waiting for it would be the pause that makes the next press a new one.
+    for (const from = Date.now(); !(await on(page, 2).isVisible()); ) {
+      assert.ok(Date.now() - from < 20_000, `the next question comes: ${answers().join(' ')}`);
+      await page.waitForTimeout(held ? 50 : 150);
+      await press();
+    }
     // The keyboard is wherever it's worst: back on the question, as Reply would put it.
     for (let i = 0; i < 12; i++) {
       await panel.evaluate((el, yes) => (yes ? el.querySelector<HTMLElement>('.ask-option') : (el as HTMLElement))?.focus(), key !== '1');
@@ -176,7 +180,11 @@ test('phone: a tap on Yes in the Inbox answers at once, though the keyboard was 
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   const card = page.locator('.card-needs', { hasText: 'zz-tap' });
   const yes = card.locator('.ask-option', { hasText: 'Yes' });
-  await yes.waitFor({ timeout: 30_000 });
+  // Others wait too, and only the first is open: this one opens from its line, which takes the keyboard to its title.
+  const line = page.locator('.need-line', { hasText: 'zz-tap' });
+  await line.tap({ timeout: 30_000 });
+  await yes.waitFor();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   assert.equal(await card.evaluate((el) => el.contains(document.activeElement)), false, 'the keyboard is elsewhere');
   await yes.tap();
   await until(async () => readFileSync(log, 'utf8').startsWith('1:1\n'), 5000, 'the answer');

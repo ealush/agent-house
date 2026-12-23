@@ -1087,14 +1087,11 @@ button.pill {
   color: var(--run);
 }
 
+/* Decisions: one column, each as tall as what it asks. */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-}
-
-.narrow .cards {
-  grid-template-columns: 1fr;
 }
 
 .card {
@@ -2138,7 +2135,8 @@ a.side-session {
   padding: 4px;
   border-radius: 999px;
   border: 1px solid transparent;
-  background: var(--glass-fill);
+  /* Near solid: its labels read over whatever scrolls under them. */
+  background: var(--glass-bar-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-2);
@@ -2209,7 +2207,8 @@ a.side-session {
   padding: 0;
   border-radius: 999px;
   border: 1px solid transparent;
-  background: var(--glass-fill);
+  /* Near solid: its labels read over whatever scrolls under them. */
+  background: var(--glass-bar-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-2);
@@ -2420,18 +2419,6 @@ a.btn {
     min-width: 0;
     padding-inline: 10px;
   }
-}
-
-/* The phone Inbox's grouping, on its own row under the title: the width of the page,
-   each choice an equal share, as an iOS segmented control under a large title. */
-.seg.inbox-seg {
-  display: flex;
-  margin: -8px 0 18px;
-}
-
-.seg.inbox-seg button {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 .linkish {
@@ -9990,21 +9977,19 @@ li:first-child > .palette-section {
   color: var(--text);
 }
 
-.handoff-from {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--type-12);
-}
-
 :where(:root:not([data-touch])) .handoff:hover {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
+/* A phone's: as tall as a row, its words from the page's own edge. */
 .narrow .handoff {
-  margin: 0 -4px var(--space-12);
+  margin: 0 0 var(--space-12);
+}
+
+.narrow .handoff-open {
+  min-height: var(--row);
+  padding-inline-start: 0;
+  font-size: var(--type-16);
 }
 
 /* The offer's room opens and closes with it (Handoff.tsx Reveal). */
@@ -11142,22 +11127,10 @@ select:not([multiple]) {
   position: relative;
 }
 
-/* A page narrower than the table (an iPad in portrait beside the sidebar, a
-   split): the Detail column steps out of rows and header together, so the
-   headings never run into each other. */
+/* A page narrower than its rows want (an iPad in portrait, a split): where a session is steps out. */
 @container page (max-width: 640px) {
-  .app:not(.narrow) .rows .row:not(.history-row),
-  .app:not(.narrow) .list-head {
-    grid-template-columns: 24px minmax(0, 1fr) minmax(auto, 12rem) 56px;
-  }
-
-  .app:not(.narrow) .rows .row .detail,
-  .app:not(.narrow) .list-head > :nth-child(3) {
+  .app:not(.narrow) .rows .session-entry-link .where {
     display: none;
-  }
-
-  .app:not(.narrow) .rows .row .name.solo {
-    grid-column: auto;
   }
   /* The title keeps its line; the page's controls drop below it. */
   .app:not(.narrow) .page-head {
@@ -11172,40 +11145,35 @@ select:not([multiple]) {
 /* Large text (NAV-07): measured in em, these follow the reader's text size, so they change
    nothing at the default size and stack a row once its words would be cut to a few letters, as
    the app's rows do at accessibility sizes. A desktop row: its title (whole), what it last said,
-   then its status and Space, under one another; no column headings over them. */
+   then where it is and its status, under one another. */
 @container page (max-width: 46em) {
-  .app:not(.narrow) .rows a.row {
+  .app:not(.narrow) .rows a.row.session-entry-link {
     grid-template-columns: 24px minmax(0, 1fr) auto;
-    grid-template-areas: 'chip name when' '. detail detail' '. meta meta';
+    grid-template-areas: 'chip stack when' '. where where';
     row-gap: 4px;
   }
 
-  .app:not(.narrow) .rows a.row > .chip {
+  .app:not(.narrow) .rows .session-entry-link > .chip {
     grid-area: chip;
   }
 
-  .app:not(.narrow) .rows a.row > .name {
-    grid-area: name;
+  .app:not(.narrow) .rows .session-entry-link > .stack {
+    grid-area: stack;
+  }
+
+  .app:not(.narrow) .rows .session-entry-link .name {
     white-space: normal;
     overflow-wrap: anywhere;
   }
 
-  .app:not(.narrow) .rows a.row > .detail {
-    grid-area: detail;
-    display: block;
+  .app:not(.narrow) .rows .session-entry-link > .where {
+    grid-area: where;
+    max-width: none;
+    text-align: start;
   }
 
-  .app:not(.narrow) .rows a.row > .meta {
-    grid-area: meta;
-    flex-wrap: wrap;
-  }
-
-  .app:not(.narrow) .rows a.row > .when {
+  .app:not(.narrow) .rows .session-entry-link > .when {
     grid-area: when;
-  }
-
-  .app:not(.narrow) .list-head {
-    display: none;
   }
 }
 
@@ -12695,13 +12663,6 @@ label:has(> input[type='checkbox'][switch]) {
   display: flex;
   gap: 8px;
   margin: 12px 0;
-}
-/* Who asks matters as much on a phone, whose cards drop the rest of their footer's words. */
-.narrow .card-decision .card-foot .meta {
-  display: block;
-  order: -1;
-  flex: 1 0 100%;
-  text-align: left;
 }
 .notices {
   list-style: none;

@@ -1,11 +1,13 @@
 import { inboxTeams, workingSince } from './activity.ts';
-import { Fragment, memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { lazyRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { DecisionCard } from './DecisionCard.tsx';
 import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
+import { landing, mayAnswer, useAskShown, useMayAnswer } from './askGuard.ts';
 import { AskPanel, AskSummary } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
@@ -17,16 +19,15 @@ import { useSavedGroups } from './groupOrder.ts';
 import { usePullRefresh } from './pull.ts';
 import { opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrder.ts';
-import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
-import { statusCounts, statusParts, unseen } from './status.ts';
-import { statusTones, type StatusLabel } from './statusColors.ts';
-import { sessionLine, snippet } from './sessionLine.tsx';
+import { needsYou, statusWord, unseen } from './status.ts';
+import { placeOf, useFocusFollows, useHeldLayout, type InboxPlace } from './inboxLayout.ts';
+import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
-import { NewButton } from './PageHead.tsx';
+import { NewButton, SectionLabel } from './PageHead.tsx';
 import { Swipe } from './Swipe.tsx';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
@@ -45,6 +46,8 @@ export type InboxGroup = 'status' | 'host' | 'project';
 type Props = {
   state: State;
   narrow: boolean;
+  /** The sidebar is beside the page: it lists every session and has New session, so the Inbox leaves both to it. */
+  sidebar: boolean;
   groupBy: InboxGroup;
   setGroupBy: (g: InboxGroup) => void;
   onOpen: (w: Win, reply?: boolean) => void;
@@ -57,8 +60,6 @@ type Props = {
   hostHome?: (host: string) => string;
   hostStateFor?: (host: string) => State | null | undefined;
   onSettings: () => void;
-  /** The Notes page, from a phone's header (no sidebar there). */
-  onNotes?: () => void;
   /** A note on the Notes page (a Space's, on a phone). */
   onOpenNote?: (id: string, o?: { focus?: boolean }) => void;
   /** Open a stack under review at a layer. */
@@ -122,8 +123,18 @@ const where = (w: Win, machine: string | null) => {
   return [machine, spaceLabel].filter(Boolean).join(' · ');
 };
 
-/** The home screen: what's blocked on you first, then what's working, then the rest; or every session by project or host. */
-export function Inbox({ state: all, project: storedChoice, setProject, narrow, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onNotes, onOpenNote, onReview, handoff, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
+// Whether this device keeps the quiet sessions open or closed; unset, open where no sidebar lists them.
+const QUIET_KEY = 'ah.inbox.quiet';
+const quietChoice = () => {
+  try {
+    return localStorage.getItem(QUIET_KEY);
+  } catch {
+    return null;
+  }
+};
+
+/** The home screen: what's blocked on you, what's working, what finished unseen; the rest behind one line. Or every session by Space or host. */
+export function Inbox({ state: all, project: storedChoice, setProject, narrow, sidebar, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onOpenNote, onReview, handoff, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
@@ -183,53 +194,72 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
     const w = all.windows.find((x) => x.uid === uid && x.host === state.hostname);
     return w && (() => onOpen(w));
   };
-  const needs = waiting.length + reviews.length + decisions.length + incidents.length;
+  const cards = reviews.length + decisions.length + incidents.length;
+  // (The sessions waiting are counted from the layout below, which may hold a new one back.)
   const { rows: topLevel, workers } = useMemo(() => inboxTeams(state.windows), [state.windows]);
   const nestedWorking = state.windows.filter((w) => w.status === 'busy').length - topLevel.filter((w) => w.status === 'busy').length;
-  const queued = state.windows.reduce((n, w) => n + w.queued, 0);
-  const running = pinsFirst(topLevel.filter((w) => w.status === 'busy'));
-  const rest = byRecency(topLevel.filter((w) => w.status === 'attention' || w.status === 'idle'));
-  const flip = useFlip<HTMLDivElement>([by, waiting, running, rest, reviews.map((r) => ({ key: `${r.stackId}:${r.pr}:${r.kind}` }))].map((l) => (typeof l === 'string' ? l : l.map((w) => w.key).join(','))).join('|'));
+  // Each session's place, kept while someone is choosing from the lists (inboxLayout.ts).
+  const ordered = [...waiting, ...pinsFirst(topLevel.filter((w) => w.status === 'busy')), ...byRecency(topLevel.filter((w) => w.status === 'attention' || w.status === 'idle'))];
+  const { layout, on: holding } = useHeldLayout(ordered.map((w) => ({ key: w.key, place: placeOf(w) })));
+  const byKey = new Map(state.windows.map((w) => [w.key, w]));
+  const placed = (place: InboxPlace) => layout.flatMap((p) => (p.place === place && byKey.has(p.key) ? [byKey.get(p.key)!] : []));
+  const [asking, running, finished, quiet] = [placed('needs'), placed('working'), placed('finished'), placed('quiet')];
+  const [quietKept, setQuietKept] = useState(quietChoice);
+  // A chosen Space's page is about that Space: all of its sessions, open.
+  const quietOpen = quietKept ? quietKept === 'open' : !sidebar || !!chosen;
+  const toggleQuiet = () => {
+    const to = quietOpen ? 'closed' : 'open';
+    setQuietKept(to);
+    try {
+      localStorage.setItem(QUIET_KEY, to);
+    } catch {}
+  };
+  const limited = quiet.filter((w) => statusWord(w) === 'limited').length;
+  const order = [by, ...[asking, running, finished, quiet].map((l) => l.map((w) => w.key).join(',')), quietOpen, reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`).join(',')].join('|');
+  const needs = asking.length + cards;
+  // What needs you, most urgent first: the first open, each other one line that opens in place.
+  const asks: Need[] = [
+    ...incidents.map((i): Need => ({
+      key: `interrupted:${i.id}`,
+      mark: <Icon name="reload" size={14} />,
+      title: i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`,
+      card: <InterruptedCard incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
+    })),
+    ...asking.map((w): Need => ({
+      key: w.key,
+      asks: w,
+      mark: <AgentLogo id={w.agent} size={14} />,
+      color: look(w.agent).color,
+      title: w.title,
+      line: snippet(w),
+      at: lastActive(w),
+      card: <AskCard w={w} client={clientFor(w.host)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={onAnswer} />,
+    })),
+    ...reviews.map((r): Need => ({
+      key: `${r.stackId}:${r.pr}:${r.kind}`,
+      mark: <Icon name="diff" size={14} />,
+      title: r.title,
+      line: REVIEW_KIND[r.kind].line,
+      at: r.at || undefined,
+      card: <ReviewCard r={r} onOpen={() => onReview!(r.stackId, r.pr)} />,
+    })),
+    ...decisions.map((d): Need => ({
+      key: `decision:${d.runId}`,
+      mark: <Icon name="flag" size={14} />,
+      title: d.title,
+      line: d.from?.title || d.name,
+      at: d.askedAt || undefined,
+      card: <DecisionCard d={d} client={clientFor(state.hostname)} onOpen={d.from && opener(d.from.uid)} />,
+    })),
+  ];
+  const openAsks = useOpenNeeds(asks.map((a) => a.key));
+  const flip = useFlip<HTMLDivElement>(order);
+  const follow = useFocusFollows(flip, order);
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
-  const online = state.hosts.filter((h) => h.online).length;
-  const seg = (
-    <div className={`seg ${narrow ? 'inbox-seg' : ''}`} role="tablist" aria-label="Group by">
-      <Glide match=".on" className="thumb" />
-      {groups.map((g) => (
-        <button key={g} role="tab" aria-selected={by === g} className={by === g ? 'on' : ''} onClick={() => setGroupBy(g)}>
-          {g === 'project' ? 'Space' : g[0].toUpperCase() + g.slice(1)}
-        </button>
-      ))}
-    </div>
-  );
-
-  // A phone has no sidebar to show hosts in: it says how many are up, when there is more than one.
-  const hosts = narrow && state.hosts.length > 1 ? `${online} of ${state.hosts.length} hosts online. ` : '';
-  // "All quiet." isn't true while sessions sit cut off by a crash.
-  const cutCount = chosen ? cutOff.length : (state.interruptions?.count ?? 0);
-  const cutWord = cutCount ? `${cutCount} interrupted.` : '';
-  const counts = hosts + (cutCount && !state.windows.length ? cutWord : [statusCounts(state.windows), queued ? `${queued} queued.` : '', cutWord].filter(Boolean).join(' '));
-  // The title names the project; with several hosts the tagline says which host's it is.
-  const subtitle = chosen && multiHost ? `On ${chosen.host} · ${counts}` : counts;
-  // The same sentence, each part in its state's color (the mock's "5 working 1 queued 1 limited").
-  const parts = [
-    ...statusParts(state.windows),
-    ...(queued ? [{ text: `${queued} queued.`, word: 'queued' }] : []),
-    ...(cutWord ? [{ text: cutWord, word: 'error' }] : []),
-  ];
-  const summary = !(cutCount && !state.windows.length) && parts.length > 0 && (
-    <>
-      {hosts}
-      {chosen && multiHost ? `On ${chosen.host} · ` : ''}
-      {parts.map((p, k) => (
-        <Fragment key={p.word}>
-          {k > 0 ? ' ' : ''}
-          <span className="count-chip" data-tone={statusTones[p.word as StatusLabel] ?? 'quiet'}>{p.text}</span>
-        </Fragment>
-      ))}
-    </>
-  );
+  // Nothing to say while all is well; a phone has no sidebar to say which machine is away.
+  const away = narrow ? all.hosts.filter((h) => !h.online).map((h) => h.name) : [];
+  const tagline = [chosen && multiHost ? `On ${chosen.host}` : '', away.length ? `${away.join(', ')} ${away.length === 1 ? 'is' : 'are'} unreachable` : ''].filter(Boolean).join(' · ');
 
   const empty = state.windows.length === 0 && (
     <div className="empty-state">
@@ -277,6 +307,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
       const t = e.target as HTMLElement | null;
       if (t?.closest('input, textarea, select, [contenteditable="true"], .xterm, dialog')) return;
       e.preventDefault();
+      // The field is only there while searching.
+      flushSync(() => setSearch({ ...searchRef.current, open: true }));
       field.current?.focus();
     };
     window.addEventListener('keydown', slash);
@@ -339,7 +371,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   );
 
   return (
-    <div className="page mission-inbox" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : 'button.card-title, a.row, button.empty-recent-row'}>
+    <div className="page mission-inbox" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.quiet-toggle, button.empty-recent-row'}>
       <header className="page-head">
         <div className="grow">
           {narrow && searching ? (
@@ -357,22 +389,17 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
               narrow={narrow}
               onPick={(p) => setProject(storedProject(p))}
               onNewSpace={hubSpaces ? () => newSpace() : undefined}
+              groups={state.windows.length > 0 ? groups : []}
+              by={by}
+              onGroup={setGroupBy}
             />
           </h1>
           )}
-          {/* While searching, the app's line says what it searches (SearchPage.swift): the counts are the Inbox's. */}
-          <p className="tagline">{narrow && searching ? (chosen ? `In ${chosenLabel}.` : 'Sessions, History and what was said, on every host.') : summary || subtitle}</p>
+          {narrow && searching ? chosen && <p className="tagline">In {chosenLabel}.</p> : tagline && <p className="tagline">{tagline}</p>}
         </div>
         {narrow ? (
           <>
-            {/* A phone has no sidebar: its notes are a button away, beside Settings. */}
             {spaceMenu}
-            {/* In a Space, its notes are its page's (Sessions · Notes). */}
-            {onNotes && !chosen?.name && (state.features?.notes ?? 0) > 0 && (
-              <button className="icon-btn round" onClick={onNotes} aria-label="Notes">
-                <Icon name="note" size={18} />
-              </button>
-            )}
             <button className="icon-btn round" onClick={onSettings} aria-label="Settings">
               <Icon name="gear" size={18} />
             </button>
@@ -380,9 +407,9 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
           </>
         ) : (
           <>
-            {!searching && !chosen && seg}
             {spaceMenu}
-            <NewButton label="New session" command="new-session" onClick={onNew} />
+            {/* The sidebar has the one New session, except into the Space chosen here. */}
+            {(!sidebar || chosen) && <NewButton label="New session" command="new-session" onClick={onNew} />}
           </>
         )}
       </header>
@@ -415,8 +442,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
         />
       )}
       </Suspense>
-      {/* A phone's search field is Search's tab's (TabBar.tsx), not the Inbox's. */}
-      {(!narrow || searching) && searchBar}
+      {/* ⌘K, "/" and the sidebar's Search find: the page has a field only once one was asked for. */}
+      {searching && searchBar}
       {searching ? (
         <div
           ref={results}
@@ -435,9 +462,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
         </div>
       ) : (() => {
         const sessionContent = (
-          <>
-            {/* A phone's header has no room beside the title: the grouping gets its own row under it (not inside a single Space Portal). */}
-            {narrow && !chosen && state.windows.length > 0 && seg}
+          <div className="inbox-lists" {...holding}>
             <Reveal>{handoff}</Reveal>
 
             {!incidents.length && empty}
@@ -445,23 +470,9 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
             {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
             {needs > 0 && (
               <>
-                <h2 className="section-label waiting first" data-flip="h:waiting">
-                  Needs you <span className="count">{needs}</span>
-                </h2>
-                <div className="cards requests">
-                  {incidents.map((i) => (
-                    <InterruptedCard key={i.id} incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />
-                  ))}
-                  {waiting.map((w) => (
-                    <AskCard key={w.key} w={w} client={clientFor(w.host)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={onAnswer} />
-                  ))}
-                  {reviews.map((r) => (
-                    <ReviewCard key={`${r.stackId}:${r.pr}:${r.kind}`} r={r} onOpen={() => onReview!(r.stackId, r.pr)} />
-                  ))}
-                  {decisions.map((d) => (
-                    <DecisionCard key={d.runId} d={d} client={clientFor(state.hostname)} onOpen={d.from && opener(d.from.uid)} />
-                  ))}
-                </div>
+                {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
+                <SectionLabel count={chosen ? needs : needsYou(all)} first flip="h:waiting">Needs you</SectionLabel>
+                <NeedsList items={asks} open={openAsks} onSettled={follow} />
               </>
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!needs} onOpen={opener} />}
@@ -471,24 +482,34 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
               <>
                 {running.length > 0 && (
                   <>
-                    <h2 className={`section-label busy ${needs || notices ? '' : 'first'}`} data-flip="h:running">
-                      Working <span className="count">{running.length}{nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}</span>
-                    </h2>
-                    {!narrow && <ListHead flip="lh:running" />}
+                    <SectionLabel first={!needs && !notices} flip="h:running" count={`${running.length}${nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}`}>
+                      Working
+                    </SectionLabel>
                     <Rows windows={running} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
                   </>
                 )}
-                {rest.length > 0 && (
+                {finished.length > 0 && (
                   <>
-                    <h2 className={`section-label ${needs || notices || running.length ? '' : 'first'}`} data-flip="h:rest">Other sessions <span className="count">{rest.length}</span></h2>
-                    {!narrow && <ListHead flip="lh:rest" />}
-                    <Rows windows={rest} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />
+                    <SectionLabel first={!needs && !notices && !running.length} flip="h:finished" count={finished.length}>
+                      Finished
+                    </SectionLabel>
+                    <Rows windows={finished} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
+                  </>
+                )}
+                {sidebar && !chosen && !needs && !notices && !running.length && !finished.length && quiet.length > 0 && <p className="inbox-clear">Nothing needs you.</p>}
+                {quiet.length > 0 && (
+                  <>
+                    <button type="button" className="quiet-toggle" aria-expanded={quietOpen} data-flip="h:quiet" onClick={toggleQuiet}>
+                      <Icon name={quietOpen ? 'chevron-down' : 'chevron-right'} size={14} />
+                      {quiet.length} quiet{limited > 0 ? ` · ${limited} limited` : ''}
+                    </button>
+                    {quietOpen && <Rows windows={quiet} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />}
                   </>
                 )}
               </>
             )}
             {incidents.length > 0 && empty}
-          </>
+          </div>
         );
         if (!chosen || !chosen.name) return sessionContent;
         return (
@@ -526,7 +547,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
  * Space's settings are its own menu's (SpaceMenu). A desktop's drops from the title; a phone's is an action sheet,
  * as its other menus are. Arrows move, Enter picks, Escape closes.
  */
-function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, narrow, onPick, onNewSpace }: { projects: InboxProject[]; virtualSpaceKeys: Set<string>; detailOf: (p: InboxProject) => string; chosen: InboxProject | null; multiHost: boolean; narrow: boolean; onPick: (p: InboxProject | null) => void; onNewSpace?: () => void }) {
+function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, narrow, onPick, onNewSpace, groups, by, onGroup }: { projects: InboxProject[]; virtualSpaceKeys: Set<string>; detailOf: (p: InboxProject) => string; chosen: InboxProject | null; multiHost: boolean; narrow: boolean; onPick: (p: InboxProject | null) => void; onNewSpace?: () => void; /** How all the sessions can be grouped, when they are what's shown. */ groups: InboxGroup[]; by: InboxGroup; onGroup: (g: InboxGroup) => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const item = (p: InboxProject | null): MenuAction => {
@@ -553,11 +574,14 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
     ...(virtualSpaces.length > 0 ? [{ section: 'Spaces', id: 'spaces', radio: true, items: virtualSpaces.map(item) }] : []),
     ...(none.length > 0 ? [{ section: '', label: 'Not in a Space', id: 'none', radio: true, items: none.map(item) }] : []),
     ...(repoProjects.length > 0 ? [{ section: virtualSpaces.length > 0 ? 'Projects' : '', label: 'Projects', id: 'projects', radio: true, items: repoProjects.map(item) }] : []),
+    ...(!chosen && groups.length
+      ? [{ section: 'Group by', id: 'group-by', radio: true, items: groups.map((g): MenuAction => ({ id: `by-${g}`, label: g === 'project' ? 'Space' : g[0].toUpperCase() + g.slice(1), checked: by === g, labelClassName: 'grow menu-item-text', onAction: () => onGroup(g) })) }]
+      : []),
     ...(onNewSpace ? [{ separator: true } as const, { id: 'new-space', label: 'New Space…', onAction: onNewSpace, end: <Icon name="plus" size={15} /> }] : []),
   ];
   return (
     <span className="menu-wrap title-menu">
-      <button ref={button} type="button" className={`title-pick ${chosen ? 'chosen' : ''}`} aria-haspopup="menu" aria-expanded={open} title={chosen ? `Showing ${projectLabel(chosen, multiHost)} only` : 'Show one Space only'} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className={`title-pick ${chosen ? 'chosen' : ''}`} aria-haspopup="menu" aria-expanded={open} title={chosen ? `Showing ${projectLabel(chosen, multiHost)} only` : 'Show one Space, or group by'} onClick={() => setOpen(!open)}>
         {/* A Space's name stands in for "Inbox"; a long one ends in an ellipsis, as an iOS title does. */}
         <span className="title-name">
           {chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'}
@@ -570,7 +594,118 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
   );
 }
 
+/** One thing that waits on you: as a line (its mark, title, question and time), and as its card. */
+type Need = { key: string; /** The session that asks: it can ask again in the same card. */ asks?: Win; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
+
+/** How long a card that took another's place, or changed after you used it, takes no press: it moved under your finger. Keys are askGuard.ts's. */
+const SETTLE_MS = 400;
+
+/**
+ * Which cards are open: the ones you opened, and always at least the first. An open card stays open
+ * until it's answered, whatever arrives above it.
+ */
+function useOpenNeeds(keys: string[]) {
+  const [opened, setOpened] = useState<string[]>([]);
+  const had = useRef(false);
+  const still = opened.filter((k) => keys.includes(k));
+  const lead = !still.length && keys.length ? keys[0] : null;
+  const shown = lead ? [lead] : still;
+  // The first after another was answered took its place by itself.
+  const settling = useRef<string | null>(null);
+  if (lead && had.current) settling.current = lead;
+  const now = shown.join('\n');
+  useEffect(() => {
+    had.current = !!now;
+    setOpened((was) => (was.join('\n') === now ? was : now ? now.split('\n') : []));
+  }, [now]);
+  return { shown, settling: settling.current, open: (key: string) => setOpened([...shown, key]) };
+}
+
+function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; onSettled: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  // Opened by you: the keyboard goes on to the card's title, where its line was. Never to an answer: Enter pressed twice would give it.
+  useLayoutEffect(() => {
+    if (picked) box.current?.querySelector<HTMLElement>(`[data-need="${CSS.escape(picked)}"] .card-title`)?.focus({ preventScroll: true });
+    setPicked(null);
+  }, [picked]);
+  return (
+    <div className="cards requests" ref={box}>
+      {items.map((n) =>
+        open.shown.includes(n.key) ? (
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} onSettled={onSettled}>
+            {n.card}
+          </OpenNeed>
+        ) : (
+          <button
+            key={n.key}
+            type="button"
+            className="need-line"
+            data-flip={n.key}
+            aria-expanded={false}
+            style={n.color ? ({ '--agent': n.color } as React.CSSProperties) : undefined}
+            onClick={() => {
+              open.open(n.key);
+              setPicked(n.key);
+            }}
+          >
+            <span className="chip">{n.mark}</span>
+            <span className="need-title"><bdi>{n.title}</bdi></span>
+            {n.line && <span className="need-ask" dir="auto">{n.line}</span>}
+            <span className="card-age">{n.at ? age(n.at) : ''}</span>
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
+function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?: Win; settle: boolean; onSettled: () => void; children: React.ReactNode }) {
+  const [opened] = useState(() => performance.now());
+  const asked = useAskShown(asks);
+  const landed = useRef(-Infinity);
+  // Counted, so one that changes again while it waits waits from then.
+  const [wait, setWait] = useState(settle ? 1 : 0);
+  const [was, setWas] = useState(asked);
+  // Only after you did something in it: a screen that redraws under your eyes takes your next press as before.
+  const used = useRef(false);
+  if (asked !== was) {
+    setWas(asked);
+    if (used.current) setWait(wait + 1);
+    used.current = false;
+  }
+  useEffect(() => {
+    if (!wait) return;
+    const t = setTimeout(() => setWait(0), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [wait]);
+  const waited = useRef(false);
+  useEffect(() => {
+    if (waited.current && !wait) onSettled();
+    waited.current = !!wait;
+  }, [wait, onSettled]);
+  return (
+    <div
+      className="need-open"
+      data-need={id}
+      inert={!!wait || undefined}
+      onFocusCapture={() => void (landed.current = landing())}
+      onKeyDownCapture={() => void (used.current = true)}
+      onClickCapture={(e) => {
+        used.current = true;
+        if (mayAnswer(Math.max(opened, asked), landed.current)) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; client: HostApi; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; onAnswer: Props['onAnswer'] }) {
+  const may = useMayAnswer(w);
   const { color, name } = look(w.agent);
   const modelLabel = shortModel(w.model);
   const ask = w.ask;
@@ -601,51 +736,42 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
             <AgentLogo id={w.agent} />
           </span>
         </span>
-        <button className="card-title" onClick={() => onOpen(w)}>
+        <a
+          className="card-title"
+          href={sessionLink(w.key, location.origin)}
+          draggable={false}
+          onClick={(e) => {
+            if (opensElsewhere(e)) return;
+            e.preventDefault();
+            onOpen(w);
+          }}
+        >
           <bdi>{w.title}</bdi>
-        </button>
+        </a>
+        <span className="meta card-from">{[where(w, machineNote(w, multiHost)), narrow ? null : [name, modelLabel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
       {ask && !form && <AskSummary w={w} terminalText={!narrow} />}
       {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact />}
-      <div className="card-foot">
-        {inline ? (
-          <button className="btn" onClick={() => onOpen(w)}>
-            Open
-          </button>
-        ) : w.answerable ? (
-          <>
-            <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => onAnswer(w, 'approve')}>
-              Approve
-            </button>
-            <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => onAnswer(w, 'deny')}>
-              Deny
-            </button>
-          </>
-        ) : (
-          <>
-            {narrow && (
-              <button className="btn" onClick={() => onOpen(w)}>
-                Open
+      {!inline && (
+        <div className="card-foot">
+          {w.answerable ? (
+            <>
+              <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
+                Approve
               </button>
-            )}
+              <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
+                Deny
+              </button>
+            </>
+          ) : (
             <button className="btn primary" title={shortcutTitle('Reply', 'reply')} onClick={() => onOpen(w, true)}>
               Reply
             </button>
-            {!narrow && (
-              <button className="btn" onClick={() => onOpen(w)}>
-                Open
-              </button>
-            )}
-          </>
-        )}
-        <span className="meta">
-          {[name, modelLabel, where(w, machineNote(w, multiHost))].filter(Boolean).map((t) => (
-            <span key={t} className="tag">{t}</span>
-          ))}
-        </span>
-      </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -672,6 +798,9 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
           {r.role ? `${r.role} · ` : ''}
           <bdi>{r.title}</bdi>
         </button>
+        <span className="meta card-from">
+          <bdi>{r.stackTitle}</bdi> · #{r.pr}
+        </span>
         <span className="card-age">{r.at ? age(r.at) : ''}</span>
       </div>
       <div className="card-kind">{k.line}</div>
@@ -679,28 +808,8 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
         <button className="btn primary" onClick={onOpen}>
           {k.action}
         </button>
-        <span className="meta">
-          <span className="tag">{r.stackTitle}</span>
-          <span className="tag">#{r.pr}</span>
-        </span>
       </div>
     </article>
-  );
-}
-
-/** Column headers over desktop session rows. */
-function ListHead({ flip }: { flip: string }) {
-  return (
-    <div className="list-head" data-flip={flip} aria-hidden="true">
-      {/* The first column is the agent's icon: too narrow for a word. */}
-      <span />
-      <span>Session</span>
-      <span>Latest update</span>
-      <span>Location</span>
-      <span>Queue</span>
-      <span>State</span>
-      <span>Time</span>
-    </div>
   );
 }
 
@@ -766,7 +875,8 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
     </button>
   );
   // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
-  const said = narrow ? null : snippet(w);
+  // A quiet row is one line, unless what it says waits on you.
+  const said = narrow || (quiet && !waitsOnYou(w)) ? null : snippet(w);
   return (
     <li className="session-entry" data-flip={w.key}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
@@ -809,16 +919,23 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
             </>
           ) : (
             <>
-              <span className="name"><bdi>{w.title}</bdi></span>
-              <span className="detail">
-                {w.supervision?.role === 'chief' && <strong>Chief · </strong>}
-                {manager && <span>Under <bdi>{manager.title || manager.name}</bdi> · </span>}
-                {said}
+              <span className="stack">
+                <span className="name"><bdi>{w.title}</bdi></span>
+                {(said || manager || w.supervision?.role === 'chief') && (
+                  <span className="detail">
+                    {w.supervision?.role === 'chief' && <strong>Chief{said ? ' · ' : ''}</strong>}
+                    {manager && <span>Under <bdi>{manager.title || manager.name}</bdi>{said ? ' · ' : ''}</span>}
+                    {said}
+                  </span>
+                )}
               </span>
               <span className="where" title={place}><bdi>{place}</bdi></span>
-              <span className="message-count"><QueueCount count={w.queued} /></span>
-              <span className="meta state-cell">{mark}</span>
-              <span className="when"><ScmMark scm={w.scm} />{time}</span>
+              <span className="when">
+                <QueueCount count={w.queued} />
+                <ScmMark scm={w.scm} />
+                {mark}
+                {time && <span className="age">{time}</span>}
+              </span>
             </>
           )}
         </a>
