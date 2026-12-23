@@ -193,3 +193,6 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   box and Approve/Deny's own keys): it must go down at least half a second after the request came
   up. One held from before, or repeating, answers nothing until it's let go. No answer has the
   keyboard's cursor until an arrow puts it there, and each request starts without one.
+- **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
+  another one, so the second tap of two never answers what has just come up. A card that has stood
+  answers at once. (Keys: half a second, and never one that was down before.)

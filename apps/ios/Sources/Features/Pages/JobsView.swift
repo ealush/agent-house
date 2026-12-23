@@ -244,6 +244,7 @@ struct JobDecisionCard: View {
             if decision.isQuestion { question } else { goAhead }
         }
         .disabled(model.busy.contains(decision.runId))
+        .settles(as: decision.runId)
         .decisionCard()
         .accessibilityElement(children: .contain)
     }

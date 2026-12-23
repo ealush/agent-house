@@ -261,6 +261,7 @@ struct AskPanelView: View {
                     }
                 }
             }
+            .settles(as: Self.form(row.asking, [(ask.text, (ask.options ?? []).map(\.label))] + (ask.questions ?? []).map { ($0.question, $0.options.map(\.label)) } + (ask.dialog.map { [($0.question, $0.options.map(\.label))] } ?? [])))
             .padding(compact ? 0 : 16)
             .background {
                 // The request count goes in as a value, so a new one always reaches the view.
