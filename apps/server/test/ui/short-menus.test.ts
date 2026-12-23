@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
+import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { menuEntries, openLevel } from './menus.ts';
@@ -162,6 +162,26 @@ test('a finger after a mouse lands on the line it aims at: a menu keeps its rows
   }
 });
 
+/** Has the page keep what it was last told of this session: a menu that holds its lines doesn't show it. */
+const listen = (page: Page, uid: string) => page.addInitScript((uid) => {
+  const parse = JSON.parse;
+  JSON.parse = (text, reviver) => {
+    const got = parse(text, reviver);
+    const of = [...(got?.windows ?? []), ...(got?.windowsDelta?.changed ?? [])].find((w) => w?.uid === uid);
+    if (of) (window as unknown as { heard: object }).heard = { devices: of.devices?.length ?? 0, forks: of.fork?.forks ?? 0 };
+    return got;
+  };
+}, uid);
+/** The host knows that this many devices show the session (null: any) and how often it was forked, and so does the page. */
+async function heard(page: Page, uid: string, devices: number | null, forks = 0) {
+  if (devices !== null) await until(async () => ((await windows(ah)).find((w) => w.uid === uid)?.devices ?? []).length === devices, 10_000, `the host knows of ${devices}`);
+  await page.waitForFunction((want) => {
+    const has = (window as unknown as { heard?: { devices: number; forks: number } }).heard;
+    return !!has && has.forks === want.forks && (want.devices === null || has.devices === want.devices);
+  }, { devices, forks }, { timeout: 10_000 });
+  await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+}
+
 test('a menu keeps its lines where they stood when it opened: one that comes meanwhile is there the next time', { skip, timeout: 90_000 }, async () => {
   for (const [device, opts] of [['phone', devices['iPhone 15 Pro']], ['tablet', { viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true }]] as const) {
     const parent = (await launch(ah, 'claude', ah.project, `Forked on a ${device}`)).uid;
@@ -171,16 +191,11 @@ test('a menu keeps its lines where they stood when it opened: one that comes mea
     await (await other.newPage()).goto(`http://localhost:${ah.port}/#${parent}`, { waitUntil: 'networkidle' });
     const ctx = await browser.newContext({ ...opts });
     const page = await ctx.newPage();
-    // When the page has been told of the fork: nothing it shows says so.
-    await page.addInitScript(() => {
-      const parse = JSON.parse;
-      JSON.parse = (text, reviver) => {
-        if (/"forks":1\b/.test(text)) (window as unknown as { told: boolean }).told = true;
-        return parse(text, reviver);
-      };
-    });
+    await listen(page, parent);
     await page.goto(`http://localhost:${ah.port}/#${parent}`, { waitUntil: 'networkidle' });
     const more = page.getByRole('button', { name: 'More', exact: true }).first();
+    // Both show it: only then is the heading in a menu opened now.
+    await heard(page, parent, 2);
     await more.tap();
     const into = page.getByRole('menuitem', { name: 'Continue in' });
     await into.waitFor();
@@ -193,11 +208,10 @@ test('a menu keeps its lines where they stood when it opened: one that comes mea
     const box = (await into.boundingBox())!;
     // That device closes it, and the session is forked: a line above goes, and one comes.
     await other.close();
-    await until(async () => ((await windows(ah)).find((w) => w.uid === parent)?.devices ?? []).length < 2, 10_000, 'the host knows the other device left');
+    await heard(page, parent, 1);
     const forked = await http(ah, 'POST', `/api/sessions/${parent}/fork`, { body: { name: `A copy on a ${device}` } });
     assert.ok(forked.status < 300, forked.body);
-    await page.waitForFunction(() => (window as unknown as { told?: boolean }).told, null, { timeout: 10_000 });
-    await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+    await heard(page, parent, 1, 1);
     assert.deepEqual(await lines(), stood, `${device}: nothing moved`);
     // Nor when the page settles around the button, scrolls, or the keyboard goes.
     await page.evaluate(() => {
@@ -216,9 +230,12 @@ test('a menu keeps its lines where they stood when it opened: one that comes mea
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await page.getByRole('menuitem', { name: 'Continue in Codex' }).waitFor({ timeout: 5000 });
     await page.reload({ waitUntil: 'networkidle' });
+    await heard(page, parent, null, 1);
     await more.tap();
     await into.waitFor();
-    assert.ok((await lines()).some((l) => l.startsWith('Forks')), `${device}: there the next time`);
+    // A phone has it in the menu, on whichever level; a wider screen may have it in the session's header instead.
+    if (device === 'phone') assert.ok((await menuEntries(page)).all.includes('Forks'), 'phone: there the next time');
+    else assert.ok((await lines()).some((l) => l.startsWith('Forks')) || (await page.getByRole('button', { name: /^Forks/ }).isVisible()), 'tablet: there the next time');
     await ctx.close();
   }
 });
@@ -230,20 +247,9 @@ test('desktop: an open second level stays open, and in its place, when a heading
   await (await other.newPage()).goto(url, { waitUntil: 'networkidle' });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
-  // When the page has been told that nobody else has it open: a menu that holds still doesn't say so.
-  await page.addInitScript((uid) => {
-    const parse = JSON.parse;
-    JSON.parse = (text, reviver) => {
-      const got = parse(text, reviver);
-      const all = JSON.stringify(got)?.includes(uid) ? [got] : [];
-      for (let at = all.pop(); at; at = all.pop()) {
-        if (at.uid === uid && Array.isArray(at.devices)) (window as unknown as { alone: boolean }).alone = at.devices.length < 2;
-        for (const v of Object.values(at)) if (v && typeof v === 'object') all.push(v);
-      }
-      return got;
-    };
-  }, parent);
+  await listen(page, parent);
   await page.goto(url, { waitUntil: 'networkidle' });
+  await heard(page, parent, 2);
   await page.locator('.session-head').getByRole('button', { name: 'More', exact: true }).click();
   await page.locator('.menu-section-label', { hasText: 'Also open on' }).waitFor();
   await openLevel(page, 'More');
@@ -255,9 +261,7 @@ test('desktop: an open second level stays open, and in its place, when a heading
   assert.equal(stood.length, 2, 'both levels are open');
   const box = (await last.boundingBox())!;
   await other.close();
-  await until(async () => ((await windows(ah)).find((w) => w.uid === parent)?.devices ?? []).length < 2, 10_000, 'the host knows the other device left');
-  await page.waitForFunction(() => (window as unknown as { alone?: boolean }).alone, null, { timeout: 10_000 });
-  await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+  await heard(page, parent, 1);
   // A level that closes does so a moment after the one before it moved.
   await page.waitForTimeout(300);
   assert.deepEqual(await lines(), stood, 'both levels, every line where it stood');
