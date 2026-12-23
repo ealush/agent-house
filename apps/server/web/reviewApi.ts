@@ -243,14 +243,16 @@ export function reviewApi(base = '') {
     rerunChecks: (id: string, pr: number) => r<{ rerun: number[] }>('POST', `${l(id, pr)}/checks/rerun`),
     busy: (id: string, pr: number) => r<{ summarizing: boolean; rechecking: boolean }>('GET', `${l(id, pr)}/busy`),
     summarize: (id: string, pr: number, force = false) => r<{ started: boolean; reason?: string }>('POST', `${l(id, pr)}/summary`, { force }),
-    approve: (id: string, pr: number, approved = true) => r<Stack>('POST', `${l(id, pr)}/approve`, { approved }),
+    /** `head`: the head you were shown; the host refuses to mark any other reviewed. */
+    approve: (id: string, pr: number, approved: boolean, head?: string) => r<Stack>('POST', `${l(id, pr)}/approve`, { approved, ...(head ? { head } : {}) }),
     accept: (id: string, pr: number, overrides: Record<number, 'addressed' | 'open'> = {}) => r<Stack>('POST', `${l(id, pr)}/accept`, { overrides }),
     importThreads: (id: string, pr: number) => r<{ added: number }>('POST', `${l(id, pr)}/threads`),
     /** A review straight to the PR's author on GitHub (reviewVerdict). */
-    githubReview: (id: string, pr: number, body: { event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string; findingIds: number[] }) =>
+    githubReview: (id: string, pr: number, body: { event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string; findingIds: number[]; head?: string }) =>
       r<{ github: { posted: boolean; url: string | null; inline: number; error: string | null }; stack: Stack }>('POST', `${l(id, pr)}/github-review`, body),
     /** Merge the stack bottom up, to the top or to `upTo`; it stops where a step fails, waits on GitHub, or leaves a restack. */
-    mergeStack: (id: string, body: { method?: string; markReviewed?: boolean; upTo?: number }) =>
+    /** `heads`: each layer's head as you were shown it; the host merges nothing if one has moved on. */
+    mergeStack: (id: string, body: { method?: string; markReviewed?: boolean; upTo?: number; heads: Record<number, string> }) =>
       r<{ merged: number[]; restack: number[]; waiting: 'github' | 'queue' | null; stopped: { pr: number; why: string } | null; next: number | null }>('POST', `${s(id)}/merge`, body),
     merge: (id: string, pr: number, opts: boolean | { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean } = false) =>
       r<{ next: number | null; retargeted: number[]; restack: number[]; merged: number[]; waiting: 'github' | 'queue' | null }>('POST', `${l(id, pr)}/merge`, typeof opts === 'boolean' ? { outOfOrder: opts } : opts),
