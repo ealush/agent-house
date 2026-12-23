@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p): p is string => !!p && existsSync(p));
@@ -330,14 +331,14 @@ test("desktop: the session's ··· menu is a menu: arrows, typeahead, Escape ba
   await menu.waitFor();
   // Items a screen reader hears as a menu's, the first one current.
   const items = menu.getByRole('menuitem');
-  assert.ok((await items.count()) > 8, 'menu items');
+  assert.ok((await items.count()) >= 5, 'menu items');
   await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
   assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/);
   await page.keyboard.press('ArrowDown');
   assert.doesNotMatch(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/, 'arrows move');
   // Typeahead: typing a name goes to it.
-  await page.keyboard.type('Scro');
-  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Scrollback as text/);
+  await page.keyboard.type('Term');
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Terminate session/);
   // The pointer wandering off it closes nothing.
   const box = (await menu.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + 20);
@@ -350,6 +351,7 @@ test("desktop: the session's ··· menu is a menu: arrows, typeahead, Escape ba
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, { timeout: 5000 });
   // Its items still act: Terminal's panel from the menu.
   await more.click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Scrollback as text' }).click();
   await menu.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
@@ -393,6 +395,11 @@ test("desktop: with React Aria's chunk out of reach, the ··· menu still opens
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, { timeout: 5000 });
   // Its items act.
   await more.click();
+  // The second level turns in place, and Escape there goes back to its line first.
+  await openLevel(page, 'More');
+  await page.keyboard.press('Escape');
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^More/);
+  await page.keyboard.press('ArrowRight');
   await menu.getByRole('menuitem', { name: 'Scrollback as text' }).click();
   await menu.waitFor({ state: 'detached' });
   await page.locator('dialog.capture').waitFor();

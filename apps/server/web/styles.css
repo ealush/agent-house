@@ -2635,19 +2635,78 @@ a.btn {
   outline: none;
 }
 
-:root:not([data-touch]) .menu .ah-item {
-  min-height: 32px;
-  padding-block: 4px;
+/* By the device, not by what touched it last: rows that grew under a finger gave its tap to another. */
+@media (pointer: fine) {
+  .menu:not(.sheet) .ah-item {
+    min-height: 32px;
+    padding-block: 4px;
+  }
 }
 
-.menu-agents > .menu-section-label {
-  flex: 1 0 100%;
-  grid-column: 1 / -1;
-  padding: 0 0 2px 8px;
-  font-size: var(--type-13);
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: normal;
+/* A second level: a flyout beside its line, or (a phone's sheet) the sheet turns to it and back. */
+.menu .ah-item[data-sub] > svg:last-child,
+.menu button[data-sub] > svg:last-child {
+  flex: none;
+  color: var(--faint);
+}
+
+.menu .ah-item[data-open] {
+  background: var(--line);
+}
+
+/* Its line alone is lit, wherever the keyboard was before. */
+.menu:has(> .ah-item[data-open]) > .ah-item:not([data-open]) {
+  background: none;
+}
+
+.menu .menu-back {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-weight: 600;
+  background: var(--glass-sheet-fill);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.menu .menu-value {
+  margin-inline-start: 12px;
+  color: var(--faint);
+}
+
+.menu .menu-value.mono {
+  font-size: var(--type-12);
+}
+
+/* Where the second level opens, to the left too. */
+.menu .ah-item[data-left] > svg:last-child {
+  scale: -1 1;
+}
+
+[dir='rtl'] .menu :is([data-sub]:not([data-left]) > svg:last-child, .menu-back > svg) {
+  scale: -1 1;
+}
+
+.menu.turn-in {
+  animation: menu-turn var(--dur-2) var(--ease-sheet);
+}
+
+.menu.turn-back {
+  animation: menu-turn-back var(--dur-2) var(--ease-sheet);
+}
+
+@keyframes menu-turn {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes menu-turn-back {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
 }
 
 .menu .menu-sep {
@@ -5454,6 +5513,11 @@ a.btn {
 /* Its menu open (AhMenu, outside the row): the ··· stays, so focus comes back to it. */
 .row-more[aria-expanded='true'] {
   display: inline-flex;
+}
+
+/* While its menu is open the row stays lit: whose menu it is. */
+.side-row:has(> .row-more[aria-expanded='true']) > .side-session:not(.on) {
+  background: var(--line);
 }
 
 .side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .side-machine, .from-device) {
@@ -10230,29 +10294,6 @@ li:first-child > .palette-section {
   color: var(--muted);
 }
 
-/* Session menu: Continue in another agent, as a row of agent marks. */
-.menu-agents {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 8px 4px 4px;
-}
-
-.menu-agent-name {
-  display: none;
-}
-
-.menu .menu-agent,
-.menu-agents .menu-agent {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 8px;
-}
-
 /* Panel tabs, the key bar and a long command: a soft fade at the edge while more is off screen. */
 @property --tabs-fade {
   syntax: '<length>';
@@ -11155,8 +11196,8 @@ a:active {
   background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
-  color: var(--accent);
+  box-shadow: var(--elev-2);
+  color: var(--text);
   font-size: var(--type-17);
   font-weight: 600;
 }
@@ -11171,40 +11212,6 @@ a:active {
   padding: 12px 14px;
   border-radius: 10px;
   font-size: var(--type-16);
-}
-
-.menu.sheet .menu-agents {
-  padding: 8px 14px 6px;
-}
-
-/* A finger has no tooltips: under each mark, its name in full, in as many rows as that takes. */
-.menu.sheet .menu-agents {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: 4px;
-}
-
-.menu.sheet .menu-agent {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: auto;
-  min-width: 0;
-  height: auto;
-  min-height: 48px;
-  padding: 6px 0 4px;
-}
-
-.menu.sheet .menu-agent-name {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--type-12);
-  color: var(--muted);
 }
 
 .menu.sheet hr {

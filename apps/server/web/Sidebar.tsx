@@ -16,7 +16,7 @@ import { commandLabel, runCommand, runCommandSoon, type CommandId } from './shor
 import { shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
-import { AhMenu, type MenuEntry } from './AhMenu.tsx';
+import { AhMenu, under, type MenuEntry } from './AhMenu.tsx';
 import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
@@ -483,35 +483,40 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
     }),
   });
   const away = menu ? elsewhere() : null;
-  const items: MenuEntry[] = menu
+  const rest: MenuEntry[] = menu
     ? [
-        { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
         ...(there ? [inSession('panel-terminal')] : []),
-        { separator: true },
-        inSession('rename'),
-        inSession('pin', w.pinned ? 'Unpin' : undefined),
-        { separator: true },
-        ...(w.agent ? [inSession('send-to')] : []),
         ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
-        // To paste into another session's box.
-        { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
-        ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
-        ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
-        ...(handoff?.key === w.key ? [{ id: 'handoff', label: `Hide “From ${handoff.device}”`, onAction: go(handoff.dismiss) }] : []),
         ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
-        { separator: true },
-        {
-          id: 'terminate',
-          label: commandLabel('terminate'),
-          danger: true,
-          onAction: go(() =>
-            void confirmTerminate(w).then((ok) => {
-              if (ok) api.kill(w);
-            }),
-          ),
-        },
       ]
     : [];
+  const lines = (rest: MenuEntry[]): MenuEntry[] => [
+    { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
+    inSession('rename'),
+    ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
+    ...(w.agent ? [inSession('send-to')] : []),
+    inSession('pin', w.pinned ? 'Unpin' : undefined),
+    { separator: true },
+    // To paste into another session's box.
+    { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
+    ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
+    ...(handoff?.key === w.key ? [{ id: 'handoff', label: `Hide “From ${handoff.device}”`, onAction: go(handoff.dismiss) }] : []),
+    ...rest,
+    { separator: true },
+    {
+      id: 'terminate',
+      label: commandLabel('terminate'),
+      danger: true,
+      onAction: go(() =>
+        void confirmTerminate(w).then((ok) => {
+          if (ok) api.kill(w);
+        }),
+      ),
+    },
+  ];
+  // Ten lines at most: with more than that, these few are one step further.
+  const flat = menu ? lines(rest) : [];
+  const items = flat.filter((e) => !('separator' in e)).length > 10 ? lines(under('more', 'More', rest)) : flat;
   return (
     <div
       data-flip={w.key}
@@ -607,7 +612,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
       <button ref={more} className="row-more" aria-label={`Actions for ${w.title}`} aria-expanded={menu} onClick={() => api.setMenuKey(menu ? null : w.key)}>
         <Icon name="more" size={14} />
       </button>
-      <AhMenu label={`Actions for ${w.title}`} trigger={more} returnFocus={row} open={menu} onOpenChange={(open) => api.setMenuKey(open ? w.key : null)} items={items} className="row-menu" />
+      <AhMenu label={`Actions for ${w.title}`} trigger={more} returnFocus={row} open={menu} onOpenChange={(open) => api.setMenuKey(open ? w.key : null)} items={items} beside className="row-menu" />
     </div>
   );
 });

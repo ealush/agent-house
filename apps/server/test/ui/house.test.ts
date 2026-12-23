@@ -16,6 +16,7 @@ import { driftOf, summaryOf } from '../../server/hosts/drift.ts';
 import { http, until } from '../helpers.ts';
 import { bedDir, fakePresets, say, withHost } from '../fake-agents.ts';
 import { hostNamed, joinCli, startHouse, state, windowOf, type House } from '../hosts-bed.ts';
+import { menuEntries, openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -345,6 +346,7 @@ test('a session moves to another machine: where it would work, what to know, the
 
   await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /^(Session menu|More|Session actions|Menu)/ }).first().click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Move to Another Machine…' }).click();
   const dialog = page.locator('dialog[open]');
   await dialog.getByText('“Ship the parser” stops on desk and goes on in the same conversation on far.').waitFor();
@@ -441,6 +443,7 @@ test('moved and not started there: that’s said, and none of this ah’s files 
   await page.locator('.composer-file:not(.uploading)', { hasText: 'shot.txt' }).waitFor();
 
   await page.getByRole('button', { name: /^(Session menu|More|Session actions|Menu)/ }).first().click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Move to Another Machine…' }).click();
   await page.locator('dialog[open]').getByRole('button', { name: 'Move to far' }).click();
   await page.locator('.toast', { hasText: 'Moved to far' }).filter({ hasText: "didn't start there: claude isn't signed in" }).waitFor();
@@ -474,6 +477,7 @@ test('moved for real from its menu: it goes on there under the same link, with w
   await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
   await page.locator('.msg.user', { hasText: 'Remember the blue one' }).first().waitFor();
   await page.getByRole('button', { name: /^(Session menu|More|Session actions|Menu)/ }).first().click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Move to Another Machine…' }).click();
   const dialog = page.locator('dialog[open]');
   await dialog.getByLabel('Folder on far').fill(farProject);
@@ -624,8 +628,8 @@ async function standIn(page: Page, farId: string) {
 const version = (n: number) => (s: any) => void (s.features.multiHostExecution = n);
 const menu = async (page: Page) => {
   await page.getByRole('button', { name: 'More', exact: true }).first().click();
-  const items = await page.locator('[role=menu] :is([role=menuitem], [role=menuitemcheckbox], [role=menuitemradio])').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label') ?? e.querySelector('.grow, .menu-label')?.textContent ?? e.textContent ?? ''));
-  return items.map((t) => t.trim());
+  await page.locator('[role=menu]').waitFor();
+  return (await menuEntries(page)).all;
 };
 
 /** What a session offers on a desktop: its menu's items (left open), its side panel's, and its header's branch. */
@@ -1079,7 +1083,7 @@ test('a session elsewhere, below what its ah can do: no subagents, no terminal i
   const rowMenu = async (page: Page) => {
     await page.locator('.side-row', { hasText: 'Sweep the stairs' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
-    const items = (await page.getByRole('menuitem').allTextContents()).map((t) => t.trim());
+    const items = (await menuEntries(page)).all;
     await page.keyboard.press('Escape');
     return items;
   };

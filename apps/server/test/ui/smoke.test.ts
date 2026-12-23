@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { menuEntries, openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find(
@@ -249,7 +250,9 @@ test("phone: a shell's menu offers no agent-only actions, and the chevron goes b
   await page.getByRole('button', { name: /menu|more/i }).last().tap();
   const menu = page.locator('.menu, [role="menu"]').last();
   await menu.getByText('Rename').waitFor();
-  for (const agentOnly of ['Fork session…', 'Snapshots', 'Queue']) assert.equal(await menu.getByText(agentOnly, { exact: true }).count(), 0, agentOnly);
+  const { all } = await menuEntries(page);
+  assert.ok(all.includes('Files'), `its second level too: ${all}`);
+  for (const agentOnly of ['Fork session…', 'Snapshots', 'Queue']) assert.ok(!all.includes(agentOnly), agentOnly);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /back/i }).first().tap();
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
@@ -1291,6 +1294,7 @@ test('phone: a session has no tab strip; Files and the other panels open from ·
   await page.locator('.session-head').waitFor();
   assert.equal(await page.locator('.seg-tabs').count(), 0, 'no strip of panel tabs');
   await page.getByRole('button', { name: 'More', exact: true }).tap();
+  await openLevel(page, 'Open panel');
   await page.getByRole('menuitem', { name: 'Files' }).tap();
   const sheet = page.getByRole('dialog', { name: 'Files' });
   await sheet.waitFor();

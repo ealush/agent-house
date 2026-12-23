@@ -44,8 +44,12 @@ export type MenuAction = {
   className?: string;
 };
 
+/** A second level: what's needed now and then, behind one line by its name. */
+export type MenuSub = { id: string; label: string; icon?: ReactNode; sub: MenuEntry[] };
+
 export type MenuEntry =
   | MenuAction
+  | MenuSub
   | { separator: true; id?: string }
   /** Items under a heading (a screen reader hears the group's name). */
   | {
@@ -76,8 +80,41 @@ export type AhMenuProps = {
   sheet?: boolean;
   /** Which edge of the button it lines up with: its end (a ··· at a row's end), or its start (a title). */
   align?: 'start' | 'end';
+  /** Beside the button instead of under it: a sidebar row's, so it covers no other row. */
+  beside?: boolean;
   className?: string;
 };
+
+/** Entries behind one line by their name; one alone is itself, and none is nothing. */
+export function under(id: string, label: string, sub: MenuEntry[]): MenuEntry[] {
+  if (sub.filter((e) => !('separator' in e)).length < 2) return sub.filter((e) => !('separator' in e));
+  // A line between two groups only: what's around it may not be there.
+  return [{ id, label, sub: sub.filter((e, i) => !('separator' in e) || (i > 0 && i < sub.length - 1 && !('separator' in sub[i - 1]))) }];
+}
+
+/**
+ * One level at a time in the same place (a phone's sheet, the plain menu): the entries on show, the
+ * second level's name when that's it, and the ways in and back. `turned` is false until the first turn.
+ */
+export function useLevels(items: MenuEntry[]) {
+  const [at, setAt] = useState<string | null>(null);
+  const [from, setFrom] = useState<string | null>(null);
+  const sub = items.find((e): e is MenuSub => 'sub' in e && e.id === at);
+  return {
+    sub,
+    entries: sub?.sub ?? items,
+    into: (id: string) => {
+      setFrom(null);
+      setAt(id);
+    },
+    back: () => {
+      setFrom(at);
+      setAt(null);
+    },
+    /** The line you came back from: where focus goes. */
+    from,
+  };
+}
 
 type View = (props: AhMenuProps) => ReactNode;
 let View: View | null = null;
@@ -150,6 +187,7 @@ export function AhMenu(props: AhMenuProps) {
  */
 function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className = '' }: AhMenuProps) {
   const box = useRef<HTMLDivElement>(null);
+  const level = useLevels(items);
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
   const close = (refocus = true) => {
     onOpenChange(false);
@@ -163,8 +201,10 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
   const placed = sheet || !!at;
   useEffect(() => {
     // On the current choice, as a native menu opens; else the first item.
-    if (placed) (box.current?.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]') ?? box.current?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])'))?.focus({ preventScroll: true });
-  }, [placed]);
+    if (!placed) return;
+    const find = (sel: string) => box.current?.querySelector<HTMLElement>(sel);
+    (level.from ? find(`[data-sub="${level.from}"]`) : (find('[role=menuitemradio][aria-checked=true]') ?? find('[role^=menuitem]:not([aria-disabled=true])')))?.focus({ preventScroll: true });
+  }, [placed, level.sub?.id]);
   useEffect(() => {
     const down = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) close(false);
@@ -183,7 +223,13 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
     else if (e.key === 'ArrowUp') go(i - 1);
     else if (e.key === 'Home') go(0);
     else if (e.key === 'End') go(all.length - 1);
-    else if (e.key === 'Escape' || e.key === 'Tab') {
+    else if (level.sub && (e.key === 'Escape' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      level.back();
+    } else if (e.key === 'ArrowRight' && document.activeElement instanceof HTMLElement && document.activeElement.dataset.sub) {
+      e.preventDefault();
+      level.into(document.activeElement.dataset.sub);
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
       e.preventDefault();
       close();
     }
@@ -227,8 +273,20 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
       }
       onKeyDown={onKeyDown}
     >
-      {items.map((e, i) =>
-        'separator' in e ? (
+      {level.sub && (
+        <button type="button" role="menuitem" tabIndex={-1} className="menu-back" aria-label={`Back from ${level.sub.label}`} onClick={level.back}>
+          <Icon name="back" size={18} />
+          <span className="grow">{level.sub.label}</span>
+        </button>
+      )}
+      {level.entries.map((e, i) =>
+        'sub' in e ? (
+          <button key={e.id} type="button" role="menuitem" aria-haspopup="menu" data-sub={e.id} tabIndex={-1} onClick={() => level.into(e.id)}>
+            {e.icon}
+            <span className="grow">{e.label}</span>
+            <Icon name="chevron-right" size={14} />
+          </button>
+        ) : 'separator' in e ? (
           <div key={`sep-${i}`} role="separator" className="menu-sep" />
         ) : 'section' in e ? (
           <div key={e.id} role="group" aria-label={e.label ?? e.section} className={e.className} style={e.style}>

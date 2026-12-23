@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Header, Menu, MenuItem, MenuSection, Popover, Separator } from 'react-aria-components';
-import type { AhMenuProps, MenuAction, MenuEntry } from './AhMenu.tsx';
+import { Header, Menu, MenuItem, MenuSection, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
+import { useLevels, type AhMenuProps, type MenuAction, type MenuEntry, type MenuSub } from './AhMenu.tsx';
 import { ActionSheet } from './sheet.tsx';
 import { Icon } from './icons.tsx';
 
@@ -43,8 +43,31 @@ function Item({ a, close }: { a: MenuAction; close: () => void }) {
   );
 }
 
-function entries(items: MenuEntry[], close: () => void): ReactNode {
+/** A line with a second level: a flyout beside it, or (a phone's sheet, `into`) the sheet turns to it. */
+function Sub({ e, close, into, left }: { e: MenuSub; close: () => void; into?: (id: string) => void; left?: boolean }) {
+  const line = (
+    <MenuItem id={e.id} textValue={e.label} shouldCloseOnSelect={false} className="ah-item" data-sub={e.id} data-left={left ? '' : undefined} {...(into ? { onAction: () => into(e.id) } : {})}>
+      {e.icon}
+      <span className="grow">{e.label}</span>
+      <Icon name="chevron-right" size={14} />
+    </MenuItem>
+  );
+  if (into) return line;
+  return (
+    <SubmenuTrigger>
+      {line}
+      <Popover className="ah-menu-popover" data-sub="" placement={left ? 'left top' : 'right top'} offset={-2} crossOffset={-6} containerPadding={8}>
+        <Menu className="menu ah-menu" onClose={close}>
+          {entries(e.sub, close)}
+        </Menu>
+      </Popover>
+    </SubmenuTrigger>
+  );
+}
+
+function entries(items: MenuEntry[], close: () => void, into?: (id: string) => void, left?: boolean): ReactNode {
   return items.map((e, i) => {
+    if ('sub' in e) return <Sub key={e.id} e={e} close={close} into={into} left={left} />;
     if ('separator' in e) return <Separator key={`sep-${i}`} className="menu-sep" />;
     if ('section' in e)
       return (
@@ -77,12 +100,25 @@ function entries(items: MenuEntry[], close: () => void): ReactNode {
   });
 }
 
-export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, items, sheet, align = 'end', className = '' }: AhMenuProps) {
+export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, items, sheet, align = 'end', beside, className = '' }: AhMenuProps) {
   // React Aria gives focus back to what had it before the menu opened (the terminal, for a menu
   // opened by a chord). When that can't take it (a row's ···, hidden once its menu is shut),
   // focus would be lost: it goes to the button, or to the menu's `returnFocus`.
   // On the current choice when there is one, as a native menu opens; else the first item.
   const body = useRef<HTMLDivElement>(null);
+  const level = useLevels(items);
+  // Beside its row: down from the row's top, or near the window's foot up from its bottom.
+  const low = !!beside && open && (trigger.current?.getBoundingClientRect().bottom ?? 0) > innerHeight / 2;
+  // A second level opens to the right, or to the left where the window ends; its line's arrow points there.
+  const at = open && !sheet ? trigger.current?.getBoundingClientRect() : undefined;
+  const left = !!at && (beside ? at.right + 260 : align === 'end' ? at.right : at.left + 260) + 260 > innerWidth;
+  // The sheet keeps the first level's height when it turns, so the way back is always in one place;
+  // a longer list scrolls under it.
+  const tall = useRef(0);
+  const into = (id: string) => {
+    tall.current = Math.max(body.current?.offsetHeight ?? 0, 340);
+    level.into(id);
+  };
   useEffect(() => {
     const id = requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]')?.focus());
     return () => cancelAnimationFrame(id);
@@ -103,20 +139,57 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
-      close();
+      if (level.sub) level.back();
+      else close();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sheet]);
+  }, [sheet, level.sub?.id]);
+  // Back from a second level: on the line it was opened from.
+  // React Aria draws a menu's lines a pass after the menu itself, so it may take a frame.
+  useEffect(() => {
+    if (!level.from || level.sub) return;
+    let frame = 0;
+    const land = (tries: number) => {
+      const line = body.current?.querySelector<HTMLElement>(`[data-sub="${level.from}"]`);
+      if (line) line.focus();
+      else if (tries) frame = requestAnimationFrame(() => land(tries - 1));
+    };
+    land(5);
+    return () => cancelAnimationFrame(frame);
+  }, [level.from, level.sub]);
+  // On the page itself: a header or a pane clips what's inside it.
+  if (sheet)
+    return createPortal(
+      <ActionSheet label={label} onClose={close}>
+        <Menu
+          key={level.sub?.id ?? 'first'}
+          ref={body}
+          aria-label={level.sub ? `${label}: ${level.sub.label}` : label}
+          className={`menu ah-menu sheet ${level.sub ? 'turn-in' : level.from ? 'turn-back' : ''} ${className}`}
+          style={level.sub ? { height: tall.current } : undefined}
+          // Back from a level, the keyboard goes to its line (below), not to the first.
+          autoFocus={level.from && !level.sub ? undefined : 'first'}
+          onClose={close}
+        >
+          {level.sub && (
+            <MenuItem id="menu-back" textValue={level.sub.label} aria-label={`Back from ${level.sub.label}`} shouldCloseOnSelect={false} className="ah-item menu-back" onAction={level.back}>
+              <Icon name="back" size={18} />
+              <span className="grow">{level.sub.label}</span>
+            </MenuItem>
+          )}
+          {entries(level.entries, close, into)}
+        </Menu>
+      </ActionSheet>,
+      document.body,
+    );
   const menu = (
-    <Menu ref={body} aria-label={label} className={`menu ah-menu ${sheet ? 'sheet' : ''} ${className}`} autoFocus="first" onClose={close}>
-      {entries(items, close)}
+    <Menu ref={body} aria-label={label} className={`menu ah-menu ${className}`} autoFocus="first" onClose={close}>
+      {entries(items, close, undefined, left)}
     </Menu>
   );
-  // On the page itself: a header or a pane clips what's inside it.
-  if (sheet) return createPortal(<ActionSheet label={label} onClose={close}>{menu}</ActionSheet>, document.body);
   return (
-    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={`bottom ${align}`} data-align={align} offset={6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
+    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
       {menu}
     </Popover>
   );

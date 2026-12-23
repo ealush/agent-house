@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { devices } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
+import { openLevel } from './menus.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_PULL_LINK_SHOTS');
@@ -103,6 +104,7 @@ test('desktop: the session’s pull request in its header and its stack panel op
   // GitHub is in the session's menu, in a tab of its own.
   await ctx.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }));
   await page.locator('.session-head').getByRole('button', { name: 'More' }).click();
+  await openLevel(page, 'More');
   const [tab] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('menuitem', { name: /^Open on GitHub/ }).click()]);
   assert.equal(tab.url(), PR2.url);
   await tab.close();
@@ -129,6 +131,7 @@ test('phone: the branch sheet opens the review of the session’s pull request; 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /More|Session menu/ }).first().tap();
   // A menu's item, in the ··· action sheet.
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: /Switch branch|Branch/ }).first().tap();
   const sheet = page.getByRole('dialog', { name: 'Branch' });
   await sheet.waitFor({ timeout: 10_000 });

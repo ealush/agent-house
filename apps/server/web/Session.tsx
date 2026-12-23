@@ -64,7 +64,7 @@ import { Glide } from './Glide.tsx';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
-import { AhMenu, type MenuEntry } from './AhMenu.tsx';
+import { AhMenu, under, type MenuEntry } from './AhMenu.tsx';
 import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
@@ -925,7 +925,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const recovery: MenuEntry[] =
     there && w.agent && (features?.recovery ?? 0) > 0
       ? [
-          { separator: true },
           ...(w.recovery && w.recovery.state !== 'resuming' && w.recovery.state !== 'needs_user' ? [{ id: 'recovery-retry', label: 'Go on now', onAction: () => void act(() => client.recoveryAction(w.uid, { action: 'retry' })) }] : []),
           ...(w.recovery && ['scheduled', 'waiting_capacity', 'recoverable'].includes(w.recovery.state) ? [{ id: 'recovery-pause', label: 'Pause recovery', onAction: () => void act(() => client.recoveryAction(w.uid, { action: 'pause' })) }] : []),
           ...(w.recovery?.state === 'stopped' ? [{ id: 'recovery-resume', label: 'Resume recovery', onAction: () => void act(() => client.recoveryAction(w.uid, { action: 'resume' })) }] : []),
@@ -989,15 +988,14 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   ) : null;
 
   // By what you'd come for: the session itself, its branch, handing it on, how it's shown. What the header and the
-  // side panel already offer on a desktop (its branch, its review, the panels) isn't said again here; a phone's
-  // header has no room for them, so there the menu is where they are.
+  // side panel already offer on a desktop (its branch, its review) isn't said again here; a phone's header has no
+  // room for them, so there the menu is where they are. The panels are one line, on every device.
   const panelItems: MenuEntry[] = [
     ...(terminalSupported
       ? [
           {
             id: 'panel-terminal',
             label: 'Terminal',
-            icon: <Icon name="terminal" size={14} />,
             onAction: go(() => togglePanel('terminal')),
             end: w.terminal ? <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-hidden>●</span> : undefined,
           },
@@ -1013,46 +1011,16 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       : []),
     ...(has.snapshots ? [{ id: 'panel-snapshots', label: L('panel-snapshots'), onAction: go(() => togglePanel('snapshots')), end: <ShortcutHint id="panel-snapshots" /> }] : []),
   ];
-  const menuItems: MenuEntry[] = [
-    { id: 'rename', label: L('rename'), onAction: startRename, end: <ShortcutHint id="rename" /> },
-    { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
-    ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
-    // Its usage, per model, in a sheet (as the app's session menu has it): App shows it (web/SessionUsage.tsx).
-    ...(w.agent && there ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
-    ...(narrow && (w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0) ? [{ id: 'forks', label: 'Forks', onAction: go(() => setForksOpen(true)), end: w.fork!.forks > 0 ? <span className="menu-value">{w.fork!.forks}</span> : undefined }] : []),
-    { separator: true },
-    ...(narrow && w.branch && there ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
-    ...(review && (narrow || !reviewLink) && (inReview || (w.branch && reviewable))
+  // At most ten at the first level, the frequent ones first; the rest one step further, by name.
+  const reviewItem: MenuEntry[] =
+    review && (narrow || !reviewLink) && (inReview || (w.branch && reviewable))
       ? [{ id: 'open-review', label: inReview || pull ? 'Open in Review' : 'Start a review', onAction: go(() => void openSessionReview()), disabled: openingReview, end: inReview?.says || reviewName || pull ? <span className="menu-value">{inReview?.says ?? reviewName ?? `#${pull!.number}`}</span> : undefined }]
-      : []),
-    ...(pull ? [{ id: 'open-github', label: 'Open on GitHub', onAction: go(() => void window.open(pull.url, '_blank', 'noopener,noreferrer')), end: <span className="menu-value">#{pull.number}</span> }] : []),
-    ...(turns && there ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
-    ...(movable ? [{ id: 'move-machine', label: L('move-machine'), onAction: go(() => actions!.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
-    { separator: true },
-    ...(w.queued > 0 ? [{ id: 'send-now', label: L('send-now'), onAction: go(() => runCommand('send-now')), end: <ShortcutHint id="send-now" /> }] : []),
-    // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
-    ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
-    ...(w.feed ? [{ id: 'send-to', label: L('send-to'), onAction: go(() => setSending(true)), end: <ShortcutHint id="send-to" /> }] : []),
-    ...(w.feed && onStartSession && otherAgents.length > 0
-      ? [
-          {
-            section: 'Continue in',
-            id: 'continue-in',
-            className: 'menu-agents',
-            items: otherAgents.map((p) => ({
-              id: `continue-${p.id}`,
-              label: p.name,
-              ariaLabel: `Continue in ${p.name}`,
-              className: 'menu-agent',
-              labelClassName: 'menu-agent-name',
-              icon: <AgentLogo id={p.id} size={16} />,
-              onAction: go(() => void continueIn(p.id)),
-            })),
-          },
-        ]
-      : []),
-    ...(narrow ? [{ separator: true } as const, ...panelItems] : []),
-    ...(onSplit || onReplace || onClosePane ? [{ separator: true } as const] : []),
+      : [];
+  const agents: MenuEntry[] =
+    w.feed && onStartSession
+      ? otherAgents.map((p) => ({ id: `continue-${p.id}`, label: otherAgents.length > 1 ? p.name : `Continue in ${p.name}`, ariaLabel: `Continue in ${p.name}`, icon: <AgentLogo id={p.id} size={narrow ? 20 : 16} />, onAction: go(() => void continueIn(p.id)) }))
+      : [];
+  const splits: MenuEntry[] = [
     ...(onSplit
       ? [
           { id: 'split-right', label: 'Split right', onAction: go(() => onSplit('right')), end: <ShortcutHint id="split-right" /> },
@@ -1062,12 +1030,25 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       : []),
     ...(onReplace ? [{ id: 'replace-pane', label: 'Replace pane…', onAction: go(onReplace), end: <ShortcutHint id="replace-pane" /> }] : []),
     ...(onClosePane ? [{ id: 'close-pane', label: 'Close pane', onAction: go(onClosePane), end: <ShortcutHint id="close-pane" /> }] : []),
+  ];
+  const rest: MenuEntry[] = [
+    ...(narrow ? [] : reviewItem),
+    ...(narrow && w.branch && there ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
+    ...(pull ? [{ id: 'open-github', label: 'Open on GitHub', onAction: go(() => void window.open(pull.url, '_blank', 'noopener,noreferrer')), end: <span className="menu-value">#{pull.number}</span> }] : []),
+    ...(narrow && (w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0) ? [{ id: 'forks', label: 'Forks', onAction: go(() => setForksOpen(true)), end: w.fork!.forks > 0 ? <span className="menu-value">{w.fork!.forks}</span> : undefined }] : []),
+    // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
+    ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
+    ...(w.queued > 0 ? [{ id: 'send-now', label: L('send-now'), onAction: go(() => runCommand('send-now')), end: <ShortcutHint id="send-now" /> }] : []),
+    ...(movable ? [{ id: 'move-machine', label: L('move-machine'), onAction: go(() => actions!.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
+    // Its usage, per model, in a sheet (as the app's session menu has it): App shows it (web/SessionUsage.tsx).
+    ...(w.agent && there ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
+    ...recovery,
     { separator: true },
+    { id: 'scrollback', label: 'Scrollback as text', onAction: () => void act(async () => setCapture(await client.capture(w.uid))) },
     ...(view === 'gui' ? [{ id: 'toggle-steps', label: `${stepsHidden ? 'Show' : 'Hide'} steps`, onAction: go(toggleSteps), end: <ShortcutHint id="toggle-steps" /> }] : []),
     ...(view === 'terminal' || panel === 'terminal' || tab === 'terminal'
       ? [{ id: 'toggle-keys', label: `${keysEnabled ? 'Hide' : 'Show'} on-screen keys`, onAction: go(() => setKeysPref(keysEnabled ? 'off' : 'on')), end: <ShortcutHint id="toggle-keys" /> }]
       : []),
-    { id: 'scrollback', label: 'Scrollback as text', onAction: () => void act(async () => setCapture(await client.capture(w.uid))) },
     ...(inApp ? [{ id: 'open-in-app', label: 'Open in Agent House', onAction: go(() => inApp(`${w.key}?view=${view}`)) }] : []),
     ...(w.runsOn
       ? []
@@ -1079,9 +1060,23 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             end: <span className="menu-value mono">ah attach {w.uid}</span>,
           },
         ]),
-    ...recovery.filter((r) => !('separator' in r)),
+    { separator: true },
     // Everything else this session can do; on a touch screen, the palette's only way in.
     { id: 'all-commands', label: 'All commands…', onAction: go(() => runCommand('command-palette')), end: <ShortcutHint id="command-palette" /> },
+  ];
+  const menuItems: MenuEntry[] = [
+    { id: 'rename', label: L('rename'), onAction: startRename, end: <ShortcutHint id="rename" /> },
+    ...(turns && there ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
+    ...(w.feed ? [{ id: 'send-to', label: L('send-to'), onAction: go(() => setSending(true)), end: <ShortcutHint id="send-to" /> }] : []),
+    { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
+    ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
+    { separator: true },
+    // A phone's header has no room for its review; on a desktop the header shows it.
+    ...(narrow ? reviewItem : []),
+    ...under('panels', 'Open panel', panelItems),
+    ...under('continue-in', 'Continue in', agents),
+    ...under('split', 'Split', splits),
+    ...under('more', 'More', rest),
     { separator: true },
     { id: 'terminate', label: L('terminate'), danger: true, onAction: () => void kill(), end: <ShortcutHint id="terminate" /> },
   ];

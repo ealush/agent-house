@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from '../fake-agents.ts';
+import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -233,6 +234,7 @@ test("Send later: a session's menu schedules a message to it for a time you pick
   await page.locator('.side-session', { hasText: 'Later target' }).click();
   await page.locator('.term, .gui').first().waitFor();
   await page.getByRole('button', { name: 'More' }).first().click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Send later…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Send later' });
   await dialog.getByLabel('Message').fill('Pull main and rerun the checks.');
