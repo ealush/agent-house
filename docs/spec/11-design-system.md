@@ -56,8 +56,8 @@ ground, pink cursor) use the same values.
 - **Weight**: 400, 500, 600, 700.
 - **Radius**: 0, 2, 4, 6, 8, 10, 12, 16, 999. Concentric corners come from
   padding, not new radii.
-- **Targets**: no control under 32 px anywhere (smoke test on desktop, iPad,
-  iPhone); 44 pt for a finger. `--control` (32 / 44) is a control's height,
+- **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
+  desktop, iPad, iPhone); 44 pt is what a finger's own controls aim for. `--control` (32 / 44) is a control's height,
   `--row` (36 / 60) a list row's: by the pointer, not the window's width.
 - **Case**: sentence case. No ALL CAPS and no underlined headings.
 

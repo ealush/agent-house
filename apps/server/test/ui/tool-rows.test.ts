@@ -53,7 +53,7 @@ test('a Codex command is one row in words, from running to done in its time; wha
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://localhost:${ah.port}/#${w.uid}`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'GUI' }).or(page.getByRole('radio', { name: 'GUI' })).or(page.getByRole('tab', { name: 'GUI' })).first().click();
+  await page.getByRole('button', { name: 'Chat', exact: true }).or(page.getByRole('radio', { name: 'Chat', exact: true })).or(page.getByRole('tab', { name: 'Chat', exact: true })).first().click();
   await page.locator('.msg.agent').last().waitFor();
 
   const rows = page.locator('.tool');
