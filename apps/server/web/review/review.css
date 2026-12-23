@@ -355,17 +355,6 @@
   color: var(--accent);
 }
 
-.section-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-.section-head .section-label {
-  margin-bottom: 10px;
-}
-
 /* ---- a stack: header, the column of layers, the overview or a layer, the reviewer */
 
 .review-stack {
@@ -467,7 +456,6 @@
   align-items: center;
   gap: 10px;
   min-height: 26px;
-  padding-left: 10px;
   font-size: var(--type-12);
   color: var(--faint);
 }
@@ -1363,22 +1351,6 @@
   white-space: nowrap;
 }
 
-.pr-link {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
-  font-size: var(--type-13);
-  color: var(--muted);
-  text-decoration: none;
-}
-
-:where(:root:not([data-touch])) .pr-link:hover {
-  color: var(--text);
-}
-
 .layer:not(.phone) .layer-head > .btn {
   min-height: 32px;
 }
@@ -1487,14 +1459,6 @@
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
-.layer-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
 /* Over the diff when you ask for them: the layer's findings. */
 .layer-findings {
   margin: 8px 0 16px;
@@ -1536,25 +1500,6 @@
   flex: 1;
 }
 
-.diff-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-.diff-meta .branchline {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 280px;
-}
-
 /* The diff modes keep their size; the file count and branches give way first. */
 .diff-bar > .seg {
   flex-shrink: 0;
@@ -1583,11 +1528,6 @@
 @container layerbox (max-width: 600px) {
   .diff-bar {
     flex-wrap: wrap;
-  }
-
-  /* The counts take what's left beside the modes, cut short, rather than a row of their own. */
-  .diff-bar .diff-meta {
-    flex: 1 1 0;
   }
 }
 
@@ -3023,15 +2963,6 @@ button.findings-label {
 
 /* ---- merging the whole stack: the trunk, then each layer bottom up, and what happens to it */
 
-.section-head .grow {
-  flex: 1;
-}
-
-.section-head .merge-all {
-  align-self: center;
-  margin-bottom: 10px;
-}
-
 .review-merge-stack {
   width: min(640px, calc(100vw - 24px));
 }
@@ -3540,11 +3471,6 @@ button.findings-label {
   color: var(--waiting, #ff9f0a);
 }
 
-.glance-stat {
-  font-size: var(--type-12);
-  color: var(--muted);
-}
-
 .session-link-chip {
   display: inline-flex;
   align-items: center;
@@ -3631,14 +3557,6 @@ button.findings-label {
 
 .layer-verdict-bar .spacer {
   flex: 1;
-}
-
-.diff-loading-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--type-12);
-  color: var(--muted);
 }
 
 .layer-diff.is-loading .review-diff,

@@ -296,7 +296,7 @@ function TypedVoice({ voice, disabled, onChange }: { voice: string; disabled: bo
   };
   return (
     <SettingRow name="Voice">
-      <input className="set-pick" aria-label="Voice" value={typed} disabled={disabled} spellCheck={false} autoCapitalize="off" onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />
+      <input data-saved={voice} className="set-pick" aria-label="Voice" value={typed} disabled={disabled} spellCheck={false} autoCapitalize="off" onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />
     </SettingRow>
   );
 }
