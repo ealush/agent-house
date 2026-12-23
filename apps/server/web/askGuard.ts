@@ -16,13 +16,27 @@ let last = -Infinity;
 let by: 'pointer' | 'digit' | 'key' = 'key';
 let repeat = false;
 
+/** Keys with a name that act or write as a letter does: 'Process' and 'Unidentified' are what an input
+ *  method and a phone's keyboard say instead of the letter. */
+const WRITES = new Set(['Enter', 'Backspace', 'Delete', 'Process', 'Unidentified', 'Dead']);
+
 /** What a key says: letters, digits, Enter and Space act or type; arrows, Tab and Escape only move you. */
 export function pressed(key: string, at: number, repeating = false): void {
-  if (key.length !== 1 && key !== 'Enter' && key !== 'Backspace') return;
-  if (at - last > PAUSE_MS || began === Infinity) began = at;
+  if (key.length !== 1 && !WRITES.has(key)) return;
+  // A repeating key goes on with what it began, however late its first repeat; one held since before
+  // anything here was pressed is older than any question.
+  if (repeating) began = last === -Infinity ? -Infinity : began;
+  else if (at - last > PAUSE_MS || began === Infinity) began = at;
   last = at;
   by = /^\d$/.test(key) ? 'digit' : 'key';
   repeat = repeating;
+}
+
+/** What's written changed, by whatever means: words composed, pasted, cut, dictated, corrected. */
+export function edited(at: number): void {
+  if (at - last > PAUSE_MS || began === Infinity) began = at;
+  last = at;
+  by = 'key';
 }
 
 export function pointed(at: number): void {
@@ -58,8 +72,9 @@ export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
   return seen.current.at;
 }
 
-/** For a plain Approve or Deny: it keeps the keyboard as the next prompt takes its place, so a second
- *  Enter would answer one nobody read. */
+/** For a plain Approve or Deny. The session works between two prompts, so its button goes and comes back
+ *  new; a second Enter on that one would answer a prompt nobody read. Should a host ever go straight
+ *  from one prompt to the next, the button would stay, and so would a key held on it. */
 export function useMayAnswer(w: Pick<Win, 'ask' | 'askId'> | undefined): () => boolean {
   const shown = useAskShown(w);
   return () => mayAnswer(shown);
@@ -73,22 +88,68 @@ export function answersAsk(ask: Ask, text: string): boolean {
   return ask.kind !== 'choice' && !ask.gate;
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', (e) => {
+/** How long after a finger, a button or a key is let go its click may still come. */
+const CLICK_MS = 400;
+
+export function listen(target: EventTarget): void {
+  // Space or Enter from its press until just after it's let go: a click in that time is its own. Space
+  // clicks as it's let go, which may be long after the question it was pressed for is gone.
+  let held: { key: string; began: number; repeat: boolean; up?: number } | null = null;
+  target.addEventListener('keydown', (event) => {
+    const e = event as KeyboardEvent;
     pressed(e.key, e.timeStamp, e.repeat);
+    // With Command down macOS never says a key was let go, and such a key clicks nothing.
+    if ((e.key === ' ' && !(e.repeat && held?.key === ' ')) || e.key === 'Enter') held = e.metaKey ? null : { key: e.key, began, repeat };
     handling = e.timeStamp;
     // Over once every listener has had it; the timer is for one that stops it on its way.
     setTimeout(() => handling === e.timeStamp && (handling = null));
   }, true);
-  window.addEventListener('keydown', () => (handling = null));
+  target.addEventListener('keydown', () => (handling = null));
+  target.addEventListener('keyup', (event) => {
+    const was = held;
+    if (!was || (event as KeyboardEvent).key !== was.key) return;
+    was.up = event.timeStamp;
+    setTimeout(() => held === was && (held = null));
+  }, true);
+  // The window left with a key down: its release is told elsewhere.
+  target.addEventListener('blur', () => (held = null));
   let down = false;
-  window.addEventListener('pointerdown', (e) => {
+  let lifted: ReturnType<typeof setTimeout> | undefined;
+  const over = () => {
+    clearTimeout(lifted);
+    down = false;
+  };
+  target.addEventListener('pointerdown', (e) => {
+    clearTimeout(lifted);
     down = true;
     pointed(e.timeStamp);
   }, true);
-  // A screen reader's press is a click with nothing before it: one of its own.
-  window.addEventListener('click', (e) => {
-    if (!down && e.timeStamp - last > PAUSE_MS) pointed(e.timeStamp);
-    down = false;
+  // A press that ends without a click (a scroll, a drag, words selected) is over too.
+  target.addEventListener('pointerup', () => {
+    clearTimeout(lifted);
+    lifted = setTimeout(over, CLICK_MS);
+  }, true);
+  target.addEventListener('pointercancel', over, true);
+  // Only text says how it changed (a ticked box doesn't). While a finger is down it's the finger's doing:
+  // leaving the field finishes the word.
+  target.addEventListener('input', (e) => {
+    if (!down && (e as InputEvent).inputType) edited(e.timeStamp);
+  }, true);
+  target.addEventListener('click', (e) => {
+    if (down) {
+      // Its label's or its button's own click comes in the same breath, and is the same press.
+      clearTimeout(lifted);
+      lifted = setTimeout(over);
+    } else if (held && (held.up === undefined || e.timeStamp - held.up <= CLICK_MS)) {
+      ({ began } = held);
+      by = 'key';
+      // Enter clicks again with every repeat; Space only once, however long it was down.
+      repeat = held.key === 'Enter' && held.repeat;
+    } else if (handling === null) {
+      // Neither a pointer's nor a key's: a screen reader's press, one of its own.
+      pointed(e.timeStamp);
+    }
   }, true);
 }
+
+if (typeof window !== 'undefined') listen(window);

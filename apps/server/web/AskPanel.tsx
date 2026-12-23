@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react';
-import type { HostApi, Question, QuestionAnswer, Win } from './api.ts';
+import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, useAskShown } from './askGuard.ts';
 import { haptic } from './haptic.ts';
@@ -153,7 +153,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       {/* The question says itself that it's asked: the only line over it is which of them this is. */}
       {head && progress && <span className="ask-progress">{progress}</span>}
       {ask.kind === 'choice' && ask.questions?.length ? (
-        <QuestionForm key={ask.questions.map((q) => q.question).join('\n')} keys={keys} may={may} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers)} onUseTerminal={onUseTerminal} />
+        // Its picks are for this request: another one, however alike, starts afresh.
+        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onUseTerminal={onUseTerminal} />
       ) : dialog ? (
         <QuestionForm
           key={dialog.question}
@@ -263,10 +264,10 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     haptic('selection');
     setSent(key);
     try {
-      await client.choose(w.uid, key);
+      await client.choose(w.uid, key, w.askId);
     } catch (e) {
       setSent(null);
-      showError(e, "Couldn't answer");
+      if (!askMovedOn(e)) showError(e, "Couldn't answer");
     }
   };
   // A click answers at once, so an answer looks like what it is: a button. A yes is the card's one filled one.
@@ -355,7 +356,7 @@ export function QuestionForm({ keys, may = () => true, labelId, questions, initi
     } catch (e) {
       sending.current = false;
       setState('idle');
-      showError(e, "Couldn't answer");
+      if (!askMovedOn(e)) showError(e, "Couldn't answer");
     }
   };
 
