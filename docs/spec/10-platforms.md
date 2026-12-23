@@ -284,6 +284,9 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
+- **The Review menu** holds what Review's page does: start a review, all stacks, next and
+  previous layer (⌥⌘↑ and ⌥⌘↓, the way the rail reads), stack details, mark reviewed, ask
+  the reviewer, merge, manage, sync, open on GitHub. An item that does nothing now is dimmed.
 - **Review** lists each stack once, on one 52 pt row in the Inbox's column: its title,
   repository, size and what holds it, and "0 of 3 reviewed". An open one is a 240 pt rail
   beside the layer being read. The rail alone has the stack's order and progress: `main` at
