@@ -882,7 +882,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
           href={sessionLink(w.key, location.origin)}
           onAuxClick={(e) => void opensElsewhere(e)}
           draggable={false}
-          className={`row session-entry-link ${quiet ? 'quiet' : ''}${said || narrow ? '' : ' one'}${unseen(w) ? ' unseen' : ''}`}
+          className={`row session-entry-link ${quiet ? 'quiet' : ''}${said || narrow ? '' : ' one'}${unseen(w) ? ' unseen' : ''}${w.runsOn?.online === false ? ' away' : ''}`}
           style={{ '--agent': color } as React.CSSProperties}
           onClick={(e) => {
             if (opensElsewhere(e)) return;
