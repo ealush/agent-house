@@ -328,6 +328,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   branches and commit are in Overview, its page on GitHub in the menu. Its place in the stack is a
   row of segments, and only where the stack's rail isn't beside it.
 
+- **Review's list is flat, like the Inbox**: a stack is a row between hairlines, its name semibold
+  while it needs you, then "orbit-api → main · 3 to review · next up #101", then its layers as one
+  4 pt rail beside what holds it up and its size. Checks that pass say nothing. The whole row opens
+  it; merge, its session and remove are its swipes and its menu, and "Merge" stands in the row once
+  it's ready. The title has no sentence under it unless something needs you.
+
 ## DS-15 · The app's grounds: one canvas — shipped
 
 - **A phone** stands on the ground, every page and every session: opening one never changes it. A

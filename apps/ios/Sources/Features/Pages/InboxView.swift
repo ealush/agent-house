@@ -2585,7 +2585,7 @@ struct InboxTextEdge: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func inboxHeading() -> some View {
         modifier(InboxTextEdge())
         #if !targetEnvironment(macCatalyst)

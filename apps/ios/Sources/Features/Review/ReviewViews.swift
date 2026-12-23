@@ -24,21 +24,18 @@ struct ReviewHomeView: View {
             Section { } header: {
                 let waiting = openStacks.reduce(0) { $0 + $1.needsYou }
                 let tagline: String? = {
-                    if model.stacks.isEmpty { return nil }
-                    if !openStacks.isEmpty {
-                        return "\(openStacks.count) stack\(openStacks.count == 1 ? "" : "s") in review\(waiting > 0 ? ". \(waiting) need\(waiting == 1 ? "s" : "") you." : ".")"
-                    }
-                    return "\(doneStacks.count) completed review\(doneStacks.count == 1 ? "" : "s")."
+                    // The stacks and their counts are right under it.
+                    waiting > 0 ? "\(waiting) need\(waiting == 1 ? "s" : "") you." : nil
                 }()
                 #if !targetEnvironment(macCatalyst)
-                AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene)).textCase(nil)
+                AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene)).textCase(nil).inboxHeading()
                 #endif
             }
             if let error = model.error { Banner(text: error, tone: .error).listRowBackground(Color.clear) }
             if model.stacks.isEmpty && !loaded {
                 // Until the host has answered once: the shape of what's coming, not an empty
                 // page that then says there's nothing (before it knows).
-                ForEach(0..<2, id: \.self) { _ in StackPlaceholder().ahRow() }
+                ForEach(0..<2, id: \.self) { _ in StackPlaceholder().modifier(InboxTextEdge()).inboxRow() }
             } else if model.stacks.isEmpty && !model.loading.contains("stacks") {
                 EmptyState(symbol: "square.stack.3d.up", title: "No Stacks in Review", message: "Start from a PR chain, a GitHub stack, or PRs you pick — or jump straight from a session.", action: ("Start a Review", { starting = true }))
                     .listRowBackground(Color.clear)
@@ -49,8 +46,9 @@ struct ReviewHomeView: View {
                         stackRow(stack)
                     }
                 } header: {
-                    if !doneStacks.isEmpty { AhSectionHeader(title: "In review", count: openStacks.count) }
+                    if !doneStacks.isEmpty { AhSectionHeader(title: "In review", count: openStacks.count).inboxHeading() }
                 }
+                .flatSection()
             }
             if !doneStacks.isEmpty {
                 Section {
@@ -58,8 +56,9 @@ struct ReviewHomeView: View {
                         stackRow(stack)
                     }
                 } header: {
-                    AhSectionHeader(title: "Done", count: doneStacks.count)
+                    AhSectionHeader(title: "Done", count: doneStacks.count).inboxHeading()
                 }
+                .flatSection()
             }
         }
         #if targetEnvironment(macCatalyst)
@@ -70,6 +69,8 @@ struct ReviewHomeView: View {
         .contentMargins(.horizontal, max(MacSpace.l, (width - 920) / 2), for: .scrollContent)
         .contentMargins(.vertical, MacSpace.s, for: .scrollContent)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        #else
+        .modifier(FlatListStyle())
         #endif
         .ahPage("Review")
         #if targetEnvironment(macCatalyst)
@@ -148,132 +149,11 @@ struct ReviewHomeView: View {
     @ViewBuilder
     private func stackRow(_ stack: StackSummary) -> some View {
         let removing = model.loading.contains("remove:\(stack.id)")
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                Button {
-                    Haptics.selection()
-                    scene.openReview(ReviewRoute(stack: stack.id))
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(stack.title)
-                            .font(.ah(.headline))
-                            .foregroundStyle(theme.text)
-                            .multilineTextAlignment(.leading)
-                        Text("\(stack.repo) → \(stack.trunk)")
-                            .font(.ah(.caption))
-                            .foregroundStyle(theme.muted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .disabled(removing)
-
-                HStack(spacing: 6) {
-                    if stack.state != "open" {
-                        Text("Done")
-                            .font(.ah(.caption).weight(.semibold))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(theme.done.opacity(0.14), in: Capsule())
-                            .foregroundStyle(theme.done)
-                    } else if stack.offersMergeOnList {
-                        // Ready: every open layer is reviewed and the next one can land.
-                        Button { startMerge(stack) } label: {
-                            HStack(spacing: 4) {
-                                if fetching == stack.id { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.triangle.merge").accessibilityHidden(true) }
-                                Text("Merge into \(stack.trunk)")
-                            }
-                            .font(.ah(.caption).weight(.semibold))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(theme.done.opacity(0.14), in: Capsule())
-                            .foregroundStyle(theme.done)
-                            .lineLimit(1)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(removing || fetching != nil)
-                        .accessibilityIdentifier("stack-merge-ready:\(stack.id)")
-                    } else if stack.needsYou > 0 {
-                        Text("\(stack.needsYou) need\(stack.needsYou == 1 ? "s" : "") you")
-                            .font(.ah(.caption).weight(.semibold))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(theme.brand.opacity(0.14), in: Capsule())
-                            .foregroundStyle(theme.accent)
-                            .lineLimit(1)
-                    }
-
-                    Menu {
-                        actions(stack)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.ah(.footnote).weight(.semibold))
-                            .foregroundStyle(theme.muted)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(removing)
-                    .accessibilityLabel("Actions for \(stack.title)")
-                }
-            }
-
-            if let linked = stack.linkedSession {
-                Button {
-                    Haptics.selection()
-                    scene.open(linked.key)
-                } label: {
-                    HStack(spacing: 6) {
-                        AgentMark(agent: linked.agent, size: 16)
-                        if linked.live {
-                            Circle().fill(theme.done).frame(width: 6, height: 6)
-                        }
-                        Text(linked.title)
-                            .font(.ah(.caption).weight(.medium))
-                            .foregroundStyle(theme.text2)
-                            .lineLimit(1)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(theme.faint)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(theme.tile, in: Capsule())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Open linked session \(linked.title)")
-            }
-
-            Button {
-                Haptics.selection()
-                scene.openReview(ReviewRoute(stack: stack.id))
-            } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    stackMetricsStrip(stack)
-                    SpineBar(spine: stack.spine)
-                    HStack {
-                        if removing {
-                            HStack(spacing: 6) {
-                                ProgressView().controlSize(.mini)
-                                Text("Removing…").font(.ah(.caption)).foregroundStyle(theme.muted)
-                            }
-                        } else {
-                            Text(stack.statusLine).font(.ah(.caption)).foregroundStyle(theme.muted)
-                                .contentTransition(.numericText())
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.ah(.footnote).weight(.semibold))
-                            .foregroundStyle(theme.faint)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .disabled(removing)
+        StackRow(stack: stack, removing: removing, fetching: fetching == stack.id, merge: stack.state == "open" && stack.offersMergeOnList ? { startMerge(stack) } : nil) {
+            Haptics.selection()
+            scene.openReview(ReviewRoute(stack: stack.id))
         }
-        .padding(.vertical, 6)
-        .opacity(removing ? 0.55 : 1)
-        .ahHover()
+        .disabled(removing)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
                 confirmRemove = stack
@@ -291,7 +171,8 @@ struct ReviewHomeView: View {
                     .disabled(removing || fetching != nil)
             }
         }
-        .ahRow()
+        .modifier(InboxTextEdge())
+        .inboxRow()
     }
 
     #endif
@@ -332,78 +213,22 @@ struct ReviewHomeView: View {
             }
         }
     }
-
-    #if !targetEnvironment(macCatalyst)
-    @ViewBuilder
-    private func stackMetricsStrip(_ stack: StackSummary) -> some View {
-        let checks = stack.checks
-        let blocking = stack.blockingFindings ?? 0
-        let open = stack.openFindings ?? 0
-        let files = stack.files ?? 0
-        let additions = stack.additions ?? 0
-        let deletions = stack.deletions ?? 0
-        let hasStats = files > 0 || additions > 0 || deletions > 0
-        let hasChecks = checks != nil && checks?.outcome != .none
-        if hasChecks || blocking > 0 || open > 0 || hasStats {
-            HStack(spacing: 8) {
-                if let checks, checks.outcome != .none {
-                    switch checks.outcome {
-                    case .failing:
-                        Label("\(checks.fail) failing", systemImage: "xmark.circle.fill")
-                            .foregroundStyle(theme.danger)
-                    case .pending:
-                        Label("\(checks.pending) running", systemImage: "clock")
-                            .foregroundStyle(theme.run)
-                    case .passing:
-                        Label("\(checks.pass) passing", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(theme.done)
-                    case .none:
-                        EmptyView()
-                    }
-                }
-                if blocking > 0 {
-                    Label("\(blocking) blocking", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(theme.danger)
-                } else if open > 0 {
-                    Label("\(open) open", systemImage: "bubble.left.fill")
-                        .foregroundStyle(theme.brand)
-                }
-                if hasStats {
-                    HStack(spacing: 4) {
-                        if files > 0 { Text("\(files)f").foregroundStyle(theme.muted) }
-                        Text("+\(additions)").foregroundStyle(theme.done)
-                        Text("−\(deletions)").foregroundStyle(theme.danger)
-                    }
-                    .monospacedDigit()
-                }
-            }
-            .font(.ah(.caption2).weight(.medium))
-            .lineLimit(1)
-        }
-    }
-    #endif
 }
 
-/// The stack as one bar, bottom layer first: a segment per layer in its status's color, with
-/// its PR number under it while they fit.
+/// The stack as one bar, bottom layer first: a segment per layer in its status's color. Their
+/// numbers are on the stack's own page.
 struct SpineBar: View {
     let spine: [StackSummary.Spine]
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(alignment: .top, spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(spine, id: \.pr) { layer in
-                VStack(alignment: .leading, spacing: 4) {
-                    Capsule()
-                        .fill(LayerColor.color(layer.status, theme))
-                        .frame(height: 6)
-                    if spine.count <= 8 {
-                        Text("#\(String(layer.pr))").font(.ah(.caption2).monospacedDigit()).foregroundStyle(theme.faint)
-                    }
-                }
-                .frame(maxWidth: 140)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("#\(String(layer.pr)) \(layer.status.word)")
+                Capsule()
+                    .fill(LayerColor.color(layer.status, theme))
+                    .frame(height: 4)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("#\(String(layer.pr)) \(layer.status.word)")
             }
         }
     }
