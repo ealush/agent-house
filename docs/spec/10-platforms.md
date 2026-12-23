@@ -5,7 +5,7 @@ sideways) is one media query shared by script and CSS.
 
 ## PLT-1 · Desktop — shipped
 
-Floating glass sidebar beside a main area with the same 16 px corners; split
+The window runs edge to edge: the sidebar, one hairline, the page. Split
 workspace; keyboard first; hover reveals row actions; popovers grow from their
 button.
 
@@ -132,6 +132,13 @@ restarts it), when you return to the page, and every 15 minutes in front. It
 shows "ah was updated" with Reload; every draft reaches the host before the
 reload, and comes back in its box after it. Put down, the page reloads by
 itself, but never with a dialog open or a draft the host hasn't got.
+
+**Leaving a dialog by Escape.** Focus is back where it was at once and the
+dialog's motion goes on without it, so the letters typed right after Escape are
+all in the message. Another Escape before the motion's end does nothing: it was
+meant for the dialog, and in a terminal it would interrupt the agent. When focus
+goes back to an answer of what a session asks, a key pressed right after Escape
+doesn't give it: only one after a pause of 0.6 s does (SES-7's rule for keys).
 
 **Without the host.** The service worker keeps the page and the build's files
 (`/assets/`), never anything from `/api`: a launch with the host out of reach

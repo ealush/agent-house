@@ -41,12 +41,13 @@ export function bedDir(): { dir: string; bin: string; project: string } {
   return { dir, bin, project };
 }
 
-export async function startBed(extra: Record<string, unknown> = {}, env: Record<string, string> = {}): Promise<Ah & { bin: string; project: string }> {
+/** `more`: agents beside the two stand-ins, which needn't start. */
+export async function startBed({ more = [], ...extra }: Record<string, unknown> & { more?: Array<Record<string, unknown>> } = {}, env: Record<string, string> = {}): Promise<Ah & { bin: string; project: string }> {
   const { dir, bin, project } = bedDir();
   const saved: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(env)) [saved[k], process.env[k]] = [process.env[k], v];
   try {
-    const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(bin), ...extra }, dir);
+    const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [...fakePresets(bin), ...more], ...extra }, dir);
     return Object.assign(ah, { bin, project });
   } finally {
     for (const [k, v] of Object.entries(saved)) (v === undefined ? delete process.env[k] : (process.env[k] = v));

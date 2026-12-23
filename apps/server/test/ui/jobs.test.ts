@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from '../fake-agents.ts';
+import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -63,7 +64,9 @@ test('desktop: a workflow decision in the Inbox, Go ahead sends the follow-up; J
   const card = page.locator('.card-decision', { hasText: 'Send the review to the implementer?' });
   await card.waitFor();
   assert.match(await card.innerText(), /drops trailing commas/);
-  assert.equal(await page.locator('.nav-item', { hasText: 'Jobs' }).locator('.badge').innerText(), '1');
+  // What needs you is counted once, at the Inbox.
+  assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1');
+  assert.equal(await page.locator('.nav-item', { hasText: 'Jobs' }).innerText(), 'Jobs');
   await shot(page, 'jobs-1-inbox-decision.png');
   await card.getByRole('button', { name: 'Go ahead' }).click();
   await until(async () => (await transcriptOf(ah, impl.uid))?.includes('Fix it.'), 15000, 'follow-up at the implementer');
@@ -227,9 +230,11 @@ test("Send later: a session's menu schedules a message to it for a time you pick
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  await page.locator('.row', { hasText: 'Later target' }).first().click();
+  // It has nothing to say, so the Inbox keeps it behind its "quiet" line; the sidebar lists it by name.
+  await page.locator('.side-session', { hasText: 'Later target' }).click();
   await page.locator('.term, .gui').first().waitFor();
   await page.getByRole('button', { name: 'More' }).first().click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Send later…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Send later' });
   await dialog.getByLabel('Message').fill('Pull main and rerun the checks.');
