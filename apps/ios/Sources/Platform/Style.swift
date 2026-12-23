@@ -157,6 +157,15 @@ struct Theme: Hashable, Sendable {
     var faint: Color { pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
+    /// A folder's symbol, what's picked, "this one": nothing that wants you. On a Mac pink is
+    /// kept for what does, and these are in the text's color.
+    var mark: Color {
+        #if targetEnvironment(macCatalyst)
+        text2
+        #else
+        accent
+        #endif
+    }
     var accentStrong: Color { pair(\.accentStrong) }
     /// What's written on an accent fill: white on ah's pink, the ground on an Omarchy theme's
     /// light accent (white on it couldn't be read).

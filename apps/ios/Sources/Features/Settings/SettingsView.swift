@@ -1196,7 +1196,7 @@ private struct SubscriptionsSection: View {
                                 Text("\(s.model) · \(s.hasKey ? "key \(s.keyHint)" : "no key")").font(.ah(.caption)).foregroundStyle(theme.muted)
                             }
                             Spacer()
-                            if s.isDefault { Text("Default").font(.ah(.caption)).foregroundStyle(theme.accent) }
+                            if s.isDefault { Text("Default").font(.ah(.caption)).foregroundStyle(theme.mark) }
                         }
                     }
                     .swipeActions {

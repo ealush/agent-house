@@ -106,7 +106,7 @@ struct NoteSendSheet: View {
                                     Text(detail(d)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                                 }
                                 Spacer()
-                                if target == d.key { Image(systemName: "checkmark").foregroundStyle(theme.accent) }
+                                if target == d.key { Image(systemName: "checkmark").foregroundStyle(theme.mark) }
                             }
                         }
                         .accessibilityAddTraits(target == d.key ? .isSelected : [])
@@ -501,7 +501,7 @@ struct NoteProjectSheet: View {
                     Text(detail).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                 }
                 Spacer()
-                if chosen { Image(systemName: "checkmark").foregroundStyle(theme.accent) }
+                if chosen { Image(systemName: "checkmark").foregroundStyle(theme.mark) }
             }
         }
         .accessibilityAddTraits(chosen ? .isSelected : [])

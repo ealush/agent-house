@@ -183,7 +183,7 @@ struct NewSessionSheet: View {
                 }
                 Section {
                     HStack(spacing: 10) {
-                        Image(systemName: dirState == .new ? "folder.badge.plus" : "folder").foregroundStyle(theme.accent)
+                        Image(systemName: dirState == .new ? "folder.badge.plus" : "folder").foregroundStyle(theme.mark)
                         if editingFolder || cwd.isEmpty {
                             TextField("~/code/project", text: $cwd)
                                 .font(.ahMono(.body))
@@ -595,7 +595,7 @@ struct FolderPicker: View {
                                 Label {
                                     Text(entry.name).foregroundStyle(theme.text)
                                 } icon: {
-                                    Image(systemName: "folder.fill").foregroundStyle(theme.accent)
+                                    Image(systemName: "folder.fill").foregroundStyle(theme.mark)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.faint)
@@ -673,7 +673,7 @@ struct ForksSheet: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(line.title).font(.ah(.body).weight(line.isCurrent ? .semibold : .regular)).lineLimit(1)
-                                if line.isCurrent { Text("this one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.accent) }
+                                if line.isCurrent { Text("this one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.mark) }
                             }
                             Text(detail(line)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                         }
@@ -1072,7 +1072,7 @@ struct BranchSheet: View {
                                         }
                                     }
                                     Spacer()
-                                    if b.current { Image(systemName: "checkmark").foregroundStyle(theme.accent).fontWeight(.semibold) }
+                                    if b.current { Image(systemName: "checkmark").foregroundStyle(theme.mark).fontWeight(.semibold) }
                                     if model.switching == b.name { ProgressView().controlSize(.small) }
                                 }
                             }

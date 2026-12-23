@@ -2145,7 +2145,7 @@ struct LayerView: View {
     }
 
     private func verify(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
-        section("Tests & Gates", "checkmark.shield") {
+        section(MacCheck.on ? "Tests and gates" : "Tests & Gates", "checkmark.shield") {
             // One checklist: your review and the checks first, then the host's gates, less the
             // two that would only say those again.
             let gates = layer.gates.filter { $0.key != "reviewed" && $0.key != "checks" }

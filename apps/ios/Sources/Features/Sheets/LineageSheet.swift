@@ -51,7 +51,7 @@ struct LineageSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(node.title).font(.ah(.body).weight(node.current ? .semibold : .regular)).foregroundStyle(theme.text).lineLimit(2)
-                        if node.current { Text("This one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.accent) }
+                        if node.current { Text("This one").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.mark) }
                     }
                     Text([node.harnessName ?? node.harness, node.host].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     if let incoming {
