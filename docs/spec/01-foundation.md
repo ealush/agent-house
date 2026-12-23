@@ -20,7 +20,7 @@ decides what a session is doing.
 
 - Every process lives in a tmux window. ah's per-window metadata lives in
   tmux user options (`@ah-harness`, `@ah-harness-id`, `@ah-state`,
-  `@ah-state-at`, `@ah-detail`, `@ah-ask`, `@ah-model`, `@ah-seen`).
+  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-model`, `@ah-seen`).
 - Each viewer is its own throwaway tmux session grouped with the target
   (`server/terminal.ts`), so devices look at different windows independently,
   and tmux reaps a viewer when its connection goes.
@@ -92,7 +92,9 @@ Then:
 
 - **Unread:** a session that finished while nobody was viewing it is
   `attention` (shown as `done` / `new output`) until a device views it.
-  Viewing sets `@ah-seen`.
+  Viewing sets `@ah-seen`. A start isn't a finish: with hooks, only the time a turn last
+  ended (`@ah-done-at`) counts, so a session that has only started, or was cleared or
+  resumed after you read it, is `idle`, and an unread answer stays unread over both.
 - **Usage limit:** Claude's session/weekly and Codex's usage-limit notices,
   and agy's "quota reached" while it's the last thing agy said (its "Resets in
   1h8m" read from when ah saw it), make a stopped session `limited`, with the
@@ -120,8 +122,9 @@ taglines, the switcher and notifications:
 | `idle` | **idle** | none | 4 |
 | any stopped + limit | **limited** | warning | 2 |
 
-Tagline: one count per word, in this order: "2 sessions need you. 2 working.
-1 limited. 1 done. 3 idle." or "All quiet."
+The Inbox has no line of counts: its sections say it (ATT-2). The app's tagline has one
+count per word, in this order: "2 sessions need you. 2 working. 1 limited. 1 done. 3 idle."
+or "All quiet."
 
 ## FND-9 · What a session is doing — shipped
 

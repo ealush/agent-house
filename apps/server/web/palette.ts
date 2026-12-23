@@ -73,7 +73,7 @@ export const TREE: Spec = {
           detail: 'Diff, files, chat, queue, snapshots',
           children: ['panel-terminal', 'panel-diff', 'panel-files', 'panel-chat', 'panel-queue', 'panel-snapshots', 'panel-preview', 'panel-stack', 'toggle-panel'],
         },
-        { key: 'view', label: 'View', icon: 'view', detail: 'GUI or terminal, steps, copy, scroll', children: ['toggle-view', 'toggle-steps', 'browse-messages', 'copy-last', 'jump-latest', 'scrollback', 'toggle-keys'] },
+        { key: 'view', label: 'View', icon: 'view', detail: 'Chat or terminal, steps, copy, scroll', children: ['toggle-view', 'toggle-steps', 'browse-messages', 'copy-last', 'jump-latest', 'scrollback', 'toggle-keys'] },
         { key: 'manage', label: 'Manage', icon: 'edit', detail: 'Rename, fork, hand off, pin, stop', children: ['rename', 'switch-branch', 'move-machine', 'fork', 'send-to', 'pin', 'copy-attach', 'session-menu', 'terminate'] },
         { key: 'continue', label: 'Continue in…', icon: 'send', detail: 'This conversation, in another agent', terms: ['handoff', 'switch agent', 'harness'], children: [{ provider: 'agents' }] },
       ],
@@ -264,9 +264,4 @@ export function recentRows(tree: PaletteNode, keys: string[], limit = RECENT_SHO
   };
   walk(tree, []);
   return keys.flatMap((k) => found.get(k) ?? []).slice(0, limit);
-}
-
-/** Count of runnable leaves under a category (shown beside it). */
-export function leafCount(node: PaletteNode): number {
-  return (node.children ?? []).reduce((n, c) => n + (c.children ? leafCount(c) : 1), 0);
 }

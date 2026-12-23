@@ -7,8 +7,14 @@
 //              over (input from elsewhere), so the rest must not be typed
 //   question2  the same dialog as Claude Code 2.1.346 draws it: an "Ask" header, lower-case
 //              keys in its footer; → only moves the cursor, Enter on "Next" moves on
+//   rows       the same dialog; SIGUSR2 changes its first question's rows and nothing else
 //   multi2     2.1.346's one multi-select question (Toppings): "Submit" sends it, no review
 //   permission / push / plain   static screens (push: a forced push, which the guardrail leaves to you)
+//   codex      Codex's permission prompt for a command of a few lines: its question is its heading
+//   trust   a folder-trust prompt; any key brings the permission prompt, as a session's start does
+//
+// SIGUSR2: what it asks is replaced by another of the same shape, as when it was answered
+// elsewhere and the next one came: another command under the same rows, another first question.
 import { appendFileSync } from 'node:fs';
 
 const [mode, log] = process.argv.slice(2);
@@ -23,14 +29,30 @@ const STATIC = {
     '   3. No, and tell Claude what to do differently (esc)',
   ],
 };
+STATIC.codex = [
+  '  Would you like to run the following command?',
+  '',
+  '  $ rm -rf /srv/data &&',
+  ...['cache', 'logs', 'exports', 'reports'].map((d) => `    mkdir -p /srv/data/${d} &&`),
+  '    echo done',
+  '',
+  '› 1. Yes, proceed (y)',
+  "  2. Yes, and don't ask again for this command (a)",
+  '  3. No, and tell Codex what to do differently (esc)',
+];
 STATIC.push = STATIC.permission.map((l) => l.replace('rm -rf build', 'git push --force origin main').replace('rm commands', 'git commands'));
+STATIC.trust = [' Trust this folder?', ' ❯ 1. Yes, trust it', '   2. No, exit'];
+const AFTER = STATIC.permission.map((l) => l.replace('rm -rf build', 'rm -rf src'));
+let replaced = false;
 process.stdin.setRawMode(true);
 
 const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}\r\n`);
 if (STATIC[mode]) console.log(STATIC[mode].join('\n'));
+// As Codex does when its window changes size: what doesn't fit goes off the top.
+if (mode === 'codex') process.stdout.on('resize', () => draw(STATIC.codex));
 
 // The dialog's state.
-const COLORS = ['Red', 'Green', 'Blue'];
+let COLORS = ['Red', 'Green', 'Blue'];
 const TOPPINGS = ['Cheese', 'Olives', 'Basil'];
 const v2 = mode === 'question2' || mode === 'multi2';
 let q = mode === 'multi2' ? 1 : 0;
@@ -68,7 +90,7 @@ function screen() {
   const tab = (done, name) => `${done ? '☒' : '☐'} ${name}`;
   const bar = `←  ${tab(q > 0, mode === 'hijacked' && q > 0 ? 'Planet' : 'Color')}  ${tab(q > 1, 'Toppings')}  ✔ Submit  →`;
   if (q === 0)
-    return [bar, 'Pick a color', ...COLORS.map((c, i) => `${cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${c}`), `${cursor === 4 ? '❯' : ' '} 4. ${typing ? other : 'Type something.'}`, '────────────', '  5. Chat about this', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel'];
+    return [bar, replaced && mode !== 'rows' ? 'Pick a background' : 'Pick a color', ...COLORS.map((c, i) => `${cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${c}`), `${cursor === 4 ? '❯' : ' '} 4. ${typing ? other : 'Type something.'}`, '────────────', '  5. Chat about this', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel'];
   if (q === 1 && mode === 'hijacked')
     return [bar, 'Pick a planet', '❯ 1. Mars', '  2. Venus', '  3. Type something.', '────────────', '  4. Chat about this', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel'];
   if (q === 1)
@@ -88,9 +110,19 @@ function screen() {
 
 if (!STATIC[mode]) draw(screen());
 
+process.on('SIGUSR2', () => {
+  replaced = true;
+  if (mode === 'rows') COLORS = ['Blue', 'Red', 'Green'];
+  draw(STATIC[mode] ? AFTER : screen());
+});
+
 process.stdin.on('data', (chunk) => {
   const raw = chunk.toString();
   appendFileSync(log, `KEY:${JSON.stringify(raw)}\n`);
+  if (mode === 'trust' && !replaced) {
+    replaced = true;
+    draw(AFTER);
+  }
   if (STATIC[mode]) return;
   // One send-keys can carry several keys ("Down Down Down"): take them one at a time.
   for (const s of raw.match(/\x1b\[[A-D]|\x1bO[A-D]|[\s\S]/g) ?? []) key(s);

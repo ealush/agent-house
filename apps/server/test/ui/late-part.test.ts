@@ -1,0 +1,148 @@
+// A part of the page that loads late and can't (web/main.tsx, `vite:preloadError`): the page loads
+// again for the new build, but never over something you said or wrote that only the page has.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Page } from 'playwright-core';
+import { cleanup, http, until } from '../helpers.ts';
+import { launch, startBed } from '../fake-agents.ts';
+import { state, tool } from '../hosts-bed.ts';
+import { chrome, desktop, voiceHost, type VoiceHost } from './voiceHost.ts';
+
+const skip = chrome ? false : 'no Chromium';
+let host: VoiceHost;
+let uid: string;
+before(async () => {
+  if (skip) return;
+  host = await voiceHost({ speech: [{ talk: 0, pause: 1 }, { talk: 2.5, pause: 30 }] });
+  uid = await host.session();
+});
+after(async () => {
+  if (host) await host.stop();
+});
+
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+
+/** The session on screen, its box empty; `part` answers 404, as one a deploy took away. */
+async function openWithout(part: string, init?: (page: Page) => Promise<void>) {
+  await http(host.ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'test', client: 'test' } });
+  const { ctx, page, errors } = await host.open(desktop, uid, 'light');
+  if (init) {
+    await init(page);
+    await page.reload();
+  }
+  let asked = 0;
+  await ctx.route(`**/assets/${part}-*.js`, (route) => (asked++, route.fulfill({ status: 404, body: 'Not found' })));
+  await box(page).waitFor({ timeout: 20_000 });
+  await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(500);
+  return { ctx, page, errors, asked: () => asked };
+}
+
+/** The browser's own recognizer: half a phrase heard, then all of it settled. */
+const hears = (page: Page) =>
+  page.addInitScript(() => {
+    class FakeRecognition {
+      onresult: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        const result = (transcript: string, isFinal: boolean) => ({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal })] });
+        setTimeout(() => this.onresult?.(result('hello wor', false)), 300);
+        setTimeout(() => this.onresult?.(result('hello world', true)), 2500);
+      }
+      stop() {
+        setTimeout(() => this.onend?.(), 50);
+      }
+      abort() {
+        this.stop();
+      }
+    }
+    Object.assign(window, { webkitSpeechRecognition: FakeRecognition, SpeechRecognition: FakeRecognition });
+  });
+
+test('dictating into the box, heard by the browser: a part that can’t load takes no word away', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: null });
+  const { ctx, page, asked } = await openWithout('voiceWaves', hears);
+  await box(page).fill('Say now');
+  await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await until(async () => (await box(page).inputValue().catch(() => '')) === 'Say hello world now', 12_000, 'the words said, in the box');
+  assert.ok(asked() > 0, 'the part was asked for');
+  await page.getByRole('button', { name: 'Stop dictation' }).first().click();
+  assert.equal(await box(page).inputValue(), 'Say hello world now');
+  await ctx.close();
+});
+
+test('dictating into the box, heard by the host: a part that can’t load takes no word away', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, style: 'clean' });
+  const { ctx, page, asked } = await openWithout('voiceWaves');
+  await box(page).fill('Note:');
+  const before = host.provider.recorded();
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await until(() => asked() > 0, 5000, 'the part was asked for');
+  await page.waitForTimeout(5000);
+  await page.getByRole('button', { name: 'Stop dictation' }).first().click({ timeout: 5000 });
+  await until(() => host.provider.recorded() > before, 15_000, 'the host heard it');
+  await until(async () => /^Note: .*what you said/i.test(await box(page).inputValue()), 10_000, 'the words said, in the box');
+  await ctx.close();
+});
+
+/** Asks for a part that isn't fetched ahead: the new project's dialog. */
+const openDialog = (page: Page) => page.getByRole('button', { name: /^New (project|Space)/i }).first().click();
+
+test('a message just typed: the host has it before the page loads again, and it’s back in its box', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: null });
+  const { ctx, page, asked } = await openWithout('SpaceDialogs');
+  let loads = 0;
+  page.on('load', () => loads++);
+  await box(page).pressSequentially('Rename the ledger', { delay: 5 });
+  await openDialog(page);
+  await until(() => asked() > 0, 5000, 'the part was asked for');
+  await until(() => loads === 1, 10_000, 'the page loaded again');
+  await until(async () => (await box(page).inputValue().catch(() => '')) === 'Rename the ledger', 10_000, 'the message back in its box');
+  await ctx.close();
+});
+
+test('an answer half written holds the reload, and the page says so; once it’s gone, one reload, never with the host away', { skip, timeout: 120_000 }, async () => {
+  // The page this host serves is the one the other host was given.
+  const bed = await startBed({}, { AH_DIST: host.dist });
+  try {
+    const w = await launch(bed, 'claude', bed.project, 'Storage layer');
+    const { error, text } = await tool(bed, w.uid, 'ask_user', { question: 'What should the package be called?' });
+    assert.equal(error, false, text);
+    await until(async () => (await state(bed)).jobs.waiting.length === 1, 10_000, 'the question');
+    const ctx = await host.browser.newContext(desktop);
+    const page = await ctx.newPage();
+    let asked = 0;
+    let gone = true;
+    await ctx.route('**/assets/SpaceDialogs-*.js', (route) => (gone ? (asked++, route.fulfill({ status: 404, body: 'Not found' })) : route.continue()));
+    await page.goto(`http://localhost:${bed.port}/`, { waitUntil: 'networkidle' });
+    let loads = 0;
+    page.on('load', () => loads++);
+    const field = page.getByRole('textbox', { name: /What should the package/ });
+    await field.fill('ah-queue');
+    await openDialog(page);
+    await until(() => asked > 0, 5000, 'the part was asked for');
+    const line = page.getByRole('status').filter({ hasText: 'ah was updated' });
+    await line.getByText("What you've written may not be saved yet").waitFor({ timeout: 6000 });
+    await line.getByRole('button', { name: 'Reload anyway' }).waitFor();
+    assert.equal(await field.inputValue(), 'ah-queue');
+    assert.equal(loads, 0, 'no reload over it');
+
+    // The new build is there, but not the host: nothing to load the page from.
+    gone = false;
+    await ctx.setOffline(true);
+    await field.fill('');
+    await page.waitForTimeout(3000);
+    assert.equal(loads, 0, 'no reload with the host away');
+    await ctx.setOffline(false);
+    await until(() => loads === 1, 15_000, 'the page loaded again');
+    await field.waitFor({ timeout: 20_000 });
+    await openDialog(page);
+    await page.locator('dialog[open]').waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    assert.equal(loads, 1, 'once');
+    await ctx.close();
+  } finally {
+    await cleanup(bed);
+  }
+});

@@ -1,6 +1,7 @@
 import { ComposerBar } from './Composer.tsx';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
+import { withGuiStyles } from './gui/styles.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -46,7 +47,7 @@ import { Loading, StatusDot } from './states.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
 const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
-const FilePreview = lazyRetry(() => import('./FilePreview.tsx').then((m) => ({ default: m.FilePreview })));
+const FilePreview = lazyRetry(() => withGuiStyles(import('./FilePreview.tsx')).then((m) => ({ default: m.FilePreview })));
 // Its notes are the Notes page's rows and editor: with that page's code, when the tab shows.
 const SpaceNotesPane = lazyRetry(() => import('./SpaceNotes.tsx').then((m) => ({ default: m.SpaceNotesPane })));
 
@@ -934,7 +935,7 @@ function SpaceMemoryEntry({
         </div>
         {file.truncated && <p className="hint">Only the first 256 KB is shown; saving keeps only what's here.</p>}
         {editing ? (
-          <textarea className="space-note-textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={file.name} />
+          <textarea data-saved={file.text} className="space-note-textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={file.name} />
         ) : (
           <div className="space-note-preview md">
             <Markdown text={file.text || '*Empty*'} />
@@ -1008,7 +1009,7 @@ function SpaceMemoryPane({
         {prefs ? (
           <>
             <div className="field">
-              <textarea className="mono" rows={9} value={prefs.text} onChange={(e) => setPrefs({ ...prefs, text: e.target.value })} aria-label="Space preferences" />
+              <textarea data-saved={prefs.saved} className="mono" rows={9} value={prefs.text} onChange={(e) => setPrefs({ ...prefs, text: e.target.value })} aria-label="Space preferences" />
             </div>
             <div className="actions">
               <button className="btn primary small" disabled={saving || prefs.text === prefs.saved} onClick={() => void savePrefs()}>

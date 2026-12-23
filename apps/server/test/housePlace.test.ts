@@ -80,15 +80,15 @@ test('one press of Start keeps its id while its answer may still come; any other
   assert.equal(presses.id({ cwd: '~/other' }), 'p3', 'something else was asked');
 });
 
-test('a row says the machine it runs on, and that it’s unavailable; this ah only beside its peers', () => {
+test('a row says the machine it runs on, and that it’s offline; this ah only beside its peers', () => {
   const row = { uid: 'a1', name: 'a', status: 'busy', agent: 'claude' };
   const state = normalize({ hostname: 'desk', windows: [row, { ...row, uid: 'a2', host: { ...on, online: false } }], history: [{ ref: 'h1', host: on, at: 1, pinned: false }] } as unknown as State);
   const merged = hostMerger()(state, []);
   const [here, there] = merged.windows;
   assert.deepEqual([here.host, there.host, there.runsOn?.name], ['desk', 'desk', 'mac'], 'asked of the ah that lists it');
   assert.deepEqual([machineName(here, false), machineName(here, true), machineName(there, true)], [null, 'desk', 'mac']);
-  assert.deepEqual([machineNote(there, false), machineNote(merged.history[0], false)], ['mac unavailable', 'mac']);
-  assert.deepEqual([statusWord(there), statusClass(there)], ['unavailable', 'idle'], 'what it was doing when last seen isn’t what it’s doing');
+  assert.deepEqual([machineNote(there, false), machineNote(merged.history[0], false)], ['mac offline', 'mac']);
+  assert.deepEqual([statusWord(there), statusClass(there)], ['offline', 'idle'], 'what it was doing when last seen isn’t what it’s doing');
   assert.equal(statusWord(here), 'working');
   assert.equal(normalize(state).windows[1].runsOn?.name, 'mac', 'kept as later patches come over it');
 });

@@ -231,7 +231,7 @@ function MemoryRow({ file, onSave, onDelete }: { file: MemoryFile; onSave: (text
       </summary>
       {file.truncated && <p className="hint">Only the first 256 KB is shown; saving keeps only what's here.</p>}
       <div className="field">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} className="mono" aria-label={file.name} />
+        <textarea data-saved={file.text} value={text} onChange={(e) => setText(e.target.value)} rows={8} className="mono" aria-label={file.name} />
       </div>
       <div className="actions">
         {onDelete && (
@@ -439,7 +439,7 @@ export function SpaceSettingsDialog({
               {prefs ? (
                 <>
                   <div className="field">
-                    <textarea className="mono" rows={12} value={prefs.text} onChange={(e) => setPrefs({ ...prefs, text: e.target.value })} aria-label="Preferences" />
+                    <textarea data-saved={prefs.saved} className="mono" rows={12} value={prefs.text} onChange={(e) => setPrefs({ ...prefs, text: e.target.value })} aria-label="Preferences" />
                   </div>
                   <div className="actions">
                     {saved && <span className="hint" role="status">Saved</span>}

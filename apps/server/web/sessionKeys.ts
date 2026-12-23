@@ -6,7 +6,7 @@ import type { Slot, Spaces } from './workspaces.ts';
 
 type Keyed = { id: string; key: string };
 
-/** A session's link, as the app's Copy Link makes it (`AppLink.webURL`): this page with the session's key for its place. */
+/** A session's link, as the app's Copy link makes it (`AppLink.webURL`): this page with the session's key for its place. */
 export function sessionLink(key: string, origin: string): string {
   return `${origin}/#${key}`;
 }
@@ -50,7 +50,7 @@ export function elsewhere(): { label: string; open: (key: string) => void } | nu
   if (typeof window === 'undefined' || matchMedia('(max-width: 760px)').matches) return null;
   const app = matchMedia('(display-mode: standalone), (display-mode: window-controls-overlay)').matches;
   return {
-    label: app ? 'Open in New Window' : 'Open in New Tab',
+    label: app ? 'Open in new window' : 'Open in new tab',
     open: (key) => {
       freshWindow();
       window.open(sessionLink(key, location.origin), '_blank', 'noopener');
