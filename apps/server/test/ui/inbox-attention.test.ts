@@ -18,7 +18,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -27,11 +27,14 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
   state.review = null;
   state.notices = null;
   state.interruptions = null;
+  // As the host names it: by its words and its choices.
+  const askId = (title: string) => (more.askId !== undefined ? more.askId : JSON.stringify([more.dialog?.[title]?.question, more.dialog?.[title]?.answered, more.asks?.[title]]));
   state.windows = Object.entries(sessions).map(([title, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
     status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
     activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
+    askId: status === 'waiting' ? askId(title) : null,
     ask: status !== 'waiting' ? null : more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] },
   }));
   return state;
@@ -404,6 +407,35 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       // At rest. Not counted: what never ends, the ring of one that works and the header's fade, which follows the scroll.
       await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.timeline !== document.timeline || x.effect?.getComputedTiming().endTime === Infinity));
       assert.deepEqual(await row.boundingBox(), was, 'the answers stay where they were');
+      await ctx.close();
+    });
+
+    // Nothing was pressed in it: answered on another device, or the agent went on.
+    for (const [what, from, to, holds] of [
+      ['another request in its place', { asks: { A: 'Rename a file?' } }, { asks: { A: 'Delete the folder?' } }, true],
+      ['the next part, the one before answered elsewhere', asks(part(0)), asks(part(1)), true],
+      ['the same request, drawn again with its words on other lines', { asks: { A: 'Rename a file?' }, askId: 'same' }, { asks: { A: 'Rename a  file?' }, askId: 'same' }, false],
+      ['an older host, which names no request: its words may only be drawn again', { asks: { A: 'Rename a file?' }, askId: null }, { asks: { A: 'Rename a file now?' }, askId: null }, false],
+    ] as Array<[string, More, More, boolean]>) for (const between of holds ? [0, 200] : [0]) await t.test(`not touched: ${what}${between ? ', after working for a moment' : ''}`, async () => {
+      const { ctx, page, sent } = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting' }, from);
+      const words = (m: More) => m.dialog?.A?.question ?? m.asks!.A!;
+      await page.locator('.need-open:not([inert])', { hasText: words(from) }).waitFor();
+      if (between) {
+        await push(page, stateOf({ A: 'busy' }, from));
+        await page.locator('.need-open').waitFor({ state: 'detached' });
+        await page.waitForTimeout(between);
+      }
+      const held = await page.evaluate(async ({ s, words }) => {
+        (window as unknown as { push: (s: unknown) => void }).push(s);
+        const said = () => document.querySelector('.need-open')?.textContent?.replace(/\s+/g, ' ');
+        while (!said()?.includes(words.replace(/\s+/g, ' '))) await new Promise(requestAnimationFrame);
+        // Drawn: a request of the same words is there from before.
+        await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
+        return document.querySelector('.need-open')!.hasAttribute('inert');
+      }, { s: stateOf({ A: 'waiting' }, to), words: words(to) });
+      assert.equal(held, holds, holds ? 'takes no press at first' : 'takes your press as before');
+      await page.locator('.need-open:not([inert])').waitFor();
+      assert.equal(sent.length, 0);
       await ctx.close();
     });
 
