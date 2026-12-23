@@ -14,7 +14,7 @@ private final class OpenHost: HTTPTransport, @unchecked Sendable {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let answers = [
             "/api/hello": #"{"ah":true,"hostname":"box","auth":true}"#,
-            "/api/auth/native/enroll/options": #"{"challengeId":"c1","challenge":"abc","host":"box.example.ts.net"}"#,
+            "/api/auth/native/enroll/options": #"{"challengeId":"c1","challenge":"abc","host":"\#(request.url?.host ?? "")"}"#,
             "/api/auth/native/enroll/verify": #"{"token":"t","sessionId":"s1","deviceId":"d1","expiresAt":4000000000,"idleHours":24}"#,
         ]
         let answer = answers[request.url?.path ?? ""]
@@ -86,4 +86,68 @@ func notificationsAreSetUpThoughSetupIsGone() async throws {
     }
     #expect(try await waited(for: { asked }), "notifications were never set up")
     #expect(!cancelled)
+}
+
+// The window's side of it: only a move from one host to another closes what's open.
+
+private let box = "https://box.example.ts.net", mini = "https://mini.example.ts.net"
+
+@MainActor @discardableResult
+private func enroll(_ scene: SceneModel, _ origin: String) async throws -> AccountSession {
+    try await scene.app.enroll(address: origin, code: "ABCDE-FGHIJ", label: "iPhone")
+}
+
+@Test @MainActor
+func aWindowToldWhichHostItShowsClosesNothing() async throws {
+    let scene = try newWindow()
+    try await enroll(scene, box)
+    scene.open("s")
+    let session = try #require(scene.session("s"))
+    scene.useAccount(box)
+    #expect(scene.accountOrigin == box)
+    #expect(scene.route == .session("s"))
+    #expect(scene.session("s") === session)
+}
+
+@Test @MainActor
+func aWindowMovedToAnotherHostClosesItsSessions() async throws {
+    let scene = try newWindow()
+    try await enroll(scene, box)
+    scene.useAccount(box)
+    scene.open("s")
+    let session = try #require(scene.session("s"))
+    try await enroll(scene, mini)
+    #expect(scene.route == .session("s"), "a second host closed the first one's session")
+    scene.useAccount(mini)
+    #expect(scene.accountOrigin == mini && scene.route == .inbox)
+    #expect(scene.session("s") !== session)
+}
+
+@Test @MainActor
+func aWindowWhoseHostIsRemovedClosesItsSessionsForTheOneLeft() async throws {
+    let scene = try newWindow()
+    try await enroll(scene, box)
+    let removed = try await enroll(scene, mini)
+    scene.useAccount(mini)
+    scene.open("s")
+    let session = try #require(scene.session("s"))
+    await scene.app.removeLocally(removed)
+    // The window shows the one left by itself, and is then told.
+    #expect(scene.account?.origin == box)
+    scene.useAccount(box)
+    #expect(scene.accountOrigin == box && scene.route == .inbox)
+    #expect(scene.session("s") !== session)
+}
+
+@Test @MainActor
+func aWindowNeverToldItsHostStillLeavesItForANewerOne() async throws {
+    let scene = try newWindow()
+    try await enroll(scene, box)
+    scene.open("s")
+    let session = try #require(scene.session("s"))
+    // The newest host is the first in the list, so the window shows that one now.
+    try await enroll(scene, mini)
+    scene.useAccount(mini)
+    #expect(scene.accountOrigin == mini && scene.route == .inbox)
+    #expect(scene.session("s") !== session)
 }

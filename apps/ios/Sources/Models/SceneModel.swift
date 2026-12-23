@@ -802,6 +802,13 @@ final class SceneModel {
 
     func useAccount(_ origin: String) {
         guard origin != accountOrigin else { return }
+        // A window that was on Setup shows its first host without having been told which it is.
+        // Told now, it stays as it is: only a move from one host to another closes what's open.
+        if accountOrigin == nil, account?.origin == origin, sessions.values.allSatisfy({ $0.hub === hub }) {
+            accountOrigin = origin
+            scheduleSave()
+            return
+        }
         closeAllSessions()
         accountOrigin = origin
         workspace.leaveSplit()
