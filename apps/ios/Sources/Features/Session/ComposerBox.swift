@@ -169,11 +169,11 @@ struct ComposerBox<Action: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The round controls and the box's corner grow with the text, as the system's own do: at
     /// the largest sizes a fixed + sat small beside a box twice its height.
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     /// The box at rest, a line of text in it: a touch taller than the controls in its corners,
     /// which it centres. As tall as them, it read as a thin strip under the conversation.
-    @ScaledMetric(relativeTo: .body) private var least: CGFloat = 52
-    @ScaledMetric(relativeTo: .body) private var corner: CGFloat = 22
+    @ScaledMetric(relativeTo: .body) private var least: CGFloat = ComposerSize.box
+    @ScaledMetric(relativeTo: .body) private var corner: CGFloat = ComposerSize.corner
     /// How wide Send (with the microphone) is in the box's corner: the text wraps short of it.
     @State private var sendSize = CGSize.zero
     /// How wide + is in the box's other corner: the text starts past it.

@@ -1097,11 +1097,14 @@ struct StartConversation: View {
                 VStack(spacing: 12) {
                     AgentMark(agent: session.row?.dto.agent, size: 58)
                         .scaleEffect(appeared || reduceMotion ? 1 : 0.85)
-                    Text("\(session.launch.preset?.name ?? "The agent") is ready")
-                        .font(.ah(.title2).weight(.semibold))
+                    // Already at work on something the transcript doesn't have yet, it isn't.
+                    if !session.working {
+                        Text("\(session.launch.preset?.name ?? "The agent") is ready")
+                            .font(.ah(.title2).weight(.semibold))
+                    }
                     Text(place).font(.ah(.callout)).foregroundStyle(theme.muted).multilineTextAlignment(.center)
                 }
-                startingPoints
+                if !session.working { startingPoints }
             }
             .frame(maxWidth: 460)
             .padding(.horizontal, 24)

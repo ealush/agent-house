@@ -195,31 +195,27 @@ struct WidgetView: View {
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
             ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
+                let top = columns.isEmpty ? 0 : 1
+                TableLayout(room: tableWidth > 0 ? tableWidth - 4 : 480, alignments: numeric.map { $0 ? .trailing : .leading }, gap: 20, lead: 7, ruled: true) {
                     if !columns.isEmpty {
-                        GridRow {
-                            ForEach(0..<width, id: \.self) { c in
-                                Text(c < columns.count ? columns[c] : "")
-                                    .font(.ah(.caption).weight(.semibold))
-                                    .foregroundStyle(theme.muted)
-                                    .gridColumnAlignment(numeric[c] ? .trailing : .leading)
-                            }
+                        ForEach(0..<width, id: \.self) { c in
+                            Text(c < columns.count ? columns[c] : "")
+                                .font(.ah(.caption).weight(.semibold))
+                                .foregroundStyle(theme.muted)
+                                .layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: c))
                         }
-                        .padding(.bottom, 6)
                     }
                     ForEach(rows.indices, id: \.self) { r in
-                        Divider().gridCellUnsizedAxes(.horizontal).overlay(theme.faint.opacity(0.2))
-                        GridRow {
-                            ForEach(0..<width, id: \.self) { c in
-                                let cell = c < rows[r].count ? rows[r][c] : ""
-                                Text(cell)
-                                    .modifier(CappedWidth(limit: tableWidth > 0 ? max(140, (tableWidth - 4 - 20 * CGFloat(width - 1)) / CGFloat(width)) : 240))
-                                    .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
-                                    .fontWeight(c == 0 ? .medium : .regular)
-                                    .foregroundStyle(theme.text)
-                            }
+                        ForEach(0..<width, id: \.self) { c in
+                            Text(c < rows[r].count ? rows[r][c] : "")
+                                .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
+                                .fontWeight(c == 0 ? .medium : .regular)
+                                .foregroundStyle(theme.text)
+                                .layoutValue(key: TableLayout.Cell.self, value: .init(row: r + top, column: c))
                         }
-                        .padding(.vertical, 7)
+                        if r + top > 0 {
+                            Divider().overlay(theme.faint.opacity(0.2)).layoutValue(key: TableLayout.Rule.self, value: r + top - 1)
+                        }
                     }
                 }
                 .padding(.horizontal, 2)

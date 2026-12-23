@@ -213,7 +213,15 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     Review, the side panel, and ··· for the rest (its Space, its Chief of Staff,
     splits, a new window). New Session: Cancel.
   - Search is the sidebar's field; it's in the bar only while the sidebar is hidden.
-  - In a split each pane keeps its own small header, and the bar has no title.
+  - In a split each pane has a header of its own, one 40 pt line: the agent's mark,
+    the title and its state, project and branch while there's room, then the other
+    view, the side panel, ··· and close. Too narrow, the view and the panels go in
+    ···. The bar has no title. Panes meet at a hairline, with no gutters or rounded
+    frames, and the one the keys go to has a line along its top.
+  - A side panel starts on the same line: its name (a menu of the other panels), its
+    own actions, close.
+- **Reading width.** A conversation and its composer are at most 760 pt wide. The
+  composer is 44 pt tall at rest with 28 pt controls.
 - Every control's tooltip names its keys. No keycaps rest on a button.
 - **The sidebar** runs to the top, beside the window's buttons: the search field,
   Inbox and Review, then every session on one 32 pt line, the same list on every
