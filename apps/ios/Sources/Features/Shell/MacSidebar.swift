@@ -1,0 +1,190 @@
+#if targetEnvironment(macCatalyst)
+import SwiftUI
+
+/// The Mac window's sidebar: the search field, the two pages, and every session on one line each,
+/// the same list on every page. What's new is in the window's bar (`MacWindowToolbar`); what has no
+/// button of its own, and which host this is, at the foot.
+struct MacSidebar: View {
+    @Bindable var scene: SceneModel
+    @Environment(\.theme) private var theme
+
+    /// One line's height, for pages, sessions, notes and headings alike.
+    static let row: CGFloat = 32
+
+    var body: some View {
+        if let hub = scene.hub {
+            VStack(spacing: 0) {
+                search
+                SessionListView(scene: scene, hub: hub, selection: scene.workspace.focusedKey)
+                    .scrollContentBackground(.hidden)
+                    .environment(\.defaultMinListRowHeight, Self.row)
+                    .environment(\.defaultMinListHeaderHeight, Self.row)
+                foot(hub)
+            }
+            .background(theme.background.ignoresSafeArea())
+        }
+    }
+
+    private var search: some View {
+        Button { scene.perform("switcher") } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(theme.muted).accessibilityHidden(true)
+                Text("Search").foregroundStyle(theme.muted)
+                Spacer(minLength: 0)
+            }
+            .font(.ah(.callout))
+            .padding(.horizontal, MacSpace.s)
+            .frame(height: 28)
+            .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .help(tip("Search or Jump", "switcher"))
+        .accessibilityLabel("Search or jump to")
+        .padding(.horizontal, MacSpace.m)
+        .padding(.top, MacSpace.xs)
+        .padding(.bottom, MacSpace.s)
+    }
+
+    /// Which host this is, said in color only when it can't be reached live; beside it, the rest.
+    private func foot(_ hub: HubStore) -> some View {
+        HStack(spacing: 6) {
+            if hub.phase != .live { Circle().fill(theme.limited).frame(width: 7, height: 7).accessibilityHidden(true) }
+            Text(hub.hostname ?? "ah").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
+                .accessibilityLabel("Host \(hub.hostname ?? "ah")\(hub.phase == .live ? "" : ", reconnecting")")
+            Spacer(minLength: MacSpace.xs)
+            MoreMenu(scene: scene, settings: true, square: 28)
+                .labelStyle(.iconOnly)
+                .foregroundStyle(theme.text2)
+                .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .help("Jobs, Usage, Worktrees, Settings and More")
+        }
+        .padding(.leading, MacSpace.l)
+        .padding(.trailing, MacSpace.s)
+        .padding(.vertical, 6)
+    }
+
+    private func tip(_ title: String, _ command: CommandID) -> String {
+        scene.app.keyBindings.hint(command).map { "\(title) (\($0.formatted(mac: true)))" } ?? title
+    }
+}
+
+/// A page in the Mac's sidebar, its icon and name on the same lines as the sessions' under it.
+struct MacPageRow: View {
+    let title: String
+    let symbol: String
+    /// How many things there wait on you: the one filled pink thing.
+    let waiting: Int
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: MacSpace.s) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2).frame(width: 18)
+            Text(title).font(.ah(.callout)).foregroundStyle(theme.text)
+            Spacer(minLength: MacSpace.xs)
+            if waiting > 0 {
+                Text("\(waiting)").font(.ah(.caption).weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(theme.badge(.request).ink)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(theme.badge(.request).base, in: Capsule())
+            }
+        }
+        .frame(height: MacSidebar.row)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A session on one line of the Mac's sidebar: its agent, its name, its project while there's room,
+/// and its one mark at the end. Everything else about it (what was last said, its branch's files and
+/// pull request, a terminal, a fork) is in the tooltip and on its own page.
+struct MacSessionRow: View {
+    let row: SessionRow
+    /// The block it's under: a project said there isn't said again.
+    let section: String
+    let multiHost: Bool
+    let isOpen: Bool
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: MacSpace.s) {
+            AgentMark(agent: row.dto.agent, size: 18)
+            ViewThatFits(in: .horizontal) {
+                if let place { HStack(spacing: 6) { title; Text(place).font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize() }
+                title
+            }
+            Spacer(minLength: MacSpace.xs)
+            marks
+        }
+        .lineLimit(1)
+        .frame(height: MacSidebar.row)
+        .opacity(row.unavailable ? 0.55 : 1)
+        .contentShape(Rectangle())
+        .help(details)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(full.spoken)
+        .accessibilityIdentifier("session:\(row.title)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var title: some View {
+        Text(row.title).font(.ah(.callout).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+    }
+
+    @ViewBuilder private var marks: some View {
+        if row.dto.supervision?.role == .chief { glyph("crown.fill") }
+        if row.dto.pinned { glyph("pin.fill") }
+        if SessionSnippet.showsDraft(row.dto, open: isOpen) { glyph("pencil") }
+        if row.dto.queued > 0 {
+            Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
+        }
+        if row.unavailable { glyph("wifi.slash") } else { MacStatusMark(row: row) }
+    }
+
+    private func glyph(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 10, weight: .medium)).foregroundStyle(theme.faint)
+    }
+
+    private var place: String? {
+        let words = [row.place(multiHost: false), row.dto.project == section ? nil : row.dto.project].compactMap { $0 }.filter { !$0.isEmpty }
+        return words.isEmpty ? nil : words.joined(separator: " · ")
+    }
+
+    /// The page's row, for the words it says about a session.
+    private var full: SessionRowView { SessionRowView(row: row, multiHost: multiHost, isOpen: isOpen) {} }
+    /// A line for each thing, as `spoken` has them in order.
+    private var details: String { full.spoken.replacingOccurrences(of: ". ", with: "\n") }
+}
+
+/// A note on one line of the Mac's sidebar.
+struct MacNoteRow: View {
+    let note: NotesModel.Summary
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: MacSpace.s) {
+            Image(systemName: "note.text").font(.system(size: 13)).foregroundStyle(theme.muted).frame(width: 18)
+            Text(note.title).font(.ah(.callout)).foregroundStyle(theme.text)
+            Spacer(minLength: MacSpace.xs)
+            if note.sync == .conflict {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(theme.danger)
+            }
+        }
+        .lineLimit(1)
+        .frame(height: MacSidebar.row)
+        .contentShape(Rectangle())
+        .help([note.title, note.project?.name, note.wentTo.map { "In \($0.title)" }, note.sync == .conflict ? "Two versions: open it to choose" : nil].compactMap { $0 }.joined(separator: "\n"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(note.wentTo.map { "Note, \(note.title), went to \($0.title)" } ?? "Note, \(note.title)")
+        .accessibilityIdentifier("note:\(note.title)")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+extension View {
+    /// A one-line row's place in the Mac's sidebar: its height is its own, not the list's margins'.
+    func macSidebarRow() -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: MacSpace.s, bottom: 0, trailing: MacSpace.s)).listRowSeparator(.hidden)
+    }
+}
+#endif

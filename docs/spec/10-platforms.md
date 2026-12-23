@@ -215,3 +215,17 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - Search is the sidebar's field; it's in the bar only while the sidebar is hidden.
   - In a split each pane keeps its own small header, and the bar has no title.
 - Every control's tooltip names its keys. No keycaps rest on a button.
+- **The sidebar** runs to the top, beside the window's buttons: the search field,
+  Inbox and Review, then every session on one 32 pt line, the same list on every
+  page. A line is the agent's mark, the name, the project while there's room, and
+  one mark at its end: a turning cyan ring and how long (working), a green dot and
+  a bolder name (finished, not seen), *Needs you* filled in pink, *Limited*. Idle
+  says nothing. Its uncommitted files, pull request, terminal, fork and last words
+  are in its tooltip and on its page.
+  - A Space heads its sessions in sentence case; with no Spaces there's no heading.
+    New Session there, Pin and Terminate come up under the pointer, and are on the
+    right-click menu with the rest.
+  - The foot names the host, with an amber dot only while it can't be reached live,
+    and ··· holds Jobs, Usage, Worktrees, Settings and every command.
+- The Inbox's count is everything under *Needs you*: sessions, reviews, jobs'
+  decisions and interruptions.

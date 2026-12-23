@@ -937,7 +937,7 @@ struct SessionRowView: View, Equatable {
 
     /// Everything the row shows, in the order it matters: name, status, what's said, then
     /// pinned, queued, a terminal, a fork, and when (the label replaced all of those).
-    private var spoken: String {
+    var spoken: String {
         var parts = ["\(row.title), \(row.unavailable ? "its machine is unavailable" : row.word.rawValue)"]
         if row.dto.supervision?.role == .chief { parts.append("Chief of Staff") }
         if !detail.isEmpty { parts.append(detail) }
@@ -1100,6 +1100,7 @@ private struct GroupHeader: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var targeted = false
+    @State private var hovering = false
 
     private var collapsed: Bool { scene.isGroupCollapsed(section.id) }
     private var waiting: Int { section.rows.filter { $0.dto.status == .waiting }.count }
@@ -1188,7 +1189,13 @@ private struct GroupHeader: View {
             .accessibilityLabel("New Session in \(section.id)")
             .accessibilityHint("Hold for more")
             .padding(.trailing, -16)
+            #if targetEnvironment(macCatalyst)
+            // A row's actions come up under the pointer; VoiceOver has it either way.
+            .opacity(hovering ? 1 : 0)
+            .help("New Session in \(section.id)")
+            #endif
         }
+        .onHover { hovering = $0 }
         .overlay(alignment: .top) {
             if targeted { Rectangle().fill(theme.accent).frame(height: 2).offset(y: -4) }
         }
@@ -1228,7 +1235,18 @@ struct SessionListView: View {
 
     private var selected: String? {
         if scene.workspace.layout == nil, scene.route.page != "session" { return Self.tag(scene.route) }
+        // New Session is no session yet: none is lit.
+        if scene.route == .session(SceneModel.newSessionKey) { return nil }
         return selection
+    }
+
+    @ViewBuilder private func pageRow(_ title: String, symbol: String, on: Bool, waiting: Int) -> some View {
+        #if targetEnvironment(macCatalyst)
+        MacPageRow(title: title, symbol: symbol, waiting: waiting)
+        #else
+        Label { Text(title).font(.ah(.callout)) } icon: { Image(systemName: symbol).foregroundStyle(on ? theme.accent : theme.muted) }
+            .badge(waiting)
+        #endif
     }
 
     var body: some View {
@@ -1245,8 +1263,11 @@ struct SessionListView: View {
                 ForEach(Self.pages, id: \.title) { page in
                     let waiting = page.route.page == "inbox" ? hub.needsYou : 0
                     // Icons rest muted; the current page's in the accent (ah's nav item).
-                    Label { Text(page.title).font(.ah(.callout)) } icon: { Image(systemName: page.symbol).foregroundStyle(Self.tag(page.route) == selected ? theme.accent : theme.muted) }
-                        .badge(waiting)
+                    pageRow(page.title, symbol: page.symbol, on: Self.tag(page.route) == selected, waiting: waiting)
+                        #if targetEnvironment(macCatalyst)
+                        .macSidebarRow()
+                        .help(scene.app.keyBindings.hint(page.route.page == "inbox" ? "go-inbox" : "go-review").map { "\(page.title) (\($0.formatted(mac: true)))" } ?? page.title)
+                        #endif
                         .tag(Self.tag(page.route))
                         .accessibilityLabel(waiting > 0 ? "\(page.title), \(waiting) need you" : page.title)
                 }
@@ -1307,6 +1328,8 @@ struct SessionBlocks: View {
         // A block whose every session needs you would be a header with nothing under it.
         let sections = leavesOutWaiting ? sections.filter { $0.rows.contains { $0.dto.status != .waiting } } : sections
         let notes = NoteGrouping.place(notes ?? scene.notes.summaries, sections: sections, multiHost: hub.multiHost)
+        // With no Spaces, a heading saying these are in none says nothing.
+        let onlyOutside = sidebar && sections.count == 1 && sections[0].id == InboxProject.outsideTitle
         ForEach(sections) { section in
             // The latest-active list is one block with no header: nothing to fold or move.
             let recent = section.id == SessionOrdering.recentSection
@@ -1315,9 +1338,7 @@ struct SessionBlocks: View {
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
                     ForEach(rows) { row in
-                        // Under a Space's name, its rows say their project alone.
-                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }
-                            .equatable()
+                        sessionRow(row, in: section)
                             .tag(row.key)
                             .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
@@ -1330,7 +1351,7 @@ struct SessionBlocks: View {
                     ForEach(notes.inSections[section.id] ?? []) { note in noteRow(note, showsProject: hub.multiHost) }
                 }
             } header: {
-                if !recent {
+                if !recent, !onlyOutside {
                     GroupHeader(scene: scene, hub: hub, section: section, first: section.id == sections.first?.id, last: section.id == sections.last?.id)
                 }
             }
@@ -1351,6 +1372,20 @@ struct SessionBlocks: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private func sessionRow(_ row: SessionRow, in section: SessionOrdering.Section) -> some View {
+        #if targetEnvironment(macCatalyst)
+        if sidebar {
+            MacSessionRow(row: row, section: section.id, multiHost: hub.multiHost, isOpen: row.key == openKey).macSidebarRow()
+        } else {
+            SessionRowView(row: row, multiHost: false, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }.equatable()
+        }
+        #else
+        // Under a Space's name, its rows say their project alone.
+        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey) { scene.openClicked(row.key) }
+            .equatable()
+        #endif
     }
 
     private func noteRow(_ note: NotesModel.Summary, showsProject: Bool) -> some View {
@@ -1385,7 +1420,7 @@ struct NoteListRow: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        NoteRowView(note: note, dense: sidebar, showsProject: showsProject) { scene.open(note.key) }
+        line
             .tag(note.key)
             .draggable(SessionDrag(key: note.key))
             .contextMenu { NoteRowMenu(note: note, scene: scene) }
@@ -1394,6 +1429,18 @@ struct NoteListRow: View {
                 .help("Delete")
             }
             .ahRow(!sidebar)
+    }
+}
+
+extension NoteListRow {
+    @ViewBuilder fileprivate var line: some View {
+        #if targetEnvironment(macCatalyst)
+        if sidebar { MacNoteRow(note: note).macSidebarRow() } else {
+            NoteRowView(note: note, showsProject: showsProject) { scene.open(note.key) }
+        }
+        #else
+        NoteRowView(note: note, dense: sidebar, showsProject: showsProject) { scene.open(note.key) }
+        #endif
     }
 }
 

@@ -841,13 +841,17 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         // the detail out under the sidebar on a Mac, which every page's margins would have to undo.
         primaryBackgroundStyle = .none
         #if targetEnvironment(macCatalyst)
-        preferredPrimaryColumnWidth = 300
+        preferredPrimaryColumnWidth = 264
         #else
         preferredPrimaryColumnWidthFraction = 0.28
         #endif
         minimumPrimaryColumnWidth = Self.sidebarWidth.lowerBound
         maximumPrimaryColumnWidth = Self.sidebarWidth.upperBound
+        #if targetEnvironment(macCatalyst)
+        setViewController(root.host(MacSidebar(scene: root.scene)), for: .primary)
+        #else
         setViewController(root.host(SidebarView(scene: root.scene)), for: .primary)
+        #endif
         let detail = root.host(DetailView(scene: root.scene))
         setViewController(detail, for: .secondary)
         // Two tabs, the Inbox and Review, and Search at the bar's end: tapped, its page shows the
@@ -972,7 +976,11 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
     }
 
     /// The sidebar's width beside the detail, flat.
+    #if targetEnvironment(macCatalyst)
+    private static let sidebarWidth: ClosedRange<CGFloat> = 220...380
+    #else
     private static let sidebarWidth: ClosedRange<CGFloat> = 280...380
+    #endif
 
     /// The phone's tab bar's top in the window, while it's on screen (a pushed session hides it).
     func visibleTabBarTop(in window: UIWindow) -> Double? {
