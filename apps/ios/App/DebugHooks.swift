@@ -109,6 +109,15 @@ enum DebugHooks {
                 trace("route close")
                 return
             }
+            // `cmd:remember:<agent>,<mode>,<model>,<effort>` (- for the default): what the next New Session starts from.
+            if id.hasPrefix("remember:") {
+                let parts = id.dropFirst(9).split(separator: ",").map { $0 == "-" ? nil : String($0) }
+                if parts.count == 4, let agent = parts[0] {
+                    model?.app.preferences.launchMemory[agent] = .init(mode: parts[1], model: parts[2], effort: parts[3])
+                    trace("route remember \(agent)")
+                }
+                return
+            }
             // `cmd:inbox-key:down|up` moves the Inbox's keyboard highlight as the arrow keys do.
             if id.hasPrefix("inbox-key:") {
                 NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.inboxKey"), object: String(id.dropFirst(10)))
