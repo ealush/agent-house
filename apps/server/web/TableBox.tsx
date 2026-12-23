@@ -18,13 +18,16 @@ const ROLES: [string, string][] = [
 function stack(el: HTMLElement) {
   const table = el.querySelector('table');
   if (!table) return;
-  el.classList.remove('stacked', 'over');
   const width = el.clientWidth;
-  if (!width || width >= NARROW) return;
-  // As wide as it would be with every cell on one line.
+  if (!width || width >= NARROW) return el.classList.remove('stacked', 'over');
+  // As wide as it would be with every cell on one line. The box keeps its height meanwhile: were the
+  // conversation shorter for that moment, the browser would scroll it up, and it stayed short of its end.
+  el.style.height = `${el.offsetHeight}px`;
+  el.classList.remove('stacked', 'over');
   table.style.width = 'max-content';
   const natural = table.offsetWidth;
   table.style.width = '';
+  el.style.height = '';
   if (natural <= width) return;
   const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '');
   for (const row of table.querySelectorAll('tbody tr')) [...row.children].forEach((cell, i) => cell.setAttribute('data-label', heads[i] ?? ''));
