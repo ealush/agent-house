@@ -111,6 +111,11 @@ The parts every page is made of, one component each:
   wide in the bottom corner, above the composer or any page action there (`corner.ts`); on
   a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a
   nudge that a session needs you stays until it doesn't. None for the session on screen.
+- **Menu** (`AhMenu`): lines up with what opened it (a title's with its start, a row's
+  ··· with its end), near solid, the current item a neutral tint, what can't be undone
+  last and after a line. Sentence case.
+- **Palette and switcher**: one shell. Commands are one line; what the current one does is
+  said once, in the footer. The path shows only inside a category.
 
 The rest: buttons (primary pink, secondary outline, ghost, danger, icon, glass circle),
 segmented control (capsule, lens thumb, slide to choose), chips, status pill

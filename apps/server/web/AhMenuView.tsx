@@ -77,7 +77,7 @@ function entries(items: MenuEntry[], close: () => void): ReactNode {
   });
 }
 
-export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, items, sheet, className = '' }: AhMenuProps) {
+export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, items, sheet, align = 'end', className = '' }: AhMenuProps) {
   // React Aria gives focus back to what had it before the menu opened (the terminal, for a menu
   // opened by a chord). When that can't take it (a row's ···, hidden once its menu is shut),
   // focus would be lost: it goes to the button, or to the menu's `returnFocus`.
@@ -116,7 +116,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
   // On the page itself: a header or a pane clips what's inside it.
   if (sheet) return createPortal(<ActionSheet label={label} onClose={close}>{menu}</ActionSheet>, document.body);
   return (
-    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement="bottom end" offset={6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
+    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={`bottom ${align}`} data-align={align} offset={6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
       {menu}
     </Popover>
   );

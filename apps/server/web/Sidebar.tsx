@@ -491,10 +491,11 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         })),
         ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
         // To paste into another session's box.
-        { id: 'copy-link', label: 'Copy Link', onAction: go(() => copySessionLink(w.key)) },
+        { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
         ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
         ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
         ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
+        { separator: true },
         {
           id: 'terminate',
           label: commandLabel('terminate'),

@@ -514,7 +514,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
       }}
     >
       <SheetBar onClose={dismiss} title={here?.label ?? 'Commands'} onBack={stack.length > 1 ? () => up() : undefined} backLabel={stack.at(-2)?.label} />
-      <nav className="palette-crumbs" aria-label="Where you are">
+      {stack.length > 1 && <nav className="palette-crumbs" aria-label="Where you are">
         {stack.map((n, at) => (
           <Fragment key={n.key + at}>
             {at > 0 && <span className="palette-sep" aria-hidden>›</span>}
@@ -523,11 +523,11 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
             </button>
           </Fragment>
         ))}
-      </nav>
+      </nav>}
       <input
         ref={input}
         value={query}
-        placeholder={here && stack.length > 1 ? `Search ${here.label}…` : 'Search commands and categories…'}
+        placeholder={here && stack.length > 1 ? `Search ${here.label}…` : 'Search commands…'}
         enterKeyHint="go"
         aria-label="Search"
         {...cb.input}
@@ -551,7 +551,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
                 type="button"
                 {...cb.option(idx)}
                 className={`cmd-row ${idx === index ? 'on' : ''} ${node.children ? 'group' : ''}`}
-                title={node.detail}
+                aria-description={node.detail}
                 onMouseMove={() => idx !== index && setI(idx)}
                 onClick={() => choose(row)}
               >
@@ -561,7 +561,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
                 <span className="cmd-text">
                   {trail.length > 0 && <span className="cmd-trail">{trail.map((t) => t.label).join(' › ')} ›</span>}
                   <span className="name">{node.label}</span>
-                  {node.detail && <span className="cmd-detail">{node.detail}</span>}
+                  {node.detail && <span className={`cmd-detail ${node.command || node.children ? 'about' : ''}`}>{node.detail}</span>}
                 </span>
                 {chord && <Keycaps chord={chord} />}
                 {node.children && (
@@ -578,16 +578,15 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
       {root && rows.length === 0 && <p className="cmd-empty">{query ? `Nothing in ${here?.label ?? 'here'} matches “${query}”.` : 'Nothing to run here right now.'}</p>}
       {!root && <Loading className="cmd-empty" />}
       <footer className="palette-keys" aria-hidden>
-        <span><Keycaps keys={['↑', '↓']} /> move</span>
-        <span><Keycaps keys={['→']} /> open</span>
-        <span><Keycaps keys={['←']} /> back</span>
-        <span><Keycaps keys={[returnKey()]} /> run</span>
+        {/* What the current one does: said once, here, not under every row. */}
+        <span className="cmd-about">{selected?.node.command || selected?.node.children ? selected.node.detail : ''}</span>
+        <span><Keycaps keys={[returnKey()]} /> {selected?.node.children ? 'open' : 'run'}</span>
         {selected?.node.beside && (
           <span>
             <Keycaps keys={[modLabel(mac ? 'meta' : 'ctrl'), returnKey()]} /> beside
           </span>
         )}
-        <span><Keycaps keys={['Esc']} /> {query ? 'clear' : stack.length > 1 ? 'back' : 'close'}</span>
+        {stack.length > 1 && !query && <span><Keycaps keys={['Esc']} /> back</span>}
       </footer>
     </dialog>
   );

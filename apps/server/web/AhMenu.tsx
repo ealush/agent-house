@@ -74,6 +74,8 @@ export type AhMenuProps = {
   items: MenuEntry[];
   /** A phone: an action sheet instead of a popover. */
   sheet?: boolean;
+  /** Which edge of the button it lines up with: its end (a ··· at a row's end), or its start (a title). */
+  align?: 'start' | 'end';
   className?: string;
 };
 

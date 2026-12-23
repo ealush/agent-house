@@ -202,7 +202,7 @@ export function sessionItems(w: Win, a: SessionActions): PressItem[] {
     { label: w.pinned ? 'Unpin' : commandLabel('pin'), icon: 'pin', run: () => a.pin(w) },
     ...(away ? [{ label: away.label, icon: 'external' as const, run: () => away.open(w.key) }] : []),
     // To paste into another session's box.
-    { label: 'Copy Link', icon: 'copy', run: () => copySessionLink(w.key) },
+    { label: 'Copy link', icon: 'copy', run: () => copySessionLink(w.key) },
     // To another device or person: the device's share sheet, where it has one.
     ...(canShare ? [{ label: 'Share…', icon: 'share' as const, run: () => shareLink(sessionLink(w.key, location.origin), w.title) }] : []),
     ...(w.agent
