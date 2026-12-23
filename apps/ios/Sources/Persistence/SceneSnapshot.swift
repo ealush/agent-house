@@ -107,6 +107,7 @@ struct SceneSnapshot: Codable, Equatable, Sendable {
     struct ScrollAnchor: Codable, Equatable, Sendable, Hashable {
         /// Feed `seq` of the topmost visible block; nil means "at the newest message".
         var seq: Int?
+        /// Where that block's top is under the bar; below zero, how far into it you've read.
         var offset: Double
     }
 

@@ -1,7 +1,7 @@
 import { lazy, type ComponentType } from 'react';
 
-/** Whether the host answers at all (any build). A chunk that failed with it out of reach isn't gone. */
-export async function hostAnswers(): Promise<boolean> {
+/** Whether the host answers at all (any build). */
+export async function hostUp(): Promise<boolean> {
   try {
     return (await fetch('/', { cache: 'no-cache', signal: AbortSignal.timeout(5000) })).ok;
   } catch {
@@ -9,11 +9,26 @@ export async function hostAnswers(): Promise<boolean> {
   }
 }
 
+/**
+ * The page is about to load again for a part that's gone (main.tsx): resolves to whether it really
+ * is. Null when none is coming.
+ */
+export const reloadComing: { now: Promise<boolean> | null } = { now: null };
+
+/**
+ * The same, asked for a part that failed: with the host out of reach it isn't gone. Never says when
+ * the page is about to load again, once that loses nothing of yours: the placeholder shows till then.
+ */
+async function hostAnswers(): Promise<boolean> {
+  if (await reloadComing.now) return new Promise(() => {});
+  return hostUp();
+}
+
 /** Asked again this often while the host is away; at once when the device or the stream is back. */
 const AGAIN_MS = 5000;
 
 /** Resolves once the host answers again. */
-async function hostBack(): Promise<void> {
+export async function hostBack(): Promise<void> {
   for (;;) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -26,7 +41,7 @@ async function hostBack(): Promise<void> {
       addEventListener('online', done);
       addEventListener('ah:host-back', done);
     });
-    if (await hostAnswers()) return;
+    if (await hostUp()) return;
   }
 }
 
@@ -38,17 +53,20 @@ async function hostBack(): Promise<void> {
  * took the chunk: main.tsx reloads for the new build), and throws as before.
  */
 export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  return lazy(async () => {
-    for (;;) {
-      try {
-        const m = await load();
-        // A failure main.tsx took over (`vite:preloadError`) arrives as nothing at all.
-        if (!m?.default) throw new Error("this part of the page didn't load");
-        return m;
-      } catch (e) {
-        if (await hostAnswers()) throw e;
-        await hostBack();
-      }
+  return lazy(() => loadRetry(load, (m) => !!m?.default));
+}
+
+/** The same wait for a part a component holds itself (Inbox.tsx's Space page). `whole`: it really arrived. */
+export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => boolean): Promise<M> {
+  for (;;) {
+    try {
+      const m = await load();
+      // A failure main.tsx took over (`vite:preloadError`) arrives as nothing at all.
+      if (!whole(m)) throw new Error("this part of the page didn't load");
+      return m;
+    } catch (e) {
+      if (await hostAnswers()) throw e;
+      await hostBack();
     }
-  });
+  }
 }

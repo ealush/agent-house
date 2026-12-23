@@ -75,8 +75,8 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
   // Who gh is signed in as: the PRs' own author unless said (`viewer`), as reviewing your own work.
   writeFileSync(w.stateFile, JSON.stringify({ prs, threads: [], remote: w.remote, ...(opts.viewer ? { viewer: opts.viewer } : {}) }));
 
-  const dist = join(scratch, 'dist');
-  execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   const saved = { AH_DIST: process.env.AH_DIST, PATH: process.env.PATH, AH_GH_STATE: process.env.AH_GH_STATE };
   process.env.AH_DIST = dist;
   process.env.PATH = `${w.bin}:${saved.PATH}`;

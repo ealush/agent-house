@@ -68,7 +68,7 @@ function ahCliEnv(extraEnv: Record<string, string>, ...args: string[]): Promise<
   });
 }
 
-const windows = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows as Array<{ uid: string; id: string; title: string; name: string; pinned: boolean; status: string }>;
+const windows = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows as Array<{ uid: string; id: string; title: string; name: string; pinned: boolean; status: string; askId: string | null }>;
 
 /** Reads the real per-session AH_SESSION_TOKEN (and AH_SPACE* vars) injected into a live session's process environment. */
 async function sessionEnv(uid: string): Promise<Record<string, string>> {
@@ -137,8 +137,14 @@ test('answer a waiting agent by option number', async () => {
   const created = await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'claude', cwd: `${ah.dir}/files`, label: 'asks' } });
   assert.equal(created.status, 201, created.body);
   const { uid, id } = created.json();
-  await until(async () => (await windows()).find((w) => w.uid === uid)?.status === 'waiting', 15000, 'waiting');
-  const r = await ahCli('answer', uid, '1');
+  const w = await until(async () => (await windows()).find((w) => w.uid === uid && w.status === 'waiting'), 15000, 'waiting');
+  // Named by the prompt it saw, a row is picked only while that one is up.
+  const stale = await ahCli('answer', uid, '1', '--prompt', '0123456789abcdef');
+  assert.notEqual(stale.code, 0, stale.out);
+  assert.match(stale.err, /asking something else now/);
+  assert.match((await ahCli('answer', uid, '--text', 'go on', '--prompt', '0123456789abcdef')).err, /asking something else now/);
+  assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-t', id), /answered/, 'nothing typed');
+  const r = await ahCli('answer', uid, '1', '--prompt', w.askId!);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /answered: Yes/);
   await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('answered 1'), 8000, 'key typed');

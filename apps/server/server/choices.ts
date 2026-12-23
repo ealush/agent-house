@@ -53,8 +53,8 @@ export function parseScreenOptions(lines: string[]): ScreenOption[] {
  * The picker and what it is about: up to `max` lines above its first row (the
  * command to approve, a dialog's summary), stopping at a rule or the screen top.
  */
-export function parsePicker(lines: string[], max = 8): { options: ScreenOption[]; context: string; cursor?: number; end: number } | null {
-  return parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines, max) ?? parsePlanReview(lines);
+export function parsePicker(lines: string[], max = 8): { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; end: number } | null {
+  return parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
 }
 
 /**
@@ -63,7 +63,7 @@ export function parsePicker(lines: string[], max = 8): { options: ScreenOption[]
  * |  q quit plan"). Offered: the keys that act at once; "request changes" and "comment" open
  * a text box.
  */
-function parsePlanReview(lines: string[]): { options: ScreenOption[]; context: string; end: number } | null {
+function parsePlanReview(lines: string[]): { options: ScreenOption[]; context: string; cut: boolean; end: number } | null {
   const footer = lines.findLastIndex((l) => /\ba:approve\b.*\bq:quit plan\b/.test(l));
   if (footer < 1) return null;
   for (let i = footer - 1; i >= 0 && i >= footer - 12; i--) {
@@ -71,7 +71,7 @@ function parsePlanReview(lines: string[]): { options: ScreenOption[]; context: s
     const keys = inner.split(/\s+\|\s+/).map((k) => k.match(/^([a-z]) ([a-z].*)$/));
     if (keys.length < 2 || keys.some((k) => !k)) continue;
     const options = keys.filter((k) => /^(approve|quit plan)$/.test(k![2])).map((k) => ({ key: k![1], label: k![2][0].toUpperCase() + k![2].slice(1) }));
-    return options.length ? { options, context: 'Approve the plan?', end: i } : null;
+    return options.length ? { options, context: 'Approve the plan?', cut: false, end: i } : null;
   }
   return null;
 }
@@ -84,7 +84,7 @@ function parsePlanReview(lines: string[]): { options: ScreenOption[]; context: s
 const RADIO = /^\s*┃?\s*(\d{1,2}|[a-z])?\s+\(([●○])\)\s+(\S.*?)\s*$/;
 const BAR = /^\s*┃\s?(.*)$/;
 
-function parseRadioList(lines: string[], max: number): { options: ScreenOption[]; context: string; cursor: number; end: number } | null {
+function parseRadioList(lines: string[]): { options: ScreenOption[]; context: string; cut: boolean; cursor: number; end: number } | null {
   const footer = lines.findLastIndex((l) => /^\s*\d+\/\d+:select\b|^\s*Tab:next answer\b/.test(l));
   if (footer < 1) return null;
   // The bar above the footer (its empty lines too).
@@ -116,7 +116,7 @@ function parseRadioList(lines: string[], max: number): { options: ScreenOption[]
   const offered = rows.filter((r) => r.key && !/^Type your answer/i.test(r.label));
   if (!offered.length || rows.length < 2) return null;
   const options = offered.map((r) => ({ key: r.key!, label: r.label, ...(r.description ? { description: r.description } : {}) }));
-  return { options, context: about.slice(-max).join('\n'), cursor: Math.max(0, offered.findIndex((r) => r.cursor)), end };
+  return { options, context: about.join('\n'), cut: top === 0, cursor: Math.max(0, offered.findIndex((r) => r.cursor)), end };
 }
 
 const HOTKEY_ROW = /^(\s*)(\S.*?\S)\s{4,}([a-z])$/;
@@ -126,7 +126,7 @@ const HOTKEY_ROW = /^(\s*)(\S.*?\S)\s{4,}([a-z])$/;
  * and drawn without a cursor glyph ("Yes, proceed        y" / "No, quit        n",
  * Grok's trust prompt). The last such run of two or more rows at one indent counts.
  */
-function parseHotkeyList(lines: string[], max: number): { options: ScreenOption[]; context: string; end: number } | null {
+function parseHotkeyList(lines: string[], max: number): { options: ScreenOption[]; context: string; cut: boolean; end: number } | null {
   for (let end = lines.length - 1; end > 0; end--) {
     const last = lines[end].match(HOTKEY_ROW);
     if (!last) continue;
@@ -141,21 +141,66 @@ function parseHotkeyList(lines: string[], max: number): { options: ScreenOption[
       end = start;
       continue;
     }
-    return { options: rows.map((r) => ({ key: r[3], label: r[2] })), context: contextAbove(lines, start, max), end };
+    const options = rows.map((r) => ({ key: r[3], label: r[2] }));
+    return { options, ...contextAbove(lines, start, max, approving(options)), end };
   }
   return null;
 }
 
-/** Lines above row `start`: what the picker is about, up to a rule or `max` lines. */
-function contextAbove(lines: string[], start: number, max: number): string {
+/** A line that asks: its question mark, or the letters it takes, end it. */
+const ASKS = /\?\s*$|[([]\s*y(?:es)?\s*\/\s*n(?:o)?\s*[)\]]\s*:?\s*$/i;
+
+/**
+ * A prompt that isn't a list ("Overwrite notes.txt? (y/n)"): the last question on screen with what's
+ * over it, and whatever words stand under it, past the edges and the box the agent draws there. With no
+ * question in the last `max` lines it's those lines, and `cut` says something may be missing.
+ */
+export function promptAbove(lines: string[], max = 8): { context: string; cut: boolean } {
+  const words = lines.map((l) => (/^\s*[─━╭╮╰╯][^\p{L}\p{N}]*$/u.test(l) ? '' : (l.match(BOXED)?.[1] ?? l).trimEnd()));
+  const last = words.flatMap((l, i) => (l.trim() ? [i] : [])).slice(-max);
+  const asks = last.findLast((i) => ASKS.test(words[i]));
+  if (asks === undefined) return { context: dedent(last.map((i) => words[i])).join('\n'), cut: true };
+  const { context, cut } = contextAbove(lines, asks + 1, max, true);
+  const under = dedent(last.filter((i) => i > asks).map((i) => words[i]));
+  return { context: [context, ...under].join('\n'), cut };
+}
+
+/** A permission prompt's own first line: nothing over it is part of it. */
+const PROMPT_TOP = /^(?:(?:bash|shell|run) command|(?:edit|create|write|overwrite|read) file|edit notebook|fetch|web search|tool use|would you like to (?:run the following command|make the following edits)\?)$/i;
+/** How far in the agents draw that line (Claude 1, Codex 2; in a box, from its border): further in it's the command's own words. */
+const HEADING_IN = 2;
+/** Claude's permission question: over it there's always a heading or a rule, on a screen tall enough. */
+const ASKS_LEAVE = /^do you want to (?:proceed|make this edit|create|overwrite|allow)\b/i;
+
+/**
+ * Lines above row `start`: what the picker is about, whole, from the rule or box edge at the screen's
+ * left, else from its heading, down. An edge or a heading further in may be the command's own words,
+ * so it ends nothing by itself. With no beginning on screen it's the last `max` lines, and `cut` says
+ * something may be missing: always when an answer `approves` it, since what is left can't say what
+ * scrolled off, and nobody should approve that without knowing.
+ */
+function contextAbove(lines: string[], start: number, max: number, approves: boolean): { context: string; cut: boolean } {
   const above: string[] = [];
-  for (let i = start - 1; i >= 0 && above.length < max; i--) {
-    if (/^\s*[─━╭╰│]{3,}/.test(lines[i]) || /^\s*[╭╰]/.test(lines[i])) break;
+  let edge = false;
+  /** How many lines from the end the topmost heading, and the lowest set-in edge, begin. */
+  let heading = 0;
+  let inner = 0;
+  for (let i = start - 1; i >= 0; i--) {
+    const at = /^(\s*)(?:[─━╭╰│]{3,}|[╭╰])/.exec(lines[i]);
+    if (at) {
+      edge = at[1].length < 2;
+      if (edge) break;
+      inner ||= above.length;
+    }
     // A boxed row loses its borders and the box's padding; an empty one is dropped.
     const text = lines[i].replace(/^\s*│\s?|\s*│\s*$/g, '');
     if (text.trim()) above.unshift(text);
+    if (PROMPT_TOP.test(text.trim()) && /^\s*/.exec(lines[i].replace(/^\s*│/, ''))![0].length <= HEADING_IN) heading = above.length;
   }
-  return dedent(above).join('\n');
+  const whole = edge || heading > 0;
+  const kept = edge ? above.length : heading || Math.min(inner || max, max);
+  const shown = kept ? above.slice(-kept) : [];
+  return { context: dedent(shown).join('\n'), cut: !whole && (approves || (!inner && above.length > max) || shown.some((l) => ASKS_LEAVE.test(l.trim()))) };
 }
 
 /**
@@ -163,7 +208,7 @@ function contextAbove(lines: string[], start: number, max: number): string {
  * trust this folder / No, exit") right above an "Enter to confirm" footer: rows aligned with the cursor row's text. Its keys are
  * `nav:<index>`; the server turns one into arrow moves from the cursor, then Enter.
  */
-function parseCursorList(lines: string[], max: number): { options: ScreenOption[]; context: string; cursor: number; end: number } | null {
+function parseCursorList(lines: string[], max: number): { options: ScreenOption[]; context: string; cut: boolean; cursor: number; end: number } | null {
   // "Enter to confirm · Esc to cancel" (Claude Code), "↑↓ navigate  enter select" (pi),
   // "↑/↓ Navigate · enter Confirm" (agy; not its slash-command list, "· tab Complete").
   const footer = lines.findLastIndex((l) => /Enter to (confirm|select|continue)|[↑↓]{2}\s+navigate\s+enter select|[↑↓]\/[↑↓] Navigate · enter (confirm|select)\b(?!.*\btab Complete)/i.test(l));
@@ -187,7 +232,7 @@ function parseCursorList(lines: string[], max: number): { options: ScreenOption[
   const rows = lines.slice(start, end + 1).map(row);
   if (rows.length < 2 || rows.some((r) => !r)) return null;
   const options = rows.map((r, j) => ({ key: `nav:${j}`, label: r!.label }));
-  return { options, context: contextAbove(lines, start, max), cursor: rows.findIndex((r) => r!.cursor), end };
+  return { options, ...contextAbove(lines, start, max, approving(options)), cursor: rows.findIndex((r) => r!.cursor), end };
 }
 
 /** A picker row that says yes ("Yes, I trust this repository", "Allow", "Trust and continue"): what approving may pick, or press Enter on. */
@@ -195,13 +240,16 @@ export function readsAsYes(label: string): boolean {
   return /^(yes|allow|approve|accept|proceed|continue|trust|ok|run)\b/i.test(label.trim());
 }
 
+/** Whether one of a list's answers lets the agent go ahead. */
+const approving = (options: ScreenOption[]) => options.some((o) => readsAsYes(o.label));
+
 /** Keys that pick row `target` of a cursor list whose cursor is on `cursor`. */
 export function cursorKeys(cursor: number, target: number): string[] {
   const n = target - cursor;
   return [...Array(Math.abs(n)).fill(n > 0 ? 'Down' : 'Up'), 'Enter'];
 }
 
-function parseNumbered(lines: string[], max: number): { options: ScreenOption[]; context: string; cursor?: number; end: number } | null {
+function parseNumbered(lines: string[], max: number): { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; end: number } | null {
   let best: Array<{ n: number; label: string; cursor: boolean; col: number; description?: string }> = [];
   let bestStart = -1;
   let bestEnd = -1;
@@ -268,7 +316,7 @@ function parseNumbered(lines: string[], max: number): { options: ScreenOption[];
     return { key: hot ? hot[1].toLowerCase() : String(o.n), label, ...(o.description ? { description: o.description } : {}) };
   });
   const cursor = best.findIndex((o) => o.cursor);
-  return { options, context: contextAbove(lines, bestStart, max), ...(cursor >= 0 ? { cursor } : {}), end: bestEnd };
+  return { options, ...contextAbove(lines, bestStart, max, approving(options)), ...(cursor >= 0 ? { cursor } : {}), end: bestEnd };
 }
 
 /** Whether the lines after `i` go on, without a blank line, to row `n + 1`. */
@@ -648,6 +696,8 @@ function parseV1Dialog(lines: string[]): ScreenQuestion | null {
     if (previews && !line.trim()) continue; // the box's own rows, and its notes line
     const m = line.match(ROW);
     if (m) {
+      // Its first rows scrolled off: a row's place here wouldn't be the number that picks it.
+      if (Number(m[2]) !== options.length + 1) return null;
       if (m[3] !== undefined) multiSelect = true;
       if (m[1]) cursor = Number(m[2]);
       if (/^Type something\.?$/.test(m[4])) {

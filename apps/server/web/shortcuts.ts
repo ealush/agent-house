@@ -292,7 +292,7 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
   {
     id: 'toggle-view',
     group: 'Session',
-    label: 'GUI or terminal',
+    label: 'Chat or terminal',
     scopes: session,
   },
   {
@@ -435,7 +435,7 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
   {
     id: 'panel-chat',
     group: 'Session',
-    label: 'Chat',
+    label: 'Side chat',
     scopes: act,
     terms: ['panel'],
   },
@@ -1040,9 +1040,10 @@ export function isOverridden(id: CommandId, overrides: Overrides = loadOverrides
 }
 
 export function shortcutContext(target: EventTarget | null, root: { querySelector(sel: string): unknown } | null = typeof document === 'undefined' ? null : document): Scope {
-  if (root?.querySelector('dialog.ask[open]')) return 'ask';
+  // One on its way out (letGo.ts) has let go of the keys already.
+  if (root?.querySelector('dialog.ask[open]:not([data-leaving])')) return 'ask';
   // An open menu (React Aria's, a popover's) keeps the keys to itself, as a dialog does.
-  if (root?.querySelector('dialog[open]') || root?.querySelector('[role="menu"]')) return 'dialog';
+  if (root?.querySelector('dialog[open]:not([data-leaving])') || root?.querySelector('[role="menu"]')) return 'dialog';
   const candidate = target as unknown as { closest?: (sel: string) => unknown } | null;
   if (candidate && typeof candidate.closest === 'function') {
     if (candidate.closest('.xterm')) return 'terminal';

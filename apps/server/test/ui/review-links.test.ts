@@ -79,20 +79,18 @@ test("Copy link copies a stack's link from Review's list, and a layer's from its
   await ctx.close();
 });
 
-test('desktop: what the session committed: a Commits chip by its box opens them, by branch, with what each changed', { skip, timeout: 120_000 }, async () => {
+test('desktop: what the session committed: Commits among the box’s options opens them, by branch, with what each changed', { skip, timeout: 120_000 }, async () => {
   // The agent commits in its own checkout (its isolated branch), after it started.
   const cwd = (await http(host.ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === host.agentUid).cwd as string;
   writeFileSync(join(cwd, 'notes.md'), 'notes\n');
   execFileSync('git', ['-C', cwd, 'add', 'notes.md']);
   execFileSync('git', ['-C', cwd, '-c', 'user.name=Fixer', '-c', 'user.email=fixer@example.com', 'commit', '-q', '-m', 'Write the notes']);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!);
-  // With the session's settings, behind the box's grabber (the app's ComposerFloat).
-  const chip = page.locator('.composer .commits-chip');
-  await chip.waitFor({ state: 'attached', timeout: 20_000 });
-  await page.getByRole('button', { name: 'Show session settings', exact: true }).click();
-  await chip.waitFor();
-  assert.equal(await chip.innerText(), 'Commits 1');
-  await chip.click();
+  await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+  const commitsRow = page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Commits/ });
+  await commitsRow.waitFor({ timeout: 20_000 });
+  assert.equal((await commitsRow.innerText()).replace(/\s+/g, ' ').trim(), 'Commits 1');
+  await commitsRow.click();
   const commits = page.getByRole('region', { name: 'Commits' });
   await commits.waitFor({ timeout: 15_000 });
   await commits.getByText('Committed since this session started, on its branches and not yet on main.').waitFor();
