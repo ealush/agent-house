@@ -69,11 +69,13 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   your bubble, your prompts' rail or your recent prompts. Only a tag carrying
   this host's HMAC counts; one typed by hand stays your message, as typed.
 - **What ah says itself is ah's.** The same tag with `by="ah"` (`messageFrom` v2, title "Agent
-  House"):
-  - `kind="answer"`: your answer to the session's question (`question`, `run`). To the agent it's the one tag that is your word: its `means` says so, and so do the
+  House"), drawn on the left under ah's own mark, with no session to open:
+  - `kind="answer"`: your answer to the session's question (`question`, `run`). A card reads "You
+    answered" and the question on one muted line (tap it for the whole question), and under it what
+    you said. To the agent it's the one tag that is your word: its `means` says so, and so do the
     playbooks. A session can't make one: its own tags are defused before they're typed, and the feed
     believes only a signed one.
-  - `kind="event"` is ah's own word: a question that `expired` or that you `closed`,
+  - `kind="event"` is ah's own word, folded to a line: a question that `expired` or that you `closed`,
     a session `interrupted` and restarted or told to `continue`, a message it `scheduled` to itself or
     that you `decided` on, `mail` of yours waiting.
 

@@ -5,6 +5,8 @@ import type { MessageFrom } from '../server/feed/schema.ts';
 /** Who a message from another session is, as a line says it: "Mail from Chips padding · Tests". */
 export function fromLine(from: MessageFrom): string {
   const who = from.title || from.session;
+  if (from.kind === 'answer') return `User, answering “${from.question ?? ''}”`;
+  if (from.by) return `${who}: ${ahLabel(from)}`;
   if (from.kind === 'event') return `${who} ${eventLabel(from.event)}`;
   if (from.kind === 'mail') return `Mail from ${who}${from.subject ? ` · ${from.subject}` : ''}`;
   return `Message from ${who}`;
@@ -17,6 +19,21 @@ export function eventLabel(event: string | undefined): string {
   return event ? `· ${event}` : '· event';
 }
 
+/** What ah says itself (`by`), as its line opens: "You answered", "Question expired". */
+export function ahLabel(from: MessageFrom): string {
+  if (from.kind === 'answer') return 'You answered';
+  switch (from.event) {
+    case 'expired': return 'Question expired';
+    case 'closed': return 'You closed a question';
+    case 'decided': return 'You decided';
+    case 'interrupted': return 'Interrupted, then restarted';
+    case 'continue': return 'Told to carry on';
+    case 'scheduled': return 'Scheduled';
+    case 'mail': return 'Mail';
+    default: return 'Agent House';
+  }
+}
+
 /** What it is, after the session's name: "finished its turn", "mail · Tests", "message". */
 export function fromWhat(from: MessageFrom): string {
   if (from.kind === 'event') return eventLabel(from.event);
@@ -26,6 +43,7 @@ export function fromWhat(from: MessageFrom): string {
 
 /** Its one line, folded: the first. An event's first line says what happened, which its head says already: the next one. */
 export function fromPeek(from: MessageFrom, text: string): string {
+  if (from.by && from.kind !== 'answer' && from.question) return from.question;
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  return (from.kind === 'event' && lines.length > 1 ? lines[1] : lines[0]) ?? '';
+  return (from.kind === 'event' && !from.by && lines.length > 1 ? lines[1] : lines[0]) ?? '';
 }

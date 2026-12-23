@@ -11,13 +11,13 @@ import type { SessionChipInfo } from '../mentions.ts';
 import { askConfirm, showError, showNotice } from '../ask.tsx';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
-import { Icon } from '../icons.tsx';
+import { AhMark, Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
 import { adopt, arrived, asSaid, flights, isDelivering, removeOutgoing, uploadWords, useOutbox, type Outgoing } from '../outbox.ts';
 import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
-import { fromPeek, fromWhat } from '../messageFrom.ts';
+import { ahLabel, fromPeek, fromWhat } from '../messageFrom.ts';
 import { useFeed } from './useFeed.ts';
 import { useTurn, type Turn } from '../turn.ts';
 import { projector, type Block } from './reducer.ts';
@@ -191,7 +191,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
         <PartView part={block.part} />
       </div>
     );
-  if (block.kind === 'from') return <FromView block={block} seq={seq} />;
+  if (block.kind === 'from') return block.from.by ? <AhView block={block} seq={seq} /> : <FromView block={block} seq={seq} />;
   if (block.kind === 'user') {
     return (
       <div className={`msg user ${landed ? 'landed' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
@@ -284,6 +284,41 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
           <button className="from-peek" dir="auto" onClick={() => setOpen(true)}>{peek}</button>
         )}
         {open && <MsgCopy text={text} />}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What ah says itself (`from.by`, server/envelope.ts), under its own mark. Your answer to the
+ * session's question reads as one: which question, on a line that unfolds, and what you said. The
+ * rest (a question that expired, a note that it was interrupted) is a line that unfolds to the words.
+ */
+function AhView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq: number }) {
+  const [open, setOpen] = useState(false);
+  const { from } = block;
+  const text = blockText(block);
+  const answer = from.kind === 'answer';
+  const line = answer ? from.question : fromPeek(from, text);
+  const toggle = `${open ? 'Fold' : 'Show all of'} ${answer ? 'the question' : 'it'}`;
+  return (
+    <div className={`msg from ah ${from.kind}`} data-seq={seq} tabIndex={-1}>
+      <div className={answer ? 'from-card' : 'from-line'}>
+        <button className={`from-head ${open ? 'open' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title={toggle}>
+          <span className="ah-mark"><AhMark size={16} /></span>
+          <span className="from-label">{ahLabel(from)}</span>
+          <span className="from-what" dir="auto">{line}</span>
+          <span className="msg-time">{time(block.at)}</span>
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={12} />
+        </button>
+        {(answer || open) && (
+          <div className="from-body">
+            <UserParts parts={block.parts} />
+          </div>
+        )}
+      </div>
+      <div className="msg-foot">
+        <span className="msg-actions"><MsgCopy text={text} bare /></span>
       </div>
     </div>
   );

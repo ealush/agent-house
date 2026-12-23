@@ -8,7 +8,7 @@ import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
 import { placeOf } from './requeue.ts';
-import { fromPeek, fromWhat } from './messageFrom.ts';
+import { ahLabel, fromPeek, fromWhat } from './messageFrom.ts';
 import { heldLine } from './queueHeld.ts';
 
 /**
@@ -233,7 +233,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           <span className="queue-grip-slot" />
           <span className="queue-body">
             <span className="queue-from">
-              <b>{q.from.title || q.from.session}</b> {fromWhat(q.from)}
+              {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <><b>{q.from.title || q.from.session}</b> {fromWhat(q.from)}</>}
             </span>
             <span className="queue-text" dir="auto" title={q.text}>{fromPeek(q.from, q.text)}</span>
           </span>
