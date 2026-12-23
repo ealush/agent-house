@@ -138,10 +138,12 @@ for (const [how, key, held] of [
   });
 }
 
-// The Inbox's own Approve is the Inbox layer's to guard and to test.
-for (const [where, view] of [['the Terminal view', 'terminal']] as [string, 'gui' | 'terminal'][]) {
+for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'terminal']] as const) {
   test(`Enter pressed over and over on Approve in ${where} answers one prompt, not the next`, { skip, timeout: 60_000 }, async () => {
     const name = `zz-plain-${view}`;
+    // The Inbox opens one request at a time. Were others waiting, the next one of theirs would open in the
+    // gap between two prompts, and this one come back as a line without an Approve to press.
+    if (view === 'gui') for (const w of ah.tmux('list-windows', '-t', 'it', '-F', '#{window_id} #{window_name}').split('\n')) if (w.includes(' zz-') && !w.endsWith(' zz-idle')) ah.tmux('kill-window', '-t', w.split(' ')[0]!);
     const { page, answers } = await asking(name, { view, plain: true });
     if (view === 'gui') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = view === 'gui' ? page.locator('.card-needs', { hasText: name }) : page.locator('.ask-banner');
