@@ -1631,8 +1631,10 @@ final class SceneModel {
             s.panel = s.panel == nil ? (lastPanel[s.key] ?? .diff) : nil
             if let p = s.panel { lastPanel[s.key] = p }
         case "approve", "deny":
+            // From the menu bar too: it opens with a key, and what it answers has just come up.
             guard let s, s.keyAnswers() else { return }
-            Task { await s.answer(approve: id == "approve") }
+            let prompt = s.row?.dto.askId
+            Task { await s.answer(approve: id == "approve", prompt: prompt) }
         case "interrupt": Task { await s?.interrupt() }
         case "send-now": _ = s?.sendNextNow()
         case "clear-queue": Task { await s?.clearQueue() }

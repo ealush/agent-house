@@ -14,4 +14,7 @@ final class AskFormStore {
         kept = (id, model)
         return model
     }
+
+    /// The request is over.
+    func forget() { kept = nil }
 }

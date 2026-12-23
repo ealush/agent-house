@@ -11,19 +11,29 @@ import UIKit
 private final class AskingHost: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var taken: [String] = []
+    private var ids: [String?] = []
     var answers: [String] { lock.withLock { taken } }
+    /// Refuses them, as a host does whose agent has moved on.
+    let refuses: Bool
+    init(refuses: Bool = false) { self.refuses = refuses }
+    /// The request each answer said it was for.
+    var prompts: [String?] { lock.withLock { ids } }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let path = request.url?.path ?? ""
-        if path.hasSuffix("/answer") || path.hasSuffix("/choose") { lock.withLock { taken.append(path) } }
+        if ["/answer", "/choose", "/questions"].contains(where: path.hasSuffix) {
+            let prompt = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["prompt"] as? String
+            lock.withLock { taken.append(path); ids.append(prompt) }
+            if refuses { return (Data(#"{"error":"it is asking something else now","code":"prompt_changed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!) }
+        }
         return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { throw URLError(.unsupportedURL) }
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
-private func state(waiting: Bool) throws -> HubStateDTO {
-    let ask = #","askId":"a1","answerable":true,"ask":{"kind":"command","text":"./keys/rotate.sh","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}"#
+private func state(waiting: Bool, id: String = "a1") throws -> HubStateDTO {
+    let ask = #","askId":"\#(id)","answerable":true,"ask":{"kind":"command","text":"./keys/rotate.sh","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}"#
     let json = #"{"api":28,"hostname":"box","windows":[{"id":"@1","uid":"s","name":"s","title":"Rotate API keys","statusSource":"hook","project":"app","projectPath":"~/app","status":"\#(waiting ? "waiting" : "busy")","activity":1,"agent":"claude","feed":"claude","branch":"main"\#(waiting ? ask : "")}],"history":[],"presets":[],"features":{}}"#
     return try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
 }
@@ -62,6 +72,83 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
     for _ in 0..<3 { _ = box.handle(key, in: ComposerTextView()) }
     try await Task.sleep(for: .milliseconds(200))
     #expect(host.answers.isEmpty, "answered before anyone could read it")
+}
+
+/// The next request arrives after the key went down and before its answer is on its way: the answer
+/// says it's for the one that was on screen.
+@MainActor
+@Test(arguments: [enter, one])
+func aKeysAnswerNamesTheRequestThatWasOnScreen(_ key: KeyPress) async throws {
+    let host = AskingHost()
+    let (session, box) = try justAsked(host)
+    try await Task.sleep(for: .milliseconds(700))
+    _ = box.handle(key, in: ComposerTextView())
+    let next = try state(waiting: true, id: "a2")
+    session.hub.useCache(HubStore.StateCache(load: { next }, store: { _ in }))
+    #expect(session.row?.dto.askId == "a2")
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.prompts == ["a1"])
+}
+
+/// A question's answers are row numbers, so a card's say which request it was drawn from.
+@MainActor
+@Test(arguments: 0..<3)
+func aCardsAnswerNamesTheRequestItWasDrawnFrom(_ shape: Int) async throws {
+    let host = AskingHost()
+    let (session, _) = try justAsked(host)
+    let card = AskTarget(session: session)
+    let next = try state(waiting: true, id: "a2")
+    session.hub.useCache(HubStore.StateCache(load: { next }, store: { _ in }))
+    let picked = QuestionAnswer(picked: [0])
+    let taken = switch shape {
+    case 0: await card.answerQuestions([picked])
+    case 1: await card.answerDialog(question: "Which?", answer: picked)
+    default: await card.chatAbout(question: nil)
+    }
+    #expect(taken)
+    #expect(host.prompts == ["a1"])
+}
+
+/// An answer the host refused isn't "sent": its form can still be answered.
+@MainActor
+@Test func aRefusedAnswerLeavesItsFormToAnswer() async throws {
+    let (session, _) = try justAsked(AskingHost(refuses: true))
+    let card = AskTarget(session: session)
+    let form = QuestionFormModel(form: twoRows()) { await card.answerQuestions($0) }
+    await form.send()
+    #expect(form.phase == .idle)
+    #expect(session.notices.map(\.text) == [SessionModel.askChanged])
+}
+
+/// The same question with other rows is another form: "2" there is another answer.
+@MainActor
+@Test func aFormIsItsRequestAndItsRows() {
+    let first = AskPanelView.form("a1", [("Which?", ["Keep", "Delete"])])
+    #expect(first == AskPanelView.form("a1", [("Which?", ["Keep", "Delete"])]))
+    #expect(first != AskPanelView.form("a1", [("Which?", ["Delete", "Keep"])]))
+    #expect(first != AskPanelView.form("a2", [("Which?", ["Keep", "Delete"])]))
+}
+
+/// Several can be picked, so it takes the Answer button; one is picked already.
+@MainActor
+func twoRows() -> QuestionForm {
+    QuestionForm(questions: [AskDTO.Question(question: "Which?", header: nil, multiSelect: true, options: [AskDTO.Option(label: "One", description: nil, checked: nil), AskDTO.Option(label: "Two", description: nil, checked: nil)])], initial: [[0]])
+}
+
+/// Answer's key is held back until the request has been read; a tap on it never is.
+@MainActor
+@Test func aTapOnAnswerIsNeverHeldBack() async throws {
+    let keys = AskKeyInput()
+    keys.takes = { false }
+    var sent = 0
+    let form = QuestionFormModel(form: twoRows()) { _ in sent += 1; return true }
+    keys.handle = { form.key($0) {} }
+    keys.press(.submit)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(sent == 0)
+    form.tapAnswer()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(sent == 1)
 }
 
 /// The other half: once it has been up for a moment, a key still answers it.
