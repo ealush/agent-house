@@ -27,12 +27,15 @@ export function Glide({ match, className = '' }: { match: string; className?: st
       m.classList.remove('shown');
       return;
     }
-    const b = box.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    const x = r.left - b.left - box.clientLeft + box.scrollLeft;
-    const y = r.top - b.top - box.clientTop + box.scrollTop;
-    const next = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    const size = [`${Math.round(r.width)}px`, `${Math.round(r.height)}px`];
+    // Where the item is laid out, not where it's drawn: a row that moves (useFlip.ts) is drawn at its old place first.
+    let x = 0;
+    let y = 0;
+    for (let at: HTMLElement | null = el; at && at !== box; at = at.offsetParent as HTMLElement | null) {
+      x += at.offsetLeft + (at === el ? 0 : at.clientLeft);
+      y += at.offsetTop + (at === el ? 0 : at.clientTop);
+    }
+    const next = `translate(${x}px, ${y}px)`;
+    const size = [`${el.offsetWidth}px`, `${el.offsetHeight}px`];
     if (m.style.transform === next && m.style.width === size[0] && m.style.height === size[1] && m.classList.contains('shown')) return;
     // Appearing (nothing was selected here): start where the item is, and only fade in.
     const arriving = !m.classList.contains('shown');
