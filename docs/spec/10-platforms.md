@@ -314,6 +314,13 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   something is ink, not pink; the palette in use wears a ring of ink. A section's link is in
   its row's right-click menu. Shortcuts has its search as the first row, and every key of a
   shortcut is drawn. An agent the host doesn't have says "Not installed" at the row's end.
+- **A menu has about ten entries at its first level.** A session's own menu starts with Rename and
+  Pin, then its review, Fork and what's waiting to be sent, then one step further by name:
+  Continue In, Open, Copy, Split and More. Terminate is last, on its own. A row's right-click menu
+  has the ways to open it under Open In, and another agent or machine under Continue In.
+  Every action stays, there and in the palette.
+- **One canvas.** The sidebar has the quieter ground and everything beside it one other, the bar
+  too: opening a session, or one that has ended, never changes the shade.
 - **The Review menu** holds what Review's page does: start a review, all stacks, next and
   previous layer (⌥⌘↑ and ⌥⌘↓, the way the rail reads), stack details, mark reviewed, ask
   the reviewer, merge, manage, sync, open on GitHub. An item that does nothing now is dimmed.

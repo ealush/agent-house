@@ -906,9 +906,24 @@ struct SessionAction: Identifiable {
     var subtitle: String? = nil
     /// The green dot on its glyph: the attached terminal runs a command.
     var active = false
+    /// Where it is in a menu of about ten entries (the Mac's); nil at the first level.
+    var step: Step? = nil
     let run: @MainActor () -> Void
 
     var id: String { title }
+
+    /// What's one step further in, by name, in the menu's order.
+    enum Step: String, CaseIterable {
+        case next = "Continue In", open = "Open", copy = "Copy", more = "More"
+        var symbol: String {
+            switch self {
+            case .next: "arrow.turn.up.right"
+            case .open: "arrow.up.forward.square"
+            case .copy: "doc.on.doc"
+            case .more: "ellipsis"
+            }
+        }
+    }
 
     @MainActor
     static func sections(_ session: SessionModel, _ scene: SceneModel) -> [[SessionAction]] {
@@ -963,33 +978,33 @@ struct SessionAction: Identifiable {
             }
         }
         if scene.attachedTerminal(session) {
-            work.append(SessionAction(title: "Terminal", symbol: "terminal", subtitle: TerminalGlyph.subtitle(.terminal, session), active: session.row?.dto.terminal?.busy == true) { session.panel = .terminal })
+            work.append(SessionAction(title: "Terminal", symbol: "terminal", subtitle: TerminalGlyph.subtitle(.terminal, session), active: session.row?.dto.terminal?.busy == true, step: .open) { session.panel = .terminal })
         }
-        if session.row?.dto.branch != nil, session.reach.actions { work.append(SessionAction(title: "Switch Branch…", symbol: CommandCatalog.icon("switch-branch")) { scene.sheet = .branch(session.key) }) }
+        if session.row?.dto.branch != nil, session.reach.actions { work.append(SessionAction(title: "Switch Branch…", symbol: CommandCatalog.icon("switch-branch"), step: .more) { scene.sheet = .branch(session.key) }) }
         if !session.isShell, session.reach.actions { work.append(SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) }) }
-        if session.row?.dto.fork != nil { work.append(SessionAction(title: "Forks…", symbol: "square.on.square") { scene.sheet = .forks(session.key) }) }
-        if session.hasSubagentsEntry { work.append(SessionAction(title: "Subagents…", symbol: SubagentGlyph.symbol) { scene.showSubagents(session.key) }) }
-        if !session.isShell && session.hasGUI && session.reach.actions { work.append(SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) }) }
-        if scene.canMove(session) { work.append(SessionAction(title: "Move to Another Machine…", symbol: "desktopcomputer") { scene.sheet = .move(session.key) }) }
-        if !session.isShell && scene.portable(session) { work.append(SessionAction(title: "Conversation Lineage", symbol: CommandCatalog.icon("conversation-lineage")) { scene.sheet = .lineage(session.key) }) }
-        if scene.usage(session) { work.append(SessionAction(title: "Usage", symbol: CommandCatalog.icon("session-usage")) { scene.sheet = .sessionUsage(session.key) }) }
-        if scene.canSendLater(session) { work.append(SessionAction(title: "Send Later…", symbol: "clock.badge") { scene.sheet = .sendLater(session.key) }) }
-        if session.isLive && session.hasGUI { work.append(SessionAction(title: "Send To…", symbol: CommandCatalog.icon("send-to")) { scene.sheet = .sendTo(session.key) }) }
+        if session.row?.dto.fork != nil { work.append(SessionAction(title: "Forks…", symbol: "square.on.square", step: .next) { scene.sheet = .forks(session.key) }) }
+        if session.hasSubagentsEntry { work.append(SessionAction(title: "Subagents…", symbol: SubagentGlyph.symbol, step: .open) { scene.showSubagents(session.key) }) }
+        if !session.isShell && session.hasGUI && session.reach.actions { work.append(SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in"), step: .next) { scene.sheet = .continueIn(key: session.key, preset: nil) }) }
+        if scene.canMove(session) { work.append(SessionAction(title: "Move to Another Machine…", symbol: "desktopcomputer", step: .next) { scene.sheet = .move(session.key) }) }
+        if !session.isShell && scene.portable(session) { work.append(SessionAction(title: "Conversation Lineage", symbol: CommandCatalog.icon("conversation-lineage"), step: .next) { scene.sheet = .lineage(session.key) }) }
+        if scene.usage(session) { work.append(SessionAction(title: "Usage", symbol: CommandCatalog.icon("session-usage"), step: .open) { scene.sheet = .sessionUsage(session.key) }) }
+        if scene.canSendLater(session) { work.append(SessionAction(title: "Send Later…", symbol: "clock.badge", step: .more) { scene.sheet = .sendLater(session.key) }) }
+        if session.isLive && session.hasGUI { work.append(SessionAction(title: "Send To…", symbol: CommandCatalog.icon("send-to"), step: .more) { scene.sheet = .sendTo(session.key) }) }
         if let queued = session.row?.dto.queued, queued > 0 {
             work.append(SessionAction(title: "Send Queued Now (\(queued))", symbol: CommandCatalog.icon("send-now")) { scene.perform("send-now") })
         }
         var view: [SessionAction] = []
         if session.surface == .gui {
             let hidden = scene.app.preferences.focusMode ? !session.stepsShown : scene.app.preferences.stepsHidden
-            view.append(SessionAction(title: hidden ? "Show Steps" : "Hide Steps", symbol: hidden ? "list.bullet.indent" : "list.bullet") { scene.perform("toggle-steps") })
-            view.append(SessionAction(title: "Copy Last Reply", symbol: CommandCatalog.icon("copy-last")) { scene.perform("copy-last") })
+            view.append(SessionAction(title: hidden ? "Show Steps" : "Hide Steps", symbol: hidden ? "list.bullet.indent" : "list.bullet", step: .more) { scene.perform("toggle-steps") })
+            view.append(SessionAction(title: "Copy Last Reply", symbol: CommandCatalog.icon("copy-last"), step: .copy) { scene.perform("copy-last") })
         }
-        view.append(SessionAction(title: "Scrollback as Text", symbol: CommandCatalog.icon("scrollback")) { scene.perform("scrollback") })
-        if session.reach.isHere { view.append(SessionAction(title: "Copy Attach Command", symbol: CommandCatalog.icon("copy-attach")) { scene.perform("copy-attach") }) }
+        view.append(SessionAction(title: "Scrollback as Text", symbol: CommandCatalog.icon("scrollback"), step: .copy) { scene.perform("scrollback") })
+        if session.reach.isHere { view.append(SessionAction(title: "Copy Attach Command", symbol: CommandCatalog.icon("copy-attach"), step: .copy) { scene.perform("copy-attach") }) }
         let here = Place(.session(session.key), surface: session.surface == .terminal ? .terminal : nil, panel: session.panel)
-        view.append(SessionAction(title: "Copy Link", symbol: "link") { scene.copyLink(to: here) })
-        view.append(SessionAction(title: "Share Link…", symbol: "square.and.arrow.up") { scene.shareLink(to: here) })
-        view.append(SessionAction(title: "All Commands…", symbol: CommandCatalog.icon("command-palette")) { scene.perform("command-palette") })
+        view.append(SessionAction(title: "Copy Link", symbol: "link", step: .copy) { scene.copyLink(to: here) })
+        view.append(SessionAction(title: "Share Link…", symbol: "square.and.arrow.up", step: .copy) { scene.shareLink(to: here) })
+        view.append(SessionAction(title: "All Commands…", symbol: CommandCatalog.icon("command-palette"), step: .more) { scene.perform("command-palette") })
         return [
             [
                 SessionAction(title: "Rename…", symbol: CommandCatalog.icon("rename")) { scene.perform("rename") },
@@ -1039,7 +1054,8 @@ private struct EndedBanner: View {
             .accessibilityLabel(resuming ? "Resuming" : "Resume")
         }
         .padding(12)
-        .background(theme.raised)
+        // A Mac's page has one ground, up through the bar: the button is what stands out.
+        .background(MacCheck.on ? theme.surface : theme.raised)
     }
 }
 
