@@ -468,6 +468,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         reactions?.dismiss(animated: false)
+        // Left while it was still moving: here is where you were.
+        publish(resting: true)
     }
 
     /// Takes the transition's fade off the edge effect's blur, each frame until the push ends (the
@@ -528,13 +530,13 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // Words selected put a message's menu away (`WideSelection`): its own menu shows instead.
         NotificationCenter.default.addObserver(self, selector: #selector(selectionBegan), name: WideSelection.began, object: nil)
 
-        if let seq = scene.scrollAnchors[session.key]?.seq {
-            restoreSeq = seq
-        }
+        if let left = scene.scrollAnchors[session.key], let seq = left.seq { returning = (seq, CGFloat(left.offset)) }
     }
 
-    /// A place to come back to, held until its row is in the transcript.
-    private var restoreSeq: Int?
+    /// The place to come back to (the message, and where its top was under the bar), held until
+    /// that message is in the transcript.
+    private var returning: (seq: Int, fromTop: CGFloat)?
+    private var pagingBack = false
 
     /// A message's actions, shown where a brief tap on it was (`MessageActions`).
     private var editMenu: UIEditMenuInteraction!
@@ -792,6 +794,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         if anchor != .end, more, !old.blocks.isEmpty { scroll.unseen = true }
         // What you send is what you look at next.
         if new.outgoing.count > old.outgoing.count {
+            returning = nil
             anchor = .end
             endBrowsing()
         }
@@ -865,6 +868,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         case .end:
             return placement.end
         case .row(let item, var fromTop):
+            // Come back to the middle of a long message that hasn't been drawn yet: its top first,
+            // so it is, then its place in it. At its guessed height that place is somewhere below it.
+            if fromTop < 0, (collectionView.collectionViewLayout as? TranscriptLayout)?.height(of: item) == nil { fromTop = 0 }
             guard let frame = frame(of: item) else {
                 // Gone (a new copy of the transcript without it): held where it is, never off to
                 // the end while you read.
@@ -891,7 +897,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         guard let collectionView, !placing, collectionView.bounds.height > 0 else { return }
         placing = true
         defer { placing = false }
-        restoreIfReady()
+        returnIfReady()
         let placement = placement
         let inset = UIEdgeInsets(top: placement.top + placement.pad, left: 0, bottom: placement.bottom, right: 0)
         if collectionView.contentInset != inset {
@@ -939,23 +945,43 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         publish()
     }
 
-    private func publish() {
+    /// `resting`: the view is where it was left, not on its way. How far into the message that is
+    /// is saved only then: what watches the place (the rail) needn't draw again at every step.
+    private func publish(resting: Bool = false) {
         let atEnd = anchor == .end
         if scroll.atBottom != atEnd { scroll.atBottom = atEnd }
         if atEnd, scroll.unseen { scroll.unseen = false }
         let offscreen = isAskOffscreen()
         if scroll.askOffscreen != offscreen { scroll.askOffscreen = offscreen }
-        // The restoration anchor: the block at the top of the screen, or none at the newest.
-        var seq: Int?
-        if case .row(.block(let id), _) = anchor { seq = blocksByID[id]?.block.seq }
-        let saved = SceneSnapshot.ScrollAnchor(seq: atEnd ? nil : seq, offset: 0)
-        if scene.scrollAnchors[session.key] != saved { scene.scrollAnchors[session.key] = saved }
+        // The restoration anchor: the block at the top of the screen, or none at the newest. Not
+        // before the last one is back: the end, where the view waits for it, isn't where you were.
+        guard returning == nil else { return }
+        var saved = SceneSnapshot.ScrollAnchor(seq: nil, offset: 0)
+        if case .row(.block(let id), let fromTop) = anchor, let seq = blocksByID[id]?.block.seq {
+            saved = .init(seq: seq, offset: fromTop.rounded())
+        }
+        let was = scene.scrollAnchors[session.key]
+        if !resting, was?.seq == saved.seq, collectionView.isTracking || collectionView.isDecelerating { return }
+        if was != saved { scene.scrollAnchors[session.key] = saved }
     }
 
-    private func restoreIfReady() {
-        guard let seq = restoreSeq, !content.blocks.isEmpty else { return }
-        restoreSeq = nil
-        if let block = content.blocks.first(where: { $0.seq == seq }) { anchor = .row(item(block.id), 0) }
+    /// Back to where you were, once its message is in: read from the host page by page when it's
+    /// further up than what came first.
+    private func returnIfReady() {
+        guard let place = returning, let first = content.blocks.first else { return }
+        if first.seq <= place.seq, let block = content.blocks.last(where: { $0.seq <= place.seq }) {
+            returning = nil
+            anchor = .row(item(block.id), place.fromTop)
+        } else if content.live, !pagingBack {
+            guard content.hasOlder else { return returning = nil }
+            pagingBack = true
+            Task { [weak self, session] in
+                let there = await session.reveal(seq: place.seq)
+                guard let self else { return }
+                self.pagingBack = false
+                if !there { self.returning = nil }
+            }
+        }
     }
 
     // MARK: Scrolls asked for
@@ -976,6 +1002,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     }
 
     func toEnd(animated: Bool) {
+        returning = nil
         anchor = .end
         scroll.unseen = false
         scroll.askOffscreen = false
@@ -996,6 +1023,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     func toAsk(animated: Bool) {
         scroll.askOffscreen = false
         guard content.ask else { return }
+        returning = nil
         if let frame = frame(of: .ask), frame.height > placement.room - Self.slack {
             anchor = .row(.ask, 8)
         } else {
@@ -1007,6 +1035,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// The block holding `seq` near the top, marked with a two-beat highlight pulse when jumping to it.
     func show(seq: Int, mark: Bool, light: Bool = false) {
         guard let block = content.blocks.first(where: { $0.seq == seq }) ?? content.blocks.last(where: { $0.seq <= seq }) else { return }
+        returning = nil
         anchor = .row(item(block.id), 12)
         go(animated: true)
         guard mark else { return }
@@ -1127,6 +1156,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         scrolling = nil
+        returning = nil
         // Back to reading: the composer's settings fold out of the way, as the keyboard does.
         if session.composer.trayOpen {
             withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { session.composer.trayOpen = false }
@@ -1148,6 +1178,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// Let go: the anchor is where it came to rest, and the view is put there exactly.
     private func settled() {
         readAnchor()
+        publish(resting: true)
         place(force: true)
     }
 

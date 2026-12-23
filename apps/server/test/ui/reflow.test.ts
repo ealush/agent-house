@@ -52,6 +52,8 @@ async function inbox(options: BrowserContextOptions, size: number, theme = 'ligh
   const ctx = await browser.newContext(options);
   await ctx.addInitScript((t) => localStorage.setItem('ah.theme', t), theme);
   const page = await ctx.newPage();
+  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Page.setFontSizes', { fontSizes: { standard: size } });
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
@@ -67,15 +69,14 @@ const whole = (page: Page) => page.locator('main .rows .row', { hasText: TITLE }
 for (const width of [1180, 1440, 820]) {
   test(`${width} wide: a row's columns at the default text, stacked at 200%`, { skip, timeout: 90_000 }, async () => {
     const normal = await inbox({ viewport: { width, height: 900 } }, 16);
-    const [n1, m1] = [await box(normal.page, '.name'), await box(normal.page, '.meta')];
-    assert.ok(Math.abs(n1.y - m1.y) < n1.height, 'default text: status beside the title, in its column');
+    const [n1, m1] = [await box(normal.page, '.name'), await box(normal.page, '.where')];
+    assert.ok(m1.x > n1.x && m1.y < n1.y + n1.height, 'default text: where it is, at the row\'s end beside the title');
     await normal.done();
     for (const theme of ['light', 'dark']) {
       const big = await inbox({ viewport: { width, height: 900 } }, 32, theme);
-      const [n2, m2] = [await box(big.page, '.name'), await box(big.page, '.meta')];
-      assert.ok(m2.y >= n2.y + n2.height - 1, '200%: the status under the title');
+      const [n2, m2] = [await box(big.page, '.name'), await box(big.page, '.where')];
+      assert.ok(m2.y >= n2.y + n2.height - 1, '200%: where it is, under the title');
       assert.equal(await whole(big.page), true, '200%: the title whole');
-      assert.equal(await big.page.locator('main .list-head').first().isVisible().catch(() => false), false, 'no column headings over stacked rows');
       if (SHOTS) await big.page.screenshot({ path: join(SHOTS, `reflow-${width}-${theme}.png`) });
       await big.done();
     }

@@ -43,6 +43,25 @@ function fontPreload(): Plugin {
 }
 
 /**
+ * The conversation's styles, which load with it (web/gui/styles.ts), named in the page: a browser
+ * fetches them once it has nothing better to do, and the service worker keeps them with the page.
+ */
+function guiStylesAhead(): Plugin {
+  return {
+    name: 'ah-gui-styles',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (_html, ctx) => {
+        const css = Object.keys(ctx.bundle ?? {}).find((f) => /^assets\/gui-[\w-]+\.css$/.test(f));
+        if (!css) throw new Error('gui.css is not a file of its own any more (web/gui/styles.ts)');
+        return [{ tag: 'link', attrs: { rel: 'prefetch', as: 'style', href: `/${css}` }, injectTo: 'head' }];
+      },
+    },
+  };
+}
+
+/**
  * The build's name, in index.html: a hash of every file it emitted (their names carry their
  * contents' hashes). An open page compares its own with the one the host serves now, and offers
  * the new build after a deploy (web/update.tsx). None in dev: Vite serves what is on disk.
@@ -69,7 +88,7 @@ export default defineConfig({
   // What the server built beside this page announces (server/features.ts): a running server that
   // announces less is older than the page it serves (rebuilt, not restarted). web/hostBehind.ts.
   define: { __AH_FEATURES__: JSON.stringify(FEATURES) },
-  plugins: [react(), themeBoot(), fontPreload(), buildId()],
+  plugins: [react(), themeBoot(), fontPreload(), guiStylesAhead(), buildId()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,
