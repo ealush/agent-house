@@ -108,6 +108,27 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   await shot(page, 'spaces-3c-files.png');
   await files.getByRole('button', { name: 'Done' }).click();
   await files.waitFor({ state: 'detached' });
+  // Its tasks: one field until there's something in it, then how urgent; a state is a word with a menu.
+  await spaceButton.click();
+  await spaceMenu.getByRole('menuitem', { name: 'Tasks' }).click();
+  const tasks = page.locator('dialog.space-tool-sheet[open]', { has: page.getByRole('heading', { name: /^Release · Tasks/ }) });
+  const line = tasks.getByRole('textbox', { name: 'New task title' });
+  await line.waitFor();
+  assert.equal(await tasks.locator('form').locator('select, button').count(), 0, 'one field at rest');
+  await line.fill('Write the changelog');
+  await tasks.getByRole('combobox', { name: 'Task priority' }).selectOption({ label: 'P0 Urgent' });
+  await tasks.getByRole('button', { name: 'Add task' }).click();
+  const task = tasks.locator('.space-task-row', { hasText: 'Write the changelog' });
+  await task.getByText('Urgent').waitFor();
+  assert.equal(await line.evaluate((e) => e === document.activeElement), true, 'ready for the next one');
+  assert.equal(await tasks.locator('form').locator('select, button').count(), 0, 'one field again');
+  await task.getByRole('button', { name: 'Write the changelog: To do' }).click();
+  await page.getByRole('menuitemradio', { name: 'In progress' }).click();
+  await task.getByRole('button', { name: 'Write the changelog: In progress' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await task.waitFor({ state: 'detached' });
+  await tasks.getByRole('button', { name: 'Done' }).click();
+  await tasks.waitFor({ state: 'detached' });
   await spaceButton.click();
   await spaceMenu.getByRole('menuitem', { name: 'Start Chief of Staff…' }).click();
   const start = page.locator('dialog.space-dialog', { has: page.getByRole('heading', { name: 'Start Chief of Staff' }) });
@@ -155,6 +176,12 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   const settings = page.locator('dialog.space-dialog');
   await settings.getByRole('heading', { name: 'Release' }).waitFor();
   await settings.locator('.space-project-list li', { hasText: 'proj' }).waitFor();
+  // One short page: preferences, memory and Remove have their own, a press away and back.
+  assert.equal(await settings.getByRole('textbox', { name: 'Preferences' }).count(), 0);
+  const whole = (await settings.boundingBox())!;
+  assert.ok(whole.y >= 24 && whole.y + whole.height <= page.viewportSize()!.height - 24, `clear of the window's edges: ${JSON.stringify(whole)}`);
+  await settings.getByRole('button', { name: 'Preferences' }).click();
+  await settings.getByRole('heading', { name: 'Preferences' }).waitFor();
   const prefs = settings.getByRole('textbox', { name: 'Preferences' });
   await until(async () => (await prefs.inputValue()).startsWith('# Release'), 8000, 'preferences loaded');
   await prefs.fill('# Release\n\nShip it weekly. Short answers. Changelog first.');
@@ -162,7 +189,10 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   await settings.getByRole('status').filter({ hasText: 'Saved' }).waitFor();
   assert.match(readFileSync(join(dir, 'AGENTS.md'), 'utf8'), /Changelog first\./);
   // The dialog's small forms are rows: a field and its button side by side.
+  const back = settings.getByRole('button', { name: 'Back to Release' });
   for (const [field, button] of [['Name', 'Rename'], ['New memory file', 'Add']] as const) {
+    if (field === 'Name') await back.click();
+    else await settings.getByRole('button', { name: /^Memory/ }).click();
     const f = await settings.getByRole('textbox', { name: field }).boundingBox();
     const b = await settings.getByRole('button', { name: button, exact: true }).boundingBox();
     assert.ok(f && b && f.height > 24 && f.height < 60 && b.x >= f.x + f.width && b.y < f.y + f.height, `${field}: ${JSON.stringify([f, b])}`);
@@ -192,11 +222,10 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   await spaceButton.click();
   await spaceMenu.getByRole('menuitem', { name: 'Space settings…' }).click();
-  await settings.getByRole('button', { name: 'Remove Space…' }).click();
-  const ask = page.locator('dialog.ask');
-  await ask.getByText(/Its projects aren't touched/).waitFor();
+  await settings.getByRole('button', { name: 'Remove', exact: true }).click();
+  await settings.getByText(/Its projects aren't touched/).waitFor();
   await shot(page, 'spaces-8-remove.png');
-  await ask.getByRole('button', { name: 'Remove' }).click();
+  await settings.getByRole('button', { name: 'Remove Release' }).click();
   await title.filter({ hasText: 'Inbox' }).waitFor();
   assert.ok(!existsSync(dir));
   assert.equal((await list()).removed[0]?.name, 'Release');
@@ -220,12 +249,12 @@ test("phone: the menu is an action sheet with the Spaces and New Space…; a Spa
   const ctx = await browser.newContext({ ...devices['iPhone 13'] });
   const page = await ctx.newPage();
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  await page.locator('button.title-pick').click();
+  await page.locator('button.title-pick').tap();
   const sheet = page.getByRole('menu', { name: 'Show sessions from' });
   await sheet.getByRole('menuitemradio', { name: /Release/ }).waitFor();
   await sheet.getByRole('menuitem', { name: 'New Space…' }).waitFor();
   await shot(page, 'spaces-9-phone-menu.png');
-  await sheet.getByRole('menuitemradio', { name: /Release/ }).click();
+  await sheet.getByRole('menuitemradio', { name: /Release/ }).tap();
   await page.locator('button.title-pick', { hasText: 'Release' }).waitFor();
   // The switch near the top, the sessions right under it; the Space's things in its menu.
   const tabs = page.getByRole('tablist', { name: 'Release: sessions or notes' });
@@ -234,13 +263,34 @@ test("phone: the menu is an action sheet with the Spaces and New Space…; a Spa
   assert.ok(box && box.y + box.height < 844 * 0.4, `Sessions · Notes near the top (${box?.y})`);
   assert.equal(await page.locator('.space-chief-strip').count(), 0, 'no Chief card without a Chief');
   await shot(page, 'spaces-10-phone-portal.png');
-  await page.getByRole('button', { name: 'Release Space' }).click();
+  await page.getByRole('button', { name: 'Release Space' }).tap();
   const spaceSheet = page.getByRole('menu', { name: 'Release Space' });
   for (const name of ['Files', 'Start Chief of Staff…', 'Space settings…']) await spaceSheet.getByRole('menuitem', { name }).waitFor();
   await shot(page, 'spaces-11-phone-space-menu.png');
-  await spaceSheet.getByRole('menuitem', { name: 'Files' }).click();
+  await spaceSheet.getByRole('menuitem', { name: 'Files' }).tap();
   await page.locator('dialog.space-tool-sheet[open]').waitFor();
   await shot(page, 'spaces-12-phone-files.png');
+  await page.locator('dialog.space-tool-sheet[open]').getByRole('button', { name: 'Close' }).tap();
+  await page.locator('dialog.space-tool-sheet[open]').waitFor({ state: 'detached' });
+  // A menu opened in a sheet is over it, and can be pressed.
+  await page.getByRole('button', { name: 'Release Space' }).tap();
+  await spaceSheet.getByRole('menuitem', { name: 'Tasks' }).tap();
+  const tasks = page.locator('dialog.space-tool-sheet[open]');
+  await tasks.getByRole('textbox', { name: 'New task title' }).fill('Read the notes');
+  await tasks.getByRole('button', { name: 'Add task' }).tap();
+  await tasks.getByRole('button', { name: 'Read the notes: To do' }).tap();
+  await shot(page, 'spaces-13-phone-task-state.png');
+  await page.getByRole('menuitemradio', { name: 'Done' }).tap();
+  await tasks.getByRole('button', { name: 'Read the notes: Done' }).tap();
+  await page.getByRole('menuitem', { name: 'Delete' }).tap();
+  await tasks.locator('.space-task-row').waitFor({ state: 'detached' });
+  // A long name without a space wraps: what you can do to the task stays on the screen.
+  const long = 'quarterly-customer-migration-rehearsal-for-every-region-2026';
+  await tasks.getByRole('textbox', { name: 'New task title' }).fill(long);
+  await tasks.getByRole('button', { name: 'Add task' }).tap();
+  const state = (await tasks.getByRole('button', { name: `${long}: To do` }).boundingBox())!;
+  assert.ok(state.x >= 0 && state.x + state.width <= 390, `its state is in view (${state.x}+${state.width})`);
+  assert.equal(await tasks.locator('.space-tool-body').evaluate((e) => e.scrollWidth - e.clientWidth), 0, 'nothing to scroll sideways');
   await ctx.close();
 });
 

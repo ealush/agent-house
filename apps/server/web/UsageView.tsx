@@ -348,7 +348,7 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
   const slot = (W - pad.left - pad.right) / days;
   const bar = Math.max(2, Math.min(18, slot - 2));
   const y = (v: number) => pad.top + (H - pad.top - pad.bottom) * (1 - v / max);
-  // The day read: the one pointed at, else the last.
+  // The day read: the one pointed at or picked; the slider's value is the last until then.
   const read = hover ?? days - 1;
   const shown = series[read];
   const say = (s: (typeof series)[number]) =>
@@ -364,7 +364,7 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
     <figure className="usage-chart" ref={box}>
       {/* The slider says its value itself (aria-valuetext): the readout is for the eye. */}
       <figcaption className={`usage-tip ${W < 600 ? 'two' : ''}`} aria-hidden>
-        {W < 600 ? say(shown).split(' · in ').map((x, i) => <span key={i}>{i ? `in ${x}` : x}</span>) : say(shown)}
+        {hover === null ? null : W < 600 ? say(shown).split(' · in ').map((x, i) => <span key={i}>{i ? `in ${x}` : x}</span>) : say(shown)}
       </figcaption>
       <span className="usage-top" aria-hidden>
         {short(max)}

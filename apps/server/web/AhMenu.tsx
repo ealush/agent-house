@@ -67,6 +67,10 @@ export type MenuEntry =
       radio?: boolean;
     };
 
+/** What takes something away stands apart, below a line: a list's own order puts it last. */
+export const dangerApart = (items: MenuAction[]): MenuEntry[] =>
+  items.flatMap((it, i) => (i > 0 && it.danger && !items[i - 1].danger ? [{ separator: true as const, id: `apart-${it.id}` }, it] : [it]));
+
 export type AhMenuProps = {
   /** The menu's name (its button's, usually). */
   label: string;

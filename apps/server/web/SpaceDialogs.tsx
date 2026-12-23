@@ -36,12 +36,15 @@ function useKnownProjects(client: HostApi, extra: string[], root: string, on: bo
  */
 export function ProjectsPicker({ value, known, onChange, disabled }: { value: string[]; known: string[]; onChange: (projects: string[]) => void; disabled?: boolean }) {
   const [typed, setTyped] = useState('');
+  // A folder that isn't in the list is typed: its field comes when it's asked for, or there's no list.
+  const [typing, setTyping] = useState(false);
   const offer = known.filter((p) => !value.includes(p));
   const add = (p: string) => {
     const clean = p.trim().replace(/\/+$/, '');
     if (!clean || value.includes(clean)) return;
     onChange([...value, clean]);
     setTyped('');
+    setTyping(false);
   };
   return (
     <div className="space-projects">
@@ -63,33 +66,39 @@ export function ProjectsPicker({ value, known, onChange, disabled }: { value: st
       )}
       <div className="space-project-add">
         {offer.length > 0 && (
-          <select value="" disabled={disabled} aria-label="Attach a project" onChange={(e) => e.target.value && add(e.target.value)}>
+          <select value="" disabled={disabled} aria-label="Attach a project" onChange={(e) => (e.target.value === 'folder' ? setTyping(true) : e.target.value && add(e.target.value))}>
             <option value="">Attach a project…</option>
             {offer.map((p) => (
               <option key={p} value={p}>
                 {projectName(p)} — {p}
               </option>
             ))}
+            <option value="folder">Another folder…</option>
           </select>
         )}
-        <input
-          value={typed}
-          disabled={disabled}
-          onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              add(typed);
-            }
-          }}
-          placeholder="or a folder: ~/code/app"
-          aria-label="Attach a folder by its path"
-          autoCapitalize="off"
-          spellCheck={false}
-        />
-        <button type="button" className="btn small" disabled={disabled || !/^(~|\/)/.test(typed.trim())} onClick={() => add(typed)}>
-          Attach
-        </button>
+        {(typing || offer.length === 0) && (
+          <>
+            <input
+              autoFocus={typing}
+              value={typed}
+              disabled={disabled}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  add(typed);
+                }
+              }}
+              placeholder="Its folder: ~/code/app"
+              aria-label="Attach a folder by its path"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+            <button type="button" className="btn small" disabled={disabled || !/^(~|\/)/.test(typed.trim())} onClick={() => add(typed)}>
+              Attach
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -254,7 +263,27 @@ function MemoryRow({ file, onSave, onDelete }: { file: MemoryFile; onSave: (text
   );
 }
 
-/** A Space's settings: what it is, its preferences and memory (all Space kinds on spaces >= 2), Remove. */
+type SettingsPage = 'preferences' | 'memory' | 'remove';
+const PAGE_TITLE: Record<SettingsPage, string> = { preferences: 'Preferences', memory: 'Memory', remove: 'Remove' };
+
+/** What opens a page of the dialog: its name, a word about what's in it. */
+function PageRow({ page, sub, onOpen }: { page: SettingsPage; sub?: string; onOpen: (p: SettingsPage) => void }) {
+  return (
+    <li>
+      <button type="button" data-page={page} onClick={() => onOpen(page)}>
+        <span className="name">{PAGE_TITLE[page]}</span>
+        {sub && <span className="sub">{sub}</span>}
+        <Icon name="chevron-right" size={16} />
+      </button>
+    </li>
+  );
+}
+
+/**
+ * A Space's settings: its name and projects, and a page each for its preferences, its memory (all
+ * Space kinds on spaces >= 2) and Remove. The pages stay drawn, so what's typed in one is kept
+ * while you look at another.
+ */
 export function SpaceSettingsDialog({
   client,
   host,
@@ -297,7 +326,22 @@ export function SpaceSettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState<SettingsPage | null>(null);
+  const from = useRef<SettingsPage | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
+  // The way back is under the keyboard on a page, and the row it came from after it.
+  useEffect(() => {
+    const was = from.current;
+    from.current = page;
+    if (page === was) return;
+    dialog.current?.scrollTo(0, 0);
+    const to = page ? '.sheet-back, .space-back' : `[data-page="${was}"]`;
+    [...(dialog.current?.querySelectorAll<HTMLElement>(to) ?? [])].find((e) => e.offsetParent)?.focus();
+  }, [page]);
+  const open = (p: SettingsPage | null) => {
+    setError(null);
+    setPage(p);
+  };
   const loadMemory = () =>
     client
       .spaceMemory(space.name)
@@ -352,22 +396,28 @@ export function SpaceSettingsDialog({
   }
 
   async function remove() {
-    if (!(await askConfirm({ title: `Remove ${space.name}?`, body: removalText(space), confirm: 'Remove', danger: true }))) return;
+    setBusy(true);
     await run(async () => {
       await client.removeSpace(space.name);
       onRemoved();
     });
+    setBusy(false);
   }
 
   const name = newFile.trim().replace(/\.md$/i, '');
   return (
-    <dialog ref={dialog} className="dialog space-dialog space-settings-dialog" {...dialogProps}>
-      <SheetBar onClose={dismiss} />
+    <dialog ref={dialog} className="dialog space-dialog space-settings-dialog" data-page={page ?? undefined} {...dialogProps}>
+      <SheetBar onClose={dismiss} title={page ? PAGE_TITLE[page] : undefined} onBack={page ? () => open(null) : undefined} backLabel={space.name} />
       <div className="space-settings">
         <header className="ns-head">
-          <h2>{space.name}</h2>
+          {page && (
+            <button type="button" className="icon-btn space-back" onClick={() => open(null)} aria-label={`Back to ${space.name}`}>
+              <Icon name="back" size={18} />
+            </button>
+          )}
+          <h2>{page ? PAGE_TITLE[page] : space.name}</h2>
         </header>
-        <p className="hint">
+        {!page && <p className="hint">
           {attachable ? 'Space' : KIND_LABEL[space.kind]}
           {multiHost ? ` on ${host}` : ''}
           {space.path ? (
@@ -379,12 +429,11 @@ export function SpaceSettingsDialog({
           ) : null}
           {' · '}
           {space.live === 1 ? '1 session running' : `${space.live} sessions running`}
-          {' · '}
-          {space.conversations === 1 ? '1 conversation' : `${space.conversations} conversations`}
-        </p>
+          {space.conversations > 0 && (space.conversations === 1 ? ' · 1 conversation' : ` · ${space.conversations} conversations`)}
+        </p>}
         {error && <p className="form-error" role="alert">{error}</p>}
 
-        {onRenamed && (
+        {!page && onRenamed && (
           <form
             className="inline-form space-section space-rename"
             onSubmit={(e) => {
@@ -406,11 +455,11 @@ export function SpaceSettingsDialog({
           </form>
         )}
 
-        {attachable && (
+        {!page && attachable && (
           <section className="space-section">
             <h3>Projects</h3>
             <p className="hint">
-              Their sessions are in {space.name}. A project is in one Space: attached here, it leaves the other.
+              A project is in one Space: attached here, it leaves the other.
             </p>
             <div className="field">
               <ProjectsPicker value={projects} known={known} onChange={(next) => void saveProjects(next)} disabled={busy} />
@@ -418,10 +467,17 @@ export function SpaceSettingsDialog({
           </section>
         )}
 
+        {!page && (
+          <ul className="space-pages">
+            {hasContext && <PageRow page="preferences" onOpen={open} sub={prefs && prefs.text !== prefs.saved ? 'Not saved' : undefined} />}
+            {hasContext && <PageRow page="memory" onOpen={open} sub={memory ? (memory.length === 1 ? '1 file' : `${memory.length} files`) : undefined} />}
+            <PageRow page="remove" onOpen={open} />
+          </ul>
+        )}
+
         {hasContext ? (
           <>
-            <section className="space-section">
-              <h3>Preferences</h3>
+            <section className="space-section" hidden={page !== 'preferences'}>
               <p className="hint">
                 Every agent here reads this first, a running one from its next conversation.{!plain && ' It stays out of your Git repository.'}
               </p>
@@ -441,8 +497,7 @@ export function SpaceSettingsDialog({
                 !error && <Loading />
               )}
             </section>
-            <section className="space-section">
-              <h3>Memory</h3>
+            <section className="space-section" hidden={page !== 'memory'}>
               <p className="hint">
                 What agents here keep for one another, from one conversation to the next.
               </p>
@@ -494,7 +549,7 @@ export function SpaceSettingsDialog({
               </form>
             </section>
           </>
-        ) : (
+        ) : !page && (
           <p className="note">
             <span>
               {space.kind === 'repo'
@@ -504,12 +559,11 @@ export function SpaceSettingsDialog({
           </p>
         )}
 
-        <section className="space-section">
-          <h3>Remove</h3>
+        <section className="space-section" hidden={page !== 'remove'}>
           <p className="hint">{space.live > 0 && !attachable ? `End its ${space.live === 1 ? 'session' : `${space.live} sessions`} first.` : removalText(space)}</p>
           <div className="actions">
-            <button type="button" className="btn danger" disabled={space.live > 0 && !attachable} onClick={() => void remove()}>
-              Remove Space…
+            <button type="button" className="btn danger" disabled={busy || (space.live > 0 && !attachable)} onClick={() => void remove()}>
+              <span className="ellipsis">Remove {space.name}</span>
             </button>
           </div>
         </section>

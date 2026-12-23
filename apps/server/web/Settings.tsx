@@ -19,7 +19,7 @@ import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
 import { PageHead } from './PageHead.tsx';
 import { GROUPS, openSection, placeSettingsScroll, sectionHash, sectionsOf, useSectionPart, type Section } from './settingsMenu.ts';
-import { getMode, getPalette } from './theme.ts';
+import { getMode, themeInUse } from './theme.ts';
 
 /**
  * `phone`: iOS Settings' shape. Bare #settings is the list of sections, grouped and
@@ -69,7 +69,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
         <div className="settings-content">
           {section === 'security' && <Security onLocked={onLocked} />}
           {section === 'hosts' && state && <HostsPanel state={state} />}
-          {section === 'appearance' && <AppearancePanel narrow={phone} />}
+          {section === 'appearance' && <AppearancePanel narrow={phone} host={!!state?.omarchy} />}
           {section === 'shortcuts' && <ShortcutsPanel />}
           {section === 'notifications' && (
             <div className="sec-card">
@@ -123,7 +123,7 @@ function SettingsList({ sections }: { sections: ReturnType<typeof sectionsOf> })
                     <Icon name={s.icon} size={16} />
                   </span>
                   <span className="ios-label">{s.label}</span>
-                  {s.id === 'appearance' && <span className="ios-value">{theme === 'palette' ? getPalette()?.name : theme[0].toUpperCase() + theme.slice(1)}</span>}
+                  {s.id === 'appearance' && <span className="ios-value">{themeInUse(theme).name}</span>}
                   <span className="ios-chevron" aria-hidden>
                     <Icon name="back" size={16} />
                   </span>

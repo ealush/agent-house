@@ -189,6 +189,14 @@ export function getPalette(): BuiltinPalette | null {
   return palette;
 }
 
+/** Which of Appearance's themes is marked: ah's own by its mode, the host's, or a palette by its id. A palette nobody can read is ah's own, as it paints. */
+export function themeInUse(mode: ThemeMode): { id: string; name: string } {
+  if (mode === 'palette' && palette) return { id: palette.id, name: palette.name };
+  if (mode === 'omarchy') return { id: mode, name: 'Omarchy' };
+  const own = mode === 'palette' ? 'system' : mode;
+  return { id: own, name: `Agent House · ${own[0].toUpperCase()}${own.slice(1)}` };
+}
+
 /** xterm's palette right now: Omarchy's while following it, else ah's own. */
 export function terminalTheme(): Record<string, string> {
   if (cachedMode === 'omarchy' && omarchy) return omarchyTerminal(omarchy);

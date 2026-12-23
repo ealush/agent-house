@@ -5,6 +5,7 @@ import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';
 import { copyText } from './selection.ts';
 import { SettingRow } from './SettingRow.tsx';
+import { inARow, whose } from './auditRuns.ts';
 
 const sec = (ms: number) => Math.floor(ms / 1000);
 
@@ -274,9 +275,16 @@ export function Security({ onLocked }: { onLocked: () => void }) {
         ) : (
           <>
             <p className="hint">Another phone, tablet or computer signs in once with a setup code. Passkeys synced through iCloud or Google work without one.</p>
-            <button className="btn" onClick={() => void issueCode()}>
-              Create setup code
-            </button>
+            <div className="setup-code">
+              <button className="btn" onClick={() => void issueCode()}>
+                Create setup code
+              </button>
+              {o && !address && (
+                <p className="hint">
+                  Other devices can't reach ah yet. On the host, run <code>node bin/ah.js setup tailscale</code> once.
+                </p>
+              )}
+            </div>
           </>
         )}
         {address ? (
@@ -299,7 +307,8 @@ export function Security({ onLocked }: { onLocked: () => void }) {
             </button>
           </div>
         ) : (
-          o && (
+          o &&
+          code && (
             <p className="hint">
               Other devices can't reach ah yet. On the host, run <code>node bin/ah.js setup tailscale</code> once.
             </p>
@@ -397,7 +406,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       <section className="sec-card">
         <h2>Other ways in</h2>
         {o && !o.passkeys.length && (
-          <SettingRow name="Passkeys" sub={pk.ok ? 'None yet' : pk.why} />
+          <SettingRow name="Passkeys" sub={pk.ok ? 'None yet' : (pk.here ?? pk.why)} />
         )}
         {o && !o.tokens.length && !made && (
           <SettingRow name="API tokens" sub="For scripts and tools that call this host’s API">
@@ -421,19 +430,19 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       <section className="sec-card">
       <h2>Recent activity</h2>
       <ul className="rows audit">
-        {(all ? o?.audit : o?.audit.slice(0, 6))?.map((a, i) => (
+        {(all ? o?.audit.map((a) => ({ a, n: 1 })) : inARow(o?.audit ?? []).slice(0, 3))?.map(({ a, n }, i) => (
           <li key={i} className="sec-row">
             <span className={`stack ${a.event === 'auth.failed' ? 'bad' : ''}`}>
               <span className="name">{eventText(a.event)}</span>
-              <span className="sub">{[a.device, a.label, a.via, a.reason, a.from, a.by].filter(Boolean).join(' · ')}</span>
+              <span className="sub">{[whose(a), n > 1 && `${n} times`].filter(Boolean).join(' · ')}</span>
             </span>
             <span className="when">{age(sec(Date.parse(a.at)))}</span>
           </li>
         ))}
       </ul>
       {o && !o.audit.length && <p className="hint">Sign-ins, failures and session actions show here.</p>}
-      {o && !all && o.audit.length > 6 && (
-        <button className="btn ghost" onClick={() => setAll(true)}>
+      {o && !all && o.audit.length > inARow(o.audit).slice(0, 3).length && (
+        <button className="btn ghost audit-all" onClick={() => setAll(true)}>
           Show all {o.audit.length}
         </button>
       )}

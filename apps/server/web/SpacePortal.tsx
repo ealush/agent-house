@@ -711,6 +711,33 @@ function SpaceFilesPane({
   );
 }
 
+/** Where a task stands: a word you can press, for the other states and Delete. */
+function TaskState({ task, onStatus, onDelete }: { task: FleetTask; onStatus: (s: FleetTaskStatus) => void; onDelete: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const now = TASK_STATUSES.find((s) => s.id === task.status)?.label ?? task.status;
+  return (
+    <>
+      <button ref={button} type="button" className="btn ghost small task-state" aria-haspopup="menu" aria-expanded={open} aria-label={`${task.title}: ${now}`} onClick={() => setOpen(!open)}>
+        {now}
+        <Icon name="chevron-down" size={14} />
+      </button>
+      <AhMenu
+        label={task.title}
+        trigger={button}
+        open={open}
+        onOpenChange={setOpen}
+        sheet={!!button.current?.closest('.narrow')}
+        items={[
+          { section: '', id: 'state', label: 'State', radio: true, items: TASK_STATUSES.map((s) => ({ id: s.id, label: s.label, checked: s.id === task.status, onAction: () => onStatus(s.id) })) },
+          { separator: true, id: 'apart' },
+          { id: 'delete', label: 'Delete', danger: true, onAction: onDelete },
+        ]}
+      />
+    </>
+  );
+}
+
 /** Space-scoped fleet task ledger. */
 function SpaceTasksPane({
   spaceName,
@@ -735,6 +762,9 @@ function SpaceTasksPane({
   const [priority, setPriority] = useState(2);
   const [assignedUid, setAssignedUid] = useState('');
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  // At rest it's one field: how urgent and whose come with something to say it about.
+  const writing = !!title.trim();
 
   async function addTask(e: React.FormEvent) {
     e.preventDefault();
@@ -748,6 +778,10 @@ function SpaceTasksPane({
         ...(assignedUid ? { assignedUid } : {}),
       });
       setTitle('');
+      setPriority(2);
+      setAssignedUid('');
+      // The button pressed goes with the text; the next task starts where this one did.
+      field.current?.focus();
       onChanged();
     } catch (err) {
       toast(errorText(err));
@@ -779,26 +813,30 @@ function SpaceTasksPane({
       {error && <p className="err">{error}</p>}
       <form className="inline-form space-task-form" onSubmit={(e) => void addTask(e)}>
         <input
+          ref={field}
           className="space-input"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          enterKeyHint="done"
           placeholder={`Add a task for ${spaceName}…`}
           aria-label="New task title"
           maxLength={200}
         />
-        <select
-          className="space-select"
-          value={priority}
-          onChange={(e) => setPriority(Number(e.target.value))}
-          aria-label="Task priority"
-        >
-          {PRIORITIES.map((p) => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-        {sessions.length > 0 && (
+        {writing && (
+          <select
+            className="space-select"
+            value={priority}
+            onChange={(e) => setPriority(Number(e.target.value))}
+            aria-label="Task priority"
+          >
+            {PRIORITIES.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        )}
+        {writing && sessions.length > 0 && (
           <select className="space-select" value={assignedUid} onChange={(e) => setAssignedUid(e.target.value)} aria-label="Assign to session">
             <option value="">Unassigned</option>
             {sessions.map((w) => (
@@ -808,9 +846,11 @@ function SpaceTasksPane({
             ))}
           </select>
         )}
-        <button type="submit" className="btn primary small" disabled={busy || !title.trim()}>
-          Add task
-        </button>
+        {writing && (
+          <button type="submit" className="btn small" disabled={busy}>
+            Add task
+          </button>
+        )}
       </form>
 
       {!loaded ? (
@@ -825,7 +865,7 @@ function SpaceTasksPane({
             return (
               <li key={t.id} className={`space-task-row${done ? ' is-done' : ''}`}>
                 <span className="space-task-info">
-                  <span className="name" title={t.id}>
+                  <span className="name" dir="auto" title={t.id}>
                     {t.title}
                   </span>
                   {t.description && <span className="space-task-desc">{t.description}</span>}
@@ -845,29 +885,13 @@ function SpaceTasksPane({
                     ) : t.assignedUid ? (
                       'A session that has ended'
                     ) : (
-                      'Nobody has it yet'
+                      'Unassigned'
                     )}
                     {t.lastVerify && ` · Verify ${t.lastVerify.ok ? '✓' : `✗ (${t.lastVerify.exitCode})`}`}
                     {t.result && ` · ${t.result}`}
                   </span>
                 </span>
-                <div className="space-task-controls">
-                  <select
-                    className="space-select task-status-select"
-                    value={t.status}
-                    aria-label={`Status for ${t.title}`}
-                    onChange={(e) => void setStatus(t, e.target.value as FleetTaskStatus)}
-                  >
-                    {TASK_STATUSES.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                  <button type="button" className="icon-btn small" aria-label={`Delete ${t.title}`} onClick={() => void remove(t)}>
-                    <Icon name="trash" size={14} />
-                  </button>
-                </div>
+                <TaskState task={t} onStatus={(s) => void setStatus(t, s)} onDelete={() => void remove(t)} />
               </li>
             );
           })}

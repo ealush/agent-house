@@ -14,7 +14,7 @@ import { getMode, setThemeMode, type ThemeMode } from './theme.ts';
 // In the order people come for them: what this device keeps, then what the host does for every
 // device. The desktop's list, the phone's and the palette's are all this one.
 export const SECTIONS = [
-  { id: 'appearance', group: 'This device', label: 'Appearance', icon: 'view', detail: 'Theme, palettes, pictures and the sidebar' },
+  { id: 'appearance', group: 'This device', label: 'Appearance', icon: 'view', detail: 'Theme, pictures and the sidebar' },
   { id: 'notifications', group: 'This device', label: 'Notifications', icon: 'bell', detail: 'Push alerts on this device' },
   { id: 'shortcuts', group: 'This device', label: 'Shortcuts', icon: 'keyboard', detail: 'Every key, and changing one' },
   { id: 'agents', group: 'This host', label: 'Agents', icon: 'model', detail: 'Which agents New session offers' },

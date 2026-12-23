@@ -238,7 +238,8 @@ for (const reduce of [false, true]) {
     });
     const page = await ctx.newPage();
     await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
-    await page.getByRole('radiogroup', { name: 'Appearance' }).getByRole('radio', { name: 'Dark', exact: true }).click();
+    await page.getByRole('button', { name: /^Theme: / }).click();
+    await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark', exact: true }).click();
     await until(() => page.evaluate(() => document.documentElement.dataset.theme === 'dark'), 3000, 'dark');
     assert.equal(await page.evaluate(() => (window as unknown as { transitions: number }).transitions), reduce ? 0 : 1);
     await ctx.close();

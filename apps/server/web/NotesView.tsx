@@ -4,7 +4,7 @@ import { age } from './agents.ts';
 import { askConfirm } from './ask.tsx';
 import { HANDOFF_MAX, fileNameFor } from './NoteActions.tsx';
 import { FileUnder, HandToSession, SaveAsFile } from './NoteSheets.tsx';
-import { AhMenu, type MenuEntry } from './AhMenu.tsx';
+import { AhMenu, dangerApart, type MenuEntry } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { NotePreview, NoteText, useNoteFiles, type NoteTextHandle } from './NoteText.tsx';
 import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.ts';
@@ -169,7 +169,7 @@ export function NoteRow({ note, book, state, on, onOpen, press, menu }: { note: 
           <button ref={more} type="button" className="icon-btn small" aria-label={`${noteTitle(note)}: more`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
             <Icon name="more" size={16} />
           </button>
-          <AhMenu label={noteTitle(note)} trigger={more} returnFocus={main} open={open} onOpenChange={setOpen} items={open ? menu().map((it) => ({ id: it.label, label: it.label, icon: it.icon && <Icon name={it.icon} size={16} />, danger: it.danger, onAction: it.run })) : []} />
+          <AhMenu label={noteTitle(note)} trigger={more} returnFocus={main} open={open} onOpenChange={setOpen} items={open ? dangerApart(menu().map((it) => ({ id: it.label, label: it.label, icon: it.icon && <Icon name={it.icon} size={16} />, danger: it.danger, onAction: it.run }))) : []} />
         </span>
       )}
     </div>
@@ -446,7 +446,6 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
             ...(onOpenAsPane ? [{ label: 'Open as new pane', icon: 'pane', run: onOpenAsPane } satisfies MenuItem, null] : []),
             ...(extra.length ? [...extra, null] : []),
             ...(titled ? [] : [{ label: 'Add title', icon: 'edit', run: addTitle } satisfies MenuItem, null]),
-            { label: 'Send to an agent…', icon: 'send', off: !ready, run: () => setSheet('send') },
             { label: "Put in a session's box…", icon: 'reply', off: !ready, run: () => setSheet('box') },
             { label: 'Start a session from this…', icon: 'plus', off: !ready, run: () => void startSession() },
             null,
@@ -464,6 +463,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
                 if (copy) onOpen(copy.id);
               },
             },
+            null,
             { label: 'Delete', icon: 'trash', danger: true, run: () => void remove() },
           ]}
         />

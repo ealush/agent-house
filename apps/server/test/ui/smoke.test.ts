@@ -697,21 +697,21 @@ test('desktop: New session right after opening a session keeps the keyboard', { 
 test('desktop: the arrows step through a segmented control and pick, as on a Mac', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx, '#settings/appearance');
-  const group = page.getByRole('radiogroup', { name: 'Appearance' });
+  const group = page.getByRole('radiogroup', { name: 'Order sessions' });
   await group.getByRole('radio').first().focus();
-  // The theme lands a frame later, inside its cross-fade (Appearance.tsx): read once it has.
   const picked = (want: string) => until(async () => (await group.evaluate((g) => g.querySelector('[aria-checked="true"]')?.textContent?.trim())) === want && want, 3000, `${want} picked`);
   const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
   await page.keyboard.press('ArrowRight');
-  await picked('Dark');
-  assert.equal(await focused(), 'Dark');
+  await picked('Your latest message');
+  assert.equal(await focused(), 'Your latest message');
   await page.keyboard.press('End');
-  await picked((await focused())!);
+  assert.equal(await focused(), 'As arranged');
+  await picked('As arranged');
   await page.keyboard.press('Home');
-  await picked('System');
+  await picked('Latest message');
   // A single row: ↓ steps forward, as a radio group's arrows do.
   await page.keyboard.press('ArrowDown');
-  await picked('Dark');
+  await picked('Your latest message');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1285,7 +1285,8 @@ test('no control is smaller than 28px under a pointer, or 32px under a finger', 
 test('phone: a finger slides along a segmented control to pick, and a tap still taps', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
   const { page, errors } = await open(ctx, '#settings/appearance');
-  const strip = page.getByRole('radiogroup', { name: 'Appearance' });
+  await page.getByRole('button', { name: /^Theme: / }).tap();
+  const strip = page.getByRole('group', { name: 'Agent House' });
   await strip.waitFor();
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
   await page.waitForTimeout(300);
