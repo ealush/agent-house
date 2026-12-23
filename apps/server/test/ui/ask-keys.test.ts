@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -184,6 +185,30 @@ test('a click answers what has stood under it, at once, each time; so does a scr
   assert.deepEqual(answers(), ['1:1', '2:2', '3:1']);
   await page.context().close();
 });
+
+// Escape gives the keyboard back at once, on the very answer it was on (web/letGo.ts): sooner than you can see it.
+for (const [what, key, plain] of [['Enter', 'Enter'], ['Space', ' '], ['1', '1'], ['Enter on a plain Approve under the terminal', 'Enter', true]] as [string, string, boolean?][])
+  test(`${what} pressed right after Escape on a dialog isn't an answer; pressed after a pause, it is`, { skip, timeout: 60_000 }, async () => {
+    const { page, answers } = await asking(`zz-escape-${plain ? 'plain' : what}`, plain ? { view: 'terminal', plain } : {});
+    const yes = plain ? page.locator('.ask-banner').getByRole('button', { name: 'Approve' }) : on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await yes.focus();
+    await page.keyboard.press('Control+Shift+P');
+    const dialog = page.locator('dialog.switcher[open]');
+    await dialog.waitFor();
+    await page.waitForTimeout(PAUSE_MS + 100);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(40);
+    assert.equal(await yes.evaluate((el) => el === document.activeElement), true, 'the keyboard is back on it');
+    await page.keyboard.press(key);
+    await dialog.waitFor({ state: 'detached' });
+    await page.waitForTimeout(PAUSE_MS + 200);
+    assert.deepEqual(answers(), [], 'not answered');
+    await page.keyboard.press(key);
+    await until(async () => answers().length > 0, 5000, 'the answer after a pause');
+    assert.equal(answers()[0], plain ? '1:' : '1:1');
+    await page.context().close();
+  });
 
 test('an answer names the request it was drawn for; refused because that one has gone, it says nothing', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-named');

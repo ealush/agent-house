@@ -62,6 +62,22 @@ let handling: number | null = null;
 /** When the keyboard lands somewhere: now, or, moved by a key being handled, at that key. */
 export const landing = (): number => handling ?? performance.now();
 
+/** When a dialog last gave the keyboard back that way. */
+let back = -Infinity;
+
+/**
+ * A dialog left by a key gives the keyboard back at once, sooner than you can see where it went (letGo.ts).
+ * What's pressed right after goes on with that key, which is older than where the keyboard lands: until a
+ * pause it answers nothing there. Say it before the keyboard goes back.
+ */
+export function left(): void {
+  back = landing();
+  began = back - 1;
+  last = performance.now();
+  by = 'key';
+  repeat = false;
+}
+
 /** The question a session is at: the host's fingerprint of it, else (an older host) its words. */
 const nameOf = (w: Pick<Win, 'ask' | 'askId'> | undefined) => (w?.ask ? (w.askId ?? JSON.stringify([w.ask.text, w.ask.options, w.ask.questions, w.ask.dialog?.question])) : null);
 
@@ -131,10 +147,11 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win): 
 
 /** For a plain Approve or Deny. The session works between two prompts, so its button goes and comes back
  *  new; a second Enter on that one would answer a prompt nobody read. Should a host ever go straight
- *  from one prompt to the next, the button would stay, and so would a key held on it. */
+ *  from one prompt to the next, the button would stay, and so would a key held on it. A dialog left by
+ *  Escape may put the keyboard back on it (`left`). */
 export function useMayAnswer(w: Pick<Win, 'ask' | 'askId'> | undefined): () => boolean {
   const shown = useAskShown(w);
-  return () => mayAnswer(shown);
+  return () => mayAnswer(shown, back);
 }
 
 /** Whether a message sent now would answer the question: one of its keys alone ("2", "y"), or any words
