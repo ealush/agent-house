@@ -25,7 +25,7 @@ struct JobsView: View {
                         Section {
                             ForEach(state.waiting, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model) }
                         } header: {
-                            AhSectionHeader(title: "Needs your decision", count: state.waiting.count)
+                            AhSectionHeader(title: "Needs you", count: state.waiting.count)
                         }
                     }
                     if !state.uncertain.isEmpty {
@@ -46,7 +46,7 @@ struct JobsView: View {
                     if !model.jobs.isEmpty {
                         Section {
                             ForEach(model.jobs) { job in
-                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? []) }
+                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? [], asked: state.waiting.contains { $0.id == job.id }) }
                                     // The whole row opens it, and says so under the pointer: no arrows on a Mac.
                                     .navigationLinkIndicatorVisibility(MacCheck.on ? .hidden : .automatic)
                                     .swipeActions(edge: .trailing) { swipes(job) }
@@ -168,6 +168,8 @@ struct JobRow: View {
     let jobs: [JobDTO]
     let presets: [PresetDTO]
     let machines: [ExecutionHostDTO]
+    /// Its question stands on the page already, over the list: a Mac's row doesn't repeat it.
+    var asked = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -190,9 +192,11 @@ struct JobRow: View {
             }
             Spacer(minLength: MacSpace.s)
             if job.state == "waiting" {
-                Text("Needs you").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.badge(.request).ink)
-                    .padding(.horizontal, MacSpace.s).padding(.vertical, 1)
-                    .background(theme.badge(.request).base, in: Capsule())
+                if !asked {
+                    Text("Needs you").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.badge(.request).ink)
+                        .padding(.horizontal, MacSpace.s).padding(.vertical, 1)
+                        .background(theme.badge(.request).base, in: Capsule())
+                }
             } else if job.state != "scheduled" {
                 Text(JobsModel.stateWord(job.state)).font(.ah(.caption).weight(.rests)).foregroundStyle(job.state == "failed" ? theme.danger : theme.muted)
             } else if let next = job.nextRunAt {

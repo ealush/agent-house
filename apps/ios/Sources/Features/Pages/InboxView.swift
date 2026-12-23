@@ -124,6 +124,22 @@ struct InboxView: View {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// The search in the page, a Mac's while its sidebar is hidden.
+    private var macSearchField: some View {
+        MacSearchField(scene: scene, focused: $searchFocused)
+            .padding(.horizontal, MacSpace.l)
+            .modifier(MacSearchPlace())
+            .id(InboxScroll.search)
+    }
+
+    private struct MacInboxBar: ViewModifier {
+        func body(content: Content) -> some View {
+            content.toolbar(.hidden, for: .navigationBar).scrollEdgeEffectHidden(true, for: .top)
+        }
+    }
+    #endif
+
     var body: some View {
         let project = scene.shownInboxProject
         let inbox = hub.inbox(narrow: scene.narrow, project: project)
@@ -159,10 +175,7 @@ struct InboxView: View {
                 // showed through the bar's glass whole.
                 if !phone && showsSearchField {
                     #if targetEnvironment(macCatalyst)
-                    MacSearchField(scene: scene, focused: $searchFocused)
-                        .padding(.horizontal, MacSpace.l)
-                        .modifier(MacSearchPlace())
-                        .id(InboxScroll.search)
+                    macSearchField
                     #else
                     FoldingSearch(fold: fold, height: searchRow, barEnd: barEnd) {
                         AhSearchField(text: $search.query.q, prompt: "Sessions, history, what was said", focused: $searchFocused, onCancel: searching ? { closeSearch() } : nil)
@@ -316,15 +329,17 @@ struct InboxView: View {
         .modifier(MacListColumn())
         #endif
         // Sections a short step apart: the grouped list's own gap kept the first session a
-        // screen's third down.
-        .listSectionSpacing(12)
+        // screen's third down. A Mac's search keeps its Inbox's step between groups.
+        .listSectionSpacing(MacCheck.on && searching ? MacSpace.xl : 12)
         // The search right under the bar: the grouped list's gap over its first section stood
         // between them.
         .contentMargins(.top, 0, for: .scrollContent)
         // The search tucked away: let go part way, it comes all the way out or goes back up.
         // A list that fits on the screen keeps it in sight: there's nothing to make room for.
         .onScrollGeometryChange(for: InboxScrollTop.self) { geometry in
-            InboxScrollTop(tucked: geometry.contentOffset.y + geometry.contentInsets.top, travel: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom - geometry.containerSize.height, barEnd: geometry.contentInsets.top)
+            let insets: EdgeInsets = geometry.contentInsets
+            let height: CGFloat = geometry.contentSize.height + insets.top + insets.bottom
+            return InboxScrollTop(tucked: geometry.contentOffset.y + insets.top, travel: height - geometry.containerSize.height, barEnd: insets.top)
         } action: { _, top in
             // Every frame of a scroll: only what changes is set, so nothing's drawn again for it.
             guard !phone else { return }
@@ -421,8 +436,7 @@ struct InboxView: View {
         #if targetEnvironment(macCatalyst)
         // The Mac's actions are on the title's line (MacWindowToolbar): no bar of the phone's
         // round buttons over the page, nor the band it took, nor the soft edge it fades under.
-        .toolbar(.hidden, for: .navigationBar)
-        .scrollEdgeEffectHidden(true, for: .top)
+        .modifier(MacInboxBar())
         #endif
         .toolbar {
             // Bar glyphs in the label color; only the primary action (New) carries the tint, in
@@ -1996,10 +2010,11 @@ struct SearchResults: View {
     @State private var allHistory = false
 
     /// Where and when: the project (the folder's name), how long ago, and the host when
-    /// there's more than one.
-    private func searchMeta(_ hit: SearchHit, live: SessionRow?) -> String {
+    /// there's more than one. The time is as short as the rows' over it ("20m"); `spoken`, in full.
+    private func searchMeta(_ hit: SearchHit, live: SessionRow?, spoken: Bool = false) -> String {
         let project = live?.dto.project ?? (hit.cwd as NSString).lastPathComponent
-        let when = hit.at > 0 ? Date(timeIntervalSince1970: hit.at / 1000).formatted(.relative(presentation: .named)) : nil
+        let at = hit.at / 1000
+        let when = hit.at <= 0 ? nil : spoken ? Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)) : ElapsedWords.short(since: at, now: Date().timeIntervalSince1970)
         let host = (scene.hub?.multiHost ?? false) || hit.hostId != nil ? hit.host : nil
         return [project, when, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -2015,6 +2030,7 @@ struct SearchResults: View {
                     HStack(spacing: 6) {
                         Text(live?.title ?? hit.title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
                         Text([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live)].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                            .accessibilityLabel([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live, spoken: true)].compactMap { $0 }.joined(separator: " · "))
                     }
                     .lineLimit(1)
                     ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
@@ -2098,6 +2114,15 @@ struct SearchResults: View {
         if model.query.from != nil { on.append((SearchSince(from: model.query.from).label, { model.query.from = nil })) }
         if let host = model.query.host { on.append((host, { model.query.host = nil })) }
         return on
+    }
+
+    /// The filters' row. On a Mac it's a section of its own, a short step over the first group:
+    /// the groups' step there pushed the first one down.
+    private struct Narrowing<Row: View>: View {
+        @ViewBuilder let row: Row
+        var body: some View {
+            if MacCheck.on { Section { row }.listSectionSpacing(12) } else { row }
+        }
     }
 
     /// A group of results under its name. On a Mac the name is a line of the list, over the rows'
@@ -2222,6 +2247,19 @@ struct SearchResults: View {
         }
     }
 
+    private static let filterInsets: EdgeInsets = MacCheck.on ? EdgeInsets() : EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+
+    /// The results' keys as they stand on the page, for ↑ and ↓. A step at a time, its types
+    /// written down: in one expression it took Xcode 26 too long to check.
+    private static func order(live: [SessionRow], notes: [NotesModel.Summary], past: [HistoryRow], found: Int) -> [String] {
+        var order: [String] = []
+        for row in live { order.append(row.key) }
+        for note in notes { order.append(note.key) }
+        for item in past { order.append(item.id) }
+        for index in 0..<found { order.append(SearchModel.key(ofHit: index)) }
+        return order
+    }
+
     /// A past conversation's rows shown while words are typed, before Show All: what the
     /// index found stays in sight under them.
     private static let historyWhileTyping = 5
@@ -2248,6 +2286,7 @@ struct SearchResults: View {
                         }
                     }
                     Text(searchMeta(hit, live: live)).font(.ah(.caption2)).foregroundStyle(theme.faint).lineLimit(1)
+                        .accessibilityLabel(searchMeta(hit, live: live, spoken: true))
                 }
             }
             .padding(.vertical, 4)
@@ -2267,20 +2306,21 @@ struct SearchResults: View {
         let found = model.response?.results ?? []
         // Notes are this device's: found here, offline too.
         let notes = typed.isEmpty ? [] : scene.notes.search(typed, limit: 8)
+        let order: [String] = Self.order(live: live, notes: notes, past: shownPast, found: found.count)
         Group {
             // Who said it, when, where, what state: in the page, always in reach (in the bar they hid
             // behind the search field). When and where narrow the lists too; who said it, what was
             // said; the status, the lists alone.
-            narrowing
+            Narrowing { narrowing }
                 .listRowBackground(Color.clear)
-                .listRowInsets(MacCheck.on ? EdgeInsets() : EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowInsets(Self.filterInsets)
                 .listRowSeparator(.hidden)
                 // New words: History's first rows again, not all of it.
                 .onChange(of: model.query.q) { _, _ in
                     allHistory = false
                     model.moved = nil
                 }
-                .onChange(of: live.map(\.key) + notes.map(\.key) + shownPast.map(\.id) + found.indices.map(SearchModel.key), initial: true) { _, order in model.order = order }
+                .onChange(of: order, initial: true) { _, order in model.order = order }
             // Up top, where the eye is: under a page of the last query's results it went unseen.
             if let error = model.error { Banner(text: error, tone: .error, action: ("Retry", { model.search(debounce: .zero) })).listRowBackground(Color.clear) }
             if let hub = scene.hub, !live.isEmpty {

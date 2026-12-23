@@ -498,7 +498,8 @@ struct MacInboxRow: View {
                 if row.word != .working {
                     Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize()
                 }
-                MacStatusMark(row: row)
+                // Nothing to mark, nothing there: the time ends where the others' marks do.
+                if row.word != .idle { MacStatusMark(row: row) }
             }
             .padding(.horizontal, MacSpace.l)
             .frame(minHeight: said == nil ? 36 : 48)

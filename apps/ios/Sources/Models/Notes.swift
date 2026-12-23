@@ -538,9 +538,15 @@ final class NotesModel {
     }
 
     func refreshSummaries() {
-        let next = notes.values.filter { $0.deletedAt == nil }
-            .map { Summary(id: $0.id, title: $0.shownTitle, project: $0.project, sync: syncState($0), syncOrigin: $0.syncOrigin, createdAt: $0.createdAt, updatedAt: $0.updatedAt, wentTo: $0.sessions.first) }
-            .sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id < $1.id }
+        // A step at a time: as one expression it took the compiler over a second.
+        var next: [Summary] = []
+        for note in notes.values where note.deletedAt == nil {
+            next.append(Summary(id: note.id, title: note.shownTitle, project: note.project, sync: syncState(note), syncOrigin: note.syncOrigin, createdAt: note.createdAt, updatedAt: note.updatedAt, wentTo: note.sessions.first))
+        }
+        next.sort { (a: Summary, b: Summary) -> Bool in
+            if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
+            return a.id < b.id
+        }
         if next != summaries { summaries = next }
     }
 }

@@ -744,10 +744,11 @@ struct ScreenChoiceRow: View {
             }
         }
         // Only the filled one has an edge to stand clear of: the others' words start on the card's.
-        .padding(.horizontal, !primary ? 0 : hugs && AnswerButton.corner == nil ? 20 : 14)
+        // On a Mac the row's room has its own sides.
+        .padding(.horizontal, MacCheck.on || !primary ? 0 : hugs && AnswerButton.corner == nil ? 20 : 14)
         .modifier(ScreenChoiceRoom(described: description != nil, hugs: hugs))
         .background { if primary { filled } }
-        .modifier(CursorRing(on: focused, corner: primary ? AnswerButton.corner : Corner.row, reach: primary ? 0 : ChoicePress.reach))
+        .modifier(CursorRing(on: focused, corner: primary ? AnswerButton.corner : Corner.row, reach: primary || MacCheck.on ? 0 : ChoicePress.reach))
     }
 
     /// The filled answer is as wide as its words; on a phone, as its column.
