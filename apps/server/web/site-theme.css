@@ -115,6 +115,12 @@ body,
 /* List rows (ListRow.tsx): one line for a pointer, two for a finger. No rules between them: the
    space and the tint under the pointer tell them apart. A row's own inset is let out of the list,
    so its words start on the page's text edge, under the title and the headings. */
+.list-rows {
+  --row-inset: 10px;
+  list-style: none;
+  margin: 0 calc(-1 * var(--row-inset));
+  padding: 0;
+}
 .list-row {
   position: relative;
   border-radius: var(--radius);

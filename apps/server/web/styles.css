@@ -13787,6 +13787,11 @@ button.note-went {
   border: 1px solid var(--line);
   flex-shrink: 0;
 }
+.space-prio.p0,
+.space-prio.p1 {
+  color: var(--danger);
+  border-color: currentColor;
+}
 .space-task-info {
   flex: 1;
   min-width: 0;
