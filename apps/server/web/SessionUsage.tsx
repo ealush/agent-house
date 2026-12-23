@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import type { HostApi, SessionUsage as Usage } from './api.ts';
 import { errorText } from './errors.ts';
 import { Sheet } from './sheet.tsx';
-import { short, usd } from './usageWords.ts';
+import { modelName, short, usd } from './usageWords.ts';
 
 export function SessionUsage({ client, uid, title, onClose, onOpen }: { client: HostApi; uid: string; title: string; onClose: () => void; /** Its session, when it's there to open. */ onOpen?: () => void }) {
   const [usage, setUsage] = useState<Usage | null>(null);
@@ -48,7 +48,7 @@ export function SessionUsage({ client, uid, title, onClose, onOpen }: { client: 
             <ul className="session-usage-models">
               {usage.models.map((m) => (
                 <li key={m.model} className="session-usage-model">
-                  <span className="name">{m.model}</span>
+                  <span className="name" title={m.model}>{modelName(m.model)}</span>
                   <span className="cost">{m.cost.estimateUsd === null ? 'No price' : usd(m.cost.estimateUsd)}</span>
                   <span className="sub">
                     in {short(m.input + m.cacheWrite)} · out {short(m.output)} · cache reads {short(m.cacheRead)} · {m.messages} message{m.messages === 1 ? '' : 's'}

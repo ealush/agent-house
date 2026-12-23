@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { onHost, type HostApi, type State, type UsageLimits, type UsageReport, type UsageRow } from './api.ts';
 import { HOST_PAGES, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
+import { PageHead, SectionLabel } from './PageHead.tsx';
 import { look } from './agents.ts';
 import { errorText } from './errors.ts';
-import { short, usd } from './usageWords.ts';
+import { whenWords } from './jobWords.ts';
+import { modelName, short, usd } from './usageWords.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
-const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 /** This browser hands a file to the device's share sheet (an iPhone, an iPad, Android, a Mac's Safari). */
 const sharesFiles = () => {
   try {
@@ -21,7 +22,6 @@ const RANGES = [7, 30, 90] as const;
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 const total = (r: UsageRow) => r.tokens.input + r.tokens.output + r.tokens.cacheRead + r.tokens.cacheWrite;
-const time = (at: number) => new Date(at * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 type Props = { state: State; client: HostApi; onOpenSession: (uid: string) => void };
 
@@ -99,13 +99,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
 
   return (
     <div className="page usage-page" data-title="Usage">
-      <header className="page-head">
-        <div className="grow">
-          <h1 className="page-title">
-            Usage<span className="period">.</span>
-          </h1>
-          <p className="tagline">What the agents on {machine} used, read from their own transcripts. Costs are estimates at list price, not your bill.</p>
-        </div>
+      <PageHead title="Usage">
         {machines.length > 0 && <MachineSelect machines={machines} value={other?.id ?? ''} onChange={setMachine} className="space-select" />}
         <div className="seg" role="radiogroup" aria-label="Period">
           {RANGES.map((n) => (
@@ -114,65 +108,65 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
             </button>
           ))}
         </div>
-      </header>
+      </PageHead>
       {error && <p className="form-error" role="alert">{error}</p>}
 
-      <div className="stat-tiles">
-        <Stat label="Tokens in" value={short(sum.input)} hint="Prompt and cache writes" />
-        <Stat label="Tokens out" value={short(sum.output)} hint="Replies, reasoning included" />
-        <Stat label="Cache reads" value={short(sum.cache)} hint="Context re-read from cache" />
-        <Stat
-          label="Estimated API cost"
-          value={usd(sum.cost)}
-          hint={`${sum.billing.includes('subscription') ? 'Your plan bills differently. ' : ''}At list price${sum.unpriced ? `; ${short(sum.unpriced)} tokens have no price set` : ''}`}
-          estimate
-        />
-      </div>
-
-      <section className="usage-section">
-        <div className="usage-section-head">
-          <h2 className="section-label">Tokens per day</h2>
-          <button className="btn small ghost" onClick={() => setAsTable(!asTable)} aria-pressed={asTable}>
-            {asTable ? 'Show chart' : 'Show table'}
-          </button>
-        </div>
-        {byDay && (asTable ? <DayTable rows={byDay.rows} /> : <DayChart rows={byDay.rows} from={day(days - 1)} days={days} />)}
-      </section>
-
+      {/* First: what decides whether you can go on now. */}
       {limits && (limits.windows.length > 0 || limits.cooldowns.length > 0) && (
         <section className="usage-section">
-          <h2 className="section-label">Limits</h2>
+          <SectionLabel first>Limits</SectionLabel>
           <ul className="usage-limits">
-            {limits.windows.map((w) => (
-              <li key={`${w.harness}:${w.window}`}>
-                <span className="grow">
-                  {look(w.harness).name} · {w.window} window{w.windowMinutes ? ` (${w.windowMinutes >= 1440 ? `${Math.round(w.windowMinutes / 1440)} days` : `${Math.round(w.windowMinutes / 60)} h`})` : ''}
-                </span>
-                {w.usedPercent !== null && (
-                  <span className="usage-bar" role="meter" aria-label={`${look(w.harness).name} ${w.window} window used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}>
-                    <span style={{ inlineSize: `${Math.min(100, Math.max(0, w.usedPercent))}%` }} />
-                  </span>
-                )}
-                <span className="tag">{w.usedPercent === null ? 'use unknown' : `${w.usedPercent}% used`}</span>
-                <span className="meta">{w.resetsAt ? `resets ${time(w.resetsAt)}` : ''} · reported by the provider</span>
-              </li>
-            ))}
+            {limits.windows.map((w) => {
+              const name = `${look(w.harness).name}, ${spanWords(w.windowMinutes) ?? `${w.window} window`}`;
+              return (
+                <li key={`${w.harness}:${w.window}`} title="Reported by the provider">
+                  <span>{name}</span>
+                  <span className="usage-number">{w.usedPercent === null ? 'Use unknown' : `${Math.round(w.usedPercent)}% used`}</span>
+                  {w.usedPercent !== null && (
+                    <span className="usage-bar" data-level={w.usedPercent >= 95 ? 'full' : w.usedPercent >= 80 ? 'high' : undefined} role="meter" aria-label={`${name}, used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}>
+                      <span style={{ inlineSize: `${Math.min(100, Math.max(0, w.usedPercent))}%` }} />
+                    </span>
+                  )}
+                  {w.resetsAt && <span className="usage-note">Resets {whenWords(w.resetsAt)}</span>}
+                </li>
+              );
+            })}
             {limits.cooldowns.map((c) => (
-              <li key={`cool:${c.uid}`}>
-                <button className="link grow" onClick={() => onOpenSession(c.uid)}>
+              <li key={`cool:${c.uid}`} title={c.source === 'screen' ? 'Read from its screen' : 'Read from its transcript'}>
+                <button className="usage-open" onClick={() => onOpenSession(c.uid)}>
                   {look(c.harness).name}: {c.text}
                 </button>
-                <span className="meta">{c.resetsAt ? `until ${time(c.resetsAt)}` : 'until unknown'} · {c.source === 'screen' ? 'on its screen' : 'in its transcript'}</span>
+                <span className="usage-note">{c.resetsAt ? `Until ${whenWords(c.resetsAt)}` : 'No end given'}</span>
               </li>
             ))}
           </ul>
         </section>
       )}
 
+      <dl className="stat-tiles">
+        <Stat label="Estimated cost" value={usd(sum.cost)} title="At list price, not your bill" />
+        <Stat label="Tokens in" value={short(sum.input)} title="Prompts and cache writes" />
+        <Stat label="Tokens out" value={short(sum.output)} title="Replies, reasoning included" />
+        <Stat label="Cache reads" value={short(sum.cache)} title="Context read again from the cache" />
+      </dl>
+
+      <section className="usage-section">
+        <SectionLabel
+          action={
+            <button className="btn small ghost" onClick={() => setAsTable(!asTable)} aria-pressed={asTable}>
+              {asTable ? 'Show chart' : 'Show table'}
+            </button>
+          }
+        >
+          Tokens per day
+        </SectionLabel>
+        {byDay && (asTable ? <DayTable rows={byDay.rows} /> : <DayChart rows={byDay.rows} from={day(days - 1)} days={days} />)}
+      </section>
+
       {grouped && (byModel?.rows.length ?? 0) > 0 && (
         <section className="usage-section">
           <div className="usage-section-head">
-            <h2 className="section-label">{group === 'model' ? 'By model' : 'By provider'}</h2>
+            <h2 className="sr-only">Breakdown</h2>
             <div className="seg" role="radiogroup" aria-label="Group by">
               {(['model', 'provider'] as const).map((g) => (
                 <button key={g} role="radio" aria-checked={group === g} className={group === g ? 'on' : ''} onClick={() => setGroup(g)}>
@@ -189,18 +183,18 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
                 <th>Out</th>
                 <th>Cache reads</th>
                 <th>Sessions</th>
-                <th>Estimate</th>
+                <th>Cost</th>
               </tr>
             </thead>
             <tbody>
               {grouped.rows.map((r) => (
                 <tr key={r.key}>
-                  <td className="usage-key">{r.key}</td>
+                  <td className="usage-key" title={r.key}>{group === 'model' ? modelName(r.key) : r.key}</td>
                   <td data-label="In">{short(r.tokens.input + r.tokens.cacheWrite)}</td>
                   <td data-label="Out">{short(r.tokens.output)}</td>
                   <td data-label="Cache reads">{short(r.tokens.cacheRead)}</td>
                   <td data-label="Sessions">{r.sessions}</td>
-                  <td data-label="Estimate" title={r.cost.basis ? `${r.cost.basis === 'configured' ? 'Your price' : 'List price'}; billing: ${r.cost.billing}` : 'No price for this model'}>{r.cost.estimateUsd === null ? 'no price' : usd(r.cost.estimateUsd)}</td>
+                  <td data-label="Cost" title={r.cost.basis ? `${r.cost.basis === 'configured' ? 'Your price' : 'List price'}; billing: ${r.cost.billing}` : 'No price is known for this model'}>{r.cost.estimateUsd === null ? '–' : usd(r.cost.estimateUsd)}</td>
                 </tr>
               ))}
             </tbody>
@@ -210,30 +204,34 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
 
       {bySession && bySession.rows.length > 0 && (
         <section className="usage-section">
-          <h2 className="section-label">Busiest conversations</h2>
-          <ul className="usage-limits">
+          <SectionLabel>Busiest conversations</SectionLabel>
+          <ul className="usage-sessions">
             {bySession.rows.slice(0, 8).map((r) => (
               <li key={r.key}>
                 {r.uid && (!other || known(r.uid)) ? (
-                  <button className="link grow" onClick={() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: r.uid, host: state.hostname, title: titleOf(r.uid!) } }))}>
+                  <button className="usage-open" dir="auto" onClick={() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: r.uid, host: state.hostname, title: titleOf(r.uid!) } }))}>
                     {titleOf(r.uid)}
                   </button>
                 ) : (
-                  <span className="grow">{r.key}</span>
+                  <span>{r.key}</span>
                 )}
-                <span className="tag">{short(total(r))} tokens</span>
-                <span className="meta">{usd(r.cost.estimateUsd)}</span>
+                <span className="usage-number">{short(total(r))}</span>
+                <span className="usage-number">{usd(r.cost.estimateUsd)}</span>
               </li>
             ))}
           </ul>
         </section>
       )}
 
-      <p className="hint">
-        {byModel?.notes.tokens} {unmetered.length > 0 && `Running here without usage records: ${unmetered.join(', ')}.`}
-      </p>
+      {byModel && (
+        <p className="hint usage-basis">
+          Read from {machine}'s own transcripts. Costs are estimates at list price, not your bill{sum.billing.includes('subscription') ? ': your plan bills differently' : ''}.
+          {sum.unpriced > 0 && ` ${short(sum.unpriced)} tokens have no price set.`}
+          {unmetered.length > 0 && ` Running here without usage records: ${unmetered.join(', ')}.`}
+        </p>
+      )}
       <div className="usage-foot">
-        <button className="btn small" disabled={reading} onClick={() => void readAgain()}>
+        <button className="btn small ghost" disabled={reading} onClick={() => void readAgain()}>
           {reading ? 'Reading…' : 'Read again'}
         </button>
         {/* The file is this ah's own usage. */}
@@ -293,18 +291,24 @@ function Export({ client }: { client: HostApi }) {
   );
 }
 
-function Stat({ label, value, hint, estimate }: { label: string; value: string; hint: string; estimate?: boolean }) {
+function Stat({ label, value, title }: { label: string; value: string; title: string }) {
   return (
-    <div className="stat-tile">
-      <span className="stat-label">
-        {label}
-        {estimate && <span className="tag">estimate</span>}
-      </span>
-      <span className="stat-value">{value}</span>
-      <span className="stat-hint">{hint}</span>
+    <div className="stat-tile" title={title}>
+      <dt className="stat-label">{label}</dt>
+      <dd className="stat-value">{value}</dd>
     </div>
   );
 }
+
+/** How long a limit's window is, in words: "5 hours", "7 days". */
+function spanWords(minutes: number | null): string | null {
+  if (!minutes) return null;
+  const [n, unit] = minutes >= 1440 ? [Math.round(minutes / 1440), 'day'] : [Math.round(minutes / 60), 'hour'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/** A day of the chart ("2026-12-22", in UTC as the host counts them) as "Dec 22". */
+const dayName = (key: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${key}T00:00:00Z`));
 
 /** Tokens per day: one series in one hue, thin bars anchored at the baseline, a hover readout. */
 function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: number }) {
@@ -324,13 +328,11 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
   const bar = Math.max(2, Math.min(18, slot - 2));
   const y = (v: number) => pad.top + (H - pad.top - pad.bottom) * (1 - v / max);
   const shown = hover === null ? null : series[hover];
-  const words = shown
-    ? shown.row
-      ? `${shown.day}: ${short(shown.value)} tokens · in ${short(shown.row.tokens.input + shown.row.tokens.cacheWrite)} · out ${short(shown.row.tokens.output)} · cache reads ${short(shown.row.tokens.cacheRead)}`
-      : `${shown.day}: nothing recorded`
-    : TOUCH
-      ? 'Touch a day, or draw a finger across, for its numbers.'
-      : 'Hover a day, or step with the arrow keys, for its numbers.';
+  const say = (s: (typeof series)[number]) =>
+    s.row
+      ? `${dayName(s.day)}: ${short(s.value)} tokens · in ${short(s.row.tokens.input + s.row.tokens.cacheWrite)} · out ${short(s.row.tokens.output)} · cached ${short(s.row.tokens.cacheRead)}`
+      : `${dayName(s.day)}: nothing recorded`;
+  const finger = document.documentElement.hasAttribute('data-touch');
   /** The day under a pointer: its column, from where it is across the chart. */
   const at = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -338,6 +340,15 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
   };
   return (
     <figure className="usage-chart">
+      {/* The slider says its value itself (aria-valuetext): the readout is for the eye. */}
+      <figcaption className="usage-tip" aria-hidden>
+        {shown ? say(shown) : finger ? 'Tap a day to see its tokens' : 'Point at a day to see its tokens'}
+      </figcaption>
+      {!shown && (
+        <span className="usage-top" aria-hidden>
+          {short(max)}
+        </span>
+      )}
       {/* A slider over the days, as the app's chart scrubs: a finger drawn across it, or the arrow keys. */}
       <svg
         viewBox={`0 0 ${W} ${H}`}
@@ -347,7 +358,7 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
         aria-valuemin={0}
         aria-valuemax={days - 1}
         aria-valuenow={hover ?? days - 1}
-        aria-valuetext={words}
+        aria-valuetext={say(shown ?? series[days - 1])}
         onMouseLeave={() => !pressed.current && setHover(null)}
         onPointerDown={(e) => {
           pressed.current = true;
@@ -385,14 +396,9 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
       </svg>
       {/* Labels stay at type-scale size while the plot scales with the page. */}
       <div className="usage-axis">
-        <span>{series[0]?.day.slice(5)}</span>
-        <span>most in a day: {short(max)}</span>
-        <span>{series.at(-1)?.day.slice(5)}</span>
+        <span>{series[0] && dayName(series[0].day)}</span>
+        <span>Today</span>
       </div>
-      {/* The slider says its value itself (aria-valuetext): the readout is for the eye. */}
-      <figcaption className="usage-tip" aria-hidden>
-        {words}
-      </figcaption>
     </figure>
   );
 }
@@ -406,7 +412,7 @@ function DayTable({ rows }: { rows: UsageRow[] }) {
           <th>In</th>
           <th>Out</th>
           <th>Cache reads</th>
-          <th>Estimate</th>
+          <th>Cost</th>
         </tr>
       </thead>
       <tbody>
@@ -416,7 +422,7 @@ function DayTable({ rows }: { rows: UsageRow[] }) {
             <td data-label="In">{(r.tokens.input + r.tokens.cacheWrite).toLocaleString()}</td>
             <td data-label="Out">{r.tokens.output.toLocaleString()}</td>
             <td data-label="Cache reads">{r.tokens.cacheRead.toLocaleString()}</td>
-            <td data-label="Estimate">{usd(r.cost.estimateUsd)}</td>
+            <td data-label="Cost">{usd(r.cost.estimateUsd)}</td>
           </tr>
         ))}
       </tbody>
