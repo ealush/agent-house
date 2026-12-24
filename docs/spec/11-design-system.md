@@ -82,7 +82,7 @@ ground, pink cursor) use the same values.
   the page, your bubble, a card, a request, an opened step, and in Review a comment's box and a fold in a pull request's
   words, where it goes 52% of the way at most, so it still looks like a link (`linkTone`). A chip (an
   @file, a session, a pull request) is filled with 12% of the accent, or less, in whole percent down to 2, as far as its words need to
-  read at 4.5:1 on what it stands on, the box you type in too; only where 2% is still too much do the words move, as a
+  read at 4.5:1 on what it stands on, as painted (a tint this faint can be a whole step of colour off), the box you type in too; only where 2% is still too much do the words move, as a
   link's do (`chipTone`). Its outline is 40% of the accent everywhere, and all of it under the pointer. A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
