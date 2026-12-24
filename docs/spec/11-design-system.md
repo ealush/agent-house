@@ -362,6 +362,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One bar on an iPad**: the agent's mark, the name with how it stands right after it, and where
   it is under them (Space, branch). Review, the view switch, panels, split and ··· on the right.
   Not in a Space, or open on another device as well, isn't said there.
+- **What was said is in the text's full ink**: an agent's reply, another session's message and your
+  own, as on the web. Thinking, steps and times are the quieter lines around it.
 - **A step is a line, not a card**: 32 high, no ground, no border, a finger's reach past it. Finished
   steps in a row are one line saying what was done. What runs or failed is a row of its own, and so
   is a delegated task.

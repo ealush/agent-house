@@ -464,6 +464,7 @@ struct FromCard: View {
             .onTapGesture { toggle() }
             if isOpen {
                 MarkdownView(text, compact: true, keepingLineBreaks: true)
+                    .said()
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)
             } else {
@@ -512,6 +513,7 @@ struct UserBubble: View {
             if !split.rest.isEmpty {
                 // Your line breaks as you typed them: a new line in the box is one here too.
                 MarkdownView(split.rest, compact: true, keepingLineBreaks: true, uploads: split.uploads, gallery: split.attachments.filter { $0.look != .file }.map(\.source))
+                    .said()
                     .environment(\.theme, theme.inBubble)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -561,6 +563,7 @@ private struct PartView: View {
         switch part {
         case .text(let text):
             MarkdownView(text)
+                .said()
         case .reasoning(let text):
             if !stepsHidden {
                 // Folded like a tool step: what it thought about, a line of it, and the same
