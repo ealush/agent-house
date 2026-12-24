@@ -205,7 +205,13 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
   if (layer.needs === 'merging' || layer.needs === 'queued')
     return (
       <div className="layer-band">
-        <span className="grow">{layer.needs === 'queued' ? `In ${stack.trunk}'s merge queue. It merges when the queue gets to it.` : 'GitHub is merging it. ah sees it land.'}</span>
+        <span className="grow">
+          {layer.needs === 'queued'
+            ? `In ${stack.trunk}'s merge queue. It merges when the queue gets to it.`
+            : layer.mergeUnread
+              ? `GitHub was asked to merge it. How it's going can't be read right now, and ah keeps asking: ${layer.mergeUnread}.`
+              : 'GitHub is merging it. ah sees it land.'}
+        </span>
       </div>
     );
   if (layer.needs === 'retarget')

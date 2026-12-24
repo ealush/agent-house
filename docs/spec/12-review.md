@@ -200,7 +200,10 @@ none), a gate checks those layers too, the base gate reads *Lands in
 <trunk>*, and *Needs a restack* means the branch no longer sits on the one
 under it. A merge dialog says what lands and how. A layer's merge that goes through
 closes its dialog (a toast says *Merged #n*, and what needs a restack), so the next
-layer can be seen; one that doesn't keeps the dialog open, saying why.
+layer can be seen; one that doesn't keeps the dialog open, saying why. A stack merge GitHub is still
+running is never called failed because its status couldn't be read: only GitHub's word for it is a
+failure. After three failed reads in a row the layer says how it's going can't be read, and why, and
+ah goes on asking (and looks at the pull request itself, which says when it landed).
 
 **Merge the stack** (the merge order's button, the stack's and a layer's ···,
 and Up next once every layer is reviewed) merges bottom up in as few steps as
