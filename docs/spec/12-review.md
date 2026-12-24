@@ -227,8 +227,16 @@ marked reviewed at its current head, in both clients, and lands what's below
 it. On the web, marking them as it merges is an explicit choice in the same
 dialog (*Mark these reviewed and merge them*), which lists each layer and the
 head it would mark; only then does the button read *Mark reviewed & merge*. The
-merge names each head as it was shown: if one has moved on since, nothing is
-marked or merged, the dialog says which, and a new head takes the tick off.
+merge sends the list as it was shown (`plan`: each pull request that lands, in
+order, at its head). If another has joined it, one has left, the order is
+different or a head has moved on, nothing is marked or merged: the dialog says
+what changed, shows the stack as it is now with what's new in it named, takes
+the tick off and asks again. It holds to that list between its steps too: what
+GitHub would land with a layer is read again just before each step, and one
+that wasn't confirmed stops the merge there, with what landed so far. Merging
+one layer sends its list the same way: itself and the layers GitHub lands under
+it. (An app from before `plan` names only how far to go; it's held to the stack
+as it is when its request arrives.)
 Marking one layer reviewed, and a verdict posted to GitHub, name theirs too.
 The app has no such choice: there you review each layer first. A blocking
 finding, a failing check or a conflict still holds the layer, and the merge

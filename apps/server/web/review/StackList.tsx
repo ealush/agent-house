@@ -292,9 +292,7 @@ export function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { st
           onMerged={() => {
             api.stacks().then(setStacks, () => {});
           }}
-          onRefused={() => {
-            api.stack(merging.id).then((s) => setMerging((m) => (m?.id === s.id ? s : m)), () => {});
-          }}
+          onRefused={() => api.stack(merging.id).then((s) => setMerging((m) => (m?.id === s.id ? s : m)))}
         />
       )}
     </div>

@@ -775,7 +775,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         load();
         loadFindings();
       }}
-      onRefused={() => void load()}
+      onRefused={load}
       onAskAgent={(method, upTo) => setAgentMerge({ method, upTo })}
     />
   );
