@@ -447,10 +447,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
   past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
   mark (the globe, GitHub's) beside it to tell it by.
-- **A chip in the app** (@file, #session, a pull request) goes by the same rule as the web's: filled with 12
-  percent of the accent, or less, down to 2, as far as its words need to read at 4.5:1 on what it stands on,
-  as painted (a step of color off what the fill works out to); only where 2 is still too much do they move, as a link's do (`ChipTones`). Its edge is 40 percent of the
-  accent. The box you write in is the system's glass on a Mac, taken for the color it's drawn in there.
+- **A chip in the app** (@file, #session, a pull request) goes by the web's rule: filled with 12 percent of the
+  accent, or less, down to 2, as far as its words need to read at 4.5:1 on what it stands on, as painted (a step
+  of color off what the fill works out to); only where 2 is still too much do they move, as a link's do
+  (`ChipTones`). Its edge is 40 percent of the accent. The box you write in is the system's glass on a Mac, taken
+  for the color it's drawn in there.
 - **A link leads somewhere, or it's words.** In Review a link nothing would open is its words alone: a path in the
   repository, a place on the page, a file on the host. In a text from GitHub `/owner/repo/…` is on
   github.com. Before a link's words stands where it goes: GitHub's mark, a globe for the rest of the web, an
