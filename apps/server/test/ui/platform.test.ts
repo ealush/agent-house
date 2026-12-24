@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
 import { cleanup, startAh, type Ah, until } from '../helpers.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -46,7 +47,7 @@ before(async () => {
   }
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle');
   url = `http://localhost:${ah.port}/`;
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
 });
 
 after(async () => {
@@ -69,7 +70,8 @@ test('the page may use the microphone, so dictation can listen; the camera stays
 
 /** Opens the page at `hash` and counts its loads (the first, then every reload). */
 async function counting(hash: string) {
-  const ctx = await browser.newContext();
+  // With the service worker, which loads a build's files for the page.
+  const ctx = await browser.newContext({ serviceWorkers: 'allow' });
   const page = await ctx.newPage();
   let loads = 0;
   page.on('load', () => loads++);
@@ -112,7 +114,7 @@ test('a chunk still missing after that reload says so, and never reloads again',
 });
 
 test("a browser that makes no notification from a page (Android Chrome) gets it from the service worker, and the page doesn't break", { skip, timeout: 60_000 }, async () => {
-  const ctx = await browser.newContext();
+  const ctx = await browser.newContext({ serviceWorkers: 'allow' });
   await ctx.addInitScript(() => {
     // As Android Chrome: notifications allowed, but only a service worker may show one.
     class PageNotification {

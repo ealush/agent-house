@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { pr, world } from '../reviewWorld.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -59,7 +60,7 @@ before(async () => {
   assert.equal(made.status, 200, made.body);
   stackId = made.json().id;
   assert.deepEqual(made.json().layers.map((l: { pr: number }) => l.pr), [1, 2, 3]);
-  browser = await chromium.launch({ executablePath: chrome });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
   if (shots) mkdirSync(shots, { recursive: true });
 });
 
@@ -71,10 +72,7 @@ after(async () => {
 
 async function open(options: BrowserContextOptions, theme = 'light') {
   for (const previous of browser.contexts()) await previous.close();
-  // No service worker: the page installs one once it's idle. When it took the page over just as
-  // page.route was set up (1 ms apart), Chromium let everything the page asked from then on past
-  // the stand-in, and the host's own answer, right but not the one under test, stayed on screen.
-  const ctx = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  const ctx = await browser.newContext(options);
   const errors: string[] = [];
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));

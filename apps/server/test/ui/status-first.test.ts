@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { build } from 'vite';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -19,10 +20,10 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     t.after(() => rmSync(dist, { recursive: true, force: true }));
     await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
   }
-  const browser = await chromium.launch({ executablePath });
+  const browser = withoutWorker(await chromium.launch({ executablePath }));
   t.after(() => browser.close());
   for (const width of [1440, 393]) {
-    const page = await browser.newPage({ serviceWorkers: 'block', hasTouch: width < 500, viewport: { width, height: 852 } });
+    const page = await browser.newPage({ hasTouch: width < 500, viewport: { width, height: 852 } });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const now = Math.floor(Date.now() / 1000);

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { voiceProvider } from '../fixtures/voice-provider.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 export const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -84,10 +85,10 @@ export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard, failF
     if (!browsers.has(key)) {
       const mic = join(scratch, `speech-${browsers.size}.wav`);
       writeFileSync(mic, speechWav(parts));
-      browsers.set(key, await chromium.launch({
+      browsers.set(key, withoutWorker(await chromium.launch({
         executablePath: chrome,
         args: ['--disable-lcd-text', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${mic}%noloop`, '--autoplay-policy=no-user-gesture-required'],
-      }));
+      })));
     }
     return browsers.get(key)!;
   }

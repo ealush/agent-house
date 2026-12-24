@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -53,7 +54,7 @@ setInterval(() => {}, 1 << 30);
   assert.equal(created.status, 201, created.body);
   uid = created.json().uid;
   await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid && w.harnessId), 20_000, 'the transcript');
-  browser = await chromium.launch({ executablePath: chrome });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
 });
 
 after(async () => {
@@ -142,7 +143,7 @@ test("the host's draft never lands in a box you're in: tapped into, typing, or s
 
   // A phone (nothing focuses the box for you): tapped into while the host's draft is on its way, then typed in.
   assert.equal((await leave('Held:')).status, 200);
-  const phone = await (await browser.newContext({ ...devices['iPhone 15 Pro'], serviceWorkers: 'block' })).newPage();
+  const phone = await (await browser.newContext({ ...devices['iPhone 15 Pro'] })).newPage();
   const errors: string[] = [];
   phone.on('pageerror', (e) => errors.push(e.message));
   await phone.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
@@ -161,7 +162,7 @@ test("the host's draft never lands in a box you're in: tapped into, typing, or s
 
   // The same with a keystroke that leaves the box as it was (typed and taken back) before the draft came.
   assert.equal((await leave('Held:')).status, 200);
-  const again = await (await browser.newContext({ ...devices['iPhone 15 Pro'], serviceWorkers: 'block' })).newPage();
+  const again = await (await browser.newContext({ ...devices['iPhone 15 Pro'] })).newPage();
   again.on('pageerror', (e) => errors.push(e.message));
   await again.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   const held2 = await holdingDrafts(again);
@@ -180,7 +181,7 @@ test("the host's draft never lands in a box you're in: tapped into, typing, or s
 
   // A desktop: the page puts the box in focus as the session opens, and the host's draft still fills it.
   assert.equal((await leave('Held:')).status, 200);
-  const desk = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' })).newPage();
+  const desk = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
   desk.on('pageerror', (e) => errors.push(e.message));
   await desk.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   const held3 = await holdingDrafts(desk);

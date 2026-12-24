@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { contrast, statusTones } from '../../web/statusColors.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable']
@@ -17,7 +18,7 @@ test('state vocabulary, rendered contrast, keyboard feedback and mixed-script in
   const dist = mkdtempSync(join(tmpdir(), 'ah-gallery-'));
   t.after(() => rmSync(dist, { recursive: true, force: true }));
   await build({ configFile: false, root: join(root, 'test/fixtures/design'), logLevel: 'error', build: { outDir: dist } });
-  const browser = await chromium.launch({ executablePath });
+  const browser = withoutWorker(await chromium.launch({ executablePath }));
   t.after(() => browser.close());
   for (const width of [1440, 393, 320]) {
     const p = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: 'dark', reducedMotion: 'reduce' });

@@ -11,6 +11,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -41,7 +42,7 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
 }
 
 async function open(browser: Browser, dist: string, size: { width: number; height: number }, sessions: Record<string, Status>, more?: More) {
-  const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: size, hasTouch: size.width < 500 });
+  const ctx = await browser.newContext({ viewport: size, hasTouch: size.width < 500 });
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -111,7 +112,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     t.after(() => rmSync(dist, { recursive: true, force: true }));
     await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
   }
-  const browser = await chromium.launch({ executablePath });
+  const browser = withoutWorker(await chromium.launch({ executablePath }));
   t.after(() => browser.close());
   const desktop = { width: 1440, height: 900 };
   const all: Record<string, Status> = { Asks: 'waiting', Works: 'busy', Done: 'attention', Rests: 'idle', Sleeps: 'idle' };

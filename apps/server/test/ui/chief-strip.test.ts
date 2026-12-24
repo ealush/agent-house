@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { build } from 'vite';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -19,7 +20,7 @@ test("a Chief's sixteen workers take one line, those that need you first; All sh
     t.after(() => rmSync(dist, { recursive: true, force: true }));
     await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
   }
-  const browser = await chromium.launch({ executablePath });
+  const browser = withoutWorker(await chromium.launch({ executablePath }));
   t.after(() => browser.close());
   const now = Math.floor(Date.now() / 1000);
   const state = fixture('state');
@@ -33,7 +34,7 @@ test("a Chief's sixteen workers take one line, those that need you first; All sh
   ];
   const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [] };
   for (const width of [1440, 980]) {
-    const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width, height: 800 } });
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(({ state, feed }) => {

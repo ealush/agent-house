@@ -14,6 +14,7 @@ import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, startBed, transcriptOf } from '../fake-agents.ts';
 import { openLevel } from './menus.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -49,7 +50,7 @@ before(async () => {
   }
   // The bed's own folder as the browsable root: its projects, and its uploads folder, so a note's pictures show.
   ah = await startBed({ files: { roots: [tmpdir()] } }, { AH_DIST: dist });
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 });
 
