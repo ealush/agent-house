@@ -800,7 +800,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         arriving.formIntersection(snapshot.itemIdentifiers)
         for arrivingItem in arriving { itemVersions[arrivingItem, default: 0] &+= 1 }
 
-        let more = new.items.count > old.items.count || new.blocks.last != old.blocks.last
+        let more = grewBelow(old, new, in: snapshot.itemIdentifiers, had: oldItems)
         // Unfolded with the end still in reach: what comes is followed, as at the end.
         if more, atEnd { anchor = .end }
         applying = true
@@ -840,6 +840,16 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         }
     }
 
+    /// Something came in at the end: another row below the last message there was, or more in that
+    /// message. An older page going in above isn't news, nor is what it adds to the top of a turn.
+    private func grewBelow(_ old: TranscriptContent, _ new: TranscriptContent, in rows: [TranscriptItem], had: Set<TranscriptItem>) -> Bool {
+        guard let was = old.blocks.last, let now = new.blocks.last else { return new.items.count > old.items.count }
+        guard let last = rows.lastIndex(of: item(was.id)) else { return true }
+        if rows[(last + 1)...].contains(where: { !had.contains($0) }) { return true }
+        if was.id != now.id, case .agent(_, _, _, let before) = was, case .agent(_, _, _, let after) = now { return before.last != after.last }
+        return was != now
+    }
+
     /// A row about to fold or unfold in `.snappy`, and when it said so.
     private var resizing: (item: TranscriptItem, at: Date)?
 
@@ -876,6 +886,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         guard item != .working, scrolling == nil else { return }
         let fromEnd = anchor == .end || openedAtEnd
         anchor = .row(item, fromTop)
+        heldAt = collectionView.contentOffset.y
         openedAtEnd = fromEnd
     }
 
@@ -919,6 +930,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     private var placement: TranscriptPlacement {
         TranscriptPlacement(height: collectionView.bounds.height, top: top, bottom: bottom, content: collectionView.collectionViewLayout.collectionViewContentSize.height)
     }
+
+    /// The view's offset when the anchor was last read, or the view put where it says.
+    private var heldAt: CGFloat = 0
 
     /// Where the anchor puts the view.
     private func target(_ placement: TranscriptPlacement) -> CGFloat {
@@ -970,6 +984,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         if abs(collectionView.contentOffset.y - target) > 0.5 {
             collectionView.contentOffset.y = target
         }
+        heldAt = collectionView.contentOffset.y
         publish()
         // Near the top once it's placed (a short first page): the page before is read in, as it
         // would be on the way up.
@@ -997,9 +1012,18 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// page going in above adds to the turn at the very top (and rows above get measured), and a
     /// row below them stays where it was. Never the button for earlier messages, which a page
     /// going in leaves at the top.
+    ///
+    /// A row that has drawn at another height since the last layout (the turn a page added to) would
+    /// be read where it pushes the rest to, and the push would stay. What was held moves by the
+    /// scroll alone then and is put there first.
     private func readAnchor() {
+        if case .row(let item, let fromTop) = anchor, (collectionView.collectionViewLayout as? TranscriptLayout)?.current == false {
+            anchor = .row(item, fromTop + heldAt - collectionView.contentOffset.y)
+            place()
+        }
         let placement = placement
         let offset = collectionView.contentOffset.y
+        heldAt = offset
         if placement.below(offset) <= Self.slack {
             anchor = .end
         } else {
