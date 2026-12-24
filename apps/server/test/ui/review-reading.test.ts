@@ -434,8 +434,9 @@ test('phone: a layer keeps its place as its page fills: nothing moves from under
     const scroller = document.querySelector('.review-stack')!;
     return { head: top('.layer-head'), tabs: top('.layer.phone > .view-tabs'), scrolled: scroller.scrollTop, long: scroller.scrollHeight > scroller.clientHeight + 1 };
   });
+  // Read once its files are drawn: the frame it's added in, each counts as the 600px review.css guesses for it.
+  await until(async () => !(await at()).long, 10_000, 'the diff, its long file folded, fits the screen');
   const short = await at();
-  assert.equal(short.long, false, 'a one-line change fits the screen');
   await tabs.getByRole('tab', { name: /^Overview/ }).tap();
   await until(async () => (await at()).long, 10_000, 'Overview longer than the screen');
   assert.deepEqual(await at(), { ...short, long: true }, 'everything over it stays where it was');
