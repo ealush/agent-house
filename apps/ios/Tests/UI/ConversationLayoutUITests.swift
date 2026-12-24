@@ -558,6 +558,49 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("settings")
     }
 
+    /// 44. "Trust the folder automatically" is on the page, not behind More, and on. Turned off, it's off
+    /// for that agent when New Session opens again, and still on for another.
+    func test44NewSessionTrustsTheFolderUntilYouTurnItOff() throws {
+        func openNew() throws {
+            if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
+            let new = app.buttons["New Session"].firstMatch
+            XCTAssertTrue(new.waitForExistence(timeout: 15), "no New Session button")
+            new.tap()
+            XCTAssertTrue(app.textViews["new-session-message"].waitForExistence(timeout: 10), "no box on New Session")
+        }
+        func pick(_ agent: String) {
+            let button = app.buttons[agent].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "no \(agent) to start")
+            button.tap()
+            settle(0.6)
+        }
+        let trust = app.switches["new-session-trust"].firstMatch
+        func isOn() -> Bool { trust.value as? String == "1" }
+        try openNew()
+        pick("Claude Code")
+        XCTAssertTrue(trust.waitForExistence(timeout: 5) && trust.isHittable, "the switch isn't on the page")
+        XCTAssertTrue(trust.label.hasPrefix("Trust the folder automatically"), "it says \(trust.label)")
+        XCTAssertTrue(isOn(), "it isn't on")
+        keep("trust-on")
+        // The switch itself, at the line's end: a tap on the words doesn't flip it.
+        trust.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -24, dy: 0)).tap()
+        settle(0.6)
+        XCTAssertFalse(isOn(), "a tap didn't turn it off")
+        pick("Codex")
+        XCTAssertTrue(isOn(), "turned off for Claude Code, it's off for Codex too")
+        app.terminate()
+        app.launch()
+        try openNew()
+        pick("Claude Code")
+        XCTAssertTrue(trust.waitForExistence(timeout: 5))
+        XCTAssertFalse(isOn(), "turned off, it's on again")
+        keep("trust-off")
+        // On again, for the tests after this one.
+        trust.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -24, dy: 0)).tap()
+        settle(0.6)
+        XCTAssertTrue(isOn())
+    }
+
     /// 24. A block swiped right to quote it follows the finger the whole way: drawn where the drag
     /// has it while the finger is down (the probe reads where it was drawn, not where it was asked
     /// to be), not still until it springs back at the end, while the rest of the message stays; let

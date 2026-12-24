@@ -197,7 +197,7 @@ private let macClaude = #"{"id":"claude","name":"Claude Code","command":"claude"
     #expect(MachineChoice.lackingNote("Claude Code", on: "mac", lacks: gone.lacks) == "Claude Code on mac doesn’t have Skip Permissions or Fable or max effort: its own default is used.")
     #expect(MachineChoice.lackingNote("Claude Code", on: "mac", lacks: []) == nil)
     // Remembered from the hub's list, it isn't a model typed by hand there.
-    let memory = LaunchState.remembering(nil, mode: "default", model: "fable", effort: nil, trust: nil)
+    let memory = LaunchState.remembering(nil, mode: "default", model: "fable", effort: nil)
     #expect(LaunchState.remembered(memory, preset: there, hub: here).model == "sonnet")
     #expect(LaunchState.remembered(memory, preset: here).model == "fable")
 }
