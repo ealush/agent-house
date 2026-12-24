@@ -1151,6 +1151,16 @@ struct LayerView: View {
         return model.context.entry(stack: stack.id, pr: layer.pr)?.value?.othersPR(author: layer.author) == false
     }
     private var hostChecks: Bool { scene.hub?.state(host: nil)?.supports("reviewChecks") == true }
+
+    /// "Try Again" with what went wrong, never "none" for a GitHub that couldn't be read.
+    private func importThreads() {
+        Task {
+            let out = await model.importThreads()
+            guard out.failed else { return scene.toast(out.words) }
+            scene.toast(out.words, error: true, symbol: "exclamationmark.circle.fill", undoTitle: "Try Again") { importThreads() }
+        }
+    }
+
     /// A Mac's briefing, open past what the layer does.
     @State private var briefed = false
     /// Files folded shut in the diff, by path.
@@ -1938,7 +1948,7 @@ struct LayerView: View {
                 Spacer()
                 Menu {
                     Button("Add a Finding", systemImage: "flag") { selectedLines = nil; addingFinding = true }
-                    Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { Task { let n = await model.importThreads(); scene.toast(n == 0 ? "No new threads" : "Imported \(n)") } }
+                    Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { importThreads() }
                 } label: {
                     Label("Add", systemImage: "plus").font(.ah(.caption).weight(.semibold))
                 } primaryAction: {
@@ -2521,7 +2531,7 @@ extension LayerView {
             if contextSection == .changes { macScope(proxy) }
             Menu {
                 Button("Add a Finding…", systemImage: "flag") { selectedLines = nil; addingFinding = true }
-                Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { Task { let n = await model.importThreads(); scene.toast(n == 0 ? "No new threads" : "Imported \(n)") } }
+                Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { importThreads() }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .regular)).foregroundStyle(theme.text2)
                     .frame(width: 28, height: 28).contentShape(Rectangle())
