@@ -46,7 +46,7 @@ struct InboxView: View {
     private var sidebarBeside: Bool { !scene.narrow && scene.workspace.sidebarVisible }
 
     /// "4 more": the sessions that finished before the newest three.
-    private func moreFinished(_ count: Int) -> some View {
+    private func moreFinished(_ count: Int, place: CardPlace) -> some View {
         Button {
             Haptics.selection()
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showsAllFinished = true }
@@ -60,7 +60,7 @@ struct InboxView: View {
         .accessibilityLabel("\(count) more finished sessions")
         .accessibilityIdentifier("inbox-more-finished")
         .modifier(UnderNames())
-        .inboxRow(CardPlace(last: true, line: .words))
+        .inboxRow(place)
     }
 
     /// "6 quiet": every session with nothing to say, one row until it's opened.
@@ -100,14 +100,16 @@ struct InboxView: View {
     }
 
     /// A group's sessions, a Chief with its workers under it, all on one card.
-    private func group(_ rows: [SessionRow], workers: [String: [SessionRow]], space: String?, more: Bool = false) -> some View {
-        ForEach(InboxCardRow.rows(rows, workers: workers, open: expandedTeams, more: more)) { item in
+    @ViewBuilder private func group(_ rows: [SessionRow], on name: String, workers: [String: [SessionRow]], space: String?, more: Int = 0) -> some View {
+        let shown = InboxCardRow.rows(rows, on: name, workers: workers, open: expandedTeams, more: more > 0)
+        ForEach(shown) { item in
             switch item.part {
             case .session: sessionLink(item.row, space: space, leads: item.place.joins).inboxRow(item.place)
             case .worker(let chief): sessionLink(item.row, space: space, under: chief).modifier(UnderNames()).inboxRow(item.place)
             case .team(let workers, let open): teamLine(workers, of: item.row, open: open).inboxRow(item.place)
             }
         }
+        if more > 0 { moreFinished(more, place: CardPlace(shown.count, of: shown.count + 1, on: name)) }
     }
 
     private func sessionLink(_ row: SessionRow, space: String?, leads: Bool = false, under: SessionRow? = nil) -> some View {
@@ -282,7 +284,7 @@ struct InboxView: View {
                 } else {
                 if !inbox.held.isEmpty {
                     Section {
-                        group(inbox.held, workers: inbox.workers, space: space?.name)
+                        group(inbox.held, on: "held", workers: inbox.workers, space: space?.name)
                     } header: {
                         InboxHeading(title: "Held up", count: inbox.held.count)
                     }
@@ -290,7 +292,7 @@ struct InboxView: View {
                 }
                 if !inbox.running.isEmpty {
                     Section {
-                        group(inbox.running, workers: inbox.workers, space: space?.name)
+                        group(inbox.running, on: "working", workers: inbox.workers, space: space?.name)
                     } header: {
                         InboxHeading(title: "Working", count: inbox.running.count)
                     }
@@ -300,8 +302,7 @@ struct InboxView: View {
                     Section {
                         // One over the limit is shown, not counted: "1 more" takes its room.
                         let folds = !showsAllFinished && inbox.finished.count > Self.newestFinished + 1
-                        group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, workers: inbox.workers, space: space?.name, more: folds)
-                        if folds { moreFinished(inbox.finished.count - Self.newestFinished) }
+                        group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, on: "finished", workers: inbox.workers, space: space?.name, more: folds ? inbox.finished.count - Self.newestFinished : 0)
                     } header: {
                         InboxHeading(title: "Finished", count: inbox.finished.count)
                     }
@@ -310,7 +311,7 @@ struct InboxView: View {
                 if !inbox.quiet.isEmpty {
                     Section {
                         if showsQuiet {
-                            group(inbox.quiet, workers: inbox.workers, space: space?.name)
+                            group(inbox.quiet, on: "quiet", workers: inbox.workers, space: space?.name)
                         }
                     } header: {
                         quietRow(inbox.quiet.count)
@@ -327,7 +328,7 @@ struct InboxView: View {
                     // time): rows on their way, not "No sessions running".
                     Section {
                         InboxLead()
-                        ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).inboxRow(CardPlace(index, of: 3), air: 8) }
+                        ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).inboxRow(CardPlace(index, of: 3, on: "coming"), air: 8) }
                     }
                 } else if rows.isEmpty {
                     Section {
@@ -338,7 +339,7 @@ struct InboxView: View {
                     let recent = Array((project.map { p in hub.history.filter { p.holds($0) } } ?? hub.history).prefix(3))
                     if !recent.isEmpty {
                         Section {
-                            ForEach(recent) { item in HistoryRowView(item: item, scene: scene, hub: hub).inboxRow(CardPlace(recent.firstIndex { $0.id == item.id } ?? 0, of: recent.count)) }
+                            ForEach(recent) { item in HistoryRowView(item: item, scene: scene, hub: hub).inboxRow(CardPlace(recent.firstIndex { $0.id == item.id } ?? 0, of: recent.count, on: "recent")) }
                         } header: {
                             InboxHeading(title: "Recent conversations")
                         }
@@ -782,7 +783,7 @@ private struct NeedsYouSection: View {
                 } else {
                     // The row over the open card ends at the card: its own ground parts the two.
                     row(need)
-                        .inboxRow(CardPlace.waiting(index, of: needs.count, open: at))
+                        .inboxRow(CardPlace.waiting(index, of: needs.count, open: at, on: "needs"))
                         .listRowSeparator(cards || index + 1 == at ? .hidden : .automatic, edges: .bottom)
                 }
             }
@@ -857,8 +858,8 @@ private struct NeedsYouRow<Mark: View>: View {
             HStack(spacing: InboxView.markGap) {
                 mark
                 VStack(alignment: .leading, spacing: 3) {
-                    AskWords.text(title, theme).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    AskWords.text(line, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    AskWords.text(line, theme, style: .footnote, oneLine: true).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
                 Spacer(minLength: 4)
                 if let since {
@@ -1510,14 +1511,14 @@ struct SessionBlocks: View {
                             .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
-                            .inboxRow(CardPlace(rows.firstIndex { $0.key == row.key } ?? 0, of: rows.count + under.count), on: !sidebar)
+                            .inboxRow(CardPlace(rows.firstIndex { $0.key == row.key } ?? 0, of: rows.count + under.count, on: "block:\(section.id)"), on: !sidebar)
                             .modifier(SidebarRowGround(selected: row.key == openKey, on: sidebar))
                     }
                     // Only the arranged order is the one you move rows in; the others are the clock's.
                     .onMove(perform: recent || scene.app.preferences.sessionOrder != .manual ? nil : { (from: IndexSet, to: Int) in move(section: section, shown: rows, from: from, to: to) })
                     // The project's notes, under its sessions, as if they were in its folder.
                     ForEach(under) { note in
-                        noteRow(note, showsProject: hub.multiHost, place: CardPlace(rows.count + (under.firstIndex { $0.key == note.key } ?? 0), of: rows.count + under.count))
+                        noteRow(note, showsProject: hub.multiHost, place: CardPlace(rows.count + (under.firstIndex { $0.key == note.key } ?? 0), of: rows.count + under.count, on: "block:\(section.id)"))
                     }
                 }
             } header: {
@@ -1530,7 +1531,7 @@ struct SessionBlocks: View {
         ForEach(notes.groups, id: \.id) { group in
             Section {
                 ForEach(group.notes) { note in
-                    noteRow(note, showsProject: group.id.hasPrefix("notes:host:"), place: CardPlace(group.notes.firstIndex { $0.key == note.key } ?? 0, of: group.notes.count))
+                    noteRow(note, showsProject: group.id.hasPrefix("notes:host:"), place: CardPlace(group.notes.firstIndex { $0.key == note.key } ?? 0, of: group.notes.count, on: group.id))
                 }
             } header: {
                 if sidebar {

@@ -38,9 +38,9 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
     let chief = try session("chief", worker: false), worker = try session("worker"), other = try session("other", worker: false)
     for cards in [true, false] {
         let drawn = try await heights(cards: cards) {
-            row(chief, leads: true).inboxRow(CardPlace(first: true, joins: true))
-            row(worker, under: chief).inboxRow(CardPlace(line: .worker))
-            row(other).inboxRow(CardPlace(last: true, line: .words))
+            row(chief, leads: true).inboxRow(CardPlace(0, of: 3, on: CardName(group: "a"), joins: true))
+            row(worker, under: chief).inboxRow(CardPlace(1, of: 3, on: CardName(group: "a"), line: .worker))
+            row(other).inboxRow(CardPlace(2, of: 3, on: "a"))
         }
         #expect(drawn == [InboxView.chiefRow, InboxView.workerRow, InboxView.sessionRow], "cards: \(cards)")
     }
@@ -52,7 +52,7 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
 
 @MainActor @Test(.enabled(if: !MacCheck.on)) func anInboxRowGrowsWithTheText() async throws {
     let other = try session("other", worker: false)
-    let drawn = try await heights(cards: true, size: .accessibility3) { row(other).inboxRow(.alone) }
+    let drawn = try await heights(cards: true, size: .accessibility3) { row(other).inboxRow(CardPlace(0, of: 1, on: "a")) }
     #expect(try #require(drawn.first) > 100, "the words aren't cut at the largest sizes")
 }
 #endif

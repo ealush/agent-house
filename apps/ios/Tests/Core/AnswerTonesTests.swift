@@ -11,7 +11,7 @@ import Testing
 
 private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
 
-private let places: [AnswerTones.Place] = [.card, .ground, .surface]
+private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading]
 
 @Test func anAnswerStandsOffWhatsUnderItInEveryPalette() {
     #expect(palettes.count == 17)
@@ -52,7 +52,7 @@ private let places: [AnswerTones.Place] = [.card, .ground, .surface]
 }
 
 private func drawn(_ text: String, limit: Int? = nil) -> [String] {
-    AskParts.codeSpans(text, limit: limit).map { $0.code ? "<\($0.words)>" : $0.words }
+    AskParts.codeSpans(text, limit: limit).map { $0.block ? "[\($0.words)]" : $0.code ? "<\($0.words)>" : $0.words }
 }
 
 @Test func whatStandsInBackticksIsCodeWithoutTheTicks() {
@@ -68,6 +68,22 @@ private func drawn(_ text: String, limit: Int? = nil) -> [String] {
     #expect(drawn("").isEmpty)
 }
 
+/// The web's own cases (`apps/server/test/answers.test.ts`): what one shows as code, the other does.
+@Test func whatStandsBetweenFencesIsABlockWithoutItsLanguage() {
+    #expect(drawn("Drop `node:sqlite` for `a`?") == ["Drop ", "<node:sqlite>", " for ", "<a>", "?"])
+    #expect(drawn("``a `b` c``") == ["<a `b` c>"])
+    #expect(drawn("Run this:\n```sh\npnpm test\npnpm build\n```\nThen go on.") == ["Run this:", "[pnpm test\npnpm build]", "Then go on."])
+    // A fence of more ticks holds one of three; two blocks can follow each other.
+    #expect(drawn("````js\n```\nhi\n````") == ["[```\nhi]"])
+    #expect(drawn("```\na\n```\n```\nb\n```") == ["[a]", "[b]"])
+    #expect(drawn("`printf 'a  b'`") == ["<printf 'a  b'>"])
+    // A tick that sets nothing off is a character like any other, and so is one whose pair is on another line.
+    for plain in ["No code here", "a ` alone", "one ` here\nand ` there", "``", "``name`", "```js\nno end"] { #expect(drawn(plain) == [plain]) }
+    // An empty block, and lines that end as Windows ends them.
+    #expect(drawn("```\n```") == ["[]"])
+    #expect(drawn("a\r\n```sh\r\nls\r\n```\r\nb").contains { $0.hasPrefix("[ls") })
+}
+
 /// However an agent's ticks fall, reading them takes one pass: a quarter of a million letters in no time.
 @Test func ticksInALongTextAreReadInOnePass() {
     let length = 250_000
@@ -78,6 +94,8 @@ private func drawn(_ text: String, limit: Int? = nil) -> [String] {
         ("one run of ticks", filled("`")), ("closed one after another", filled("`a` ")), ("ticks and letters", filled("`a")),
         ("runs that never close", growing), ("one open, then others", "`" + filled("``a``b")), ("no tick", filled("word ")),
         ("spaces in code", "`" + filled(" ") + "`"),
+        ("fences that never end", filled("```js\n")), ("one fence, then spaces", "```\n" + filled(" ")), ("a run and a longer one", filled("` `` ")),
+        ("blocks one after another", filled("```js\nx\n```\n")), ("fences each shorter", (3...700).reversed().map { String(repeating: "`", count: $0) + "js\n" }.joined()),
     ]
     for (name, text) in texts {
         let took = ContinuousClock().measure { _ = AskParts.codeSpans(text) }

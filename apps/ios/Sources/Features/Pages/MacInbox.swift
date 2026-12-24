@@ -389,8 +389,8 @@ private struct MacRequestLine: View {
                 if session { AgentMark(agent: agent, size: 16, bare: true).frame(width: 22) } else {
                     Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(theme.text2).frame(width: 22)
                 }
-                AskWords.text(title, theme).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).layoutPriority(1)
-                if let detail { AskWords.text(detail.replacingOccurrences(of: "\n", with: " "), theme, style: .callout).font(.ah(.callout)).foregroundStyle(theme.muted) }
+                AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).layoutPriority(1)
+                if let detail { AskWords.text(detail, theme, style: .callout, oneLine: true).font(.ah(.callout)).foregroundStyle(theme.muted) }
                 Spacer(minLength: MacSpace.m)
                 if let at { Elapsed(seconds: at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
             }

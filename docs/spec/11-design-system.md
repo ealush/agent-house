@@ -71,8 +71,14 @@ ground, pink cursor) use the same values.
 - **Frame**: a desktop window runs edge to edge: the sidebar on the ground colour,
   one hairline, the page on the surface: every page, a conversation, New session and
   their headers alike, so opening a session never changes the ground (`--canvas`). On a
-  phone everything is on the ground colour, sheets on the surface. A terminal keeps its
-  theme's. No gutters round rounded panels. Raised
+  phone lists stand on the ground colour, and what you read or write (a
+  conversation, a note, New session) on the surface with its header, strip and box, one tone
+  from the status bar to the home indicator: going in changes the ground. A light palette whose
+  surface is darker than its background reads on the background: reading never gets darker. Sheets are the
+  surface too. Your bubble (1.13:1 in light, 1.22 in dark), a request's card (1.19), inline
+  code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
+  and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A
+  terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
   request is raised on its plum ground with no outline; a field has its border. All else is
@@ -268,7 +274,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
 - **Its words**: what it wants, or the question, is semibold in the text's color; the answers are
   regular, their descriptions 13 pt and quieter. Pink is the filled answer's alone.
-- **One plum** (`DecisionGround`), solid: the same in the Inbox, in a session and over the terminal.
+- **One plum** (`DecisionGround`), solid: in the Inbox, in a session and over the terminal. In a phone's
+  conversation the ground under it is lifted, so the card stands off the surface as it does off the
+  Inbox's ground (at least 1.19:1 in dark, `ReadingTones`).
 - **A control looks like what it does.** Circles and squares, at the left, only where you pick
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
@@ -282,7 +290,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   own words" has the same height, corner and edge, and Answer beside it once there's something to send.
 - **A way out isn't an answer**: *Dismiss* and *More ways to answer* are words without a ground,
   smaller, quieter and further off.
-- **`Backticks` are code**: in a question's title, its text and its answers, never drawn as ticks.
+- **`Backticks` are code**: in a question's title, its text and its answers, waiting or answered, never drawn as ticks. What stands between
+  two fences is a block on lines of its own, without the fences and their language.
 - **Heights**: 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
   the end only with a keyboard.
 - **One way to the rest**: talking it over and the terminal are under *More ways to answer*, a small
@@ -318,6 +327,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   edge, 20 pt corners, its words 16 in; no border, no shadow. Its name stands over it at 15 pt, semibold, in the
   text's color, 24 from the card before and 8 from its own. Hairlines stand only between two rows of a
   card, from the names on. The rows fade out under the tab bar.
+- **A card is one shape at every frame** (`CardGrounds`): one ground behind its rows, never a piece per
+  row. When rows come or go it takes its new size on the list's own animation, four round corners all the
+  way, and cuts them off at its edge. Their words may fade, its ground doesn't. With Reduce Motion it's
+  there at once.
 - **The card's tone is found, not picked** (`CardTones`): 1.22:1 from the page in a dark palette, white on
   at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
@@ -358,6 +371,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   card; with the card out of sight, the button at the foot says "Question" and goes there.
 - **Rhythm**: 8 from words to a step and back, 16 over a heading and 8 under it, 16 over what the
   agent is doing or asks, 24 where the speaker changes.
+- **What you unfold stays where you tapped it** and grows downwards: a thought, a step, a message from
+  another session. Done at the end of the conversation, folding it takes you back there; with the end
+  out of reach meanwhile, what comes is announced, not scrolled to. A conversation shorter than the
+  screen first uses the empty room over it.
 - **One time a turn**: when it finished. How long it took is for a pointer and VoiceOver.
 - **A delegated task opens its agent** with one tap; its details are in its menu.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
@@ -392,13 +409,24 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   it; merge, its session and remove are its swipes and its menu, and "Merge" stands in the row once
   it's ready. The title has no sentence under it unless something needs you.
 
-## DS-15 · The app's grounds: one canvas — shipped
+## DS-15 · The app's grounds: lists on the ground, reading on the surface — shipped
 
-- **A phone** stands on the ground, every page and every session: opening one never changes it. A
-  sheet is the surface. **An iPad** and a Mac have the ground in the sidebar and the surface beside it,
-  whatever is open, with one hairline between them. The terminal keeps its theme's own ground.
-- **What's raised off a phone's ground** (your message, code) takes the card's tone (`Theme.onPage`):
-  the raised and sunken tones are a step off the surface, and vanish on the ground.
+- **A phone's lists of cards** (the Inbox, Jobs, Settings, a Space) stand on the ground (`Theme.page`).
+- **What you read or write stands on the surface**: a conversation, a note, New Session, and what fades
+  into it (its bar, the sub-sessions' strip, the composer), from edge to edge with no band. In a light
+  theme whose surface is darker than its background (Catppuccin Latte, Gruvbox Light, Solarized
+  Light), a phone reads on the background: reading never gets darker (`ThemePalette.reading`). The ground
+  changing as you open one says you went in. A sheet is the surface too.
+- **An iPad** and a Mac have the ground in the sidebar and the surface beside it, whatever is open, with
+  one hairline between them. The terminal keeps its theme's own ground.
+- **What stands on it is measured, in every palette** (`ReadingTones`, as `CardTones` for a list): your
+  message at least 1.22:1 off that ground in dark and 1.13 in light, where the lists' ground is the
+  natural bubble; code and chips 1.10, on a message or a card with a ground of its own too; another session's card 1.06 and its dashed line; a request's
+  card 1.19 in dark and 1.11 in light. The palette's own tone where it's far enough, a step further
+  where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
+  raised and sunken tones.
+- **A phone's floating controls** stand on both grounds: their edge is mixed from
+  the one it's harder to tell from (`platterEdge`).
 
 ## DS-16 · The app's New Job: what it does, then the rest — shipped
 

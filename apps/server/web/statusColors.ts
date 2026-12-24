@@ -21,7 +21,7 @@ export function contrast(a: string, b: string) {
 }
 
 /** Match ThemePalette.mix, including rounding at the sRGB byte boundary. */
-function mix(from: string, to: string, t: number) {
+export function mix(from: string, to: string, t: number) {
   const other = rgb(to);
   return '#' + rgb(from).map((c, i) => Math.round(c + (other[i] - c) * t).toString(16).padStart(2, '0')).join('');
 }

@@ -296,7 +296,7 @@ html {
   display: flex;
   flex-direction: column;
   position: relative;
-  /* What a page stands on: one ground beside a sidebar, a conversation's too; on a phone the window's. */
+  /* What a page stands on: one ground beside a sidebar, a conversation's too. */
   --canvas: var(--surface);
   background: var(--canvas);
   overflow: hidden;
@@ -304,6 +304,50 @@ html {
 
 .narrow .main {
   --canvas: var(--bg);
+}
+
+/* On a phone lists stand on the window's ground; what you read or write is on the reading one, from
+   edge to edge: the surface, or a light palette's background where that is the lighter. By what's on
+   the screen, so a picture of it under a back swipe keeps its own. */
+.narrow .main:has(.session-main, .ns-screen, .note-editor) {
+  --canvas: var(--reading);
+}
+
+/* What lies on it is toned for it (readingTones.ts). */
+.narrow .main {
+  --read-raised: var(--phone-raised);
+  --read-sunken: var(--phone-sunken);
+  --read-box: var(--phone-box);
+  --read-box-focus: var(--phone-box-focus);
+  --read-bubble: var(--phone-bubble);
+  --read-bubble-raised: var(--phone-bubble-raised);
+  --read-bubble-sunken: var(--phone-bubble-sunken);
+  --read-card: var(--phone-card);
+  --read-card-raised: var(--phone-card-raised);
+  --read-card-sunken: var(--phone-card-sunken);
+  --read-ask: var(--phone-ask);
+  --read-ask-raised: var(--phone-ask-raised);
+  --read-ask-sunken: var(--phone-ask-sunken);
+  --read-step: var(--phone-step);
+  --read-step-raised: var(--phone-step-raised);
+  --read-step-sunken: var(--phone-step-sunken);
+}
+
+.narrow .main .session-main :is(.approval, .ask-banner) {
+  --ask-ground: var(--read-ask);
+}
+
+/* The box there keeps the edge it has on the ground, in every palette (readingTones.ts). */
+:is(.session-main, .ns-screen) {
+  --box: var(--read-box);
+  --box-focus: var(--read-box-focus);
+}
+
+/* Behind the status bar and the home indicator is the document (reading.ts says which it is).
+   Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
+:root[data-reading],
+:root[data-reading] :is(body, #root) {
+  background: var(--reading) !important;
 }
 
 .page {
@@ -6245,7 +6289,7 @@ ul.queue-items {
   border-radius: var(--corner-composer);
   border: 0;
   /* Opaque: the conversation goes on behind it. */
-  background: color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg)));
+  background: var(--box, color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg))));
 }
 
 /* By the device, not by what touched it last: the box keeps its height when an iPad's trackpad or
@@ -6272,7 +6316,7 @@ ul.queue-items {
 
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
 .composer:focus-within {
-  background: color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg)));
+  background: var(--box-focus, color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg))));
 }
 
 .composer.listening {
@@ -11599,6 +11643,9 @@ a:active {
     display: flex;
     align-items: center;
     justify-content: center;
+    /* Its whole height, or its margins take more than it gives: in a page that is a column (a review's
+       layer on a phone) it was squeezed once the page outgrew the screen, and all of it moved up. */
+    flex: none;
     height: 44px;
     margin: -28px -32px -16px;
     border-bottom: 1px solid var(--line);
@@ -11650,7 +11697,7 @@ a:active {
   position: absolute;
   z-index: -1;
   inset: -24px -16px calc(-1 * max(var(--safe-pad), 12px));
-  background: linear-gradient(transparent, var(--bg) 60%);
+  background: linear-gradient(transparent, var(--canvas, var(--bg)) 60%);
   pointer-events: none;
 }
 
@@ -11811,6 +11858,13 @@ a:active {
     backdrop-filter: var(--glass-blur);
     border-bottom: 1px solid var(--line);
     touch-action: none;
+  }
+
+  /* New session's: nothing passes under it, so it is the screen's own ground, no second shade. */
+  .ns-screen > .sheet-bar {
+    background: var(--canvas, var(--surface));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .sheet-bar .grabber {

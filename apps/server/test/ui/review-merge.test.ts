@@ -85,6 +85,36 @@ async function open(options: BrowserContextOptions, theme = 'light') {
   return { ctx, page, card, errors };
 }
 
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const)
+  test(`${name}: a merge GitHub can't be read about says that, with why, and never that it failed`, { skip, timeout: 120_000 }, async () => {
+    const { ctx, page, errors } = await open(options);
+    // The host's own words for it (server/review.test.ts holds when it says them), on the last layer, while nothing here has merged yet.
+    let unread = true;
+    const why = 'GitHub had trouble answering (HTTP 502)';
+    await page.route(`**/api/review/stacks/${stackId}`, async (route) => {
+      const res = await route.fetch();
+      const stack = (await res.json()) as { layers: { pr: number; needs: string; mergeUnread?: string; gates: { key: string; ok: boolean; detail?: string }[] }[] };
+      const l = stack.layers.find((x) => x.pr === 3)!;
+      l.needs = 'merging';
+      if (unread) l.mergeUnread = why;
+      const gate = l.gates.find((g) => g.key === 'mergeable');
+      if (gate) Object.assign(gate, { ok: false, detail: unread ? "Can't read how its merge is going" : 'GitHub is merging it' });
+      await route.fulfill({ response: res, json: stack });
+    });
+    await page.goto(`http://localhost:${ah.port}/#review/${stackId}/3`);
+    const band = page.locator('.layer-band', { hasText: 'asked to merge it' });
+    await band.waitFor({ timeout: 20_000 });
+    assert.equal((await band.innerText()).trim(), `GitHub was asked to merge it. How it's going can't be read right now, and ah keeps asking: ${why}.`);
+    assert.equal(await page.getByText(/didn't merge|failed to merge|Couldn't merge/).count(), 0);
+    if (shots) await page.waitForTimeout(500).then(() => page.screenshot({ path: join(shots, `${name}-merge-unread.png`) }));
+    // Read again: it's merging, as before.
+    unread = false;
+    await page.reload();
+    await page.locator('.layer-band', { hasText: 'GitHub is merging it. ah sees it land.' }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('desktop: a stack card merges just the next layer, and the rest stays in review', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
   if (shots) await page.screenshot({ path: join(shots, 'desktop-list.png') });

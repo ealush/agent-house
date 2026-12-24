@@ -481,7 +481,8 @@ struct FromCard: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         // What folds stays inside the card: unclipped, it slid over the head and past the edge.
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(theme.raised.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .environment(\.theme, theme.inOther)
+        .background(theme.other, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
@@ -511,9 +512,10 @@ struct UserBubble: View {
             if !split.rest.isEmpty {
                 // Your line breaks as you typed them: a new line in the box is one here too.
                 MarkdownView(split.rest, compact: true, keepingLineBreaks: true, uploads: split.uploads, gallery: split.attachments.filter { $0.look != .file }.map(\.source))
+                    .environment(\.theme, theme.inBubble)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             if let pending, !captionHangs {
                 Text(pending).font(.ah(.caption2)).foregroundStyle(theme.faint)
@@ -572,7 +574,8 @@ private struct PartView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "brain").foregroundStyle(theme.faint)
-                            Text("Thinking").foregroundStyle(theme.muted)
+                            // Whole at any text size: what it thought gives way, not the word.
+                            Text("Thinking").foregroundStyle(theme.muted).lineLimit(1).layoutPriority(1)
                             if !showReasoning {
                                 Text(text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
                                     .foregroundStyle(theme.faint)
@@ -618,6 +621,7 @@ private struct ToolGroupView: View {
     let session: SessionModel
     let stepsHidden: Bool
     @State private var unfolded: Set<String> = []
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
 
@@ -643,7 +647,7 @@ private struct ToolGroupView: View {
                         rows([call], awaiting, turnLive, results)
                     case .finished(let calls):
                         fold(step.id, ToolGroupSummary.said(calls), running: false, failed: false)
-                        if unfolded.contains(step.id) { rows(calls, awaiting, turnLive, results).padding(.leading, 22) }
+                        if unfolded.contains(step.id) { rows(calls, awaiting, turnLive, results).padding(.leading, StepMark.column(scale) + 8) }
                     }
                 }
             }
@@ -659,10 +663,10 @@ private struct ToolGroupView: View {
             HStack(spacing: 8) {
                 Group {
                     if running { ProgressView().controlSize(.mini) } else {
-                        Image(systemName: failed ? "xmark" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(failed ? theme.danger : theme.faint)
+                        Image(systemName: failed ? "xmark" : "checkmark").font(.system(size: StepMark.side(9, scale), weight: .bold)).foregroundStyle(failed ? theme.danger : theme.faint)
                     }
                 }
-                .frame(width: 14)
+                .frame(width: StepMark.column(scale))
                 Text(words).lineLimit(1)
                 Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
                 Spacer(minLength: 0)
@@ -686,10 +690,19 @@ private struct ToolGroupView: View {
     }
 }
 
+/// The small mark before a step's words, growing with them as an agent's mark does.
+private enum StepMark {
+    static func side(_ size: CGFloat, _ scale: CGFloat) -> CGFloat { AgentMark.side(size, scale: scale) }
+    /// What it stands in: the words after it, and what unfolds under them, start 8 past it.
+    static func column(_ scale: CGFloat) -> CGFloat { side(14, scale) }
+}
+
 /// One tool call: what the agent did, its one-line summary, status, and the details on tap.
 struct ToolRowView: View {
     let view: ToolPresentation
     @State private var open: Bool
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @Environment(\.openSubagent) private var openSubagent
@@ -738,18 +751,20 @@ struct ToolRowView: View {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     statusMark
-                    Text(view.label).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text2)
-                    Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
-                    if !MacCheck.on { Spacer(minLength: 0) }
-                    // Done is its mark; how long it took is with the details.
-                    if let said {
-                        Text(said)
-                            .font(.ah(.caption))
-                            .foregroundStyle(view.status == .awaiting ? theme.accent : theme.muted)
-                            .lineLimit(1)
-                            .fixedSize()
+                    if typeSize.isAccessibilitySize {
+                        // Under one another: side by side, how it went left no room for what it was.
+                        VStack(alignment: .leading, spacing: 0) {
+                            label
+                            summary
+                            status
+                        }
+                        Spacer(minLength: 0)
+                    } else {
+                        label
+                        summary
+                        if !MacCheck.on { Spacer(minLength: 0) }
+                        status
                     }
-                    if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                     Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open && opens == nil ? 90 : 0))
                     if MacCheck.on { Spacer(minLength: 0) }
                 }
@@ -775,12 +790,29 @@ struct ToolRowView: View {
                         Text(state).font(.ah(.caption)).foregroundStyle(theme.faint)
                     }
                 }
-                .padding(.leading, 22)
+                .padding(.leading, StepMark.column(scale) + 8)
                 .padding(.bottom, 10)
             }
         }
         // The details fold up under the row: unclipped, they slid up over it as it closed.
         .clipped()
+    }
+
+    private var label: some View {
+        Text(view.label).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text2)
+    }
+
+    private var summary: some View {
+        Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
+    }
+
+    /// Done is its mark; how long it took is with the details.
+    @ViewBuilder
+    private var status: some View {
+        if let said {
+            Text(said).font(.ah(.caption)).foregroundStyle(view.status == .awaiting ? theme.accent : theme.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 1).fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+        }
+        if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
     }
 
     /// The row's state as a shape of its own: a green check done, a cyan ring running, pink waiting on you, red
@@ -794,21 +826,25 @@ struct ToolRowView: View {
             case .stopped: Circle().strokeBorder(theme.faint, lineWidth: 1.5)
             // Failed has a shape of its own: red against green is the pair color blindness
             // takes away.
-            case .error: Image(systemName: "xmark").font(.system(size: 7, weight: .black)).foregroundStyle(theme.danger).frame(width: 8, height: 8)
-            case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(theme.faint)
+            case .error: Image(systemName: "xmark").font(.system(size: StepMark.side(7, scale), weight: .black)).foregroundStyle(theme.danger).frame(width: StepMark.side(8, scale), height: StepMark.side(8, scale))
+            case .done: Image(systemName: "checkmark").font(.system(size: StepMark.side(9, scale), weight: .bold)).foregroundStyle(theme.faint)
             }
         }
-        .frame(width: 8, height: 8)
-        .frame(width: 14)
+        .frame(width: StepMark.side(8, scale), height: StepMark.side(8, scale))
+        .frame(width: StepMark.column(scale))
     }
 }
 
 private struct ToolBodyView: View {
     let body_: ToolBody
     @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.hostFiles) private var hostFiles
 
     init(body: ToolBody) { body_ = body }
+
+    /// An answered question's small words: `code` as code, as while it waited.
+    private func words(_ text: String) -> Text { AskWords.text(text, theme, on: .surface, style: .caption) }
 
     var body: some View {
         switch body_ {
@@ -841,16 +877,27 @@ private struct ToolBodyView: View {
             } else {
                 ForEach(questions, id: \.question) { q in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(q.question).font(.ah(.callout).weight(.semibold))
+                        AskWords.text(q.question, theme, on: .surface, style: .callout).font(.ah(.callout).weight(.semibold))
                         ForEach(Array(q.choices.enumerated()), id: \.offset) { i, choice in
-                            HStack {
-                                Image(systemName: q.picked(choice) ? "checkmark.circle.fill" : "circle").foregroundStyle(q.picked(choice) ? theme.done : theme.faint)
-                                Text(choice)
-                                if let d = q.descriptions[i] { Text("— \(d)").foregroundStyle(theme.muted) }
+                            let picked = q.picked(choice)
+                            // Beside its name, an explanation leaves both a word's width at the largest sizes: under it there.
+                            let under = typeSize.isAccessibilitySize
+                            HStack(alignment: under ? .firstTextBaseline : .center) {
+                                Image(systemName: picked ? "checkmark.circle.fill" : "circle").foregroundStyle(picked ? theme.done : theme.faint)
+                                if under {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        words(choice)
+                                        if let d = q.descriptions[i] { words(d).foregroundStyle(theme.muted) }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    words(choice)
+                                    if let d = q.descriptions[i] { words("— \(d)").foregroundStyle(theme.muted) }
+                                }
                             }
                             .font(.ah(.caption))
                         }
-                        if let answer = q.answer { Text("Answer: \(answer)").font(.ah(.caption)) }
+                        if let answer = q.answer { words("Answer: \(answer)").font(.ah(.caption)) }
                     }
                 }
             }

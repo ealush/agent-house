@@ -75,7 +75,7 @@ export function linkPlan(layers: Pick<LayerView, 'pr' | 'role' | 'state' | 'head
 export type StackRows = { layers: ReviewLayer[]; revs: ReviewRevision[]; findings: ReviewFinding[]; dispatches: ReviewDispatch[]; decisions: ReviewDecision[] };
 
 /** What else a view shows: the sessions that could own it, GitHub's stacks, the repo's merge methods, a sync in flight. */
-export type StackContext = { sessions: readonly SessionLite[]; natives: NativeStack[]; methods: MergeMethod[]; syncing: boolean };
+export type StackContext = { sessions: readonly SessionLite[]; natives: NativeStack[]; methods: MergeMethod[]; syncing: boolean; /** Why a layer's running merge can't be read about, if it can't. */ mergeUnread?: (pr: number) => string | undefined };
 
 /** `rows.layers` in position order and `rows.dispatches` newest first, as ReviewService reads them. */
 export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContext): StackView {
@@ -117,9 +117,12 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     const under = l.baseRef !== s.trunk ? layers.find((x) => x.state === 'open' && x.headRef === l.baseRef) : undefined;
     const first = layers.find((x) => x.pr === firstOpen);
     const lands = (l.ghStack !== null && natives.find((n) => n.number === l.ghStack)?.base) || null;
+    const unread = l.needs === 'merging' ? ctx.mergeUnread?.(l.pr) : undefined;
     const blocked =
       l.needs === 'merging'
-        ? 'GitHub is merging it'
+        ? unread
+          ? "Can't read how its merge is going"
+          : 'GitHub is merging it'
         : l.needs === 'queued'
           ? 'In the merge queue'
           : l.ghStack !== null && l.needs === 'restack'
@@ -173,6 +176,7 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
       mergeable: l.mergeable,
       checks,
       needs: l.needs,
+      ...(unread ? { mergeUnread: unread } : {}),
       status,
       approved: l.approved,
       samePatch,

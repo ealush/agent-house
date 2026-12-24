@@ -1,35 +1,41 @@
 import Foundation
 
-/// Where a row stands on its card: what rounds the card's corners, and what parts it from the row over it.
+/// Which card of a list: its group, and for a group on several cards, which of them.
+struct CardName: Hashable, Sendable {
+    var group = ""
+    var part = 0
+}
+
+/// Where a row stands on its card, and what parts it from the row over it.
 struct CardPlace: Equatable, Sendable {
     /// A hairline over it, from the words of a session or, further in, of a worker.
     enum Line: Equatable, Sendable { case none, words, worker }
 
-    var first = false
-    var last = false
-    var line = Line.none
+    var card: CardName
+    var index: Int
+    var count: Int
+    var line: Line
     /// Nothing parts it from the row under it: a Chief and its workers' line are one thing.
-    var joins = false
+    var joins: Bool
 
-    /// One row that is a card of its own.
-    static let alone = CardPlace(first: true, last: true)
+    var first: Bool { index == 0 }
+    var last: Bool { index == count - 1 }
 
-    init(first: Bool = false, last: Bool = false, line: Line = .none, joins: Bool = false) {
-        self.first = first
-        self.last = last
-        self.line = line
+    /// The `index`th of `count` rows on one card; the first has no line over it.
+    init(_ index: Int, of count: Int, on card: CardName, line: Line = .words, joins: Bool = false) {
+        self.index = index
+        self.count = count
+        self.card = card
+        self.line = index == 0 ? .none : line
         self.joins = joins
     }
 
-    /// The `index`th of `count` like rows on one card.
-    init(_ index: Int, of count: Int) {
-        self.init(first: index == 0, last: index == count - 1, line: index == 0 ? .none : .words)
-    }
+    init(_ index: Int, of count: Int, on group: String) { self.init(index, of: count, on: CardName(group: group)) }
 
     /// A request that waits its turn: the open one, a card of its own, parts those over it from those under it.
-    static func waiting(_ index: Int, of count: Int, open: Int?) -> CardPlace {
-        let first = index == 0 || index - 1 == open, last = index == count - 1 || index + 1 == open
-        return CardPlace(first: first, last: last, line: first ? .none : .words)
+    static func waiting(_ index: Int, of count: Int, open: Int?, on group: String) -> CardPlace {
+        guard let open else { return CardPlace(index, of: count, on: group) }
+        return index < open ? CardPlace(index, of: open, on: CardName(group: group)) : CardPlace(index - open - 1, of: count - open - 1, on: CardName(group: group, part: 1))
     }
 }
 
@@ -50,7 +56,7 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
 
     /// A group's sessions as the rows of one card, a Chief's workers right under it. `more`: a row
     /// of its own ends the card ("4 more").
-    static func rows(_ sessions: [SessionRow], workers: [String: [SessionRow]], open: Set<String>, more: Bool = false) -> [InboxCardRow] {
+    static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], open: Set<String>, more: Bool = false) -> [InboxCardRow] {
         var rows: [(row: SessionRow, part: Part, line: CardPlace.Line, joins: Bool)] = []
         for session in sessions {
             let team = workers[session.key] ?? []
@@ -61,8 +67,7 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
             if shown { for worker in team { rows.append((worker, .worker(under: session), .worker, false)) } }
         }
         return rows.enumerated().map { index, item in
-            let place = CardPlace(first: index == 0, last: index == rows.count - 1 && !more, line: index == 0 ? .none : item.line, joins: item.joins)
-            return InboxCardRow(row: item.row, part: item.part, place: place)
+            InboxCardRow(row: item.row, part: item.part, place: CardPlace(index, of: rows.count + (more ? 1 : 0), on: CardName(group: group), line: item.line, joins: item.joins))
         }
     }
 }

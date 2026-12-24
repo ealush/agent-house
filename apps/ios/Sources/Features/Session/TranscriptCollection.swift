@@ -266,7 +266,7 @@ struct TranscriptCollection: View {
             .onChange(of: scroll.browsing) { _, browsing in
                 if !browsing { browseFocused = false }
             }
-            .background(theme.page)
+            .background(theme.readingPage)
     }
 
     /// A fresh conversation, a transcript on its way or none to show.
@@ -410,7 +410,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// rebuilding its `UIHostingConfiguration`.
     private var globalVersion = 0
     private var itemVersions: [TranscriptItem: Int] = [:]
-    private var anchor: Anchor = .end
+    private var anchor: Anchor = .end { didSet { openedAtEnd = false } }
+    /// The row the anchor holds was unfolded with the end in view (`hold`): reading it isn't
+    /// reading back. Folded again, or while the end is still within reach, you're at the end.
+    private var openedAtEnd = false
     private var top: CGFloat = 0
     private var bottom: CGFloat = 0
     /// A scroll of ours under way (to the end, to a message): the anchor waits for it. When it
@@ -501,7 +504,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         collectionView.accessibilityIdentifier = "transcript"
         collectionView.topEdgeEffect.style = .soft
         collectionView.bottomEdgeEffect.style = .soft
-        collectionView.afterLayout = { [weak self] in self?.place() }
+        collectionView.afterLayout = { [weak self] in
+            self?.place()
+            self?.backAtEnd()
+        }
         view.addSubview(collectionView)
 
         let registration = UICollectionView.CellRegistration<TranscriptCell, TranscriptItem> { [weak self] cell, _, item in
@@ -685,12 +691,14 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     // MARK: Content
 
     func applyEnvironment(theme: Theme, hostFiles: HostFiles?, reduceMotion: Bool) {
-        if self.theme != theme || self.reduceMotion != reduceMotion || self.hostFiles?.place != hostFiles?.place || self.hostFiles?.away != hostFiles?.away {
-            globalVersion &+= 1
-        }
+        let changed = self.theme != theme || self.reduceMotion != reduceMotion || self.hostFiles?.place != hostFiles?.place || self.hostFiles?.away != hostFiles?.away
         self.theme = theme
         self.hostFiles = hostFiles
         self.reduceMotion = reduceMotion
+        guard changed else { return }
+        globalVersion &+= 1
+        // The rows on screen too: the content may be the same as it was, and `update` leaves them then.
+        if isViewLoaded { redraw(dataSource.snapshot().itemIdentifiers) }
     }
 
     func update(_ new: TranscriptContent) {
@@ -781,6 +789,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         for arrivingItem in arriving { itemVersions[arrivingItem, default: 0] &+= 1 }
 
         let more = new.items.count > old.items.count || new.blocks.last != old.blocks.last
+        // Unfolded with the end still in reach: what comes is followed, as at the end.
+        if more, atEnd { anchor = .end }
         applying = true
         // Rows take their new content as it is, never in an animation that's under way.
         var still = Transaction()
@@ -827,10 +837,13 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     /// A row drew at a new height: laid out again at it before the frame is shown.
     private func measured(_ item: TranscriptItem, _ height: CGFloat) {
+        // Where it is before the layout has the new height.
+        let held = resizing?.item == item ? fromTop(of: item) : nil
         guard let layout = collectionView.collectionViewLayout as? TranscriptLayout, layout.set(height, for: item) else { return }
         // Folding or unfolding as you asked: what's around it moves with it, in its animation.
         if let resizing, resizing.item == item {
             self.resizing = nil
+            if let held { hold(item, held) }
             if Date.now.timeIntervalSince(resizing.at) < 0.5, !reduceMotion, let height = layout.height(of: item) {
                 collectionView.animatesNextLayout = (dataSource.indexPath(for: item).flatMap { collectionView.cellForItem(at: $0) as? TranscriptCell }, height)
             }
@@ -844,6 +857,35 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         collectionView.setNeedsLayout()
     }
 
+    /// What you tapped stays where you tapped it: the row it's in is the one that's held, so it
+    /// grows and folds downwards. Held at the end instead, or at the first row below it, a long one
+    /// pushed its own heading off the top. Not the working row, whose tap changes the rows over it.
+    private func hold(_ item: TranscriptItem, _ fromTop: CGFloat) {
+        guard item != .working, scrolling == nil else { return }
+        let fromEnd = anchor == .end || openedAtEnd
+        anchor = .row(item, fromTop)
+        openedAtEnd = fromEnd
+    }
+
+    /// How far below the bar a row's top is.
+    private func fromTop(of item: TranscriptItem) -> CGFloat? {
+        frame(of: item).map { $0.minY - collectionView.contentOffset.y - top }
+    }
+
+    /// At the newest message, or a tap away from it: a row unfolded there leaves the end in reach.
+    private var atEnd: Bool {
+        anchor == .end || (openedAtEnd && placement.below(collectionView.contentOffset.y) <= Self.slack)
+    }
+
+    /// What was unfolded at the end is folded again, and the end is where it was: what comes is
+    /// followed as before. Not before the layout has the row's new height.
+    private func backAtEnd() {
+        guard openedAtEnd, scrolling == nil, !collectionView.isTracking, (collectionView.collectionViewLayout as? TranscriptLayout)?.current == true,
+              placement.below(collectionView.contentOffset.y) < 0.5 else { return }
+        anchor = .end
+        publish()
+    }
+
     /// The row a block is drawn in: its own, or the one of the turn a page carried it on from.
     private func item(_ blockID: String) -> TranscriptItem { .block(aliases[blockID] ?? blockID) }
 
@@ -853,6 +895,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     func setInsets(top: CGFloat, bottom: CGFloat) {
         guard abs(top - self.top) > 0.5 || abs(bottom - self.bottom) > 0.5 else { return }
+        if atEnd { anchor = .end }
         self.top = top
         self.bottom = bottom
         place()
@@ -951,7 +994,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// `resting`: the view is where it was left, not on its way. How far into the message that is
     /// is saved only then: what watches the place (the rail) needn't draw again at every step.
     private func publish(resting: Bool = false) {
-        let atEnd = anchor == .end
+        let atEnd = atEnd
         if scroll.atBottom != atEnd { scroll.atBottom = atEnd }
         if atEnd, scroll.unseen { scroll.unseen = false }
         let offscreen = isAskOffscreen()
@@ -960,7 +1003,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // before the last one is back: the end, where the view waits for it, isn't where you were.
         guard returning == nil else { return }
         var saved = SceneSnapshot.ScrollAnchor(seq: nil, offset: 0)
-        if case .row(.block(let id), let fromTop) = anchor, let seq = blocksByID[id]?.block.seq {
+        if !openedAtEnd, case .row(.block(let id), let fromTop) = anchor, let seq = blocksByID[id]?.block.seq {
             saved = .init(seq: seq, offset: fromTop.rounded())
         }
         let was = scene.scrollAnchors[session.key]
@@ -1088,10 +1131,16 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     private func reconfigure(_ indices: [Int]) {
         let items = indices.compactMap { content.blocks.indices.contains($0) ? item(content.blocks[$0].id) : nil }
-        var snapshot = dataSource.snapshot()
+        let snapshot = dataSource.snapshot()
         let present = items.filter { snapshot.indexOfItem($0) != nil }
-        guard !present.isEmpty else { return }
         for presentItem in present { itemVersions[presentItem, default: 0] &+= 1 }
+        redraw(present)
+    }
+
+    /// Draws these rows again where they are, each keeping its state.
+    private func redraw(_ present: [TranscriptItem]) {
+        guard !present.isEmpty else { return }
+        var snapshot = dataSource.snapshot()
         snapshot.reconfigureItems(present)
         applying = true
         dataSource.apply(snapshot, animatingDifferences: false)
@@ -1406,10 +1455,13 @@ final class TranscriptLayout: UICollectionViewLayout {
     /// How often each row's height changed since the run loop last turned: one that won't settle
     /// keeps the height it has.
     private var changes: [TranscriptItem: Int] = [:]
+    /// Every row is laid out at the height it has.
+    private(set) var current = true
 
     override func prepare() {
         super.prepare()
         guard let collectionView else { return }
+        current = true
         width = collectionView.bounds.width
         // A readable column on a wide screen, centred in the safe area; the scroll view stays
         // full width. The sides are the safe area's own, rarely equal: a phone on its side keeps
@@ -1473,6 +1525,7 @@ final class TranscriptLayout: UICollectionViewLayout {
         changes[item, default: 0] += 1
         guard changes[item, default: 0] <= 4 else { return false }
         heights[item] = height
+        current = false
         invalidateLayout()
         return true
     }
@@ -2172,6 +2225,13 @@ extension TranscriptController {
         var visibleRows: Int
         /// The last swipe to quote or reuse a message (`TranscriptCell.SwipeTrace`).
         var swipe: TranscriptCell.SwipeTrace?
+    }
+
+    /// What a tap on a row's fold does, for tests: it says it will, then draws at another height.
+    func resize(row: Int, to height: CGFloat) {
+        guard let item = dataSource.itemIdentifier(for: IndexPath(item: row, section: 0)) else { return }
+        willResize(item)
+        measured(item, height)
     }
 
     var diagnostics: Diagnostics? {

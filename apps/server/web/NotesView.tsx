@@ -10,6 +10,7 @@ import { NotePreview, NoteText, useNoteFiles, type NoteTextHandle } from './Note
 import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.ts';
 import { NewButton, PageHead, SectionLabel } from './PageHead.tsx';
 import { usePullRefresh } from './pull.ts';
+import { useReading } from './reading.ts';
 import { EmptyState } from './states.tsx';
 import { useNotes } from './useNotes.ts';
 import { canShare, shareLink } from './share.ts';
@@ -330,6 +331,7 @@ type EditorProps = Omit<Props, 'narrow' | 'onOpenAsPane'> & {
 export function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, onOpenSession, onBack, onGone, onOpen, onOpenAsPane, extra = [] }: EditorProps) {
   const [preview, setPreview] = useState(false);
   const [sheet, setSheet] = useState<'send' | 'box' | 'file' | 'project' | null>(null);
+  useReading(narrow);
   const word = book.syncWord(note);
   // Left for another note or another page: what's typed goes now, not after the pause.
   useEffect(() => () => void book.flush(), [book]);

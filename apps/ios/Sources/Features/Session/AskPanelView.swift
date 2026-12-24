@@ -280,6 +280,7 @@ struct AskPanelView: View {
             }
             #endif
             .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
+            .environment(\.theme, compact ? theme : theme.inRequest)
             // The keyboard's place is a ring on the answer it's at, never one around the card.
             .background { if !compact { DecisionGround(corner: Corner.card) } }
             .accessibilityElement(children: .contain)
@@ -473,6 +474,7 @@ private struct MoreWaysToAnswer: View {
     var chat: (() -> Void)? = nil
     var terminal: (() -> Void)? = nil
     @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if chat != nil || terminal != nil {
@@ -492,7 +494,7 @@ private struct MoreWaysToAnswer: View {
             if let terminal { Button("Answer in Terminal", systemImage: "apple.terminal", action: terminal) }
         } label: {
             HStack(spacing: 6) {
-                Text("More ways to answer")
+                Text("More ways to answer").multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .center)
                 Image(systemName: "chevron.down").font(MacCheck.on ? .system(size: 9, weight: .semibold) : .ah(.caption2).weight(.semibold)).accessibilityHidden(true)
             }
             .frame(height: MacCheck.on ? 28 : nil).contentShape(Rectangle())
@@ -841,6 +843,7 @@ struct QuestionFormView: View {
     var terminal: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var typing: Int?
     @FocusState private var noting: Int?
     @State private var chatting = false
@@ -896,7 +899,8 @@ struct QuestionFormView: View {
                         // Two questions are two groups.
                         .padding(.top, qi > 0 ? 24 - Self.apart : 0)
                     }
-                    HStack(spacing: 16) {
+                    // Beside each other, both break at the accessibility sizes.
+                    (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))) {
                         if !model.form.instant {
                             Button {
                                 model.tapAnswer()
@@ -927,7 +931,7 @@ struct QuestionFormView: View {
                             }
                         }, terminal: terminal)
                         .disabled(model.phase != .idle)
-                        .padding(.leading, model.form.instant ? edge : 0)
+                        .padding(.leading, model.form.instant || typeSize.isAccessibilitySize ? edge : 0)
                     }
                 }
             }
@@ -941,13 +945,16 @@ struct QuestionFormView: View {
     }
 
     /// The key that picks a row, at its end while the keyboard answers this form. Its room is
-    /// always there, so the words don't re-wrap as it comes and goes.
-    private func digit(_ n: Int) -> some View {
-        Text("\(n)")
-            .font(.ahMono(.caption).weight(.semibold))
-            .foregroundStyle(theme.answer(\.quiet))
-            .opacity(keys.focused ? 1 : 0)
-            .accessibilityHidden(true)
+    /// always there, so the words don't re-wrap as it comes and goes; not at the accessibility
+    /// sizes, where that room breaks a word.
+    @ViewBuilder private func digit(_ n: Int) -> some View {
+        if keys.focused || !typeSize.isAccessibilitySize {
+            Text("\(n)")
+                .font(.ahMono(.caption).weight(.semibold))
+                .foregroundStyle(theme.answer(\.quiet))
+                .opacity(keys.focused ? 1 : 0)
+                .accessibilityHidden(true)
+        }
     }
 
     private func optionRow(_ qi: Int, _ oi: Int, _ option: AskDTO.Option, multi: Bool) -> some View {
@@ -961,7 +968,7 @@ struct QuestionFormView: View {
                 if !model.form.instant {
                     Image(systemName: multi ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"))
                         .foregroundStyle(on ? theme.accent : theme.answer(\.strong))
-                        .frame(width: AskSecondaryAction.glyphWidth)
+                        .modifier(AnswerMark())
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     AskWords.text(option.label, theme)
@@ -1012,7 +1019,7 @@ struct QuestionFormView: View {
     @ViewBuilder
     private func otherRow(_ qi: Int) -> some View {
         if model.otherOpen.contains(qi) {
-            HStack(spacing: AnswerLayout.apart) {
+            (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: AnswerLayout.apart)) : AnyLayout(HStackLayout(spacing: AnswerLayout.apart))) {
                 AnswerField(focus: { typing = qi }) {
                     TextField("Type your answer", text: Binding(get: { model.form.drafts[qi].text }, set: { model.form.setOther(qi, text: $0.replacingOccurrences(of: "\n", with: " ")) }), prompt: Text("Type your answer").foregroundStyle(theme.answer(\.hint)))
                         .focused($typing, equals: qi)
@@ -1033,7 +1040,7 @@ struct QuestionFormView: View {
             // One more choice, drawn as the others are: its own glyph where their circles are.
             Button { model.openOther(qi) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    if !model.form.instant { Image(systemName: "square.and.pencil").foregroundStyle(theme.answer(\.quiet)).frame(width: AskSecondaryAction.glyphWidth) }
+                    if !model.form.instant { Image(systemName: "square.and.pencil").foregroundStyle(theme.answer(\.quiet)).modifier(AnswerMark()) }
                     Text("Something else…").frame(maxWidth: .infinity, alignment: .leading)
                     digit(model.form.questions[qi].options.count + 1)
                 }
@@ -1081,10 +1088,6 @@ private struct PreviewBox: View {
 /// style, so neither reads as disabled or as the answer itself.
 struct AskSecondaryAction: ViewModifier {
     @Environment(\.theme) private var theme
-    /// The column every glyph in a question sits in (choices' circles, Something else's pencil,
-    /// these actions' icons), so their words start on one line.
-    static let glyphWidth: CGFloat = 20
-
     func body(content: Content) -> some View {
         content
             .labelStyle(AskActionLabel())
@@ -1101,10 +1104,21 @@ struct AskSecondaryAction: ViewModifier {
     }
 }
 
+/// The column every glyph in a question sits in (choices' circles, Something else's pencil, the other
+/// actions' icons), so their words start on one line. Both grow with the text, up to twice their size.
+private struct AnswerMark: ViewModifier {
+    func body(content: Content) -> some View { content.modifier(Column()).dynamicTypeSize(...DynamicTypeSize.accessibility2) }
+
+    private struct Column: ViewModifier {
+        @ScaledMetric(relativeTo: .body) private var width: CGFloat = 20
+        func body(content: Content) -> some View { content.frame(width: max(20, width)) }
+    }
+}
+
 private struct AskActionLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 10) {
-            configuration.icon.frame(width: AskSecondaryAction.glyphWidth)
+            configuration.icon.modifier(AnswerMark())
             configuration.title
         }
     }

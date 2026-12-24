@@ -24,6 +24,41 @@
   --surface: #202231; /* the main panel, side panel, dialogs, sheets */
   --raised: #2a2c3e; /* cards, tool rows, chips, hovered rows, the composer */
   --sunken: #15161f; /* code and command blocks, fields, the terminal */
+  /* what a phone's conversation stands on, and what lies on one there (phone) and on a desktop's surface (read):
+     worked out from the four above (readingTones.ts), for a palette as it's applied */
+  --reading: #202231;
+  --read-raised: #323441;
+  --read-sunken: #15161f;
+  --read-box: #30313f;
+  --read-box-focus: #343644;
+  --read-bubble: #323441;
+  --read-bubble-raised: #2a2c3e;
+  --read-bubble-sunken: #15161f;
+  --read-card: #292b39;
+  --read-card-raised: #343643;
+  --read-card-sunken: #15161f;
+  --read-ask: #382237;
+  --read-ask-raised: #3e293d;
+  --read-ask-sunken: #15161f;
+  --read-step: #2d2f3d;
+  --read-step-raised: #333543;
+  --read-step-sunken: #15161f;
+  --phone-raised: #323441;
+  --phone-sunken: #15161f;
+  --phone-box: #30313f;
+  --phone-box-focus: #343644;
+  --phone-bubble: #323441;
+  --phone-bubble-raised: #2a2c3e;
+  --phone-bubble-sunken: #15161f;
+  --phone-card: #292b39;
+  --phone-card-raised: #343643;
+  --phone-card-sunken: #15161f;
+  --phone-ask: #402b3f;
+  --phone-ask-raised: #483347;
+  --phone-ask-sunken: #15161f;
+  --phone-step: #2d2f3d;
+  --phone-step-raised: #353745;
+  --phone-step-sunken: #15161f;
   --line: rgba(255, 255, 255, 0.08);
   --line-2: rgba(255, 255, 255, 0.16);
 
@@ -255,6 +290,41 @@
   --surface: #ffffff;
   --raised: #f5f6f9;
   --sunken: #eceef3;
+  /* what a phone's conversation stands on, and what lies on one there (phone) and on a desktop's surface (read):
+     worked out from the four above (readingTones.ts), for a palette as it's applied */
+  --reading: #ffffff;
+  --read-raised: #f5f6f9;
+  --read-sunken: #eceef3;
+  --read-box: #efeff0;
+  --read-box-focus: #ebebec;
+  --read-bubble: #ededee;
+  --read-bubble-raised: #d6d6d8;
+  --read-bubble-sunken: #dcdcde;
+  --read-card: #f8f8f9;
+  --read-card-raised: #f1f1f3;
+  --read-card-sunken: #ebebec;
+  --read-ask: #fdeff4;
+  --read-ask-raised: #f4e7ec;
+  --read-ask-sunken: #f4e7ec;
+  --read-step: #f1f1f2;
+  --read-step-raised: #dedee0;
+  --read-step-sunken: #e4e4e6;
+  --phone-raised: #f1f1f2;
+  --phone-sunken: #eceef3;
+  --phone-box: #efeff0;
+  --phone-box-focus: #ebebec;
+  --phone-bubble: #ededee;
+  --phone-bubble-raised: #d6d6d8;
+  --phone-bubble-sunken: #dcdcde;
+  --phone-card: #f8f8f9;
+  --phone-card-raised: #ededef;
+  --phone-card-sunken: #ebebec;
+  --phone-ask: #fce5ed;
+  --phone-ask-raised: #f5f6f9;
+  --phone-ask-sunken: #f3dde5;
+  --phone-step: #f1f1f2;
+  --phone-step-raised: #dedee0;
+  --phone-step-sunken: #e4e4e6;
   --line: rgba(0, 0, 0, 0.08);
   --line-2: rgba(0, 0, 0, 0.16);
 

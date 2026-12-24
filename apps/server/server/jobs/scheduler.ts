@@ -81,6 +81,8 @@ export type Policy = {
 export { JobError };
 
 export type Limits = { maxConcurrent: number; maxLaunchesPerHour: number; maxRetriesPerMinute: number };
+/** The ordinary runs one pass looks at. */
+const PASS_RUNS = 50;
 export const DEFAULT_LIMITS: Limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 };
 
 export type OverlapFact = {
@@ -1451,11 +1453,28 @@ export class Scheduler {
     return !!created;
   }
 
+  /** What a run does now: its job's action, or what you approved of it. */
+  private doing(run: RunRow, job: JobRow): Action {
+    const saved = actionOf(job.actionJson);
+    return this.askerOf(job, putTo(run, saved)) ? saved : (askedOf(run)?.action ?? saved);
+  }
+
+  /** The oldest runs whose turn has come, and every question past them: no number of runs waiting hides one from you. */
+  private async due(t: number): Promise<RunRow[]> {
+    const where = { state: 'eligible', scheduledFor: { lte: t } };
+    const oldest = await this.db.jobRun.findMany({ where, orderBy: { scheduledFor: 'asc' }, take: PASS_RUNS });
+    if (oldest.length < PASS_RUNS) return oldest;
+    const waiting = await this.db.jobRun.findMany({ where, distinct: ['jobId'], select: { jobId: true } });
+    const asking = new Map((await this.db.job.findMany({ where: { id: { in: waiting.map((r) => r.jobId) }, actionJson: { contains: '"kind":"decide"' } } })).map((j) => [j.id, j]));
+    const past = await this.db.jobRun.findMany({ where: { ...where, jobId: { in: [...asking.keys()] }, id: { notIn: oldest.map((r) => r.id) } }, orderBy: { scheduledFor: 'asc' } });
+    return [...oldest, ...past.filter((r) => this.doing(r, asking.get(r.jobId)!).kind === 'decide')];
+  }
+
   /** Claims eligible runs within the limits, oldest first, and starts them. */
   private async start(windows: WindowView[]) {
     const limits = this.deps.limits();
     const t = now();
-    const eligible = await this.db.jobRun.findMany({ where: { state: 'eligible', scheduledFor: { lte: t } }, orderBy: { scheduledFor: 'asc' }, take: 50 });
+    const eligible = await this.due(t);
     if (!eligible.length) return;
     let running = await this.db.jobRun.count({ where: { state: 'running' } });
     const launchedRecently = await this.db.jobRun.count({ where: { startedAt: { gte: t - 3600 }, deliveryJson: { contains: '"launchedAt"' } } });
@@ -1466,13 +1485,12 @@ export class Scheduler {
       const job = await this.db.job.findUnique({ where: { id: run.jobId } });
       if (!job || job.state === 'cancelled') continue;
       if (job.state === 'paused') continue;
-      const saved = actionOf(job.actionJson);
-      const action = this.askerOf(job, putTo(run, saved)) ? saved : (askedOf(run)?.action ?? saved);
+      const action = this.doing(run, job);
       const policy = parse<Policy>(job.policyJson, {});
       // (So does an answer on its way back to the session that asked: a line typed or queued.)
       const isDecision = action.kind === 'decide';
       // Backpressure: past a limit a run simply waits its turn (still eligible).
-      if (!isDecision && running >= limits.maxConcurrent) break;
+      if (!isDecision && running >= limits.maxConcurrent) continue;
       if (action.kind === 'launch' && launches >= limits.maxLaunchesPerHour) continue;
       // The agent is at a limit its provider stated: the run waits for the reset rather than
       // start work that can't go anywhere (never a switch to another provider).

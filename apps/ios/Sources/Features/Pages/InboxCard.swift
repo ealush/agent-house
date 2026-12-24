@@ -52,7 +52,9 @@ private struct InboxRowPlace: ViewModifier {
     }
 }
 
-/// A row's piece of its card, and the hairline over it.
+#if !targetEnvironment(macCatalyst)
+/// What a row brings to its card: the hairline over it, and where on the card it stands. The card's
+/// ground is one, behind them all (`CardGrounds`).
 private struct CardGround: View {
     let place: CardPlace
     @Environment(\.theme) private var theme
@@ -67,11 +69,7 @@ private struct CardGround: View {
 
     var body: some View {
         let clear = contrast == .increased
-        let top = place.first ? Corner.card : 0, bottom = place.last ? Corner.card : 0
-        UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
-            .fill(theme.cards(\.card))
-            .overlay { if clear { CardEdge(place: place, corner: Corner.card).stroke(theme.cards(\.edge), lineWidth: 1).clipped() } }
-            .padding(.horizontal, InboxView.cardSide)
+        CardMark(place: place, fill: theme.cards(\.card), edge: clear ? theme.cards(\.edge) : nil)
             .overlay(alignment: .top) {
                 if place.line != .none {
                     Rectangle().fill(theme.cards(clear ? \.edge : \.line))
@@ -82,22 +80,7 @@ private struct CardGround: View {
             }
     }
 }
-
-/// The card's outline along one of its rows. It runs on past the row's end where the card goes on, and
-/// is clipped there, so nothing is drawn across the card.
-private struct CardEdge: Shape {
-    let place: CardPlace
-    let corner: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let side = rect.insetBy(dx: 0.5, dy: 0)
-        let past = corner + 2
-        let top = place.first ? rect.minY + 0.5 : rect.minY - past
-        let bottom = place.last ? rect.maxY - 0.5 : rect.maxY + past
-        let whole = CGRect(x: side.minX, y: top, width: side.width, height: bottom - top)
-        return Path(roundedRect: whole, cornerRadius: corner, style: .continuous)
-    }
-}
+#endif
 
 /// What stands for a request no agent makes, as wide as an agent's mark at any text size.
 struct NeedsYouSymbol: View {
@@ -204,6 +187,8 @@ struct InboxCards: ViewModifier {
             .environment(\.defaultMinListRowHeight, on ? 1 : 44)
             .environment(\.defaultMinListHeaderHeight, on ? 1 : nil)
             .scrollEdgeEffectStyle(on ? .soft : nil, for: .bottom)
+            // The list's own ground would lie over the cards'.
+            .scrollContentBackground(.hidden)
             .background { if on { theme.cards(\.ground).ignoresSafeArea() } }
         #endif
     }

@@ -67,6 +67,7 @@ import { Drag, project, settle } from './gesture.ts';
 import { blockingMoves } from './touchMoves.ts';
 import { SLIDERS } from './slide.ts';
 import { refreshers } from './pull.ts';
+import { useReading } from './reading.ts';
 import { haptic } from './haptic.ts';
 import { useSideSwipe } from './useSideSwipe.ts';
 import { SessionActionsContext, type SessionActions } from './PressMenu.tsx';
@@ -1196,6 +1197,7 @@ export function App({ onLock }: { onLock: () => void }) {
     return () => void ownBacks.delete(main);
   }, []);
   const ended = current ? null : endedFor(selected);
+  useReading(narrow && !!state && !!(creating || layout || current || ended));
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
   const missing = useRef(0);

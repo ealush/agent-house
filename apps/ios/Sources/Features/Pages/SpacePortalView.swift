@@ -226,7 +226,7 @@ struct SpaceChiefStrip: View {
             ChiefBox(chief: chief, scene: scene)
         }
         .padding(.vertical, 2)
-        .inboxRow(CardPlace(chiefs.firstIndex { $0.key == chief.key } ?? 0, of: chiefs.count), air: 8)
+        .inboxRow(CardPlace(chiefs.firstIndex { $0.key == chief.key } ?? 0, of: chiefs.count, on: "chiefs"), air: 8)
     }
 }
 
