@@ -451,6 +451,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
   past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
   mark (the globe, GitHub's) beside it to tell it by.
+  Where the ground is a see-through tint (a table, on a wide screen another session's or a request's card, a Mac's
+  box to write in), it reads on it painted one step nearer the link as well, as a chip's words do.
 - **A chip in the app** (@file, #session, a pull request) goes by the web's rule: filled with 12 percent of the
   accent, or less, down to 2, as far as its words need to read at 4.5:1 on what it stands on, as painted (a step
   of color off what the fill works out to); only where 2 is still too much do they move, as a link's do

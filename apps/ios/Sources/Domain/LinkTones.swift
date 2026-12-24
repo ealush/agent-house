@@ -58,8 +58,19 @@ enum LinkTones {
         }
     }
 
-    static func color(on ground: Ground, in palette: ThemePalette, table: Bool = false) -> String {
+    /// The same as they may be painted: what's laid over them, see-through, can come out a step nearer the
+    /// words than it works out to (`ChipTones.painted`). A solid color is painted as it is.
+    static func painted(_ ground: Ground, _ palette: ThemePalette, table: Bool = false) -> [String] {
         let under = under(ground, palette, table: table)
+        let laid = switch ground {
+        case .wideOther, .wideRequest, .glass: true
+        case .reading, .bubble, .other, .request, .lists, .box, .surface, .wideBubble, .field: table
+        }
+        return laid ? under.map { ChipTones.painted($0, dark: palette.isDark) } : under
+    }
+
+    static func color(on ground: Ground, in palette: ThemePalette, table: Bool = false) -> String {
+        let under = painted(ground, palette, table: table)
         // In whole percent, as the web's.
         let far = { (percent: Int) in ThemePalette.mix(palette.accent, palette.text, Double(percent) / 100) }
         let most = most(on: ground)
