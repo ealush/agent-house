@@ -38,9 +38,14 @@ button {
   cursor: pointer;
 }
 
-/* Links take the theme's accent, never the browser's blue and visited purple. */
+/* Links take the theme's accent, as far as it reads on what they stand on (readingTones.ts), never the
+   browser's blue and visited purple. A box with a ground of its own sets its own --link. */
+:root {
+  --link: var(--read-link);
+}
+
 a {
-  color: var(--accent);
+  color: var(--link);
   text-underline-offset: 3px;
 }
 
@@ -304,6 +309,7 @@ html {
 
 .narrow .main {
   --canvas: var(--bg);
+  --link: var(--bg-link);
 }
 
 /* On a phone lists stand on the window's ground; what you read or write is on the reading one, from
@@ -311,6 +317,7 @@ html {
    the screen, so a picture of it under a back swipe keeps its own. */
 .narrow .main:has(.session-main, .ns-screen, .note-editor) {
   --canvas: var(--reading);
+  --link: var(--phone-link);
 }
 
 /* What lies on it is toned for it (readingTones.ts). */
@@ -331,6 +338,10 @@ html {
   --read-step: var(--phone-step);
   --read-step-raised: var(--phone-step-raised);
   --read-step-sunken: var(--phone-step-sunken);
+  --read-bubble-link: var(--phone-bubble-link);
+  --read-card-link: var(--phone-card-link);
+  --read-ask-link: var(--phone-ask-link);
+  --read-step-link: var(--phone-step-link);
 }
 
 .narrow .main .session-main :is(.approval, .ask-banner) {
@@ -2199,6 +2210,7 @@ a.side-session {
    the page's ground with a little of the brand in it, opaque, so what's behind can't change it. */
 :is(.ask-banner, .approval, .card-needs) {
   --ask-ground: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  --link: var(--read-ask-link);
 }
 
 :root[data-theme='light'] :is(.ask-banner, .approval, .card-needs) {
@@ -2922,6 +2934,7 @@ a.btn {
   border: 1px solid var(--line-2);
   border-radius: var(--corner-sheet);
   background: var(--surface);
+  --link: var(--read-link);
   color: var(--text);
   box-shadow: var(--elev-2);
 }
@@ -5440,7 +5453,7 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .sidechat-bubble .md a {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -8073,6 +8086,7 @@ ul.queue-items {
   border-radius: var(--corner-menu);
   border: 1px solid transparent;
   background: var(--glass-fill);
+  --link: var(--read-link);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-1);
@@ -9157,7 +9171,7 @@ ul.queue-items {
   text-wrap: pretty;
 }
 .gate-text a {
-  color: var(--accent);
+  color: var(--link);
 }
 .gate-code {
   display: flex;

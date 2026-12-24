@@ -7,6 +7,9 @@ const PLAIN = 1.06;
 const PHONE = { ask: 1.19, code: 1.1 };
 const DESKTOP = { ask: null, code: PLAIN };
 
+/** The least a link's words differ from what they lie on. */
+const LINK = 4.5;
+
 /** `own` where it stands out enough from the ground under it; else `from`, by default that ground, moved toward `to` until it does. */
 function reach(own: string, ground: string, to: string, want: number, from = ground): string {
   let tone = own;
@@ -26,6 +29,9 @@ const boxes = (vars: Record<string, string>, dark: boolean) => ({
   step: [vars['--text'], 0.06],
 }) as const satisfies Record<string, readonly [string, number]>;
 
+/** A link's words on `ground`: the theme's accent, moved toward the text's colour only as far as they need to read there. */
+export const linkTone = (vars: Record<string, string>, ground: string) => reach(vars['--accent'], ground, vars['--text'], LINK, vars['--accent']);
+
 /** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
 function tones(vars: Record<string, string>, ground: string, before: string[], least: { code: number; ask: number | null }, dark: boolean) {
   const { '--surface': surface, '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
@@ -38,6 +44,7 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     sunken: hold(sunken, ground, (under) => [sunken, under], PLAIN),
     box: inked(0.07),
     'box-focus': inked(0.09),
+    link: linkTone(vars, ground),
   };
   const floors: Record<string, number | null> = { bubble: BUBBLE[dark ? 'dark' : 'light'], card: PLAIN, ask: least.ask, step: PLAIN };
   for (const [name, [colour, part]] of Object.entries(boxes(vars, dark))) {
@@ -50,6 +57,7 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     out[name] = box;
     out[`${name}-raised`] = hold(raised, box, (under) => [raised, was(under)], least.code);
     out[`${name}-sunken`] = hold(sunken, box, (under) => [sunken, was(under)], PLAIN);
+    out[`${name}-link`] = linkTone(vars, box);
   }
   return out;
 }
@@ -64,7 +72,8 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * background, so that reading never gets darker. A palette's raised and sunken tones are made to differ
  * from its background, and on its surface some are the very same colour. So each tone is held to what it
  * gave before: `raised` (inline code, chips), `sunken` (code blocks, diffs), the boxes with a ground of
- * their own and those two inside each, and the box you type in. Worked out once a theme, as the status
+ * their own and those two inside each, and the box you type in. A link's words are toned for each of
+ * those grounds (`-link`), and for the background, where a phone's lists stand (`--bg-link`). Worked out once a theme, as the status
  * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
  */
 export function readingTones(vars: Record<string, string>): Record<string, string> {
@@ -74,6 +83,7 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
   const ground = !dark && bright(bg) > bright(surface) ? bg : surface;
   return {
     '--reading': ground,
+    '--bg-link': linkTone(vars, bg),
     ...named('read', tones(vars, surface, [bg, surface], DESKTOP, dark)),
     ...named('phone', tones(vars, ground, [bg, ground], PHONE, dark)),
   };

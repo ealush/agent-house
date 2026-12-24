@@ -2728,7 +2728,7 @@ button.findings-label {
 }
 
 .gh-md a {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: none;
 }
 

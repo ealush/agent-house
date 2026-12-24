@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readingTones } from '../web/readingTones.ts';
+import { linkTone, readingTones } from '../web/readingTones.ts';
 import { contrast, mix } from '../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
 
@@ -70,6 +70,29 @@ test("nothing on a conversation is fainter than it was, on a phone or a desktop,
       }
     }
   }
+});
+
+test("a link's words read at 4.5:1 on whatever they stand on, in any theme, and are the accent where that does", () => {
+  const moved: string[] = [];
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars), accent = vars['--accent'];
+    const grounds: Array<[string, string, string]> = [["a phone's list", '--bg-link', vars['--bg']], ['a page', '--read-link', vars['--surface']], ["a phone's conversation", '--phone-link', t['--reading']]];
+    for (const prefix of ['--read-', '--phone-']) for (const box of ['bubble', 'card', 'ask', 'step']) grounds.push([prefix + box, `${prefix}${box}-link`, t[prefix + box]]);
+    for (const [where, name, ground] of grounds) {
+      const link = t[name], reads = contrast(link, ground);
+      assert.ok(reads >= 4.5, `${id}: a link on ${where} is ${link} on ${ground}, ${reads.toFixed(2)}:1`);
+      if (contrast(accent, ground) >= 4.5) assert.equal(link, accent, `${id}: a link on ${where} reads as the accent, and stays it`);
+      else {
+        // On the way from the accent to the text's colour, and no further than it needs.
+        const step = Array.from({ length: 101 }, (_, i) => mix(accent, vars['--text'], i / 100)).indexOf(link);
+        assert.ok(step > 0 && contrast(mix(accent, vars['--text'], (step - 1) / 100), ground) < 4.5, `${id}: a link on ${where} is moved only as far as it needs (${step}%)`);
+        if (!moved.includes(id)) moved.push(id);
+      }
+    }
+  }
+  assert.deepEqual(moved, ['catppuccin-latte', 'gruvbox-light', 'solarized-dark', 'solarized-light']);
+  // Where not even the text's colour reads, that's as far as it goes.
+  assert.equal(linkTone({ '--accent': '#808080', '--text': '#8a8a8a' }, '#777777'), '#8a8a8a');
 });
 
 test("tokens.css carries ah's own two as worked out", () => {
