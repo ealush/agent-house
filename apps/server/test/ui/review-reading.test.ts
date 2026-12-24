@@ -280,6 +280,27 @@ for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', 
     await ctx.close();
   });
 
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const)
+  test(`${name}: checks that could not be read on GitHub are said as that, with why, and Try again reads them`, { skip, timeout: 120_000 }, async () => {
+    await fetched(3);
+    host.gh((st) => (st.checksDown = true));
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}/3`);
+    await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
+    if (name === 'phone') await page.getByRole('tab', { name: /^Overview/ }).tap();
+    await page.locator('button.glance-pill[aria-expanded]').first().click({ timeout: 10_000 });
+    const tray = page.locator('.checks-tray');
+    await tray.getByText("Couldn't read its checks.").waitFor({ timeout: 10_000 });
+    assert.match(await tray.innerText(), /GitHub had trouble answering \(HTTP 502\)/);
+    if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, `${name}-checks-failed.png`) }));
+    const head = ((await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json() as { layers: { pr: number; headSha: string }[] }).layers.find((l) => l.pr === 3)!.headSha;
+    host.gh((st) => Object.assign(st, { checksDown: false, checkRuns: { [head]: [{ id: 7, name: 'unit tests', status: 'completed', conclusion: 'success', html_url: 'https://github.com/me/proj/actions/runs/7/job/7' }] } }));
+    await tray.getByRole('button', { name: 'Try again' }).click();
+    await tray.getByText('unit tests').waitFor({ timeout: 10_000 });
+    assert.equal(await tray.getByText("Couldn't read its checks.").count(), 0);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('phone: resolving a GitHub thread asks what to reply, and a failed reply keeps what you wrote', { skip, timeout: 120_000 }, async () => {
   await fetched(3);
   host.gh((st) => {

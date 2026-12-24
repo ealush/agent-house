@@ -1004,7 +1004,7 @@ export class ReviewService {
         // From someone's fork: a review of its own, never a stack (its branch names are the
         // fork's), read through GitHub's refs/pull/N/head; its review goes to its author.
         // That one PR alone (half a second), never every PR the repository ever had (ten and more).
-        const found = await viewPr(main, input.pr);
+        const found = await this.gh(() => viewPr(main, input.pr), `couldn't read #${input.pr} on GitHub`);
         if (!found) throw new ReviewError(404, `#${input.pr} is not a pull request in ${repo}`);
         prs = [found];
         order = [found.number];
@@ -1312,11 +1312,12 @@ export class ReviewService {
 
   // ---------- sync with GitHub and git
 
-  private async gh<T>(fn: () => Promise<T>): Promise<T> {
+  /** `what`: what couldn't be done, where the reason alone wouldn't say. */
+  private async gh<T>(fn: () => Promise<T>, what = ''): Promise<T> {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof GhError) throw new ReviewError(502, err.message);
+      if (err instanceof GhError) throw new ReviewError(502, what ? `${what}: ${err.message}` : err.message);
       throw err;
     }
   }
@@ -1351,7 +1352,8 @@ export class ReviewService {
       let layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
       const byNumber = new Map(all.map((p) => [p.number, p]));
       for (const l of layers) if (!byNumber.has(l.pr)) {
-        const p = await viewPr(s.repoRoot, l.pr);
+        // One that can't be read keeps what the last sync knew of it.
+        const p = await viewPr(s.repoRoot, l.pr).catch(() => null);
         if (p) byNumber.set(p.number, p);
       }
       // New PRs stacked on an open layer join the stack, right after their parent's line; a stack you picked stays as picked.
@@ -1536,7 +1538,7 @@ export class ReviewService {
     const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
     const head = cur?.headSha ?? l.headSha;
     if (!validSha(head)) return { head: '', runs: [], passedAbove: null };
-    const runs: LayerCheckRun[] = await checkRuns(s.repoRoot, s.repo, head);
+    const runs: LayerCheckRun[] = await this.gh(() => checkRuns(s.repoRoot, s.repo, head));
     const failing = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes((r.conclusion ?? '').toLowerCase()));
     const logs = new Map<number, { tests: string[]; excerpt: string; flaky: boolean }>();
     await Promise.all(
@@ -1572,7 +1574,7 @@ export class ReviewService {
     const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
     const head = cur?.headSha ?? l.headSha;
     if (!validSha(head)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
-    const runs = await checkRuns(s.repoRoot, s.repo, head);
+    const runs = await this.gh(() => checkRuns(s.repoRoot, s.repo, head), "couldn't read its checks on GitHub");
     const failing = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes((r.conclusion ?? '').toLowerCase()));
     const runIds = [...new Set(failing.map((r) => r.runId).filter((x): x is number => x !== null))];
     if (!runIds.length) throw new ReviewError(409, 'no failing workflow runs to rerun');
@@ -2515,7 +2517,12 @@ export class ReviewService {
       order: layers.map((l) => l.pr),
       layers: ctx,
       trunkTip: () => resolve(s.repoRoot, branchRef(s.id, s.trunk)),
-      plan: () => (planText ??= this.planText(s)),
+      // One that couldn't be read is asked for again the next time, not kept.
+      plan: () =>
+        (planText ??= this.planText(s).catch((err) => {
+          planText = null;
+          throw err;
+        })),
       body: async (pr) => this.bodies.get(`${s.id}:${pr}`) ?? (await viewPr(s.repoRoot, pr))?.body ?? '',
       findings: async () =>
         (await this.db.reviewFinding.findMany({ where: { stackId: s.id, state: { not: 'proposed' } }, orderBy: { id: 'asc' } })).map(
@@ -2629,9 +2636,13 @@ export class ReviewService {
   async description(id: string, pr: number): Promise<{ body: string; url: string }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
-    const fresh = await viewPr(s.repoRoot, pr);
+    const kept = this.bodies.get(`${id}:${pr}`);
+    const fresh = await this.gh(() => viewPr(s.repoRoot, pr)).catch((err) => {
+      if (kept === undefined) throw err;
+      return null;
+    });
     if (fresh) this.bodies.set(`${id}:${pr}`, fresh.body);
-    return { body: fresh?.body ?? this.bodies.get(`${id}:${pr}`) ?? '', url: l.url };
+    return { body: fresh?.body ?? kept ?? '', url: l.url };
   }
 
   /** An image in GitHub's markdown for this stack's pages, read with this host's gh login (gh.ts ghImage). */
@@ -2642,7 +2653,7 @@ export class ReviewService {
 
   async plan(id: string): Promise<{ path: string | null; text: string | null }> {
     const s = await this.stack(id);
-    return { path: s.planPath, text: await this.planText(s) };
+    return { path: s.planPath, text: await this.gh(() => this.planText(s)) };
   }
 
   /** Every row of a stack's conversation: the stack's own key, and the per-layer keys threads used to have. */
