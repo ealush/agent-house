@@ -505,6 +505,8 @@ struct AhSays: View {
     private static let mark: CGFloat = 16
     /// A question of so many lines is shown whole; a longer one's first lines, fewer, so a tap never brings just one more.
     static let lines = (whole: 5, first: 4)
+    /// Between a question's lines, on top of the font's own: 1.4 of its size in all, as the web's.
+    private var leading: CGFloat { AhType.size(.subheadline) * scale * 0.2 }
 
     private var answer: Bool { from.isAnswer }
     private var question: String? { from.question.flatMap { $0.isEmpty ? nil : $0 } }
@@ -605,7 +607,8 @@ struct AhSays: View {
     }
 
     @ViewBuilder private func asked(_ question: String) -> some View {
-        let words = AskWords.text(question, theme, style: .subheadline).font(.ah(.subheadline)).foregroundStyle(theme.muted)
+        // All three have the same spacing: what's hidden measures what's drawn.
+        let words = AskWords.text(question, theme, style: .subheadline).font(.ah(.subheadline)).foregroundStyle(theme.muted).lineSpacing(leading)
         let whole = words.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
         if open {
             // Unfolded it can be folded again, and only what's longer was.
