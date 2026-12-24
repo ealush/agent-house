@@ -21,7 +21,7 @@ struct ReviewHomeView: View {
 
     var body: some View {
         List {
-            Section { } header: {
+            AhSection { } header: {
                 let waiting = openStacks.reduce(0) { $0 + $1.needsYou }
                 let tagline: String? = {
                     // The stacks and their counts are right under it.
@@ -45,7 +45,7 @@ struct ReviewHomeView: View {
                     .listRowBackground(Color.clear)
             }
             if !openStacks.isEmpty {
-                Section {
+                AhSection {
                     if doneStacks.isEmpty { InboxLead() }
                     stackRows(openStacks, on: "open")
                 } header: {
@@ -54,7 +54,7 @@ struct ReviewHomeView: View {
                 .flatSection()
             }
             if !doneStacks.isEmpty {
-                Section {
+                AhSection {
                     stackRows(doneStacks, on: "done")
                 } header: {
                     InboxHeading(title: "Done", count: doneStacks.count)
@@ -290,7 +290,7 @@ private struct StartReviewView: View {
                 }
             }
             if repo == nil {
-                Section("Pull request link") {
+                AhSection("Pull request link") {
                     HStack(spacing: 8) {
                         TextField("owner/repo#123 or GitHub URL", text: $pullLink)
                             .textInputAutocapitalization(.never)
@@ -303,7 +303,7 @@ private struct StartReviewView: View {
                             .disabled(creating || ReviewPullLink.parse(pullLink) == nil)
                     }
                 }
-                Section("Repository") {
+                AhSection("Repository") {
                     if model.repos.isEmpty {
                         Text("No repositories found yet. Paste a GitHub pull request link above, or start a session in a GitHub repository.")
                             .font(.ah(.caption))
@@ -334,7 +334,7 @@ private struct StartReviewView: View {
                 }
             } else if let candidates {
                 if !candidates.native.isEmpty {
-                    Section("GitHub stacks") {
+                    AhSection("GitHub stacks") {
                         ForEach(candidates.native, id: \.number) { stack in
                             Button { start(.native(stack.number)) } label: {
                                 HStack {
@@ -352,10 +352,10 @@ private struct StartReviewView: View {
                         }
                     }
                 }
-                Section("A chain: pick its top PR") {
+                AhSection("A chain: pick its top PR") {
                     ForEach(candidates.trees) { tree in TreeRow(tree: tree, depth: 0, disabled: creating, pick: { start(.chain($0)) }) }
                 }
-                Section("Or pick PRs, in review order") {
+                AhSection("Or pick PRs, in review order") {
                     ForEach(flatten(candidates.trees), id: \.number) { pr in
                         Button {
                             if let i = picked.firstIndex(of: pr.number) { picked.remove(at: i) } else { picked.append(pr.number) }
@@ -714,7 +714,7 @@ struct StackCockpitView: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             .listRowSeparator(.hidden)
             if !stack.decisions.isEmpty {
-                Section {
+                AhSection {
                     ForEach(stack.decisions) { decision in
                         Text(decision.text).font(.ah(.callout))
                             // Red by tint, not role: the row stays until the host's stack comes back.
@@ -729,7 +729,7 @@ struct StackCockpitView: View {
                 .listRowSeparatorTint(theme.line)
             }
             // A plain section: the list's own folding one draws a second chevron.
-            Section {
+            AhSection {
                 if showsDetails { details(stack) }
             } header: {
                 Button {
@@ -1682,7 +1682,7 @@ struct LayerView: View {
     private func diffFiles(_ layer: Layer, _ proxy: ScrollViewProxy) -> some View {
         if model.diff != nil {
             ForEach(model.diffFiles, id: \.path) { file in
-                Section {
+                AhSection {
                     if !isShut(file.path) {
                         DiffFileBody(
                             file: file,
@@ -2608,7 +2608,7 @@ extension LayerView {
 
     @ViewBuilder private func macScope(_ proxy: ScrollViewProxy) -> some View {
         MacBarMenu(title: model.diffScope.label, help: "Which changes are shown") {
-            Section(model.diff.map { "\($0.from.prefix(7)) to \($0.to.prefix(7))\($0.kind == "range" ? ", range-diff" : "")" } ?? "") {
+            MenuSection(model.diff.map { "\($0.from.prefix(7)) to \($0.to.prefix(7))\($0.kind == "range" ? ", range-diff" : "")" } ?? "") {
                 ForEach(DiffScope.allCases, id: \.self) { scope in
                     Toggle(isOn: Binding(get: { model.diffScope == scope }, set: { _ in Task { await model.loadDiff(scope) } })) {
                         Text(scope.label)
@@ -3239,7 +3239,7 @@ private struct NewFindingSheet: View {
             AhForm {
                 if let path {
                     // The line itself under its place: what the finding is about, in sight.
-                    Section("Where") {
+                    AhSection("Where") {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(path)\(lines.first?.number.map { ":\($0)" } ?? "")").font(.ahMono(.caption)).foregroundStyle(theme.muted)
                             if let code = lines.first?.text.trimmingCharacters(in: .whitespaces), !code.isEmpty {
@@ -3257,7 +3257,7 @@ private struct NewFindingSheet: View {
                         .lineLimit(2...6)
                         .focused($detailing)
                 }
-                Section("Severity") {
+                AhSection("Severity") {
                     Picker("Severity", selection: $severity) { ForEach(Finding.Severity.allCases, id: \.self) { Text($0.label).tag($0) } }
                         .pickerStyle(.segmented)
                         .labelsHidden()
@@ -3317,7 +3317,7 @@ private struct QuickCommentSheet: View {
         let sessionTitle = model.linkedSession?.title ?? "Session"
         NavigationStack {
             AhForm {
-                Section("Line") {
+                AhSection("Line") {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(path)\(line.number.map { ":\($0)" } ?? "")")
                             .font(.ahMono(.caption))
@@ -3328,12 +3328,12 @@ private struct QuickCommentSheet: View {
                         }
                     }
                 }
-                Section("Comment for \(sessionTitle)") {
+                AhSection("Comment for \(sessionTitle)") {
                     TextField("Tell the session what to fix here…", text: $comment, axis: .vertical)
                         .lineLimit(2...6)
                         .focused($focused)
                 }
-                Section("Severity") {
+                AhSection("Severity") {
                     Picker("Severity", selection: $severity) {
                         ForEach(Finding.Severity.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
@@ -3505,13 +3505,13 @@ private struct DispatchSheetForm: View {
         NavigationStack {
             AhForm {
                 if kind == nil && !openFindings.isEmpty {
-                    Section("Findings to fix") {
+                    AhSection("Findings to fix") {
                         ForEach(openFindings) { finding in
                             Toggle(finding.title, isOn: Binding(get: { selected.contains(finding.id) }, set: { on in if on { selected.insert(finding.id) } else { selected.remove(finding.id) } }))
                         }
                     }
                 }
-                Section {
+                AhSection {
                     if DictationCard.shows(dictation) { DictationCard(dictation: dictation, composer: box) }
                     // The box every composer has (`ComposerBox`): files (to a host that takes them),
                     // the chips, the words and dictation, as a session's has them. Send is the bar's.
@@ -3549,14 +3549,14 @@ private struct DispatchSheetForm: View {
                     }
                 }
                 if kind == nil && hostPosts {
-                    Section {
+                    AhSection {
                         Toggle("Also Post on GitHub", isOn: $post)
                             .accessibilityIdentifier("review-post")
                     } footer: {
                         Text("One review on #\(String(layer.pr)) at the head you reviewed: each finding on its line, the rest and your own words in its body.")
                     }
                 }
-                Section("Send to") {
+                AhSection("Send to") {
                     Picker("Session", selection: $target) {
                         if let owner = model.stack?.owner { Text("“\(owner.title)” (\(Self.why(owner, stack: model.stack)))").tag(Optional(owner.uid)) }
                         if let origin = model.stack?.origin, origin.uid != model.stack?.owner?.uid { Text("“\(origin.title)” (the review was opened from it)").tag(Optional(origin.uid)) }
@@ -3635,7 +3635,7 @@ private struct RejectSheet: View {
                 Section {
                     LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
                 }
-                Section {
+                AhSection {
                     row(.changes, "Request Changes", "It stays in the stack. You say what should change next, and the agent gets it with the layer and commit it's about.", "arrow.uturn.backward.circle")
                     row(.out, "Take It Out of the Stack", canTakeOut ? "Its PR stays open on GitHub; it leaves this review with its findings." : "It's the only layer in the stack.", "rectangle.stack.badge.minus")
                     row(.close, "Close #\(String(layer.pr)) on GitHub", "Out completely: the PR is closed, its branch stays.", "xmark.circle")
@@ -3643,7 +3643,7 @@ private struct RejectSheet: View {
                     Text("What happens to it")
                 }
                 if choice == .close {
-                    Section("A comment on the PR (optional)") {
+                    AhSection("A comment on the PR (optional)") {
                         TextField("Why this PR is being closed…", text: $comment, axis: .vertical)
                             .lineLimit(2...5)
                     }
@@ -4079,13 +4079,13 @@ private struct MergeLayerSheet: View {
     var body: some View {
         NavigationStack {
             AhForm {
-                Section("What lands") {
+                AhSection("What lands") {
                     LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
                     LabeledContent("Into", value: layer.baseRef)
                     LabeledContent("Exactly this head", value: String(layer.headSha.prefix(12)))
                     LabeledContent("Method", value: model.stack?.mergeMethod ?? "merge")
                 }
-                Section("What’s known") {
+                AhSection("What’s known") {
                     if approveHead {
                         Label("Approves and merges exact head \(layer.headSha.prefix(12)) into \(layer.baseRef)", systemImage: "checkmark.seal.fill")
                             .foregroundStyle(theme.done)
@@ -4175,7 +4175,7 @@ struct StackMergeSheet: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("merge-scope")
                 }
-                Section {
+                AhSection {
                     ForEach(plan.rows) { row in
                         HStack {
                             Image(systemName: icon(row.state))
@@ -4203,7 +4203,7 @@ struct StackMergeSheet: View {
                     }
                 }
                 if let result {
-                    Section("Result") {
+                    AhSection("Result") {
                         if !result.merged.isEmpty { Text("Merged \(result.merged.map { "#\($0)" }.joined(separator: ", "))") }
                         if let stopped = result.stopped { Text("Stopped at #\(String(stopped.pr)): \(stopped.why)") }
                         if let waiting = result.waiting { Text("Waiting on \(waiting)") }
@@ -4281,7 +4281,7 @@ private struct ChecksDetailSheet: View {
                         Text("Reading check runs from GitHub…").font(.ah(.callout)).foregroundStyle(theme.muted)
                     }
                 } else if let detail {
-                    Section("Check runs") {
+                    AhSection("Check runs") {
                         if detail.runs.isEmpty {
                             Text("No check runs reported for this revision.").font(.ah(.callout)).foregroundStyle(theme.muted)
                         }

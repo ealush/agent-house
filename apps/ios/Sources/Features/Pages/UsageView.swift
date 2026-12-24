@@ -127,7 +127,7 @@ struct UsageView: View {
     private var perDay: some View {
         let series = model.series
         let most = series.map(\.total).max() ?? 0
-        Section {
+        AhSection {
             if asTable {
                 ForEach(series.reversed().filter { $0.row != nil }) { point in
                     HStack {
@@ -208,7 +208,7 @@ struct UsageView: View {
     @ViewBuilder
     private var limits: some View {
         if let limits = model.limits, !(limits.windows.isEmpty && limits.cooldowns.isEmpty) {
-            Section {
+            AhSection {
                 ForEach(limits.windows) { w in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -246,7 +246,7 @@ struct UsageView: View {
     @ViewBuilder
     private var byModel: some View {
         if let rows = model.byModel?.rows, !rows.isEmpty {
-            Section {
+            AhSection {
                 ForEach(rows) { row in breakdownRow(title: row.key, detail: "\(row.sessions) conversation\(row.sessions == 1 ? "" : "s") · \(row.messages) messages", row: row) }
             } header: {
                 AhSectionHeader(title: "By model", count: rows.count)
@@ -257,7 +257,7 @@ struct UsageView: View {
     @ViewBuilder
     private var byProvider: some View {
         if let rows = model.byProvider?.rows, rows.count > 1 || rows.first?.cost.billing != nil {
-            Section {
+            AhSection {
                 ForEach(rows) { row in breakdownRow(title: providerName(row.key), detail: billingWords(row.cost.billing), row: row) }
             } header: {
                 AhSectionHeader(title: "By provider", count: rows.count)
@@ -304,7 +304,7 @@ struct UsageView: View {
     @ViewBuilder
     private var busiest: some View {
         if let rows = model.bySession?.rows, !rows.isEmpty {
-            Section {
+            AhSection {
                 ForEach(rows.prefix(8)) { row in
                     let live = row.uid.flatMap { hub.row($0) }
                     Button { if let uid = row.uid { open(uid) } } label: {
@@ -337,7 +337,7 @@ struct UsageView: View {
         let metered: Set<String> = ["claude", "codex", "pi", "copilot"]
         let unmetered = Set((hub.shownState?.windows ?? []).compactMap(\.agent).filter { !metered.contains($0) }).map(agent).sorted()
         if let notes = model.byModel?.notes {
-            Section {
+            AhSection {
                 EmptyView()
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
@@ -435,7 +435,7 @@ struct SessionUsageSheet: View {
                                     LabeledContent("Tokens", value: UsageModel.short(model.total))
                                     LabeledContent("Estimated cost", value: UsageModel.usd(model.cost))
                                 }
-                                Section {
+                                AhSection {
                                     ForEach(usage.models) { m in
                                         VStack(alignment: .leading, spacing: 3) {
                                             HStack {

@@ -433,7 +433,10 @@ extension View {
     func ahRow(_ on: Bool = true, air: CGFloat = 8) -> some View { modifier(AhRowGround(on: on, air: air)) }
 }
 
-/// A form's section, as the system's, with its heading and its note in the theme's grey: the system's own
+/// A menu's section: the menu is the system's, and its headings' grey with it.
+typealias MenuSection = Section
+
+/// A list's or a form's section, as the system's, with its heading and its note in the theme's grey: the system's own
 /// is made for its own grounds, and on a light theme's page it's too pale to read. One that sets a color keeps it.
 struct AhSection<Header: View, Content: View, Footer: View>: View {
     @ViewBuilder let content: Content

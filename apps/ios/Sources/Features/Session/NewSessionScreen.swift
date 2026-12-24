@@ -970,7 +970,7 @@ struct NewSessionScreen: View {
     private var folderMenu: some View {
         Menu {
             if !draft.projects.isEmpty {
-                Section("Projects") {
+                MenuSection("Projects") {
                     ForEach(draft.projects.prefix(8), id: \.self) { path in
                         Toggle(isOn: Binding(get: { draft.cwd == path }, set: { _ in draft.choose(folder: path) })) {
                             Text((path as NSString).lastPathComponent)
@@ -1020,7 +1020,7 @@ struct NewSessionScreen: View {
     private func machineMenu(_ machines: Machines) -> some View {
         let name = draft.machine == nil ? machines.hub.name : draft.joined?.name ?? "—"
         return Menu {
-            Section("Start on") { MachineOptions(machines: machines.all, selected: draft.machine ?? machines.hub.id) { draft.choose(machine: $0 == machines.hub.id ? nil : $0) } }
+            MenuSection("Start on") { MachineOptions(machines: machines.all, selected: draft.machine ?? machines.hub.id) { draft.choose(machine: $0 == machines.hub.id ? nil : $0) } }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "desktopcomputer")
@@ -1408,7 +1408,7 @@ struct NewSessionMore: View {
                         }
                     }
                 }
-                Section {
+                AhSection {
                     if draft.dirState == .new {
                         Toggle("Initialize a git repository", isOn: $draft.gitInit)
                     } else if draft.preset?.isShell == false {
@@ -1428,14 +1428,14 @@ struct NewSessionMore: View {
                     Text(draft.folderName)
                 }
                 if let preset = draft.preset, LaunchState.takesCustomModel(preset) {
-                    Section("Model") {
+                    AhSection("Model") {
                         TextField("Other model version (optional)", text: $draft.customModel)
                             .font(.ahMono(.body))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
                 }
-                Section("More") {
+                AhSection("More") {
                     TextField("Name (optional)", text: $draft.label)
                     // The host's own: a joined machine's aren't listed, and it picks.
                     if draft.machine == nil {

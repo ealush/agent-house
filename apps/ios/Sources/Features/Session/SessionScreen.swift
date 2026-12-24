@@ -705,7 +705,7 @@ private struct SessionHeader: View {
                         .foregroundStyle(theme.accent)
                 } else {
                     Menu {
-                        Section("Supervised Workers") {
+                        MenuSection("Supervised Workers") {
                             ForEach(workers) { worker in
                                 Button {
                                     scene.open(worker.key)
@@ -836,7 +836,7 @@ struct PermissionShield: View {
         let launch = session.launch
         if session.isLive, !session.isShell, let warning = launch.warning, let modes = launch.preset?.modes {
             Menu {
-                Section(warning) {
+                MenuSection(warning) {
                     ForEach(modes, id: \.id) { mode in
                         // A toggle, since a picker's option shows only its first line.
                         Toggle(isOn: Binding(get: { mode.id == launch.mode?.id }, set: { _ in

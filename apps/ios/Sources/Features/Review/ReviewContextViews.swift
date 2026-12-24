@@ -624,7 +624,7 @@ struct GitHubReviewSheet: View {
     var body: some View {
         NavigationStack {
             AhForm {
-                Section {
+                AhSection {
                     Picker("Verdict", selection: $verdict) {
                         Text("Request changes").tag("REQUEST_CHANGES")
                         Text("Approve").tag("APPROVE")
@@ -640,13 +640,13 @@ struct GitHubReviewSheet: View {
                          : "Your findings and words, without a verdict.")
                 }
                 if !open.isEmpty {
-                    Section("Findings to include") {
+                    AhSection("Findings to include") {
                         ForEach(open) { finding in
                             Toggle(finding.title, isOn: Binding(get: { picked.contains(finding.id) }, set: { on in if on { picked.insert(finding.id) } else { picked.remove(finding.id) } }))
                         }
                     }
                 }
-                Section {
+                AhSection {
                     TextField(verdict == "APPROVE" ? "Optional" : "What to change, and why", text: $words, axis: .vertical)
                         .lineLimit(4...10)
                         .accessibilityIdentifier("github-review-words")

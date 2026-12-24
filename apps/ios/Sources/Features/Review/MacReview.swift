@@ -316,7 +316,7 @@ struct MacRailMenu: View {
                     Text((["#\(String(layer.pr))"] + (layer.status == .approved ? ["Reviewed"] : []) + StackWords.exceptions(layer).map(\.words)).joined(separator: " · "))
                 }
             }
-            Section("Onto \(stack.trunk)") {
+            MenuSection("Onto \(stack.trunk)") {
                 Button("Stack Details") { scene.reviewAbout = true }
             }
         } label: {

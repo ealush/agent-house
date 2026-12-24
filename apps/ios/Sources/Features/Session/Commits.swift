@@ -97,7 +97,7 @@ struct SessionCommitsSheet: View {
             }
             if dirty > 0 {
                 // What isn't in any of them yet.
-                Section {
+                AhSection {
                     HStack(spacing: 8) {
                         SourceControlGlyph(mark: SourceControlMark(dirty: dirty, pull: nil, number: nil)!)
                         Text(dirty == 1 ? "1 file not committed" : "\(dirty) files not committed").font(.ah(.callout)).foregroundStyle(theme.text2)
@@ -111,7 +111,7 @@ struct SessionCommitsSheet: View {
                 .ahRow()
             }
             ForEach(value.byBranch, id: \.branch) { group in
-                Section {
+                AhSection {
                     ForEach(group.commits) { commit in
                         CommitRow(commit: commit, target: value.target(of: commit), starting: starting == commit.sha) { pick(commit, in: value) }
                     }
@@ -122,7 +122,7 @@ struct SessionCommitsSheet: View {
                     }
                 }
             }
-            Section {
+            AhSection {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     if session.hostOpensPulls, value.byBranch.filter({ value.branch(of: $0.commits[0])?.pr == nil }).count > 1 {

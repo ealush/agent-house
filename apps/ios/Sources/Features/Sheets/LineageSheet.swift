@@ -15,7 +15,7 @@ struct LineageSheet: View {
             Group {
                 if let lineage {
                     List {
-                        Section {
+                        AhSection {
                             ForEach(Self.ordered(lineage)) { node in
                                 row(node, in: lineage)
                             }

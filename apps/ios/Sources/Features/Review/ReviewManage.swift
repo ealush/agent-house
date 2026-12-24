@@ -29,7 +29,7 @@ struct StackManageSheet: View {
         NavigationStack {
             AhForm {
                 if let error = model.error { Banner(text: error, tone: .error) }
-                Section("Stack") {
+                AhSection("Stack") {
                     TextField("Name", text: $title).onSubmit { Task { await model.update(StackPatch(title: title)) } }
                     Picker("Merge method", selection: Binding(get: { stack.mergeMethod }, set: { m in Task { await model.update(StackPatch(mergeMethod: m)) } })) {
                         ForEach(stack.methods, id: \.self) { Text($0).tag($0) }
@@ -41,14 +41,14 @@ struct StackManageSheet: View {
                         .onSubmit { Task { await model.update(StackPatch(planPath: .some(planPath.isEmpty ? nil : planPath))) } }
                 }
                 if let scene, let url = scene.link(to: Place(.review(ReviewRoute(stack: stack.id)))) {
-                    Section {
+                    AhSection {
                         Button("Copy Link", systemImage: "link") { scene.copyLink(to: Place(.review(ReviewRoute(stack: stack.id)))) }
                         ShareLink(item: url) { Label("Share Link…", systemImage: "square.and.arrow.up") }
                     } footer: {
                         Text("A link to this review, to paste in a session's box (it's a chip there) or open on another device.")
                     }
                 }
-                Section {
+                AhSection {
                     Picker("Fixes go to", selection: Binding(get: { stack.owner?.uid }, set: { uid in Task { await model.update(StackPatch(ownerUid: .some(uid))) } })) {
                         Text("Nobody yet").tag(String?.none)
                         ForEach(owners) { o in Text("\(o.title) — \(o.why)").tag(Optional(o.uid)) }
@@ -56,7 +56,7 @@ struct StackManageSheet: View {
                 } footer: {
                     Text("Requested fixes, restacks and merges you hand off go to this session.")
                 }
-                Section {
+                AhSection {
                     ForEach(order, id: \.self) { pr in
                         if let layer = stack.layers.first(where: { $0.pr == pr }) {
                             LayerManageRow(model: model, layer: layer)
@@ -87,7 +87,7 @@ struct StackManageSheet: View {
                     Text("Layers, bottom to top")
                 }
                 if stack.source != "native" {
-                    Section {
+                    AhSection {
                         Button("Make It a GitHub Stack") { Task { await model.link() } }
                             .disabled(stack.link?.ok == false)
                         if let why = stack.link?.why { Text(why).font(.ah(.caption)).foregroundStyle(theme.muted) }
@@ -95,7 +95,7 @@ struct StackManageSheet: View {
                         Text("GitHub then tracks the chain as one stack, and new PRs pushed onto it join this review.")
                     }
                 }
-                Section {
+                AhSection {
                     Button("Delete This Review", role: .destructive) { confirmDelete = true }
                 } footer: {
                     Text("Only the review goes: PRs, branches and findings on GitHub stay.")
@@ -182,8 +182,8 @@ struct ResolveThreadSheet: View {
     var body: some View {
         NavigationStack {
             AhForm {
-                Section("Thread") { Text(finding.title).font(.ah(.callout)) }
-                Section("Your reply") { TextEditor(text: $reply).frame(minHeight: 120) }
+                AhSection("Thread") { Text(finding.title).font(.ah(.callout)) }
+                AhSection("Your reply") { TextEditor(text: $reply).frame(minHeight: 120) }
             }
             .navigationTitle("Reply and Resolve")
             .navigationBarTitleDisplayMode(.inline)

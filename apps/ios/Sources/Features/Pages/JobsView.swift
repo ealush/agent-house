@@ -22,14 +22,14 @@ struct JobsView: View {
                             .formBanner()
                     }
                     if !state.waiting.isEmpty {
-                        Section {
+                        AhSection {
                             ForEach(state.waiting, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model) }
                         } header: {
                             AhSectionHeader(title: "Needs you", count: state.waiting.count)
                         }
                     }
                     if !state.uncertain.isEmpty {
-                        Section {
+                        AhSection {
                             ForEach(state.uncertain, id: \.runId) { run in uncertainRow(run) }
                         } header: {
                             AhSectionHeader(title: "Not sure it arrived", count: state.uncertain.count)
@@ -44,7 +44,7 @@ struct JobsView: View {
                             .listRowBackground(Color.clear)
                     }
                     if !model.jobs.isEmpty {
-                        Section {
+                        AhSection {
                             ForEach(model.jobs) { job in
                                 NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? [], asked: state.waiting.contains { $0.id == job.id }) }
                                     // The whole row opens it, and says so under the pointer: no arrows on a Mac.
@@ -388,7 +388,7 @@ struct NoticesSection: View {
     @Environment(\.theme.inRow) private var theme
 
     var body: some View {
-        Section {
+        AhSection {
             let ordered = notices.ordered
             ForEach(ordered) { notice in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -447,13 +447,13 @@ struct JobDetailView: View {
                     }
                     what(job)
                     if let policy = policyWords(job.policy) {
-                        Section("How it runs") { Text(policy).font(.ah(.callout)).foregroundStyle(theme.text2) }
+                        AhSection("How it runs") { Text(policy).font(.ah(.callout)).foregroundStyle(theme.text2) }
                     }
                     Section {
                         JobActions(job: job, model: model, edit: edit, cancel: cancel, divided: false)
                             .disabled(model.busy.contains(job.id))
                     }
-                    Section {
+                    AhSection {
                         if let runs = model.runs[id] {
                             if runs.isEmpty { Text("It hasn't run yet.").foregroundStyle(theme.muted) }
                             ForEach(runs.prefix(30)) { run in runRow(run) }
@@ -482,17 +482,17 @@ struct JobDetailView: View {
     private func what(_ job: JobDTO) -> some View {
         switch job.action {
         case .launch(let launch):
-            Section("Starts") { launchRows(launch) }
+            AhSection("Starts") { launchRows(launch) }
         case .send(let target, let text):
-            Section("Sends to \(sessionName(target))") { Text(text).font(.ah(.callout)).textSelection(.enabled) }
+            AhSection("Sends to \(sessionName(target))") { Text(text).font(.ah(.callout)).textSelection(.enabled) }
         case .decide(let title, let body, let then):
-            Section("Asks you") {
+            AhSection("Asks you") {
                 Text(title).font(.ah(.callout).weight(.semibold))
                 if let body, !body.isEmpty { Text(body).font(.ah(.callout)).foregroundStyle(theme.text2) }
             }
             switch then {
-            case .launch(let launch): Section("Then starts") { launchRows(launch) }
-            case .send(let target, let text): Section("Then sends to \(sessionName(target))") { Text(text).font(.ah(.callout)) }
+            case .launch(let launch): AhSection("Then starts") { launchRows(launch) }
+            case .send(let target, let text): AhSection("Then sends to \(sessionName(target))") { Text(text).font(.ah(.callout)) }
             case nil: EmptyView()
             }
         case .unknown(let kind):
@@ -599,7 +599,7 @@ struct JobEditor: View {
                     }
                 }
                 if draft.kind == .decide {
-                    Section {
+                    AhSection {
                         TextField("What to ask you", text: $draft.title, prompt: Text("Deploy to staging?"))
                         TextField("More about it", text: $draft.body, prompt: Text("Optional"), axis: .vertical).lineLimit(2...6)
                         Picker("If you go ahead", selection: $draft.followUp) {
@@ -707,7 +707,7 @@ struct JobEditor: View {
     }
 
     private var launchSection: some View {
-        Section {
+        AhSection {
             // First, and the whole width: it's what the job is.
             TextField("What to ask", text: $draft.prompt, prompt: Text("Run the test suite and fix what fails."), axis: .vertical).lineLimit(4...12)
             if let machines {
@@ -759,7 +759,7 @@ struct JobEditor: View {
     }
 
     private var sendSection: some View {
-        Section {
+        AhSection {
             TextField("Message", text: $draft.text, prompt: Text("Pull main and rerun the checks."), axis: .vertical).lineLimit(4...12)
             Picker("Session", selection: $draft.target) {
                 Text("Choose…").tag("")
@@ -772,7 +772,7 @@ struct JobEditor: View {
     }
 
     private var whenSection: some View {
-        Section {
+        AhSection {
             Picker("When", selection: $draft.when) {
                 if job == nil { Text("Now").tag(JobDraft.When.now) }
                 Text("At a Time").tag(JobDraft.When.at)
