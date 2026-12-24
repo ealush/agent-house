@@ -85,6 +85,14 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons[first].waitForNonExistence(timeout: 3), "folded away")
     }
 
+    /// What a swipe uncovers is on the card, which is 16 from the window's edges, with a gap to its edge.
+    private func onItsCard(_ action: XCUIElement, _ name: String) throws {
+        Thread.sleep(forTimeInterval: 0.6)
+        let window = app.windows.firstMatch.frame, card = window.insetBy(dx: 16, dy: 0), at = action.frame
+        XCTAssertGreaterThanOrEqual(at.minX, card.minX + 4, "\(name) at \(at) is on the card's left edge")
+        XCTAssertLessThanOrEqual(at.maxX, card.maxX - 4, "\(name) at \(at) is on the card's right edge")
+    }
+
     /// Swipes and the long press still work on a row that is a piece of a card.
     func testARowKeepsItsSwipesAndItsMenu() throws {
         try launch()
@@ -94,12 +102,14 @@ final class InboxUITests: XCTestCase {
         let worker = app.buttons[try XCTUnwrap(workers.first).identifier].firstMatch
         worker.swipeLeft(velocity: .slow)
         XCTAssertTrue(app.buttons["Terminate"].firstMatch.waitForExistence(timeout: 3), "Terminate, swiped left")
+        try onItsCard(app.buttons["Terminate"].firstMatch, "Terminate")
         keep("swiped-left")
         team.tap()
         XCTAssertTrue(app.buttons["Terminate"].firstMatch.waitForNonExistence(timeout: 3))
         if team.value as? String == "Collapsed" { team.tap() }
         worker.swipeRight(velocity: .slow)
         XCTAssertTrue(app.buttons["Pin"].firstMatch.waitForExistence(timeout: 3), "Pin, swiped right")
+        try onItsCard(app.buttons["Pin"].firstMatch, "Pin")
         keep("swiped-right")
         app.swipeUp(velocity: .slow)
         app.reach(worker)
