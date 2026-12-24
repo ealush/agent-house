@@ -56,6 +56,8 @@ jobs:
       - run: node packages/protocol/check-app.mjs
       - run: node apps/ios/scripts/backend-coverage.mjs
       - run: apps/ios/scripts/verify.sh --static
+      # The landing page: its files, its links into this repository, and its install steps against README.md.
+      - run: node site/build.mjs
 
   # Three shards in parallel, each file in exactly one (node's --test-shard, by its place in the
   # list): the whole suite came to 19 of one job's 20 minutes. ci-ok fails if any shard does.
