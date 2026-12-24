@@ -124,7 +124,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 ### What agents raise themselves
 
 A question an agent asks you (`ask_user`, `ah ask`: [CND-4](13-conductor.md), *A session asks you*)
-is in **Needs you** at once, whoever supervises it: its options as buttons, a field for your own
+is in **Needs you** at once, whoever supervises it: the whole question, its options as buttons, a field for your own
 words, Dismiss to close it unanswered, who asks and until when. An alert opens the question; it never
 answers from a browser's notification, which can't ask who you are first. Your devices hear of it at once too, unless the
 session's alerts are muted; then the push waits for its supervisor as a prompt's does

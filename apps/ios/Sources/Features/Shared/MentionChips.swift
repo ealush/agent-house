@@ -11,7 +11,7 @@ enum MentionChip {
 
     /// Whether a link in rendered markdown is a chip's: an @file, a #session, a pull request's review, a review.
     static func isChip(_ url: String) -> Bool { Bidi.isChip(url) }
-    static let fill: CGFloat = 0.12
+    /// How much of the accent its edge is. Its fill goes by what it stands on (`ChipTones`).
     static let border: CGFloat = 0.4
 
     /// The room inside a chip, round its letters (and the composer's ×): little enough that
@@ -82,16 +82,27 @@ enum MentionChip {
 
     /// A chip to lay behind a text view's letters.
     @MainActor
-    static func view(_ frame: CGRect, tint: UIColor) -> UIView {
+    static func view(_ frame: CGRect, fill: UIColor, edge: UIColor) -> UIView {
         let chip = UIView(frame: frame)
         chip.isUserInteractionEnabled = false
-        chip.backgroundColor = tint.withAlphaComponent(fill)
+        chip.backgroundColor = fill
         chip.layer.cornerRadius = radius
         chip.layer.cornerCurve = .continuous
         chip.layer.borderWidth = 1
-        chip.layer.borderColor = tint.withAlphaComponent(border).cgColor
+        chip.layer.borderColor = edge.cgColor
         return chip
     }
+}
+
+/// A chip's colors where it stands (`Theme.mention`), each following light and dark.
+struct ChipColors: Hashable, Sendable {
+    /// Its words and the mark before them, what's behind them, and the line round it.
+    let words, fill, edge: UIColor
+}
+
+extension NSAttributedString.Key {
+    /// A chip's fill and edge, on its words: what `ProseTextView` lays behind them.
+    static let chipFill = NSAttributedString.Key("ahChipFill"), chipEdge = NSAttributedString.Key("ahChipEdge")
 }
 
 extension UITextView {
@@ -128,8 +139,8 @@ extension View {
     /// Draws the chips in a `Text` that has some (`InlineText.hasChips`). Words without any are left
     /// to SwiftUI: in a window nobody can see, a renderer's words kept the old ink after a switch
     /// between light and dark.
-    @ViewBuilder func chips(_ any: Bool, font: UIFont, tint: Color, rightToLeft: Bool) -> some View {
-        if any { textRenderer(MentionChipRenderer(font: font, tint: tint, rightToLeft: rightToLeft)) } else { self }
+    @ViewBuilder func chips(_ any: Bool, font: UIFont, colors: ChipColors, rightToLeft: Bool) -> some View {
+        if any { textRenderer(MentionChipRenderer(font: font, colors: colors, rightToLeft: rightToLeft)) } else { self }
     }
 }
 
@@ -137,7 +148,7 @@ extension View {
 /// background on a run is a square band as tall as the line, with no room round the letters.
 struct MentionChipRenderer: TextRenderer {
     let font: UIFont
-    let tint: Color
+    let colors: ChipColors
     /// Text laid out right to left (`Bidi`). Its room at the sides is none: with any, a
     /// right-to-left `Text` drew both sides' room to the right of where it was placed, past its
     /// bubble's padding and over a quote's bar (iOS 27). A chip at a line's end still draws past
@@ -160,8 +171,8 @@ struct MentionChipRenderer: TextRenderer {
                 ink = nil
                 let box = MentionChip.box(baseline: found.baseline, left: found.left, right: found.right, font: font)
                 let shape = RoundedRectangle(cornerRadius: MentionChip.radius, style: .continuous)
-                context.fill(shape.path(in: box), with: .color(tint.opacity(MentionChip.fill)))
-                context.stroke(shape.path(in: box.insetBy(dx: 0.5, dy: 0.5)), with: .color(tint.opacity(MentionChip.border)), lineWidth: 1)
+                context.fill(shape.path(in: box), with: .color(Color(uiColor: colors.fill)))
+                context.stroke(shape.path(in: box.insetBy(dx: 0.5, dy: 0.5)), with: .color(Color(uiColor: colors.edge)), lineWidth: 1)
             }
             for run in line {
                 guard let mark = run[MentionChipAttribute.self] else {
