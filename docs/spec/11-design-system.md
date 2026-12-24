@@ -75,7 +75,7 @@ ground, pink cursor) use the same values.
   conversation, a note, New session) on the surface with its header, strip and box, one tone
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
-  surface too. Your bubble (1.13:1 in light, 1.22 in dark), a request's card (1.19), inline
+  surface too. Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
   words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:
@@ -89,7 +89,7 @@ ground, pink cursor) use the same values.
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
-  request is raised on its plum ground with no outline; a field has its border. All else is
+  request is raised on a card of its own (DS-11); a field has its border. All else is
   on the page itself: a finding, a claim, a job and a pull request are rows between
   hairlines, a recommendation is a line and its button, code is one ground with square
   bands and no card round a file. Weight says what's new or asks: an ordinary title is
@@ -316,6 +316,14 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
   answers at once. (Keys: half a second, and never one that was down before.)
+- **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
+  the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
+  light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its
+  tone does. The accent is on a small round "?" before what it asks, one a card, and on the filled answer. The
+  command is a band from edge to edge (1.15:1 or more on the card), no box in it and no outline, its words on the
+  card's text edge. Every other answer has the card's ground and an edge of 3:1 (4.5 with Increase
+  Contrast). Approve and Deny share a phone's width evenly; on a wide screen they're as wide as their
+  words, side by side. Words on the card and the band read at 4.5:1, the greys too.
 
 ## DS-12 · The app's Inbox: what wants attention — shipped
 

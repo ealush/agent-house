@@ -1794,10 +1794,8 @@
 .gui .approval {
   padding: 16px;
   border-radius: var(--corner-card);
-  border: 1px solid transparent;
+  border: 1px solid var(--line-2);
   background: var(--ask-ground);
-  --raised: var(--read-ask-raised);
-  --sunken: var(--read-ask-sunken);
 }
 
 :root[data-touch] .gui .approval {
