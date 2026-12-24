@@ -59,6 +59,18 @@
   --phone-step: #2d2f3d;
   --phone-step-raised: #353745;
   --phone-step-sunken: #15161f;
+  --bg-link: #f47199;
+  --raised-link: #f47199;
+  --read-link: #f47199;
+  --read-bubble-link: #f47199;
+  --read-card-link: #f47199;
+  --read-ask-link: #f47199;
+  --read-step-link: #f47199;
+  --phone-link: #f47199;
+  --phone-bubble-link: #f47199;
+  --phone-card-link: #f47199;
+  --phone-ask-link: #f47199;
+  --phone-step-link: #f47199;
   --line: rgba(255, 255, 255, 0.08);
   --line-2: rgba(255, 255, 255, 0.16);
 
@@ -325,6 +337,18 @@
   --phone-step: #f1f1f2;
   --phone-step-raised: #dedee0;
   --phone-step-sunken: #e4e4e6;
+  --bg-link: #c2185b;
+  --raised-link: #c2185b;
+  --read-link: #c2185b;
+  --read-bubble-link: #c2185b;
+  --read-card-link: #c2185b;
+  --read-ask-link: #c2185b;
+  --read-step-link: #c2185b;
+  --phone-link: #c2185b;
+  --phone-bubble-link: #c2185b;
+  --phone-card-link: #c2185b;
+  --phone-ask-link: #c2185b;
+  --phone-step-link: #c2185b;
   --line: rgba(0, 0, 0, 0.08);
   --line-2: rgba(0, 0, 0, 0.16);
 

@@ -1,7 +1,8 @@
 // What a phone's screens stand on (docs/spec/11-design-system.md DS-4): lists on the ground, what
 // you read or write (a conversation, a note, New session) on the surface, or a light palette's lighter
 // background, one tone from the status bar to the home indicator; and what lies on it (your bubble,
-// code, another session's card, a request) in a tone of its own. Read from painted pixels, light and dark. AH_UI_SHOTS=<dir> saves screenshots.
+// code, another session's card, a request) in a tone of its own; and a link's words, which read on each of
+// them, on a phone and a desktop. Read from painted pixels, light and dark. AH_UI_SHOTS=<dir> saves screenshots.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,9 @@ const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/us
 const skip = executablePath ? false : 'no Chromium';
 const SHOTS = process.env.AH_UI_SHOTS;
 const SIZE = { width: 390, height: 844 };
+const DESKTOP = { width: 1200, height: 760 };
+/** The same words with a link, wherever one can stand in a conversation. */
+const LINK = 'https://example.com/login';
 
 let browser: Browser;
 let dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : '';
@@ -52,17 +56,17 @@ const said = (seq: number, role: 'user' | 'assistant', text: string, from?: obje
 const feed = {
   type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false,
   entries: [
-    said(1, 'user', 'After signing in I land on `/home`. It should take me back where I was.'),
-    said(2, 'assistant', 'The address is lost in `signIn()`: it always goes to `/`. I keep it now and go back to it.\n\n```ts\nconst next = safePath(query.next);\nredirect(next ?? "/");\n```\n\nAn address on another site is refused, so a link can\'t send you away.'),
-    said(3, 'user', 'All 24 pass with `pnpm test`, two of them new.', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
+    said(1, 'user', 'After signing in I land on `/home`. It should take me back where I was, as in [the ticket](' + LINK + ').'),
+    said(2, 'assistant', 'The address is lost in `signIn()`: it always goes to `/`. I keep it now and go back to it.\n\n```ts\nconst next = safePath(query.next);\nredirect(next ?? "/");\n```\n\nAn address on another site is refused, so a link can\'t send you away. The rules are in [the login guide](' + LINK + ').'),
+    said(3, 'user', 'All 24 pass with `pnpm test`, two of them new: [the run](' + LINK + ').', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
     said(4, 'assistant', 'Both cases are covered. It is ready for you to look at.'),
   ],
 };
 
-async function phone(theme: string) {
+async function phone(theme: string, desktop = false) {
   const palette = palettes.find((p) => p.id === theme);
   const mode: 'light' | 'dark' = palette?.mode ?? (theme as 'light' | 'dark');
-  const ctx = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: mode, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: desktop ? DESKTOP : SIZE, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: mode, serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -98,7 +102,7 @@ async function phone(theme: string) {
     return route.fulfill({ json });
   });
   await page.goto('https://ah.test/');
-  await page.locator('.rows .row', { hasText: chat.title }).waitFor();
+  await page.locator(desktop ? '.sidebar' : '.rows .row', { hasText: chat.title }).first().waitFor();
   return { ctx, page, errors };
 }
 
@@ -189,6 +193,29 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
     const command = (await card.locator('.ask-command').first().boundingBox({ timeout: 3000 }))!;
     const [block] = await readPixels(page, [{ x: command.x + command.width / 2, y: command.y + 4 }]);
     assert.ok(contrast(block, asked) >= 1.055, `the command stands out on it: ${block} on ${asked} (${contrast(block, asked).toFixed(3)})`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+// The palettes whose accent is too faint for words on some ground (test/reading-tones.test.ts has every theme's numbers).
+for (const theme of ['gruvbox-light', 'solarized-light', 'solarized-dark', 'catppuccin-latte']) for (const where of ['phone', 'desktop'] as const) {
+  test(`${where}, ${theme}: a link reads in your bubble, in a reply and in another session's card`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await phone(theme, where === 'desktop');
+    await page.evaluate((uid) => (location.hash = uid), chat.uid);
+    await page.locator('.gui .from-card .md a').waitFor();
+    await settled(page);
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `links-${where}-${theme}.png`) });
+    for (const [what, link, box] of [
+      ['your bubble', '.msg.user .bubble a', '.msg.user .bubble'], ['a reply', '.msg.agent .md a', null], ["another session's card", '.from-card .md a', '.from-card'],
+    ] as const) {
+      const words = page.locator(`.gui ${link}`).first();
+      const at = (await page.locator(box ? `.gui ${box}` : `.gui ${link}`).first().boundingBox())!;
+      // Clear of the words: inside the box's top edge, or just before the link's line for one on the page.
+      const [ground] = await readPixels(page, [box ? { x: at.x + at.width / 2, y: at.y + 4 } : { x: at.x + 1, y: at.y - 1 }]);
+      const ink = await words.evaluate((a) => getComputedStyle(a).color.match(/\d+/g)!.slice(0, 3).map(Number));
+      assert.ok(contrast(ink, ground) >= 4.5, `a link in ${what}: ${ink} on ${ground} is ${contrast(ink, ground).toFixed(2)}:1`);
+    }
     assert.deepEqual(errors, []);
     await ctx.close();
   });
