@@ -73,6 +73,8 @@ final class AnswerUITests: XCTestCase {
         let said = app.staticTexts["Part of this may be missing. Read it in the terminal before you answer."]
         if !said.waitForExistence(timeout: 5) { try tap(request) }
         guard said.waitForExistence(timeout: 10) else { throw Failure("the card says nothing of what's missing") }
+        // The card says it: no nudge over the Inbox's title says it again.
+        guard !app.buttons["Dismiss"].firstMatch.exists else { throw Failure("a nudge for the request that's open here") }
         attach("1-inbox")
         try tap(app.buttons["Open Terminal"].firstMatch)
         try await Task.sleep(for: .seconds(3))

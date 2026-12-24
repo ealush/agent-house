@@ -240,6 +240,8 @@ struct InboxView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .id(InboxScroll.title)
+                .onAppear { scene.inboxTopShown = true }
+                .onDisappear { scene.inboxTopShown = false }
                 #endif
                 ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }
                     .listRowInsets(EdgeInsets())
