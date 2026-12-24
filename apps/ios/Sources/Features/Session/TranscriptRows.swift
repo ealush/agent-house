@@ -481,7 +481,8 @@ struct FromCard: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         // What folds stays inside the card: unclipped, it slid over the head and past the edge.
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(theme.raised.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .environment(\.theme, theme.inOther)
+        .background(theme.other, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
@@ -511,9 +512,10 @@ struct UserBubble: View {
             if !split.rest.isEmpty {
                 // Your line breaks as you typed them: a new line in the box is one here too.
                 MarkdownView(split.rest, compact: true, keepingLineBreaks: true, uploads: split.uploads, gallery: split.attachments.filter { $0.look != .file }.map(\.source))
+                    .environment(\.theme, theme.inBubble)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             if let pending, !captionHangs {
                 Text(pending).font(.ah(.caption2)).foregroundStyle(theme.faint)

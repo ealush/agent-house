@@ -58,6 +58,17 @@ private final class HexColors: @unchecked Sendable {
         return tones
     }
 
+    private var readings: [ThemePalette: ReadingTones] = [:]
+
+    func reading(of palette: ThemePalette) -> ReadingTones {
+        lock.lock()
+        defer { lock.unlock() }
+        if let tones = readings[palette] { return tones }
+        let tones = ReadingTones(palette)
+        readings[palette] = tones
+        return tones
+    }
+
     static let dynamicChart = UIColor { $0.userInterfaceStyle == .dark ? chartDark : chartLight }
     static let chartDark = UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1)
     static let chartLight = UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)
@@ -114,9 +125,10 @@ private final class HexColors: @unchecked Sendable {
 struct Theme: Hashable, Sendable {
     var palette: ThemePalette
     var followsSystem: Bool
-    /// For what's drawn straight on a phone's ground: raised and sunken things take the card's
-    /// tone, as theirs are made to stand on the surface and all but vanish on it.
-    var onGround = false
+    /// What's drawn with it: anything, or what stands on the surface a phone's conversation is read
+    /// on (`ReadingTones`), or in your own message there, another session's, or a request's card.
+    enum Stands: Hashable, Sendable { case anywhere, reading, bubble, other, request }
+    var stands = Stands.anywhere
 
     static let system = Theme(palette: .dark, followsSystem: true)
 
@@ -168,12 +180,12 @@ struct Theme: Hashable, Sendable {
     }
     /// Its edge, on the page and on that ground: opaque, as it's a ring around the ground. Stronger
     /// with Increase Contrast.
-    var uiPlatterEdge: UIColor { platterEdge(quiet: false) }
-    func platterEdge(quiet: Bool) -> UIColor {
-        let palette = palette, follows = followsSystem
+    @MainActor var uiPlatterEdge: UIColor { platterEdge(quiet: false) }
+    @MainActor func platterEdge(quiet: Bool) -> UIColor {
+        let palette = palette, follows = followsSystem, phone = UIDevice.current.userInterfaceIdiom == .phone
         return UIColor { traits in
             let shown: ThemePalette = follows ? (traits.userInterfaceStyle == .dark ? .dark : .light) : palette
-            return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high, quiet: quiet))
+            return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high, quiet: quiet, anywhere: phone))
         }
     }
     /// A warning for UIKit's own controls (a bar button's glyph).
@@ -192,19 +204,52 @@ struct Theme: Hashable, Sendable {
 
     var background: Color { pair(\.background) }
     var surface: Color { pair(\.surface) }
-    var raised: Color { pair(onGround ? \.card : \.raised) }
-    var sunken: Color { pair(onGround ? \.card : \.sunken) }
-    /// What every page stands on, a session too: a phone's is the ground, and the surface is what
-    /// comes over it; beside a sidebar, which has the ground, it's the surface.
-    @MainActor var page: Color { UIDevice.current.userInterfaceIdiom == .phone ? background : surface }
-    /// This theme for what's drawn on `page`.
-    @MainActor var onPage: Theme {
+    var raised: Color { inside.map(reading) ?? (stands == .anywhere ? pair(\.raised) : reading(\.raised)) }
+    var sunken: Color { inside.map(reading) ?? (stands == .anywhere ? pair(\.sunken) : reading(\.sunken)) }
+    /// `code` on what has a ground of its own.
+    private var inside: KeyPath<ReadingTones, String>? {
+        switch stands {
+        case .bubble: \.bubbleCode
+        case .other: \.otherCode
+        case .request: \.requestCode
+        case .anywhere, .reading: nil
+        }
+    }
+    /// A control in a row of them, over what's read.
+    var chip: Color { stands == .anywhere ? raised : reading(\.chip) }
+    /// Your message, and another session's.
+    var bubble: Color { stands == .anywhere ? raised : reading(\.bubble) }
+    var other: Color { stands == .anywhere ? raised.opacity(0.45) : reading(\.other) }
+    /// The plum under whatever waits on your answer; nil: its tint over the surface (`DecisionGround`).
+    var request: Color? { stands == .anywhere ? nil : reading(\.request) }
+    private func reading(_ key: KeyPath<ReadingTones, String>) -> Color {
+        let tones = HexColors.shared.reading(of:)
+        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark)[keyPath: key], light: tones(.light)[keyPath: key])) }
+        return Color(uiColor: .cached(hex: tones(palette)[keyPath: key]))
+    }
+    /// This theme for what you read or write: on a phone its things stand off the surface by measure.
+    @MainActor var forReading: Theme {
         var theme = self
-        theme.onGround = UIDevice.current.userInterfaceIdiom == .phone
+        if UIDevice.current.userInterfaceIdiom == .phone { theme.stands = .reading }
         return theme
     }
+    /// And for what's inside your own message there, another session's, or a request's card.
+    var inBubble: Theme { inside(.bubble) }
+    var inOther: Theme { inside(.other) }
+    var inRequest: Theme { inside(.request) }
+    private func inside(_ ground: Stands) -> Theme {
+        var theme = self
+        if stands == .reading { theme.stands = ground }
+        return theme
+    }
+    /// What a page of lists stands on: a phone's is the ground, with its cards on it; beside a
+    /// sidebar, which has the ground, it's the surface.
+    @MainActor var page: Color { UIDevice.current.userInterfaceIdiom == .phone ? background : surface }
+    /// What you read or write on: a conversation, a note, New Session. The surface; on a phone, the
+    /// background of a light theme whose surface is the darker one.
+    @MainActor var readingPage: Color { UIDevice.current.userInterfaceIdiom == .phone ? pair(\.reading) : surface }
     var text: Color { pair(\.text) }
-    var text2: Color { pair(\.text2) }
+    var text2: Color { stands == .bubble ? reading(\.words) : pair(\.text2) }
     var muted: Color { pair(\.muted) }
     var faint: Color { pair(\.faint) }
     var brand: Color { pair(\.brand) }
@@ -229,13 +274,20 @@ struct Theme: Hashable, Sendable {
 
     /// An answer's ground, edge or quiet words (`AnswerTones`).
     func answer(_ key: KeyPath<AnswerTones, String>, on place: AnswerTones.Place = .card) -> Color {
-        let tones = HexColors.shared.answer(in:on:)
+        let place = asked(place), tones = HexColors.shared.answer(in:on:)
         if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark, place)[keyPath: key], light: tones(.light, place)[keyPath: key])) }
         return Color(uiColor: .cached(hex: tones(palette, place)[keyPath: key]))
     }
 
+    /// In a phone's conversation, a request's card and the ground are that one's.
+    private func asked(_ place: AnswerTones.Place) -> AnswerTones.Place {
+        guard stands != .anywhere else { return place }
+        return place == .card ? .asked : place == .surface ? .reading : place
+    }
+
     /// What's behind `code` in an answer, or in what asks for one.
     func codeFilm(on place: AnswerTones.Place) -> Color {
+        let place = asked(place)
         let film = { (palette: ThemePalette) in
             let tones = HexColors.shared.answer(in: palette, on: place)
             return UIColor.cached(hex: tones.code).withAlphaComponent(tones.codeAmount)
