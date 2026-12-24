@@ -423,7 +423,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   branches and commit are in Overview, its page on GitHub in the menu. Its place in the stack is a
   row of segments, and only where the stack's rail isn't beside it.
 
-- **Review's list is flat, like the Inbox**: a stack is a row between hairlines, its name semibold
+- **Review's stacks and Search's results stand on the Inbox's cards** in a phone's layout, a group to a
+  card: the same tone, corners, room and hairlines, which start where the row's words do. On a wide iPad
+  they lie flat on the surface. "Show All" and "More Results" end their card.
+- **In Review's list** a stack is two lines, its name semibold
   while it needs you, then what holds it up and where to go on: "1 failing, next up #101 · orbit-api".
   How far it has come and its size are on its page. Checks that pass say nothing. The whole row opens
   it; merge, its session and remove are its swipes and its menu, and "Merge" stands in the row once

@@ -68,6 +68,7 @@ private struct CardGround: View {
     @ScaledMetric(relativeTo: .body) private var text: CGFloat = 1
 
     private var indent: CGFloat {
+        guard place.line != .edge else { return InboxView.cardWords }
         let words = InboxView.cardWords + AgentMark.side(InboxView.rowMark, scale: text) + InboxView.markGap
         return place.line == .worker ? words + AgentMark.side(InboxView.workerMark, scale: text) + InboxView.markGap : words
     }

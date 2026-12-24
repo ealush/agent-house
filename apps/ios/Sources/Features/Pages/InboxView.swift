@@ -2063,7 +2063,18 @@ struct HistoryRowView: View {
 /// every host. Rows of the Inbox's list, in place of what needs you while the search is open.
 /// Where a past conversation's row stands: on the Mac it brings its own line.
 private struct HistoryPlace: ViewModifier {
-    func body(content: Content) -> some View { if MacCheck.on { content } else { content.inboxRow() } }
+    let place: CardPlace
+    func body(content: Content) -> some View { if MacCheck.on { content } else { content.inboxRow(place) } }
+}
+
+/// The last row of a group of results: the rest of them.
+private struct ResultsMore: ViewModifier {
+    let place: CardPlace
+    func body(content: Content) -> some View {
+        if MacCheck.on { content.ahRow() } else {
+            content.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).inboxRow(place)
+        }
+    }
 }
 
 struct SearchResults: View {
@@ -2209,7 +2220,7 @@ struct SearchResults: View {
             rows()
         }
         #else
-        Section { rows() } header: { AhSectionHeader(title: title, count: count).inboxHeading() }
+        Section { rows() } header: { InboxHeading(title: title, count: count) }
         #endif
     }
 
@@ -2336,7 +2347,7 @@ struct SearchResults: View {
     private static let historyWhileTyping = 5
 
     /// One thing the index found: where it was said, and the lines that matched.
-    private func hitRow(_ hit: SearchHit) -> some View {
+    private func hitRow(_ hit: SearchHit, _ place: CardPlace) -> some View {
         Button {
             scene.openHit(hit)
         } label: {
@@ -2369,7 +2380,15 @@ struct SearchResults: View {
         }
         .buttonStyle(.plain)
         .ahHover()
-        .inboxRow()
+        .inboxRow(place)
+    }
+
+    /// Past conversations of one group, on its card; `more`: "Show All" ends it.
+    private func pastRows(_ rows: [HistoryRow], _ hub: HubStore, on group: String, more: Bool = false) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+            HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id)
+                .modifier(HistoryPlace(place: CardPlace(index, of: rows.count + (more ? 1 : 0), on: group)))
+        }
     }
 
     var body: some View {
@@ -2400,7 +2419,7 @@ struct SearchResults: View {
             if let error = model.error { Banner(text: error, tone: .error, action: ("Retry", { model.search(debounce: .zero) })).listRowBackground(Color.clear) }
             if let hub = scene.hub, !live.isEmpty {
                 group("Sessions", live.count) {
-                    ForEach(live) { row in
+                    ForEach(Array(live.enumerated()), id: \.element.id) { index, row in
                         #if targetEnvironment(macCatalyst)
                         MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil, lit: model.pick == row.key) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
@@ -2409,7 +2428,7 @@ struct SearchResults: View {
                         SessionRowView(row: row, multiHost: hub.multiHost) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
-                            .inboxRow()
+                            .inboxRow(CardPlace(index, of: live.count, on: "sessions"))
                         #endif
                     }
                 }
@@ -2417,7 +2436,7 @@ struct SearchResults: View {
             }
             if !notes.isEmpty {
                 group("Notes", notes.count) {
-                    ForEach(notes) { note in
+                    ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
                         #if targetEnvironment(macCatalyst)
                         MacSearchRow(title: note.title, detail: note.project?.name ?? "", at: nil, lit: model.pick == note.key) { scene.goTo(note.key) } mark: {
                             Image(systemName: "note.text").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2)
@@ -2425,7 +2444,7 @@ struct SearchResults: View {
                         .contextMenu { NoteRowMenu(note: note, scene: scene) }
                         #else
                         NoteRowView(note: note, showsProject: true) { scene.goTo(note.key) }
-                            .inboxRow()
+                            .inboxRow(CardPlace(index, of: notes.count, on: "notes"))
                         #endif
                     }
                 }
@@ -2436,15 +2455,17 @@ struct SearchResults: View {
                     // Nothing typed: the whole of History, a day at a time.
                     ForEach(HistoryFilter.byDay(shownPast), id: \.day) { day in
                         group("History · \(day.day)", day.rows.count) {
-                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
+                            pastRows(day.rows, hub, on: "day:\(day.day)")
                         }
                         .flatSection()
                     }
                 } else {
                     group("History", past.count) {
-                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
-                        if shownPast.count < past.count {
-                            Button("Show All \(past.count)") { allHistory = true }.ahRow()
+                        let more = shownPast.count < past.count
+                        pastRows(shownPast, hub, on: "history", more: more)
+                        if more {
+                            Button("Show All \(past.count)") { allHistory = true }
+                                .modifier(ResultsMore(place: CardPlace(shownPast.count, of: shownPast.count + 1, on: "history")))
                         }
                     }
                     .flatSection()
@@ -2463,12 +2484,13 @@ struct SearchResults: View {
                         .listRowBackground(Color.clear)
                 }
                 if !found.isEmpty {
+                    let rows = found.count + (found.count < response.total ? 1 : 0)
                     group("Said in conversations", response.total) {
                         ForEach(Array(found.enumerated()), id: \.offset) { index, hit in
                             #if targetEnvironment(macCatalyst)
                             macHitRow(hit, lit: model.pick == SearchModel.key(ofHit: index)).id(SearchModel.key(ofHit: index))
                             #else
-                            hitRow(hit)
+                            hitRow(hit, CardPlace(index, of: rows, on: "said"))
                             #endif
                         }
                         if found.count < response.total {
@@ -2482,7 +2504,7 @@ struct SearchResults: View {
                                 }
                             }
                             .disabled(model.loadingMore)
-                            .ahRow()
+                            .modifier(ResultsMore(place: CardPlace(found.count, of: rows, on: "said")))
                         }
                     }
                     .flatSection()
