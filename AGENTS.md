@@ -14,6 +14,7 @@ change each, every layer green on its own with proof.
 | `bin/` | `ah.js`, `ah-hook.js`: the stable entry points installs already use (the systemd unit's `node bin/ah.js serve`, hooks written by `ah hooks install`). They only import `apps/server/bin`; keep them | — |
 | `packages/protocol/` | The contract between the app and the server: route, shape, error and version pins, and real captured answers | the server's tests (Node) and the app's (Swift) |
 | `packages/design/` | Palettes and status colors as data, for both clients | — |
+| `site/` | The landing page, <https://ealush.com/agent-house/>: `src/` (content, CSS, a little JS), `assets/`, and `build.mjs`, which needs only Node. [Its guide](site/README.md) | node |
 | `scripts/` | Workspace scripts: `check.sh` (every check), what CI runs | — |
 | `mise.toml` | Tool pins and the task interface below. It calls the tools; it builds nothing itself | mise |
 
@@ -68,6 +69,7 @@ installed apps decode strictly.
 | `mise run mac:install` · `mac:dmg` · `mac:release` | The Mac app into /Applications; a DMG of it; a Developer ID-signed, notarized DMG on GitHub Releases (`apps/ios/docs/native/MAC-RELEASE.md`) — macOS |
 | `mise run protocol:check` · `protocol:update` | The contract in `packages/protocol`: check both sides against it; regenerate it from a disposable host |
 | `mise run integration` · `integration:review` | The app against a disposable real host built from this checkout |
+| `mise run site:build` · `site:dev` | The landing page into `site/dist`; the same, served on 127.0.0.1:4173 |
 | `mise run conformance` | ah against the agents' real CLIs on a disposable host (spends a little of their quota); run by ah itself when an agent's CLI updates ([`docs/conformance.md`](docs/conformance.md)) |
 | `mise run check` | Everything this machine can run, then what it couldn't and why |
 
@@ -96,6 +98,9 @@ runs. Docs alone run only `contract`. Pushes to `main` run everything. `ci-ok` i
 require: it passes only when every job the changes need succeeded, so one that was cancelled or
 never got a runner fails it ([`scripts/ci-ok.mjs`](scripts/ci-ok.mjs)), and it lists the ones they
 didn't need. A new job goes in its `needs` and in that script's list; a test holds the two together.
+
+The landing page is published by [`.github/workflows/site.yml`](.github/workflows/site.yml) when `site/`
+or the README changes on `main`; `contract` builds it on every pull request.
 
 TestFlight builds come from Xcode Cloud, not this workflow: it runs
 `apps/ios/ci_scripts/ci_post_clone.sh` (beside the generated project, where Xcode Cloud looks
