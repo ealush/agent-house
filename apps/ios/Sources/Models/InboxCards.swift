@@ -8,8 +8,9 @@ struct CardName: Hashable, Sendable {
 
 /// Where a row stands on its card, and what parts it from the row over it.
 struct CardPlace: Equatable, Sendable {
-    /// A hairline over it, from the words of a session or, further in, of a worker.
-    enum Line: Equatable, Sendable { case none, words, worker }
+    /// A hairline over it, from the words of a session or, further in, of a worker; `edge`, from where a
+    /// row with no mark starts.
+    enum Line: Equatable, Sendable { case none, edge, words, worker }
 
     var card: CardName
     var index: Int

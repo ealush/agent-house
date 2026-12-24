@@ -35,28 +35,26 @@ struct ReviewHomeView: View {
             if model.stacks.isEmpty && !loaded {
                 // Until the host has answered once: the shape of what's coming, not an empty
                 // page that then says there's nothing (before it knows).
-                ForEach(0..<2, id: \.self) { _ in StackPlaceholder().modifier(InboxTextEdge()).inboxRow() }
+                InboxLead()
+                ForEach(0..<2, id: \.self) { index in StackPlaceholder().modifier(InboxTextEdge()).inboxRow(CardPlace(index, of: 2, on: CardName(group: "loading"), line: .edge)) }
             } else if model.stacks.isEmpty && !model.loading.contains("stacks") {
                 EmptyState(symbol: "square.stack.3d.up", title: "No Stacks in Review", message: "Start from a PR chain, a GitHub stack, or PRs you pick — or jump straight from a session.", action: ("Start a Review", { starting = true }))
                     .listRowBackground(Color.clear)
             }
             if !openStacks.isEmpty {
                 Section {
-                    ForEach(openStacks) { stack in
-                        stackRow(stack)
-                    }
+                    if doneStacks.isEmpty { InboxLead() }
+                    stackRows(openStacks, on: "open")
                 } header: {
-                    if !doneStacks.isEmpty { AhSectionHeader(title: "In review", count: openStacks.count).inboxHeading() }
+                    if !doneStacks.isEmpty { InboxHeading(title: "In review", count: openStacks.count) }
                 }
                 .flatSection()
             }
             if !doneStacks.isEmpty {
                 Section {
-                    ForEach(doneStacks) { stack in
-                        stackRow(stack)
-                    }
+                    stackRows(doneStacks, on: "done")
                 } header: {
-                    AhSectionHeader(title: "Done", count: doneStacks.count).inboxHeading()
+                    InboxHeading(title: "Done", count: doneStacks.count)
                 }
                 .flatSection()
             }
@@ -71,6 +69,8 @@ struct ReviewHomeView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         #else
         .modifier(FlatListStyle())
+        .listSectionSpacing(scene.standsOnCards ? 0 : 12)
+        .modifier(InboxCards(on: scene.standsOnCards))
         #endif
         .ahPage("Review")
         #if targetEnvironment(macCatalyst)
@@ -133,10 +133,17 @@ struct ReviewHomeView: View {
         }
     }
 
+    /// A group's stacks, on one card.
+    private func stackRows(_ stacks: [StackSummary], on group: String) -> some View {
+        ForEach(Array(stacks.enumerated()), id: \.element.id) { index, stack in
+            stackRow(stack, CardPlace(index, of: stacks.count, on: CardName(group: group), line: .edge))
+        }
+    }
+
     #if targetEnvironment(macCatalyst)
     @State private var width: CGFloat = 0
 
-    private func stackRow(_ stack: StackSummary) -> some View {
+    private func stackRow(_ stack: StackSummary, _ place: CardPlace) -> some View {
         MacStackRow(stack: stack, removing: model.loading.contains("remove:\(stack.id)"), fetching: fetching == stack.id,
                     open: { scene.openReview(ReviewRoute(stack: stack.id)) },
                     merge: stack.offersMergeOnList ? { startMerge(stack) } : nil,
@@ -147,7 +154,7 @@ struct ReviewHomeView: View {
     }
     #else
     @ViewBuilder
-    private func stackRow(_ stack: StackSummary) -> some View {
+    private func stackRow(_ stack: StackSummary, _ place: CardPlace) -> some View {
         let removing = model.loading.contains("remove:\(stack.id)")
         StackRow(stack: stack, removing: removing, fetching: fetching == stack.id, merge: stack.state == "open" && stack.offersMergeOnList ? { startMerge(stack) } : nil) {
             Haptics.selection()
@@ -172,7 +179,7 @@ struct ReviewHomeView: View {
             }
         }
         .modifier(InboxTextEdge())
-        .inboxRow()
+        .inboxRow(place)
     }
 
     #endif
@@ -647,6 +654,9 @@ struct StackCockpitView: View {
     }
     #endif
 
+    /// What the stack's rows lie on: a phone's card, else the column itself.
+    private var ground: Color { scene.standsOnCards ? theme.cards(\.card) : scene.narrow ? theme.card : .clear }
+
     private func spine(_ stack: ReviewStack) -> some View {
         // On a phone a layer pushes, so no row stays lit after coming back.
         List(selection: Binding(get: { scene.narrow ? nil : model.selectedPR }, set: { pr in if let pr { Task { await model.select(pr) } } })) {
@@ -686,7 +696,7 @@ struct StackCockpitView: View {
                         .tag(layer.pr)
                         // Beside its page a layer is lit as a session is in the sidebar, on the column's ground.
                         .listRowBackground(RoundedRectangle(cornerRadius: scene.narrow ? 0 : 12, style: .continuous)
-                            .fill(scene.narrow ? theme.card : model.selectedPR == layer.pr ? theme.tile : .clear))
+                            .fill(scene.narrow ? ground : model.selectedPR == layer.pr ? theme.tile : .clear))
                         .background {
                             if scene.narrow {
                                 NavigationLink("", value: ReviewRoute(stack: stack.id, pr: layer.pr)).opacity(0)
@@ -694,7 +704,7 @@ struct StackCockpitView: View {
                         }
                 }
                 StackTrunkRow(name: stack.trunk)
-                    .listRowBackground(scene.narrow ? theme.card : Color.clear)
+                    .listRowBackground(ground)
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             .listRowSeparator(.hidden)
@@ -709,7 +719,9 @@ struct StackCockpitView: View {
                 } header: {
                     AhSectionHeader(title: "Pinned decisions", count: stack.decisions.count)
                 }
-                .ahRow(scene.narrow)
+                .ahRow(scene.narrow && !scene.standsOnCards)
+                .listRowBackground(ground)
+                .listRowSeparatorTint(theme.line)
             }
             // A plain section: the list's own folding one draws a second chevron.
             Section {
@@ -732,7 +744,7 @@ struct StackCockpitView: View {
                 .accessibilityIdentifier("stack-details")
                 .accessibilityHint(showsDetails ? "Hides its author, purpose, decisions and plan" : "Shows its author, purpose, decisions and plan")
             }
-            .listRowBackground(scene.narrow ? theme.card : Color.clear)
+            .listRowBackground(ground)
             .listRowSeparatorTint(theme.line)
         }
         .listStyle(.sidebar)
