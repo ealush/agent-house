@@ -47,7 +47,11 @@ final class NewSessionDraft {
     private(set) var effort: String?
     /// The effort picked with each model while this is open, by "preset|model".
     private var picked: [String: String] = [:]
-    var trust = false
+    /// "Trust the folder automatically", the picked agent's own: whatever machine it starts on.
+    var trust: Bool {
+        get { LaunchState.trusts(scene.app.preferences.launchMemory[presetID]) }
+        set { scene.app.preferences.launchMemory[presetID] = LaunchState.trusting(scene.app.preferences.launchMemory[presetID], newValue) }
+    }
     var label = ""
     /// Optional explicit virtual Space membership, decoupled from the repository/folder `cwd`.
     var spaceName: String?
@@ -370,7 +374,6 @@ final class NewSessionDraft {
         model = listed ? fit.model : p.defaultModel
         customModel = listed ? "" : (fit.model ?? "")
         effort = fit.effort
-        if p.trust == nil { trust = false }
         if p.resume == nil { resume = false }
         if !opening, let line = MachineChoice.lackingNote(p.name, on: joined?.name ?? hub?.hostname ?? "this host", lacks: fit.lacks) { machineNote = line }
     }
@@ -383,7 +386,6 @@ final class NewSessionDraft {
         model = listed ? last.model : p.defaultModel
         customModel = listed ? "" : (last.model ?? "")
         effort = last.effort
-        trust = p.trust != nil && scene.app.preferences.launchMemory[p.id]?.trust == true
         resume = false
     }
 
@@ -565,7 +567,7 @@ final class NewSessionDraft {
         if !preset.isShell {
             scene.app.preferences.launchMemory[preset.id] = LaunchState.remembering(
                 scene.app.preferences.launchMemory[preset.id], mode: mode, model: LaunchState.chosenModel(listed: model, typed: customModel, preset: preset) ?? model,
-                effort: effort, trust: preset.trust != nil ? trust : nil)
+                effort: effort)
         }
         scene.app.preferences.lastPlace = DevicePreferences.Place(host: host, cwd: LaunchState.canonicalProjectPath(cwd.trimmingCharacters(in: .whitespaces)))
         // Once the host lists it: a session screen with no row yet reads as one that ended.
@@ -942,6 +944,18 @@ struct NewSessionScreen: View {
     /// Model, effort, permissions and More, each a tap from its menu: as many to a row as fit,
     /// each at its own width, never squeezed into a cut-off or wrapped label.
     private func settings(_ preset: PresetDTO) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            settingLine(preset)
+            if preset.trust != nil {
+                TrustFolderToggle(agent: preset.name, on: $draft.trust)
+                    // Its switch near its words on a wide page.
+                    .frame(maxWidth: Self.isMac ? nil : 420, alignment: .leading)
+                    .padding(.horizontal, Self.isMac ? 8 : 16)
+            }
+        }
+    }
+
+    private func settingLine(_ preset: PresetDTO) -> some View {
         FlowLayout(alignment: .leading, spacing: 8) {
             if !preset.isShell { settingChips(preset) }
             if !Self.isMac { moreChip }
@@ -1391,8 +1405,30 @@ struct MachineField: View {
     }
 }
 
+/// Whether the host says yes when the agent asks to trust the folder it starts in: on until you turn it
+/// off, for that agent.
+struct TrustFolderToggle: View {
+    let agent: String
+    @Binding var on: Bool
+    @Environment(\.theme) private var theme
+
+    static let name = "Trust the folder automatically"
+    static func detail(_ agent: String) -> String { "Says yes when \(agent) asks." }
+
+    var body: some View {
+        Toggle(isOn: $on) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Self.name).font(.ah(.callout)).foregroundStyle(theme.text)
+                Text(Self.detail(agent)).font(.ah(.footnote)).foregroundStyle(theme.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("new-session-trust")
+    }
+}
+
 /// The rest of what a new session can start with, behind More: where it runs, its worktree,
-/// its tmux session, a name, extra arguments and what it skips. Changes apply as they're made.
+/// its tmux session, a name and extra arguments. Changes apply as they're made.
 struct NewSessionMore: View {
     @Bindable var draft: NewSessionDraft
     @Environment(\.dismiss) private var dismiss
@@ -1418,12 +1454,6 @@ struct NewSessionMore: View {
                         }
                     }
                     if draft.preset?.resume != nil { Toggle("Resume its last conversation here", isOn: $draft.resume) }
-                    if let preset = draft.preset, preset.trust != nil {
-                        Toggle(isOn: $draft.trust) {
-                            Text("Skip startup confirmations")
-                            Text("When \(preset.name) asks whether to trust a new folder, Agent House says yes for you.")
-                        }
-                    }
                 } header: {
                     Text(draft.folderName)
                 }

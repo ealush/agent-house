@@ -374,10 +374,20 @@ extension LaunchState {
 
     /// What New session keeps after a start: the choices, and the effort beside the model it
     /// went with, so each model comes back with its own.
-    static func remembering(_ memory: DevicePreferences.LaunchMemory?, mode: String, model: String?, effort: String?, trust: Bool?) -> DevicePreferences.LaunchMemory {
+    static func remembering(_ memory: DevicePreferences.LaunchMemory?, mode: String, model: String?, effort: String?) -> DevicePreferences.LaunchMemory {
         var efforts = memory?.effortsByModel ?? [:]
         efforts[model ?? "default"] = effort ?? "default"
-        return .init(mode: mode, model: model, effort: effort, efforts: efforts, trust: trust)
+        return .init(mode: mode, model: model, effort: effort, efforts: efforts, trustOff: memory?.trustOff)
+    }
+
+    /// Whether the host answers this agent's folder-trust prompt with yes: it does until you turn it off.
+    static func trusts(_ memory: DevicePreferences.LaunchMemory?) -> Bool { memory?.trustOff != true }
+
+    /// Turned on or off for this agent, kept as you do it: a page closed without a start keeps it too.
+    static func trusting(_ memory: DevicePreferences.LaunchMemory?, _ on: Bool) -> DevicePreferences.LaunchMemory {
+        var memory = memory ?? .init()
+        memory.trustOff = on ? nil : true
+        return memory
     }
 
     /// A fork's request (`apps/server/web/ForkDialog.tsx`): the name and first message when given,

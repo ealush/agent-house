@@ -92,8 +92,6 @@ struct NewSessionSheet: View {
     @State private var effort: String?
     /// The effort picked with each model while this sheet is open, by "preset|model".
     @State private var picked: [String: String] = [:]
-    /// "Skip startup confirmations": the host answers the agent's folder-trust prompt.
-    @State private var trust = false
     @State private var label = ""
     /// "Other model version", for agents that take any model id.
     @State private var customModel = ""
@@ -122,6 +120,11 @@ struct NewSessionSheet: View {
         return all.sorted { a, b in (recent.firstIndex(of: a.id) ?? 99, a.isShell ? 1 : 0) < (recent.firstIndex(of: b.id) ?? 99, b.isShell ? 1 : 0) }
     }
     private var preset: PresetDTO? { presets.first { $0.id == presetID } }
+    /// "Trust the folder automatically", the picked agent's own.
+    private var trust: Binding<Bool> {
+        Binding(get: { LaunchState.trusts(scene.app.preferences.launchMemory[presetID]) },
+                set: { scene.app.preferences.launchMemory[presetID] = LaunchState.trusting(scene.app.preferences.launchMemory[presetID], $0) })
+    }
 
     var body: some View {
         NavigationStack {
@@ -255,10 +258,10 @@ struct NewSessionSheet: View {
                             LaunchOptionRows(preset: preset, mode: $mode, model: $model, customModel: $customModel, effort: $effort)
                         }
                         if preset.trust != nil {
-                            Toggle(isOn: $trust) {
+                            Toggle(isOn: trust) {
                                 Label {
-                                    Text("Skip startup confirmations")
-                                    Text("When \(preset.name) asks whether to trust a new folder, Agent House says yes for you.")
+                                    Text(TrustFolderToggle.name)
+                                    Text(TrustFolderToggle.detail(preset.name))
                                 } icon: {
                                     Image(systemName: "checkmark.shield")
                                 }
@@ -427,7 +430,6 @@ struct NewSessionSheet: View {
         model = listed ? fit.model : p.defaultModel
         customModel = listed ? "" : (fit.model ?? "")
         effort = fit.effort
-        if p.trust == nil { trust = false }
         if p.resume == nil { resume = false }
         if !opening, let line = MachineChoice.lackingNote(p.name, on: joined?.name ?? hub?.hostname ?? "this host", lacks: fit.lacks) { machineNote = line }
     }
@@ -440,7 +442,6 @@ struct NewSessionSheet: View {
         model = listed ? last.model : p.defaultModel
         customModel = listed ? "" : (last.model ?? "")
         effort = last.effort
-        trust = p.trust != nil && scene.app.preferences.launchMemory[p.id]?.trust == true
         resume = false
     }
 
@@ -499,7 +500,7 @@ struct NewSessionSheet: View {
             resume: resume && preset.resume != nil, worktree: worktree && !create, create: create ? true : nil, git: create ? gitInit : nil,
             mode: mode == "default" ? nil : mode, model: chosenModel, effort: chosenEffort,
             extraArgs: extraArgs.trimmingCharacters(in: .whitespaces).isEmpty ? nil : extraArgs.trimmingCharacters(in: .whitespaces),
-            trust: preset.trust != nil && trust ? true : nil,
+            trust: preset.trust != nil && trust.wrappedValue ? true : nil,
             placement: machine.map { .init(hostId: $0) })
         // A note attached: uploaded to the host it starts on, its path leading the first
         // message, as the box sends a file (`ComposerModel.submit`).
@@ -518,7 +519,7 @@ struct NewSessionSheet: View {
             if let noteId = context.noteId { scene.noteStarted(noteId, key: key, host: host) }
             if !preset.isShell {
                 scene.app.preferences.launchMemory[preset.id] = LaunchState.remembering(
-                    scene.app.preferences.launchMemory[preset.id], mode: mode, model: chosenModel ?? model, effort: effort, trust: preset.trust != nil ? trust : nil)
+                    scene.app.preferences.launchMemory[preset.id], mode: mode, model: chosenModel ?? model, effort: effort)
             }
             if context.prompt == nil { scene.newSessionSheetPrompt = "" }
             scene.sheet = nil
