@@ -39,9 +39,12 @@ button {
 }
 
 /* Links take the theme's accent, as far as it reads on what they stand on (readingTones.ts), never the
-   browser's blue and visited purple. A box with a ground of its own sets its own --link. */
+   browser's blue and visited purple. A box with a ground of its own sets its own --link, and
+   what fills a chip there and its words (--chip-fill, --chip-ink). */
 :root {
   --link: var(--read-link);
+  --chip-fill: var(--read-chip);
+  --chip-ink: var(--read-chip-ink);
 }
 
 a {
@@ -310,6 +313,8 @@ html {
 .narrow .main {
   --canvas: var(--bg);
   --link: var(--bg-link);
+  --chip-fill: var(--bg-chip);
+  --chip-ink: var(--bg-chip-ink);
 }
 
 /* On a phone lists stand on the window's ground; what you read or write is on the reading one, from
@@ -318,6 +323,8 @@ html {
 .narrow .main:has(.session-main, .ns-screen, .note-editor) {
   --canvas: var(--reading);
   --link: var(--phone-link);
+  --chip-fill: var(--phone-chip);
+  --chip-ink: var(--phone-chip-ink);
 }
 
 /* What lies on it is toned for it (readingTones.ts). */
@@ -342,6 +349,18 @@ html {
   --read-card-link: var(--phone-card-link);
   --read-ask-link: var(--phone-ask-link);
   --read-step-link: var(--phone-step-link);
+  --read-box-chip: var(--phone-box-chip);
+  --read-box-chip-ink: var(--phone-box-chip-ink);
+  --read-box-focus-chip: var(--phone-box-focus-chip);
+  --read-box-focus-chip-ink: var(--phone-box-focus-chip-ink);
+  --read-bubble-chip: var(--phone-bubble-chip);
+  --read-bubble-chip-ink: var(--phone-bubble-chip-ink);
+  --read-card-chip: var(--phone-card-chip);
+  --read-card-chip-ink: var(--phone-card-chip-ink);
+  --read-ask-chip: var(--phone-ask-chip);
+  --read-ask-chip-ink: var(--phone-ask-chip-ink);
+  --read-step-chip: var(--phone-step-chip);
+  --read-step-chip-ink: var(--phone-step-chip-ink);
 }
 
 .narrow .main .session-main :is(.approval, .ask-banner) {
@@ -2211,6 +2230,8 @@ a.side-session {
 :is(.ask-banner, .approval, .card-needs) {
   --ask-ground: color-mix(in srgb, var(--brand) 12%, var(--surface));
   --link: var(--read-ask-link);
+  --chip-fill: var(--read-ask-chip);
+  --chip-ink: var(--read-ask-chip-ink);
 }
 
 :root[data-theme='light'] :is(.ask-banner, .approval, .card-needs) {
@@ -2935,6 +2956,8 @@ a.btn {
   border-radius: var(--corner-sheet);
   background: var(--surface);
   --link: var(--read-link);
+  --chip-fill: var(--read-chip);
+  --chip-ink: var(--read-chip-ink);
   color: var(--text);
   box-shadow: var(--elev-2);
 }
@@ -6303,6 +6326,8 @@ ul.queue-items {
   border: 0;
   /* Opaque: the conversation goes on behind it. */
   background: var(--box, color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg))));
+  --chip-fill: var(--read-box-chip);
+  --chip-ink: var(--read-box-chip-ink);
 }
 
 /* By the device, not by what touched it last: the box keeps its height when an iPad's trackpad or
@@ -6330,6 +6355,8 @@ ul.queue-items {
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
 .composer:focus-within {
   background: var(--box-focus, color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg))));
+  --chip-fill: var(--read-box-focus-chip);
+  --chip-ink: var(--read-box-focus-chip-ink);
 }
 
 .composer.listening {
@@ -7176,9 +7203,11 @@ ul.queue-items {
 .mention-chip {
   position: relative;
   border-radius: var(--corner-mark);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+  /* As much of the accent as leaves its words readable on what the chip stands on (readingTones.ts). */
+  --chip-ground: color-mix(in srgb, var(--accent) var(--chip-fill), transparent);
+  color: var(--chip-ink);
+  background: var(--chip-ground);
+  box-shadow: 0 0 0 2px var(--chip-ground);
   outline: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
   outline-offset: 2px;
   -webkit-box-decoration-break: clone;
@@ -7188,8 +7217,7 @@ ul.queue-items {
 }
 
 :where(:root:not([data-touch])) .mention-chip:hover {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+  outline-color: var(--accent);
 }
 
 /* A chip drags (web/MentionLayer.tsx): a press on it is the chip's, not a scroll's or a
@@ -8087,6 +8115,8 @@ ul.queue-items {
   border: 1px solid transparent;
   background: var(--glass-fill);
   --link: var(--read-link);
+  --chip-fill: var(--read-chip);
+  --chip-ink: var(--read-chip-ink);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-1);
