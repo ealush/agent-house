@@ -16,7 +16,7 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
 /// The heights a list really gives its rows, top to bottom: a row's own height is not what's drawn
 /// when the list's insets come on top of it (64 was 80 for a week).
 @MainActor private func heights<Rows: View>(cards: Bool, size: DynamicTypeSize = .large, @ViewBuilder _ rows: () -> Rows) async throws -> [CGFloat] {
-    let list = List { Section { rows() } }.modifier(FlatListStyle()).modifier(InboxCards(on: cards)).environment(\.dynamicTypeSize, size)
+    let list = List { Section { rows() }.cardSection() }.modifier(FlatListStyle()).modifier(InboxCards(on: cards)).environment(\.dynamicTypeSize, size)
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
     window.frame = CGRect(x: 0, y: 0, width: 402, height: 1600)

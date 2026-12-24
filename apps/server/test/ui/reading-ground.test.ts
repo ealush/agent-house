@@ -225,9 +225,12 @@ for (const theme of ['dark', 'light', 'gruvbox-light', 'solarized-light', 'solar
     }
     // The box, with the caret in it and without.
     await chipReads('.composer .mention-chip', 'the box, typed in', 1);
-    await field.evaluate((el: HTMLElement) => el.blur());
+    // Left by a key, as a person does: a conversation just opened takes back a caret that only went (Session.tsx claimKeyboard).
+    await field.press('Tab');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await settled(page);
     await chipReads('.composer .mention-chip', 'the box', 1);
+    assert.equal(await page.locator('.composer:focus-within').count(), 0, 'the box was read at rest');
     assert.deepEqual(errors, []);
     await ctx.close();
 
@@ -236,8 +239,8 @@ for (const theme of ['dark', 'light', 'gruvbox-light', 'solarized-light', 'solar
       const b = (await page.locator(selector).first().boundingBox())!;
       const [fill] = await readPixels(page, [{ x: b.x + b.width + past, y: b.y + b.height / 2 }]);
       const ink = await inkOf(selector);
-      // Worked out it's 4.5 or more (test/reading-tones.test.ts); so faint a tint is painted in whole steps of colour, up to 0.03 off.
-      assert.ok(contrast(ink, fill) >= 4.47, `a chip in ${what}: ${ink} on ${fill} is ${contrast(ink, fill).toFixed(2)}:1`);
+      // So faint a tint is painted a whole step of colour off, or none: the rule leaves room for it (test/reading-tones.test.ts).
+      assert.ok(contrast(ink, fill) >= 4.5, `a chip in ${what}: ${ink} on ${fill} is ${contrast(ink, fill).toFixed(2)}:1`);
     }
   });
 }

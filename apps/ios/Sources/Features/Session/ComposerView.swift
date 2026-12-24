@@ -2425,7 +2425,7 @@ struct QueueTrayView: View {
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
     private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
-    private var lineTitle: String { onlyUnsent ? "Not sent" : onlyTheirs ? "From other sessions" : "Up next" }
+    private var lineTitle: String { onlyUnsent ? "Not sent" : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : "From other sessions" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
@@ -2618,7 +2618,7 @@ struct QueueTrayView: View {
     /// "Chips padding finished its turn": whom a row of theirs is from.
     private func theirLine(_ item: QueueItem) -> String {
         guard let from = item.from else { return Uploads.summary(item.text) }
-        return "\(from.title ?? from.session) \(from.what)"
+        return from.heading
     }
 
     /// What another session sent, or the host about one, in its place in the queue: whom it's from
@@ -2632,7 +2632,7 @@ struct QueueTrayView: View {
                 .background(theme.accent.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
-                    AgentMark(agent: item.from?.agent, size: 14)
+                    FromMark(from: item.from, size: 14)
                     Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
                 }
                 Text(item.from?.peek(item.text) ?? item.text).font(.ah(.callout)).foregroundStyle(theme.muted).lineLimit(1)

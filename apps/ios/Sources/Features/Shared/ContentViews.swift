@@ -93,6 +93,8 @@ extension EnvironmentValues {
 extension EnvironmentValues {
     /// The ink of a text's paragraphs, where it isn't the quieter one of notes and reviews.
     @Entry var proseInk: Color?
+    /// Whether a link that leads nowhere is its words alone (everywhere in Review), not a link nothing answers.
+    @Entry var dropsDeadLinks = false
 }
 
 extension View {
@@ -113,6 +115,7 @@ struct MarkdownView: View {
     var compact = false
     @Environment(\.theme) private var theme
     @Environment(\.hostFiles) private var hostFiles
+    @Environment(\.dropsDeadLinks) private var dropsDeadLinks
     @Environment(\.textMenu) private var textMenu
     @Environment(\.quotesBlocks) private var quotesBlocks
     @Environment(\.layoutDirection) private var layoutDirection
@@ -219,7 +222,9 @@ extension MarkdownView {
     }
 
     private func linkingFiles(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
-        hostFiles?.away == true ? Markdown.withoutFileLinks(blocks) : linkingMentions(blocks)
+        let away = hostFiles?.away == true
+        let linked = away ? Markdown.withoutFileLinks(blocks) : linkingMentions(blocks)
+        return dropsDeadLinks ? Markdown.withoutDeadLinks(linked, opensFiles: !away && hostFiles?.open != nil) : linked
     }
 
     /// "@path" naming a file that's there: a link that opens it (looked up as it's drawn, drawn
@@ -264,6 +269,7 @@ private struct BlockView: View {
     /// Its own Markdown, for a swipe on it to quote (`\.quotesBlocks`): a list's, item by item.
     var source: MarkdownSource?
     @Environment(\.theme) private var theme
+    @Environment(\.proseInk) private var ink
     /// The direction of the place it's in (before its own, `readingDirection`, is applied).
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -295,8 +301,8 @@ private struct BlockView: View {
         case .quote(let blocks):
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(theme.accent.opacity(0.5)).frame(width: 3)
-                // Quieter than what's said around it.
-                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted).environment(\.proseInk, nil)
+                // Quieter than what's said around it; in words that are quiet already (ah's own), no louder.
+                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted).environment(\.proseInk, ink == theme.text ? nil : ink)
             }
             // As tall as its words: the bar is a shape, and takes any height it's offered.
             .fixedSize(horizontal: false, vertical: true)
@@ -450,7 +456,7 @@ enum InlineText {
         let font = AhType.uiFont(style)
         /// Where a link goes, before its words (`LinkMark`).
         func lead(_ url: String) -> Text? {
-            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: theme.accent, ink: theme.text) }
+            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: MentionChip.isChip(url) ? theme.accent : theme.link, ink: theme.text) }
         }
         enum Part {
             case words(AttributedString)
@@ -601,7 +607,7 @@ enum InlineText {
             var a = attributed(text, theme: theme, style: style, isolating: isolating)
             if let target = URL(string: url) ?? URL(string: url.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "") {
                 a.link = target
-                a.foregroundColor = theme.accent
+                a.foregroundColor = MentionChip.isChip(url) ? theme.accent : theme.link
                 // An @file or #session chip reads as a chip.
                 if MentionChip.isChip(url) { a.backgroundColor = theme.accent.opacity(0.12) }
             }
@@ -701,7 +707,7 @@ private struct TableBlock: View {
     private func words(_ inlines: [MarkdownInline], style: Font.TextStyle = .callout) -> some View {
         let direction = Bidi.direction(inlines)
         let font = AhType.uiFont(style)
-        return InlineText.text(inlines, theme: theme, style: style, direction: direction)
+        return InlineText.text(inlines, theme: theme.inTable, style: style, direction: direction)
             .chips(InlineText.hasChips(inlines), font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
     }
