@@ -608,7 +608,8 @@ enum AhType {
                 .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: w]])
             let base = UIFont(descriptor: descriptor, size: baseSize)
             let resolved = base.familyName == (mono ? Self.mono : Self.ui) ? base : (mono ? UIFont.monospacedSystemFont(ofSize: baseSize, weight: w) : UIFont.systemFont(ofSize: baseSize, weight: w))
-            var scaled = UIFontMetrics(forTextStyle: uiTextStyle).scaledFont(for: resolved)
+            // For the traits it's kept under: without them it's scaled for the app's own text size.
+            var scaled = UIFontMetrics(forTextStyle: uiTextStyle).scaledFont(for: resolved, compatibleWith: .current)
             if inlineMono { scaled = scaled.withSize(scaled.pointSize * (baseSize - 1) / baseSize) }
             if italic, let italicDesc = scaled.fontDescriptor.withSymbolicTraits(scaled.fontDescriptor.symbolicTraits.union(.traitItalic)) {
                 scaled = UIFont(descriptor: italicDesc, size: scaled.pointSize)
