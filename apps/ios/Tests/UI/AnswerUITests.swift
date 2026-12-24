@@ -235,9 +235,7 @@ final class AnswerUITests: XCTestCase {
         try await Task.sleep(for: .seconds(4))
         guard let now = try await host.asks(Self.session) else { throw Failure("\(place): the second tap answered the next request") }
         guard now.contains("revoke.sh") else { throw Failure("\(place): the first tap answered nothing") }
-        // One tap still answers it at once. In the Inbox the answered card has gone, the next of what
-        // needs you may be the open one, and this session's new request a row under it.
-        if !answer("Yes").waitForExistence(timeout: 2) { try tap(request) }
+        // One tap still answers it at once: it stands where the answered one stood.
         try tap(answer("Yes"))
         try await answered("the next request on \(place), after a moment", .once)
     }

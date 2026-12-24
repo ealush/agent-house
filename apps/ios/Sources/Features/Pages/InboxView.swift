@@ -758,24 +758,23 @@ enum NeedsYou: Identifiable {
 
 /// What needs you, one at a time: the open request as a card with its answers, the others as
 /// rows that say who asks and what, each a tap from being the open one. The open one stays open
-/// while others come and go; answered, the next takes its place.
+/// while others come and go; answered, the next takes its place (`OpenNeed`).
 private struct NeedsYouSection: View {
     let needs: [NeedsYou]
     let scene: SceneModel
     let hub: HubStore
     let jobs: JobsModel?
     let interruptions: InterruptionsModel?
-    @State private var chosen: String?
+    @State private var held = OpenNeed()
     @Environment(\.inboxCards) private var cards
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var open: String? {
-        needs.contains { $0.id == chosen } ? chosen : needs.first(where: \.opens)?.id
-    }
+    private var first: String? { needs.first(where: \.opens)?.id }
 
     var body: some View {
-        let open = open
+        let ids = needs.map(\.id)
+        let open = held.open(among: ids, first: first)
         let at = needs.firstIndex { $0.id == open }
         AhSection {
             ForEach(needs) { need in
@@ -794,7 +793,7 @@ private struct NeedsYouSection: View {
         }
         .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.
-        .onChange(of: open, initial: true) { _, open in chosen = open }
+        .onChange(of: ids, initial: true) { _, ids in held.follow(ids, first: first) }
     }
 
     /// Among cards the open one stands as far from those over and under it as they do from each other.
@@ -840,7 +839,7 @@ private struct NeedsYouSection: View {
 
     private func choose(_ need: NeedsYou) {
         Haptics.selection()
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { chosen = need.id }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { held.choose(need.id) }
     }
 }
 
