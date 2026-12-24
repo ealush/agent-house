@@ -236,9 +236,12 @@ export async function runReviewTool(env: ReviewEnv, name: string, raw: unknown):
       case 'pr_info': {
         const l = layer();
         if (typeof l === 'string') return l;
-        const body = await env.body(l.pr);
+        const body = await env.body(l.pr).then(
+          (b) => b || '(no description)',
+          (err) => `(its description couldn't be read: ${(err as Error).message})`,
+        );
         const c = l.checks;
-        return [`${label(l)} ${l.title}`, l.url, `State: ${l.state}${l.draft ? ' (draft)' : ''}`, `Base: ${l.baseRef}  Head: ${l.headRef}`, `Checks: ${c.pass} pass, ${c.fail} fail, ${c.pending} pending${c.failing.length ? ` (failing: ${c.failing.join(', ')})` : ''}`, '', clip(body || '(no description)', 8000)].join('\n');
+        return [`${label(l)} ${l.title}`, l.url, `State: ${l.state}${l.draft ? ' (draft)' : ''}`, `Base: ${l.baseRef}  Head: ${l.headRef}`, `Checks: ${c.pass} pass, ${c.fail} fail, ${c.pending} pending${c.failing.length ? ` (failing: ${c.failing.join(', ')})` : ''}`, '', clip(body, 8000)].join('\n');
       }
       case 'plan': {
         const plan = await env.plan();
@@ -294,10 +297,19 @@ const ENVELOPE = [
 export type Scope = { pr: number | null };
 
 async function contextBlock(env: ReviewEnv, scope: Scope, extra: { summary?: string | null }): Promise<string> {
-  const [findings, decisions, plan] = await Promise.all([env.findings(), env.decisions(), env.plan()]);
+  let unread = '';
+  const [findings, decisions, plan] = await Promise.all([
+    env.findings(),
+    env.decisions(),
+    env.plan().catch((err) => {
+      unread = (err as Error).message;
+      return null;
+    }),
+  ]);
   const parts = [stackMap(env, findings)];
   if (decisions.length) parts.push(`Decisions the human accepted (hold the code to these):\n${decisions.map((d) => `- ${d}`).join('\n')}`);
   if (plan) parts.push(`Plan (first part; the plan tool has the rest):\n${plan.slice(0, PLAN_EXCERPT)}${plan.length > PLAN_EXCERPT ? '\n...' : ''}`);
+  if (unread) parts.push(`No plan could be read: it would be the root PR's description, and GitHub didn't give it (${unread}). The plan tool asks again.`);
   if (env.originTitle) parts.push(`The stack was made in the agent session "${env.originTitle}". The origin tool reads what the human asked it, and searches its transcript.`);
   const l = scope.pr === null ? null : env.layers.find((x) => x.pr === scope.pr);
   if (l) {
