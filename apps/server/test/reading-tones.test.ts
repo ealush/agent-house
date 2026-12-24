@@ -1,0 +1,80 @@
+// What lies on a conversation stands out on the surface at least as well as it did on the background,
+// in ah's own two themes and every built-in palette (web/readingTones.ts, DS-4): some palettes' raised
+// or sunken tone is their surface's very colour.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readingTones } from '../web/readingTones.ts';
+import { contrast, mix } from '../web/statusColors.ts';
+import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const palettes = JSON.parse(read('../../../packages/design/palettes.json')).palettes as Array<OmarchyPalette & { id: string }>;
+const css = read('../web/tokens.css');
+/** A theme's own block of tokens.css: its first after `from`. */
+const block = (from: number) => Object.fromEntries([...css.slice(from, css.indexOf('\n}', from)).matchAll(/^\s*(--[\w-]+): (#[0-9a-f]{6});/gm)].map((m) => [m[1], m[2]]));
+const dark = block(css.indexOf('/* ground and surfaces */'));
+const own = { dark, light: { ...dark, ...block(css.indexOf("\n:root[data-theme='light'] {\n  --bg")) } };
+const themes = [
+  { id: 'ah dark', mode: 'dark', vars: own.dark },
+  { id: 'ah light', mode: 'light', vars: own.light },
+  ...palettes.map((p) => ({ id: p.id, mode: p.mode, vars: omarchyVars(p) })),
+];
+
+const floors = { desktop: { ask: 0, code: 1.06 }, phone: { ask: 1.19, code: 1.1 } };
+const light = (c: string) => contrast(c, '#000000');
+
+test('reading is on the surface, and in a light theme on the lighter of surface and background', () => {
+  const onBackground = themes.filter(({ vars }) => readingTones(vars)['--reading'] !== vars['--surface']);
+  assert.deepEqual(onBackground.map((t) => t.id), ['catppuccin-latte', 'gruvbox-light', 'solarized-light']);
+  for (const { id, mode, vars } of themes) {
+    const ground = readingTones(vars)['--reading'];
+    if (mode === 'light') assert.ok(light(ground) >= light(vars['--bg']) && light(ground) >= light(vars['--surface']), `${id}: ${ground}`);
+  }
+});
+
+test("nothing on a conversation is fainter than it was, on a phone or a desktop, in any theme", () => {
+  assert.equal(themes.length, 17);
+  for (const { id, mode, vars } of themes) {
+    const t = readingTones(vars);
+    const [bg, surface, raised, sunken, ink, brand] = ['--bg', '--surface', '--raised', '--sunken', '--text', '--brand'].map((k) => vars[k]);
+    for (const [place, prefix, ground, before] of [['desktop', '--read-', surface, [surface]], ['phone', '--phone-', t['--reading'], [bg]]] as const) {
+      const now = (name: string) => t[prefix + name];
+      const { ask, code } = floors[place];
+      // A desktop paints a request's card from styles.css's --ask-ground, so code in it must be toned for that very colour.
+      if (place === 'desktop') assert.equal(now('ask'), mix(surface, brand, mode === 'light' ? 0.07 : 0.12), `${id}: a desktop's request is as it was`);
+      // What it is, what it is on, and the least it may be; then what it was, over what a conversation stood on there.
+      const rows: Array<[string, string, string, number, (under: string) => [string, string]]> = [
+        ['inline code', now('raised'), ground, code, (u) => [raised, u]],
+        ['a code block', now('sunken'), ground, 1.06, (u) => [sunken, u]],
+        ['the box you type in', now('box'), ground, 1.06, (u) => [mix(u, ink, 0.07), u]],
+        ['the box, typed in', now('box-focus'), ground, 1.06, (u) => [mix(u, ink, 0.09), u]],
+      ];
+      // Every box with a ground of its own, and code in it. A request's was a tint of the surface wherever it stood.
+      const boxes: Array<[string, string, number, (under: string) => string]> = [
+        ['your bubble', 'bubble', mode === 'light' ? 1.13 : 1.22, (u) => mix(u, ink, 0.08)],
+        ["another session's card", 'card', 1.06, (u) => mix(u, raised, 0.45)],
+        ["a request's card", 'ask', ask, () => mix(surface, brand, mode === 'light' ? 0.07 : 0.12)],
+        ['an opened step', 'step', 1.06, (u) => mix(u, ink, 0.06)],
+      ];
+      for (const [what, name, least, was] of boxes)
+        rows.push(
+          [what, now(name), ground, least, (u) => [was(u), u]],
+          [`inline code in ${what}`, now(`${name}-raised`), now(name), code, (u) => [raised, was(u)]],
+          [`a code block in ${what}`, now(`${name}-sunken`), now(name), 1.06, (u) => [sunken, was(u)]],
+        );
+      for (const [what, tone, on, least, was] of rows) {
+        const past = Math.max(...before.map((u) => contrast(...was(u)))), after = contrast(tone, on);
+        assert.ok(after >= past && after >= least, `${id}, ${place}: ${what} is ${after.toFixed(3)}:1 on ${on}, was ${past.toFixed(3)}:1, at least ${least}`);
+        assert.ok(contrast(ink, tone) >= 4.5, `${id}, ${place}: words on ${what} read (${contrast(ink, tone).toFixed(2)}:1)`);
+      }
+    }
+  }
+});
+
+test("tokens.css carries ah's own two as worked out", () => {
+  for (const [name, vars] of Object.entries(own)) {
+    const tones = readingTones(vars);
+    assert.deepEqual(Object.fromEntries(Object.keys(tones).map((k) => [k, vars[k]])), tones, name);
+  }
+});
