@@ -1,7 +1,7 @@
 // What a phone's screens stand on (docs/spec/11-design-system.md DS-4): lists on the ground, what
-// you read or write (a conversation, a note, New session) on the surface, one tone from the status
-// bar to the home indicator; and what lies on it (your bubble, code, another session's card) in a
-// tone of its own. Read from painted pixels, light and dark. AH_UI_SHOTS=<dir> saves screenshots.
+// you read or write (a conversation, a note, New session) on the surface, or a light palette's lighter
+// background, one tone from the status bar to the home indicator; and what lies on it (your bubble,
+// code, another session's card, a request) in a tone of its own. Read from painted pixels, light and dark. AH_UI_SHOTS=<dir> saves screenshots.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,7 +43,7 @@ const now = Math.floor(Date.now() / 1000);
 const state = fixture('state');
 const base = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'idle', cwd: '/home/me/code/orbit', project: 'orbit', projectPath: '/home/me/code/orbit', branch: 'login-redirect', worktree: false, activity: now - 60, createdAt: now - 4000, contentAt: now - 60 };
 const chat = { ...base, uid: 'a1b2c3d4', harnessId: 'a1b2c3d4', id: '@1', name: 'login', title: 'Fix the login redirect' };
-const worker = { ...base, uid: 'b2c3d4e5', harnessId: 'b2c3d4e5', id: '@2', name: 'tests', title: 'Tests for the redirect' };
+const worker = { ...base, uid: 'b2c3d4e5', harnessId: 'b2c3d4e5', id: '@2', name: 'tests', title: 'Tests for the redirect', status: 'waiting', answerable: true, askId: 'q1', ask: { kind: 'command', text: 'pnpm test --run redirect' } };
 state.windows = [chat, worker];
 state.history = [];
 state.notes = { cursor: 1, count: 1 };
@@ -116,9 +116,9 @@ const tone = (page: Page, name: string) => page.evaluate((name) => {
 const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
 
 /** The screen's left edge from top to bottom, and what lies outside the app's box, all one tone. */
-async function standsOn(page: Page, name: '--bg' | '--surface', where: string) {
+async function standsOn(page: Page, name: '--bg' | '--reading', where: string) {
   await settled(page);
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where.replaceAll(' ', '-')}-${await page.evaluate(() => document.documentElement.dataset.theme)}.png`) });
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where.replaceAll(' ', '-')}-${await page.evaluate(() => JSON.parse(localStorage.getItem('ah.palette') ?? 'null')?.id ?? localStorage.getItem('ah.theme'))}.png`) });
   const want = await tone(page, name);
   const ys = [3, 24, 200, 420, 640, 800, 841];
   const got = await readPixels(page, ys.map((y) => ({ x: 2, y })));
@@ -137,20 +137,20 @@ const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light
 
 // ah's own two, and two built-in palettes: those paint the document before the page loads (theme-boot.js).
 for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
-  test(`phone, ${theme}: lists stand on the ground; a conversation, a note and New session on the surface`, { skip, timeout: 60_000 }, async () => {
+  test(`phone, ${theme}: lists stand on the ground; a conversation, a note and New session on the reading ground`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, errors } = await phone(theme);
     await standsOn(page, '--bg', 'inbox');
 
     await page.locator('.rows .row', { hasText: chat.title }).tap();
     await page.locator('.gui .msg.from').waitFor();
     await page.locator('.gui .code-snippet, .gui .md pre').first().waitFor();
-    await standsOn(page, '--surface', 'conversation');
+    await standsOn(page, '--reading', 'conversation');
     // Your words, code and another session's card, each against what it lies on (test/reading-tones.test.ts has the numbers).
     const ground = async (selector: string, inset: number) => {
       const box = (await page.locator(`.gui ${selector}`).first().boundingBox())!;
       return (await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + inset }]))[0];
     };
-    const on = { page: await tone(page, '--surface'), bubble: await ground('.msg.user .bubble', 4), card: await ground('.from-card', 4) };
+    const on = { page: await tone(page, '--reading'), bubble: await ground('.msg.user .bubble', 4), card: await ground('.from-card', 4) };
     for (const [what, tone, under] of [
       ['your bubble', on.bubble, on.page], ["another session's card", on.card, on.page],
       ['inline code', await ground('.msg.agent .md p code', 1.5), on.page], ['a code block', await ground('.md pre', 4), on.page],
@@ -164,7 +164,7 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
     await page.getByRole('button', { name: 'New session' }).first().tap();
     await page.locator('.ns-screen').waitFor();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await standsOn(page, '--surface', 'new session');
+    await standsOn(page, '--reading', 'new session');
     await page.locator('.ns-screen').getByRole('button', { name: /Close|Cancel/ }).first().tap();
     await page.locator('.ns-screen').waitFor({ state: 'detached' });
 
@@ -175,7 +175,20 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
     await standsOn(page, '--bg', 'notes');
     await page.locator('.note-row', { hasText: 'Release plan' }).tap();
     await page.locator('.note-editor').waitFor();
-    await standsOn(page, '--surface', 'note');
+    await standsOn(page, '--reading', 'note');
+
+    // A session with a request open: its card, on the same ground.
+    await page.evaluate((uid) => (location.hash = uid), worker.uid);
+    const card = page.locator('.gui .approval').last();
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    await standsOn(page, '--reading', 'request');
+    const box = (await card.boundingBox())!;
+    const [asked] = await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + 6 }]);
+    assert.ok(contrast(asked, on.page) >= 1.185, `a request's card stands out: ${asked} on ${on.page} (${contrast(asked, on.page).toFixed(3)})`);
+    const command = (await card.locator('.ask-command').first().boundingBox({ timeout: 3000 }))!;
+    const [block] = await readPixels(page, [{ x: command.x + command.width / 2, y: command.y + 4 }]);
+    assert.ok(contrast(block, asked) >= 1.055, `the command stands out on it: ${block} on ${asked} (${contrast(block, asked).toFixed(3)})`);
     assert.deepEqual(errors, []);
     await ctx.close();
   });

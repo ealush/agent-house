@@ -3,43 +3,78 @@ import { contrast, mix } from './statusColors.ts';
 /** The least a tone differs from what it lies on, whatever the palette: your bubble (light, dark), and code or a card. */
 const BUBBLE = { light: 1.13, dark: 1.22 };
 const PLAIN = 1.06;
+/** On a phone, a request's card and inline code are held to more (DS-4). A desktop's request keeps its tint as it is. */
+const PHONE = { ask: 1.19, code: 1.1 };
+const DESKTOP = { ask: null, code: PLAIN };
 
-/** `own` where it stands out enough from the ground under it; else the ground moved toward the ink until it does. */
-function reach(own: string, ground: string, ink: string, want: number): string {
+/** `own` where it stands out enough from the ground under it; else `from`, by default that ground, moved toward `to` until it does. */
+function reach(own: string, ground: string, to: string, want: number, from = ground): string {
   let tone = own;
-  for (let i = 1; contrast(tone, ground) < want && i <= 100; i++) tone = mix(ground, ink, i / 100);
+  for (let i = 1; contrast(tone, ground) < want && i <= 100; i++) tone = mix(from, to, i / 100);
   return tone;
 }
 
+/** The boxes in a conversation with a ground of their own: so much of a colour over what's under them. */
+const boxes = (vars: Record<string, string>, dark: boolean) => ({
+  /** Your words. */
+  bubble: [vars['--text'], 0.08],
+  /** Another session's. */
+  card: [vars['--raised'], 0.45],
+  /** A request's (styles.css --ask-ground). */
+  ask: [vars['--brand'], dark ? 0.12 : 0.07],
+  /** An opened step (gui.css .tool-body). */
+  step: [vars['--text'], 0.06],
+}) as const satisfies Record<string, readonly [string, number]>;
+
+/** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
+function tones(vars: Record<string, string>, ground: string, before: string[], least: { code: number; ask: number | null }, dark: boolean) {
+  const { '--surface': surface, '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
+  /** `own(under)` is a tone and what it lies on, as they were over `under`. */
+  const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number, to = ink, from = on) =>
+    reach(own, on, to, Math.max(floor, ...before.map((under) => contrast(...was(under)))), from);
+  const inked = (part: number) => hold(mix(ground, ink, part), ground, (under) => [mix(under, ink, part), under], PLAIN);
+  const out: Record<string, string> = {
+    raised: hold(raised, ground, (under) => [raised, under], least.code),
+    sunken: hold(sunken, ground, (under) => [sunken, under], PLAIN),
+    box: inked(0.07),
+    'box-focus': inked(0.09),
+  };
+  const floors: Record<string, number | null> = { bubble: BUBBLE[dark ? 'dark' : 'light'], card: PLAIN, ask: least.ask, step: PLAIN };
+  for (const [name, [colour, part]] of Object.entries(boxes(vars, dark))) {
+    const floor = floors[name];
+    // A request's was a tint of the surface wherever it stood; the others are of what's under them.
+    const was = (under: string) => mix(name === 'ask' ? surface : under, colour, part);
+    const own = mix(ground, colour, part);
+    // A request's keeps its hue: in light more of the brand, in dark, where that turns loud, the same plum lighter.
+    const box = floor === null ? own : hold(own, ground, (under) => [was(under), under], floor, name === 'ask' && !dark ? colour : ink, name === 'ask' ? own : ground);
+    out[name] = box;
+    out[`${name}-raised`] = hold(raised, box, (under) => [raised, was(under)], least.code);
+    out[`${name}-sunken`] = hold(sunken, box, (under) => [sunken, was(under)], PLAIN);
+  }
+  return out;
+}
+
+const named = (prefix: string, set: Record<string, string>) => Object.fromEntries(Object.entries(set).map(([name, tone]) => [`--${prefix}-${name}`, tone]));
+
 /**
- * What lies on a conversation, in tones that stand out on the surface (DS-4). A palette's raised and
- * sunken tones are made to differ from its background; on its surface some are the very same colour.
- * So each is held to what it gave on either ground, and no palette reads fainter for standing on the
- * surface: `raised` (inline code, chips), `sunken` (code blocks, diffs), `bubble` (your words), `card`
- * (another session's), code inside those two, and the box you type in. Worked out once a theme, as the
- * status colours are; tokens.css carries ah's own two (test/reading-tones.test.ts holds them to this).
+ * What a phone's conversation, note and New session stand on (`--reading`, DS-4), and what lies on a
+ * conversation there (`--phone-*`) and on a desktop's surface (`--read-*`).
+ *
+ * The ground is the surface; in a light palette whose surface is darker than its background it is the
+ * background, so that reading never gets darker. A palette's raised and sunken tones are made to differ
+ * from its background, and on its surface some are the very same colour. So each tone is held to what it
+ * gave before: `raised` (inline code, chips), `sunken` (code blocks, diffs), the boxes with a ground of
+ * their own and those two inside each, and the box you type in. Worked out once a theme, as the status
+ * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
  */
 export function readingTones(vars: Record<string, string>): Record<string, string> {
-  const { '--bg': bg, '--surface': surface, '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
-  const dark = contrast(bg, '#000000') < contrast(bg, '#ffffff');
-  /** `own` on `ground`, no fainter than any of these pairs were, nor than `least`. */
-  const hold = (own: string, ground: string, were: Array<[string, string]>, least = PLAIN) => reach(own, ground, ink, Math.max(least, ...were.map(([tone, under]) => contrast(tone, under))));
-  /** A step of ink over the surface: at least as much of one as over the background. */
-  const inked = (part: number, least?: number) => hold(mix(surface, ink, part), surface, [[mix(bg, ink, part), bg]], least);
-  const bubble = inked(0.08, BUBBLE[dark ? 'dark' : 'light']);
-  const card = hold(mix(surface, raised, 0.45), surface, [[mix(bg, raised, 0.45), bg]]);
-  /** Code inside your bubble or a card: as it was in a phone's (on the background) and a desktop's (on the surface). */
-  const within = (tone: string, ground: string, over: string, part: number) => hold(tone, ground, [[tone, mix(bg, over, part)], [tone, mix(surface, over, part)]]);
+  const { '--bg': bg, '--surface': surface } = vars;
+  const bright = (c: string) => contrast(c, '#000000');
+  const dark = bright(bg) < contrast(bg, '#ffffff');
+  const ground = !dark && bright(bg) > bright(surface) ? bg : surface;
   return {
-    '--read-raised': hold(raised, surface, [[raised, bg]]),
-    '--read-sunken': hold(sunken, surface, [[sunken, bg]]),
-    '--read-bubble': bubble,
-    '--read-bubble-raised': within(raised, bubble, ink, 0.08),
-    '--read-bubble-sunken': within(sunken, bubble, ink, 0.08),
-    '--read-card': card,
-    '--read-card-raised': within(raised, card, raised, 0.45),
-    '--read-card-sunken': within(sunken, card, raised, 0.45),
-    '--read-box': inked(0.07),
-    '--read-box-focus': inked(0.09),
+    '--reading': ground,
+    ...named('read', tones(vars, surface, [bg, surface], DESKTOP, dark)),
+    ...named('phone', tones(vars, ground, [bg, ground], PHONE, dark)),
   };
 }

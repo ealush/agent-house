@@ -1381,7 +1381,9 @@
 }
 
 .gui .tool-body {
-  --ground: color-mix(in srgb, var(--text) 6%, var(--canvas, var(--bg)));
+  --ground: var(--read-step);
+  --raised: var(--read-step-raised);
+  --sunken: var(--read-step-sunken);
   margin-inline: 8px;
   padding: 10px 12px;
   border-radius: var(--corner-block);
@@ -1752,6 +1754,8 @@
   border-radius: var(--corner-card);
   border: 1px solid transparent;
   background: var(--ask-ground);
+  --raised: var(--read-ask-raised);
+  --sunken: var(--read-ask-sunken);
 }
 
 :root[data-touch] .gui .approval {

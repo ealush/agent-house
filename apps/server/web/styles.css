@@ -306,10 +306,35 @@ html {
   --canvas: var(--bg);
 }
 
-/* On a phone lists stand on the window's ground; what you read or write is on the surface, from
-   edge to edge. By what's on the screen, so a picture of it under a back swipe keeps its own. */
+/* On a phone lists stand on the window's ground; what you read or write is on the reading one, from
+   edge to edge: the surface, or a light palette's background where that is the lighter. By what's on
+   the screen, so a picture of it under a back swipe keeps its own. */
 .narrow .main:has(.session-main, .ns-screen, .note-editor) {
-  --canvas: var(--surface);
+  --canvas: var(--reading);
+}
+
+/* What lies on it is toned for it (readingTones.ts). */
+.narrow .main {
+  --read-raised: var(--phone-raised);
+  --read-sunken: var(--phone-sunken);
+  --read-box: var(--phone-box);
+  --read-box-focus: var(--phone-box-focus);
+  --read-bubble: var(--phone-bubble);
+  --read-bubble-raised: var(--phone-bubble-raised);
+  --read-bubble-sunken: var(--phone-bubble-sunken);
+  --read-card: var(--phone-card);
+  --read-card-raised: var(--phone-card-raised);
+  --read-card-sunken: var(--phone-card-sunken);
+  --read-ask: var(--phone-ask);
+  --read-ask-raised: var(--phone-ask-raised);
+  --read-ask-sunken: var(--phone-ask-sunken);
+  --read-step: var(--phone-step);
+  --read-step-raised: var(--phone-step-raised);
+  --read-step-sunken: var(--phone-step-sunken);
+}
+
+.narrow .main .session-main :is(.approval, .ask-banner) {
+  --ask-ground: var(--read-ask);
 }
 
 /* The box there keeps the edge it has on the ground, in every palette (readingTones.ts). */
@@ -322,7 +347,7 @@ html {
    Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
 :root[data-reading] :is(body, #root) {
-  background: var(--surface) !important;
+  background: var(--reading) !important;
 }
 
 .page {

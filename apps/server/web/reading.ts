@@ -5,7 +5,7 @@ let screens = 0;
 
 /**
  * A phone's screen that is read or written on (a conversation, a note, New session) stands on the
- * surface, not on the lists' ground (docs/spec/11-design-system.md DS-4). The screen itself is
+ * reading ground, not on the lists' (docs/spec/11-design-system.md DS-4, readingTones.ts). The screen itself is
  * styles.css's; this says it of the document around it, which shows behind the status bar and the
  * home indicator, and of the browser's own bar.
  */

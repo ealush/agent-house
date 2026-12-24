@@ -230,13 +230,13 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
   for (const fn of listeners) fn(resolved, mode);
 }
 
-/** The browser's own bar takes the colour of what the page stands on: the surface where you read (reading.ts), the ground otherwise. */
+/** The browser's own bar takes the colour of what the page stands on: the reading ground where you read (reading.ts), the lists' otherwise. */
 export function paintBar(): void {
   const doc = getDocument();
   const meta = doc?.querySelector('meta[name="theme-color"]');
   if (!doc || !meta) return;
   const root = doc.documentElement;
-  const color = getComputedStyle(root).getPropertyValue(root.dataset.reading === undefined ? '--bg' : '--surface').trim();
+  const color = getComputedStyle(root).getPropertyValue(root.dataset.reading === undefined ? '--bg' : '--reading').trim();
   meta.setAttribute('content', color || (root.dataset.theme === 'light' ? '#eef0f4' : '#191a25'));
 }
 
