@@ -441,6 +441,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   card 1.19 in dark and 1.11 in light. The palette's own tone where it's far enough, a step further
   where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
   raised and sunken tones.
+- **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
+  message, another session's, a request's card, a list, a box on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
+  doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a
+  phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
+  past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
+  mark (the globe, GitHub's) beside it to tell it by. @file and #session chips have a tint of their own and keep the accent.
 - **A phone's floating controls** stand on both grounds: their edge is mixed from
   the one it's harder to tell from (`platterEdge`).
 

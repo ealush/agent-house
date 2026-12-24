@@ -69,6 +69,29 @@ private final class HexColors: @unchecked Sendable {
         return tones
     }
 
+    private struct Link: Hashable { let palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool }
+    private var links: [Link: UIColor] = [:]
+
+    /// A link's, for a palette (nil: ah's own two, by the system's light or dark), on a phone and on
+    /// anything wider. Kept, so the same words compare as the same.
+    func link(_ palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> UIColor {
+        let key = Link(palette: palette, wide: wide, phone: phone, table: table)
+        lock.lock()
+        defer { lock.unlock() }
+        if let kept = links[key] { return kept }
+        let tones = { (ground: LinkTones.Ground) in
+            palette.map { let one = LinkTones.color(on: ground, in: $0, table: table); return (dark: one, light: one) }
+                ?? (dark: LinkTones.color(on: ground, in: .dark, table: table), light: LinkTones.color(on: ground, in: .light, table: table))
+        }
+        let onWide = tones(wide), onPhone = tones(phone)
+        let color = UIColor { traits in
+            let pair = traits.userInterfaceIdiom == .phone ? onPhone : onWide
+            return .cached(hex: traits.userInterfaceStyle == .dark ? pair.dark : pair.light)
+        }
+        links[key] = color
+        return color
+    }
+
     static let dynamicChart = UIColor { $0.userInterfaceStyle == .dark ? chartDark : chartLight }
     static let chartDark = UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1)
     static let chartLight = UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)
@@ -129,6 +152,11 @@ struct Theme: Hashable, Sendable {
     /// on (`ReadingTones`), or in your own message there, another session's, or a request's card.
     enum Stands: Hashable, Sendable { case anywhere, reading, bubble, other, request }
     var stands = Stands.anywhere
+    /// The same on an iPad and a Mac too, where only a link's color goes by it (`link`).
+    private(set) var lies = Stands.anywhere
+    /// In a box on a review's page, and in a table: a link's ground too.
+    private(set) var boxed = false
+    private(set) var tabled = false
 
     static let system = Theme(palette: .dark, followsSystem: true)
 
@@ -239,9 +267,15 @@ struct Theme: Hashable, Sendable {
     var inRequest: Theme { inside(.request) }
     private func inside(_ ground: Stands) -> Theme {
         var theme = self
+        theme.lies = ground
+        theme.boxed = false
+        theme.tabled = false
         if stands == .reading { theme.stands = ground }
         return theme
     }
+    var inBox: Theme { var theme = self; theme.boxed = true; return theme }
+    /// A Mac's table has no ground of its own.
+    @MainActor var inTable: Theme { var theme = self; theme.tabled = !MacCheck.on; return theme }
     /// What a page of lists stands on: a phone's is the ground, with its cards on it; beside a
     /// sidebar, which has the ground, it's the surface.
     @MainActor var page: Color { UIDevice.current.userInterfaceIdiom == .phone ? background : surface }
@@ -254,6 +288,21 @@ struct Theme: Hashable, Sendable {
     var faint: Color { pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
+    /// A link among words, on what they stand on (`LinkTones`): the one place that decides it.
+    var link: Color { Color(uiColor: uiLink) }
+    var uiLink: UIColor {
+        let wide: LinkTones.Ground, phone: LinkTones.Ground
+        switch stands == .anywhere ? lies : stands {
+        case _ where boxed: (wide, phone) = (.box, .box)
+        case .anywhere: (wide, phone) = (.surface, .lists)
+        case .reading: (wide, phone) = (.surface, .reading)
+        // A list's request on a phone has the wide one's ground, too.
+        case .bubble: (wide, phone) = (.wideBubble, stands == .bubble ? .bubble : .wideBubble)
+        case .other: (wide, phone) = (.wideOther, stands == .other ? .other : .wideOther)
+        case .request: (wide, phone) = (.wideRequest, stands == .request ? .request : .wideRequest)
+        }
+        return HexColors.shared.link(followsSystem ? nil : palette, wide: wide, phone: phone, table: tabled)
+    }
     /// A folder's symbol, what's picked, "this one": nothing that wants you. On a Mac pink is
     /// kept for what does, and these are in the text's color.
     var mark: Color {

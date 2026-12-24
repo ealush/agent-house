@@ -1058,7 +1058,7 @@ private struct ToolBodyView: View {
             }
             .buttonStyle(.plain)
             .ahHover()
-            .foregroundStyle(hostFiles?.open == nil ? theme.muted : theme.accent)
+            .foregroundStyle(hostFiles?.open == nil ? theme.muted : theme.link)
             .disabled(hostFiles?.open == nil)
         }
     }
