@@ -119,7 +119,14 @@ final class CardGrounds: UIView {
         let rows = marks.allObjects.filter { $0.cell?.superview === list && $0.window != nil }
         // Where the layout has them: while a change is coming in, the views themselves may still stand where they were.
         var after: Places = [:]
-        for cell in cells { if let path = list.indexPath(for: cell), let frame = Self.frame(path, in: list) { after[ObjectIdentifier(cell)] = (frame, nil) } }
+        // Asked of the list once a cell: this runs for every row that scrolls in.
+        var paths: [ObjectIdentifier: IndexPath] = [:], visible: [Int: Set<Int>] = [:]
+        for cell in cells {
+            guard let path = list.indexPath(for: cell), let frame = Self.frame(path, in: list) else { continue }
+            after[ObjectIdentifier(cell)] = (frame, nil)
+            paths[ObjectIdentifier(cell)] = path
+            visible[path.section, default: []].insert(path.item)
+        }
         let heading = UICollectionView.elementKindSectionHeader
         for path in list.indexPathsForVisibleSupplementaryElements(ofKind: heading) {
             guard let view = list.supplementaryView(forElementKind: heading, at: path), let frame = list.collectionViewLayout.layoutAttributesForSupplementaryView(ofKind: heading, at: path)?.frame else { continue }
@@ -129,13 +136,13 @@ final class CardGrounds: UIView {
         var shown: [CardName: (rect: CGRect, lead: UICollectionReusableView?, rows: [CardMarkView])] = [:]
         var held: [CardName: [(row: CardMarkView, path: IndexPath)]] = [:]
         for row in rows {
-            guard let cell = row.cell, let path = list.indexPath(for: cell) else { continue }
+            guard let cell = row.cell, let path = paths[ObjectIdentifier(cell)] else { continue }
             after[ObjectIdentifier(cell)]?.card = row.place.card
             held[row.place.card, default: []].append((row, path))
         }
         for (name, own) in held {
             let section = own[0].path.section, on = own.filter { $0.path.section == section }
-            let items = Self.extent(on.map { ($0.path.item, $0.row.place.index, $0.row.place.count) }, of: list.numberOfItems(inSection: section)) { list.cellForItem(at: IndexPath(item: $0, section: section)) != nil }
+            let items = Self.extent(on.map { ($0.path.item, $0.row.place.index, $0.row.place.count) }, of: list.numberOfItems(inSection: section), visible: visible[section] ?? [])
             guard let top = Self.frame(IndexPath(item: items.lowerBound, section: section), in: list),
                   let bottom = Self.frame(IndexPath(item: items.upperBound, section: section), in: list) else { continue }
             let rect = CGRect(x: InboxView.cardSide, y: top.minY, width: list.bounds.width - 2 * InboxView.cardSide, height: bottom.maxY - top.minY)
@@ -177,15 +184,17 @@ final class CardGrounds: UIView {
     /// how many it was last told to be. While rows come and go that can be old, for the rows that stay hear
     /// it when the list is at rest again. So a row is believed where what's on screen agrees with it. Else
     /// the card is what's on screen of it, and runs on where its next item is out of sight.
-    static func extent(_ rows: [(item: Int, index: Int, count: Int)], of items: Int, visible: (Int) -> Bool) -> ClosedRange<Int> {
-        let own = Set(rows.map(\.item))
+    static func extent(_ rows: [(item: Int, index: Int, count: Int)], of items: Int, visible: Set<Int>) -> ClosedRange<Int> {
+        let own = Set(rows.map(\.item)), others = visible.subtracting(own)
         var low = own.min() ?? 0, high = own.max() ?? 0
-        let told = rows.map { (first: $0.item - $0.index, last: $0.item - $0.index + $0.count - 1) }.filter { row in
-            row.first >= 0 && row.last < items && row.first <= low && row.last >= high && (row.first...row.last).allSatisfy { own.contains($0) || !visible($0) }
-        }
-        if let widest = told.max(by: { $0.last - $0.first < $1.last - $1.first }) { return widest.first...widest.last }
-        while low > 0, !visible(low - 1) { low -= 1 }
-        while high < items - 1, !visible(high + 1) { high += 1 }
+        // At rest every row says the same, so there's one to look at.
+        let told = Set(rows.compactMap { row -> ClosedRange<Int>? in
+            let first = row.item - row.index, last = first + row.count - 1
+            return first >= 0 && last < items && first <= low && last >= high ? first...last : nil
+        })
+        if let widest = told.filter({ told in !others.contains { told.contains($0) } }).max(by: { $0.count < $1.count }) { return widest }
+        while low > 0, !visible.contains(low - 1) { low -= 1 }
+        while high < items - 1, !visible.contains(high + 1) { high += 1 }
         return low...high
     }
 
