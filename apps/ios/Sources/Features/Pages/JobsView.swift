@@ -413,6 +413,7 @@ struct NoticesSection: View {
         } header: {
             InboxHeading(title: "Notices", count: notices.count)
         }
+        .cardSection()
     }
 
     private func line(_ notice: NoticesStateDTO.Notice) -> String {

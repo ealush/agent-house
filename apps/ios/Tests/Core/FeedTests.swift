@@ -635,6 +635,42 @@ private struct UnsavedDrafts: HTTPTransport {
     #expect(items.count == 1 && calls.map(\.id) == ["c2"])
 }
 
+/// What ah types itself (`messageFrom` 2): its own words, or yours passed on; never a bubble of yours, and
+/// no session to open.
+@Test func whatAhTypesItselfIsAhsAndAnAnswerIsYours() throws {
+    let json = """
+    [{"seq":1,"id":"a","role":"user","step":"message","at":1000,"parts":[{"type":"text","text":"2.0"}],
+      "from":{"kind":"answer","session":"ef4a94b9","title":"Agent House","by":"ah","question":"Which version is this?","run":"jr-1"}},
+     {"seq":2,"id":"b","role":"user","step":"message","at":2000,"parts":[{"type":"text","text":"Your question got no answer.\\nGo on."}],
+      "from":{"kind":"event","event":"expired","session":"ef4a94b9","title":"Agent House","by":"ah","question":"Post `notes.md` too?","run":"jr-2"}},
+     {"seq":3,"id":"c","role":"user","step":"message","at":3000,"parts":[{"type":"text","text":"This session was interrupted.\\nCheck what ran."}],
+      "from":{"kind":"event","event":"interrupted","session":"ef4a94b9","title":"Agent House","by":"ah"}},
+     {"seq":4,"id":"d","role":"user","step":"message","at":4000,"parts":[{"type":"text","text":"Something new"}],
+      "from":{"kind":"event","event":"later-word","session":"ef4a94b9","title":"Agent House","by":"ah"}},
+     {"seq":5,"id":"e","role":"user","step":"message","at":5000,"parts":[{"type":"text","text":"Finished.\\nDone."}],
+      "from":{"kind":"event","event":"idle","session":"ef4a94b9","title":"Chips padding"}}]
+    """
+    let entries = try JSONDecoder().decode([FeedEntry].self, from: Data(json.utf8))
+    let from = try entries.map { try #require($0.from) }
+    let texts = ["2.0", "Your question got no answer.\nGo on.", "This session was interrupted.\nCheck what ran.", "Something new", "Finished.\nDone."]
+    #expect(from.map(\.isAh) == [true, true, true, true, false])
+    #expect(from.map(\.isAnswer) == [true, false, false, false, false])
+    // An event it doesn't know isn't said with its raw word.
+    #expect(from.prefix(4).map(\.ahLabel) == ["You answered", "Question expired", "Interrupted, then restarted", "Agent House"])
+    #expect(zip(from, texts).map { $0.peek($1) } == ["2.0", "Post notes.md too?", "This session was interrupted.", "Something new", "Done."])
+    #expect(from.map(\.heading) == ["You answered Which version is this?", "Question expired", "Interrupted, then restarted", "Agent House", "Chips padding finished its turn"])
+    let blocks = FeedProjection.project(entries)
+    #expect(blocks.count == 5 && !blocks.contains(where: \.isUser))
+    #expect(FeedProjection.transcriptProse(Array(entries.prefix(3))) == "User, answering “Which version is this?”:\n2.0\n\nAgent House: Question expired:\nYour question got no answer.\nGo on.\n\nAgent House: Interrupted, then restarted:\nThis session was interrupted.\nCheck what ran.")
+    #expect(try JSONDecoder().decode([FeedEntry].self, from: JSONEncoder().encode(entries)) == entries)
+    // From a session that isn't ah, the kind alone makes nothing yours.
+    #expect(!MessageFrom(kind: "answer", session: "x").isAnswer)
+    // A block of code in the question stays on lines of its own, without its fences.
+    #expect(MessageFrom(kind: "answer", session: "x", by: "ah", question: "Run this?\n```sh\npnpm test\n```\nIt takes `2` minutes.").asked == "Run this?\npnpm test\nIt takes 2 minutes.")
+    // Without its question it's still an answer, and says so.
+    #expect(MessageFrom(kind: "answer", session: "x", by: "ah").line == "User, answering a question")
+}
+
 // Port of gui.test.ts "a message from another session, or the host's event about one, is its own block, not yours".
 @Test func aMessageFromAnotherSessionIsItsOwnBlockNotYours() throws {
     let json = """

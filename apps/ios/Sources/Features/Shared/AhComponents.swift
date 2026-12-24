@@ -696,14 +696,15 @@ private struct DecisionCard: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.decisionRoom) private var room
+    @Environment(\.inboxCards) private var cards
 
     private var insets: EdgeInsets {
         #if targetEnvironment(macCatalyst)
         EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
         #else
-        // On a phone, on the page's margin. An iPad has room for the card to stand out by its own
+        // On a phone, on the page's margin, which among cards is the section's. An iPad has room for the card to stand out by its own
         // padding, so its mark and words are on the lines of the rows around it.
-        let side: CGFloat = sizeClass == .regular ? 0 : 16
+        let side: CGFloat = cards || sizeClass == .regular ? 0 : 16
         return EdgeInsets(top: room.top, leading: side, bottom: room.bottom, trailing: side)
         #endif
     }

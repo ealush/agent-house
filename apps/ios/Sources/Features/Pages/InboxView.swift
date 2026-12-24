@@ -330,6 +330,7 @@ struct InboxView: View {
                         InboxLead()
                         ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).inboxRow(CardPlace(index, of: 3, on: "coming"), air: 8) }
                     }
+                    .cardSection()
                 } else if rows.isEmpty {
                     Section {
                         EmptyState(symbol: "tray", title: project.map { $0.isOutside ? "Nothing Running Outside a Space" : "Nothing Running in \($0.name)" } ?? "No Sessions Running", message: "Start one, or pick up where you left off.", action: ("New Session", { scene.perform("new-session") }))
@@ -343,6 +344,7 @@ struct InboxView: View {
                         } header: {
                             InboxHeading(title: "Recent conversations")
                         }
+                        .cardSection()
                     }
                 }
                 }
@@ -1527,6 +1529,7 @@ struct SessionBlocks: View {
                     if cards { header.cardHeading() } else { header }
                 }
             }
+            .cardSection()
         }
         ForEach(notes.groups, id: \.id) { group in
             Section {
@@ -1545,6 +1548,7 @@ struct SessionBlocks: View {
                     InboxHeading(title: group.title, count: group.notes.count)
                 }
             }
+            .cardSection()
         }
     }
 
@@ -2099,7 +2103,7 @@ struct SearchResults: View {
                     .lineLimit(1)
                     ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(excerpt.role == "user" ? "You" : "Agent").font(.ah(.caption)).foregroundStyle(theme.muted).frame(width: speakerWidth, alignment: .leading)
+                            Text(searchSpeaker(excerpt.role)).font(.ah(.caption)).foregroundStyle(theme.muted).frame(width: speakerWidth, alignment: .leading)
                             HighlightedSnippet(snippet: excerpt.snippet, lines: 2)
                         }
                     }
@@ -2345,7 +2349,7 @@ struct SearchResults: View {
                     }
                     ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(excerpt.role == "user" ? "You" : "Agent").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint).frame(width: speakerWidth, alignment: .leading)
+                            Text(searchSpeaker(excerpt.role)).font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint).frame(width: speakerWidth, alignment: .leading)
                             HighlightedSnippet(snippet: excerpt.snippet, lines: 3)
                         }
                     }
@@ -2662,7 +2666,7 @@ extension View {
         #if targetEnvironment(macCatalyst)
         self
         #else
-        listSectionSeparator(.hidden)
+        listSectionSeparator(.hidden).cardSection()
         #endif
     }
 
@@ -2801,5 +2805,15 @@ struct FlatListStyle: ViewModifier {
         #else
         content.listStyle(.grouped).environment(\.plainRows, true)
         #endif
+    }
+}
+
+/// Who said what a search found: you, the agent, or neither (`system`: what ah typed for another
+/// session or itself, your answers among it).
+private func searchSpeaker(_ role: String) -> String {
+    switch role {
+    case "user": "You"
+    case "system": "Other"
+    default: "Agent"
     }
 }

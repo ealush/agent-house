@@ -45,15 +45,31 @@ export function greyTone(vars: Record<string, string>, name: '--text-2' | '--mut
 }
 
 /**
+ * How far words differ from a tint as it's painted. So faint a tint is laid on in whole steps of
+ * colour, each channel up to one off what it works out to: this takes the step that brings it nearer
+ * the words, so they read however it falls.
+ */
+export function paintedContrast(words: string, tint: string): number {
+  const step = contrast(words, '#000000') > contrast(tint, '#000000') ? 1 : -1;
+  const nearer = [1, 3, 5].map((i) => Math.max(0, Math.min(255, parseInt(tint.slice(i, i + 2), 16) + step)).toString(16).padStart(2, '0'));
+  return contrast(words, `#${nearer.join('')}`);
+}
+
+/**
  * A chip (an @file, a session, a pull request) on `ground`: how much of the accent fills it, and its words.
- * The most fill, in whole percent, the accent still reads on; only where the least is too much do the words
+ * The most fill, in whole percent, the accent still reads on as it's painted; only where the least is too much do the words
  * move toward the text's colour, as a link's do. Its outline is the accent's either way. The app's rule too.
  */
 export function chipTone(vars: Record<string, string>, ground: string): { fill: number; ink: string } {
   const accent = vars['--accent'];
   const on = (fill: number) => mix(ground, accent, fill / 100);
-  for (let fill = CHIP; fill >= CHIP_LEAST; fill--) if (contrast(accent, on(fill)) >= LINK) return { fill, ink: accent };
-  return { fill: CHIP_LEAST, ink: linkTone(vars, on(CHIP_LEAST)) };
+  for (let fill = CHIP; fill >= CHIP_LEAST; fill--) if (paintedContrast(accent, on(fill)) >= LINK) return { fill, ink: accent };
+  const least = on(CHIP_LEAST);
+  for (let i = 1; i < 100; i++) {
+    const ink = mix(accent, vars['--text'], i / 100);
+    if (paintedContrast(ink, least) >= LINK) return { fill: CHIP_LEAST, ink };
+  }
+  return { fill: CHIP_LEAST, ink: vars['--text'] };
 }
 
 /** `chipTone` as tokens: `<ground>-chip` and `<ground>-chip-ink`. */
