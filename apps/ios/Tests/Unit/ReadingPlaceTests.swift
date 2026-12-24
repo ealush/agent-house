@@ -20,8 +20,9 @@ private func said(_ seq: Int, paragraphs: Int) -> FeedBlock {
     return .agent(key: "m\(seq)", seq: seq, at: 0, items: [.part(key: "m\(seq).0", part: .text(text))])
 }
 
+/// A conversation in a window, no host behind it.
 @MainActor
-private struct Reader {
+struct Reader {
     let session: SessionModel
     let scene: SceneModel
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
@@ -119,5 +120,100 @@ func aConversationLeftAtItsEndOpensAtItsEnd(_ news: Bool) async throws {
     try await reader.readBack(first, by: -900)
     let list = try reader.view(try await reader.open(news: news ? [said(3, paragraphs: 30)] : []))
     #expect(abs(list.contentOffset.y - (list.contentSize.height + list.contentInset.bottom - list.bounds.height)) < 1)
+}
+
+/// A turn with a thought that folds, long once it's open.
+private func thought(_ seq: Int, lines: Int) -> FeedBlock {
+    let text = (1...lines).map { "Line \($0) of what it thought about before it said anything at all." }.joined(separator: "\n\n")
+    return .agent(key: "m\(seq)", seq: seq, at: 0, items: [.part(key: "m\(seq).0", part: .reasoning(text)), .part(key: "m\(seq).1", part: .text("Said after it."))])
+}
+
+extension Reader {
+    /// What a tap on the row's fold does to the list: it says it will, then draws at another height.
+    func resize(_ controller: TranscriptController, row: Int, to height: CGFloat) async throws {
+        controller.resize(row: row, to: height)
+        try await settle()
+    }
+
+    /// How far under the bar a row's top is, and how far below what's in view the end is.
+    func sits(_ controller: TranscriptController, row: Int) throws -> (top: CGFloat, below: CGFloat) {
+        let list = try view(controller)
+        let frame = try #require(list.layoutAttributesForItem(at: IndexPath(item: row, section: 0))).frame
+        let end = list.contentSize.height + list.contentInset.bottom - list.bounds.height
+        return (frame.minY - list.contentOffset.y, end - list.contentOffset.y)
+    }
+
+    func height(_ controller: TranscriptController, row: Int) throws -> CGFloat {
+        try #require(try view(controller).layoutAttributesForItem(at: IndexPath(item: row, section: 0))).frame.height
+    }
+}
+
+@MainActor
+@Test func whatYouUnfoldAtTheEndStaysWhereYouTappedIt() async throws {
+    let reader = try Reader((1...8).map { said($0, paragraphs: 3) } + [thought(9, lines: 30)])
+    let controller = try await reader.open()
+    let before = try reader.sits(controller, row: 8), folded = try reader.height(controller, row: 8)
+    #expect(abs(before.below) < 1 && controller.scroll.atBottom)
+
+    // Open: its heading is where it was, and the rest went down.
+    try await reader.resize(controller, row: 8, to: folded + 1500)
+    let open = try reader.sits(controller, row: 8)
+    #expect(abs(open.top - before.top) < 1, "tapped at \(before.top), now at \(open.top)")
+    #expect(abs(open.below - 1500) < 1)
+    #expect(!controller.scroll.atBottom, "the way down shows")
+    // The end is where you'd come back to, not the row that was open.
+    #expect(reader.scene.scrollAnchors["s"]?.seq == nil)
+
+    // Folded: the end again, and what comes is followed.
+    try await reader.resize(controller, row: 8, to: folded)
+    let back = try reader.sits(controller, row: 8)
+    #expect(abs(back.top - before.top) < 1 && abs(back.below) < 1)
+    #expect(controller.scroll.atBottom)
+    controller.update(TranscriptContent(blocks: reader.blocks + [said(10, paragraphs: 4)]))
+    try await reader.settle()
+    #expect(abs(try reader.sits(controller, row: 9).below) < 1)
+}
+
+@MainActor
+@Test func aMessageWhileSomethingIsUnfoldedMovesNothing() async throws {
+    let reader = try Reader((1...8).map { said($0, paragraphs: 3) } + [thought(9, lines: 30)])
+    let controller = try await reader.open()
+    let folded = try reader.height(controller, row: 8)
+    try await reader.resize(controller, row: 8, to: folded + 1500)
+    let open = try reader.sits(controller, row: 8)
+    controller.update(TranscriptContent(blocks: reader.blocks + [said(10, paragraphs: 12)]))
+    try await reader.settle()
+    #expect(abs(try reader.sits(controller, row: 8).top - open.top) < 1)
+    #expect(controller.scroll.unseen, "it's said that there's more below")
+}
+
+@MainActor
+@Test func aLineUnfoldedAtTheEndIsStillFollowed() async throws {
+    let reader = try Reader((1...8).map { said($0, paragraphs: 3) } + [thought(9, lines: 1)])
+    let controller = try await reader.open()
+    let before = try reader.sits(controller, row: 8), folded = try reader.height(controller, row: 8)
+    try await reader.resize(controller, row: 8, to: folded + 30)
+    #expect(abs(try reader.sits(controller, row: 8).top - before.top) < 1)
+    #expect(controller.scroll.atBottom, "the end is within reach")
+    controller.update(TranscriptContent(blocks: reader.blocks + [said(10, paragraphs: 12)]))
+    try await reader.settle()
+    #expect(abs(try reader.sits(controller, row: 9).below) < 1)
+}
+
+@MainActor
+@Test func whatYouUnfoldReadingBackStaysWhereYouTappedIt() async throws {
+    // A long turn whose top is over the bar, with the next one's top in view under it.
+    let reader = try Reader([said(1, paragraphs: 6), said(2, paragraphs: 20)] + (3...12).map { said($0, paragraphs: 3) })
+    let controller = try await reader.open()
+    let list = try reader.view(controller)
+    let next = try #require(list.layoutAttributesForItem(at: IndexPath(item: 2, section: 0))).frame.minY
+    try await reader.readBack(controller, by: list.contentOffset.y - next + 400)
+    let before = try reader.sits(controller, row: 1), height = try reader.height(controller, row: 1)
+    #expect(before.top < 0)
+    try await reader.resize(controller, row: 1, to: height + 600)
+    #expect(abs(try reader.sits(controller, row: 1).top - before.top) < 1)
+    try await reader.resize(controller, row: 1, to: height)
+    #expect(abs(try reader.sits(controller, row: 1).top - before.top) < 1)
+    #expect(!controller.scroll.atBottom, "folding while reading back doesn't take you to the end")
 }
 #endif

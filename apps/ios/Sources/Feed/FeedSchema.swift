@@ -136,7 +136,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
     }
 
     /// Its question as plain words: `code` without its ticks.
-    var asked: String? { question.map { AskParts.codeSpans($0).map(\.words).joined() } }
+    var asked: String? { question.map(AskParts.plain) }
 
     /// What it is, after the session's name: "finished its turn", "mail · Tests", "message".
     var what: String {

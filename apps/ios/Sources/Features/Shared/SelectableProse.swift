@@ -73,6 +73,7 @@ struct SelectableProse: UIViewRepresentable {
     /// Each block's own Markdown, kept on its words (`.quoteSource`).
     var sources: [MarkdownSource]? = nil
     @Environment(\.theme) private var theme
+    @Environment(\.proseInk) private var ink
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -82,7 +83,7 @@ struct SelectableProse: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITextView {
-        let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
+        let look = Look(theme: theme, ink: ink, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
         let key = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
         let view: ProseTextView
         if let cached = ProseViewCache.shared.take(for: key) {
@@ -117,11 +118,11 @@ struct SelectableProse: UIViewRepresentable {
             wire(prose, context.coordinator)
         }
         // Only new words or a new look replace the text: replacing it drops a selection.
-        let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
+        let look = Look(theme: theme, ink: ink, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
         guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look || context.coordinator.shown?.sources != sources else { return }
         context.coordinator.shown = (blocks, look, sources)
         context.coordinator.cacheKey = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
-        view.attributedText = ProseText(theme: theme, compact: compact).text(blocks, sources: sources)
+        view.attributedText = ProseText(theme: theme, ink: ink ?? theme.text2, compact: compact).text(blocks, sources: sources)
         context.coordinator.fits = [:]
         view.invalidateIntrinsicContentSize()
     }
@@ -151,6 +152,7 @@ struct SelectableProse: UIViewRepresentable {
 
     struct Look: Hashable {
         let theme: Theme
+        let ink: Color?
         let compact: Bool
         let scheme: ColorScheme
         let typeSize: DynamicTypeSize
@@ -589,6 +591,8 @@ private final class LinkMenus: NSObject, UIContextMenuInteractionDelegate {
 @MainActor
 struct ProseText {
     let theme: Theme
+    /// Its paragraphs' and items' own.
+    let ink: Color
     let compact: Bool
 
     /// Between list items and between an item's own paragraphs (MarkdownView's compact gap).
@@ -665,7 +669,7 @@ struct ProseText {
             lines.append(paragraph(line, before: before, first: indent, rest: indent, direction: direction))
         case .paragraph(let inlines):
             let direction = Bidi.direction(inlines)
-            lines.append(paragraph(inline(inlines, style: .body, color: UIColor(theme.text2), rtl: direction == .rightToLeft), before: before, first: indent, rest: indent, direction: direction))
+            lines.append(paragraph(inline(inlines, style: .body, color: UIColor(ink), rtl: direction == .rightToLeft), before: before, first: indent, rest: indent, direction: direction))
         case .list(let ordered, let start, let items):
             let font = AhType.uiFont(.body)
             for (index, item) in items.enumerated() {
@@ -690,7 +694,7 @@ struct ProseText {
                     if first, case .paragraph(let inlines) = inner {
                         let line = NSMutableAttributedString(attributedString: marker)
                         line.append(NSAttributedString(string: "\t", attributes: [.font: font]))
-                        line.append(inline(inlines, style: .body, color: UIColor(theme.text2), rtl: direction == .rightToLeft))
+                        line.append(inline(inlines, style: .body, color: UIColor(ink), rtl: direction == .rightToLeft))
                         lines.append(paragraph(line, before: itemBefore, first: indent, rest: textIndent, tab: textIndent, direction: direction))
                     } else {
                         append(inner, to: &lines, before: first ? itemBefore : itemGap, indent: textIndent)

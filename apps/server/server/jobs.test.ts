@@ -205,6 +205,52 @@ test('scheduler: limits hold runs back instead of dropping them; cancel stops wh
   assert.equal((await b.sched.get(jobs[2].id)).runs[0].state, 'eligible', 'held, not dropped');
 });
 
+/** One run at work, holding the only place, and `waiting` more behind it, oldest first (at 100, 101, …). */
+async function fullBed(waiting: number) {
+  const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 100, maxRetriesPerMinute: 10 });
+  b.setBehave((s, text) => s.transcript.push({ role: 'user', text, at: Date.now() })); // takes it, never answers
+  const order = async (id: string, at: number) => void (await b.db.jobRun.update({ where: { id }, data: { scheduledFor: at } }));
+  const run = async (name: string, action: Record<string, unknown>) => b.sched.runNow((await b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 't' })).id);
+  await run('At work', { ...launchAction, prompt: 'at work' });
+  await b.settle();
+  const held: string[] = [];
+  for (let i = 0; i < waiting; i++) {
+    const r = await run(`Held ${i}`, { ...launchAction, prompt: `held ${i}` });
+    await order(r.id, 100 + i);
+    held.push(r.id);
+  }
+  const stateOf = async (id: string) => (await b.sched.run(id)).state;
+  return { ...b, order, run, held, stateOf };
+}
+
+const question = { kind: 'decide', title: 'Ship it?', then: { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'ship it' } };
+
+for (const waiting of [1, 60])
+  test(`scheduler: a question reaches you at once with ${waiting} ordinary run${waiting > 1 ? 's' : ''} waiting ahead of it`, async () => {
+    const b = await fullBed(waiting);
+    const asked = await b.run('Question', question);
+    await b.order(asked.id, 1000);
+    await b.settle();
+    assert.equal(await b.stateOf(asked.id), 'waiting', 'it is yours to answer');
+    assert.equal(b.alerts.length, 1);
+    assert.equal(b.launched.length, 1, 'the limit still holds the others');
+
+    // The others go on as they did, one at a time.
+    for (const s of b.sessions.values()) s.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+    await b.settle();
+    assert.deepEqual(b.sent.map((x) => x.text), ['at work', 'held 0'], 'oldest first');
+  });
+
+test('scheduler: your answer goes back to the session that asked, whatever waits ahead of it', async () => {
+  const b = await fullBed(60);
+  b.sessions.set('w1', { uid: 'w1', status: 'idle', queue: [], transcript: [] });
+  const { run } = await b.sched.ask({ question: 'Which database?', options: ['Postgres', 'SQLite'], createdBy: 'session:w1' });
+  await b.sched.decide(run.id, { choice: 'SQLite' });
+  await b.settle();
+  assert.deepEqual(b.sent.filter((x) => x.uid === 'w1').map((x) => x.text.includes('SQLite')), [true]);
+  assert.equal(b.launched.length, 1, 'the limit still holds the others');
+});
+
 test('scheduler: a decision waits for you; approving runs its follow-up, declining stops', async () => {
   const b = await bed();
   b.sessions.set('impl', { uid: 'impl', status: 'idle', queue: [], transcript: [] });

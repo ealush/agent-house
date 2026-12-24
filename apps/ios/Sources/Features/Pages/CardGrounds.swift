@@ -58,6 +58,8 @@ final class CardGrounds: UIView {
         weak var lead: UICollectionReusableView?
         /// The turn its last row left in.
         var left: Int?
+        /// It goes by fading where it stands: its rows fade with it, and aren't cut.
+        var fades = false
     }
 
     private let marks = NSHashTable<CardMarkView>.weakObjects()
@@ -174,7 +176,9 @@ final class CardGrounds: UIView {
         }
         for (name, ground) in grounds where held[name] == nil && (ground.left ?? turn) == turn {
             grounds[name]?.left = turn
-            leave(ground.view, from: start[name] ?? ground.view.frame, lead: ground.lead.flatMap { after[ObjectIdentifier($0)]?.frame }, joins: held.keys.contains { $0.group == name.group }, spring)
+            let lead = ground.lead.flatMap { after[ObjectIdentifier($0)]?.frame }, joins = held.keys.contains { $0.group == name.group }
+            grounds[name]?.fades = lead == nil && !joins
+            leave(ground.view, from: start[name] ?? ground.view.frame, lead: lead, joins: joins, spring)
         }
         if let spring { cut(rows, spring) }
         if spring != nil || grounds.values.contains(where: { $0.left != nil }) { sweep(after: 0.5) }
@@ -217,10 +221,10 @@ final class CardGrounds: UIView {
         guard let spring, !joins else { return }
         if let lead {
             move(view, from: old, to: CGRect(x: old.minX, y: lead.maxY, width: old.width, height: 0), spring)
-        } else {
-            view.layer.opacity = 0
-            Self.fade(view.layer, from: 1, to: 0, spring)
         }
+        // Folded up, it's seen till it arrives, and gone then: `sweep` comes later.
+        view.layer.opacity = 0
+        Self.fade(view.layer, from: 1, to: lead == nil ? 0 : 1, spring)
     }
 
     private static func frame(_ path: IndexPath, in list: UICollectionView) -> CGRect? {
@@ -253,7 +257,8 @@ final class CardGrounds: UIView {
     /// to the next row that stays on their card, or else to the card's edge.
     private func cut(_ rows: [CardMarkView], _ spring: CAAnimation) {
         for row in rows {
-            guard let cell = row.cell, let ground = grounds[row.place.card]?.view, ground.layer.opacity == 1 else { continue }
+            guard let cell = row.cell, let card = grounds[row.place.card], !card.fades else { continue }
+            let ground = card.view
             let id = ObjectIdentifier(cell), was = before[id]?.frame, stands = now[id]?.frame
             guard (was == nil) != (stands == nil), Self.newest([cell.layer], "opacity") != nil, let own = stands ?? was else { continue }
             // The rows that stay, by where they stood and where they go.

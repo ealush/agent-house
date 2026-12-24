@@ -91,8 +91,19 @@ extension EnvironmentValues {
 }
 
 extension EnvironmentValues {
-    /// The ink of a text's paragraphs, where it isn't the conversation's own.
+    /// The ink of a text's paragraphs, where it isn't the quieter one of notes and reviews.
     @Entry var proseInk: Color?
+}
+
+extension View {
+    /// What was said in a conversation, by an agent, another session or you: in the text's full ink.
+    func said() -> some View { modifier(Said()) }
+}
+
+private struct Said: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View { content.environment(\.proseInk, theme.text) }
 }
 
 /// Parsed GFM drawn natively. Links go through `LinkPolicy`: web links open in the browser,
@@ -253,6 +264,7 @@ private struct BlockView: View {
     /// Its own Markdown, for a swipe on it to quote (`\.quotesBlocks`): a list's, item by item.
     var source: MarkdownSource?
     @Environment(\.theme) private var theme
+    @Environment(\.proseInk) private var ink
     /// The direction of the place it's in (before its own, `readingDirection`, is applied).
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -284,7 +296,8 @@ private struct BlockView: View {
         case .quote(let blocks):
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(theme.accent.opacity(0.5)).frame(width: 3)
-                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted)
+                // Quieter than what's said around it; in words that are quiet already (ah's own), no louder.
+                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted).environment(\.proseInk, ink == theme.text ? nil : ink)
             }
             // As tall as its words: the bar is a shape, and takes any height it's offered.
             .fixedSize(horizontal: false, vertical: true)
@@ -635,6 +648,7 @@ private struct TableBlock: View {
     let rows: [[[MarkdownInline]]]
     @Environment(\.theme) private var theme
     @Environment(\.selectsAcross) private var selectsAcross
+    @Environment(\.proseInk) private var ink
     /// Tells this table's cells from another's, in what a selection copies.
     @State private var key = Int.random(in: 0..<Int.max)
     @State private var width: CGFloat = 0
@@ -658,7 +672,7 @@ private struct TableBlock: View {
                     }
                     ForEach(rows.indices, id: \.self) { r in
                         ForEach(rows[r].indices, id: \.self) { i in
-                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
+                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(ink ?? theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
                         }
                     }
                     Divider()
@@ -672,7 +686,7 @@ private struct TableBlock: View {
                 if rows[row].indices.contains(column) {
                     cell(rows[row][column], row: row + 1, column: column, style: column == 1 ? .footnote : .callout)
                         .font(.ah(column == 1 ? .footnote : .callout))
-                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : theme.text2)
+                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : ink ?? theme.text2)
                 }
             } else {
                 words(header[column], style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.muted)
