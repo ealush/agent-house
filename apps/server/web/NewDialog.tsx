@@ -165,7 +165,7 @@ const DIR_PROBLEM: Partial<Record<DirState, string>> = {
 /** The settings sheet: one setting's own choices, or the rare ones together. */
 type Page = 'more' | 'model' | 'effort' | 'mode' | 'space' | 'supervision';
 
-type Remembered = { mode?: string; model?: string; effort?: string };
+type Remembered = { mode?: string; model?: string; effort?: string; /** Only when it's off: ah answers an agent's folder-trust question unless you said not to. */ trust?: false };
 const memKey = (preset: string) => `ah.launch.${preset}`;
 function remembered(preset: string): Remembered {
   try {
@@ -529,6 +529,20 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const modes = preset?.modes ?? [];
   const models = preset?.models ?? [];
   const isShell = preset?.id === 'shell' || !preset?.command;
+  // On unless you turned it off for this agent, here on this device: kept as you press it, started or not.
+  const [trusting, setTrusting] = useState<Record<string, boolean>>({});
+  const trusts = !!preset && (trusting[preset.id] ?? remembered(preset.id).trust !== false);
+  const asksTrust = !isShell && !!preset?.trust;
+  function trustFolder(on: boolean) {
+    if (!preset) return;
+    setTrusting((now) => ({ ...now, [preset.id]: on }));
+    const { trust: _, ...its } = remembered(preset.id);
+    try {
+      localStorage.setItem(memKey(preset.id), JSON.stringify(on ? its : { ...its, trust: false }));
+    } catch {
+      // private mode: it holds while this is open
+    }
+  }
   const activeMode = modes.find((m) => m.id === mode);
   const chosen = preset ? effectiveModel(preset, pick.model) : undefined;
   const levels = preset ? effortsFor(preset, chosen) : [];
@@ -699,7 +713,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       }
       localStorage.setItem(`ah.lastCwd.${host}`, path);
       if (create) localStorage.setItem('ah.newGit', gitInit ? '1' : '0');
-      localStorage.setItem(memKey(preset.id), JSON.stringify({ mode, model: pick.model, effort: pick.effort }));
+      localStorage.setItem(memKey(preset.id), JSON.stringify({ mode, model: pick.model, effort: pick.effort, ...(trusts ? {} : { trust: false }) }));
       // Only send what differs from the harness's own defaults: fewer flags, same result.
       const model = pick.model && pick.model !== preset.defaultModel ? pick.model : undefined;
       const eff = pick.effort && (pick.effort !== preset.defaultEffort || model) ? pick.effort : undefined;
@@ -735,6 +749,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         ...(model ? { model } : {}),
         ...(eff ? { effort: eff } : {}),
         ...(extraArgs.trim() ? { extraArgs: extraArgs.trim() } : {}),
+        ...(asksTrust && trusts ? { trust: true } : {}),
         // A folder elsewhere is in no Space by itself: the one shown is said.
         ...(spaced && !machine
           ? (() => {
@@ -774,6 +789,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }
 
   const who = preset?.name ?? 'The agent';
+  const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you.`;
   // Beside a folder's name, the folder it's in.
   const parentOf = (p: string) => {
     const up = p.replace(/\/[^/]+\/?$/, '') || '/';
@@ -1232,6 +1248,12 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           <p className="hint">{writersHere > 0 ? `In the main checkout, where ${writersHere === 1 ? '1 agent is' : `${writersHere} agents are`} already writing.` : 'In the main checkout, shared with anything else working in it.'}</p>
         )}
         {activeMode?.description && activeMode.id !== 'default' && <p className={activeMode.dangerous ? 'warn' : 'hint'}>{activeMode.description}</p>}
+        {asksTrust && (
+          <label className="check ns-trust" title={trustSays}>
+            <input type="checkbox" checked={trusts} aria-description={trustSays} onChange={(e) => trustFolder(e.target.checked)} />
+            <span>Trust the folder automatically</span>
+          </label>
+        )}
         {browsing && createPortal(
           <FolderBrowser client={there} home={machine ? null : state.home} machine={on?.name} start={path} onPick={(p) => (pickFolder(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
           document.body,
