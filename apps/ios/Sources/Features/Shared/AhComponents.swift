@@ -433,6 +433,45 @@ extension View {
     func ahRow(_ on: Bool = true, air: CGFloat = 8) -> some View { modifier(AhRowGround(on: on, air: air)) }
 }
 
+/// A form's section, as the system's, with its heading and its note in the theme's grey: the system's own
+/// is made for its own grounds, and on a light theme's page it's too pale to read. One that sets a color keeps it.
+struct AhSection<Header: View, Content: View, Footer: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let header: Header
+    @ViewBuilder let footer: Footer
+    /// They stand on the page, over and under the card.
+    @Environment(\.theme.onPage) private var theme
+
+    var body: some View {
+        // An empty one isn't handed on: it would keep its room.
+        if Header.self == EmptyView.self, Footer.self == EmptyView.self {
+            Section { content }
+        } else if Footer.self == EmptyView.self {
+            Section { content } header: { header.foregroundStyle(theme.muted) }
+        } else if Header.self == EmptyView.self {
+            Section { content } footer: { footer.foregroundStyle(theme.muted) }
+        } else {
+            Section { content } header: { header.foregroundStyle(theme.muted) } footer: { footer.foregroundStyle(theme.muted) }
+        }
+    }
+}
+
+extension AhSection where Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header) { self.init(content: content, header: header, footer: { EmptyView() }) }
+}
+
+extension AhSection where Header == EmptyView {
+    init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) { self.init(content: content, header: { EmptyView() }, footer: footer) }
+}
+
+extension AhSection where Header == EmptyView, Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content) { self.init(content: content, header: { EmptyView() }, footer: { EmptyView() }) }
+}
+
+extension AhSection where Header == Text, Footer == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) { self.init(content: content, header: { Text(title) }, footer: { EmptyView() }) }
+}
+
 /// A form in ah's layers: on the page's ground, its rows on the theme's card.
 struct AhForm<Content: View>: View {
     @ViewBuilder let content: Content

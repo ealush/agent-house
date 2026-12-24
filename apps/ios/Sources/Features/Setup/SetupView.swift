@@ -58,7 +58,7 @@ struct SetupView: View {
     private var phoneBody: some View {
         NavigationStack {
             Form {
-                Section {
+                AhSection {
                     VStack(spacing: 14) {
                         Image("AppMark")
                             .resizable()
@@ -256,7 +256,7 @@ struct SetupView: View {
     /// A host somewhere else: its address and a setup code from it.
     @ViewBuilder
     private var remoteSections: some View {
-        Section {
+        AhSection {
             TextField("https://your-host.your-tailnet.ts.net", text: $address)
                 .textContentType(.URL)
                 .keyboardType(.URL)
@@ -272,7 +272,7 @@ struct SetupView: View {
         } footer: {
             Text("The HTTPS address Tailscale Serve gives Agent House on your host. `tailscale serve status` there shows it.")
         }
-        Section {
+        AhSection {
             TextField("Setup code", text: $code)
                 .font(.ahMono(.title3))
                 .textInputAutocapitalization(.characters)
@@ -288,7 +288,7 @@ struct SetupView: View {
         } footer: {
             Text("On a device that’s already signed in: Settings → Security → Issue a Setup Code. On the host itself: `ah auth code`.")
         }
-        Section("This device’s name") {
+        AhSection("This device’s name") {
             TextField("Name", text: $label)
                 .focused($field, equals: .label)
                 .submitLabel(.go)
@@ -297,14 +297,14 @@ struct SetupView: View {
                 .ahRow()
         }
         if let error {
-            Section {
+            AhSection {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(theme.danger)
                     .accessibilityIdentifier("setupError")
                     .ahRow()
             }
         }
-        Section {
+        AhSection {
             Button {
                 Task { await enroll() }
             } label: {
