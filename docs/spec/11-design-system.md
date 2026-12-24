@@ -435,6 +435,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **The box you write in has room for words at every text size.** Its controls grow with the text; where fewer than
   about eight letters fit between + and Send (an iPhone from the second of the accessibility sizes), the words
   have a line of their own over the row, as wide as the box.
+  Under a request, an empty box of that size is its line of words alone, so the answers have the room; + and the
+  microphone are back as it takes the keyboard.
 
 ## DS-14 · The app's stack page: one rail — shipped
 

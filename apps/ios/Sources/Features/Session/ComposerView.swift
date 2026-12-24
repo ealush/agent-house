@@ -281,7 +281,8 @@ struct ComposerView: View {
                     sendDictated: send,
                     willDictate: {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
-                    }) {
+                    },
+                    givesWay: session.ask != nil && session.row?.dto.status == .waiting) {
             ZStack { sendButton }
                 // The box's corner's rule (`ComposerBox`), here too, under these easings: as
                 // dictation moves on, or a message goes, the box changes height in one step,
@@ -1368,6 +1369,8 @@ struct ComposerTextField: UIViewRepresentable {
     /// Changed for each ask for the keyboard, for a box that's asked directly (New session's);
     /// nil: it answers the scene's focus requests for its target.
     var keyboardAsk: Int? = nil
+    /// Told as it takes the keyboard and lets it go.
+    var typing: (Bool) -> Void = { _ in }
     @Environment(\.theme) private var theme
     @Environment(\.hostFiles) private var hostFiles
 
@@ -1579,6 +1582,7 @@ struct ComposerTextField: UIViewRepresentable {
             scene.keyScope = .field
             scene.fieldState = fieldState(textView)
             scene.didFocus(parent.role.focusTarget)
+            parent.typing(true)
             // A session's box focused is part of where the window was: it's back focused.
             if let session = parent.role.session {
                 scene.composerFocused = session.key
@@ -1590,6 +1594,7 @@ struct ComposerTextField: UIViewRepresentable {
             scene.keyScope = .app
             if let session = parent.role.session, scene.composerFocused == session.key { scene.composerFocused = nil }
             scene.didBlur(parent.role.focusTarget)
+            parent.typing(false)
         }
 
         /// The software keyboard's Return: a new line, unless it's taking a suggestion (or, with

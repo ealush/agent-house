@@ -165,6 +165,8 @@ struct ComposerBox<Action: View>: View {
     /// While what was said is written down, the ring is around the microphone: a box whose Send
     /// is elsewhere (a sheet's bar) has nothing else to put it on.
     var micRings = false
+    /// A request is up over it, which needs the room more (`folded`).
+    var givesWay = false
     /// Send, or what's in its place (Queue, Run, Stop, Start): the role's, beside the microphone.
     @ViewBuilder var action: () -> Action
     @Environment(\.theme) private var theme
@@ -180,6 +182,8 @@ struct ComposerBox<Action: View>: View {
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
     /// How wide the box is, as laid out.
     @State private var width: CGFloat = 0
+    /// Its text has the keyboard.
+    @State private var typing = false
     /// How wide Send (with the microphone) is in the box's corner: the text wraps short of it.
     @State private var sendSize = CGSize.zero
     /// How wide + is in the box's other corner: the text starts past it.
@@ -207,7 +211,12 @@ struct ComposerBox<Action: View>: View {
         let controls = control * (role.dictation == nil ? 2 : 3)
         return width > 0 && width - controls < line * 4
     }
-    private var ownLine: Bool { overRow || narrow && !listening }
+    /// Where the words have a line of their own, an empty box under a request is that line alone, so the answers
+    /// have the room. + and the microphone are back with the keyboard, a tap away.
+    private var folded: Bool {
+        givesWay && narrow && !typing && !dictating && !role.working && composer.isEmpty && composer.attachments.isEmpty && composer.snippets.isEmpty
+    }
+    private var ownLine: Bool { overRow || narrow && !listening && !folded }
     /// What the row under the words leaves of the height they may have, a line of them at the least.
     private var maxWords: CGFloat? { narrow ? maxTextHeight.map { max(line * 1.25 + 12, $0 - (least - 6)) } : maxTextHeight }
     /// Beside the words on their own line there's only the larger editor's button.
@@ -243,11 +252,12 @@ struct ComposerBox<Action: View>: View {
                 composer: composer, role: role, scene: scene,
                 leadingRoom: narrow ? 4 : attachSize.width > 0 ? attachSize.width + 2 : 0,
                 trailingRoom: narrow ? expandRoom : sendSize.width > 0 ? sendSize.width + 4 : 0,
-                cornerHeight: ownLine ? 0 : sendSize.height, maxHeight: maxWords, keyboardAsk: keyboardAsk
+                cornerHeight: ownLine || folded ? 0 : sendSize.height, maxHeight: maxWords, keyboardAsk: keyboardAsk,
+                typing: { typing = $0 }
             )
                 // Dictating with nothing in it yet, the text is the row's height, unseen under
                 // the waves (the placeholder gone): the box is the row alone, as tall as at rest.
-                .frame(minHeight: listening && !overRow ? least - 12 : control - 12)
+                .frame(minHeight: folded ? nil : listening && !overRow ? least - 12 : control - 12)
                 .opacity(listening && !overRow ? 0 : 1)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
             // Held to start: what you're saying now, under what's in, over the waves.
@@ -262,7 +272,7 @@ struct ComposerBox<Action: View>: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)
-        .frame(minHeight: least)
+        .frame(minHeight: folded ? nil : least)
         // The box is as tall as what's in it: short of room, the bar grows up over the
         // conversation rather than the box shrinking under its own text and tiles. With no cap
         // of its own, as tall as it's offered at most.
@@ -298,6 +308,7 @@ struct ComposerBox<Action: View>: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { attachSize = $0 }
             .padding(.horizontal, 6)
             .padding(.bottom, cornerInset(for: attachSize.height))
+            .modifier(FoldedAway(on: folded))
         }
         .overlay(alignment: .topTrailing) { expandButton.padding(.top, 4).padding(.trailing, 6) }
         .overlay(alignment: .bottomTrailing) {
@@ -326,6 +337,7 @@ struct ComposerBox<Action: View>: View {
             .animation(.snappy(duration: 0.22), value: composer.isEmpty)
             .padding(.horizontal, 6)
             .padding(.bottom, cornerInset(for: sendSize.height))
+            .modifier(FoldedAway(on: folded))
         }
         .ahGlass(in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         .glassEffectID("field", in: glass)
@@ -411,5 +423,14 @@ struct ComposerBox<Action: View>: View {
             .transition(.opacity)
             .accessibilityLabel("Open the message in a larger editor")
         }
+    }
+}
+
+/// A corner's controls while the box is a line of words: not seen, not tapped, not read out. They keep their size,
+/// which the text's room is measured from.
+private struct FoldedAway: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        content.opacity(on ? 0 : 1).allowsHitTesting(!on).accessibilityHidden(on)
     }
 }
