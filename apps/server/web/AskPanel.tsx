@@ -122,7 +122,7 @@ export function TerminalText({ w }: { w: Win }) {
   );
 }
 
-/** What an answer approves, open right above the answers: about eight lines, and a button that says how many there are when that isn't all. */
+/** What an answer approves, open right above the answers, on a band from edge to edge of the card: about eight lines, and a button that says how many there are when that isn't all. */
 function Approves({ text, command }: { text: string; command: boolean }) {
   const box = useRef<HTMLPreElement>(null);
   const id = useId();
@@ -139,8 +139,8 @@ function Approves({ text, command }: { text: string; command: boolean }) {
   }, [open]);
   const lines = text.split('\n').length;
   return (
-    <>
-      <pre className={`ask-command ${open ? 'open' : more ? 'more' : ''}`} id={id} ref={box} dir="ltr" tabIndex={open ? 0 : undefined}>
+    <div className="ask-band">
+      <pre className={`ask-command ${open ? 'open' : more ? 'clipped' : ''}`} id={id} ref={box} dir="ltr" tabIndex={open ? 0 : undefined}>
         {command && (
           <span className="prompt" aria-hidden>
             ${' '}
@@ -153,7 +153,7 @@ function Approves({ text, command }: { text: string; command: boolean }) {
           {open ? 'Show less' : lines > 8 ? `Show all ${lines} lines` : 'Show all'}
         </button>
       )}
-    </>
+    </div>
   );
 }
 

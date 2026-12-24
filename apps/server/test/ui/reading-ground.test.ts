@@ -121,11 +121,11 @@ const tone = (page: Page, name: string) => page.evaluate((name) => {
 const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
 
 /** The screen's left edge from top to bottom, and what lies outside the app's box, all one tone. */
-async function standsOn(page: Page, name: '--bg' | '--reading', where: string) {
+async function standsOn(page: Page, name: '--bg' | '--reading', where: string, from = 0) {
   await settled(page);
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where.replaceAll(' ', '-')}-${await page.evaluate(() => JSON.parse(localStorage.getItem('ah.palette') ?? 'null')?.id ?? localStorage.getItem('ah.theme'))}.png`) });
   const want = await tone(page, name);
-  const ys = [3, 24, 200, 420, 640, 800, 841];
+  const ys = [3, 24, 200, 420, 640, 800, 841].filter((y) => y >= from);
   const got = await readPixels(page, ys.map((y) => ({ x: 2, y })));
   for (const [i, y] of ys.entries()) assert.ok(near(got[i], want), `${where}: ${got[i]} at ${y} px down is ${name} (${want})`);
   // Behind a phone's status bar and home indicator is the document; Android colours its own bar by the meta.
@@ -187,13 +187,16 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
     const card = page.locator('.gui .approval').last();
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
-    await standsOn(page, '--reading', 'request');
+    // The conversation is at its end, so a reply's words lie under the glass header and show through it, a step or two of colour.
+    await standsOn(page, '--reading', 'request', 60);
     const box = (await card.boundingBox())!;
-    const [asked] = await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + 6 }]);
-    assert.ok(contrast(asked, on.page) >= 1.185, `a request's card stands out: ${asked} on ${on.page} (${contrast(asked, on.page).toFixed(3)})`);
+    const [asked, line] = await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + 6 }, { x: box.x + box.width / 2, y: box.y + 0.25 }]);
+    // By its own tone in dark; in light it's white, or near it, and a line goes round it.
+    const off = Math.max(contrast(asked, on.page), contrast(line, on.page));
+    assert.ok(off >= 1.2, `a request's card stands out: ${asked}, its line ${line}, on ${on.page} (${off.toFixed(3)})`);
     const command = (await card.locator('.ask-command').first().boundingBox({ timeout: 3000 }))!;
     const [block] = await readPixels(page, [{ x: command.x + command.width / 2, y: command.y + 4 }]);
-    assert.ok(contrast(block, asked) >= 1.055, `the command stands out on it: ${block} on ${asked} (${contrast(block, asked).toFixed(3)})`);
+    assert.ok(contrast(block, asked) >= 1.14, `the command stands out on it: ${block} on ${asked} (${contrast(block, asked).toFixed(3)})`);
     assert.deepEqual(errors, []);
     await ctx.close();
   });

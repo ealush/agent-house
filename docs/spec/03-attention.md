@@ -89,7 +89,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   a block that would be empty is not drawn.
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
-  the first is open as a card on a quiet plum, without an outline, as tall as what it asks;
+  the first is open as a neutral card, as tall as what it asks, with a thin line round it beside a sidebar;
   each next one is a plain line between hairlines (mark, title, question, time) that a click
   opens in place, the keyboard on its title and never on an answer. A card's title, question
   and answers start where every row's title does. An open card stays open until
