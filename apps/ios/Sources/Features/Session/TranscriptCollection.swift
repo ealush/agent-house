@@ -685,12 +685,14 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     // MARK: Content
 
     func applyEnvironment(theme: Theme, hostFiles: HostFiles?, reduceMotion: Bool) {
-        if self.theme != theme || self.reduceMotion != reduceMotion || self.hostFiles?.place != hostFiles?.place || self.hostFiles?.away != hostFiles?.away {
-            globalVersion &+= 1
-        }
+        let changed = self.theme != theme || self.reduceMotion != reduceMotion || self.hostFiles?.place != hostFiles?.place || self.hostFiles?.away != hostFiles?.away
         self.theme = theme
         self.hostFiles = hostFiles
         self.reduceMotion = reduceMotion
+        guard changed else { return }
+        globalVersion &+= 1
+        // The rows on screen too: the content may be the same as it was, and `update` leaves them then.
+        if isViewLoaded { redraw(dataSource.snapshot().itemIdentifiers) }
     }
 
     func update(_ new: TranscriptContent) {
@@ -1088,10 +1090,16 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     private func reconfigure(_ indices: [Int]) {
         let items = indices.compactMap { content.blocks.indices.contains($0) ? item(content.blocks[$0].id) : nil }
-        var snapshot = dataSource.snapshot()
+        let snapshot = dataSource.snapshot()
         let present = items.filter { snapshot.indexOfItem($0) != nil }
-        guard !present.isEmpty else { return }
         for presentItem in present { itemVersions[presentItem, default: 0] &+= 1 }
+        redraw(present)
+    }
+
+    /// Draws these rows again where they are, each keeping its state.
+    private func redraw(_ present: [TranscriptItem]) {
+        guard !present.isEmpty else { return }
+        var snapshot = dataSource.snapshot()
         snapshot.reconfigureItems(present)
         applying = true
         dataSource.apply(snapshot, animatingDifferences: false)
