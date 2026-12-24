@@ -154,6 +154,41 @@ private struct Page: View {
         #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
     }
 
+    /// Why they don't end isn't known: the device's log says what such an animation is like, once each.
+    @Test func theLogSaysWhichAnimationDidntEnd() async throws {
+        let log = ClientLog(file: nil, defaults: nil), before = CardGrounds.log
+        log.set(true)
+        CardGrounds.log = log
+        defer { CardGrounds.log = before }
+        let shown = Shown()
+        shown.held = ["held"]; shown.working = ["d", "f"]
+        let window = try page(shown)
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(600))
+        shown.held = ["held", "one more"]
+        try await Task.sleep(for: .milliseconds(2600))
+        #expect(log.entries().filter { $0.kind == "animation" }.isEmpty)
+        func find(_ view: UIView) -> UICollectionView? { view as? UICollectionView ?? view.subviews.lazy.compactMap(find).first }
+        let cell = try #require(find(window)?.visibleCells.first)
+        let endless = CABasicAnimation(keyPath: "position")
+        endless.fromValue = NSValue(cgPoint: CGPoint(x: 0, y: -45))
+        endless.toValue = NSValue(cgPoint: .zero)
+        endless.isAdditive = true
+        endless.duration = 0.3
+        endless.fillMode = .both
+        endless.isRemovedOnCompletion = false
+        endless.beginTime = cell.layer.convertTime(CACurrentMediaTime(), from: nil) + 1e6
+        cell.layer.add(endless, forKey: "endless")
+        for more in ["two more", "three more"] {
+            shown.held.append(more)
+            try await Task.sleep(for: .milliseconds(2300))
+        }
+        let told = log.entries().filter { $0.kind == "animation" }
+        #expect(told.count == 1)
+        #expect(told.first?.fields["on"] == .string("row") && told.first?.fields["key"] == .string("endless") && told.first?.fields["fill"] == .string("both"))
+        #expect((told.first?.fields["beganSec"]?.number ?? 0) < -900_000 && (told.first?.fields["offY"]?.number ?? 0) == -45)
+    }
+
     @Test(arguments: [900, 60]) func cardsLieUnderTheirRowsWhateverSpaceIsShown(pause: Int) async throws {
         let shown = Shown()
         shown.held = ["held"]; shown.working = ["d", "f", "g"]; shown.quiet = ["quiet"]

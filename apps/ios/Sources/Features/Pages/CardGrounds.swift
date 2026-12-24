@@ -183,6 +183,7 @@ final class CardGrounds: UIView {
             start = grounds.compactMapValues { $0.left == nil ? $0.view.frame : nil }
             DispatchQueue.main.async { [weak self] in self?.turning = false }
         }
+        if spring != nil { look() }
         margins.keys.forEach(clear)
         grounds.values.forEach { end($0.view) }
         // One that no longer comes or goes: the list has it for another row, or has put it away.
@@ -412,6 +413,59 @@ final class CardGrounds: UIView {
         ends = [:]
         cuts.allObjects.forEach(uncut)
         setNeedsLayout()
+    }
+
+    // MARK: For the developer log
+
+    static var log = ClientLog.shared
+    private var looking = false
+    private var told: Set<String> = [], unbegun: Set<String> = []
+
+    /// On a phone some of the list's animations never ended (2026-12-25), and none has in the simulator. Two
+    /// seconds after a change the log says which still stand, once each: no names, only how they're set.
+    private func look() {
+        guard !looking, Self.log.isOn else { return }
+        looking = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self else { return }
+            looking = false
+            guard let list = superview else { return }
+            let layers = list.subviews.compactMap { view in (view as? UICollectionReusableView).map { ($0 is UICollectionViewCell ? "row" : "heading", $0.layer) } } + grounds.values.map { ("card", $0.view.layer) }
+            var standing: Set<String> = [], waiting: Set<String> = []
+            for (what, layer) in layers {
+                let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+                for key in layer.animationKeys() ?? [] {
+                    guard let move = layer.animation(forKey: key) else { continue }
+                    let id = "\(ObjectIdentifier(layer)) \(key)", began = now - move.beginTime
+                    if move.beginTime == 0 { waiting.insert(id) }
+                    // One with no start yet is new, unless it had none at the last look either.
+                    let late = move.beginTime == 0 ? unbegun.contains(id) : began < -0.5 || began > min(move.duration, Self.longest) + 0.5
+                    guard late else { continue }
+                    standing.insert(id)
+                    guard !told.contains(id), standing.count <= 5 else { continue }
+                    Self.log.event("animation", Self.fields(move, key, on: what, layer, began: began))
+                }
+            }
+            told = standing
+            unbegun = waiting
+        }
+    }
+
+    private static func fields(_ move: CAAnimation, _ key: String, on what: String, _ layer: CALayer, began: Double) -> [String: JSONValue] {
+        func number(_ value: Double) -> JSONValue { value.isFinite ? .number((value * 1000).rounded() / 1000) : .string("\(value)") }
+        // A layer above that's stopped, or whose clock was moved, holds everything under it.
+        var above: [String] = [], next: CALayer? = layer
+        while let one = next {
+            if one.speed != 1 || one.timeOffset != 0 || one.beginTime != 0 { above.append("\(one.delegate.map { String(describing: type(of: $0)).prefix(40) } ?? "layer") speed \(one.speed) offset \(one.timeOffset) begin \(one.beginTime)") }
+            next = one.superlayer
+        }
+        return [
+            "on": .string(what), "key": .string(key), "path": .string((move as? CAPropertyAnimation)?.keyPath ?? "\(type(of: move))"),
+            "beganSec": move.beginTime == 0 ? .string("not yet") : number(began), "durationSec": number(move.duration), "speed": number(Double(move.speed)),
+            "offsetSec": number(move.timeOffset), "repeats": number(Double(move.repeatCount)), "fill": .string(move.fillMode.rawValue), "goes": .bool(move.isRemovedOnCompletion),
+            "offY": number(Double((layer.presentation() ?? layer).position.y - layer.position.y)),
+            "clocks": .string(above.joined(separator: "; ")), "scene": .number(Double(UIApplication.shared.applicationState.rawValue)),
+        ]
     }
 
     // MARK: The list's own animation

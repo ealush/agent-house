@@ -11,7 +11,7 @@ import FoundationNetworking
 /// In it: messages sent (their words, capped, and their attachments' sizes, never their
 /// bytes), every request (method, path, status, time, or why it failed), uploads' sizes, the
 /// live state stream and terminals connecting and dropping, the app going to the background
-/// and back. Never the bearer, cookies or setup codes: a query's secrets are redacted as the
+/// and back. A list's animation that doesn't end (how it's set, never what it moves). Never the bearer, cookies or setup codes: a query's secrets are redacted as the
 /// host redacts them.
 final class ClientLog: @unchecked Sendable {
     /// One thing that happened: when, what kind, and its details, as one flat JSON object.
