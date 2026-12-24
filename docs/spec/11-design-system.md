@@ -419,6 +419,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **An agent's choices** are buttons, as a request's answers are (DS-11), sent by a tap, and fold into the one
   you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.
+- **The box you write in has room for words at every text size.** Its controls grow with the text; where fewer than
+  about eight letters fit between + and Send (an iPhone from the second of the accessibility sizes), the words
+  have a line of their own over the row, as wide as the box.
 
 ## DS-14 · The app's stack page: one rail — shipped
 
