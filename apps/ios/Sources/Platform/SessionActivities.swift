@@ -84,14 +84,15 @@ enum SessionActivities {
             throw LiveAnswer.Unavailable()
         }
         let key = host == account.hostname ? uid : "\(host)/\(uid)"
-        do {
+        let outcome = await account.hub.answer(key, approve ? "approve" : "deny", prompt: prompt) {
             try await account.hub.client(forKey: key).answer(uid, approve: approve, prompt: prompt)
-        } catch {
-            // Nothing was sent: the activity says where it is from the next look, not "Approved".
-            let wrapped = APIError.wrap(error)
-            if case .promptChanged = wrapped { throw LiveAnswer.Refused(reason: "It’s asking something else now. Open it to see what.") }
-            if case .conflict = wrapped { throw LiveAnswer.Refused(reason: "It’s no longer waiting on that.") }
-            throw wrapped
+        }
+        // Nothing was sent: the activity says where it is from the next look, not "Approved".
+        switch outcome {
+        case .taken, .alreadyHere: break
+        case .changed: throw LiveAnswer.Refused(reason: "It’s asking something else now. Open it to see what.")
+        case .over, .refused(.conflict): throw LiveAnswer.Refused(reason: AnswerOutcome.overWords)
+        case .refused(let error): throw error
         }
         let state = SessionActivityState(phase: .working, detail: approve ? "Approved" : "Denied", answerable: false, since: Date().timeIntervalSince1970)
         if let entry = live[id(account.origin, key)] {

@@ -65,6 +65,8 @@ final class SessionModel: Identifiable {
         let id: Int
         let text: String
         let tone: Tone
+        /// Said again while it was up: its time starts over.
+        var again = 0
     }
     @ObservationIgnored private var noticeID = 0
 
@@ -621,6 +623,11 @@ final class SessionModel: Identifiable {
     // MARK: Notices
 
     func notify(_ text: String, tone: Notice.Tone = .info) {
+        // The same words don't stack: the one that's up stays up.
+        if let up = notices.firstIndex(where: { $0.text == text && $0.tone == tone }) {
+            notices[up].again += 1
+            return
+        }
         noticeID += 1
         notices.append(Notice(id: noticeID, text: text, tone: tone))
     }
@@ -632,11 +639,6 @@ final class SessionModel: Identifiable {
         defer { busy.remove(what) }
         do {
             try await body()
-        } catch APIError.promptChanged {
-            // Nothing was typed. The host is ahead of this device, however live its stream
-            // looks: ask again, and the request that's there now shows in the old one's place.
-            hub.resync()
-            notify(Self.askChanged)
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", tone: .error)
         }
@@ -644,7 +646,17 @@ final class SessionModel: Identifiable {
 
     // MARK: Answering
 
-    static let askChanged = "It’s asking something else now. Your answer wasn’t sent."
+    static let askChanged = AnswerOutcome.changedWords
+
+    /// Sends an answer and says how it went, when there's something to say. True once the host took it.
+    private func give(_ what: String, _ choice: String, prompt: String?, _ send: () async throws -> Void) async -> Bool {
+        answerGate.answered()
+        busy.insert(what)
+        defer { busy.remove(what) }
+        let outcome = await hub.answer(key, choice, prompt: prompt, send: send)
+        if let said = outcome.said(what) { notify(said.text, tone: said.failed ? .error : .info) }
+        return outcome == .taken
+    }
 
     /// One-tap approve/deny: only for an answerable permission prompt; the server
     /// re-checks that this prompt (`askId`) is still on screen before typing anything.
@@ -652,23 +664,20 @@ final class SessionModel: Identifiable {
     /// the time this runs, `row` can be the next one.
     func answer(approve: Bool, prompt: String?) async {
         guard row?.dto.answerable == true else {
-            notify("There’s no permission prompt to answer right now.")
+            // Pressed twice: the first one answered it.
+            if !hub.answeredHere(key) { notify("There’s no permission prompt to answer right now.") }
             return
         }
-        answerGate.answered()
-        await run(approve ? "approve" : "deny") {
-            try await api.answer(ref, approve: approve, prompt: prompt)
-            hub.refresh(host: row?.isLocal == false ? row?.host : nil)
-        }
+        let choice = approve ? "approve" : "deny"
+        _ = await give(choice, choice, prompt: prompt) { try await api.answer(ref, approve: approve, prompt: prompt) }
     }
 
     /// A numbered picker row on screen (its key is what gets typed).
     /// `prompt` as in `answer(approve:prompt:)`.
     func choose(_ option: AskDTO.ScreenOption, prompt: String?) async {
-        answerGate.answered()
-        await run("answer") {
-            let result = try await api.choose(ref, key: option.key, prompt: prompt)
-            notify("Answered: \(result.label)")
+        var label = option.label
+        if await give("answer", option.key, prompt: prompt, { label = try await api.choose(ref, key: option.key, prompt: prompt).label }) {
+            notify("Answered: \(label)")
         }
     }
 

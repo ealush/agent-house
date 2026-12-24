@@ -182,7 +182,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
 
 @Test func theServersRefusalsReadAsTheirMessage() throws {
     let answered = APIError(status: 409, body: try fixture("fixtures/error-code.json"))
-    guard case .conflict(let message) = answered else {
+    guard case .notWaiting(let message) = answered else {
         Issue.record("409 read as \(answered)")
         return
     }
