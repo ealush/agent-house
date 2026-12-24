@@ -270,11 +270,12 @@ It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description
 (the hook's detail when there is one, so a wrapped command reads whole), or
-the question; "Show terminal text", under "More ways to answer", discloses the screen. The card is a quiet plum
-surface as tall as what it asks, with no outline, the same colour in a session, over a
-terminal and in the Inbox: "Question 1 of 2" when there are more, the question, then the
-answers in one column. Every answer looks like a button: a ground of its own, lighter than the
-card's, an edge you can see, its words 16 px in ([DS-11](11-design-system.md)). The "Yes" is the card's
+the question; "Show terminal text", under "More ways to answer", discloses the screen. The card is one neutral
+surface as tall as what it asks, the same colour in a session, over a terminal and in the Inbox, with a
+thin line round it. A small round "?" in the accent stands before its heading, and the command is a band
+from edge to edge of the card, eight lines of it, then "Show all 12 lines" on the band. A question's
+card says "Question 1 of 2" when there are more, the question, then the answers in one column. Every answer looks like a button: the card's own ground, an edge of 3:1
+on it, its words 16 px in ([DS-11](11-design-system.md)). The "Yes" is the card's
 one filled one; a question's options are alike, and none is filled. Under a pointer the filled one hugs
 its word. Wider than a phone the answers are a column of at most 480 px. Radios and checkboxes are for
 what you pick and then submit, or move on from: the same buttons with a mark, and a stronger edge once

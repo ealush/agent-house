@@ -59,6 +59,9 @@ let detail = null;
  * answered ("Asking: …" would read as still asking while it goes on working).
  */
 let staleDetail = false;
+/** The tool call that begins here, and the one that ends (`true`: any). */
+let call = null;
+let ended = null;
 /** What it's blocked on, shown on the Inbox card: { kind: 'command' | 'tool' | 'question', text }. */
 let ask = undefined; // undefined = leave as is, null = clear
 
@@ -171,10 +174,13 @@ if (harness === 'claude') {
     const kind = p.notification_type ?? '';
     const blocking = /permission|elicitation/.test(kind) || (!kind && /permission|needs your|approve/i.test(p.message ?? ''));
     state = blocking ? 'waiting' : null;
-    // The pending tool call (recorded at PreToolUse) is the concrete thing to approve.
+    // The pending tool call (recorded at PreToolUse) is the likely thing to approve; the payload
+    // names neither the call nor the agent it's for (a background subagent's looks the same), so
+    // the server takes what is asked from the screen (server/permission.ts).
     if (blocking) ask = /elicitation/.test(kind) ? { kind: 'question', text: short(p.message ?? '') } : 'pending';
   } else if (p.hook_event_name === 'PreToolUse') {
     detail = describe(p.tool_name, p.tool_input, p.cwd);
+    call = p.tool_use_id || 'open';
     // A question dialog blocks on you by definition; carry its questions so the
     // GUI can answer them (the server checks the dialog is really on screen).
     const choice = p.tool_name === 'AskUserQuestion' ? choiceAsk(p.tool_input) : null;
@@ -184,6 +190,8 @@ if (harness === 'claude') {
     }
   } else if (['PostToolUse', 'UserPromptSubmit', 'Stop', 'SessionStart', 'SessionEnd'].includes(p.hook_event_name)) {
     ask = null;
+    // Another call may be open still (several at once): only its own end ends it. The turn's ends all.
+    ended = p.hook_event_name === 'PostToolUse' ? p.tool_use_id || true : true;
     staleDetail =
       p.hook_event_name === 'UserPromptSubmit' ||
       p.hook_event_name === 'SessionStart' ||
@@ -246,8 +254,13 @@ if (id) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-harness-id', i
 if (model) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-model', model);
 if (detail) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-detail', JSON.stringify(detail));
 else if (staleDetail) args.push(';', 'set-option', '-w', '-q', '-u', '-t', pane, '@ah-detail');
+// The call `@ah-detail` tells of, while it's open: a finished one still says what the session did
+// last, and is never what it asks about.
+if (call) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-call', call);
+else if (ended === true) args.push(';', 'set-option', '-w', '-q', '-u', '-t', pane, '@ah-call');
+else if (/^[\w-]+$/.test(ended ?? '')) args.push(';', 'if-shell', '-F', '-t', pane, `#{==:#{@ah-call},${ended}}`, `set-option -w -q -u -t ${pane} @ah-call`);
 if (ask === 'pending' || ask?.kind === 'question') {
-  // Promote the last tool call to the question; needs a read, so do it as a second step.
+  // Promote the open tool call to the question; needs a read, so do it as a second step.
   // A question dialog recorded at PreToolUse is richer than either, so it stays.
   execFile('tmux', ['-u', 'show-options', '-w', '-v', '-q', '-t', pane, '@ah-ask'], (_e, current) => {
     if (/"kind":"choice"/.test(current ?? '')) return execFile('tmux', args, () => process.exit(0));
@@ -255,8 +268,9 @@ if (ask === 'pending' || ask?.kind === 'question') {
       args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-ask', JSON.stringify(ask));
       return execFile('tmux', args, () => process.exit(0));
     }
-    execFile('tmux', ['-u', 'show-options', '-w', '-v', '-q', '-t', pane, '@ah-detail'], (_e2, out) => {
-      if (out?.trim()) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-ask', out.trim());
+    const read = (name) => new Promise((done) => execFile('tmux', ['-u', 'show-options', '-w', '-v', '-q', '-t', pane, name], (_e2, out) => done((out ?? '').trim())));
+    Promise.all([read('@ah-call'), read('@ah-detail')]).then(([open, last]) => {
+      args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-ask', (open && last) || JSON.stringify({ kind: 'tool', text: 'Needs your permission' }));
       execFile('tmux', args, () => process.exit(0));
     });
   });

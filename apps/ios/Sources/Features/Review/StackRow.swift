@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A stack in Review's list: its name, what's next in it, then its layers as one rail beside what
-/// their checks and findings say. The whole row opens it; its other actions are its swipes and menu.
+/// A stack in Review's list: its name, then what holds it up and where to go on. How far it has come
+/// is on its page. The whole row opens it; its other actions are its swipes and menu.
 struct StackRow: View {
     let stack: StackSummary
     let removing: Bool
@@ -28,11 +28,15 @@ struct StackRow: View {
                         Spacer(minLength: 4)
                         if needsYou, merge == nil { count }
                     }
-                    Text(line).font(.ah(.footnote)).foregroundStyle(theme.muted)
-                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                        .multilineTextAlignment(.leading)
-                        .contentTransition(.numericText())
-                    if stack.state == "open" { facts }
+                    // Beside each other, or the words under what holds it up at the largest sizes.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { if heldUp { holdup }; words.lineLimit(1) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            if heldUp { holdup }
+                            words.lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
+                        }
+                    }
+                    .font(.ah(.footnote))
                 }
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
@@ -57,10 +61,12 @@ struct StackRow: View {
         .ahHover()
     }
 
-    /// Where it is and what's next: "orbit-api → main · 3 to review · next up #101".
-    private var line: String {
-        let place = "\(stack.repo.split(separator: "/").last.map(String.init) ?? stack.repo) → \(stack.trunk)"
-        return [place, removing ? "removing…" : stack.statusLine].filter { !$0.isEmpty }.joined(separator: " · ")
+    /// Where to go on, and which project it is: "next up #101 · orbit-api".
+    private var words: some View {
+        let project = stack.repo.split(separator: "/").last.map(String.init) ?? stack.repo
+        return Text([removing ? "removing…" : stack.nextLine, project].filter { !$0.isEmpty }.joined(separator: " · "))
+            .foregroundStyle(theme.muted)
+            .contentTransition(.numericText())
     }
 
     private var count: some View {
@@ -71,16 +77,14 @@ struct StackRow: View {
             .fixedSize()
     }
 
-    private var facts: some View {
-        // Beside each other, or the numbers under the rail at the largest text sizes.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { SpineBar(spine: stack.spine).frame(width: 120); numbers }
-            VStack(alignment: .leading, spacing: 6) { SpineBar(spine: stack.spine).frame(maxWidth: 240); numbers }
-        }
+    private var heldUp: Bool {
+        guard stack.state == "open" else { return false }
+        let checks = stack.checks?.outcome
+        return checks == .failing || checks == .pending || (stack.blockingFindings ?? 0) > 0 || (stack.openFindings ?? 0) > 0
     }
 
-    /// The one thing about it that holds it up, then its size.
-    private var numbers: some View {
+    /// What holds it up: checks, then findings.
+    private var holdup: some View {
         HStack(spacing: 8) {
             if let checks = stack.checks {
                 switch checks.outcome {
@@ -95,15 +99,7 @@ struct StackRow: View {
             } else if let open = stack.openFindings, open > 0 {
                 fact("\(open) open", "bubble.left", theme.muted)
             }
-            if (stack.additions ?? 0) + (stack.deletions ?? 0) > 0 {
-                HStack(spacing: 4) {
-                    Text("+\(stack.additions ?? 0)").foregroundStyle(theme.done)
-                    Text("−\(stack.deletions ?? 0)").foregroundStyle(theme.danger)
-                }
-                .monospacedDigit()
-            }
         }
-        .font(.ah(.caption))
         .lineLimit(1)
         .fixedSize()
     }

@@ -11,7 +11,7 @@ struct SendLaterSheet: View {
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var choices: [SendLater.Choice] { SendLater.choices(now: Date()) }
     private var at: Date { choice == "custom" ? custom : (choices.first { $0.id == choice } ?? choices[0]).at }
@@ -25,7 +25,7 @@ struct SendLaterSheet: View {
         NavigationStack {
             AhForm {
                 if let error { Banner(text: error, tone: .error).formBanner() }
-                Section {
+                AhSection {
                     TextField("Message", text: $text, prompt: Text("Pull main and rerun the checks."), axis: .vertical)
                         .lineLimit(3...10)
                         .focused($focused)
@@ -34,7 +34,7 @@ struct SendLaterSheet: View {
                 } footer: {
                     Text("It goes when the time comes, with this app closed.")
                 }
-                Section {
+                AhSection {
                     Picker("When", selection: $choice) {
                         ForEach(choices) { Text($0.title).tag($0.id) }
                         Text("Pick a Time…").tag("custom")

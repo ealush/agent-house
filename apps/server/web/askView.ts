@@ -44,6 +44,9 @@ const RULE = /^\s*[─━═╌╍┄┅┈┉╴╶]{3,}\s*$/;
 /** A host that doesn't say whether it cut (`ask.cut`) sent at most this many lines, and nothing when it left some out. */
 const OLD_MAX = 8;
 
+/** What the host says of a cut request in words, for apps that know no `cut` (server/permission.ts): here `cut` says it. */
+const CUT_NOTE = /^\(The beginning has scrolled off: .*\)$/;
+
 const tight = (s: string) => s.replace(/\s+/g, '');
 
 /** The prompt's lines as drawn, moved to the left edge, without its rules and without `drop`. */
@@ -75,7 +78,7 @@ function reviewed(lines: string[]): AskParts['review'] | null {
 }
 
 export function readAsk(ask: Ask, detail?: string | null): AskParts {
-  const text = ask.text ?? '';
+  const text = ask.cut ? (ask.text ?? '').split('\n').filter((l) => !CUT_NOTE.test(l)).join('\n') : (ask.text ?? '');
   if (ask.kind === 'choice') return { kind: KIND_LABEL.choice, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
   const asked = questionLine(text) ?? undefined;
   const drawn = text.split('\n').map((l) => l.trim());

@@ -9,6 +9,8 @@ struct FittedTable<Table: View, Cell: View>: View {
     let least: CGFloat
     /// Whether its columns have names.
     var named = true
+    /// Kept free at the stacked rows' sides, the lines between them too. The table keeps its own.
+    var inset: CGFloat = 0
     @ViewBuilder let table: Table
     /// A stacked cell; row nil is its column's name.
     @ViewBuilder let cell: (_ row: Int?, _ column: Int) -> Cell
@@ -42,10 +44,11 @@ struct FittedTable<Table: View, Cell: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, inset)
     }
 
     @ViewBuilder private func head(_ r: Int) -> some View {
-        cell(r, 0).fontWeight(.semibold)
+        whole(r, 0).fontWeight(.semibold)
         if columns > 1 { value(r, 1) }
     }
 
@@ -55,14 +58,18 @@ struct FittedTable<Table: View, Cell: View>: View {
         if !text.isEmpty {
             if named, TableFit.isBareNumber(text) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    cell(nil, c)
-                    cell(r, c)
+                    whole(nil, c)
+                    whole(r, c)
                 }
             } else {
-                cell(r, c)
+                whole(r, c)
             }
         }
     }
+
+    /// As tall as its words: laid out among the others, a cell of several lines could end up a hair short, and
+    /// lost its last line to an ellipsis (iOS, large text).
+    private func whole(_ r: Int?, _ c: Int) -> some View { cell(r, c).fixedSize(horizontal: false, vertical: true) }
 
     /// The row as VoiceOver reads it, every cell with its column's name.
     private func label(_ r: Int) -> String {

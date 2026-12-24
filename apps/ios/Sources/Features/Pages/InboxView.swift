@@ -12,7 +12,7 @@ struct InboxView: View {
     /// Where the search field is on screen (a list's rows don't see its named spaces), so a tap
     /// anywhere else folds the keyboard. Held on `InboxScrolled` (non-observable), not `@State`:
     /// it changes on every frame of a scroll while the search row moves.
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     /// "Focus the session list" (⌃⇧0) on a phone, whose session list this is.
@@ -255,7 +255,7 @@ struct InboxView: View {
                     if let space {
                         SpaceNotesContent(scene: scene, hub: hub, project: space, portal: portal, notes: notes)
                     } else {
-                        Section {
+                        AhSection {
                             ForEach(notes) { note in NoteListRow(note: note, scene: scene, showsProject: project == nil) }
                         } header: {
                             AhSectionHeader(title: "Notes", count: notes.count).inboxHeading()
@@ -283,7 +283,7 @@ struct InboxView: View {
                     } } ?? scene.sidebarSections, notes: [], leavesOutWaiting: true)
                 } else {
                 if !inbox.held.isEmpty {
-                    Section {
+                    AhSection {
                         group(inbox.held, on: "held", workers: inbox.workers, space: space?.name)
                     } header: {
                         InboxHeading(title: "Held up", count: inbox.held.count)
@@ -291,7 +291,7 @@ struct InboxView: View {
                     .flatSection()
                 }
                 if !inbox.running.isEmpty {
-                    Section {
+                    AhSection {
                         group(inbox.running, on: "working", workers: inbox.workers, space: space?.name)
                     } header: {
                         InboxHeading(title: "Working", count: inbox.running.count)
@@ -299,7 +299,7 @@ struct InboxView: View {
                     .flatSection()
                 }
                 if !inbox.finished.isEmpty {
-                    Section {
+                    AhSection {
                         // One over the limit is shown, not counted: "1 more" takes its room.
                         let folds = !showsAllFinished && inbox.finished.count > Self.newestFinished + 1
                         group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, on: "finished", workers: inbox.workers, space: space?.name, more: folds ? inbox.finished.count - Self.newestFinished : 0)
@@ -309,7 +309,7 @@ struct InboxView: View {
                     .flatSection()
                 }
                 if !inbox.quiet.isEmpty {
-                    Section {
+                    AhSection {
                         if showsQuiet {
                             group(inbox.quiet, on: "quiet", workers: inbox.workers, space: space?.name)
                         }
@@ -339,7 +339,7 @@ struct InboxView: View {
                     }
                     let recent = Array((project.map { p in hub.history.filter { p.holds($0) } } ?? hub.history).prefix(3))
                     if !recent.isEmpty {
-                        Section {
+                        AhSection {
                             ForEach(recent) { item in HistoryRowView(item: item, scene: scene, hub: hub).inboxRow(CardPlace(recent.firstIndex { $0.id == item.id } ?? 0, of: recent.count, on: "recent")) }
                         } header: {
                             InboxHeading(title: "Recent conversations")
@@ -537,7 +537,7 @@ struct InboxTitle: View {
                 Label(placing ? "All Sessions" : "All Spaces", systemImage: "square.stack").tag(InboxProject?.none)
             }
             if !menu.spaces.isEmpty {
-                Section("Spaces") {
+                MenuSection("Spaces") {
                     Picker("Spaces", selection: selection) {
                         ForEach(menu.spaces, id: \.self) { choice in spaceLabel(choice).tag(Optional(choice)) }
                     }
@@ -545,7 +545,7 @@ struct InboxTitle: View {
             }
             // An older host's projects; a `spaces` 3 host lists none (they attach to Spaces).
             if !menu.projects.isEmpty {
-                Section("Projects") {
+                MenuSection("Projects") {
                     Picker("Projects", selection: selection) {
                         ForEach(menu.projects, id: \.self) { choice in
                             Label(hub.multiHost ? "\(choice.name) — \(choice.host)" : choice.name, systemImage: "folder").tag(Optional(choice))
@@ -758,26 +758,25 @@ enum NeedsYou: Identifiable {
 
 /// What needs you, one at a time: the open request as a card with its answers, the others as
 /// rows that say who asks and what, each a tap from being the open one. The open one stays open
-/// while others come and go; answered, the next takes its place.
+/// while others come and go; answered, the next takes its place (`OpenNeed`).
 private struct NeedsYouSection: View {
     let needs: [NeedsYou]
     let scene: SceneModel
     let hub: HubStore
     let jobs: JobsModel?
     let interruptions: InterruptionsModel?
-    @State private var chosen: String?
+    @State private var held = OpenNeed()
     @Environment(\.inboxCards) private var cards
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var open: String? {
-        needs.contains { $0.id == chosen } ? chosen : needs.first(where: \.opens)?.id
-    }
+    private var first: String? { needs.first(where: \.opens)?.id }
 
     var body: some View {
-        let open = open
+        let ids = needs.map(\.id)
+        let open = held.open(among: ids, first: first)
         let at = needs.firstIndex { $0.id == open }
-        Section {
+        AhSection {
             ForEach(needs) { need in
                 let index = needs.firstIndex { $0.id == need.id } ?? 0
                 if need.id == open {
@@ -794,7 +793,7 @@ private struct NeedsYouSection: View {
         }
         .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.
-        .onChange(of: open, initial: true) { _, open in chosen = open }
+        .onChange(of: ids, initial: true) { _, ids in held.follow(ids, first: first) }
     }
 
     /// Among cards the open one stands as far from those over and under it as they do from each other.
@@ -840,7 +839,7 @@ private struct NeedsYouSection: View {
 
     private func choose(_ need: NeedsYou) {
         Haptics.selection()
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { chosen = need.id }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { held.choose(need.id) }
     }
 }
 
@@ -914,7 +913,10 @@ struct AskCard: View {
                 if let ask = row.dto.ask {
                     // A question speaks for itself, in the form below.
                     if !AskParts.isForm(ask) {
-                        AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false).padding(.leading, MacCheck.on ? 32 : 0)
+                        AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false, terminal: {
+                            scene.open(row.key)
+                            scene.setSurface(.terminal, for: row.key)
+                        }).padding(.leading, MacCheck.on ? 32 : 0)
                     }
                 }
                 AskPanelView(target: AskTarget(row: row, hub: hub) { text, error in scene.toast(text, error: error) }, compact: true, onReply: {
@@ -1503,7 +1505,7 @@ struct SessionBlocks: View {
             let recent = section.id == SessionOrdering.recentSection
             let under = notes.inSections[section.id] ?? []
             let rows = leavesOutWaiting ? section.rows.filter { $0.dto.status != .waiting } : section.rows
-            Section {
+            AhSection {
                 if recent || onlyOutside { InboxLead() }
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
@@ -1532,7 +1534,7 @@ struct SessionBlocks: View {
             .cardSection()
         }
         ForEach(notes.groups, id: \.id) { group in
-            Section {
+            AhSection {
                 ForEach(group.notes) { note in
                     noteRow(note, showsProject: group.id.hasPrefix("notes:host:"), place: CardPlace(group.notes.firstIndex { $0.key == note.key } ?? 0, of: group.notes.count, on: group.id))
                 }
@@ -1911,7 +1913,7 @@ struct MoveToSpaceMenu: View {
         let projectSpace = SpacePlacement.attachedSpace(folder: row.dto.projectPath, spaces: spaces, home: home)
         let current = row.spaceName
         Menu("Move to Space", systemImage: "square.stack.3d.up") {
-            Section(current.map { "In \($0)" } ?? "In no Space") {
+            MenuSection(current.map { "In \($0)" } ?? "In no Space") {
                 ForEach(spaces) { space in
                     Button { move(to: space.name, said: "Moved to \(space.name)") } label: {
                         Label(space.name, systemImage: current == space.name ? "checkmark" : "square.stack.3d.up")
@@ -2063,7 +2065,18 @@ struct HistoryRowView: View {
 /// every host. Rows of the Inbox's list, in place of what needs you while the search is open.
 /// Where a past conversation's row stands: on the Mac it brings its own line.
 private struct HistoryPlace: ViewModifier {
-    func body(content: Content) -> some View { if MacCheck.on { content } else { content.inboxRow() } }
+    let place: CardPlace
+    func body(content: Content) -> some View { if MacCheck.on { content } else { content.inboxRow(place) } }
+}
+
+/// The last row of a group of results: the rest of them.
+private struct ResultsMore: ViewModifier {
+    let place: CardPlace
+    func body(content: Content) -> some View {
+        if MacCheck.on { content.ahRow() } else {
+            content.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).inboxRow(place)
+        }
+    }
 }
 
 struct SearchResults: View {
@@ -2071,7 +2084,9 @@ struct SearchResults: View {
     @Bindable var model: SearchModel
     /// The Inbox's one project, when its chevron chose one: the lists keep to it too.
     var project: InboxProject? = nil
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
     /// "You" / "Agent" beside an excerpt, as wide as the text size makes them.
     @ScaledMetric(relativeTo: .caption2) private var speakerWidth: CGFloat = 38
     /// The whole of History under what's typed, not only its first rows.
@@ -2131,6 +2146,9 @@ struct SearchResults: View {
             #if targetEnvironment(macCatalyst)
             // The first chip starts where the rows do.
             .contentMargins(.leading, MacSpace.l, for: .scrollContent)
+            #else
+            // The first chip starts where the title and the rows do; they still scroll off the edges.
+            .contentMargins(.horizontal, 16, for: .scrollContent)
             #endif
     }
 
@@ -2206,7 +2224,7 @@ struct SearchResults: View {
             rows()
         }
         #else
-        Section { rows() } header: { AhSectionHeader(title: title, count: count).inboxHeading() }
+        AhSection { rows() } header: { InboxHeading(title: title, count: count) }
         #endif
     }
 
@@ -2283,7 +2301,7 @@ struct SearchResults: View {
             Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold))
         }
         .font(Font.ah(MacCheck.on ? .callout : .footnote).weight(.rests))
-        .foregroundStyle(on ? (MacCheck.on ? theme.text : theme.accent) : theme.text2)
+        .foregroundStyle(on ? (MacCheck.on ? theme.text : theme.accent) : page.text2)
         .padding(.horizontal, MacCheck.on ? 10 : 12)
         .frame(minHeight: MacCheck.on ? 28 : 32)
         .modifier(MacChipGround(on: on))
@@ -2333,7 +2351,7 @@ struct SearchResults: View {
     private static let historyWhileTyping = 5
 
     /// One thing the index found: where it was said, and the lines that matched.
-    private func hitRow(_ hit: SearchHit) -> some View {
+    private func hitRow(_ hit: SearchHit, _ place: CardPlace) -> some View {
         Button {
             scene.openHit(hit)
         } label: {
@@ -2366,7 +2384,15 @@ struct SearchResults: View {
         }
         .buttonStyle(.plain)
         .ahHover()
-        .inboxRow()
+        .inboxRow(place)
+    }
+
+    /// Past conversations of one group, on its card; `more`: "Show All" ends it.
+    private func pastRows(_ rows: [HistoryRow], _ hub: HubStore, on group: String, more: Bool = false) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+            HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id)
+                .modifier(HistoryPlace(place: CardPlace(index, of: rows.count + (more ? 1 : 0), on: group)))
+        }
     }
 
     var body: some View {
@@ -2397,7 +2423,7 @@ struct SearchResults: View {
             if let error = model.error { Banner(text: error, tone: .error, action: ("Retry", { model.search(debounce: .zero) })).listRowBackground(Color.clear) }
             if let hub = scene.hub, !live.isEmpty {
                 group("Sessions", live.count) {
-                    ForEach(live) { row in
+                    ForEach(Array(live.enumerated()), id: \.element.id) { index, row in
                         #if targetEnvironment(macCatalyst)
                         MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil, lit: model.pick == row.key) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
@@ -2406,7 +2432,7 @@ struct SearchResults: View {
                         SessionRowView(row: row, multiHost: hub.multiHost) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
-                            .inboxRow()
+                            .inboxRow(CardPlace(index, of: live.count, on: "sessions"))
                         #endif
                     }
                 }
@@ -2414,7 +2440,7 @@ struct SearchResults: View {
             }
             if !notes.isEmpty {
                 group("Notes", notes.count) {
-                    ForEach(notes) { note in
+                    ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
                         #if targetEnvironment(macCatalyst)
                         MacSearchRow(title: note.title, detail: note.project?.name ?? "", at: nil, lit: model.pick == note.key) { scene.goTo(note.key) } mark: {
                             Image(systemName: "note.text").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2)
@@ -2422,7 +2448,7 @@ struct SearchResults: View {
                         .contextMenu { NoteRowMenu(note: note, scene: scene) }
                         #else
                         NoteRowView(note: note, showsProject: true) { scene.goTo(note.key) }
-                            .inboxRow()
+                            .inboxRow(CardPlace(index, of: notes.count, on: "notes"))
                         #endif
                     }
                 }
@@ -2433,15 +2459,17 @@ struct SearchResults: View {
                     // Nothing typed: the whole of History, a day at a time.
                     ForEach(HistoryFilter.byDay(shownPast), id: \.day) { day in
                         group("History · \(day.day)", day.rows.count) {
-                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
+                            pastRows(day.rows, hub, on: "day:\(day.day)")
                         }
                         .flatSection()
                     }
                 } else {
                     group("History", past.count) {
-                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub, lit: MacCheck.on && model.pick == item.id).modifier(HistoryPlace()) }
-                        if shownPast.count < past.count {
-                            Button("Show All \(past.count)") { allHistory = true }.ahRow()
+                        let more = shownPast.count < past.count
+                        pastRows(shownPast, hub, on: "history", more: more)
+                        if more {
+                            Button("Show All \(past.count)") { allHistory = true }
+                                .modifier(ResultsMore(place: CardPlace(shownPast.count, of: shownPast.count + 1, on: "history")))
                         }
                     }
                     .flatSection()
@@ -2460,12 +2488,13 @@ struct SearchResults: View {
                         .listRowBackground(Color.clear)
                 }
                 if !found.isEmpty {
+                    let rows = found.count + (found.count < response.total ? 1 : 0)
                     group("Said in conversations", response.total) {
                         ForEach(Array(found.enumerated()), id: \.offset) { index, hit in
                             #if targetEnvironment(macCatalyst)
                             macHitRow(hit, lit: model.pick == SearchModel.key(ofHit: index)).id(SearchModel.key(ofHit: index))
                             #else
-                            hitRow(hit)
+                            hitRow(hit, CardPlace(index, of: rows, on: "said"))
                             #endif
                         }
                         if found.count < response.total {
@@ -2479,7 +2508,7 @@ struct SearchResults: View {
                                 }
                             }
                             .disabled(model.loadingMore)
-                            .ahRow()
+                            .modifier(ResultsMore(place: CardPlace(found.count, of: rows, on: "said")))
                         }
                     }
                     .flatSection()

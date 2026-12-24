@@ -75,7 +75,7 @@ ground, pink cursor) use the same values.
   conversation, a note, New session) on the surface with its header, strip and box, one tone
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
-  surface too. Your bubble (1.13:1 in light, 1.22 in dark), a request's card (1.19), inline
+  surface too. Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
   words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:
@@ -89,7 +89,7 @@ ground, pink cursor) use the same values.
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
-  request is raised on its plum ground with no outline; a field has its border. All else is
+  request is raised on a card of its own (DS-11); a field has its border. All else is
   on the page itself: a finding, a claim, a job and a pull request are rows between
   hairlines, a recommendation is a line and its button, code is one ground with square
   bands and no card round a file. Weight says what's new or asks: an ordinary title is
@@ -158,6 +158,8 @@ The parts every page is made of, one component each:
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
   pressed, until the pointer leaves it.
+- **The same words never stack** (in the app): a toast said again while it's up stays, and its time starts over; one
+  with an undo is its own.
 - **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
   wide in the bottom corner, above the composer or any page action there (`corner.ts`); on
   a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a
@@ -275,7 +277,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 - **One request is open**: a card with its answers, the only one in plum. The first
   to come in, or the one you tap; it stays open while others come and go, and once it's answered
-  the next takes its place. The others are rows: who asks, what in one line, and
+  the next takes its place, unless, on iPhone and iPad, the same session asks again within three seconds and you've
+  opened nothing else: then it has its place back. The others are rows: who asks, what in one line, and
   since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
   Mac, as tall as what it says, no edge. The keyboard's place is a ring on the answer it's at (2 pt
@@ -314,6 +317,14 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
   answers at once. (Keys: half a second, and never one that was down before.)
+- **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
+  the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
+  light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its
+  tone does. The accent is on a small round "?" before what it asks, one a card, and on the filled answer. The
+  command is a band from edge to edge (1.15:1 or more on the card), no box in it and no outline, its words on the
+  card's text edge. Every other answer has the card's ground and an edge of 3:1 (4.5 with Increase
+  Contrast). Approve and Deny share a phone's width evenly; on a wide screen they're as wide as their
+  words, side by side. Words on the card and the band read at 4.5:1, the greys too.
 
 ## DS-12 · The app's Inbox: what wants attention — shipped
 
@@ -392,7 +403,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **A delegated task opens its agent** with one tap; its details are in its menu.
 - **What ah types itself is ah's** ([gui.md](../gui.md)): on the left under ah's mark, never your bubble,
   with no session to open. Your answer to a question is a card: "You answered", the question under it as
-  it was asked, muted, then your words. A question of more than five lines shows four and unfolds; with
+  it was asked, muted, in lines of 1.4, then your words. A question of more than five lines shows four and unfolds; with
   nothing hidden there is nothing to press. "Question expired" and "You closed a question" show the
   question the same way, without a card, and unfold to ah's words; the rest is a line that unfolds. The
   queue and search name it on one line. Its own words are muted, quieter than what anyone
@@ -400,7 +411,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
   width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table
-  of pictures, and code, scroll sideways.
+  of pictures, and code, scroll sideways. What an answer approves doesn't: a request's command wraps, inside a
+  long word if it must, eight lines of it in sight; past that it fades out at the foot over **Show all**.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says
   how it turned out with a mark before its title.
 - **An agent's choices** are buttons, as a request's answers are (DS-11), sent by a tap, and fold into the one
@@ -423,11 +435,22 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   branches and commit are in Overview, its page on GitHub in the menu. Its place in the stack is a
   row of segments, and only where the stack's rail isn't beside it.
 
-- **Review's list is flat, like the Inbox**: a stack is a row between hairlines, its name semibold
-  while it needs you, then "orbit-api → main · 3 to review · next up #101", then its layers as one
-  4 pt rail beside what holds it up and its size. Checks that pass say nothing. The whole row opens
+- **Review's stacks and Search's results stand on the Inbox's cards** in a phone's layout, a group to a
+  card: the same tone, corners, room and hairlines, which start where the row's words do. On a wide iPad
+  they lie flat on the surface. "Show All" and "More Results" end their card.
+- **In Review's list** a stack is two lines, its name semibold
+  while it needs you, then what holds it up and where to go on: "1 failing, next up #101 · orbit-api".
+  How far it has come and its size are on its page. Checks that pass say nothing. The whole row opens
   it; merge, its session and remove are its swipes and its menu, and "Merge" stands in the row once
   it's ready. The title has no sentence under it unless something needs you.
+- **A pull request's parts stand on cards** (`ReviewBox`), the Inbox's own, each under its heading: what
+  you read, and the `code` in it, is never on a phone's grey ground. `code` there stands 1.10:1 off the
+  card (`CardTones.code`). On a wide iPad the page is the surface and they're tiles. No description is
+  not a line of its own.
+- **A phone's foot on a pull request is one row**: the decision, then one step that follows it (your
+  open findings, or the next layer once this one is read), then a menu with the rest, all of it on
+  screen: the ways to pass the pull request on are under one *Share*. The Reviewer is
+  in the bar at the top. The tabs make way, as they do for a session.
 
 ## DS-15 · The app's grounds: lists on the ground, reading on the surface — shipped
 
@@ -446,11 +469,25 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
   raised and sunken tones.
 - **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
-  message, another session's, a request's card, a list, a box on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
+  message, another session's, a request's card, a list, a box or a card on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
   doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a
   phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
   past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
-  mark (the globe, GitHub's) beside it to tell it by. @file and #session chips have a tint of their own and keep the accent.
+  mark (the globe, GitHub's) beside it to tell it by.
+  Where the ground is a see-through tint (a table, on a wide screen another session's or a request's card, a Mac's
+  box to write in), it reads on it painted one step nearer the link as well, as a chip's words do.
+- **Grey words in the app** are the web's (`greyTone`): a theme's own grey, moved toward its text's color only as far as
+  4.5:1 takes on the background and on the surface (`GreyTones`, where a theme's palette is made).
+  A list's card on a phone is lighter than a dark theme's page, so the words on it have greys of their own, as far as the card
+  takes (`CardTones`; a row gets them from `ahRow`, a page that writes its rows itself takes `\.theme.inRow`).
+  Words on a tag there have theirs, measured on the tag (`inTag`), so the card's stay calm. The Mac has no cards.
+  A list's or a form's section has its heading and note in the theme's grey too (`AhSection`), not the system's. A menu's
+  stay the system's (`MenuSection`).
+- **A chip in the app** (@file, #session, a pull request) goes by the web's rule: filled with 12 percent of the
+  accent, or less, down to 2, as far as its words need to read at 4.5:1 on what it stands on, as painted (a step
+  of color off what the fill works out to); only where 2 is still too much do they move, as a link's do
+  (`ChipTones`). Its edge is 40 percent of the accent. The box you write in is the system's glass on a Mac, taken
+  for the color it's drawn in there.
 - **A link leads somewhere, or it's words.** In Review a link nothing would open is its words alone: a path in the
   repository, a place on the page, a file on the host. In a text from GitHub `/owner/repo/…` is on
   github.com. Before a link's words stands where it goes: GitHub's mark, a globe for the rest of the web, an
@@ -460,9 +497,28 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 ## DS-16 · The app's New Job: what it does, then the rest — shipped
 
+- **A job's row** says its state only when that isn't "scheduled", and not while its question stands
+  over the list.
 - **The job's words come first**, the form's whole width. Agent, folder and time follow.
 - **Everything it runs well without is one row, "Options"**: name, model, effort, permissions,
   worktree, retries, limits, notices. Closed, it names what isn't as usual ("1 retry · 30 min at
   most"). A switch the job can't start without is never behind it.
 - **Start is under the thumb** on a phone: a capsule across the foot, with what's still missing said
   over it. Elsewhere it's the sheet's own bar button.
+
+## DS-17 · The app's New Session: every setting at a glance — shipped
+
+- **Every setting is on the page**, a capsule of its own and one tap from its menu: model, effort,
+  permissions, Space, supervision, More. They wrap onto lines, never behind one control. At the agent's
+  default a capsule says what it sets; changed, its value.
+- **Trust the folder automatically** stands under them, a switch and not behind More, for an agent that asks
+  about it: on until you turn it off, and then off for that agent from there on.
+- **One group on the box**, in the thumb's reach: the agents, "in" the folder ("on" the machine), the
+  settings. It moves up with the box, so all of it is in sight over the keyboard; at the largest text it scrolls.
+- **Every agent is in sight**, a dense list that wraps, 36 high and 44 to a finger. The picked one is filled with
+  ink's tint; its name isn't said again under it. Where the list would push something off the page (an iPad's
+  narrow window over the keyboard, a small phone, the largest text) it's one line that scrolls sideways, the picked
+  one leading: neither it nor a setting is ever the one that's hidden.
+- **What you choose here is a button you can see**: an edge round each agent and round the folder.
+- **It explains only a problem**, or a folder it will make. While it's chosen, the folder isn't in the
+  title as well.

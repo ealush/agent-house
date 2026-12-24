@@ -111,7 +111,9 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Pin"].firstMatch.waitForExistence(timeout: 3), "Pin, swiped right")
         try onItsCard(app.buttons["Pin"].firstMatch, "Pin")
         keep("swiped-right")
-        app.swipeUp(velocity: .slow)
+        // Folding closes the swipe. No blind scroll here: with nothing waiting on top, it took the row out of the list.
+        team.tap()
+        if team.value as? String == "Collapsed" { team.tap() }
         app.reach(worker)
         worker.press(forDuration: 1)
         XCTAssertTrue(app.buttons["Copy Link"].firstMatch.waitForExistence(timeout: 5), "its menu")

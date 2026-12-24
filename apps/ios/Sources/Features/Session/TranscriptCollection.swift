@@ -345,6 +345,14 @@ private final class TranscriptCollectionView: UICollectionView {
     /// `.snappy`'s spring, which a SwiftUI row's own animations use.
     static let resizeSpring = (duration: 0.5, bounce: 0.15)
 
+    #if DEBUG
+    /// A finger on it, for tests: nothing there can put one down.
+    var finger: TranscriptController.Finger?
+    override var isTracking: Bool { finger.map { $0 != .gone } ?? super.isTracking }
+    override var isDragging: Bool { finger.map { $0 != .resting } ?? super.isDragging }
+    override var isDecelerating: Bool { finger.map { $0 == .gone } ?? super.isDecelerating }
+    #endif
+
     override func layoutSubviews() {
         guard let (cell, height) = animatesNextLayout else { return lay() }
         animatesNextLayout = nil
@@ -420,6 +428,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// began, so one that never reported its end can't hold the transcript still for good.
     private var scrolling: Date?
     private var placing = false
+    /// Waiting for a finger to lift (`placeOnceLifted`).
+    private var lifting: Task<Void, Never>?
     /// A snapshot going in: the collection view moving the view meanwhile isn't anyone scrolling.
     private var applying = false
     /// The block the keyboard is on, reading back message by message (↑↓ or k/j).
@@ -726,8 +736,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         collectionView.keyboardDismissMode = scene.hardwareKeyboard ? .none : .interactive
         if let index = browsing, index >= new.blocks.count { browsing = new.blocks.indices.last }
 
-        // Reading back, the anchor is where the finger left the view (a page may go in above).
-        if collectionView.isTracking || collectionView.isDecelerating { readAnchor() }
+        // Reading back, the anchor is where the finger left the view (a page may go in above). Only
+        // a finger that moves it reads: under one that rests, what came in since put the end out of
+        // reach, and the conversation took that for reading further up.
+        if collectionView.isDragging || collectionView.isDecelerating { readAnchor() }
         // A page going in above as a fling bounces off the top: the bounce would carry on from
         // where the page puts the view, back down a step. There's more above now; it stops.
         let prepended = !old.blocks.isEmpty && new.blocks.first?.id != old.blocks.first?.id
@@ -788,7 +800,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         arriving.formIntersection(snapshot.itemIdentifiers)
         for arrivingItem in arriving { itemVersions[arrivingItem, default: 0] &+= 1 }
 
-        let more = new.items.count > old.items.count || new.blocks.last != old.blocks.last
+        let more = grewBelow(old, new, in: snapshot.itemIdentifiers, had: oldItems)
         // Unfolded with the end still in reach: what comes is followed, as at the end.
         if more, atEnd { anchor = .end }
         applying = true
@@ -828,6 +840,16 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         }
     }
 
+    /// Something came in at the end: another row below the last message there was, or more in that
+    /// message. An older page going in above isn't news, nor is what it adds to the top of a turn.
+    private func grewBelow(_ old: TranscriptContent, _ new: TranscriptContent, in rows: [TranscriptItem], had: Set<TranscriptItem>) -> Bool {
+        guard let was = old.blocks.last, let now = new.blocks.last else { return new.items.count > old.items.count }
+        guard let last = rows.lastIndex(of: item(was.id)) else { return true }
+        if rows[(last + 1)...].contains(where: { !had.contains($0) }) { return true }
+        if was.id != now.id, case .agent(_, _, _, let before) = was, case .agent(_, _, _, let after) = now { return before.last != after.last }
+        return was != now
+    }
+
     /// A row about to fold or unfold in `.snappy`, and when it said so.
     private var resizing: (item: TranscriptItem, at: Date)?
 
@@ -864,6 +886,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         guard item != .working, scrolling == nil else { return }
         let fromEnd = anchor == .end || openedAtEnd
         anchor = .row(item, fromTop)
+        heldAt = collectionView.contentOffset.y
         openedAtEnd = fromEnd
     }
 
@@ -907,6 +930,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     private var placement: TranscriptPlacement {
         TranscriptPlacement(height: collectionView.bounds.height, top: top, bottom: bottom, content: collectionView.collectionViewLayout.collectionViewContentSize.height)
     }
+
+    /// The view's offset when the anchor was last read, or the view put where it says.
+    private var heldAt: CGFloat = 0
 
     /// Where the anchor puts the view.
     private func target(_ placement: TranscriptPlacement) -> CGFloat {
@@ -953,11 +979,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // A scroll of ours that never said it ended (taken over by another) has.
         if let since = scrolling, Date.now.timeIntervalSince(since) > 1.5 { scrolling = nil }
         if scrolling != nil, !force { return }
-        if collectionView.isTracking || collectionView.isDecelerating, anchor == .end { return }
+        if collectionView.isTracking || collectionView.isDecelerating, anchor == .end { return placeOnceLifted() }
         let target = target(placement)
         if abs(collectionView.contentOffset.y - target) > 0.5 {
             collectionView.contentOffset.y = target
         }
+        heldAt = collectionView.contentOffset.y
         publish()
         // Near the top once it's placed (a short first page): the page before is read in, as it
         // would be on the way up.
@@ -967,14 +994,36 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         #endif
     }
 
+    /// A finger resting on it (a tap, a long press) lifts without a drag, and nothing says so: the
+    /// end, which waited for it, is gone to then. A drag or a fling says when it's done (`settled`),
+    /// and is left alone till it has: one that began with a rest has gone from the end by the time it's let go.
+    private func placeOnceLifted() {
+        guard collectionView.isTracking, lifting == nil else { return }
+        lifting = Task { [weak self] in
+            while self?.collectionView.isTracking == true { try? await Task.sleep(for: .milliseconds(50)) }
+            guard let self else { return }
+            lifting = nil
+            if anchor == .end, !collectionView.isDragging, !collectionView.isDecelerating { place() }
+        }
+    }
+
     /// The anchor from where the view is: the end if it's within reach, else the first row whose
     /// top is in view, or the one running through the top of the view if none is. The first: a
     /// page going in above adds to the turn at the very top (and rows above get measured), and a
     /// row below them stays where it was. Never the button for earlier messages, which a page
     /// going in leaves at the top.
+    ///
+    /// A row that has drawn at another height since the last layout (the turn a page added to) would
+    /// be read where it pushes the rest to, and the push would stay. What was held moves by the
+    /// scroll alone then and is put there first.
     private func readAnchor() {
+        if case .row(let item, let fromTop) = anchor, (collectionView.collectionViewLayout as? TranscriptLayout)?.current == false {
+            anchor = .row(item, fromTop + heldAt - collectionView.contentOffset.y)
+            place()
+        }
         let placement = placement
         let offset = collectionView.contentOffset.y
+        heldAt = offset
         if placement.below(offset) <= Self.slack {
             anchor = .end
         } else {
@@ -1201,7 +1250,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // the anchor is where they've taken it. Not anything else that moves the view (turning
         // the screen, a pane resized), which isn't reading anywhere.
         // A selection's drag by the edge, too (`WideSelection`): what it reached stays in view.
-        let someone = scrollView.isTracking || scrollView.isDecelerating || UIAccessibility.isVoiceOverRunning || WideSelection.autoscrolling
+        let someone = scrollView.isDragging || scrollView.isDecelerating || UIAccessibility.isVoiceOverRunning || WideSelection.autoscrolling
         if someone, !placing, !applying, scrolling == nil, !collectionView.laying { readAnchor() }
         if nearTop, content.hasOlder, scrollView.isTracking || scrollView.isDecelerating { loadOlder() }
     }
@@ -2226,6 +2275,10 @@ extension TranscriptController {
         /// The last swipe to quote or reuse a message (`TranscriptCell.SwipeTrace`).
         var swipe: TranscriptCell.SwipeTrace?
     }
+
+    /// A finger on the transcript, for tests: at rest, moving it, or let go with the fling still running.
+    enum Finger { case resting, dragging, gone }
+    func hold(_ finger: Finger?) { collectionView.finger = finger }
 
     /// What a tap on a row's fold does, for tests: it says it will, then draws at another height.
     func resize(row: Int, to height: CGFloat) {

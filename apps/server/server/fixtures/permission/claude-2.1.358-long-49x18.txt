@@ -1,0 +1,18 @@
+ │  "build/$f/two/README.md"; cp README.md
+ │  "build/$f/three/README.md"; done; sleep 5;
+ │  for f in alpha bravo charlie delta echo
+ │  foxtrot golf hotel india juliet kilo lima;
+ │  do cat "build/$f/one/README.md"
+ │  "build/$f/two/README.md" >
+ │  "build/$f/both.md"; done; echo finished
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ A variable in this command can't be checked
+ before it runs
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and switch to auto mode · auto mode
+      handles these prompts for you
+   3. No
+ ↑ 10 more lines
+ tab to amend · ctrl+x ctrl+k t… · esc to cancel

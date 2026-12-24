@@ -479,14 +479,30 @@ final class ReviewModel {
         }
     }
 
-    func importThreads() async -> Int {
-        guard let id = stack?.id, let pr = selectedPR else { return 0 }
-        var added = 0
-        await load("threads") {
-            added = try await review.importThreads(id, pr: pr).added
-            try await reload(id)
+    /// What came of asking GitHub for a layer's threads.
+    enum ThreadsImport: Equatable, Sendable {
+        case added(Int)
+        /// GitHub, or the host, couldn't be read: not the same as nothing new.
+        case unread(String)
+
+        var words: String {
+            switch self {
+            case .added(let n): n == 0 ? "No new threads" : "Imported \(n)"
+            case .unread(let why): "Couldn’t read GitHub’s comments: \(why)"
+            }
         }
-        return added
+
+        var failed: Bool { if case .unread = self { true } else { false } }
+    }
+
+    func importThreads() async -> ThreadsImport {
+        guard let id = stack?.id, let pr = selectedPR else { return .added(0) }
+        loading.insert("threads")
+        defer { loading.remove("threads") }
+        let added: Int
+        do { added = try await review.importThreads(id, pr: pr).added } catch { return .unread(APIError.wrap(error).message) }
+        await load("threads") { try await reload(id) }
+        return .added(added)
     }
 
     func findings(for pr: Int) -> [Finding] { findings.filter { $0.ownerPr == pr } }

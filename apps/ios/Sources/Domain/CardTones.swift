@@ -7,6 +7,8 @@ struct CardTones: Hashable, Sendable {
     /// The page under the cards: the palette's own, a little deeper where white has nothing to stand on.
     let ground: String
     let card: String
+    /// Behind `code` in what you read on a card.
+    let code: String
     /// Between two rows of a card.
     let line: String
     /// Round a card and between its rows while the system asks for more contrast: 3:1 on both sides.
@@ -14,8 +16,18 @@ struct CardTones: Hashable, Sendable {
     /// A row's second line, its time and the like.
     let said: String
 
+    /// The palette's greys for words, as they read on a card: an Inbox's, and a list's (`ThemePalette.card`).
+    /// In a dark theme a card is lighter than the page, and the page's grey reads worse on it.
+    let text2: String
+    let muted: String
+    let faint: String
+    /// Its quiet words on a tag, which stands another step off the card (`code`). The card's own stay calm.
+    let tagMuted: String
+    let tagFaint: String
+
     /// How far a card stands from the page: darker themes need more to look the same.
     static let rise = (dark: 1.22, light: 1.13)
+    static let small = 1.1
     static let read = 6.0
     static let edges = 3.0
 
@@ -32,8 +44,16 @@ struct CardTones: Hashable, Sendable {
             card = "#ffffff"
             ground = Self.step(page, toward: "#000000", from: card, Self.rise.light) ?? page
         }
+        // Its hue is the raised tone's in dark, the page's in light.
+        code = Self.step(card, toward: palette.isDark ? palette.raised : ground, from: card, Self.small) ?? Self.step(card, toward: palette.text, from: card, Self.small) ?? card
         line = palette.isDark ? "#ffffff1f" : "#0000001f"
         edge = Self.step(card, toward: palette.text, from: palette.isDark ? card : ground, Self.edges) ?? palette.text
+        let grounds = [card, palette.card]
+        text2 = GreyTones.grey(palette.text2, on: grounds, text: palette.text)
+        muted = GreyTones.grey(palette.muted, on: grounds, text: palette.text)
+        faint = GreyTones.grey(palette.faint, on: grounds, text: palette.text)
+        tagMuted = GreyTones.grey(muted, on: [code], text: palette.text)
+        tagFaint = GreyTones.grey(faint, on: [code], text: palette.text)
         said = Self.step(palette.muted, toward: palette.text, from: card, Self.read) ?? palette.text
     }
 

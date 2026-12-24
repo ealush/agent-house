@@ -38,6 +38,20 @@ final class HubStore {
             refreshSlots()
         }
     }
+    /// Answers given here, by session: a request the host took one for is over in every list at
+    /// once, whatever the host still says of it (`AnswerHere`).
+    private(set) var answers: [String: AnswerHere] = [:] {
+        didSet {
+            guard answers != oldValue else { return }
+            derived.rows = nil
+            derived.index = nil
+            derived.inboxMenu = nil
+            refreshSlots()
+        }
+    }
+    @ObservationIgnored private var answerStamp = 0
+    /// How long the host may go on showing a request it took the answer to.
+    @ObservationIgnored var answerPatience: Duration = .seconds(10)
     /// The newest validated hub state seen this run, kept through a disconnect so the UI can
     /// say "as of …" instead of going blank. Not observed: it changes on every tick, and is
     /// only shown once the connection's phase (which is) says it's offline.
@@ -77,6 +91,7 @@ final class HubStore {
         derived.index = nil
         if historyChanged { derived.history = nil }
         derived.inboxMenu = nil
+        followAnswers()
         refreshSlots()
     }
 
@@ -592,9 +607,15 @@ final class HubStore {
     }
 
     var rows: [SessionRow] {
-        let all = allRows, hidden = hidden
+        let all = allRows, hidden = hidden, answers = answers
         if let kept = derived.rows { return kept }
-        let rows = hidden.isEmpty ? all : all.filter { !hidden.contains($0.key) }
+        var rows = hidden.isEmpty ? all : all.filter { !hidden.contains($0.key) }
+        if !answers.isEmpty {
+            rows = rows.map { row in
+                guard let given = answers[row.key], given.stage == .taken, let answered = given.request, row.request?.matches(answered) == true else { return row }
+                return row.settled
+            }
+        }
         derived.rows = rows
         return rows
     }
@@ -696,5 +717,91 @@ extension HubStore {
     func searchTerm(_ project: InboxProject?) -> String? {
         guard let project, !project.isOutside, !placesSpaces(host: project.host == hostname ? nil : project.host) else { return nil }
         return project.searchTerm(rows)
+    }
+}
+
+// MARK: Answering
+
+extension HubStore {
+    /// Sends an answer to the request `prompt` of a session: the one way they all go, from a card,
+    /// a key, a notification or a Live Activity. While one is on its way no second goes out, and
+    /// once the host took it the request is over here. `last`: false when the request goes on after
+    /// it (a dialog's next question).
+    func answer(_ key: String, _ choice: String, prompt: String?, last: Bool = true, send: () async throws -> Void) async -> AnswerOutcome {
+        let row = row(key)
+        let request = prompt.map { id in row?.request.flatMap { $0.id == id ? $0 : nil } ?? AskedRequest(id: id) }
+        let before = answers[key].flatMap { given in Self.same(given.request, request) ? given : nil }
+        if let before, before.stage != .doubted { return .alreadyHere }
+        answerStamp += 1
+        let stamp = answerStamp
+        answers[key] = AnswerHere(stamp: stamp, request: request, choice: choice)
+        do {
+            try await send()
+            if last { settle(key, stamp) } else { drop(key, stamp) }
+            refresh(host: row?.isLocal == false ? row?.host : nil)
+            return .taken
+        } catch {
+            switch APIError.wrap(error) {
+            case .promptChanged:
+                // Nothing was typed. The host is ahead of this device, however live its stream
+                // looks: ask again, and the request that's there now shows in the old one's place.
+                drop(key, stamp)
+                resync()
+                return .changed
+            case .notWaiting:
+                settle(key, stamp)
+                resync()
+                return before == nil ? .over : .alreadyHere
+            case let refused:
+                drop(key, stamp, leaving: before)
+                return .refused(refused)
+            }
+        }
+    }
+
+    /// The answer on its way to the request `row` shows.
+    func answering(_ row: SessionRow) -> String? {
+        guard let given = answers[row.key], given.stage == .sending, Self.same(given.request, row.request) else { return nil }
+        return given.choice
+    }
+
+    /// Whether this session's request was just answered here, so a key pressed again has nothing to say.
+    func answeredHere(_ key: String) -> Bool {
+        answers[key].map { $0.stage != .doubted } ?? false
+    }
+
+    private static func same(_ a: AskedRequest?, _ b: AskedRequest?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return a.matches(b)
+    }
+
+    private func drop(_ key: String, _ stamp: Int, leaving before: AnswerHere? = nil) {
+        if answers[key]?.stamp == stamp { answers[key] = before }
+    }
+
+    private func settle(_ key: String, _ stamp: Int) {
+        guard let given = answers[key], given.stamp == stamp else { return }
+        // Asked anew, in the same words or not, while the answer to the last one was on its way back;
+        // or a host that doesn't say which request it is.
+        guard !given.movedOn, given.request != nil else { answers[key] = nil; return }
+        answers[key]?.stage = .taken
+        Task { [weak self, patience = answerPatience] in
+            try? await Task.sleep(for: patience)
+            guard let self, self.answers[key]?.stamp == stamp else { return }
+            self.answers[key]?.stage = .doubted
+        }
+    }
+
+    /// The hosts' lists changed: an answer is done with once its session shows anything but the
+    /// request it was for.
+    private func followAnswers() {
+        guard !answers.isEmpty else { return }
+        let shown = Dictionary(allRows.map { ($0.key, $0.request) }, uniquingKeysWith: { first, _ in first })
+        var next = answers
+        for (key, given) in answers {
+            guard let answered = given.request, let request = shown[key], request?.matches(answered) != true else { continue }
+            if given.stage == .sending { next[key]?.movedOn = true } else { next[key] = nil }
+        }
+        if next != answers { answers = next }
     }
 }

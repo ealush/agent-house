@@ -9,7 +9,7 @@
 //
 // Typing /delegate [seconds] hands a refactor to subagents the way Claude Code writes them (each one's transcript
 // and sidecar under <session>/subagents/, one nested, three in the background), working for about that long (60).
-// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered); /plan or /trust, its plan approval or
+// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered; /rotate cut, a prompt its screen shows only the end of; /rotate wide or tall, a command wider than a phone or taller than its card; /rotate stale, whose prompt stays on screen 8 s after its answer, so ah goes on saying it waits); /plan or /trust, its plan approval or
 // folder-trust picker, for the app's answer-from-anywhere views. /stream [n] works for a minute and more, a step
 // about every second (the app's layout tests type and queue under it), /burst [n] 15 steps a second; /long [n]
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
@@ -177,9 +177,12 @@ let pending = null;
 // What the prompt asks to run: the rotation, and after `/rotate twice` another command.
 const ROTATE = { command: './keys/rotate.sh', about: 'Rotate the API signing keys' };
 const REVOKE = { command: './keys/revoke.sh', about: 'Revoke every key on the old hosts' };
+// `/rotate wide` and `/rotate tall`: a command wider than a phone, and one taller than a card shows.
+const WIDE = { command: './keys/rotate.sh --host staging --host production --grace 24h --notify ops && ./keys/verify.sh --all && rm -rf ./keys/old', about: 'Rotate, check, then remove the old keys' };
+const TALL = { command: ['for host in staging production', 'do', '  ./keys/rotate.sh --host "$host" \\', '    --grace 24h \\', '    --notify ops', '  ./keys/verify.sh --host "$host"', 'done', './keys/list.sh --older-than 90d', './keys/revoke.sh --older-than 90d', './keys/verify.sh --all', 'git add keys/index.json', 'rm -rf ./keys/old'].join('\n'), about: 'Rotate, check, then remove the old keys' };
 let wanted = ROTATE;
-function approve() {
-  wanted = ROTATE;
+function approve(what = ROTATE) {
+  wanted = what;
   user('Rotate the API signing keys; the current ones are 94 days old.', 0);
   think('There is a rotation script in keys/. Running it revokes keys older than 90 days, which is what was asked; it needs approval.');
   say('The rotation script creates new signing keys and revokes anything older than 90 days. I need to run it:', 4);
@@ -195,11 +198,21 @@ if (deaf && !resumed) {
   say('Here is a plan in four phases. Shall I write it up as a spec first, or start on phase 1?', 20);
 }
 
+/** The end of a prompt taller than its pane, as Claude Code 2.1.358 draws it. */
+const cutLines = () => [
+  ' │  "keys/old/$host.pem"; done && ./keys/rotate.sh',
+  '╌'.repeat(49),
+  ' Do you want to proceed?',
+  ' ❯ 1. Yes',
+  '   2. No',
+  ' ↑ 9 more lines',
+  ' tab to amend · esc to cancel',
+];
 const promptLines = () => [
   '',
   ' Bash command',
   '',
-  `   ${wanted.command}`,
+  ...wanted.command.split('\n').flatMap((l) => l.match(new RegExp(`.{1,${Math.max(20, (process.stdout.columns || 80) - 6)}}`, 'g'))).map((l) => `   ${l}`),
   `   ${wanted.about}`,
   '',
   ' Do you want to proceed?',
@@ -673,6 +686,17 @@ function writtenReport() {
 
 /** The permission prompt's answer: run it (1 or Enter), run it and stop asking (2), or not (3 or Esc). */
 let again = false;
+/** After /rotate stale: null, then `true` while the prompt it was answered on stays up. */
+let stale = null;
+function answered(...how) {
+  if (stale === null) return answer(...how);
+  if (stale) return;
+  stale = true;
+  setTimeout(() => {
+    stale = null;
+    answer(...how);
+  }, 8000);
+}
 function answer(yes, always = false) {
   clock = Math.max(clock, Date.now());
   const call = pending;
@@ -984,9 +1008,9 @@ function keys(chunk) {
   }
   for (const char of chunk) {
     if (pending) {
-      if (char === '\r' || char === '\n' || char === '1') answer(true);
-      else if (char === '2') answer(true, true);
-      else if (char === '\x1b' || char === '3') answer(false);
+      if (char === '\r' || char === '\n' || char === '1') answered(true);
+      else if (char === '2') answered(true, true);
+      else if (char === '\x1b' || char === '3') answered(false);
       continue;
     }
     if (char === '\x1b') {
@@ -1013,10 +1037,11 @@ function keys(chunk) {
     }
     // /rotate: the key rotation's permission prompt (orbit-infra's opening one), mid-conversation,
     // for walking Approve and Deny on a session you've just sent to.
-    if ((prompt === '/rotate' || prompt === '/rotate twice') && !busy) {
+    if (['/rotate', '/rotate twice', '/rotate cut', '/rotate stale', '/rotate wide', '/rotate tall'].includes(prompt) && !busy) {
       again = prompt === '/rotate twice';
-      approve();
-      process.stdout.write('\x1b[2J\x1b[H' + promptLines().join('\n') + '\n');
+      stale = prompt === '/rotate stale' ? false : null;
+      approve({ '/rotate wide': WIDE, '/rotate tall': TALL }[prompt]);
+      process.stdout.write('\x1b[2J\x1b[H' + (prompt === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
       return;
     }
     queue.push(prompt);

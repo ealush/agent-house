@@ -201,14 +201,14 @@ struct SessionDTO: Codable, Equatable, Sendable {
     let space: String?
     let branch: String?
     let worktree: Bool
-    let status: Status
-    let detail: String?
+    var status: Status
+    var detail: String?
     let limit: String?
-    let ask: AskDTO?
-    let answerable: Bool
+    var ask: AskDTO?
+    var answerable: Bool
     /// The prompt it waits on, as the host's opaque fingerprint; nil when not waiting, or
     /// from a host that predates it. One-tap answers carry it so a changed prompt refuses them.
-    let askId: String?
+    var askId: String?
     let viewers: Int
     let devices: [String]
     let activity: Double
@@ -436,6 +436,9 @@ struct AskDTO: Codable, Equatable, Sendable {
     /// A screen in front of the agent's prompt (`server/agentgate.ts`): its trust question, a
     /// sign-in, setup. A message sent meanwhile waits in the queue until it's answered.
     var gate: Gate? = nil
+    /// `text` lacks its beginning, or may: only the terminal has all of it. Nil from a host that
+    /// doesn't say.
+    var cut: Bool? = nil
 
     struct Trust: Codable, Equatable, Sendable { let accept: String }
 

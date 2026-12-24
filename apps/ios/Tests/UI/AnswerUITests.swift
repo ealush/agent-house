@@ -66,6 +66,86 @@ final class AnswerUITests: XCTestCase {
         try await answered("Yes, tapped on the Inbox's card", .once)
     }
 
+    /// A request its screen shows only the end of says so, and the terminal is one tap away.
+    func testARequestWithoutItsBeginningSaysSo() async throws {
+        try launch(touch: true)
+        try await ask("/rotate cut")
+        let said = app.staticTexts["Part of this may be missing. Read it in the terminal before you answer."]
+        if !said.waitForExistence(timeout: 5) { try tap(request) }
+        guard said.waitForExistence(timeout: 10) else { throw Failure("the card says nothing of what's missing") }
+        attach("1-inbox")
+        try tap(app.buttons["Open Terminal"].firstMatch)
+        try await Task.sleep(for: .seconds(3))
+        attach("2-terminal")
+        // The app keeps a session on the side it was left on: back to its messages, for whoever opens it next.
+        try tap(app.buttons["Session menu"].firstMatch)
+        try tap(app.buttons["Messages"].firstMatch)
+        guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("it didn't go back to its messages") }
+    }
+
+    /// What a yes runs is in sight to its last word, or the card says there's more.
+    func testNoneOfACommandIsOutOfSightWithoutAWord() async throws {
+        try launch(touch: true)
+        for (asked, ends) in [("/rotate wide", "rm -rf ./keys/old"), ("/rotate tall", "rm -rf ./keys/old")] {
+            try await ask(asked)
+            let command = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '$ ' AND label CONTAINS %@", ends)).firstMatch
+            if !command.waitForExistence(timeout: 5) { try tap(request) }
+            guard command.waitForExistence(timeout: 10) else { throw Failure("\(asked): the card has no command") }
+            let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all'")).firstMatch
+            attach("\(asked.dropFirst(8))-1-inbox")
+            guard command.frame.minX >= 0, command.frame.maxX <= app.frame.width else { throw Failure("\(asked): it runs off the side, \(command.frame)") }
+            if asked == "/rotate tall" {
+                guard all.exists else { throw Failure("nothing says there's more") }
+                try tap(all)
+                guard app.buttons["Show less"].firstMatch.waitForExistence(timeout: 5) else { throw Failure("it didn't open") }
+                attach("tall-2-all")
+            } else {
+                guard !all.exists else { throw Failure("all of it is there, and it offers more") }
+            }
+            try tap(answer("No"))
+            guard try await host.waits(Self.session, false) else { throw Failure("\(asked): not answered") }
+        }
+    }
+
+    private func attach(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    // The host reads that a request is over off its agent's screen, a while after the answer: the
+    // card goes when the host has taken it, not then, and the first tap is the only one that's needed.
+
+    func testTheInboxCardGoesWhileTheHostStillSaysItWaits() async throws {
+        try launch(touch: true)
+        try await ask("/rotate stale")
+        if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
+        try await goesAtOnce("the Inbox's card", app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'rotate.sh'")).firstMatch)
+    }
+
+    func testTheConversationsCardGoesWhileTheHostStillSaysItWaits() async throws {
+        try launch(touch: true)
+        try await ask("/rotate stale")
+        try open()
+        try await goesAtOnce("the conversation's card", answer("Yes"))
+    }
+
+    private func goesAtOnce(_ what: String, _ card: XCUIElement) async throws {
+        guard card.waitForExistence(timeout: 10) else { throw Failure("\(what) isn't there") }
+        try tap(answer("Yes"))
+        let gone = card.waitForNonExistence(timeout: 3)
+        guard try await host.isWaiting(Self.session) else { throw Failure("the host knew already: this showed nothing") }
+        guard gone else { throw Failure("\(what) is still there") }
+        // It stays away, and nobody is told that it was answered.
+        try await Task.sleep(for: .seconds(2))
+        guard try await host.isWaiting(Self.session) else { throw Failure("the host knew already: this showed nothing") }
+        guard !card.exists else { throw Failure("\(what) came back") }
+        let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Couldn’t' OR label CONTAINS 'no longer waiting'")).firstMatch
+        guard !told.exists else { throw Failure("told: \(told.label)") }
+        try await answered("Yes on \(what)", .once)
+    }
+
     /// Two questions, one that takes one answer and one that takes several, then the check before they go.
     func testQuestionsInTheSession() async throws {
         try launch(touch: true)
@@ -155,9 +235,32 @@ final class AnswerUITests: XCTestCase {
         try await Task.sleep(for: .seconds(4))
         guard let now = try await host.asks(Self.session) else { throw Failure("\(place): the second tap answered the next request") }
         guard now.contains("revoke.sh") else { throw Failure("\(place): the first tap answered nothing") }
-        // One tap still answers it at once.
+        // One tap still answers it at once: it stands where the answered one stood.
         try tap(answer("Yes"))
         try await answered("the next request on \(place), after a moment", .once)
+    }
+
+    /// A request that comes up under a resting finger is in reach once the finger lifts: the
+    /// conversation waits with going to its end meanwhile, and a lift without a drag says nothing.
+    func testARequestUnderAFingerIsInReachOnceItLifts() async throws {
+        try launch(touch: true)
+        try open()
+        let host = host!, session = Self.session
+        let asking = Task.detached {
+            try await Task.sleep(for: .seconds(1))
+            try await host.send(session, ["/rotate"])
+        }
+        // Beside the words, where a long press has nothing to select.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.45)).press(forDuration: 6)
+        try await asking.value
+        let yes = answer("Yes")
+        guard try await host.waits(session, true) else { throw Failure("/rotate asked nothing") }
+        guard yes.waitForExistence(timeout: 10) else { throw Failure("the request is up, and its card isn't on screen") }
+        try await Task.sleep(for: .seconds(1))
+        let foot = app.textViews["composer"].frame.minY
+        guard yes.frame.maxY <= foot else { throw Failure("Yes ends at \(Int(yes.frame.maxY)), under the composer at \(Int(foot))") }
+        try tap(yes)
+        try await answered("Yes, after the finger lifted", .once)
     }
 
     // With a keyboard. XCUITest's Return and Esc never reach the app as key presses in a simulator

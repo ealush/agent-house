@@ -1,0 +1,137 @@
+import Foundation
+import Testing
+#if SWIFT_PACKAGE
+@testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
+
+// What a yes would run is what the dialog on the screen says, never the command the agent's hook
+// last heard of: a subagent asked while the main agent's finished `date; ls -la` was still in the
+// session's `detail`, and the card named that one.
+
+/// Claude Code 2.1.358's own dialogs (`apps/server/server/fixtures/permission`), as the host sends
+/// them: `now`, and as a host from before #1073 did, with the main agent's last command beside them.
+private struct Captured: Decodable, Sendable {
+    struct Sent: Decodable, Sendable {
+        let ask: AskDTO
+        let detail: String?
+        var parts: AskParts { AskParts(ask, detail: detail) }
+    }
+    let now: Sent
+    let before: Sent
+
+    static func all() throws -> [String: Captured] {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/permission-asks.json")
+        return try JSONDecoder().decode([String: Captured].self, from: Data(contentsOf: file))
+    }
+}
+
+private func words(_ text: String?) -> String? { text?.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+
+private let cleanUp = "sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && rm -rf scratch/old && echo cleaned"
+
+@Test func aCardNeverNamesACommandThatIsntOnTheScreen() throws {
+    let all = try Captured.all()
+    #expect(all.count == 12)
+    for (name, sent) in all {
+        for (host, one) in [("now", sent.now), ("before", sent.before)] {
+            let shown = [one.parts.command, one.parts.description, one.parts.approves, one.parts.context, one.parts.line, AskParts.line(one.ask, detail: one.detail)].compactMap { $0 }.joined(separator: "\n")
+            #expect(!shown.contains("date; ls"), "\(name), a host \(host)")
+        }
+    }
+}
+
+@Test(arguments: ["subagent-100x45", "subagent-49x37"])
+func aSubagentsCommandIsShownWhole(_ name: String) throws {
+    let sent = try #require(Captured.all()[name])
+    for one in [sent.now, sent.before] {
+        #expect(one.parts.kind == "Wants to run a command")
+        #expect(words(one.parts.command) == cleanUp)
+        #expect(words(one.parts.description) == "Run the specified sleep, copy, and cleanup command once From the general-purpose agent" || words(one.parts.description)?.contains("From the general-purpose agent") == true)
+        #expect(!one.parts.cut)
+        #expect(AskParts.line(one.ask, detail: one.detail).hasPrefix("Wants to run sleep 12; cd /home/me/code/billing && mkdir -p build/out"))
+    }
+}
+
+@Test(arguments: ["subagent-40x37", "subagent-80x18"])
+func whatClaudeSaysAboutACommandIsntPartOfIt(_ name: String) throws {
+    let sent = try #require(Captured.all()[name])
+    #expect(sent.now.parts.command == "echo demo > .git/info/note")
+    #expect(sent.now.parts.description?.contains("which is a sensitive file") == true)
+    // On 80 by 18 a line of the dialog is off the screen, and only the host of today counts them.
+    guard sent.before.ask.cut == false else { return }
+    #expect(sent.before.parts.command == "echo demo > .git/info/note")
+    #expect(sent.before.parts.description?.contains("From the general-purpose agent") == true)
+}
+
+@Test(arguments: ["subagent-49x20", "subagent-49x10", "subagent-49x8", "subagent-moved-49x10", "long-49x18"])
+func aRequestWithoutItsBeginningSaysSoAndNamesNoCommand(_ name: String) throws {
+    let sent = try #require(Captured.all()[name])
+    for one in [sent.now, sent.before] {
+        #expect(one.parts.cut, "\(name)")
+        #expect(one.parts.command == nil)
+        #expect(one.parts.approves?.isEmpty == false, "what is on the screen is shown")
+        #expect(one.parts.approves?.contains("scrolled off") == false, "the card says it its own way")
+        #expect(one.parts.line == AskParts.cutLine)
+        #expect(AskParts.line(one.ask, detail: one.detail) == AskParts.cutLine)
+    }
+}
+
+@Test func anEditIsShownAsOne() throws {
+    let sent = try #require(Captured.all()["edit-49x37"])
+    for one in [sent.now, sent.before] {
+        #expect(one.parts.kind == "Wants to use a tool")
+        #expect(one.parts.command == nil)
+        #expect(one.parts.approves == "Edit file\nREADME.md\n1 -# demo\n1 +# demo project")
+        #expect(one.parts.question == "Do you want to make this edit to README.md?")
+    }
+}
+
+private func ask(_ text: String, kind: AskDTO.Kind = .command, cut: Bool? = false) -> AskDTO {
+    AskDTO(kind: kind, text: text, questions: nil, options: [.init(key: "1", label: "Yes")], dialog: nil, cut: cut)
+}
+
+@Test func theHooksWordIsTakenOnlyForTheCommandOnTheScreen() {
+    let text = "Bash command\n  rm -rf /\n  Clean up\nDo you want to proceed?"
+    // Part of the hook's, and whole on the screen: the hook's is another command.
+    #expect(AskParts(ask(text), detail: "$ rm -rf /tmp/x").command == "rm -rf /")
+    // Its first word is on the screen, the rest isn't it.
+    let two = AskParts(ask("Bash command\n  ls\n  rm -rf ~/work\n  echo done\nDo you want to proceed?"), detail: "$ ls -la")
+    #expect(two.command == "ls\nrm -rf ~/work\necho done", "with nothing to say where it ends, all of it")
+    let part = AskParts(ask("Bash command\n  ls; rm -rf ~/work\nDo you want to proceed?"), detail: "$ ls")
+    #expect(part.command == "ls; rm -rf ~/work")
+    // A space more is another command.
+    #expect(AskParts(ask("Bash command\n  rm -rf / tmp/x\nDo you want to proceed?"), detail: "$ rm -rf /tmp/x").command == "rm -rf / tmp/x")
+    // The same one, broken by the window: the hook has the agent's own line breaks.
+    let wrapped = AskParts(ask("Bash command\n  cd x &&\n  make all\n  Build it\nDo you want to proceed?"), detail: "$ cd x && make all")
+    #expect(wrapped.command == "cd x && make all")
+    #expect(wrapped.description == "Build it")
+    // An older host doesn't say whether it cut the end off.
+    #expect(AskParts(ask("Bash command\npnpm test\nDo you want to proceed?", cut: nil), detail: "$ pnpm test --filter auth").command == "pnpm test --filter auth")
+    #expect(AskParts(ask("Bash command\npnpm test\nDo you want to proceed?", cut: nil), detail: "$ date; ls -la").command == "pnpm test")
+}
+
+/// Claude Code draws the rows after the first one space in; on the card they start where it does.
+@Test func aCommandsRowsLineUp() throws {
+    var seen = 0
+    for (name, one) in try Captured.all().flatMap({ name, captured in [(name, captured.now), (name + ", an older host", captured.before)] }) {
+        guard let command = one.parts.command, command.contains("\n") else { continue }
+        seen += 1
+        let rows = command.split(separator: "\n").dropFirst()
+        #expect(rows.contains { !$0.hasPrefix(" ") }, "\(name): \(command)")
+    }
+    #expect(seen > 0)
+    // Its own indents stay, less the hang.
+    let drawn = "Bash command\n  Rotate\n╌╌╌╌╌╌\n │ for host in a b\n │  do\n │    ./rotate.sh $host\n │  done\n╌╌╌╌╌╌\n Do you want to proceed?"
+    #expect(AskParts(ask(drawn.replacingOccurrences(of: "│", with: " "))).command == "for host in a b\ndo\n  ./rotate.sh $host\ndone")
+    let own = "./rotate.sh \\\n  --host a \\\n  --host b"
+    #expect(AskParts(ask("Bash command\n  ./rotate.sh \\\n    --host a \\\n    --host b\n Do you want to proceed?"), detail: "$ " + own).command == own)
+}
+
+@Test func aRequestNobodyCouldReadSaysThat() {
+    let parts = AskParts(ask("Needs your permission, for something ah can't read on its screen: look in the terminal before you answer.", kind: .tool, cut: true))
+    #expect(parts.unread && parts.cut)
+    #expect(parts.approves == nil, "it's the host's word, not the agent's")
+    #expect(parts.line == AskParts.cutLine)
+}

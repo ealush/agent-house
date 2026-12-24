@@ -1,0 +1,244 @@
+// A permission prompt end to end: the real hook, fed what Claude Code 2.1.358 sent it, over the
+// screens that version drew (server/fixtures/permission).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanup, http, sleep, startAh, until } from './helpers.ts';
+
+const path = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
+/** A screen's file: Claude Code's own, or one a test made of it. */
+const screen = (name: string) => name.startsWith('/') ? name : path(`../server/fixtures/permission/claude-2.1.358-${name}.txt`);
+const keys = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('KEY:')).map((l) => JSON.parse(l.slice(4))).join('') : '');
+/** As recorded: Claude Code's Notification names no agent and no call, whoever it's for. */
+const PROMPT = { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' };
+
+async function session(size: string, ...screens: string[]) {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const log = `${dir}/keys.log`;
+  const command = ['exec', process.execPath, path('./fixtures/drawn-dialog.js'), log, ...screens.map(screen)].join(' ');
+  // As it is set on a real host: at 1, a row that counts seconds would read as still between two of them.
+  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'] }] }, dir);
+  try {
+    const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } });
+    assert.equal(made.status, 201, made.body);
+    const { id, uid } = made.json();
+    const [x, y] = size.split('x');
+    ah.tmux('resize-window', '-t', id, '-x', x, '-y', y);
+    const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+    await until(async () => (await window())?.agent === 'claude', 15_000, 'agent detected');
+    const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
+    const env: NodeJS.ProcessEnv = { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane };
+    const hook = (payload: object) => {
+      const r = spawnSync(process.execPath, [path('../bin/ah-hook.js'), 'claude'], { input: JSON.stringify({ session_id: 'c1', cwd: '/home/me/code/billing', ...payload }), env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    return { ah, id, uid, log, window, hook, next: () => process.kill(Number(panePid), 'SIGUSR2') };
+  } catch (err) {
+    await cleanup(ah);
+    throw err;
+  }
+}
+
+/** The main agent starts one in the background, runs a harmless command itself, and stops. */
+function turn(hook: (payload: object) => void) {
+  const ls = { tool_name: 'Bash', tool_input: { command: 'date; ls -la' }, tool_use_id: 'toolu_01main' };
+  hook({ hook_event_name: 'UserPromptSubmit' });
+  hook({ hook_event_name: 'PreToolUse', ...ls });
+  hook({ hook_event_name: 'PostToolUse', ...ls });
+  hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'sleep 12; …' }, tool_use_id: 'toolu_02sub', agent_id: 'a5a5a851ee351839a', agent_type: 'general-purpose' });
+  hook({ hook_event_name: 'Stop' });
+}
+
+test("what a yes approves is the subagent's command on screen, not the main agent's finished one", async () => {
+  const { ah, uid, log, window, hook } = await session('100x45', 'subagent-100x45');
+  try {
+    turn(hook);
+    hook(PROMPT);
+    const w = await until(async () => {
+      const w = await window();
+      return w?.status === 'waiting' ? w : null;
+    }, 10_000, 'needs you');
+    assert.doesNotMatch(JSON.stringify([w.ask, w.detail]), /date; ls/);
+    assert.match(w.ask.text, /rm -rf\n/);
+    assert.match(w.detail, /^\$ sleep 12; cd /, 'what an installed app shows as the command');
+    assert.equal(w.answerable, true);
+    const yes = await http(ah, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve', prompt: w.askId } });
+    assert.equal(yes.status, 200, yes.body);
+    await until(() => keys(log) === '\r', 5000, 'answered');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a prompt taller than its pane says its beginning is missing, names no other command, and takes no message for a yes', async () => {
+  const { ah, uid, log, window, hook } = await session('49x10', 'subagent-49x10');
+  try {
+    turn(hook);
+    hook(PROMPT);
+    const w = await until(async () => {
+      const w = await window();
+      return w?.status === 'waiting' && w.ask?.cut ? w : null;
+    }, 10_000, 'cut');
+    assert.doesNotMatch(JSON.stringify([w.ask, w.detail]), /date; ls/);
+    assert.match(w.ask.text, /scrolled off/);
+    assert.equal(w.detail, null);
+    await sleep(2500);
+    assert.equal((await window()).status, 'waiting', 'a dialog clipped by its pane is still a dialog, quiet or not');
+    const sent = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'and then the docs' } });
+    assert.equal(sent.json().outcome, 'queued', sent.body);
+    await sleep(1500);
+    assert.equal(keys(log), '', "nothing typed: a message's Enter would have been a yes");
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+/** Asked, and shown to need you. */
+async function asked(s: Awaited<ReturnType<typeof session>>) {
+  turn(s.hook);
+  s.hook(PROMPT);
+  return until(async () => {
+    const w = await s.window();
+    return w?.status === 'waiting' && w.ask ? w : null;
+  }, 10_000, 'needs you');
+}
+
+test('a request answered in the terminal stops waiting, though the agent it was for works on', async () => {
+  const s = await session('100x45', 'subagent-100x45', 'answered-subagent-running-100x45');
+  try {
+    const w = await asked(s);
+    // Claude Code says nothing of a subagent's going on, and its row counts the seconds.
+    s.next();
+    await until(async () => (await s.window()).status !== 'waiting', 6000, 'no longer waiting, under a footer that never stands still');
+    assert.equal((await s.window()).ask, null);
+    for (const [what, body] of [['answer', { answer: 'approve', prompt: w.askId }], ['answer', { answer: 'approve' }], ['answer', { answer: 'deny' }], ['choose', { key: '1', prompt: w.askId }]] as const) {
+      const late = await http(s.ah, 'POST', `/api/sessions/${s.uid}/${what}`, { body });
+      assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], `${what}: ${late.body}`);
+    }
+    await sleep(300);
+    assert.equal(keys(s.log), '', 'nothing typed into the empty box');
+  } finally {
+    await cleanup(s.ah);
+  }
+});
+
+test('a message held by a request goes in once its dialog has gone, though the footer never stands still', async () => {
+  const s = await session('100x45', 'subagent-100x45', 'answered-subagent-running-100x45');
+  try {
+    const w = await asked(s);
+    const text = 'and then the docs';
+    const sent = await http(s.ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text } });
+    assert.equal(sent.json().outcome, 'queued', sent.body);
+    await sleep(2500);
+    assert.equal(keys(s.log), '', 'held while the dialog is up');
+    // Answered in the terminal: Claude Code's hook says nothing, and the subagent's row counts on.
+    s.next();
+    await until(() => s.ah.tmux('capture-pane', '-p', '-t', s.id).includes('check if the cleanup finished'), 5000, 'the input box is back');
+    const late = await http(s.ah, 'POST', `/api/sessions/${s.uid}/answer`, { body: { answer: 'approve', prompt: w.askId } });
+    assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], late.body);
+    const gone = Date.now();
+    await until(() => keys(s.log).includes(text), 10_000, 'the message typed in');
+    assert.ok(Date.now() - gone < 8000, 'within seconds');
+    assert.equal(keys(s.log).replaceAll(/\x1b\[20[01]~/g, '').trimStart().indexOf(text), 0, 'and nothing before it: Approve typed no key');
+  } finally {
+    await cleanup(s.ah);
+  }
+});
+
+test('a yes just after the dialog went types nothing', async () => {
+  const s = await session('100x45', 'subagent-100x45', 'answered-subagent-running-100x45');
+  try {
+    const w = await asked(s);
+    s.next();
+    await until(() => s.ah.tmux('capture-pane', '-p', '-t', s.id).includes('check if the cleanup finished'), 5000, 'the input box is back');
+    const late = await http(s.ah, 'POST', `/api/sessions/${s.uid}/answer`, { body: { answer: 'approve', prompt: w.askId } });
+    assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], late.body);
+    await sleep(300);
+    assert.equal(keys(s.log), '');
+  } finally {
+    await cleanup(s.ah);
+  }
+});
+
+test("the main agent's own request, approved, leaves it at work", async () => {
+  const s = await session('80x24', 'command-80x24', 'answered-main-running-80x24');
+  try {
+    s.hook({ hook_event_name: 'UserPromptSubmit' });
+    s.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'mkdir -p build/x && cp README.md build/x/' }, tool_use_id: 'toolu_01' });
+    s.hook(PROMPT);
+    const w = await until(async () => {
+      const w = await s.window();
+      return w?.status === 'waiting' ? w : null;
+    }, 10_000, 'needs you');
+    assert.equal(w.detail, '$ mkdir -p build/x && cp README.md build/x/');
+    s.next();
+    await until(async () => (await s.window()).status === 'busy', 6000, 'at work: its own row counts the turn');
+  } finally {
+    await cleanup(s.ah);
+  }
+});
+
+test('a request stays while its dialog is up, moving or still, whole or not', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  // Claude counts down in the dialog itself, in an unattended session.
+  const ticking = join(dir, 'ticking.txt');
+  writeFileSync(ticking, readFileSync(path('../server/fixtures/countdown/claude-auto-deny-49x37-0m30.txt'), 'utf8').replace('0:30', '{t}:30'));
+  // One that ah can't read: Claude Code's words another day.
+  const other = join(dir, 'other.txt');
+  writeFileSync(other, readFileSync(screen('subagent-49x37'), 'utf8').replace(/ [❯ ] \d\. /g, '   ').replace('Do you want to proceed?', 'Shall it?'));
+  const beds = await Promise.all([ticking, 'subagent-49x8', other].map((name) => session(name === 'subagent-49x8' ? '49x8' : '49x37', name)));
+  try {
+    const first = await Promise.all(beds.map(asked));
+    await sleep(6000);
+    const then = await Promise.all(beds.map((s) => s.window()));
+    assert.deepEqual(then.map((w) => w.status), ['waiting', 'waiting', 'waiting']);
+    assert.deepEqual(then.map((w) => w.askId), first.map((w) => w.askId), 'the same requests');
+    assert.deepEqual(then.map((w) => w.answerable), [true, true, false], 'one that was not read is answered in the terminal');
+    const late = await http(beds[2].ah, 'POST', `/api/sessions/${beds[2].uid}/answer`, { body: { answer: 'approve' } });
+    assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], late.body);
+    assert.equal(keys(beds[2].log), '');
+  } finally {
+    await Promise.all(beds.map((s) => cleanup(s.ah)));
+  }
+});
+
+test('the same words asked again are another request, and an old yes is not for it', async () => {
+  const s = await session('49x37', 'subagent-49x37');
+  try {
+    const w = await asked(s);
+    await sleep(1100);
+    s.hook(PROMPT);
+    const next = await until(async () => {
+      const now = await s.window();
+      return now.askId !== w.askId ? now : null;
+    }, 5000, 'another request');
+    assert.equal(next.ask.text, w.ask.text);
+    const late = await http(s.ah, 'POST', `/api/sessions/${s.uid}/answer`, { body: { answer: 'approve', prompt: w.askId } });
+    assert.deepEqual([late.status, late.json().code], [409, 'prompt_changed'], late.body);
+    assert.equal(keys(s.log), '');
+  } finally {
+    await cleanup(s.ah);
+  }
+});
+
+test('a message never answers a request, said by the hook or not yet, its rows on screen or not', async () => {
+  const beds = await Promise.all([session('49x37', 'subagent-49x37'), session('49x10', 'subagent-49x10')]);
+  try {
+    // Drawn, and its hook speaks six seconds later.
+    turn(beds[0].hook);
+    await until(async () => !['waiting', 'busy'].includes((await beds[0].window()).status), 10_000, 'the turn is over');
+    await asked(beds[1]);
+    for (const s of beds) {
+      const sent = await http(s.ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'and then the docs' } });
+      assert.equal(sent.json().outcome, 'queued', sent.body);
+    }
+    await sleep(2500);
+    assert.deepEqual(beds.map((s) => keys(s.log)), ['', ''], 'nothing typed: its Enter would have been a yes');
+  } finally {
+    await Promise.all(beds.map((s) => cleanup(s.ah)));
+  }
+});

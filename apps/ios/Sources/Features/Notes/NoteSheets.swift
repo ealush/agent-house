@@ -91,7 +91,7 @@ struct NoteSendSheet: View {
                         }
                     }
                 }
-                Section {
+                AhSection {
                     let all = destinations
                     if all.isEmpty {
                         Text(insert ? "No sessions running. Start one from the note instead." : "No sessions to send to. Start one from the note instead.")
@@ -119,7 +119,7 @@ struct NoteSendSheet: View {
                     Text(insert ? "The whole note goes into the box for you to edit and send. The note stays as it is." : "Sent as a message: in now if the agent is idle, queued if it’s working, resumed first if it ended. The note stays as it is.")
                 }
                 if !insert {
-                    Section {
+                    AhSection {
                         Toggle("Send as a Markdown File", isOn: $asFile)
                     } footer: {
                         Text("The agent gets the note as an attached .md file instead of a message.")
@@ -306,7 +306,7 @@ struct NoteSaveFileSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Where") {
+                AhSection("Where") {
                     let hosts = NoteProjects.hosts(scene)
                     if hosts.count > 1 {
                         Picker("Host", selection: Binding(get: { hostName }, set: { host = $0 == scene.hub?.hostname ? nil : $0; folder = "" })) {
@@ -334,7 +334,7 @@ struct NoteSaveFileSheet: View {
                         }
                     }
                 }
-                Section {
+                AhSection {
                     if let problem = problem {
                         Text(problem).foregroundStyle(theme.danger)
                     } else {
@@ -345,7 +345,7 @@ struct NoteSaveFileSheet: View {
                     Text("A copy of the note as it is now. Later changes to the note don’t change the file, and changes to the file don’t come back.")
                 }
                 if let past = note?.exports, !past.isEmpty {
-                    Section("Saved Before") {
+                    AhSection("Saved Before") {
                         ForEach(past.prefix(5), id: \.path) { e in
                             Button {
                                 host = e.host == scene.hub?.hostname ? nil : e.host
@@ -458,7 +458,7 @@ struct NoteProjectSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
+                AhSection {
                     row(title: "None", detail: "Listed with your other notes", chosen: current == nil) { choose(nil) }
                 } footer: {
                     Text("A note filed under a Space shows with its sessions and starts new sessions there. Nothing is written into the folder.")
@@ -467,7 +467,7 @@ struct NoteProjectSheet: View {
                     let isHub = host == scene.hub?.hostname
                     let known = NoteProjects.known(scene, host: isHub ? nil : host)
                     if !known.isEmpty {
-                        Section(host) {
+                        AhSection(host) {
                             ForEach(known, id: \.self) { path in
                                 let project = NoteProject(origin: scene.accountOrigin, host: host, path: path)
                                 row(title: project.name, detail: path, chosen: current?.host == host && current?.path == path) { choose(project) }
@@ -476,11 +476,11 @@ struct NoteProjectSheet: View {
                     }
                 }
                 if let current, !NoteProjects.known(scene, host: current.host == scene.hub?.hostname ? nil : current.host).contains(current.path) {
-                    Section("Now") {
+                    AhSection("Now") {
                         row(title: current.name, detail: "\(current.host) · \(current.path)", chosen: true) {}
                     }
                 }
-                Section("Another Folder") {
+                AhSection("Another Folder") {
                     TextField("/path/to/project", text: $custom)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()

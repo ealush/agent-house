@@ -58,7 +58,7 @@ private struct SubagentActiveDot: View {
 struct SubagentsSheet: View {
     let session: SessionModel
     let scene: SceneModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         let model = session.subagents
@@ -98,7 +98,7 @@ struct SubagentsSheet: View {
                 ContentUnavailableView("No Subagents Yet", systemImage: SubagentGlyph.symbol, description: Text(emptyWords))
             } else {
                 List {
-                    Section {
+                    AhSection {
                         ForEach(rows) { row in
                             SubagentRowView(row: row, offline: offline, model: model, open: { open(row.node) }, beside: scene.narrow ? nil : { beside(row.node) })
                         }

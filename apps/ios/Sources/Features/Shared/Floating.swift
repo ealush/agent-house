@@ -106,13 +106,18 @@ class GlassGroundView: UIView {
         isUserInteractionEnabled = false
         isAccessibilityElement = false
         cornerConfiguration = .capsule()
-        fill.frame = bounds.insetBy(dx: 1, dy: 1)
-        fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         fill.cornerConfiguration = .capsule()
         addSubview(fill)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The edge is what the fill leaves free all round. Laid out, not stretched along: glass that had no
+    /// size yet gave the fill two points too many, and it covered the edge on the right and below.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        fill.frame = CGRect(x: 1, y: 1, width: max(0, bounds.width - 2), height: max(0, bounds.height - 2))
+    }
 
     /// Onto the glass, under what stands on it.
     func lie(on glass: UIVisualEffectView) {

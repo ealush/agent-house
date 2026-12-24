@@ -269,8 +269,11 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined): { rule: str
   }
   const text = ask.text ?? '';
   if (ask.cut) return { rule: 'not_seen_whole', reason: "the beginning of what it asks about has scrolled off its screen, so it can't be checked: forward this prompt to the user instead" };
+  // As drawn, and as it was before the window broke it: at its spaces, and inside a word at any one of them.
+  const rows = text.split('\n').map((l) => l.trim());
+  const read = [text, rows.join(' '), ...rows.slice(1).map((_, i) => `${rows.slice(0, i + 1).join(' ')}${rows.slice(i + 1).join(' ')}`)];
   for (const { rule, re } of DANGEROUS_APPROVAL_RULES) {
-    if (re.test(text)) {
+    if (read.some((t) => re.test(t))) {
       return { rule, reason: `blocked by external guardrail (${rule}): forward this prompt to the user instead of auto-approving` };
     }
   }

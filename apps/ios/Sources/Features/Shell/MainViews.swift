@@ -188,7 +188,7 @@ struct MoreMenu: View {
                 Divider()
             }
             if settings {
-                Section(host.map { "Connected to \($0)" } ?? "") {
+                MenuSection(host.map { "Connected to \($0)" } ?? "") {
                     Button("Settings…", systemImage: "gearshape") { scene.perform("go-settings") }
                 }
             }
@@ -250,7 +250,7 @@ struct PageView: View {
     var body: some View {
         page
             .scrollContentBackground(.hidden)
-            .background(theme.page.ignoresSafeArea())
+            .background(theme.page(cards: scene.standsOnCards).ignoresSafeArea())
     }
 
     @ViewBuilder
@@ -287,8 +287,9 @@ struct PageView: View {
                                     LayerPage(scene: scene, model: review, route: target)
                                 }
                             }
+                            .environment(\.inboxCards, scene.standsOnCards)
                             .scrollContentBackground(.hidden)
-                            .background(theme.page.ignoresSafeArea())
+                            .background(theme.page(cards: scene.standsOnCards).ignoresSafeArea())
                         }
                 }
             }
