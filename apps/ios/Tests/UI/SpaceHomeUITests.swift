@@ -252,7 +252,10 @@ final class SpaceHomeUITests: XCTestCase {
         // Chief, and then them, with nothing to say all's well between.
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:'")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5), "the Space's sessions")
-        XCTAssertLessThan(first.frame.minY, app.windows.firstMatch.frame.height * 0.5, "the first session in the screen's top half")
+        // What waits for you stands before them, when something does: then that's what starts there.
+        let asks = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Needs you, '")).firstMatch
+        let top = asks.exists ? asks.frame.minY : first.frame.minY
+        XCTAssertLessThan(top, app.windows.firstMatch.frame.height * 0.5, "\(asks.exists ? "what needs you" : "the first session") in the screen's top half")
         XCTAssertFalse(app.staticTexts["All caught up"].exists, "no All caught up: the sections say it")
         keep(app, "chief-line")
 

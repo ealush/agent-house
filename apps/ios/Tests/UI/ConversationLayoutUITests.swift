@@ -157,7 +157,7 @@ final class ConversationLayoutUITests: XCTestCase {
         try await host.focus(Self.other, device: "Desk Mac")
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
         let row = app.buttons["session:\(Self.other)"].firstMatch
-        app.reach(row)
+        app.reach(row, unfolding: true)
         let said = expectation(for: NSPredicate(format: "label CONTAINS 'Open on Desk Mac'"), evaluatedWith: row)
         await fulfillment(of: [said], timeout: 15)
         keep("open-elsewhere")
@@ -1289,7 +1289,7 @@ final class ConversationLayoutUITests: XCTestCase {
     private func open(_ title: String, keepDraft: Bool = false) {
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
         let row = app.descendants(matching: .any).matching(identifier: "session:\(title)").firstMatch
-        app.reach(row)
+        app.reach(row, unfolding: true)
         // An iPad in portrait may have put its sidebar away behind the session.
         if !isPhone, !row.waitForExistence(timeout: 3), app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 15), "no session row for \(title)")
