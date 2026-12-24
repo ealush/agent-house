@@ -146,7 +146,11 @@ a whole has none, so GitHub doesn't get it on a file's lines.
 included; resolved ones arrive fixed). The comment's own bold heading is the
 title (else its first sentence), a P0–P3 badge the severity; the rest stays
 GitHub's markdown, each reply its own comment under who wrote it and when, with
-a link to the thread. A closed finding offers *Reply & resolve on GitHub*.
+a link to the thread. A closed finding offers *Reply & resolve on GitHub*. When GitHub can't be
+read, it says so (*Couldn't read GitHub's comments*, with why and *Try again*), never that there's
+nothing new. The same goes for a pull request opened by its number, a layer's checks (and
+rerunning the failed ones) and a description: what couldn't be read is said as that, with why, never as
+not a pull request, nothing failing or none.
 
 Everything from GitHub (these comments, a layer's description, the plan when
 it is the first PR's description) is shown as GitHub shows it: GFM and
@@ -196,7 +200,10 @@ none), a gate checks those layers too, the base gate reads *Lands in
 <trunk>*, and *Needs a restack* means the branch no longer sits on the one
 under it. A merge dialog says what lands and how. A layer's merge that goes through
 closes its dialog (a toast says *Merged #n*, and what needs a restack), so the next
-layer can be seen; one that doesn't keeps the dialog open, saying why.
+layer can be seen; one that doesn't keeps the dialog open, saying why. A stack merge GitHub is still
+running is never called failed because its status couldn't be read: only GitHub's word for it is a
+failure. After three failed reads in a row the layer says how it's going can't be read, and why, and
+ah goes on asking (and looks at the pull request itself, which says when it landed).
 
 **Merge the stack** (the merge order's button, the stack's and a layer's ···,
 and Up next once every layer is reviewed) merges bottom up in as few steps as

@@ -11657,6 +11657,9 @@ a:active {
     display: flex;
     align-items: center;
     justify-content: center;
+    /* Its whole height, or its margins take more than it gives: in a page that is a column (a review's
+       layer on a phone) it was squeezed once the page outgrew the screen, and all of it moved up. */
+    flex: none;
     height: 44px;
     margin: -28px -32px -16px;
     border-bottom: 1px solid var(--line);

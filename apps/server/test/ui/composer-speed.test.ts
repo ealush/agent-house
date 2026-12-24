@@ -11,6 +11,12 @@
 // has more such keys. So the 95th percentile is judged on the key's work, that wait left out; the
 // whole time is judged at its median (work put off into the wait shows there) and its slowest. Component counts come from a stand-in React DevTools hook
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
+// 4× CPU is a slower phone on a slower runner: over GitHub's a new line took 22 to 58 ms, and a plain
+// key 8 to 28. So a new line is judged against the plain keys typed just before it: what it would take
+// where they take what they usually do (USUAL_KEY), 32 to 56 ms in the same runs. What that catches, as
+// measured: a line made 1.7 times as slow, on 10 runners of 14; 1.6 times, on 6; 1.5 times, on 4. Nothing
+// slower was tried. A change that slows keys and lines alike doesn't show in it: the keys' own limits are
+// for that.
 // AH_COMPOSER_SPEED_OUT=<file> writes the numbers as JSON.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,6 +56,8 @@ const BUDGET = {
 };
 /** A phone at 4× CPU: what a mid-range phone feels. */
 const PHONE_BUDGET = { key: 50, keyMax: 100, componentsPerKey: 3, suggest: 200, chip: 120, paste: 120, attach: 250, grow: 66, longTask: 100 };
+/** A plain key on the phone, ms: the median of 25 runs on GitHub, where the phone's limits were set. */
+const USUAL_KEY = 18.8;
 /** Chips timed, each its own quote (the same one twice is one chip). */
 const CHIPS = 5;
 /** Never drawn by a keystroke: the conversation and the screen around the box. */
@@ -160,7 +168,8 @@ const HOOK = (count: boolean) => {
   addEventListener(
     'keydown',
     (e) => {
-      if (!st.armed) return;
+      // Shift is no key of its own: Shift+Enter is one line, not two.
+      if (!st.armed || e.key === 'Shift') return;
       // Handled once React has committed, in a microtask of the input event (its listener is below the window's).
       let handled = 0;
       let frame = 0;
@@ -297,6 +306,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   await page.waitForTimeout(300);
   const growing = await disarm(page);
   const grew = growing.keys.map((k) => k.ms);
+  assert.equal(grew.length, 7, 'seven lines, each timed once');
   await box.fill('');
   // @ and / lists.
   const at = await timed(page, 'at', uid).catch(() => NaN);
@@ -338,6 +348,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
     longTasks: typing.longTasks,
     growP50: r1(pct(grew, 50)),
     growMax: r1(Math.max(0, ...grew)),
+    ...(cpu > 1 ? { growUsual: r1((pct(grew, 50) * USUAL_KEY) / pct(keys, 50)) } : {}),
     growLongTasks: growing.longTasks,
     at: r1(at),
     slash: r1(slash),
@@ -359,7 +370,8 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   const wrong = drawn.filter((n) => NOT_PER_KEY.includes(n));
   assert.deepEqual(wrong, [], `${label}: typing drew ${wrong.join(', ')}`);
   assert.ok(Math.max(0, ...typing.longTasks, ...growing.longTasks) <= budget.longTask, `${label}: a long task while typing: ${[...typing.longTasks, ...growing.longTasks]}`);
-  assert.ok(numbers.growP50 <= budget.grow, `${label}: a new line to its frame, median ${numbers.growP50} ms > ${budget.grow}`);
+  const grow = numbers.growUsual ?? numbers.growP50;
+  assert.ok(grow <= budget.grow, `${label}: a new line to its frame, median ${grow} ms > ${budget.grow} (${numbers.growP50} ms here, where a key takes ${numbers.keyP50})`);
   assert.ok(numbers.at <= budget.suggest && numbers.slash <= budget.suggest, `${label}: lists took @ ${numbers.at} / ${numbers.slash} ms > ${budget.suggest}`);
   assert.ok(numbers.chip <= budget.chip, `${label}: a chip took ${numbers.chip} ms > ${budget.chip} (the median of ${numbers.chips.join(', ')})`);
   assert.ok(numbers.paste <= budget.paste, `${label}: 5,000 pasted characters took ${numbers.paste} ms > ${budget.paste}`);

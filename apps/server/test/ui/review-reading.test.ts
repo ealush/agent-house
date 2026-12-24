@@ -251,6 +251,56 @@ test("desktop: the reviewer's box takes a long paste as a chip, sent before the 
   await ctx.close();
 });
 
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const)
+  test(`${name}: comments that could not be read on GitHub are said as that, with why, and Try again brings them in`, { skip, timeout: 120_000 }, async () => {
+    await fetched(3);
+    const said = `Is this the whole guide? (${name})`;
+    host.gh((st) => {
+      st.threadsDown = true;
+      st.threads = [{ id: `PRRT_${name}`, isResolved: false, isOutdated: false, path: 'README.md', line: 1, startLine: null, comments: { nodes: [{ author: { login: 'sam' }, body: said, url: '', createdAt: '2026-11-27T10:00:00Z' }] } }];
+    });
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}/3`);
+    await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
+    if (name === 'phone') await page.getByRole('tab', { name: /^Overview/ }).tap();
+    else await page.getByRole('button', { name: 'Layer', exact: true }).click();
+    await page.getByRole(name === 'phone' ? 'button' : 'menuitem', { name: 'Bring in GitHub threads' }).click({ timeout: 10_000 });
+    const failed = page.locator('.toast', { hasText: "Couldn't read GitHub's comments" });
+    // (A read GitHub had trouble with is tried once more by the host, a moment later.)
+    await failed.waitFor({ timeout: 10_000 });
+    assert.match(await failed.innerText(), /GitHub had trouble answering \(HTTP 502\)/);
+    assert.equal(await page.getByText('No new threads on GitHub').count(), 0, 'a failure is not "none"');
+    if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, `${name}-import-failed.png`) }));
+    host.gh((st) => (st.threadsDown = false));
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await page.locator('.toast', { hasText: '1 thread from GitHub' }).waitFor({ timeout: 20_000 });
+    assert.equal(await failed.count(), 0, 'the failure is gone');
+    const { body } = await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}/findings`);
+    assert.ok(body.includes(said), 'it is among the findings');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const)
+  test(`${name}: checks that could not be read on GitHub are said as that, with why, and Try again reads them`, { skip, timeout: 120_000 }, async () => {
+    await fetched(3);
+    host.gh((st) => (st.checksDown = true));
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}/3`);
+    await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
+    if (name === 'phone') await page.getByRole('tab', { name: /^Overview/ }).tap();
+    await page.locator('button.glance-pill[aria-expanded]').first().click({ timeout: 10_000 });
+    const tray = page.locator('.checks-tray');
+    await tray.getByText("Couldn't read its checks.").waitFor({ timeout: 10_000 });
+    assert.match(await tray.innerText(), /GitHub had trouble answering \(HTTP 502\)/);
+    if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, `${name}-checks-failed.png`) }));
+    const head = ((await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json() as { layers: { pr: number; headSha: string }[] }).layers.find((l) => l.pr === 3)!.headSha;
+    host.gh((st) => Object.assign(st, { checksDown: false, checkRuns: { [head]: [{ id: 7, name: 'unit tests', status: 'completed', conclusion: 'success', html_url: 'https://github.com/me/proj/actions/runs/7/job/7' }] } }));
+    await tray.getByRole('button', { name: 'Try again' }).click();
+    await tray.getByText('unit tests').waitFor({ timeout: 10_000 });
+    assert.equal(await tray.getByText("Couldn't read its checks.").count(), 0);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('phone: resolving a GitHub thread asks what to reply, and a failed reply keeps what you wrote', { skip, timeout: 120_000 }, async () => {
   await fetched(3);
   host.gh((st) => {
@@ -369,6 +419,27 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
   const box = (await line.boundingBox())!;
   assert.ok(box.y > 0 && box.y + box.height < 844, `the line is on screen (${Math.round(box.y)})`);
   if (shots) await page.waitForTimeout(600).then(() => page.screenshot({ path: join(shots, 'phone-finding-jump.png') }));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a layer keeps its place as its page fills: nothing moves from under your finger', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
+  const tabs = page.getByRole('tablist', { name: 'Layer' });
+  // Where its header, tabs and what it waits on are, and whether the page is longer than the screen.
+  const at = () => page.evaluate(() => {
+    const top = (s: string) => Math.round(document.querySelector(s)?.getBoundingClientRect().top ?? NaN);
+    const scroller = document.querySelector('.review-stack')!;
+    return { head: top('.layer-head'), tabs: top('.layer.phone > .view-tabs'), scrolled: scroller.scrollTop, long: scroller.scrollHeight > scroller.clientHeight + 1 };
+  });
+  const short = await at();
+  assert.equal(short.long, false, 'a one-line change fits the screen');
+  await tabs.getByRole('tab', { name: /^Overview/ }).tap();
+  await until(async () => (await at()).long, 10_000, 'Overview longer than the screen');
+  assert.deepEqual(await at(), { ...short, long: true }, 'everything over it stays where it was');
+  assert.ok(short.head >= 0, `the header is on the screen whole: ${short.head}`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -20,8 +20,9 @@ private func said(_ seq: Int, paragraphs: Int) -> FeedBlock {
     return .agent(key: "m\(seq)", seq: seq, at: 0, items: [.part(key: "m\(seq).0", part: .text(text))])
 }
 
+/// A conversation in a window, no host behind it.
 @MainActor
-private struct Reader {
+struct Reader {
     let session: SessionModel
     let scene: SceneModel
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
