@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
@@ -188,6 +188,19 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     if (phone) assert.ok(asks.width > 280 && who.y >= asks.y + asks.height - 5, `the card's width, who asks under it: ${JSON.stringify([asks, who])}`);
     assert.deepEqual(whole.errors, []);
     await whole.ctx.close();
+
+    // A closed one between two open ones: as far from the card over it as from the one under it, and no hairline along a card.
+    const rows = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting', D: 'waiting' });
+    await rows.page.locator('.need-line', { hasText: 'C' }).click();
+    await rows.page.waitForFunction(() => document.querySelectorAll('.need-open').length === 2);
+    await rows.page.waitForTimeout(500);
+    const [over, row, under] = await Promise.all([rows.page.locator('.need-open').first(), rows.page.locator('.need-line').first(), rows.page.locator('.need-open').last()].map(async (l) => (await l.boundingBox())!));
+    const [air, below] = [row.y - over.y - over.height, under.y - row.y - row.height];
+    assert.ok(air >= 4 && Math.abs(air - below) < 1, `${air} over it, ${below} under it`);
+    const hairline = (l: Locator) => l.evaluate((el, phone) => { const s = getComputedStyle(el, phone ? undefined : '::after'); return s.content !== 'none' && s.borderBottomColor !== 'rgba(0, 0, 0, 0)'; }, phone);
+    assert.equal(await hairline(rows.page.locator('.need-line').first()), false, 'none along the card');
+    assert.equal(await hairline(rows.page.locator('.need-line').last()), true, 'one under a row that ends the list');
+    await rows.ctx.close();
 
     const wants = await open(browser, dist, size, { A: 'waiting' }, { choices: [{ key: '1', label: 'Yes' }, { key: '2', label: 'Yes, and always', description: 'For this folder' }, { key: '3', label: 'No' }] });
     await wants.page.locator('.need-open .ask-option').first().waitFor();

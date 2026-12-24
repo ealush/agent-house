@@ -656,6 +656,11 @@ button.pill {
 .requests .need-open + .need-open {
   margin-top: 12px;
 }
+/* A row has the same air to a card over it and one under it, and its hairline is for another row. */
+.requests .need-open + .need-line,
+.requests .need-line + .need-open {
+  margin-top: 4px;
+}
 /* The mark sits on the title's own line, with no plate round it. */
 .requests .card-head .chip {
   width: 24px;
@@ -890,6 +895,12 @@ a.card-title {
   position: absolute;
   inset: auto 10px -1px 42px;
   border-bottom: 1px solid var(--line);
+}
+.requests .need-line:has(+ .need-open) {
+  border-bottom-color: transparent;
+}
+.app:not(.narrow) .need-line:has(+ .need-open)::after {
+  content: none;
 }
 /* The marks hang before the headings' edge; the row's own ground reaches past them. */
 .app:not(.narrow) .mission-inbox :is(.inbox-lists .rows:not(.team-rows), .search-lists .rows) {
