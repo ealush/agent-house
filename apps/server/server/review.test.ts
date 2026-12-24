@@ -1020,6 +1020,97 @@ test('review: a stack merge GitHub is still running is watched until it lands or
   });
 });
 
+test("review: a stack merge that runs is never called failed because its status couldn't be read", async () => {
+  const t = await setup();
+  await t.setState((s) => {
+    Object.assign(s, { remote: t.w.remote, stacks: [{ number: 7, prs: [1, 2, 3] }], slow: true });
+  });
+  await withGh(t.w, async () => {
+    const svc = t.svc as unknown as { mergeWait: number; watch(): Promise<void> };
+    svc.mergeWait = 0;
+    const id = (await t.svc.create(t.w.local, { pr: 1 })).id;
+    await t.svc.sync(id, true);
+    const one = async (pr = 1) => (await t.svc.view(id, { autoSync: false })).layers.find((l) => l.pr === pr)!;
+    const says = async (pr = 1) => (await one(pr)).gates.find((g) => g.key === 'mergeable')?.detail;
+    const failures = () => t.alerts.filter((a) => /didn't merge/.test(a));
+    const set = (x: object) => t.setState((s) => void Object.assign(s, x));
+    await t.svc.approve(id, 1);
+    assert.equal((await t.svc.merge(id, 1)).waiting, 'github');
+
+    // One read fails, then two in a row: nothing is said, it is asked again.
+    await set({ statusDown: 2 });
+    await svc.watch();
+    await svc.watch();
+    assert.deepEqual([(await one()).needs, await says(), (await one()).mergeUnread], ['merging', 'GitHub is merging it', undefined]);
+    // An answer starts the count over: two more aren't four in a row.
+    await svc.watch();
+    await set({ statusDown: 2 });
+    await svc.watch();
+    await svc.watch();
+    assert.equal(await says(), 'GitHub is merging it', 'four failed, never three in a row');
+    await svc.watch();
+
+    // Three in a row: said, with why, and still merging however long it lasts.
+    await set({ statusDown: 8 });
+    for (let i = 0; i < 8; i++) {
+      await svc.watch();
+      const l = await one();
+      assert.deepEqual([l.state, l.needs], ['open', 'merging'], `after ${i + 1} failed reads`);
+      assert.equal(await says(), i < 2 ? 'GitHub is merging it' : "Can't read how its merge is going", `after ${i + 1} failed reads`);
+    }
+    assert.equal((await one()).mergeUnread, 'GitHub had trouble answering (HTTP 502)');
+    assert.deepEqual(failures(), [], 'nobody is told it failed');
+    // Answered again: back to plain merging, then it lands.
+    await svc.watch();
+    assert.deepEqual([await says(), (await one()).mergeUnread], ['GitHub is merging it', undefined]);
+    await set({ slow: false });
+    await svc.watch();
+    assert.equal((await one()).state, 'merged');
+    assert.deepEqual(failures(), []);
+
+    // Landed, and only the pull request itself says so: that's read too, and the watch is over.
+    await set({ slow: true });
+    await t.svc.approve(id, 2);
+    assert.equal((await t.svc.merge(id, 2, { outOfOrder: true })).waiting, 'github');
+    await t.setState((s) => {
+      Object.assign(s, { statusDown: 1000 });
+      s.prs.find((p) => p.number === 2)!.state = 'MERGED';
+    });
+    for (let i = 0; i < 4; i++) await svc.watch();
+    assert.equal((await one(2)).state, 'merged');
+    assert.equal((t.svc as unknown as { merging: Map<string, unknown> }).merging.size, 0);
+    assert.deepEqual(failures(), []);
+  });
+});
+
+test("review: a stack merge whose status can't be read while you wait is still running, and one that really fails is said once", async () => {
+  const t = await setup();
+  await t.setState((s) => {
+    Object.assign(s, { remote: t.w.remote, stacks: [{ number: 7, prs: [1, 2, 3] }], statusDown: 1 });
+  });
+  await withGh(t.w, async () => {
+    const svc = t.svc as unknown as { mergeWait: number; watch(): Promise<void> };
+    const id = (await t.svc.create(t.w.local, { pr: 1 })).id;
+    await t.svc.sync(id, true);
+    await t.svc.approve(id, 1);
+    // One failed read on the way: it lands all the same.
+    assert.deepEqual((await t.svc.merge(id, 1)).merged, [1]);
+    // GitHub doesn't answer at all: you aren't kept waiting, nor told it failed.
+    await t.setState((s) => void Object.assign(s, { statusDown: 1000 }));
+    await t.svc.approve(id, 2);
+    const r = await t.svc.merge(id, 2, { outOfOrder: true });
+    assert.deepEqual([r.merged, r.waiting], [[], 'github']);
+    const l = async () => (await t.svc.view(id, { autoSync: false })).layers.find((x) => x.pr === 2)!;
+    assert.deepEqual([(await l()).needs, (await l()).mergeUnread], ['merging', 'GitHub had trouble answering (HTTP 502)']);
+    // It answers, and the answer is that it failed: now it's said, once.
+    await t.setState((s) => void Object.assign(s, { statusDown: 0, mergeMode: 'fail' }));
+    await svc.watch();
+    await svc.watch();
+    assert.deepEqual([(await l()).state, (await l()).needs], ['open', '']);
+    assert.deepEqual(t.alerts.filter((a) => /didn't merge/.test(a)), ["#2 didn't merge"]);
+  });
+});
+
 test('review: a stack on GitHub is offered whole, and the review follows it', async () => {
   const t = await setup();
   await t.setState((s) => {

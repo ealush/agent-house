@@ -15,6 +15,7 @@ import {
   failedRunLog,
   GhError,
   GhSlowed,
+  GhUnread,
   ghImage,
   hasGhStack,
   inMergeQueue,
@@ -81,6 +82,10 @@ const NATIVE_STALE_S = 15;
 const SETTLE_S = 180;
 const MERGE_WAIT_MS = 90_000;
 const MERGE_POLL_MS = 1000;
+/** Failed reads of a running merge's status in a row before it's said that it can't be read. One or two are GitHub's hiccup. */
+const MERGE_UNREAD = 3;
+/** GitHub forgets a merge request after a day: nothing is left to ask about then. */
+const MERGE_KEEP_S = 86_400;
 /** How long "not a pull request" holds (it can become one: an issue never does, a new number may). A PR stays one. */
 const NOT_PULL_KEEP_S = 600;
 
@@ -183,6 +188,8 @@ export type LayerView = {
   mergeable: string | null;
   checks: Checks;
   needs: string;
+  /** GitHub was asked to merge it and can't be read about it: why. Not that the merge failed. */
+  mergeUnread?: string;
   status: LayerStatus;
   approved: boolean;
   /** Reviewed revision has the same patch as the current one (maybe on new commits). */
@@ -403,7 +410,7 @@ export class ReviewService {
   private nativeFrom = new Map<string, number>();
   private nativeAsked = 0;
   /** Stack merges GitHub is still running, by `stackId:pr` of the PR asked for. */
-  private merging = new Map<string, { stackId: string; root: string; repo: string; pr: number; prs: number[]; uuid: string }>();
+  private merging = new Map<string, { stackId: string; root: string; repo: string; pr: number; prs: number[]; uuid: string; at: number; unread: number; why: string }>();
   /** When ah last merged in a stack: GitHub's retarget and rebase of the rest follow it. */
   private settle = new Map<string, number>();
   private ghStackTool: boolean | null = null;
@@ -487,6 +494,12 @@ export class ReviewService {
 
   private mergingOf(stackId: string, pr: number) {
     return [...this.merging.values()].find((m) => m.stackId === stackId && m.prs.includes(pr)) ?? null;
+  }
+
+  /** Why GitHub can't be read about the merge a layer is in, once that's worth saying. */
+  private mergeUnread(stackId: string, pr: number): string | undefined {
+    const m = this.mergingOf(stackId, pr);
+    return m && m.unread >= MERGE_UNREAD ? m.why : undefined;
   }
 
   /** Checkouts known to clone a repository, or not: "root\0owner/name" → yes or no. */
@@ -1202,7 +1215,7 @@ export class ReviewService {
       this.db.reviewDecision.findMany({ where: { stackId: id }, orderBy: { id: 'asc' } }),
       this.deps.sessions(),
     ]);
-    return buildStackView(s, { layers, revs, findings, dispatches, decisions }, { sessions, natives: this.native.get(s.repoRoot)?.stacks ?? [], methods: this.methods.get(s.repoRoot) ?? ['merge'], syncing: this.syncs.has(id) });
+    return buildStackView(s, { layers, revs, findings, dispatches, decisions }, { sessions, natives: this.native.get(s.repoRoot)?.stacks ?? [], methods: this.methods.get(s.repoRoot) ?? ['merge'], syncing: this.syncs.has(id), mergeUnread: (pr) => this.mergeUnread(id, pr) });
   }
 
   async update(id: string, patch: { title?: string; planPath?: string | null; mergeMethod?: string; order?: number[]; ownerUid?: string | null; originUid?: string | null; state?: string }): Promise<StackView> {
@@ -2298,10 +2311,21 @@ export class ReviewService {
   private async mergeNative(s: ReviewStack, v: StackView, l: LayerView, head: string): Promise<MergeOutcome> {
     const prs = [...v.layers.filter((x) => x.ghStack === l.ghStack && x.ghPos! < l.ghPos! && x.state === 'open').map((x) => x.pr), l.pr];
     let r: MergeRequest = await this.gh(() => requestMerge(s.repoRoot, s.repo, l.pr, s.mergeMethod as MergeMethod, head));
-    for (const until = Date.now() + this.mergeWait; r.status === 'pending' && r.uuid && Date.now() < until; ) {
+    let unread = 0;
+    let why = '';
+    // It's asked for by now, so a read that fails says nothing of it: after a few in a row the
+    // merge is left to watchMerges rather than keeping you waiting.
+    for (const until = Date.now() + this.mergeWait; r.status === 'pending' && r.uuid && unread < MERGE_UNREAD && Date.now() < until; ) {
       await new Promise((res) => setTimeout(res, MERGE_POLL_MS));
       const uuid = r.uuid;
-      r = (await this.gh(() => mergeStatus(s.repoRoot, s.repo, l.pr, uuid))) ?? { ...r, uuid: null };
+      try {
+        r = (await mergeStatus(s.repoRoot, s.repo, l.pr, uuid)) ?? { ...r, uuid: null };
+        unread = 0;
+      } catch (err) {
+        if (!(err instanceof GhUnread || err instanceof GhSlowed)) throw err instanceof GhError ? new ReviewError(502, err.message) : err;
+        unread++;
+        why = err.message;
+      }
     }
     this.settle.set(s.id, now());
     let moved = { retargeted: [] as number[], restack: [] as number[] };
@@ -2311,7 +2335,7 @@ export class ReviewService {
       const heads = new Set(v.layers.filter((x) => prs.includes(x.pr)).map((x) => x.headRef));
       moved = await this.retargetOnto(s, v.layers.filter((x) => x.state === 'open' && !prs.includes(x.pr) && heads.has(x.baseRef) && x.ghStack !== l.ghStack));
     } else {
-      if (r.status === 'pending' && r.uuid) this.merging.set(`${s.id}:${l.pr}`, { stackId: s.id, root: s.repoRoot, repo: s.repo, pr: l.pr, prs, uuid: r.uuid });
+      if (r.status === 'pending' && r.uuid) this.merging.set(`${s.id}:${l.pr}`, { stackId: s.id, root: s.repoRoot, repo: s.repo, pr: l.pr, prs, uuid: r.uuid, at: now(), unread, why });
       await this.db.reviewLayer.updateMany({ where: { stackId: s.id, pr: { in: prs } }, data: { needs: r.status === 'enqueued' ? 'queued' : 'merging' } });
     }
     await this.sync(s.id, true).catch(() => {});
@@ -2326,11 +2350,23 @@ export class ReviewService {
       let failed: string | null = null;
       try {
         r = await mergeStatus(m.root, m.repo, m.pr, m.uuid);
+        m.unread = 0;
       } catch (err) {
         // Not asked (GitHub has this host slowed down) says nothing of the merge: looked at again once it may.
         if (!(err instanceof GhError) || err instanceof GhSlowed) continue;
         r = null;
-        failed = err.message;
+        if (err instanceof GhUnread) {
+          // Nor does a read that failed. It's asked again, and now and then the pull request itself
+          // is looked at: it says so when the merge landed.
+          m.why = err.message;
+          m.unread++;
+          if (now() - m.at < MERGE_KEEP_S) {
+            if (m.unread % MERGE_UNREAD) continue;
+            await this.sync(m.stackId, true).catch(() => {});
+            const l = await this.db.reviewLayer.findUnique({ where: { stackId_pr: { stackId: m.stackId, pr: m.pr } } });
+            if (l?.state === 'open' || l?.state === 'skipped') continue;
+          }
+        } else failed = err.message;
       }
       if (r?.status === 'pending') continue;
       this.merging.delete(key);

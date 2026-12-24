@@ -133,6 +133,8 @@ else if (a[0] === 'api' && a[1] === '--include') {
   }
   if (parts[3] === 'pulls' && parts[5] === 'merge-async' && parts[6]) {
     if (!st.pending || st.pending.uuid !== parts[6]) http(404, { message: 'Not Found' });
+    // st.statusDown: how many reads of a running merge fail before one is answered; the merge itself goes on.
+    if (st.statusDown > 0) { st.statusDown--; save(); http(502, { message: 'Bad Gateway' }); }
     if (st.slow) http(200, { status: 'pending', details: { message: 'Merge request is in progress.', uuid: st.pending.uuid } });
     const n = st.pending.n; st.pending = null;
     if (st.mergeMode === 'enqueue') { const s = stackOf(n); st.queued = s.prs.slice(0, s.prs.indexOf(n) + 1).filter((x) => pr(x).state === 'OPEN'); save(); http(200, { status: 'enqueued', details: { message: 'Pull request was added to the merge queue.' } }); }

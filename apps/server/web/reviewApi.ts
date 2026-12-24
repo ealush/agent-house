@@ -93,6 +93,8 @@ export type Layer = {
   mergeable: string | null;
   checks: Checks;
   needs: string;
+  /** GitHub was asked to merge it and can't be read about it: why. Not that the merge failed. */
+  mergeUnread?: string;
   status: LayerStatus;
   approved: boolean;
   samePatch: boolean;

@@ -15,6 +15,8 @@ const GH_TIMEOUT_MS = 30_000;
 export class GhError extends Error {}
 /** Not asked: GitHub has this host slowed down (server/githubLimit.ts). Says nothing of what was asked about. */
 export class GhSlowed extends GhError {}
+/** Asked, and no answer came to what was asked. Says nothing of it either. */
+export class GhUnread extends GhError {}
 
 const opts = (root: string, timeout: number) => ({
   cwd: root,
@@ -328,11 +330,20 @@ export async function requestMerge(root: string, repo: string, n: number, method
   return mergeReply(r, `#${n}`);
 }
 
-/** Where a merge request stands; null once GitHub forgot it (after a day). Throws GitHub's reason when it failed. */
+/**
+ * Where a merge request stands; null once GitHub forgot it (after a day). Throws GitHub's reason
+ * when it says the merge failed, and GhUnread (or GhSlowed) when it said nothing of it: a merge
+ * goes on whether or not its status can be read.
+ */
 export async function mergeStatus(root: string, repo: string, n: number, uuid: string): Promise<MergeRequest | null> {
   if (!/^[\w-]{8,64}$/.test(uuid)) throw new GhError('invalid merge request id');
-  const r = await ghApi(root, [`repos/${repo}/pulls/${n}/merge-async/${uuid}`]);
+  const r = await ghApi(root, [`repos/${repo}/pulls/${n}/merge-async/${uuid}`]).catch((err) => {
+    throw err instanceof GhSlowed || !(err instanceof GhError) ? err : new GhUnread(err.message);
+  });
   if (r.status === 404) return null;
+  const said = r.body && !Array.isArray(r.body) ? r.body : {};
+  if (said.status !== 'failed' && (r.status < 200 || r.status >= 300))
+    throw new GhUnread(r.status >= 500 || typeof said.message !== 'string' ? `GitHub had trouble answering (HTTP ${r.status})` : said.message);
   return mergeReply(r, `#${n}`);
 }
 
