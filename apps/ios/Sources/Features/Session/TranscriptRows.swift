@@ -702,6 +702,7 @@ struct ToolRowView: View {
     let view: ToolPresentation
     @State private var open: Bool
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @Environment(\.openSubagent) private var openSubagent
@@ -750,18 +751,20 @@ struct ToolRowView: View {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     statusMark
-                    Text(view.label).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text2)
-                    Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
-                    if !MacCheck.on { Spacer(minLength: 0) }
-                    // Done is its mark; how long it took is with the details.
-                    if let said {
-                        Text(said)
-                            .font(.ah(.caption))
-                            .foregroundStyle(view.status == .awaiting ? theme.accent : theme.muted)
-                            .lineLimit(1)
-                            .fixedSize()
+                    if typeSize.isAccessibilitySize {
+                        // Under one another: side by side, how it went left no room for what it was.
+                        VStack(alignment: .leading, spacing: 0) {
+                            label
+                            summary
+                            status
+                        }
+                        Spacer(minLength: 0)
+                    } else {
+                        label
+                        summary
+                        if !MacCheck.on { Spacer(minLength: 0) }
+                        status
                     }
-                    if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                     Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open && opens == nil ? 90 : 0))
                     if MacCheck.on { Spacer(minLength: 0) }
                 }
@@ -793,6 +796,23 @@ struct ToolRowView: View {
         }
         // The details fold up under the row: unclipped, they slid up over it as it closed.
         .clipped()
+    }
+
+    private var label: some View {
+        Text(view.label).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text2)
+    }
+
+    private var summary: some View {
+        Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
+    }
+
+    /// Done is its mark; how long it took is with the details.
+    @ViewBuilder
+    private var status: some View {
+        if let said {
+            Text(said).font(.ah(.caption)).foregroundStyle(view.status == .awaiting ? theme.accent : theme.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 1).fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+        }
+        if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
     }
 
     /// The row's state as a shape of its own: a green check done, a cyan ring running, pink waiting on you, red
