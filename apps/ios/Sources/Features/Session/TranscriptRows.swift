@@ -574,7 +574,8 @@ private struct PartView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "brain").foregroundStyle(theme.faint)
-                            Text("Thinking").foregroundStyle(theme.muted)
+                            // Whole at any text size: what it thought gives way, not the word.
+                            Text("Thinking").foregroundStyle(theme.muted).lineLimit(1).layoutPriority(1)
                             if !showReasoning {
                                 Text(text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
                                     .foregroundStyle(theme.faint)
@@ -620,6 +621,7 @@ private struct ToolGroupView: View {
     let session: SessionModel
     let stepsHidden: Bool
     @State private var unfolded: Set<String> = []
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
 
@@ -645,7 +647,7 @@ private struct ToolGroupView: View {
                         rows([call], awaiting, turnLive, results)
                     case .finished(let calls):
                         fold(step.id, ToolGroupSummary.said(calls), running: false, failed: false)
-                        if unfolded.contains(step.id) { rows(calls, awaiting, turnLive, results).padding(.leading, 22) }
+                        if unfolded.contains(step.id) { rows(calls, awaiting, turnLive, results).padding(.leading, StepMark.column(scale) + 8) }
                     }
                 }
             }
@@ -661,10 +663,10 @@ private struct ToolGroupView: View {
             HStack(spacing: 8) {
                 Group {
                     if running { ProgressView().controlSize(.mini) } else {
-                        Image(systemName: failed ? "xmark" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(failed ? theme.danger : theme.faint)
+                        Image(systemName: failed ? "xmark" : "checkmark").font(.system(size: StepMark.side(9, scale), weight: .bold)).foregroundStyle(failed ? theme.danger : theme.faint)
                     }
                 }
-                .frame(width: 14)
+                .frame(width: StepMark.column(scale))
                 Text(words).lineLimit(1)
                 Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
                 Spacer(minLength: 0)
@@ -688,10 +690,18 @@ private struct ToolGroupView: View {
     }
 }
 
+/// The small mark before a step's words, growing with them as an agent's mark does.
+private enum StepMark {
+    static func side(_ size: CGFloat, _ scale: CGFloat) -> CGFloat { AgentMark.side(size, scale: scale) }
+    /// What it stands in: the words after it, and what unfolds under them, start 8 past it.
+    static func column(_ scale: CGFloat) -> CGFloat { side(14, scale) }
+}
+
 /// One tool call: what the agent did, its one-line summary, status, and the details on tap.
 struct ToolRowView: View {
     let view: ToolPresentation
     @State private var open: Bool
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @Environment(\.openSubagent) private var openSubagent
@@ -777,7 +787,7 @@ struct ToolRowView: View {
                         Text(state).font(.ah(.caption)).foregroundStyle(theme.faint)
                     }
                 }
-                .padding(.leading, 22)
+                .padding(.leading, StepMark.column(scale) + 8)
                 .padding(.bottom, 10)
             }
         }
@@ -796,12 +806,12 @@ struct ToolRowView: View {
             case .stopped: Circle().strokeBorder(theme.faint, lineWidth: 1.5)
             // Failed has a shape of its own: red against green is the pair color blindness
             // takes away.
-            case .error: Image(systemName: "xmark").font(.system(size: 7, weight: .black)).foregroundStyle(theme.danger).frame(width: 8, height: 8)
-            case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(theme.faint)
+            case .error: Image(systemName: "xmark").font(.system(size: StepMark.side(7, scale), weight: .black)).foregroundStyle(theme.danger).frame(width: StepMark.side(8, scale), height: StepMark.side(8, scale))
+            case .done: Image(systemName: "checkmark").font(.system(size: StepMark.side(9, scale), weight: .bold)).foregroundStyle(theme.faint)
             }
         }
-        .frame(width: 8, height: 8)
-        .frame(width: 14)
+        .frame(width: StepMark.side(8, scale), height: StepMark.side(8, scale))
+        .frame(width: StepMark.column(scale))
     }
 }
 
