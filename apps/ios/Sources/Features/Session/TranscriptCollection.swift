@@ -420,6 +420,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// began, so one that never reported its end can't hold the transcript still for good.
     private var scrolling: Date?
     private var placing = false
+    /// Waiting for a finger to lift (`placeOnceLifted`).
+    private var lifting: Task<Void, Never>?
     /// A snapshot going in: the collection view moving the view meanwhile isn't anyone scrolling.
     private var applying = false
     /// The block the keyboard is on, reading back message by message (↑↓ or k/j).
@@ -726,8 +728,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         collectionView.keyboardDismissMode = scene.hardwareKeyboard ? .none : .interactive
         if let index = browsing, index >= new.blocks.count { browsing = new.blocks.indices.last }
 
-        // Reading back, the anchor is where the finger left the view (a page may go in above).
-        if collectionView.isTracking || collectionView.isDecelerating { readAnchor() }
+        // Reading back, the anchor is where the finger left the view (a page may go in above). Only
+        // a finger that moves it reads: under one that rests, what came in since put the end out of
+        // reach, and the conversation took that for reading further up.
+        if collectionView.isDragging || collectionView.isDecelerating { readAnchor() }
         // A page going in above as a fling bounces off the top: the bounce would carry on from
         // where the page puts the view, back down a step. There's more above now; it stops.
         let prepended = !old.blocks.isEmpty && new.blocks.first?.id != old.blocks.first?.id
@@ -953,7 +957,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // A scroll of ours that never said it ended (taken over by another) has.
         if let since = scrolling, Date.now.timeIntervalSince(since) > 1.5 { scrolling = nil }
         if scrolling != nil, !force { return }
-        if collectionView.isTracking || collectionView.isDecelerating, anchor == .end { return }
+        if collectionView.isTracking || collectionView.isDecelerating, anchor == .end { return placeOnceLifted() }
         let target = target(placement)
         if abs(collectionView.contentOffset.y - target) > 0.5 {
             collectionView.contentOffset.y = target
@@ -965,6 +969,17 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         #if DEBUG
         placed?()
         #endif
+    }
+
+    /// A finger resting on it (a tap, a long press) lifts without a drag, and nothing says so: the
+    /// end, which waited for it, is gone to then. A drag or a fling says when it's done (`settled`).
+    private func placeOnceLifted() {
+        guard collectionView.isTracking, lifting == nil else { return }
+        lifting = Task { [weak self] in
+            while self?.collectionView.isTracking == true { try? await Task.sleep(for: .milliseconds(50)) }
+            self?.lifting = nil
+            self?.place()
+        }
     }
 
     /// The anchor from where the view is: the end if it's within reach, else the first row whose
@@ -1201,7 +1216,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // the anchor is where they've taken it. Not anything else that moves the view (turning
         // the screen, a pane resized), which isn't reading anywhere.
         // A selection's drag by the edge, too (`WideSelection`): what it reached stays in view.
-        let someone = scrollView.isTracking || scrollView.isDecelerating || UIAccessibility.isVoiceOverRunning || WideSelection.autoscrolling
+        let someone = scrollView.isDragging || scrollView.isDecelerating || UIAccessibility.isVoiceOverRunning || WideSelection.autoscrolling
         if someone, !placing, !applying, scrolling == nil, !collectionView.laying { readAnchor() }
         if nearTop, content.hasOlder, scrollView.isTracking || scrollView.isDecelerating { loadOlder() }
     }
