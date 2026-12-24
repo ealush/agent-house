@@ -212,7 +212,7 @@
   padding: 7px 11px 8px;
   border-radius: var(--corner-block);
   border: 1px dashed var(--line-2);
-  background: color-mix(in srgb, var(--raised) 45%, transparent);
+  background: var(--raised);
   overflow-wrap: anywhere;
 }
 

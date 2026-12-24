@@ -1,0 +1,173 @@
+// What a phone's screens stand on (docs/spec/11-design-system.md DS-4): lists on the ground, what
+// you read or write (a conversation, a note, New session) on the surface, one tone from the status
+// bar to the home indicator; and what lies on it (your bubble, code, another session's card) in a
+// tone of its own. Read from painted pixels, light and dark. AH_UI_SHOTS=<dir> saves screenshots.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { build } from 'vite';
+import { readPixels } from './paint.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
+const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable']
+  .find((p): p is string => !!p && existsSync(p));
+const skip = executablePath ? false : 'no Chromium';
+const SHOTS = process.env.AH_UI_SHOTS;
+const SIZE = { width: 390, height: 844 };
+
+let browser: Browser;
+let dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : '';
+
+before(async () => {
+  if (skip) return;
+  if (!dist) {
+    dist = mkdtempSync(join(tmpdir(), 'ah-reading-ground-'));
+    await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+  }
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  browser = await chromium.launch({ executablePath });
+});
+
+after(async () => {
+  await browser?.close();
+  if (dist && !process.env.AH_UI_DIST) rmSync(dist, { recursive: true, force: true });
+});
+
+const now = Math.floor(Date.now() / 1000);
+const state = fixture('state');
+const base = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'idle', cwd: '/home/me/code/orbit', project: 'orbit', projectPath: '/home/me/code/orbit', branch: 'login-redirect', worktree: false, activity: now - 60, createdAt: now - 4000, contentAt: now - 60 };
+const chat = { ...base, uid: 'a1b2c3d4', harnessId: 'a1b2c3d4', id: '@1', name: 'login', title: 'Fix the login redirect' };
+const worker = { ...base, uid: 'b2c3d4e5', harnessId: 'b2c3d4e5', id: '@2', name: 'tests', title: 'Tests for the redirect' };
+state.windows = [chat, worker];
+state.history = [];
+state.notes = { cursor: 1, count: 1 };
+const note = { id: '7b0c2f52-6f0f-4c42-9a55-0d6f6f0c1a11', title: 'Release plan', markdown: '# Release plan\n\n- cut the branch\n- write the notes\n\nShip on Thursday if the redirect holds.', revision: 1, cursor: 1, deleted: false, project: null, exports: [], sessions: [], createdAt: now - 9000, updatedAt: now - 600 };
+const said = (seq: number, role: 'user' | 'assistant', text: string, from?: object) => ({ seq, id: String(seq), role, step: 'message', at: now - 600 + seq * 20, parts: [{ type: 'text', text }], ...(from ? { from } : {}) });
+const feed = {
+  type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false,
+  entries: [
+    said(1, 'user', 'After signing in I land on the home page. It should take me back where I was.'),
+    said(2, 'assistant', 'The address is lost in `signIn()`: it always goes to `/`. I keep it now and go back to it.\n\n```ts\nconst next = safePath(query.next);\nredirect(next ?? "/");\n```\n\nAn address on another site is refused, so a link can\'t send you away.'),
+    said(3, 'user', 'All 24 tests pass, with two new ones for addresses on other sites.', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
+    said(4, 'assistant', 'Both cases are covered. It is ready for you to look at.'),
+  ],
+};
+
+async function phone(theme: 'light' | 'dark') {
+  const ctx = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: theme, serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(({ state, feed, theme }) => {
+    localStorage.setItem('ah.view', 'gui');
+    localStorage.setItem('ah.theme', theme);
+    class Events extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      constructor(url: string) {
+        super();
+        const transcript = url.includes('/feed/');
+        setTimeout(() => {
+          this.dispatchEvent(new Event('open'));
+          this.dispatchEvent(new MessageEvent(transcript ? 'snapshot' : 'state', { data: JSON.stringify(transcript ? feed : state) }));
+        }, 30);
+      }
+      close() { this.readyState = 2; }
+    }
+    window.EventSource = Events as unknown as typeof EventSource;
+  }, { state, feed, theme });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'ah.test') return route.abort();
+    const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (existsSync(path)) return route.fulfill({ path });
+    const api = url.pathname;
+    const json = /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) ? [] : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/state') ? state :
+      api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') :
+      api === '/api/notes' ? { notes: [note], cursor: 1, more: false } : api === '/api/prompts' ? [] : api.endsWith('/prompts') ? { prompts: [] } :
+      api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {};
+    return route.fulfill({ json });
+  });
+  await page.goto('https://ah.test/');
+  await page.locator('.rows .row', { hasText: chat.title }).waitFor();
+  return { ctx, page, errors };
+}
+
+/** What moves by the clock has stopped (a scroll-driven animation never does, nor a spinner). */
+const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity), null, { timeout: 5000 });
+
+/** A colour of the theme, as it's painted. */
+const tone = (page: Page, name: string) => page.evaluate((name) => {
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name);
+  ctx.fillRect(0, 0, 1, 1);
+  return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+}, name);
+
+const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
+
+/** The screen's left edge from top to bottom, and what lies outside the app's box, all one tone. */
+async function standsOn(page: Page, name: '--bg' | '--surface', where: string) {
+  await settled(page);
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where.replaceAll(' ', '-')}-${await page.evaluate(() => document.documentElement.dataset.theme)}.png`) });
+  const want = await tone(page, name);
+  const ys = [3, 24, 200, 420, 640, 800, 841];
+  const got = await readPixels(page, ys.map((y) => ({ x: 2, y })));
+  for (const [i, y] of ys.entries()) assert.ok(near(got[i], want), `${where}: ${got[i]} at ${y} px down is ${name} (${want})`);
+  // Behind a phone's status bar and home indicator is the document; Android colours its own bar by the meta.
+  const outside = await page.evaluate(() => {
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const read = (c: string) => { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    return { html: read(getComputedStyle(document.documentElement).backgroundColor), root: read(getComputedStyle(document.getElementById('root')!).backgroundColor), bar: read(document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content) };
+  });
+  for (const [part, color] of Object.entries(outside)) assert.ok(near(color, want), `${where}: ${part} is ${name} too (${color}, want ${want})`);
+}
+
+const light = (c: number[]) => { const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`phone, ${theme}: lists stand on the ground; a conversation, a note and New session on the surface`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await phone(theme);
+    await standsOn(page, '--bg', 'inbox');
+
+    await page.locator('.rows .row', { hasText: chat.title }).tap();
+    await page.locator('.gui .msg.from').waitFor();
+    await page.locator('.gui .code-snippet, .gui .md pre').first().waitFor();
+    await standsOn(page, '--surface', 'conversation');
+    const surface = await tone(page, '--surface');
+    // Your words, code and another session's card, a point inside each clear of its text.
+    for (const [what, selector] of [['your bubble', '.msg.user .bubble'], ['inline code', '.md p code'], ['a code block', '.md pre'], ["another session's card", '.msg.from .from-card, .msg.from']] as const) {
+      const box = (await page.locator(`.gui ${selector}`).first().boundingBox())!;
+      const [ground] = await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + (what === 'inline code' ? 1.5 : 4) }]);
+      assert.ok(contrast(ground, surface) >= 1.07, `${what} stands out: ${ground} on ${surface}`);
+    }
+
+    // Back on the list, the ground again; then New session over it, and closed.
+    await page.locator('.session-head [data-back]').tap();
+    await page.locator('.rows .row', { hasText: chat.title }).waitFor();
+    await standsOn(page, '--bg', 'inbox again');
+    await page.getByRole('button', { name: 'New session' }).first().tap();
+    await page.locator('.ns-screen').waitFor();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await standsOn(page, '--surface', 'new session');
+    await page.locator('.ns-screen').getByRole('button', { name: /Close|Cancel/ }).first().tap();
+    await page.locator('.ns-screen').waitFor({ state: 'detached' });
+
+    // Notes: the list on the ground, the note on the surface.
+    await page.locator('.tabbar').getByRole('button', { name: 'More', exact: true }).tap();
+    await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Notes' }).tap();
+    await page.locator('.note-row', { hasText: 'Release plan' }).waitFor();
+    await standsOn(page, '--bg', 'notes');
+    await page.locator('.note-row', { hasText: 'Release plan' }).tap();
+    await page.locator('.note-editor').waitFor();
+    await standsOn(page, '--surface', 'note');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}

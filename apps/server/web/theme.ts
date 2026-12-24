@@ -224,10 +224,19 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
     }
     // The terminal's gutter matches its canvas, whichever palette it has.
     root.style.setProperty('--term-bg', terminalTheme().background);
-    const meta = doc.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', vars ? vars['--bg'] : resolved === 'light' ? '#eef0f4' : '#191a25');
+    paintBar();
   }
   for (const fn of listeners) fn(resolved, mode);
+}
+
+/** The browser's own bar takes the colour of what the page stands on: the surface where you read (reading.ts), the ground otherwise. */
+export function paintBar(): void {
+  const doc = getDocument();
+  const meta = doc?.querySelector('meta[name="theme-color"]');
+  if (!doc || !meta) return;
+  const root = doc.documentElement;
+  const color = getComputedStyle(root).getPropertyValue(root.dataset.reading === undefined ? '--bg' : '--surface').trim();
+  meta.setAttribute('content', color || (root.dataset.theme === 'light' ? '#eef0f4' : '#191a25'));
 }
 
 /** Persist a mode at once and apply it: now, or through `paint` (Appearance's cross-fade). */
