@@ -805,7 +805,7 @@ struct StackCockpitView: View {
         }
         // With its context, the plan is what the stack is for, above.
         if stack.planPath != nil, !hostContext {
-            if let plan = model.plan?.text { MarkdownView(GitHubHTML.remembered(plan), compact: true) } else { Button("Show the Plan") { Task { await model.loadPlan() } } }
+            if let plan = model.plan?.text { MarkdownView(GitHubHTML.remembered(plan), compact: true).environment(\.dropsDeadLinks, true) } else { Button("Show the Plan") { Task { await model.loadPlan() } } }
         }
     }
 
@@ -1511,7 +1511,7 @@ struct LayerView: View {
     private func understand(_ layer: Layer) -> some View {
         section(MacCheck.on ? "Briefing" : "Intent", "lightbulb") {
             if MacCheck.on, let summary = layer.current?.summary, !summary.isEmpty {
-                briefing(ReviewBriefing(summary))
+                briefing(ReviewBriefing(summary)).environment(\.dropsDeadLinks, true)
             } else if let summary = layer.current?.summary, !summary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -1559,7 +1559,8 @@ struct LayerView: View {
             }
             if !hostContext || model.context.entry(stack: model.stack?.id ?? "", pr: layer.pr)?.value?.github == nil, let description = model.description, !description.body.isEmpty {
                 DisclosureGroup("The PR’s description") {
-                    MarkdownView(GitHubHTML.remembered(description.body), compact: true)
+                    MarkdownView(blocks: ReviewContextText.markdown(description.body), compact: true)
+                        .environment(\.dropsDeadLinks, true)
                         .environment(\.hostFiles, HostFiles(place: "review|\(model.stack?.id ?? "")", load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
                 }
             }
@@ -3058,7 +3059,7 @@ private struct FindingRow: View {
                     menu
                 }
             }
-            if !finding.body.isEmpty { MarkdownView(finding.body, compact: true) }
+            if !finding.body.isEmpty { MarkdownView(blocks: finding.words, compact: true).environment(\.dropsDeadLinks, true) }
             HStack(spacing: 6) {
                 Text("from \(finding.source)").font(.ah(.caption2)).foregroundStyle(theme.faint)
                 if let path = finding.path {
@@ -3812,7 +3813,7 @@ private struct ReviewerChatSheet: View {
                                 } else {
                                     VStack(alignment: .leading, spacing: 8) {
                                         Text("Reviewer").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint)
-                                        MarkdownView(message.text, compact: true)
+                                        MarkdownView(message.text, compact: true).environment(\.dropsDeadLinks, true)
                                         HStack(spacing: 8) {
                                             Button {
                                                 Haptics.selection()

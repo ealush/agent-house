@@ -25,6 +25,13 @@ FeedTests/aMessageFromAnotherSessionIsItsOwnBlockNotYours (`swift test` on the M
 built for the iPhone 18 Pro simulator (iOS 27.0); walked there by TourUITests against the demo
 host with an event, a message and a mail from "Rotate API keys" sent into "Welcome flow".
 
+What ah types itself (24 December 2026, `messageFrom` 2: `by` is `ah`) is drawn by `AhSays` under ah's
+mark, with no session to open: your answer to the session's question as a card ("You answered", the
+question on a line that unfolds, your words), anything else as a line that unfolds. An event the app
+doesn't know reads "Agent House", never its raw word. Evidence: UT
+FeedTests/whatAhTypesItselfIsAhsAndAnAnswerIsYours; walked on the iPhone 17 Pro simulator (iOS 27.0)
+against the demo host, where a session asked three questions with its own credentials.
+
 ## Review context, round 3 (29 November 2026)
 
 Implemented, awaiting compilation and simulator proof: `reviewContext` gates the PR context

@@ -7,9 +7,9 @@ extension EnvironmentValues {
 }
 
 extension InboxView {
-    /// From the page's edge to a card, and from there to what's on it.
+    /// From the page's edge to a card, and from the card's to what's on it.
     static let cardSide: CGFloat = 16
-    static let cardWords: CGFloat = 32
+    static let cardWords: CGFloat = 16
     /// From one card to the next of the same group.
     static let cardStep: CGFloat = 8
     /// A Chief's row, whose workers' line follows close under its words.
@@ -69,13 +69,12 @@ private struct CardGround: View {
 
     var body: some View {
         let clear = contrast == .increased
-        CardMark(place: place, fill: theme.cards(\.card), edge: clear ? theme.cards(\.edge) : nil)
+        CardMark(place: place, fill: theme.cards(\.card), edge: clear ? theme.cards(\.edge) : nil, page: theme.cards(\.ground))
             .overlay(alignment: .top) {
                 if place.line != .none {
                     Rectangle().fill(theme.cards(clear ? \.edge : \.line))
                         .frame(height: 1 / scale)
                         .padding(.leading, indent)
-                        .padding(.trailing, InboxView.cardSide)
                 }
             }
     }
@@ -164,6 +163,16 @@ struct CardHeading: View {
 }
 
 extension View {
+    /// A section whose rows stand on cards, where there are cards. The list itself knows how wide they are, so
+    /// what it puts beside a swiped row is on the card, as far from its edge as in the system's own lists.
+    @ViewBuilder func cardSection() -> some View {
+        #if targetEnvironment(macCatalyst)
+        self
+        #else
+        modifier(CardSection())
+        #endif
+    }
+
     /// A card's heading in its list: 24 from the card before, 8 to its own.
     func cardHeading() -> some View {
         padding(.top, 24).padding(.bottom, 8)
@@ -171,6 +180,14 @@ extension View {
             .listRowInsets(EdgeInsets(top: 0, leading: InboxView.cardWords, bottom: 0, trailing: InboxView.cardWords))
     }
 }
+
+#if !targetEnvironment(macCatalyst)
+private struct CardSection: ViewModifier {
+    @Environment(\.inboxCards) private var cards
+
+    func body(content: Content) -> some View { content.listSectionMargins(.horizontal, cards ? InboxView.cardSide : nil) }
+}
+#endif
 
 /// The Inbox's list while its groups are cards: every row and heading brings its own room, the page is
 /// the cards' ground, and rows fade out under the tab bar instead of running on behind it.

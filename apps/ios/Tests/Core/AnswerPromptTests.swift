@@ -146,18 +146,20 @@ func aQuestionsAnswerSaysWhichRequestItIsFor(_ shape: Int) async throws {
     let host = MovingOnHost()
     let (hub, session) = try await watching(host)
     defer { hub.stop() }
-    try await Task.sleep(for: .milliseconds(700))
-    #expect(session.keyAnswers())
+    // Waited for, not timed: the moment starts when the session hears of the request, and with every
+    // test on the main actor that can be long after its row is there.
+    try await soon("up for a moment, it takes a key") { session.keyAnswers() }
     host.show(false)
     hub.resync()
-    try await soon("its row is gone") { session.row == nil }
-    try await Task.sleep(for: .milliseconds(100))
+    // Only with no request at all would it have taken one a minute ago.
+    try await soon("the session heard that it's gone") { session.row == nil && session.answerGate.takes(at: .now - .seconds(60)) }
+    let gone = ContinuousClock.now
     host.show(true)
     hub.resync()
     try await soon("it's back") { session.row != nil }
-    #expect(!session.keyAnswers(), "it has only just come up")
-    try await Task.sleep(for: .milliseconds(700))
-    #expect(session.keyAnswers())
+    _ = session.keyAnswers()
+    #expect(!session.answerGate.takes(at: gone + AnswerGate.settle), "its moment starts when it's back")
+    try await soon("then it takes a key again") { session.keyAnswers() }
 }
 
 /// Asked again in the same words, a question starts with nothing picked and nothing sent.
