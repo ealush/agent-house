@@ -363,13 +363,39 @@
   overflow-wrap: anywhere;
 }
 
-/* A phone's line is the question's: when it was is in the conversation around it. */
-.narrow .gui button.from-head .msg-time {
+/* A head with nothing to unfold is as tall as one that has, and as quiet. */
+.gui div.from-head:has(> .ah-mark) {
+  min-height: 24px;
+}
+.narrow .gui div.from-head:has(> .ah-mark) {
+  min-height: 28px;
+}
+
+/* On a phone, when it was is in the conversation around it. */
+.narrow .gui .from-head:has(> .ah-mark) .msg-time {
   display: none;
 }
 
 .narrow .gui button.from-head > svg {
   margin-inline-start: auto;
+}
+
+/* The question, under its head, the card's full width: a long one's first four lines, the rest on asking. */
+.gui .from-question {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--type-14);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.gui .from-line .from-question {
+  padding-inline-start: 22px;
+}
+.gui .from-question.cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
 }
 
 /* Your lines as you wrote them. */
