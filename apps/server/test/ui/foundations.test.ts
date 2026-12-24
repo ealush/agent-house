@@ -115,12 +115,51 @@ const still = (page: Page) =>
     { timeout: 5000 },
   );
 
+/** Wait till the inbox's rows have stood in the same order and place for a second. */
+const settled = (page: Page) =>
+  page.waitForFunction(() => {
+    const w = window as unknown as { stood?: { at: number; as: string } };
+    const as = [...document.querySelectorAll('.swipe')].map((el) => `${el.textContent}@${Math.round(el.getBoundingClientRect().top)}`).join('|');
+    if (w.stood?.as !== as) w.stood = { at: performance.now(), as };
+    return performance.now() - w.stood.at > 1000;
+  }, null, { timeout: 20_000 });
+
+test('phone: a row that changes place in the list while a finger swipes it stays with the finger', { skip, timeout: 60_000 }, async () => {
+  const ctx = await phone();
+  const { page, errors } = await open(ctx);
+  const row = page.locator('.swipe', { hasText: 'alpha' }).first();
+  await row.waitFor();
+  await settled(page);
+  const cdp = await ctx.newCDPSession(page);
+  const box = (await row.boundingBox())!;
+  const from = { x: box.x + box.width - 40, y: box.y + box.height / 2 };
+  const shown = () => row.evaluate((el) => Math.round(-new DOMMatrix(getComputedStyle(el.querySelector('.swipe-front')!).transform).m41));
+  const width = await row.evaluate((el) => el.querySelectorAll('.swipe-act').length * 76);
+  // As the list does it when another session is the newer one: the row's own element goes elsewhere.
+  await row.evaluate((el) => {
+    addEventListener('pointermove', () => {
+      const entry = el.closest('li')!;
+      const other = entry.nextElementSibling ?? entry.previousElementSibling!;
+      if (other === entry.nextElementSibling) other.after(entry);
+      else other.before(entry);
+    }, { once: true, capture: true });
+  });
+  await finger(page, cdp, [from, ...line(from, { x: from.x - 50, y: from.y }, 3)]);
+  await still(page);
+  assert.equal(await shown(), width, 'the flick opens it all the way');
+  assert.equal(await page.locator('.swipe.open').count(), 1, 'and no other');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("phone: a quick flick opens a row's actions, and a flick back shuts them, wherever it's let go", { skip, timeout: 60_000 }, async () => {
   const ctx = await phone();
   const { page, errors } = await open(ctx);
   const row = page.locator('.swipe', { hasText: 'alpha' }).first();
   await row.waitFor();
   const cdp = await ctx.newCDPSession(page);
+  // A host just started names its sessions as it goes, and its rows change places: this row once they stand.
+  await settled(page);
   const box = (await row.boundingBox())!;
   const y = box.y + box.height / 2;
   const from = { x: box.x + box.width - 40, y };
@@ -768,6 +807,33 @@ test('New session: who, where, how and the box share one edge within 720 px; onl
   await page.locator('.ns-stage').waitFor({ state: 'detached' });
   assert.equal(await box.isVisible(), true);
   assert.equal(await box.inputValue(), 'Look into the slow test');
+  await ctx.close();
+});
+
+test("phone: New session's words, past a line, take the box's whole width over its buttons, and the ring round an agent is whole", { skip, timeout: 60_000 }, async () => {
+  const ctx = await phone();
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row:visible').first().waitFor();
+  await page.getByRole('button', { name: /^New session/ }).first().tap();
+  const words = page.locator('#ns-prompt');
+  await words.waitFor();
+  const box = () => page.evaluate(() => {
+    const [box, words, actions] = ['.ns-prompt', '#ns-prompt', '.ns-prompt .composer-actions'].map((q) => document.querySelector(q)!.getBoundingClientRect());
+    return { wide: words.width / box.width, over: words.bottom <= actions.top + 1 };
+  });
+  await words.fill('Hello');
+  assert.equal((await box()).over, false, 'one line stands beside the buttons');
+  await words.fill('Move the sign-in rate limits into a table so an owner can change them, and keep the defaults for everyone who never did.');
+  const long = await box();
+  assert.ok(long.over && long.wide > 0.85, `the words are over the buttons, as wide as the box: ${JSON.stringify(long)}`);
+  await words.fill('Hi');
+  assert.equal((await box()).over, true, 'it stays that way while there are words');
+  await words.fill('');
+  assert.equal((await box()).over, false);
+  // The agents slide sideways, so their row cuts what's past it: the ring (2 px, 2 px off) fits inside.
+  const room = await page.locator('.ns-tile').first().evaluate((tile) => { const t = tile.getBoundingClientRect(), row = tile.closest('.ns-agents')!.getBoundingClientRect(); return [t.top - row.top, row.bottom - t.bottom, t.left - row.left]; });
+  assert.ok(room.every((px) => px >= 4), `room for the ring: ${room}`);
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 

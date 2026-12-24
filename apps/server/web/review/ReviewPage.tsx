@@ -299,6 +299,7 @@ function Layers({ stack, onOpen }: { stack: Stack; onOpen: (pr: number) => void 
 function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerge }: { stack: Stack; alerts: ReviewAlert[]; narrow: boolean; onStack: (s?: Stack) => void; onOpen: (pr: number | null) => void; onOpenSession: (uid: string) => void; onMerge: () => void }) {
   const [plan, setPlan] = useState<{ path: string | null; text: string | null } | null>(null);
   const [reading, setReading] = useState(false);
+  const image = useCallback((src: string) => api.imageUrl(stack.id, src), [stack.id]);
   useEffect(() => {
     api.plan(stack.id).then(setPlan, () => setPlan({ path: stack.planPath, text: null }));
   }, [stack.id, stack.planPath]);
@@ -325,12 +326,12 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
   const mergeAll = stack.layers.some((l) => l.state === 'open') && !next.merge ? onMerge : undefined;
   return (
     <div className="cockpit">
-      {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
+      {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={image} onClose={() => setReading(false)} />}
       <StackAbout
         api={api}
         stack={stack}
         plan={plan?.text ?? null}
-        image={(src) => api.imageUrl(stack.id, src)}
+        image={image}
         onPlan={() => setReading(true)}
         narrow={narrow}
         onMerge={narrow ? mergeAll : undefined}

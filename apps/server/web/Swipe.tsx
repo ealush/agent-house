@@ -87,8 +87,14 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
     closeRef.current = close;
   }
   const close = closeRef.current;
+  // The finger is this row's till it lifts. A row that changes place in the list meanwhile loses the
+  // pointer to whatever is under it (the browser lets go of a moved element), so the moves are heard
+  // on the window; what they do is always the last render's.
+  const follow = useRef<{ move: (e: PointerEvent) => void; up: (e: PointerEvent) => void; cancel: () => void } | null>(null);
+  const letGo = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
+      letGo.current?.();
       if (openRow === close) openRow = null;
     },
     [close],
@@ -98,6 +104,70 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
   const set = (to: number, animate: boolean, speed = 0) => {
     x.current = to;
     place(box.current, front.current, to, max, animate, speed);
+  };
+
+  follow.current = {
+    move: (e) => {
+      const d = drag.current;
+      if (!d) return;
+      d.finger.move(e.clientX, e.clientY, e.timeStamp);
+      const dx = d.finger.dx;
+      const dy = d.finger.dy;
+      if (!d.sideways) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return void (drag.current = null);
+        if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        // No pointer capture: the row's own listeners (its held-finger menu, contextMenu.ts)
+        // must see the move to let go.
+        d.sideways = true;
+        swiped.current = true;
+      }
+      // Past the actions it goes on, a little slower, toward a full swipe; never to the right.
+      const width = box.current?.offsetWidth ?? 360;
+      let to = Math.min(0, d.from + dx);
+      if (to < -max) to = -max + (to + max) * 0.85;
+      set(Math.max(to, -width), false);
+    },
+    up: (e) => {
+      const d = drag.current;
+      drag.current = null;
+      if (!d?.sideways) return;
+      const width = box.current?.offsetWidth ?? 360;
+      // Where the finger was taking the row: a flick opens it (or shuts it) from anywhere.
+      const speed = d.finger.velocity(e.timeStamp).x;
+      if (-x.current > width * FULL) {
+        const outer = actions[actions.length - 1];
+        set(-width, true, speed);
+        window.setTimeout(() => {
+          close();
+          outer.run();
+        }, 200);
+      } else if (-project(x.current, speed) > max / 2) {
+        set(-max, true, speed);
+        openRow = close;
+      } else {
+        set(0, true, speed);
+        if (openRow === close) openRow = null;
+      }
+    },
+    cancel: () => {
+      if (drag.current?.sideways) close();
+      drag.current = null;
+    },
+  };
+  const take = (id: number) => {
+    letGo.current?.();
+    const move = (e: PointerEvent) => e.pointerId === id && follow.current?.move(e);
+    const up = (e: PointerEvent) => e.pointerId === id && (letGo.current?.(), follow.current?.up(e));
+    const cancel = (e: PointerEvent) => e.pointerId === id && (letGo.current?.(), follow.current?.cancel());
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    letGo.current = () => {
+      letGo.current = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
   };
 
   return (
@@ -127,52 +197,7 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
           if (openRow && openRow !== close) openRow();
           drag.current = { finger: new Drag(e.clientX, e.clientY, e.timeStamp), from: x.current, sideways: false };
           swiped.current = false;
-        }}
-        onPointerMove={(e) => {
-          const d = drag.current;
-          if (!d) return;
-          d.finger.move(e.clientX, e.clientY, e.timeStamp);
-          const dx = d.finger.dx;
-          const dy = d.finger.dy;
-          if (!d.sideways) {
-            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return void (drag.current = null);
-            if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-            // No pointer capture: a touch already stays with the row, and the row's own
-            // listeners (its held-finger menu, contextMenu.ts) must see the move to let go.
-            d.sideways = true;
-            swiped.current = true;
-          }
-          // Past the actions it goes on, a little slower, toward a full swipe; never to the right.
-          const width = box.current?.offsetWidth ?? 360;
-          let to = Math.min(0, d.from + dx);
-          if (to < -max) to = -max + (to + max) * 0.85;
-          set(Math.max(to, -width), false);
-        }}
-        onPointerUp={(e) => {
-          const d = drag.current;
-          drag.current = null;
-          if (!d?.sideways) return;
-          const width = box.current?.offsetWidth ?? 360;
-          // Where the finger was taking the row: a flick opens it (or shuts it) from anywhere.
-          const speed = d.finger.velocity(e.timeStamp).x;
-          if (-x.current > width * FULL) {
-            const outer = actions[actions.length - 1];
-            set(-width, true, speed);
-            window.setTimeout(() => {
-              close();
-              outer.run();
-            }, 200);
-          } else if (-project(x.current, speed) > max / 2) {
-            set(-max, true, speed);
-            openRow = close;
-          } else {
-            set(0, true, speed);
-            if (openRow === close) openRow = null;
-          }
-        }}
-        onPointerCancel={() => {
-          if (drag.current?.sideways) close();
-          drag.current = null;
+          take(e.pointerId);
         }}
         onClickCapture={(e) => {
           // A swipe isn't a tap, and a tap on an open row only closes it.

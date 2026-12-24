@@ -234,6 +234,19 @@ test('phone: a conversation\'s usage is a sheet over the page', { skip, timeout:
   await ctx.close();
 });
 
+test('days with nothing used have no number up their chart, and it says nothing was recorded', { skip, timeout: 60_000 }, async () => {
+  const page = await browser.newPage();
+  await page.route(/\/api\/usage\?/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), rows: [] } });
+  });
+  await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('slider', { name: /Tokens per day, last \d+ days; nothing recorded/ }).waitFor();
+  assert.equal(await page.locator('.usage-top').count(), 0);
+  await shot(page, 'usage-nothing.png');
+  await page.close();
+});
+
 test('a usage read that failed says so with Try again, never that nothing was used', { skip, timeout: 60_000 }, async () => {
   const page = await browser.newPage();
   let down = true;

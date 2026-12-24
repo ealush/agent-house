@@ -962,8 +962,15 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     </Sheet>,
     document.body,
   );
+  // Past one line, an upright phone's words take the box's whole width over its buttons, as in a
+  // session's (web/Composer.tsx), and keep it until the box is empty.
+  const promptBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = promptBox.current;
+    box?.toggleAttribute('data-tall', !!prompt && (box.hasAttribute('data-tall') || promptArea.current!.scrollHeight > 50));
+  }, [prompt]);
   const promptField = (
-    <div className={`ns-prompt composer composer-like ${document.documentElement.dataset.touch !== undefined ? 'mobile' : ''}`} {...fileDrop.handlers}>
+    <div ref={promptBox} className={`ns-prompt composer composer-like ${document.documentElement.dataset.touch !== undefined ? 'mobile' : ''}`} {...fileDrop.handlers}>
       {fileDrop.over && <div className="drop-hint">{noFiles ?? 'Drop to attach to the first message'}</div>}
       {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
       <div className="composer-row">
