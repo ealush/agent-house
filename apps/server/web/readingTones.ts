@@ -3,9 +3,11 @@ import { contrast, mix } from './statusColors.ts';
 /** The least a tone differs from what it lies on, whatever the palette: your bubble (light, dark), and code or a card. */
 const BUBBLE = { light: 1.13, dark: 1.22 };
 const PLAIN = 1.06;
-/** On a phone, a request's card and inline code are held to more (DS-4). A desktop's request keeps its tint as it is. */
-const PHONE = { ask: 1.19, code: 1.1 };
-const DESKTOP = { ask: null, code: PLAIN };
+/** On a phone inline code is held to more (DS-4). */
+const PHONE = { code: 1.1 };
+const DESKTOP = { code: PLAIN };
+/** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge. */
+const ASK = { light: 1.13, dark: 1.21, band: 1.15, edge: 3 };
 
 /** The least a link's words, and grey ones, differ from what they lie on. */
 const LINK = 4.5;
@@ -23,13 +25,11 @@ function reach(own: string, ground: string, to: string, want: number, from = gro
 }
 
 /** The boxes in a conversation with a ground of their own: so much of a colour over what's under them. */
-const boxes = (vars: Record<string, string>, dark: boolean) => ({
+const boxes = (vars: Record<string, string>) => ({
   /** Your words. */
   bubble: [vars['--text'], 0.08],
   /** Another session's. */
   card: [vars['--raised'], 0.45],
-  /** A request's (styles.css --ask-ground). */
-  ask: [vars['--brand'], dark ? 0.12 : 0.07],
   /** An opened step (gui.css .tool-body). */
   step: [vars['--text'], 0.06],
 }) as const satisfies Record<string, readonly [string, number]>;
@@ -38,9 +38,9 @@ const boxes = (vars: Record<string, string>, dark: boolean) => ({
 export const linkTone = (vars: Record<string, string>, ground: string, most?: number) => reach(vars['--accent'], ground, vars['--text'], LINK, vars['--accent'], most);
 
 /** A grey for words, on the lists' background and on the surface alike: the theme's own, moved toward the text's colour only as far as the harder of the two needs. */
-export function greyTone(vars: Record<string, string>, name: '--text-2' | '--muted' | '--faint'): string {
-  const { '--bg': bg, '--surface': surface, '--text': ink } = vars;
-  const harder = contrast(vars[name], bg) < contrast(vars[name], surface) ? bg : surface;
+export function greyTone(vars: Record<string, string>, name: '--text-2' | '--muted' | '--faint', on = [vars['--bg'], vars['--surface']]): string {
+  const ink = vars['--text'];
+  const harder = on.reduce((a, b) => (contrast(ink, b) < contrast(ink, a) ? b : a));
   return reach(vars[name], harder, ink, LINK, vars[name]);
 }
 
@@ -79,11 +79,11 @@ function chip(vars: Record<string, string>, ground: string, prefix = ''): Record
 }
 
 /** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
-function tones(vars: Record<string, string>, ground: string, before: string[], least: { code: number; ask: number | null }, dark: boolean) {
-  const { '--surface': surface, '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
+function tones(vars: Record<string, string>, ground: string, before: string[], least: { code: number }, dark: boolean) {
+  const { '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
   /** `own(under)` is a tone and what it lies on, as they were over `under`. */
-  const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number, to = ink, from = on) =>
-    reach(own, on, to, Math.max(floor, ...before.map((under) => contrast(...was(under)))), from);
+  const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number) =>
+    reach(own, on, ink, Math.max(floor, ...before.map((under) => contrast(...was(under)))));
   const inked = (part: number) => hold(mix(ground, ink, part), ground, (under) => [mix(under, ink, part), under], PLAIN);
   const out: Record<string, string> = {
     raised: hold(raised, ground, (under) => [raised, under], least.code),
@@ -94,14 +94,10 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     ...chip(vars, ground),
   };
   for (const box of ['box', 'box-focus']) Object.assign(out, chip(vars, out[box], `${box}-`));
-  const floors: Record<string, number | null> = { bubble: BUBBLE[dark ? 'dark' : 'light'], card: PLAIN, ask: least.ask, step: PLAIN };
-  for (const [name, [colour, part]] of Object.entries(boxes(vars, dark))) {
-    const floor = floors[name];
-    // A request's was a tint of the surface wherever it stood; the others are of what's under them.
-    const was = (under: string) => mix(name === 'ask' ? surface : under, colour, part);
-    const own = mix(ground, colour, part);
-    // A request's keeps its hue: in light more of the brand, in dark, where that turns loud, the same plum lighter.
-    const box = floor === null ? own : hold(own, ground, (under) => [was(under), under], floor, name === 'ask' && !dark ? colour : ink, name === 'ask' ? own : ground);
+  const floors: Record<string, number> = { bubble: BUBBLE[dark ? 'dark' : 'light'], card: PLAIN, step: PLAIN };
+  for (const [name, [colour, part]] of Object.entries(boxes(vars))) {
+    const was = (under: string) => mix(under, colour, part);
+    const box = hold(mix(ground, colour, part), ground, (under) => [was(under), under], floors[name]);
     out[name] = box;
     out[`${name}-raised`] = hold(raised, box, (under) => [raised, was(under)], least.code);
     out[`${name}-sunken`] = hold(sunken, box, (under) => [sunken, was(under)], PLAIN);
@@ -109,6 +105,30 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     Object.assign(out, chip(vars, box, `${name}-`));
   }
   return out;
+}
+
+/**
+ * A request's card (`--ask`), the same one wherever it stands: on a phone's lists, on a conversation, on a
+ * wide page. A neutral step off the lighter of the grounds, toward the text's colour in dark and toward
+ * white in light. Its command's band (`-sunken`) is seen on it, an answer's edge (`-edge`) is 3:1, and its grey
+ * words, links and chips read on it, the greys on the band too.
+ */
+function request(vars: Record<string, string>, dark: boolean): Record<string, string> {
+  const { '--bg': bg, '--surface': surface, '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
+  const under = contrast(bg, '#000000') > contrast(surface, '#000000') ? bg : surface;
+  const card = reach(under, under, dark ? ink : '#ffffff', ASK[dark ? 'dark' : 'light']);
+  const band = reach(sunken, card, ink, ASK.band);
+  return {
+    '--ask': card,
+    '--ask-raised': reach(raised, card, ink, PLAIN),
+    '--ask-sunken': band,
+    '--ask-edge': reach(card, card, ink, ASK.edge),
+    '--ask-text-2': greyTone(vars, '--text-2', [card, band]),
+    '--ask-muted': greyTone(vars, '--muted', [card, band]),
+    '--ask-faint': greyTone(vars, '--faint', [card, band]),
+    '--ask-link': linkTone(vars, card),
+    ...named('ask', chip(vars, card)),
+  };
 }
 
 const named = (prefix: string, set: Record<string, string>) => Object.fromEntries(Object.entries(set).map(([name, tone]) => [`--${prefix}-${name}`, tone]));
@@ -144,5 +164,6 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
     ...named('bg', chip(vars, bg)),
     ...named('read', tones(vars, surface, [bg, surface], DESKTOP, dark)),
     ...named('phone', tones(vars, ground, [bg, ground], PHONE, dark)),
+    ...request(vars, dark),
   };
 }

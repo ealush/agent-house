@@ -95,6 +95,8 @@ final class AnswerUITests: XCTestCase {
             attach("\(asked.dropFirst(8))-1-inbox")
             guard command.frame.minX >= 0, command.frame.maxX <= app.frame.width else { throw Failure("\(asked): it runs off the side, \(command.frame)") }
             if asked == "/rotate tall" {
+                // It came in with the Inbox in front: its card says it, and no nudge over the title says it again.
+                guard !app.buttons["Dismiss"].firstMatch.exists else { throw Failure("a nudge for the request that's open here") }
                 guard all.exists else { throw Failure("nothing says there's more") }
                 try tap(all)
                 guard app.buttons["Show less"].firstMatch.waitForExistence(timeout: 5) else { throw Failure("it didn't open") }
@@ -235,9 +237,7 @@ final class AnswerUITests: XCTestCase {
         try await Task.sleep(for: .seconds(4))
         guard let now = try await host.asks(Self.session) else { throw Failure("\(place): the second tap answered the next request") }
         guard now.contains("revoke.sh") else { throw Failure("\(place): the first tap answered nothing") }
-        // One tap still answers it at once. In the Inbox the answered card has gone, the next of what
-        // needs you may be the open one, and this session's new request a row under it.
-        if !answer("Yes").waitForExistence(timeout: 2) { try tap(request) }
+        // One tap still answers it at once: it stands where the answered one stood.
         try tap(answer("Yes"))
         try await answered("the next request on \(place), after a moment", .once)
     }

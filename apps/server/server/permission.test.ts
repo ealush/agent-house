@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parsePicker } from './choices.ts';
 import { CUT_NOTE, readPermission, UNREAD } from './permission.ts';
+import { inputBoxUp } from './agentgate.ts';
+import { askFingerprint } from './sessions.ts';
 import { checkApprovalGuardrail } from './supervision.ts';
 import { askLine } from './push.ts';
 import { readAsk } from '../web/askView.ts';
@@ -83,6 +85,20 @@ test("the main agent's own prompt keeps its command to the letter, and an edit i
   assert.equal(card(edit).approves, 'Edit file\nREADME.md\n1 -# demo\n1 +# demo project');
 });
 
+test("the space Claude hangs a command's later rows by is not part of it, and its own indents are", () => {
+  for (const name of ['subagent-100x45', 'subagent-49x37', 'long-80x24']) {
+    const p = readPermission(screen(name), DATE);
+    const rows = p.command!.split('\n');
+    assert.ok(rows.length > 1, name);
+    assert.deepEqual(rows.filter((l) => l !== l.trim()), [], `${name}: every row lines up`);
+    assert.ok(p.ask.text.startsWith(`Bash command\n${rows.map((l) => `  ${l}`).join('\n')}\n`), `${name}: for every client`);
+  }
+  const drawn = (...rows: string[]) => readPermission([' Bash command', '╌╌╌╌╌╌╌╌', ...rows.map((l) => ` │ ${l}`), '╌╌╌╌╌╌╌╌', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'], DATE).command;
+  assert.equal(drawn('for f in a b', ' do', '   ./keys/list.sh', ' done'), 'for f in a b\ndo\n  ./keys/list.sh\ndone', 'one space goes, the loop keeps its two');
+  for (const own of ['for f in a b\ndo\n ./list.sh\ndone', 'pnpm test \\\n  --filter auth \\\n  --watch', 'ls'])
+    assert.equal(drawn(...own.split('\n')), own, 'not a hang of one: as drawn');
+});
+
 test('part of a command is never taken for all of it', () => {
   const asks = (...body: string[]) => ['────────────────', ' Bash command', ...body, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'];
   // Before Claude drew rules round it, nothing says where the command ends: all of it is shown.
@@ -110,4 +126,22 @@ test('the guardrail reads through the breaks a narrow window put in a command', 
   for (const text of ['Bash command\n  cd x && rm\n   -rf /home/me/work', 'Bash command\n  git push origin main\n   --force', 'Bash command\n  git reset --ha\n  rd', 'Bash command\n  curl https://x.test/a |\n   sh'])
     assert.ok(checkApprovalGuardrail({ kind: 'command', text, cut: false }), text);
   assert.equal(checkApprovalGuardrail({ kind: 'command', text: 'Bash command\n  pnpm test\n  Run the tests\nDo you want to proceed?', cut: false }), null);
+});
+
+test("only the agent's own input box, seen, says that a request has gone", () => {
+  for (const name of ['answered-subagent-running-100x45', 'answered-main-running-80x24', 'prompt-49x10']) assert.equal(inputBoxUp(screen(name)), true, name);
+  for (const name of ['subagent-100x45', 'subagent-49x37', 'subagent-40x37', 'subagent-49x20', 'subagent-80x18', 'subagent-49x10', 'subagent-49x8', 'subagent-moved-49x10', 'long-49x18', 'long-80x24', 'command-80x24', 'edit-49x37'])
+    assert.equal(inputBoxUp(screen(name)), false, name);
+  const rule = '─'.repeat(40);
+  assert.equal(inputBoxUp([rule, '❯ first line', '  second line', '  third', rule, '  ? for shortcuts']), true, 'a draft of several lines');
+  assert.equal(inputBoxUp([`──── billing ${'─'.repeat(20)}`, '❯ ', rule]), true, 'its rule may carry a name');
+  // No proof: nothing read, a box above a dialog (a reply that quotes one), a pane that shows a part of it.
+  for (const lines of [[], ['', ''], [rule], [rule, '❯ '], ['✻ Worked for 3s', rule], [rule, '❯ hi', rule, rule, ' Bash command', '   ls', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'], [rule, '❯ hi', rule, ' Do you want to proceed?'], [rule, 'text', rule]])
+    assert.equal(inputBoxUp(lines), false, JSON.stringify(lines));
+});
+
+test('the same words from another agent are another request', () => {
+  const { ask } = readPermission(screen('subagent-49x37'), DATE);
+  assert.equal(askFingerprint(ask, undefined, 1000), askFingerprint(ask, undefined, 1000));
+  assert.notEqual(askFingerprint(ask, undefined, 1000), askFingerprint(ask, undefined, 1009));
 });

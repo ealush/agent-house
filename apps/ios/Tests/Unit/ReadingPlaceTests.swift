@@ -155,6 +155,87 @@ func whatComesInUnderAFingerWaitsForIt(_ drags: Bool) async throws {
     #expect(abs(list.contentOffset.y - left) < 1, "let go at \(left), at rest at \(list.contentOffset.y)")
 }
 
+enum PageIn: CaseIterable, Sendable {
+    /// In the middle of a fling; as it has stopped, before anything says so; once it's at rest.
+    case flinging, stopping, resting
+}
+
+enum Seam: CaseIterable, Sendable {
+    /// The page ends with a turn of its own; or in the turn the rest began with, which grows at its
+    /// top; or that, the turn having been carried on by a page before.
+    case between, joined, joinedAgain
+}
+
+/// An older page goes in above while you fling up through the conversation: what's on screen stays
+/// where it is, a turn longer than the screen running through the top of it too.
+@MainActor
+@Test(arguments: PageIn.allCases, Seam.allCases)
+func aPageGoingInAboveMovesNothing(_ moment: PageIn, _ seam: Seam) async throws {
+    func turn(_ seq: Int, from: Int = 1, to: Int = 12, key: Int? = nil) -> FeedBlock {
+        .agent(key: "m\(key ?? seq)", seq: key ?? seq, at: 0, items: (from...to).map {
+            .part(key: "m\(seq).\($0)", part: .text("Step \($0) of turn \(seq), long enough to take a line or two on any screen it is read on."))
+        })
+    }
+    func asked(_ seq: Int) -> FeedBlock { .user(key: "m\(seq)", seq: seq, at: 0, parts: [.text("Turn \(seq): carry on.")]) }
+    func content(_ blocks: [FeedBlock]) -> TranscriptContent {
+        var content = TranscriptContent(blocks: blocks)
+        content.hasOlder = true
+        return content
+    }
+    let older: [FeedBlock] = (1...6).flatMap { [asked($0 * 10), turn($0 * 10 + 1)] }
+    let rest: [FeedBlock] = (8...10).flatMap { [asked($0 * 10), turn($0 * 10 + 1)] }
+    let before = [seam == .between ? turn(75, to: 30) : turn(71, from: 7, to: 36, key: 75)] + rest
+    let after = older + [asked(70)] + (seam == .between ? [turn(71), turn(75, to: 30)] : [turn(71, to: 36)]) + rest
+
+    for up in stride(from: CGFloat(0), through: 1500, by: 150) {
+        let reader = try Reader(before)
+        let controller = TranscriptController(session: reader.session, scene: reader.scene, scroll: TranscriptScroll())
+        reader.window.rootViewController = controller
+        reader.window.isHidden = false
+        controller.setInsets(top: 60, bottom: 80)
+        if seam == .joinedAgain {
+            controller.update(content([turn(71, from: 30, to: 36, key: 78)] + rest))
+            try await reader.settle()
+        }
+        controller.update(content(before))
+        try await reader.settle()
+        let list = try reader.view(controller)
+        // Where the first message below the seam is on the screen: row 2 (after the button for earlier
+        // ones and the turn at the seam), counted from the end once there's more above it.
+        func below(_ blocks: [FeedBlock]) throws -> CGFloat {
+            let row = 1 + blocks.count - rest.count
+            return try #require(list.layoutAttributesForItem(at: IndexPath(item: row, section: 0))).frame.minY - list.contentOffset.y
+        }
+        controller.hold(.dragging)
+        // Up until the seam's message is `up` below the top.
+        let top = -list.contentInset.top
+        while try below(before) < up, list.contentOffset.y > top { list.contentOffset.y = max(top, list.contentOffset.y - 40); list.layoutIfNeeded() }
+        controller.hold(.gone)
+        for _ in 0..<5 { list.contentOffset.y = max(top, list.contentOffset.y - 8); list.layoutIfNeeded() }
+        if moment != .flinging { controller.hold(nil) }
+        if moment == .resting { controller.scrollViewDidEndDecelerating(list) }
+        let was = try below(before), held = controller.diagnostics?.anchor ?? ""
+        controller.update(content(after))
+        list.layoutIfNeeded()
+        let laid = try below(after)
+        // The rows that came in measure themselves; the fling goes on over them, also between a row's
+        // new height and the layout that follows. Where they're drawn counts: after the layout.
+        var last = laid, jumps: [Int] = []
+        for _ in 0..<12 {
+            if moment == .flinging { list.contentOffset.y -= 4 }
+            list.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            if moment == .flinging { list.contentOffset.y -= 4 }
+            list.layoutIfNeeded()
+            let now = try below(after), moved = now - last - (moment == .flinging ? 8 : 0)
+            if abs(moved) > 1 { jumps.append(Int(moved)) }
+            last = now
+        }
+        #expect(abs(laid - was) < 1 && jumps.isEmpty, "seam \(Int(up)) down, held \(held): was at \(Int(was)), \(Int(laid)) with the page in, then jumps \(jumps); \(controller.diagnostics.map { "\($0)" } ?? "")")
+        #expect(!controller.scroll.unseen, "seam \(Int(up)) down: an older page isn't news")
+    }
+}
+
 /// A turn with a thought that folds, long once it's open.
 private func thought(_ seq: Int, lines: Int) -> FeedBlock {
     let text = (1...lines).map { "Line \($0) of what it thought about before it said anything at all." }.joined(separator: "\n\n")

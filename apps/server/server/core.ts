@@ -18,7 +18,7 @@ import { TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, type WindowView, type HistoryItem } from './sessions.ts';
+import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -40,8 +40,8 @@ import { confirms, conversationAnswered, conversationHas, markConversation, type
 import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
-import { asksLeave } from './permission.ts';
-import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
+import { asksLeave, isUnread } from './permission.ts';
+import { callbackFor, compileGates, inputBoxUp, readGate, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
@@ -2131,6 +2131,9 @@ export class Core {
     if (hookOnlyEnds(w.agent)) {
       if (w.status !== 'waiting' && (await promptUp(w.id, this.preset(w.agent!), { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) }))) throw new t.PromptUp();
       if (enter) await t.setWindowOption(w.id, '@ah-state', '').catch(() => {});
+    } else if (w.agent && w.statusSource === 'hook' && w.status !== 'waiting' && (await requestUp(w.id))) {
+      // Claude Code draws a request 6 s before its hook speaks of it, and a subagent's may come at any time.
+      throw new t.PromptUp();
     }
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid) });
@@ -2146,6 +2149,7 @@ export class Core {
     const check = (w: WindowView | undefined): WindowView => {
       if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
       if (w.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
+      if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
       if (!w.answerable || !w.agent) throw new CoreError(400, 'this prompt needs a reply, not approve/deny');
       if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
       if (actorUid && answer === 'approve') {
@@ -2163,10 +2167,13 @@ export class Core {
       // lock to deliver a queued follow-up, and waiting on that pass would hold both.
       const now = check((await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid));
       if (now.askId !== w.askId) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
+      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+      const picker = parsePicker(lines);
+      // A request its hook reported is a dialog, and only a dialog takes these keys: with none up
+      // they'd go into the agent's input box.
+      if (asksLeave(now.ask) && (!picker || inputBoxUp(lines))) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       // Enter takes the highlighted row: a yes only when that row says yes, never a trust prompt's "No, exit".
       if (answer === 'approve' && keys.includes('Enter')) {
-        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
-        const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
         const on = picker?.cursor === undefined || picker.cursor < 0 ? null : picker.options[picker.cursor];
         if (on && !readsAsYes(on.label)) throw new CoreError(409, `approving would pick "${on.label.slice(0, 60)}", the highlighted row: pick the one you mean`, 'not_a_yes');
       }
@@ -2212,6 +2219,7 @@ export class Core {
     if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
+    if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
     if (actorUid && !/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) {
@@ -2223,8 +2231,9 @@ export class Core {
     const option = await this.withInput(uid, async () => {
       // Another session's yes is for the request its guardrail read, named or not.
       await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
-      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
-      const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
+      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+      const picker = parsePicker(lines);
+      if (asksLeave(w.ask) && (!picker || inputBoxUp(lines))) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       const found = picker?.options.find((o) => o.key === key);
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
       await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));

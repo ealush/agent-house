@@ -1,5 +1,5 @@
 {
-  "originHash" : "af45f546a8c9ab1b3266bba18d9881bd1141d318b88bb560b54a867207f42805",
+  "originHash" : "846ec0053b1db55ce3c9ec3d63ce77a1006e49759c64021a3eb59bac972e16cb",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -8,15 +8,6 @@
       "state" : {
         "revision" : "b83108d10f42680d78f23fe4d4d80fc88dab3212",
         "version" : "7.11.1"
-      }
-    },
-    {
-      "identity" : "h",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/rarestype/h",
-      "state" : {
-        "revision" : "aa3626829160917d4378330617971977cbd78f5b",
-        "version" : "1.0.1"
       }
     },
     {
@@ -44,15 +35,6 @@
       "state" : {
         "revision" : "95ba0316a9b733e92bb6b071255ff46263bbe7dc",
         "version" : "3.15.1"
-      }
-    },
-    {
-      "identity" : "swift-png",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/tayloraswift/swift-png",
-      "state" : {
-        "revision" : "f4a0a2149fe46789dfea35794911dee7b086aff2",
-        "version" : "4.5.3"
       }
     },
     {

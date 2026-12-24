@@ -75,7 +75,7 @@ ground, pink cursor) use the same values.
   conversation, a note, New session) on the surface with its header, strip and box, one tone
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
-  surface too. Your bubble (1.13:1 in light, 1.22 in dark), a request's card (1.19), inline
+  surface too. Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
   words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:
@@ -89,7 +89,7 @@ ground, pink cursor) use the same values.
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
-  request is raised (the web: on its plum ground with no outline; the app: on a card like a list's, DS-11); a field has its border. All else is
+  request is raised on a card of its own (DS-11); a field has its border. All else is
   on the page itself: a finding, a claim, a job and a pull request are rows between
   hairlines, a recommendation is a line and its button, code is one ground with square
   bands and no card round a file. Weight says what's new or asks: an ordinary title is
@@ -163,7 +163,8 @@ The parts every page is made of, one component each:
 - **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
   wide in the bottom corner, above the composer or any page action there (`corner.ts`); on
   a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a
-  nudge that a session needs you stays until it doesn't. None for the session on screen.
+  nudge that a session needs you stays until it doesn't. None for the session on screen, nor, on
+  iPhone and iPad, for a request while the Inbox's top is in front, which has it under Needs you.
 - **Menu** (`AhMenu`): lines up with what opened it (a title's with its start, a row's
   ··· with its end), near solid, the current item a neutral tint, what can't be undone
   last and after a line. About ten entries at most, the usual ones first; a button right
@@ -277,7 +278,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 - **One request is open**: a card with its answers. The first
   to come in, or the one you tap; it stays open while others come and go, and once it's answered
-  the next takes its place. The others are rows: who asks, what in one line, and
+  the next takes its place, unless, on iPhone and iPad, the same session asks again within three seconds and you've
+  opened nothing else: then it has its place back. The others are rows: who asks, what in one line, and
   since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
   Mac, as tall as what it says. The keyboard's place is a ring on the answer it's at (2 pt
@@ -289,7 +291,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **Its ground** (the app: `RequestTones`): a card like a list's own, in the Inbox, in a session and over the
   terminal. Among a phone's cards it's one of them; anywhere else a line goes round it (1.36:1, and 3:1 with Increase
   Contrast), because a light conversation is as white as the card. In a phone's dark conversation the card is lifted, to stand as far off that
-  ground as a list's card off its own (1.22:1). The web's is still one quiet plum.
+  ground as a list's card off its own (1.22:1). The web's: below.
 - **The command is a band**, set into the card from edge to edge (at least 1.14:1, as deep in a
   conversation as in the Inbox), its words on the line of the words around it: no box in a box, so only the answers look like
   something to press.
@@ -298,8 +300,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, where it's as wide as its word.
 - **Every answer looks like a button.** In the app each has an edge of at least 3:1 against the card in every palette,
-  on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. (The web: a ground of its own,
-  light: white; dark: the card's plum, a tenth of the way to the text's color, and an edge of at least 1.5:1.) The edge is
+  on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
   stronger with Increase Contrast; its words start 16 in. Approve and Deny are equally wide under a finger, as wide as their words under a pointer. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a
   block with 14 pt corners. 8 apart, as wide as a phone's card, else a column of 480 at most. Pressed,
@@ -323,6 +324,14 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
   answers at once. (Keys: half a second, and never one that was down before.)
+- **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
+  the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
+  light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its
+  tone does. The accent is on a small round "?" before what it asks, one a card, and on the filled answer. The
+  command is a band from edge to edge (1.15:1 or more on the card), no box in it and no outline, its words on the
+  card's text edge. Every other answer has the card's ground and an edge of 3:1 (4.5 with Increase
+  Contrast). Approve and Deny share a phone's width evenly; on a wide screen they're as wide as their
+  words, side by side. Words on the card and the band read at 4.5:1, the greys too.
 
 ## DS-12 · The app's Inbox: what wants attention — shipped
 

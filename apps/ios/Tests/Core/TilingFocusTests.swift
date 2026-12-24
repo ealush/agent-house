@@ -344,6 +344,51 @@ private func row(_ key: String, _ title: String, status: String) throws -> Sessi
     #expect(scene.workspace.focusedKey == "c" || scene.route == .session("c"))
 }
 
+/// The Inbox in front says who needs you: a nudge would say it twice, over the Inbox's title.
+@MainActor
+@Test func aRequestYouAreLookingAtInTheInboxNudgesNothing() throws {
+    let scene = try windowWithoutHost()
+    let start = Date()
+    let busy = [try row("a", "Keys", status: "busy"), try row("b", "Docs", status: "busy")]
+    let asks = [try row("a", "Keys", status: "waiting"), try row("b", "Docs", status: "attention")]
+    scene.inboxTopShown = true
+    scene.notice(busy, at: start)
+    scene.notice(asks, at: start.addingTimeInterval(1))
+    #expect(scene.nudges.isEmpty)
+    // A finished one isn't up there: told as everywhere.
+    scene.notice(asks, at: start.addingTimeInterval(31))
+    #expect(scene.nudges.map(\.key) == ["b"])
+
+    // Scrolled away from the top, in the search, on another page or under a sheet, it's told.
+    let elsewhere: [(SceneModel) -> Void] = [{ $0.inboxTopShown = false }, { $0.searchOpen = true }, { $0.inboxShowsNotes = true }, { $0.open("c") }, { $0.sheetUp = true }]
+    for go in elsewhere {
+        let scene = try windowWithoutHost()
+        scene.inboxTopShown = true
+        go(scene)
+        scene.notice(busy, at: start)
+        scene.notice(asks, at: start.addingTimeInterval(1))
+        #expect(scene.nudges.map(\.key) == ["a"])
+        #expect(scene.nudgesRead.isEmpty)
+    }
+}
+
+/// Coming to the Inbox is seeing it; it doesn't come back as you leave.
+@MainActor
+@Test func aNudgeGoesWhenYouComeToItsRequestInTheInbox() throws {
+    let scene = try windowWithoutHost()
+    let start = Date()
+    scene.notice([try row("a", "Keys", status: "busy")], at: start)
+    scene.notice([try row("a", "Keys", status: "waiting")], at: start.addingTimeInterval(1))
+    #expect(scene.nudges.map(\.key) == ["a"])
+    scene.inboxTopShown = true
+    #expect(scene.nudgesRead == scene.nudges.map(\.id))
+    scene.dismissNudgesRead()
+    #expect(scene.nudges.isEmpty)
+    scene.inboxTopShown = false
+    scene.notice([try row("a", "Keys", status: "waiting")], at: start.addingTimeInterval(2))
+    #expect(scene.nudges.isEmpty)
+}
+
 @MainActor
 @Test func awayFromTheFrontANudgeWaitsAndNeverRepeatsANotification() throws {
     let scene = try windowWithoutHost()

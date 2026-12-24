@@ -648,7 +648,15 @@ button.pill {
   border-radius: var(--corner-card);
 }
 .app:not(.narrow) .requests .card-needs {
+  --card-start: 48px;
   margin: 0 -16px 0 -48px;
+  /* It stands on the ground a conversation does: a thin line says it's a card. */
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+/* The mark hangs before the text edge, under the agent's. */
+.app:not(.narrow) .requests :is(.ask-summary > .card-kind, .ask-summary > .ask-asked, .ask-question:first-of-type > legend) {
+  margin-inline-start: -28px;
+  padding-inline-start: 28px;
 }
 .app:not(.narrow) .requests .card-needs > :not(.card-head) {
   margin-inline-start: 32px;

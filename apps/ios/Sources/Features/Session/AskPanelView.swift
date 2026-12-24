@@ -1005,12 +1005,14 @@ struct QuestionFormView: View {
                             .buttonStyle(AnswerStyle(look: model.form.complete ? .filled : .waiting, ring: keys.focused && model.cursor == .submit, centered: true))
                             .disabled(!model.form.complete || model.phase == .sending)
                             // ⌘Return, from a typed answer too, is a key: held back as the card's
-                            // others are (`AnswerGate`).
+                            // others are (`AnswerGate`). It has no size: hidden from accessibility, a
+                            // second Answer over the middle of this one was still found there.
                             .background {
                                 Button("Answer") { keys.press(.submit) }
                                     .keyboardShortcut(.return, modifiers: .command)
                                     .disabled(!model.form.complete || model.phase == .sending)
                                     .opacity(0)
+                                    .frame(width: 0, height: 0)
                                     .allowsHitTesting(false)
                                     .accessibilityHidden(true)
                             }
