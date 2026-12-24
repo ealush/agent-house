@@ -50,6 +50,8 @@ private struct Shot {
     private let window: UIWindow
     private let size = CGSize(width: 402, height: 900)
     private let still: Bool
+    /// How long the last ones took.
+    private var pictures: [Double] = []
 
     init(_ groups: [(String, [String])], still: Bool = false, slowed: Bool = true) async throws {
         self.still = still
@@ -76,11 +78,14 @@ private struct Shot {
     }
 
     /// Ninety pictures for each second of a fold, however long a `picture` takes, and half as fast as in the
-    /// app at the most. A machine can get busy halfway: then it goes on slower from where it is. Slowed, never
-    /// stopped: the list ends a fold when its animations end.
-    private func pace(_ picture: Double) {
-        let layer = window.layer, speed = Float(min(0.5, max(0.02, 1 / (90 * picture))))
-        guard speed < layer.speed * 0.8 else { return }
+    /// app at the most. A machine can get busy halfway: then it goes on slower from where it is, and faster again
+    /// after that. By what the last five usually took: one picture that hangs says nothing about the next. Slowed,
+    /// never stopped: the list ends a fold when its animations end.
+    func pace(_ picture: Double) {
+        pictures = Array((pictures + [picture]).suffix(5))
+        let usual = pictures.sorted()[(pictures.count - 1) / 2]
+        let layer = window.layer, speed = Float(min(0.5, max(0.02, 1 / (90 * usual))))
+        guard abs(speed - layer.speed) > layer.speed * 0.2 else { return }
         let now = CACurrentMediaTime(), here = clock
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -89,6 +94,8 @@ private struct Shot {
         layer.speed = speed
         CATransaction.commit()
     }
+
+    var speed: Float { window.layer.speed }
 
     /// The time in the window, in which its animations run.
     private var clock: Double { window.layer.convertTime(CACurrentMediaTime(), from: nil) }
@@ -275,6 +282,21 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
         stage.change("Quiet", to: ["b", "c", "d"])
         whole(try await stage.film(), cards: 1...2, "unfolding")
         #expect(try stage.shot().heights == [60, 180])
+    }
+
+    /// At GitHub one picture hung, and the rest of the film ran at a fiftieth of its speed: it never ended.
+    @Test func aFilmKeepsItsPaceWhenOnePictureHangs() async throws {
+        let stage = try await Stage([("Working", family)], slowed: false)
+        defer { stage.close() }
+        for _ in 0..<5 { stage.pace(0.03) }
+        let speed = stage.speed
+        #expect(speed > 0.3 && speed < 0.5)
+        stage.pace(2)
+        #expect(stage.speed == speed, "one that hangs")
+        for _ in 0..<4 { stage.pace(0.1) }
+        #expect(stage.speed < 0.15, "a machine that is slow now")
+        for _ in 0..<4 { stage.pace(0.03) }
+        #expect(stage.speed > 0.3, "and no longer")
     }
 
     @Test func withoutMotionTheCornersAreRightAtOnce() async throws {
