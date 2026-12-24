@@ -155,6 +155,14 @@ description = "The app's review flows against the demo host's disposable stack (
 dir = "apps/ios"
 run = "./scripts/review-it.sh"
 
+[tasks."site:build"]
+description = "The landing page (ealush.com/agent-house) into site/dist; fails on a dead link into this repository"
+run = "node site/build.mjs"
+
+[tasks."site:dev"]
+description = "Build the landing page and serve it on 127.0.0.1:4173/agent-house/"
+run = "node site/build.mjs --serve"
+
 [tasks.conformance]
 description = "ah against the agents' real CLIs (your sign-ins, a little quota): docs/conformance.md. Options after --"
 dir = "apps/server"
