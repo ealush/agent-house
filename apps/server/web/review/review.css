@@ -3094,6 +3094,7 @@ button.findings-label {
   color: var(--done);
 }
 
+.stack-land .land-row .land-why.new,
 .stack-land :is(.held, .restack, .unreviewed) .land-why {
   color: var(--accent);
 }

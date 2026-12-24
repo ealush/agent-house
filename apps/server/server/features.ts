@@ -47,6 +47,8 @@ export const FEATURES: Record<string, number> = {
   reviewContext: 1,
   /** POST /api/review/stacks/:id/layers/:pr/github-review { event: COMMENT|APPROVE|REQUEST_CHANGES, body, findingIds }: a review straight to the PR's author (`{ github, stack }`); requested changes wait on the author as a `github` dispatch. The context's `viewer` says when it's your own PR (comment only). */
   reviewVerdict: 1,
+  /** POST /api/review/stacks/:id/merge and …/layers/:pr/merge take `plan` `[{ pr, head }]`: what was confirmed, each pull request that lands in order at the head it was shown at. What would land now is exactly that, or it's refused before anything is marked or merged (409 `stack_changed`). */
+  reviewMergePlan: 1,
   /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
   usage: 1,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */

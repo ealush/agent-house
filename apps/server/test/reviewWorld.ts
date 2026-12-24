@@ -111,6 +111,8 @@ else if (a[0] === 'api' && a[1] === '--include') {
   }
   if (parts[3] === 'stacks') {
     if (st.stacksOff) http(404, { message: 'Not Found' });
+    // st.stacksDown: GitHub fails the read of its stacks.
+    if (st.stacksDown) http(502, { message: 'Bad Gateway' });
     // Read, then answered late: what GitHub had when it was asked.
     if (st.stacksSlow) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, st.stacksSlow);
     http(200, (st.stacks || []).map(stackView));

@@ -75,6 +75,13 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `unsupported_on_host` | 501 | It can't be done yet for a session on another host. | Hide it, with the reason. |
 | `already_a_hub` | 409 | `ah join` on a machine whose state directory has an ah of its own. | Join from another state directory. |
 
+Merging in Review (`POST /api/review/stacks/:id/merge` and `…/layers/:pr/merge`, feature
+`reviewMergePlan`, `docs/spec/12-review.md`):
+
+| Code | Status | Means | A client should |
+|---|---|---|---|
+| `stack_changed` | 409 | What would land now isn't what was confirmed (`plan`): a pull request joined, left, moved or has a new commit. Nothing was marked or merged. | Read the stack again, show the new list and ask again; never resend by itself. |
+
 Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`,
 `server/update.ts`):
 

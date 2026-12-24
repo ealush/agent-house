@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headsOf, mergeUpTo, planStackMerge } from '../web/review/stackMerge.ts';
+import { headsOf, mergeUpTo, planOf, planStackMerge } from '../web/review/stackMerge.ts';
 import type { Gate, Layer, Stack } from '../web/reviewApi.ts';
 
 const ok = (key: Gate['key']): Gate => ({ key, ok: true, label: key });
@@ -84,4 +84,11 @@ test('stopping at a layer that cannot land changes nothing', () => {
 test('the merge names the head each layer is shown at, fetched or not', () => {
   const s = stack([layer(1, 'a', 'main', { headSha: 'newer', current: { headSha: 'shown' } } as Partial<Layer>), layer(2, 'b', 'a', { headSha: 'bbb', current: null } as Partial<Layer>)]);
   assert.deepEqual(headsOf(s.layers), { 1: 'shown', 2: 'bbb' });
+});
+
+test('what is sent as confirmed is what is listed: the layers that land, in order, at the heads shown', () => {
+  const at = (sha: string) => ({ current: { headSha: sha } }) as Partial<Layer>;
+  const p = planStackMerge(stack([layer(1, 'a', 'main', at('aaa')), layer(4, 'd', 'a', { headSha: 'ddd', current: null }), layer(2, 'b', 'a', at('bbb')), layer(3, 'c', 'b', at('ccc'), [no('findings', '1 blocking')])]), 'merge');
+  assert.deepEqual(planOf(p.lands), [{ pr: 1, head: 'aaa' }, { pr: 4, head: 'ddd' }, { pr: 2, head: 'bbb' }]);
+  assert.deepEqual(planOf(mergeUpTo(p, 4).lands), [{ pr: 1, head: 'aaa' }, { pr: 4, head: 'ddd' }]);
 });
