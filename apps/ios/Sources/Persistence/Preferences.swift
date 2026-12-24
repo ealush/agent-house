@@ -198,8 +198,9 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         /// The effort last started with each model, by model id ("default" for the agent's
         /// own model, and as the value for Default effort).
         var efforts: [String: String]? = nil
-        /// "Skip startup confirmations" was on.
-        var trust: Bool? = nil
+        /// "Trust the folder automatically" was turned off for this agent; nil: it's on. Not the older
+        /// `trust`, written false by every start with the switch untouched, so never a choice.
+        var trustOff: Bool? = nil
 
         /// The effort for each model; older rows kept only the last model's.
         var effortsByModel: [String: String] { efforts ?? effort.map { [model ?? "default": $0] } ?? [:] }

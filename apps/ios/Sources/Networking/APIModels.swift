@@ -72,7 +72,7 @@ struct NewSessionRequest: Encodable, Equatable, Sendable {
     var model: String? = nil
     var effort: String? = nil
     var extraArgs: String? = nil
-    /// "Skip startup confirmations": the host accepts the agent's folder-trust prompt.
+    /// "Trust the folder automatically": the host accepts the agent's folder-trust prompt.
     var trust: Bool? = nil
     /// Explicit virtual Space membership (`spaces` 2): assigns the new session to this Space regardless of cwd.
     var space: String? = nil
