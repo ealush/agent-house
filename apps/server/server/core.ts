@@ -1491,7 +1491,7 @@ export class Core {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, o.actorUid);
+      await this.choose(shown!.uid, row.key, o.actorUid, undefined, !(o.said ?? o.from));
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
     }
@@ -1571,6 +1571,8 @@ export class Core {
           if (enter) await this.snapshots.turnStart(target.uid, words);
         }
         let exited = false;
+        // Another session's words, even as a trust question comes up unseen, are no yes of yours.
+        if (o.actorUid || o.said || o.from) typedYes.answered(w.id);
         try {
           await this.typeInto(w, text, enter, sent.id);
         } catch (err) {
@@ -2184,6 +2186,8 @@ export class Core {
         const on = picker?.cursor === undefined || picker.cursor < 0 ? null : picker.options[picker.cursor];
         if (on && !readsAsYes(on.label)) throw new CoreError(409, `approving would pick "${on.label.slice(0, 60)}", the highlighted row: pick the one you mean`, 'not_a_yes');
       }
+      // Never a trust question (`answerable`). One ah couldn't read as such mustn't pass for a yes you typed.
+      typedYes.answered(w.id);
       await this.answerOnce(uid, w.askId, () => t.sendKeys(w.id, ...keys));
     });
     this.tick().catch(() => {});
@@ -2217,9 +2221,10 @@ export class Core {
    * Picks one row of a numbered picker on screen (a permission prompt's "Yes, and
    * don't ask again"). The key must be one the fresh screen still offers. `prompt` is the
    * `askId` the caller saw, as in `answer`: most prompts offer a "1", so the key alone can't
-   * tell the request it was meant for from the one that replaced it.
+   * tell the request it was meant for from the one that replaced it. `yours`: false when a job or
+   * a message says it for a session, with none named as the actor.
    */
-  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string) {
+  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, yours = !actorUid) {
     this.assertControl(actorUid, uid, 'choose');
     const state = await this.tick();
     const w = state.windows.find((w) => w.uid === uid);
@@ -2246,12 +2251,10 @@ export class Core {
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
       const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
       const folder = this.registry.get(uid)?.cwd;
+      typedYes.answered(w.id);
       await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
-      if (trusting) {
-        typedYes.answered(w.id);
-        // Yours makes the project known here; another session's only lets this one go on.
-        if (!actorUid && folder && readsAsYes(found.label)) trusted = folder;
-      }
+      // Yours makes the project known here; another session's only lets this one go on.
+      if (trusting && yours && !actorUid && folder && readsAsYes(found.label)) trusted = folder;
       return found;
     });
     if (trusted) this.projects.add(trusted);

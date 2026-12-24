@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
 import { bedDir, fakePresets, launch, windows } from './fake-agents.ts';
 import { identityOf } from './hosts-bed.ts';
+import { WebSocket } from 'ws';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/move-picker.js', import.meta.url));
 
@@ -21,7 +22,7 @@ let ah: Ah;
 // Two agents that open on a trust question (Codex's), each a program of its own.
 const asks = ['asker', 'other'].map((id) => {
   copyFileSync(FIXTURE, join(bed.bin, `${id}.js`));
-  return { id, name: id, command: `${process.execPath} ${join(bed.bin, `${id}.js`)}`, match: `^${id}$`, trust: { pattern: 'Trust this folder\\? Codex can', accept: '^Trust and continue' } };
+  return { id, name: id, command: `${process.execPath} ${join(bed.bin, `${id}.js`)}`, match: `^${id}$`, trust: { pattern: 'Trust this folder\\? Codex can', accept: '^Trust and continue' }, approveKeys: ['Enter'], denyKeys: ['Escape'] };
 });
 const host = () => startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [...fakePresets(bed.bin), ...asks] }, bed.dir);
 
@@ -128,19 +129,66 @@ test("a session's yes lets that one go on, and makes nothing known; a worker is 
   await trusted(await worker(), 'after yours');
 });
 
+/** Enter, in a session's terminal as ah gives it to the session `as`. */
+async function enterAs(id: string, as: Record<string, string>) {
+  const ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${id}?cols=100&rows=30&device=test`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, ...as } });
+  await new Promise((ok, no) => ws.once('message', ok).once('error', no));
+  ws.send(JSON.stringify({ t: 'i', d: '\r' }));
+  return () => ws.close();
+}
+
+/** What Claude Code's hook leaves on its window as a session starts. */
+async function hookSpeaks(s: Session) {
+  await until(async () => (await view(s))?.status !== 'waiting', 10_000, 'the question gone');
+  await sleep(1100);
+  const at = String(Math.floor(Date.now() / 1000));
+  ah.tmux('set-option', '-w', '-t', s.id, '@ah-harness', 'asker', ';', 'set-option', '-w', '-t', s.id, '@ah-state-at', at, ';', 'set-option', '-w', '-t', s.id, '@ah-state', 'done');
+  await until(async () => (await view(s))?.statusSource === 'hook', 10_000, 'its hook heard');
+}
+
+test("plain Approve is never for a trust question, and nothing another session types passes for your yes", async () => {
+  const chief = await launch(ah, 'claude', bed.project, 'other chief');
+  assert.equal((await http(ah, 'PUT', `/api/sessions/${chief.uid}/supervision`, { body: { role: 'chief' } })).status, 200);
+  const as = await identityOf(ah, chief.uid);
+  const worker = async (name: string) => {
+    const s = await start(repo(name), { worktree: false, supervision: { role: 'worker', managedBy: chief.uid } }, as);
+    await asking(s);
+    return s;
+  };
+  const [approved, texted, keyed] = [await worker('approved'), await worker('texted'), await worker('keyed')];
+
+  // A notification's, a Live Activity's, `ah approve`'s, an agent's: refused, nothing typed.
+  assert.equal((await view(approved))?.answerable, false);
+  for (const headers of [undefined, as]) for (const answer of ['approve', 'deny']) {
+    const r = await http(ah, 'POST', `/api/sessions/${approved.uid}/answer`, { body: { answer }, headers });
+    assert.equal(r.status, 400, r.body);
+  }
+  await leftToYou(approved, 'approve typed nothing');
+
+  // Its words: a row's key picks the row for it alone; text without Enter waits.
+  const say = (body: object) => http(ah, 'POST', `/api/sessions/${texted.uid}/send`, { body, headers: as });
+  assert.equal((await say({ text: '\r', enter: false })).json().outcome, 'queued');
+  await leftToYou(texted, 'its keys wait behind the question');
+  assert.equal((await say({ text: '1' })).status, 200);
+  await trusted(texted, "the Chief's 1");
+
+  // Its keys, through ah's own terminal.
+  const close = await enterAs(keyed.id, as);
+  await trusted(keyed, "the Chief's Enter");
+  close();
+
+  await Promise.all([hookSpeaks(texted), hookSpeaks(keyed)]);
+  await Promise.all(['texted', 'keyed'].map(async (name) => leftToYou(await start(join(files, name), { worktree: false }), name)));
+});
+
 test('a yes typed in the terminal counts when the agent then speaks through its hooks', async () => {
   const app = repo('typed');
   const one = await start(app, { worktree: false });
   await asking(one);
   ah.tmux('send-keys', '-t', one.id, 'Enter');
   await trusted(one, 'typed');
-  await until(async () => (await view(one))?.status !== 'waiting', 10_000, 'the question gone');
   await leftToYou(await start(app, { worktree: false }), 'nothing says yet what was typed');
-  await sleep(1100);
-  // What Claude Code's hook leaves on its window as a session starts.
-  const at = String(Math.floor(Date.now() / 1000));
-  ah.tmux('set-option', '-w', '-t', one.id, '@ah-harness', 'asker', ';', 'set-option', '-w', '-t', one.id, '@ah-state-at', at, ';', 'set-option', '-w', '-t', one.id, '@ah-state', 'done');
-  await until(async () => (await view(one))?.statusSource === 'hook', 10_000, 'its hook heard');
+  await hookSpeaks(one);
   await trusted(await start(app, { worktree: false }), 'known since');
 });
 

@@ -73,6 +73,7 @@ import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { NoticesStore } from './notices/store.ts';
 import { KnownProjects, projectsBefore } from './knownProjects.ts';
+import { notYourKeys } from './typedYes.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
 import { notesApi } from './notes/api.ts';
 import { MailboxStore } from './fleet/mailbox.ts';
@@ -1609,6 +1610,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const rows = Number(url.searchParams.get('rows'));
     const device = (url.searchParams.get('device') ?? '').replace(/[^\w .-]/g, '').slice(0, 24) || 'browser';
     const client = clientId(url.searchParams.get('client'));
+    // A session's, on its own machine only (assertControl): what it types is no yes of yours.
+    if (wsActor) notYourKeys(ws, windowId);
     // A window on another host: never one of this machine's, whatever becomes of it.
     (isAlias(windowId) ? elsewhere.terminal(ws, windowId, { cols, rows, device, client }) : attach(ws, windowId, cols, rows, device, client)).catch((err) => {
       console.error(err);

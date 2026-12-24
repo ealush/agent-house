@@ -51,7 +51,8 @@ most-used agent (or one running on the host) chosen and the keyboard on it. Star
 
 **A project is trusted once.** Your yes to an agent's trust question, checkbox on or off, makes the
 project known on that machine for every agent, and answers the sessions already waiting there with
-the checkbox on. A no doesn't, nor does another session's yes: that lets its worker go on, and no more.
+the checkbox on. A no doesn't, nor does another session's yes, message or keys: they let its worker go on, and no more.
+Plain Approve and Deny are never offered for a trust question.
 
 - A project is its repository: its folders and its worktrees, by git's common directory. A clone is
   another project, whatever its remote, and so is a folder whose `.git` points at a repository that

@@ -182,11 +182,20 @@ test('a yes typed in the terminal counts once the agent that asked speaks', () =
 
   t = typed();
   t.see({ ...w, asking: true }, 100);
-  t.answered('@1');
+  t.answered('@1', 100);
   t.see({ ...w, asking: true }, 101);
   t.see({ ...w, hookAt: 103 }, 103);
   assert.deepEqual(yes, [], 'ah gave that answer, and knows whose it was');
-  t.see({ ...w, pid: 12, asking: true }, 110);
-  t.see({ ...w, pid: 12, hookAt: 113 }, 113);
+  t.see({ ...w, pid: 12, asking: true }, 105);
+  t.see({ ...w, pid: 12, hookAt: 108 }, 108);
+  assert.deepEqual(yes, [], 'too soon after those keys to be sure');
+  t.see({ ...w, pid: 13, asking: true }, 120);
+  t.see({ ...w, pid: 13, hookAt: 123 }, 123);
   assert.deepEqual(yes, ['u /p'], 'the next agent there is asked afresh');
+
+  t = typed();
+  t.answered('@1', 99);
+  t.see({ ...w, asking: true }, 100);
+  t.see({ ...w, hookAt: 103 }, 103);
+  assert.deepEqual(yes, [], "another session's keys, before a look had found the question");
 });
