@@ -1,0 +1,7 @@
+# A workspace of its own, with its own lockfile: in the root one, every `ah` install would download
+# Cloudflare's runtime (over 100 MB), which only this package's tests use.
+packages:
+  - .
+
+allowBuilds:
+  workerd: false

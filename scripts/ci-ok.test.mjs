@@ -11,8 +11,8 @@ import { JOBS } from './ci-ok.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** What GitHub hands ci-ok when all went well: a job the changes don't need is skipped. */
-function needs({ server = true, ios = true } = {}, results = {}) {
-  const outputs = { server: String(server), ios: String(ios) };
+function needs({ server = true, ios = true, relay = true } = {}, results = {}) {
+  const outputs = { server: String(server), ios: String(ios), relay: String(relay) };
   return Object.fromEntries(Object.entries(JOBS).map(([job, parts]) => {
     const wanted = !parts.length || parts.some((p) => outputs[p] === 'true');
     return [job, { result: results[job] ?? (wanted ? 'success' : 'skipped'), outputs: job === 'changes' ? outputs : {} }];
@@ -43,11 +43,11 @@ test('skipped passes only where the changes don’t need the job', () => {
     assert.equal(ciOk(needs({}, { [job]: 'skipped' })).failed, job, `${job}, needed`);
     // One part is enough to need it.
     for (const part of parts) {
-      const only = { server: false, ios: false, [part]: true };
+      const only = { server: false, ios: false, relay: false, [part]: true };
       assert.equal(ciOk(needs(only, { [job]: 'skipped' })).failed, job, `${job}, needed for ${part}`);
     }
   }
-  for (const part of [{ server: false }, { ios: false }, { server: false, ios: false }]) assert.equal(ciOk(needs(part)).passed, true, JSON.stringify(part));
+  for (const part of [{ server: false }, { ios: false }, { server: false, ios: false }, { server: false, ios: false, relay: false }]) assert.equal(ciOk(needs(part)).passed, true, JSON.stringify(part));
 });
 
 test('one that wasn’t needed and still ended badly fails', () => {
@@ -55,9 +55,9 @@ test('one that wasn’t needed and still ended badly fails', () => {
 });
 
 test('nothing said is no pass: no outputs, a job left out, one it doesn’t know, no results at all', () => {
-  const silent = needs({ server: false, ios: false });
+  const silent = needs({ server: false, ios: false, relay: false });
   silent.changes.outputs = {};
-  assert.equal(ciOk(silent).failed, 'server, server-ui, security-regression, swift, integration, apple');
+  assert.equal(ciOk(silent).failed, 'server, server-ui, security-regression, swift, integration, apple, relay');
   const { apple: _, ...without } = needs();
   assert.equal(ciOk(without).failed, 'apple');
   assert.equal(ciOk({ ...needs(), extra: { result: 'skipped', outputs: {} } }).failed, 'extra');
@@ -94,7 +94,8 @@ test('what scripts/ci-changes.sh says of a real change: docs alone pass with the
     assert.equal(skipping('docs/spec/x.md'), null);
     assert.equal(skipping('apps/server/x.ts'), 'server, server-ui, security-regression, integration');
     assert.equal(skipping('apps/ios/x.swift'), 'swift, integration, apple');
-    assert.equal(skipping('.github/workflows/x.yml'), 'server, server-ui, security-regression, swift, integration, apple');
+    assert.equal(skipping('apps/relay/x.ts'), 'relay');
+    assert.equal(skipping('.github/workflows/x.yml'), 'server, server-ui, security-regression, swift, integration, apple, relay');
     // An app file the server's tests read runs them too: broken there, it showed up on main alone.
     const tests = join(here, '..', 'apps', 'server', 'test');
     const read = readdirSync(tests).filter((f) => f.endsWith('.test.ts')).flatMap((f) =>

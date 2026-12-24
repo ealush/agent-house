@@ -1,0 +1,9 @@
+// The check's own Worker (src/check.ts, README.md): deployed for a minute, then deleted.
+{
+  "name": "agent-house-relay-check",
+  "main": "src/check.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}
