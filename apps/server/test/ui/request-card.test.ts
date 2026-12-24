@@ -96,17 +96,8 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   const card = page.locator({ inbox: '.card-needs', gui: '.gui .approval', terminal: '.ask-banner' }[where]);
   await card.waitFor();
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity), null, { timeout: 5000 });
-  // It's drawn before the page has made room for its floating header, then moves down: measured where it stays, a third of a second in one place.
-  await card.evaluate((el) => new Promise<void>((stands) => {
-    let last = '', since = performance.now();
-    const look = () => {
-      const { x, y, width, height } = el.getBoundingClientRect(), at = [x, y, width, height].join();
-      if (at !== last) [last, since] = [at, performance.now()];
-      if (performance.now() - since >= 330) stands();
-      else requestAnimationFrame(look);
-    };
-    look();
-  }));
+  // In a conversation the card is drawn at once, under the line that says it's loading, and goes under the messages as they come.
+  if (where === 'gui') await page.locator('.gui .gui-feed .msg.agent').waitFor();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where}-${kind}-${desktop ? 'desktop' : 'phone'}-${theme}.png`) });
   return { ctx, page, card };
 }
