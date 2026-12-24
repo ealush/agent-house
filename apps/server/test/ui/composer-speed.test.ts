@@ -11,6 +11,10 @@
 // has more such keys. So the 95th percentile is judged on the key's work, that wait left out; the
 // whole time is judged at its median (work put off into the wait shows there) and its slowest. Component counts come from a stand-in React DevTools hook
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
+// "4× CPU" is one phone, whatever the machine: a runner a third slower than the last one made it a
+// slower phone, and everything on it took a third longer (a new line 31 to 68 ms over 25 runs, always
+// about twice a plain key). So a fixed job, none of it ah's, is timed first (machine()), and the
+// page is slowed by less on a slow machine and by more on a quick one.
 // AH_COMPOSER_SPEED_OUT=<file> writes the numbers as JSON.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,6 +54,8 @@ const BUDGET = {
 };
 /** A phone at 4× CPU: what a mid-range phone feels. */
 const PHONE_BUDGET = { key: 50, keyMax: 100, componentsPerKey: 3, suggest: 200, chip: 120, paste: 120, attach: 250, grow: 66, longTask: 100 };
+/** The fixed job's time on the machine the phone's budgets are for, a usual GitHub runner, ms. */
+const USUAL_MACHINE = 3.3;
 /** Chips timed, each its own quote (the same one twice is one chip). */
 const CHIPS = 5;
 /** Never drawn by a keystroke: the conversation and the screen around the box. */
@@ -160,7 +166,8 @@ const HOOK = (count: boolean) => {
   addEventListener(
     'keydown',
     (e) => {
-      if (!st.armed) return;
+      // Shift is no key of its own: Shift+Enter is one line, not two.
+      if (!st.armed || e.key === 'Shift') return;
       // Handled once React has committed, in a microtask of the input event (its listener is below the window's).
       let handled = 0;
       let frame = 0;
@@ -181,6 +188,33 @@ const pct = (xs: number[], p: number) => {
   return s.length ? s[Math.min(s.length - 1, Math.floor((s.length * p) / 100))] : 0;
 };
 const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * How long this machine takes over a fixed job, ms: the median of many goes at what a page does on a
+ * key (script, style, layout), on a blank page of its own.
+ */
+async function machine(): Promise<number> {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const goes = await page.evaluate(() => {
+    const goes: number[] = [];
+    for (let go = 0; go < 70; go++) {
+      const t0 = performance.now();
+      const words = Array.from({ length: 4000 }, (_, i) => `w${(i * 7919) % 4001}`).sort();
+      const box = document.body.appendChild(document.createElement('div'));
+      for (let i = 0; i < 120; i++) box.appendChild(document.createElement('p')).textContent = words.slice(i * 12, i * 12 + 12).join(' ');
+      for (const width of ['300px', '340px', '280px']) {
+        box.style.width = width;
+        void box.offsetHeight;
+      }
+      box.remove();
+      goes.push(performance.now() - t0);
+    }
+    return goes.slice(20); // the first ones compile it
+  });
+  await ctx.close();
+  return pct(goes, 50);
+}
 
 async function openLong(options: BrowserContextOptions, cpu: number, count = false) {
   const ctx = await browser.newContext(options);
@@ -258,7 +292,10 @@ async function timed(page: Page, action: Action, session: string, n = 0): Promis
   );
 }
 
-async function run(label: string, options: BrowserContextOptions, cpu: number, budget: typeof BUDGET) {
+async function run(label: string, options: BrowserContextOptions, phone: number, budget: typeof BUDGET) {
+  // A phone is the same phone on every machine; a desktop is the machine itself.
+  const job = phone > 1 ? await machine() : 0;
+  const cpu = phone > 1 ? Math.max(1, r1((phone * USUAL_MACHINE) / job)) : 1;
   // What a keystroke draws, counted on a page of its own.
   const counted = await openLong(options, cpu, true);
   // In a stretch the host said nothing in. Typing that made it say something would have it in every one, and fail.
@@ -297,6 +334,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   await page.waitForTimeout(300);
   const growing = await disarm(page);
   const grew = growing.keys.map((k) => k.ms);
+  assert.equal(grew.length, 7, 'seven lines, each timed once');
   await box.fill('');
   // @ and / lists.
   const at = await timed(page, 'at', uid).catch(() => NaN);
@@ -326,6 +364,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   );
   const numbers = {
     label,
+    ...(phone > 1 ? { job: r1(job), cpu } : {}),
     keyP50: r1(pct(keys, 50)),
     keyP95: r1(pct(keys, 95)),
     keyMax: r1(Math.max(0, ...keys)),
