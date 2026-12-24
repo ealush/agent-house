@@ -123,7 +123,7 @@ struct ReviewBox: ViewModifier {
     @Environment(\.theme) private var theme
     func body(content: Content) -> some View {
         if MacCheck.on { content } else {
-            content.padding(padding).background(theme.tile, in: RoundedRectangle(cornerRadius: padding, style: .continuous))
+            content.environment(\.theme, theme.inBox).padding(padding).background(theme.tile, in: RoundedRectangle(cornerRadius: padding, style: .continuous))
         }
     }
 }

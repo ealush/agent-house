@@ -451,7 +451,7 @@ enum InlineText {
         let font = AhType.uiFont(style)
         /// Where a link goes, before its words (`LinkMark`).
         func lead(_ url: String) -> Text? {
-            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: theme.accent, ink: theme.text) }
+            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: MentionChip.isChip(url) ? theme.accent : theme.link, ink: theme.text) }
         }
         enum Part {
             case words(AttributedString)
@@ -602,7 +602,7 @@ enum InlineText {
             var a = attributed(text, theme: theme, style: style, isolating: isolating)
             if let target = URL(string: url) ?? URL(string: url.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "") {
                 a.link = target
-                a.foregroundColor = theme.accent
+                a.foregroundColor = MentionChip.isChip(url) ? theme.accent : theme.link
                 // An @file or #session chip reads as a chip.
                 if MentionChip.isChip(url) { a.backgroundColor = theme.accent.opacity(0.12) }
             }
@@ -702,7 +702,7 @@ private struct TableBlock: View {
     private func words(_ inlines: [MarkdownInline], style: Font.TextStyle = .callout) -> some View {
         let direction = Bidi.direction(inlines)
         let font = AhType.uiFont(style)
-        return InlineText.text(inlines, theme: theme, style: style, direction: direction)
+        return InlineText.text(inlines, theme: theme.inTable, style: style, direction: direction)
             .chips(InlineText.hasChips(inlines), font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
     }

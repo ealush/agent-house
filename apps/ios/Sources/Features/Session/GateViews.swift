@@ -18,7 +18,7 @@ struct GateTextView: View {
                 if let code = gate.code, line == code {
                     GateCodeView(code: code)
                 } else {
-                    Text(Self.linked(line, tint: theme.accent))
+                    Text(Self.linked(line, tint: theme.link))
                         .font(.ah(.callout))
                         .foregroundStyle(theme.text)
                         .fixedSize(horizontal: false, vertical: true)
