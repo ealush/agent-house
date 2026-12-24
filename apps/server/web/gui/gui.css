@@ -734,6 +734,12 @@
   padding-inline-start: 20px;
 }
 
+/* A task's box stands where its bullet would. */
+.gui .md .task-list-item {
+  list-style: none;
+  margin-inline-start: -20px;
+}
+
 /* An item that reads the other way from its list (an English one in a Hebrew list) has its marker
    on its own side, with room for it there (bidi.ts). */
 .gui .md :is(ul, ol)[dir='rtl'] > li[dir='ltr'],

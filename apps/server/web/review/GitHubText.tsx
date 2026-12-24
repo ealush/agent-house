@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -37,60 +37,65 @@ const text = (n: unknown): string => {
  * ah (the page loads images only from ah); any other image is its alt text, as
  * a link. A link that leads nowhere from here is its words (gitHubHref; webHref for words that
  * aren't GitHub's, a plan's). A ```suggestion block
- * reads as the change it suggests.
+ * reads as the change it suggests. `image` and `resolveHref` are kept by who passes them (useCallback).
  */
 export const GitHubText = memo(function GitHubText({ text: md, image, resolveHref = gitHubHref }: { text: string; image: ImageUrl; resolveHref?: (href: string) => string | null }) {
-  const components: Components = {
-    a: ({ node, href = '', children }) => {
-      const to = resolveHref(href);
-      if (to)
-        return (
-          <a href={to} target="_blank" rel="noreferrer noopener">
-            {children}
-          </a>
-        );
-      // A footnote's arrow back to its number: with no link it's nothing.
-      return node?.properties && 'dataFootnoteBackref' in node.properties ? null : <>{children}</>;
-    },
-    img: ({ src, alt, width, height }) => {
-      const url = typeof src === 'string' ? resolveHref(src) : null;
-      const local = url && fromGitHub(url) ? image(url) : null;
-      if (!url) return src ? <>{alt || 'Image'}</> : null;
-      if (!local)
-        return (
-          <a className="gh-img-out" href={url} target="_blank" rel="noreferrer noopener" title={url}>
-            {alt || 'Image'}
-          </a>
-        );
-      return <GhImage url={url} local={local} alt={alt ?? ''} width={width} height={height} />;
-    },
-    table: ({ children }) => (
-      <div className="md-table">
-        <table>{children}</table>
-      </div>
-    ),
-    pre: ({ node, children }) => {
-      const code = (node as Element | undefined)?.children?.[0] as Element | undefined;
-      const cls = code?.properties?.className;
-      if (Array.isArray(cls) && cls.includes('language-suggestion')) {
-        const lines = text(code).replace(/\n$/, '').split('\n');
-        return (
-          <div className="gh-suggestion">
-            <div className="gh-suggestion-head">Suggested change</div>
-            <pre>
-              {lines.map((l, i) => (
-                <span key={i} className="add">
-                  {l || ' '}
-                  {'\n'}
-                </span>
-              ))}
-            </pre>
-          </div>
-        );
-      }
-      return <pre>{children}</pre>;
-    },
-  };
+  // One set for as long as they lead to the same places: a new one is a new kind of link to React,
+  // which takes every link and picture off the page and puts another there, focus and all.
+  const components = useMemo<Components>(
+    () => ({
+      a: ({ node, href = '', children }) => {
+        const to = resolveHref(href);
+        if (to)
+          return (
+            <a href={to} target="_blank" rel="noreferrer noopener">
+              {children}
+            </a>
+          );
+        // A footnote's arrow back to its number: with no link it's nothing.
+        return node?.properties && 'dataFootnoteBackref' in node.properties ? null : <>{children}</>;
+      },
+      img: ({ src, alt, width, height }) => {
+        const url = typeof src === 'string' ? resolveHref(src) : null;
+        const local = url && fromGitHub(url) ? image(url) : null;
+        if (!url) return src ? <>{alt || 'Image'}</> : null;
+        if (!local)
+          return (
+            <a className="gh-img-out" href={url} target="_blank" rel="noreferrer noopener" title={url}>
+              {alt || 'Image'}
+            </a>
+          );
+        return <GhImage url={url} local={local} alt={alt ?? ''} width={width} height={height} />;
+      },
+      table: ({ children }) => (
+        <div className="md-table">
+          <table>{children}</table>
+        </div>
+      ),
+      pre: ({ node, children }) => {
+        const code = (node as Element | undefined)?.children?.[0] as Element | undefined;
+        const cls = code?.properties?.className;
+        if (Array.isArray(cls) && cls.includes('language-suggestion')) {
+          const lines = text(code).replace(/\n$/, '').split('\n');
+          return (
+            <div className="gh-suggestion">
+              <div className="gh-suggestion-head">Suggested change</div>
+              <pre>
+                {lines.map((l, i) => (
+                  <span key={i} className="add">
+                    {l || ' '}
+                    {'\n'}
+                  </span>
+                ))}
+              </pre>
+            </div>
+          );
+        }
+        return <pre>{children}</pre>;
+      },
+    }),
+    [image, resolveHref],
+  );
   return (
     <div className="md gh-md">
       <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE as never} components={components}>

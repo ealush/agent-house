@@ -41,13 +41,42 @@ extension Markdown {
     /// The blocks with each link to a file on the host as its words alone: where files can't be
     /// read (a session on another machine, before `multiHostExecution` 6).
     static func withoutFileLinks(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        relinking(blocks) { url in
+            if Mentions.path(fromLink: url) != nil { return nil }
+            if case .hostFile = LinkPolicy.classify(url.removingPercentEncoding ?? url) { return nil }
+            return url
+        }
+    }
+
+    /// The blocks with each link that leads nowhere as its words alone: a path in the repository, a
+    /// place on the page, a scheme that's never opened, and a file on the host unless `opensFiles`.
+    static func withoutDeadLinks(_ blocks: [MarkdownBlock], opensFiles: Bool) -> [MarkdownBlock] {
+        relinking(blocks) { url in
+            if Mentions.path(fromLink: url) != nil { return opensFiles ? url : nil }
+            // Any other with a mark goes where the mark says: a chip's, the web's.
+            if LinkMark.of(url) != nil { return url }
+            switch LinkPolicy.classify(url.removingPercentEncoding ?? url) {
+            case .external: return url
+            case .hostFile: return opensFiles ? url : nil
+            case .refused: return nil
+            }
+        }
+    }
+
+    /// A text from GitHub, its paths GitHub's: `/owner/repo/pull/1` is on github.com, not a file on
+    /// the host, and `//host/page` is on the web (`GitHubText.tsx`).
+    static func onGitHub(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        relinking(blocks) { url in
+            url.hasPrefix("//") ? "https:" + url : url.hasPrefix("/") ? "https://github.com" + url : url
+        }
+    }
+
+    /// The blocks with each link leading where `to` says; nil: its words alone.
+    private static func relinking(_ blocks: [MarkdownBlock], _ to: (String) -> String?) -> [MarkdownBlock] {
         func inlines(_ list: [MarkdownInline]) -> [MarkdownInline] {
             list.flatMap { inline -> [MarkdownInline] in
                 switch inline {
-                case .link(let label, let url):
-                    if Mentions.path(fromLink: url) != nil { return inlines(label) }
-                    if case .hostFile = LinkPolicy.classify(url.removingPercentEncoding ?? url) { return inlines(label) }
-                    return [inline]
+                case .link(let label, let url): return to(url).map { [.link(text: label, url: $0)] } ?? inlines(label)
                 case .emphasis(let c): return [.emphasis(inlines(c))]
                 case .strong(let c): return [.strong(inlines(c))]
                 case .strike(let c): return [.strike(inlines(c))]

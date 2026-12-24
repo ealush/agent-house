@@ -7,7 +7,7 @@ const PLAIN = 1.06;
 const PHONE = { ask: 1.19, code: 1.1 };
 const DESKTOP = { ask: null, code: PLAIN };
 
-/** The least a link's words differ from what they lie on. */
+/** The least a link's words, and grey ones, differ from what they lie on. */
 const LINK = 4.5;
 /** On the raised tone a link goes at most this far toward the text's colour, in percent: further, it no longer looks like a link (the app's cap too). */
 const LINK_MOST = 52;
@@ -37,16 +37,39 @@ const boxes = (vars: Record<string, string>, dark: boolean) => ({
 /** A link's words on `ground`: the theme's accent, moved toward the text's colour only as far as they need to read there. */
 export const linkTone = (vars: Record<string, string>, ground: string, most?: number) => reach(vars['--accent'], ground, vars['--text'], LINK, vars['--accent'], most);
 
+/** A grey for words, on the lists' background and on the surface alike: the theme's own, moved toward the text's colour only as far as the harder of the two needs. */
+export function greyTone(vars: Record<string, string>, name: '--text-2' | '--muted' | '--faint'): string {
+  const { '--bg': bg, '--surface': surface, '--text': ink } = vars;
+  const harder = contrast(vars[name], bg) < contrast(vars[name], surface) ? bg : surface;
+  return reach(vars[name], harder, ink, LINK, vars[name]);
+}
+
+/**
+ * How far words differ from a tint as it's painted. So faint a tint is laid on in whole steps of
+ * colour, each channel up to one off what it works out to: this takes the step that brings it nearer
+ * the words, so they read however it falls.
+ */
+export function paintedContrast(words: string, tint: string): number {
+  const step = contrast(words, '#000000') > contrast(tint, '#000000') ? 1 : -1;
+  const nearer = [1, 3, 5].map((i) => Math.max(0, Math.min(255, parseInt(tint.slice(i, i + 2), 16) + step)).toString(16).padStart(2, '0'));
+  return contrast(words, `#${nearer.join('')}`);
+}
+
 /**
  * A chip (an @file, a session, a pull request) on `ground`: how much of the accent fills it, and its words.
- * The most fill, in whole percent, the accent still reads on; only where the least is too much do the words
+ * The most fill, in whole percent, the accent still reads on as it's painted; only where the least is too much do the words
  * move toward the text's colour, as a link's do. Its outline is the accent's either way. The app's rule too.
  */
 export function chipTone(vars: Record<string, string>, ground: string): { fill: number; ink: string } {
   const accent = vars['--accent'];
   const on = (fill: number) => mix(ground, accent, fill / 100);
-  for (let fill = CHIP; fill >= CHIP_LEAST; fill--) if (contrast(accent, on(fill)) >= LINK) return { fill, ink: accent };
-  return { fill: CHIP_LEAST, ink: linkTone(vars, on(CHIP_LEAST)) };
+  for (let fill = CHIP; fill >= CHIP_LEAST; fill--) if (paintedContrast(accent, on(fill)) >= LINK) return { fill, ink: accent };
+  const least = on(CHIP_LEAST);
+  for (let i = 1; i < 100; i++) {
+    const ink = mix(accent, vars['--text'], i / 100);
+    if (paintedContrast(ink, least) >= LINK) return { fill: CHIP_LEAST, ink };
+  }
+  return { fill: CHIP_LEAST, ink: vars['--text'] };
 }
 
 /** `chipTone` as tokens: `<ground>-chip` and `<ground>-chip-ink`. */
@@ -101,7 +124,9 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * their own and those two inside each, and the box you type in. A link's words are toned for each of
  * those grounds (`-link`), for the background, where a phone's lists stand (`--bg-link`), and for the raised
  * tone, a fold in a pull request's words (`--raised-link`). A chip's fill and words are too, and for the box
- * you type in, at rest and with the caret in it (`-chip`, `-chip-ink`). Worked out once a theme, as the status
+ * you type in, at rest and with the caret in it (`-chip`, `-chip-ink`). Grey words (`--muted`, `--faint`) are
+ * held to a link's contrast on the background and the surface: most palettes' own grey is a comment's, too
+ * faint for a time or a label. Worked out once a theme, as the status
  * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
  */
 export function readingTones(vars: Record<string, string>): Record<string, string> {
@@ -111,6 +136,9 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
   const ground = !dark && bright(bg) > bright(surface) ? bg : surface;
   return {
     '--reading': ground,
+    '--text-2': greyTone(vars, '--text-2'),
+    '--muted': greyTone(vars, '--muted'),
+    '--faint': greyTone(vars, '--faint'),
     '--bg-link': linkTone(vars, bg),
     '--raised-link': linkTone(vars, vars['--raised'], LINK_MOST),
     ...named('bg', chip(vars, bg)),

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
@@ -452,6 +452,7 @@ export function LayerView({
   const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
   const diffError = loaded?.key === diffKey && 'error' in loaded ? loaded.error : null;
+  const image = useCallback((src: string) => api.imageUrl(stack.id, src), [api, stack.id]);
   const files = useMemo(() => (diff?.kind === 'patch' ? parsePatch(diff.text) : []), [diff]);
   // Files you've marked viewed, for this layer at this head.
   const [viewed, setViewed] = useViewed(`${stack.id}:${layer.pr}:${rev?.headSha ?? layer.headSha}`);
@@ -1168,7 +1169,6 @@ export function LayerView({
   // The host couldn't be asked, or GitHub didn't answer it (the host says so beside its own record).
   const ctxError = ctx?.key === ctxKey ? (ctx.error ?? ctx.data?.githubError ?? null) : null;
   const ctxFailed = (what: string) => ctxError && <ReadFailed what={what} error={ctxError} stale={!!context?.github} busy={ctxLoading} onRetry={() => setCtxTry((n) => n + 1)} />;
-  const image = (src: string) => api.imageUrl(stack.id, src);
   const contextCard = (
     <ContextCard
       stack={stack}

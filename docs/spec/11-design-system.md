@@ -82,8 +82,10 @@ ground, pink cursor) use the same values.
   the page, your bubble, a card, a request, an opened step, and in Review a comment's box and a fold in a pull request's
   words, where it goes 52% of the way at most, so it still looks like a link (`linkTone`). A chip (an
   @file, a session, a pull request) is filled with 12% of the accent, or less, in whole percent down to 2, as far as its words need to
-  read at 4.5:1 on what it stands on, the box you type in too; only where 2% is still too much do the words move, as a
-  link's do (`chipTone`). Its outline is 40% of the accent everywhere, and all of it under the pointer. A
+  read at 4.5:1 on what it stands on, as painted (a tint this faint can be a whole step of colour off), the box you type in too; only where 2% is still too much do the words move, as a
+  link's do (`chipTone`). Its outline is 40% of the accent everywhere, and all of it under the pointer. Grey
+  words are the theme's own grey, moved toward the text's colour only as far as 4.5:1 needs on the background and on the
+  surface alike (`greyTone`): in most palettes that grey is a comment's, too faint for a time or a label. A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
@@ -337,6 +339,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   row. When rows come or go it takes its new size on the list's own animation, four round corners all the
   way, and cuts them off at its edge. Their words may fade, its ground doesn't. With Reduce Motion it's
   there at once.
+- **A swipe stays on its card**: the section itself has the card's margins (`cardSection()`), so the actions stand
+  on the card, as far from its edge as in the system's own inset lists, and the row's words end at the edge: a
+  piece of the page lies over what's left of them beside it.
 - **The card's tone is found, not picked** (`CardTones`): 1.22:1 from the page in a dark palette, white on
   at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
@@ -385,6 +390,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   screen first uses the empty room over it.
 - **One time a turn**: when it finished. How long it took is for a pointer and VoiceOver.
 - **A delegated task opens its agent** with one tap; its details are in its menu.
+- **What ah types itself is ah's** ([gui.md](../gui.md)): on the left under ah's mark, never your bubble,
+  with no session to open. Your answer to a question is a card, "You answered" and the question on one
+  muted line that unfolds, your words always under it. The rest ("Question expired") is a line that
+  unfolds. The queue and search name it the same way. Its own words are muted, quieter than what anyone
+  said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
   width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table
@@ -433,6 +443,16 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   card 1.19 in dark and 1.11 in light. The palette's own tone where it's far enough, a step further
   where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
   raised and sunken tones.
+- **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
+  message, another session's, a request's card, a list, a box on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
+  doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a
+  phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
+  past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
+  mark (the globe, GitHub's) beside it to tell it by. @file and #session chips have a tint of their own and keep the accent.
+- **A link leads somewhere, or it's words.** In Review a link nothing would open is its words alone: a path in the
+  repository, a place on the page, a file on the host. In a text from GitHub `/owner/repo/…` is on
+  github.com. Before a link's words stands where it goes: GitHub's mark, a globe for the rest of the web, an
+  envelope for a mail address.
 - **A phone's floating controls** stand on both grounds: their edge is mixed from
   the one it's harder to tell from (`platterEdge`).
 

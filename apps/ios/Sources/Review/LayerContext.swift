@@ -220,6 +220,14 @@ final class LayerContextStore {
 
 /// Shared presentation of GitHub dates and bot names. Invalid or missing dates stay
 /// unknown, instead of masquerading as the current time.
+extension Finding {
+    /// Its body: one that's a thread on GitHub has GitHub's paths, as `ReviewContextText.markdown`.
+    @MainActor var words: [MarkdownBlock] {
+        let blocks = Markdown.remembered(body, keepingLineBreaks: false)
+        return ghUrl == nil ? blocks : Markdown.onGitHub(blocks)
+    }
+}
+
 enum ReviewContextText {
     static func date(_ iso: String?) -> Date? {
         guard let iso else { return nil }
@@ -249,9 +257,10 @@ enum ReviewContextText {
     }
 
     /// GitHub's HTML (disclosure wrappers, bots' pictures and badges, machine metadata) read as
-    /// github.com shows it; code examples containing HTML stay byte-for-byte intact.
+    /// github.com shows it, its paths leading there (`Markdown.onGitHub`); code examples containing
+    /// HTML stay byte-for-byte intact.
     @MainActor static func markdown(_ source: String) -> [MarkdownBlock] {
-        Markdown.remembered(GitHubHTML.remembered(source), keepingLineBreaks: false)
+        Markdown.onGitHub(Markdown.remembered(GitHubHTML.remembered(source), keepingLineBreaks: false))
     }
 
     static func botPreview(_ body: String) -> String {

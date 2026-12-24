@@ -152,7 +152,7 @@ struct WidgetView: View {
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Label(link.label, systemImage: linkSymbol(link.target)).foregroundStyle(theme.accent)
+                            Label(link.label, systemImage: linkSymbol(link.target)).foregroundStyle(theme.link)
                             if let d = link.description { Text(d).font(.ah(.caption)).foregroundStyle(theme.muted) }
                         }
                     }

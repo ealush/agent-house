@@ -126,8 +126,7 @@ private struct Shot {
         return (cut.count, cut.filter { cell in
             let fades = (cell.layer.animationKeys() ?? []).contains { (cell.layer.animation(forKey: $0) as? CABasicAnimation)?.keyPath == "opacity" }
             guard !fades, (cell.layer.presentation() ?? cell.layer).opacity > 0, let mask = cell.layer.mask else { return false }
-            let row = cell.bounds.insetBy(dx: InboxView.cardSide, dy: 0)
-            return !(mask.presentation() ?? mask).frame.insetBy(dx: -0.5, dy: -0.5).contains(row)
+            return !(mask.presentation() ?? mask).frame.insetBy(dx: -0.5, dy: -0.5).contains(cell.bounds)
         }.count)
     }
 
@@ -158,6 +157,17 @@ private struct Shot {
         }
         Issue.record(moved ? "it never came to rest" : "it never moved")
         return shots
+    }
+
+    /// The window's color at a point, as it's on screen.
+    func color(_ x: Int, _ y: Int) throws -> [Int] {
+        let context = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.translateBy(x: CGFloat(-x), y: CGFloat(y) + 1)
+        context.scaleBy(x: 1, y: -1)
+        window.layoutIfNeeded()
+        window.layer.render(in: context)
+        let pixel = try #require(context.data).bindMemory(to: UInt8.self, capacity: 4)
+        return (0..<3).map { Int(pixel[$0]) }
     }
 
     func shot() throws -> Shot {
@@ -306,6 +316,36 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
         let shots = try await stage.film(0.4)
         #expect(shots.allSatisfy { $0.faults.isEmpty && $0.cards.count == 2 })
         #expect(Set(shots.map(\.heights)).isSubset(of: [[120, 60], [420, 60]]), "folded, then open, and nothing between: \(Set(shots.map(\.heights)))")
+    }
+
+    /// A row swiped aside, as the list does it: the whole cell moves. Beside the card is the page.
+    @Test(arguments: [-70.0, 70]) func aSwipedRowEndsAtItsCardsEdge(by distance: CGFloat) async throws {
+        let stage = try await Stage([("Working", family), ("Quiet", ["one"])])
+        defer { stage.close() }
+        let list = try #require(stage.list)
+        let cell = try #require(list.visibleCells.first { $0.frame.height == 60 })
+        // Ink from one end of the row to the other, as far as any words could run.
+        let ink = UIView(frame: cell.bounds)
+        ink.backgroundColor = .black
+        cell.addSubview(ink)
+        // The list puts what a swipe can do beside the row, from the cell's own edges: they're the card's.
+        let side = InboxView.cardSide
+        #expect(cell.frame.minX == side && cell.frame.maxX == list.bounds.width - side, "a row is as wide as its card")
+        let row = Int(cell.convert(cell.bounds, to: nil).midY), beside = distance < 0 ? 8 : 394, on = distance < 0 ? 24 : 378
+        let page = try stage.color(beside, 890)
+        for part in [0.2, 0.5, 1] {
+            cell.frame.origin.x = side + distance * part
+            #expect(try stage.color(beside, row) == page, "\(distance * part) aside")
+            #expect(try stage.color(on, row) == [0, 0, 0], "on its card it's all there")
+        }
+        let pieces = list.subviews.filter { $0.layer.zPosition == 1 && $0.frame.width == side }
+        pieces.forEach { $0.isHidden = true }
+        #expect(try stage.color(beside, row) == [0, 0, 0], "the ink is there to be hidden")
+        pieces.forEach { $0.isHidden = false }
+        cell.frame.origin.x = side
+        ink.removeFromSuperview()
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(!list.subviews.contains { $0.layer.zPosition == 1 && $0.frame.width == side }, "nothing of it stays")
     }
 }
 #endif

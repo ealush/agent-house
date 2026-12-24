@@ -1,0 +1,46 @@
+#if !SWIFT_PACKAGE && canImport(UIKit)
+import SwiftUI
+import Testing
+import UIKit
+@testable import AgentHubNative
+
+/// A link takes the color measured on the ground the app draws under it (`LinkTones`), on a phone and on
+/// anything wider, in every theme.
+@MainActor
+@Test func aLinkIsMeasuredOnTheGroundThatIsDrawn() {
+    func hex(_ color: UIColor, _ palette: ThemePalette, _ idiom: UIUserInterfaceIdiom) -> [Int] {
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        color.resolvedColor(with: UITraitCollection { $0.userInterfaceIdiom = idiom; $0.userInterfaceStyle = palette.isDark ? .dark : .light }).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [r, g, b].map { Int(($0 * 255).rounded()) }
+    }
+    func parts(_ hex: String) -> [Int] {
+        let value = Int(hex.dropFirst(), radix: 16) ?? -1
+        return [value >> 16, value >> 8 & 0xff, value & 0xff]
+    }
+    for palette in [ThemePalette.dark, .light] + BuiltinPalette.all.map(\.palette) {
+        for follows in palette == .dark || palette == .light ? [false, true] : [false] {
+            let plain = Theme(palette: palette, followsSystem: follows)
+            var reading = plain
+            reading.stands = .reading
+            let places: [(Theme, UIUserInterfaceIdiom, LinkTones.Ground, Color?)] = [
+                (plain, .phone, .lists, plain.background), (plain, .pad, .surface, plain.surface),
+                (reading, .phone, .reading, Color(uiColor: UIColor(hex: palette.reading))),
+                (reading.inBubble, .phone, .bubble, reading.bubble), (plain.inBubble, .pad, .wideBubble, plain.bubble),
+                (reading.inOther, .phone, .other, reading.other), (plain.inOther, .pad, .wideOther, nil),
+                (reading.inRequest, .phone, .request, reading.request), (plain.inRequest, .pad, .wideRequest, nil),
+                (plain.inBox, .phone, .box, plain.tile), (plain.inBox, .pad, .box, plain.tile),
+                // Your message on a review's page isn't the box's.
+                (plain.inBox.inBubble, .pad, .wideBubble, plain.bubble),
+            ]
+            for (theme, idiom, ground, drawn) in places {
+                // In a table there: half the theme's set-in tone over it.
+                #expect(hex(theme.inTable.uiLink, palette, idiom) == parts(LinkTones.color(on: ground, in: palette, table: true)), "a table, \(ground), \(palette.accent)")
+                let set = hex(UIColor(theme.sunken), palette, idiom), under = parts(LinkTones.under(ground, palette)[0])
+                #expect(zip(zip(set, under).map { Double($0 + $1) / 2 }, parts(LinkTones.under(ground, palette, table: true)[0])).allSatisfy { abs($0 - Double($1)) <= 1 }, "a table's ground isn't what's drawn, \(ground), \(palette.accent)")
+                #expect(hex(theme.uiLink, palette, idiom) == parts(LinkTones.color(on: ground, in: palette)), "\(ground), \(palette.accent)")
+                if let drawn { #expect(hex(UIColor(drawn), palette, idiom) == parts(LinkTones.under(ground, palette)[0]), "\(ground) isn't what's drawn, \(palette.accent)") }
+            }
+        }
+    }
+}
+#endif
