@@ -3,8 +3,11 @@
 // disposable host → a stand-in GitHub (test/ui/reviewHost.ts). No production state.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { http, until } from '../helpers.ts';
+import { contrast } from '../../web/statusColors.ts';
+import { readPixels } from './paint.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
@@ -314,3 +317,51 @@ test('desktop: j / k and ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt) walk the layers the wa
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// Every built-in palette whose accent is too faint for words on one of these (test/reading-tones.test.ts has every theme's numbers).
+const palettes = (JSON.parse(readFileSync(new URL('../../../../packages/design/palettes.json', import.meta.url), 'utf8')).palettes as { id: string }[])
+  .filter((p) => ['catppuccin-latte', 'dracula', 'gruvbox-light', 'one-dark', 'solarized-dark', 'solarized-light'].includes(p.id));
+const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+for (const where of ['phone', 'desktop'] as const)
+  test(`${where}: a link reads in a pull request's words, in a fold of them and in what's said on it, in every palette`, { skip, timeout: 120_000 }, async () => {
+    const link = (words: string) => `[${words}](https://example.com/)`;
+    const fold = (words: string) => `\n\n<details open><summary>More</summary>\n\nSee ${link(words)}.\n\n</details>`;
+    const [bot, person] = CONTEXT.events;
+    const said = {
+      ...CONTEXT,
+      github: { ...CONTEXT.github, body: `Built on ${link('the plan')}.${fold('the folded plan')}` },
+      events: [{ ...person, body: `Read ${link('the comment')}.\n\n| Case | Where |\n|---|---|\n| Sign in | ${link('the table')} |${fold('the folded log')}` }, { ...bot, body: `Deployed to ${link('the preview')}.` }],
+    };
+    const { ctx, page, errors } = await host.open(where === 'phone' ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 860 } }, `review/${host.stackId}/2`, 'palette');
+    await page.route('**/layers/2/context', (route) => route.fulfill({ json: said }));
+    for (const palette of palettes) {
+      const reads = async (words: string) => {
+        const a = page.getByRole('link', { name: words, exact: true });
+        await a.waitFor({ timeout: 10_000 });
+        await a.scrollIntoViewIfNeeded();
+        const box = (await a.boundingBox())!;
+        const [ground] = await readPixels(page, [{ x: box.x + 1, y: box.y - 1 }]);
+        const ink = await a.evaluate((el) => getComputedStyle(el).color.match(/\d+/g)!.slice(0, 3).map(Number));
+        const at = contrast(hex(ink), hex(ground));
+        assert.ok(at >= 4.5, `${palette.id}: ${words} is ${hex(ink)} on ${hex(ground)}, ${at.toFixed(2)}:1`);
+      };
+      await page.evaluate((p) => localStorage.setItem('ah.palette', JSON.stringify(p)), palette);
+      await page.reload();
+      if (where === 'phone') await page.getByRole('tab', { name: 'Overview' }).click();
+      else await page.getByTitle('Read the description').click();
+      for (const words of ['the plan', 'the folded plan']) await reads(words);
+      if (shots) await page.screenshot({ path: join(shots, `links-${where}-${palette.id}-description.png`) });
+      await page.getByRole('tab', { name: /^Conversation/ }).click();
+      await page.locator('.bot-line').click();
+      for (const words of ['the comment', 'the table', 'the folded log', 'the preview']) await reads(words);
+      if (shots) await page.screenshot({ path: join(shots, `links-${where}-${palette.id}-conversation.png`) });
+      if (where === 'phone') {
+        // The reviewer's sheet over it, on the surface.
+        await page.locator('.bar-reviewer').click();
+        await reads('Add one under Settings → Subscriptions');
+      }
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
