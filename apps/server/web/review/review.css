@@ -2819,6 +2819,7 @@ button.findings-label {
   border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--raised);
+  --link: var(--raised-link);
 }
 
 .gh-md summary {
@@ -3290,6 +3291,7 @@ button.findings-label {
   border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
   border-top: 1px solid var(--line);
   background: var(--surface);
+  --link: var(--read-link);
   box-shadow: var(--elev-2);
   padding-bottom: var(--safe-bottom, 0px);
   transition:
@@ -4070,6 +4072,7 @@ button.findings-label {
   border: 1px solid var(--line);
   border-radius: var(--corner-block);
   background: var(--surface);
+  --link: var(--read-link);
   font-size: var(--type-14);
   line-height: 1.55;
   min-width: 0;
@@ -4178,6 +4181,7 @@ button.findings-label {
 
 .talk-item.bot {
   background: var(--bg);
+  --link: var(--bg-link);
 }
 
 /* ---------- History ---------- */

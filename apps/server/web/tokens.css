@@ -60,6 +60,7 @@
   --phone-step-raised: #353745;
   --phone-step-sunken: #15161f;
   --bg-link: #f47199;
+  --raised-link: #f47199;
   --read-link: #f47199;
   --read-bubble-link: #f47199;
   --read-card-link: #f47199;
@@ -337,6 +338,7 @@
   --phone-step-raised: #dedee0;
   --phone-step-sunken: #e4e4e6;
   --bg-link: #c2185b;
+  --raised-link: #c2185b;
   --read-link: #c2185b;
   --read-bubble-link: #c2185b;
   --read-card-link: #c2185b;

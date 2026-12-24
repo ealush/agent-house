@@ -9,11 +9,13 @@ const DESKTOP = { ask: null, code: PLAIN };
 
 /** The least a link's words differ from what they lie on. */
 const LINK = 4.5;
+/** On the raised tone a link goes at most this far toward the text's colour, in percent: further, it no longer looks like a link (the app's cap too). */
+const LINK_MOST = 52;
 
 /** `own` where it stands out enough from the ground under it; else `from`, by default that ground, moved toward `to` until it does. */
-function reach(own: string, ground: string, to: string, want: number, from = ground): string {
+function reach(own: string, ground: string, to: string, want: number, from = ground, most = 100): string {
   let tone = own;
-  for (let i = 1; contrast(tone, ground) < want && i <= 100; i++) tone = mix(from, to, i / 100);
+  for (let i = 1; contrast(tone, ground) < want && i <= most; i++) tone = mix(from, to, i / 100);
   return tone;
 }
 
@@ -30,7 +32,7 @@ const boxes = (vars: Record<string, string>, dark: boolean) => ({
 }) as const satisfies Record<string, readonly [string, number]>;
 
 /** A link's words on `ground`: the theme's accent, moved toward the text's colour only as far as they need to read there. */
-export const linkTone = (vars: Record<string, string>, ground: string) => reach(vars['--accent'], ground, vars['--text'], LINK, vars['--accent']);
+export const linkTone = (vars: Record<string, string>, ground: string, most?: number) => reach(vars['--accent'], ground, vars['--text'], LINK, vars['--accent'], most);
 
 /** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
 function tones(vars: Record<string, string>, ground: string, before: string[], least: { code: number; ask: number | null }, dark: boolean) {
@@ -73,7 +75,8 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * from its background, and on its surface some are the very same colour. So each tone is held to what it
  * gave before: `raised` (inline code, chips), `sunken` (code blocks, diffs), the boxes with a ground of
  * their own and those two inside each, and the box you type in. A link's words are toned for each of
- * those grounds (`-link`), and for the background, where a phone's lists stand (`--bg-link`). Worked out once a theme, as the status
+ * those grounds (`-link`), for the background, where a phone's lists stand (`--bg-link`), and for the raised
+ * tone, a fold in a pull request's words (`--raised-link`). Worked out once a theme, as the status
  * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
  */
 export function readingTones(vars: Record<string, string>): Record<string, string> {
@@ -84,6 +87,7 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
   return {
     '--reading': ground,
     '--bg-link': linkTone(vars, bg),
+    '--raised-link': linkTone(vars, vars['--raised'], LINK_MOST),
     ...named('read', tones(vars, surface, [bg, surface], DESKTOP, dark)),
     ...named('phone', tones(vars, ground, [bg, ground], PHONE, dark)),
   };

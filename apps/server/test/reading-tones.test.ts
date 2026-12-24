@@ -73,10 +73,10 @@ test("nothing on a conversation is fainter than it was, on a phone or a desktop,
 });
 
 test("a link's words read at 4.5:1 on whatever they stand on, in any theme, and are the accent where that does", () => {
-  const moved: string[] = [];
+  const moved: string[] = [], ids = themes.map((t) => t.id);
   for (const { id, vars } of themes) {
     const t = readingTones(vars), accent = vars['--accent'];
-    const grounds: Array<[string, string, string]> = [["a phone's list", '--bg-link', vars['--bg']], ['a page', '--read-link', vars['--surface']], ["a phone's conversation", '--phone-link', t['--reading']]];
+    const grounds: Array<[string, string, string]> = [["a phone's list", '--bg-link', vars['--bg']], ["a fold in a pull request's words", '--raised-link', vars['--raised']], ['a page', '--read-link', vars['--surface']], ["a phone's conversation", '--phone-link', t['--reading']]];
     for (const prefix of ['--read-', '--phone-']) for (const box of ['bubble', 'card', 'ask', 'step']) grounds.push([prefix + box, `${prefix}${box}-link`, t[prefix + box]]);
     for (const [where, name, ground] of grounds) {
       const link = t[name], reads = contrast(link, ground);
@@ -85,12 +85,13 @@ test("a link's words read at 4.5:1 on whatever they stand on, in any theme, and 
       else {
         // On the way from the accent to the text's colour, and no further than it needs.
         const step = Array.from({ length: 101 }, (_, i) => mix(accent, vars['--text'], i / 100)).indexOf(link);
+        if (name === '--raised-link') assert.ok(step <= 52, `${id}: a link on ${where} still looks like one (${step}%)`);
         assert.ok(step > 0 && contrast(mix(accent, vars['--text'], (step - 1) / 100), ground) < 4.5, `${id}: a link on ${where} is moved only as far as it needs (${step}%)`);
         if (!moved.includes(id)) moved.push(id);
       }
     }
   }
-  assert.deepEqual(moved, ['catppuccin-latte', 'gruvbox-light', 'solarized-dark', 'solarized-light']);
+  assert.deepEqual(moved, ['catppuccin-latte', 'dracula', 'gruvbox-light', 'one-dark', 'solarized-dark', 'solarized-light'].toSorted((a, b) => ids.indexOf(a) - ids.indexOf(b)));
   // Where not even the text's colour reads, that's as far as it goes.
   assert.equal(linkTone({ '--accent': '#808080', '--text': '#8a8a8a' }, '#777777'), '#8a8a8a');
 });
