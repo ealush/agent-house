@@ -85,6 +85,20 @@ test("the main agent's own prompt keeps its command to the letter, and an edit i
   assert.equal(card(edit).approves, 'Edit file\nREADME.md\n1 -# demo\n1 +# demo project');
 });
 
+test("the space Claude hangs a command's later rows by is not part of it, and its own indents are", () => {
+  for (const name of ['subagent-100x45', 'subagent-49x37', 'long-80x24']) {
+    const p = readPermission(screen(name), DATE);
+    const rows = p.command!.split('\n');
+    assert.ok(rows.length > 1, name);
+    assert.deepEqual(rows.filter((l) => l !== l.trim()), [], `${name}: every row lines up`);
+    assert.ok(p.ask.text.startsWith(`Bash command\n${rows.map((l) => `  ${l}`).join('\n')}\n`), `${name}: for every client`);
+  }
+  const drawn = (...rows: string[]) => readPermission([' Bash command', '╌╌╌╌╌╌╌╌', ...rows.map((l) => ` │ ${l}`), '╌╌╌╌╌╌╌╌', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'], DATE).command;
+  assert.equal(drawn('for f in a b', ' do', '   ./keys/list.sh', ' done'), 'for f in a b\ndo\n  ./keys/list.sh\ndone', 'one space goes, the loop keeps its two');
+  for (const own of ['for f in a b\ndo\n ./list.sh\ndone', 'pnpm test \\\n  --filter auth \\\n  --watch', 'ls'])
+    assert.equal(drawn(...own.split('\n')), own, 'not a hang of one: as drawn');
+});
+
 test('part of a command is never taken for all of it', () => {
   const asks = (...body: string[]) => ['────────────────', ' Bash command', ...body, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'];
   // Before Claude drew rules round it, nothing says where the command ends: all of it is shown.
