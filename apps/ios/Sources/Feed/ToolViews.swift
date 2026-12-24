@@ -281,10 +281,10 @@ struct ToolPresentation: Equatable, Sendable {
             let done = items.count { $0["status"]?.string == "completed" }
             return "\(done)/\(items.count) done"
         case .question:
-            let first = firstLine(call["questions"]?[0]?["question"].text ?? "", max: 80)
+            let first = firstLine(AskParts.plain(call["questions"]?[0]?["question"].text ?? ""), max: 80)
             // In the order it asked them (a JSON object keeps none here).
             let picked = result?.data?["answers"]?.object ?? [:]
-            let answers = (call["questions"]?.array ?? []).compactMap { picked[$0["question"].text]?.text }
+            let answers = (call["questions"]?.array ?? []).compactMap { picked[$0["question"].text]?.text }.map { AskParts.plain($0).replacingOccurrences(of: "\n", with: " ") }
             return answers.isEmpty ? first : "\(first) → \(answers.joined(separator: " · "))"
         case .agent: return (call["description"] ?? call["subagent_type"]).text
         case .plan:
