@@ -16,7 +16,7 @@ private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark
         for ground in LinkTones.Ground.allCases {
             for table in [false, true] {
                 let color = LinkTones.color(on: ground, in: palette, table: table)
-                let read = { (color: String) in LinkTones.under(ground, palette, table: table).map { ThemePalette.contrast(color, $0) }.min() ?? 0 }
+                let read = { (color: String) in LinkTones.painted(ground, palette, table: table).map { ThemePalette.contrast(color, $0) }.min() ?? 0 }
                 // A review's box goes about half the way at most: one theme ends just short.
                 let short = ground == .box && !table ? ["everforest": 4.35][id] : nil
                 #expect(read(color) >= short ?? 4.5, "\(id), \(ground): \(read(color))")
@@ -25,6 +25,21 @@ private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark
                 if read(palette.accent) >= 4.5 { #expect(color == palette.accent, "\(id), \(ground)") }
                 let percent = (0...100).first { ThemePalette.mix(palette.accent, palette.text, Double($0) / 100) == color } ?? 100
                 if percent > 0 { #expect(read(ThemePalette.mix(palette.accent, palette.text, Double(percent - 1) / 100)) < 4.5, "\(id), \(ground): \(percent)") }
+            }
+        }
+    }
+}
+
+/// Over a see-through tint there's room for it to be painted a step nearer the words: 4.501 was as good as none.
+@Test func aLinkOnATintHasRoomForAPaintedStep() throws {
+    let light = try #require(palettes.first { $0.id == "solarized-light" }?.palette)
+    #expect(LinkTones.painted(.surface, light) == LinkTones.under(.surface, light), "a solid color is painted as it is")
+    for (id, palette) in palettes {
+        for (ground, table) in [(LinkTones.Ground.reading, true), (.surface, true), (.wideOther, false), (.wideRequest, false), (.glass, false)] {
+            let color = LinkTones.color(on: ground, in: palette, table: table)
+            for (under, painted) in zip(LinkTones.under(ground, palette, table: table), LinkTones.painted(ground, palette, table: table)) {
+                #expect(under != painted && ThemePalette.contrast(color, painted) >= 4.5, "\(id), \(ground): \(ThemePalette.contrast(color, painted))")
+                #expect(ThemePalette.contrast(color, under) > ThemePalette.contrast(color, painted), "\(id), \(ground): nearer the words, not further")
             }
         }
     }
