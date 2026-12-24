@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { type ContextEvent, type ReviewApi, type Layer, type LayerContext, type PrRef, type ReviewThread, type Stack } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
-import { dayYear, stamp } from '../dates.ts';
+import { clock, dayYear, stamp } from '../dates.ts';
 import { age } from '../agents.ts';
 import { commenter, GitHubText, type ImageUrl } from './GitHubText.tsx';
 import { webHref } from '../webHref.ts';
@@ -198,8 +198,8 @@ export function ContextCard({
               </span>
             )}
             {g.updatedAt && (
-              <span className="faint">
-                {g.createdAt ? '· updated' : 'Updated'} <Time iso={g.updatedAt} />
+              <span className={g.createdAt ? 'then faint' : 'faint'}>
+                {g.createdAt ? 'updated' : 'Updated'} <Time iso={g.updatedAt} />
               </span>
             )}
             {g.draft && <span className="glance-pill warn">Draft</span>}
@@ -403,7 +403,7 @@ function HistoryBody({ ctx, stack, onNavigate }: { ctx: LayerContext | null; sta
   return (
     <div className="history">
       <p className="history-bar hint">
-        {ctx.events.length} events{ctx.github?.earlier ? `, and ${ctx.github.earlier} older ones only GitHub shows` : ''}
+        {ctx.events.length} {ctx.events.length === 1 ? 'event' : 'events'}{ctx.github?.earlier ? `, and ${ctx.github.earlier} older ones only GitHub shows` : ''}
         <span className="spacer" />
         {hidden > 0 && (
           <button className="btn ghost small" onClick={() => setQuiet(!quiet)}>
@@ -433,7 +433,7 @@ function HistoryBody({ ctx, stack, onNavigate }: { ctx: LayerContext | null; sta
                     {e.body.trim() && e.kind !== 'comment' && e.kind !== 'review' && <span className="history-body">{e.body.trim().split('\n')[0].slice(0, 160)}</span>}
                   </span>
                   <span className="history-when faint">
-                    <Time iso={e.at} text={new Date(ms(e.at)).toTimeString().slice(0, 5)} />
+                    <Time iso={e.at} text={clock(ms(e.at))} />
                   </span>
                 </li>
               );
@@ -482,14 +482,12 @@ export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge, c
             <span>
               <b>{commenter(started.who)}</b> started it <Time iso={started.at} text={dayOf(started.at)} /> <span className="faint">({span(started.at)})</span>
             </span>
-            <span className="faint">·</span>
           </>
         )}
-        <span>
+        <span className={started ? 'then' : undefined}>
           {files} files <span className="add-n">+{add.toLocaleString()}</span> <span className="del-n">−{del.toLocaleString()}</span>
         </span>
-        <span className="faint">·</span>
-        <span>
+        <span className="then">
           {reviewed} of {stack.layers.length} reviewed
           {/* A phone's header has no room for it. */}
           {narrow && merged > 0 && `, ${merged} merged`}

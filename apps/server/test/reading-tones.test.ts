@@ -106,7 +106,11 @@ test("a chip's words read at 4.5:1 on whatever it stands on, with as much of its
       for (const [what, name] of [['the box', 'box'], ['the box, typed in', 'box-focus'], ['your bubble', 'bubble'], ["another session's card", 'card'], ['a request', 'ask'], ['a step', 'step']]) grounds.push([`${what} (${place})`, `${prefix}${name}-chip`, t[prefix + name]]);
     for (const [where, name, ground] of grounds) {
       const fill = Number(t[name].replace('%', '')), words = t[`${name}-ink`];
-      const reads = (color: string, percent: number) => contrast(color, mix(ground, accent, percent / 100));
+      // As it's painted: any whole step of colour a tint can be off by, not only what it works out to.
+      const reads = (color: string, percent: number) => {
+        const tint = mix(ground, accent, percent / 100), at = [1, 3, 5].map((i) => parseInt(tint.slice(i, i + 2), 16));
+        return Math.min(...[-1, 0, 1].map((d) => contrast(color, '#' + at.map((c) => Math.max(0, Math.min(255, c + d)).toString(16).padStart(2, '0')).join(''))));
+      };
       const at = `${id}: a chip on ${where} (${ground}) is ${words} on ${fill}%, ${reads(words, fill).toFixed(2)}:1`;
       assert.ok(Number.isInteger(fill) && fill >= 2 && fill <= 12, at);
       assert.ok(reads(words, fill) >= 4.5, at);
@@ -130,4 +134,23 @@ test("tokens.css carries ah's own two as worked out", () => {
     const tones = readingTones(vars);
     assert.deepEqual(Object.fromEntries(Object.keys(tones).map((k) => [k, vars[k]])), tones, name);
   }
+});
+
+test('grey words read on the background and the surface in every theme, no greyer than they need to be, and ah\'s own stay as they are', () => {
+  const moved: string[] = [];
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars);
+    for (const name of ['--text-2', '--muted', '--faint']) {
+      const on = (tone: string) => Math.min(contrast(tone, vars['--bg']), contrast(tone, vars['--surface']));
+      assert.ok(on(t[name]) >= 4.5, `${id}: ${name} ${t[name]} is ${on(t[name]).toFixed(2)}`);
+      if (on(vars[name]) >= 4.5) assert.equal(t[name], vars[name], `${id}: ${name} read already`);
+      else {
+        assert.ok(on(t[name]) < 4.7, `${id}: ${name} went no further than it needs, ${on(t[name]).toFixed(2)}`);
+        if (name === '--muted') moved.push(id);
+      }
+    }
+    // Still grey beside the words: what says less is never the stronger of the two.
+    assert.ok(contrast(t['--muted'], vars['--surface']) < contrast(vars['--text'], vars['--surface']), id);
+  }
+  assert.deepEqual(themes.map((t) => t.id).filter((id) => !moved.includes(id)), ['ah dark', 'ah light', 'github-dark']);
 });

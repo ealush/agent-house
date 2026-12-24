@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { devices } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { contrast } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
@@ -219,6 +220,34 @@ test('desktop: a layer says who opened it, when and why, where it sits, what was
   await ctx.close();
 });
 
+test("desktop: one thing in a layer's history is one event, at the time as the rest of ah writes it; the reviewer's first questions wait till they're known to belong, clear of their title", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC' }, `review/${host.stackId}/1`);
+  await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, events: [{ ...CONTEXT.events[0], at: '2026-11-03T15:04:00Z' }] } }));
+  await page.reload();
+  await page.getByRole('tab', { name: /History/ }).click();
+  const history = page.locator('.history');
+  await history.locator('.history-day').waitFor({ timeout: 20_000 });
+  assert.match(await history.locator('.history-bar').innerText(), /^1 event(,|$)/);
+  assert.equal((await history.locator('.history-when').innerText()).replace(/\s/g, ' '), '3:04 PM');
+  // They wait for what decides them, a model and what was said before, instead of standing there to be swapped.
+  let known!: () => void;
+  const held = new Promise<void>((r) => (known = r));
+  await page.route('**/api/subscriptions', async (route) => {
+    await held;
+    await route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] });
+  });
+  await page.getByRole('button', { name: 'Reviewer', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Reviewer' }).getByRole('textbox').waitFor();
+  const title = page.locator('.sidechat-empty .title');
+  assert.equal(await title.count(), 0, 'nothing to be swapped while it isn’t known');
+  known();
+  await title.waitFor();
+  const gap = await page.locator('.sidechat-empty').evaluate((e) => e.querySelector('.sugg')!.getBoundingClientRect().top - e.querySelector('.title')!.getBoundingClientRect().bottom);
+  assert.ok(gap >= 8, `${gap} px between the title and the first question`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: a stack opens on what it is for, who started it, how big it is and where each layer stands', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}`);
   await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, github: { ...CONTEXT.github, author: { login: 'robin', avatar: null, bot: false } } } }));
@@ -237,6 +266,28 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   // The top layer is at the top.
   await layers.nth(0).getByRole('button').click();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("phone: the dot between two of a stack's facts goes with the line's break, never left at its end or its start", { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}`);
+  await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, github: { ...CONTEXT.github, author: { login: 'robin', avatar: null, bot: false } } } }));
+  await page.reload();
+  const facts = page.getByRole('region', { name: 'About this stack' }).locator('.ctx-meta');
+  await facts.getByText('started it').waitFor({ timeout: 20_000 });
+  const lines = await facts.evaluate((p) => {
+    const edge = p.getBoundingClientRect().left;
+    const all = [...p.children].filter((el) => !el.matches('.avatar, .btn')).map((el) => ({ says: el.textContent!.trim(), top: Math.round(el.getBoundingClientRect().top), left: Math.round(el.getBoundingClientRect().left - edge), dot: getComputedStyle(el, '::before').content.includes('·') }));
+    return { all, cut: /^inset\((\S+ ){3}0px\)$/.test(getComputedStyle(p).clipPath) };
+  });
+  assert.equal(lines.all.some((x) => x.says === '·'), false, 'a dot is never a thing of its own that a line can end on');
+  const wrapped = lines.all.filter((x, i) => i > 0 && x.top > lines.all[i - 1].top + 8);
+  assert.ok(wrapped.length > 0, `they take more than a line here: ${JSON.stringify(lines.all)}`);
+  for (const x of wrapped) assert.equal(x.left, 0, `${x.says} starts its line at the edge`);
+  assert.ok(lines.cut, "a dot before a line's first is past the edge, and cut there");
+  assert.equal(lines.all.filter((x) => x.dot).length, 2, 'both have their dot');
+  if (shots) await page.screenshot({ path: join(shots, 'phone-stack-about.png') });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

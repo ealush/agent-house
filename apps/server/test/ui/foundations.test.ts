@@ -771,6 +771,33 @@ test('New session: who, where, how and the box share one edge within 720 px; onl
   await ctx.close();
 });
 
+test("phone: New session's words, past a line, take the box's whole width over its buttons, and the ring round an agent is whole", { skip, timeout: 60_000 }, async () => {
+  const ctx = await phone();
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row:visible').first().waitFor();
+  await page.getByRole('button', { name: /^New session/ }).first().tap();
+  const words = page.locator('#ns-prompt');
+  await words.waitFor();
+  const box = () => page.evaluate(() => {
+    const [box, words, actions] = ['.ns-prompt', '#ns-prompt', '.ns-prompt .composer-actions'].map((q) => document.querySelector(q)!.getBoundingClientRect());
+    return { wide: words.width / box.width, over: words.bottom <= actions.top + 1 };
+  });
+  await words.fill('Hello');
+  assert.equal((await box()).over, false, 'one line stands beside the buttons');
+  await words.fill('Move the sign-in rate limits into a table so an owner can change them, and keep the defaults for everyone who never did.');
+  const long = await box();
+  assert.ok(long.over && long.wide > 0.85, `the words are over the buttons, as wide as the box: ${JSON.stringify(long)}`);
+  await words.fill('Hi');
+  assert.equal((await box()).over, true, 'it stays that way while there are words');
+  await words.fill('');
+  assert.equal((await box()).over, false);
+  // The agents slide sideways, so their row cuts what's past it: the ring (2 px, 2 px off) fits inside.
+  const room = await page.locator('.ns-tile').first().evaluate((tile) => { const t = tile.getBoundingClientRect(), row = tile.closest('.ns-agents')!.getBoundingClientRect(); return [t.top - row.top, row.bottom - t.bottom, t.left - row.left]; });
+  assert.ok(room.every((px) => px >= 4), `room for the ring: ${room}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("desktop: New session's first message and a note are composers too: @ completes a file there, the box points at the current choice, and each has a mic", { skip, timeout: 90_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // A browser that listens (Chromium has webkitSpeechRecognition; a headless one may not say so).

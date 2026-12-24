@@ -697,6 +697,23 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     }
   });
 
+  await t.test('on a card too, in line with where it is from', async () => {
+    for (const size of [desktop, { width: 393, height: 852 }]) {
+      const { ctx, page, errors } = await open(browser, dist, size, { There: 'waiting' }, { from: { client: 'another', device: 'iPhone', title: 'There' } });
+      await page.locator('.card-needs .from-device').waitFor();
+      const [mark, from, title] = await page.locator('.card-needs .card-head').evaluate((head) => ['.from-device svg', '.card-from', '.card-title bdi'].map((q) => {
+        const r = document.createRange();
+        const el = head.querySelector(q)!;
+        q.endsWith('svg') ? r.selectNode(el) : r.selectNodeContents(el);
+        const b = r.getBoundingClientRect();
+        return b.top + b.height / 2;
+      }));
+      for (const [what, at] of [['its folder', from], ['its title', title]] as const) assert.ok(Math.abs(mark - at) <= 2, `${size.width}: the device's middle is ${mark - at} px off ${what}'s`);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  });
+
   await t.test('a long title takes two lines at most, and pushes nothing off the page', async () => {
     const long = 'Rewrite the billing importer so a retried webhook never creates a second invoice for the same customer';
     const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, { [long]: 'waiting', [`${long} again`]: 'waiting', [`${long} later`]: 'attention' });

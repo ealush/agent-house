@@ -725,6 +725,10 @@ a.card-title {
 .mission-inbox .card-needs .card-head:has(> .card-from) {
   align-items: flex-start;
 }
+/* The device it was last used on is a line as tall as the title's first, its small picture in the middle. */
+.mission-inbox .card-needs .card-head > .from-device {
+  min-height: 24px;
+}
 /* A finger's list is read further off: titles as iOS sets them, what's under them a step down. */
 :is(.narrow, [data-touch]) .mission-inbox :is(.row .name, .need-title, .card-title) {
   font-size: var(--type-16);
