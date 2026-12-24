@@ -34,9 +34,21 @@ function heading(lines: string[]): Heading | null {
   return { command: true, from: from.map((s) => s.trim()).filter(Boolean).join(' '), rows };
 }
 
+/** The least any of them is set in; Infinity with no words in them. */
+const indentOf = (lines: string[]) => Math.min(...lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
+
 function dedent(lines: string[]): string[] {
-  const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
+  const indent = indentOf(lines);
   return lines.map((l) => l.slice(Number.isFinite(indent) ? indent : 0).trimEnd());
+}
+
+/**
+ * A command's rows without the one space Claude Code hangs every row after the first by (2.1.358),
+ * which is no part of it. Only a hang of exactly one: rows further in, or one at the edge, are the
+ * command's own indents. The app takes it away the same (AskReading.swift).
+ */
+function unhang(rows: string[]): string[] {
+  return indentOf(rows.slice(1)) === 1 ? rows.map((l, i) => (i ? l.slice(1) : l)) : rows;
 }
 
 /**
@@ -90,7 +102,7 @@ export function readPermission(tail: string[], hook: Ask | null): Permission {
   let rows: string[];
   let rest: string[];
   if (foot > top + 1) {
-    rows = dedent(body.slice(top + 1, foot));
+    rows = unhang(dedent(body.slice(top + 1, foot)));
     rest = [...body.slice(0, top).map((l) => `  ${l.trim()}`), ...from, ...body.slice(foot + 1)];
   } else {
     // Before it drew rules: the command, then the agent's line about it, and nothing between them.
