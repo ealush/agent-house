@@ -436,6 +436,9 @@ struct AskDTO: Codable, Equatable, Sendable {
     /// A screen in front of the agent's prompt (`server/agentgate.ts`): its trust question, a
     /// sign-in, setup. A message sent meanwhile waits in the queue until it's answered.
     var gate: Gate? = nil
+    /// `text` lacks its beginning, or may: only the terminal has all of it. Nil from a host that
+    /// doesn't say.
+    var cut: Bool? = nil
 
     struct Trust: Codable, Equatable, Sendable { let accept: String }
 
