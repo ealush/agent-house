@@ -337,6 +337,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   row. When rows come or go it takes its new size on the list's own animation, four round corners all the
   way, and cuts them off at its edge. Their words may fade, its ground doesn't. With Reduce Motion it's
   there at once.
+- **A swipe stays on its card**: the section itself has the card's margins (`cardSection()`), so the actions stand
+  on the card, as far from its edge as in the system's own inset lists, and the row's words end at the edge: a
+  piece of the page lies over what's left of them beside it.
 - **The card's tone is found, not picked** (`CardTones`): 1.22:1 from the page in a dark palette, white on
   at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
