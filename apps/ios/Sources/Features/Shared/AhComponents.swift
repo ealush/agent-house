@@ -450,12 +450,30 @@ struct AhSection<Header: View, Content: View, Footer: View>: View {
         if Header.self == EmptyView.self, Footer.self == EmptyView.self {
             Section { content }
         } else if Footer.self == EmptyView.self {
-            Section { content } header: { header.foregroundStyle(theme.muted) }
+            Section { content } header: { quiet(header) }
         } else if Header.self == EmptyView.self {
-            Section { content } footer: { footer.foregroundStyle(theme.muted) }
+            Section { content } footer: { quiet(footer) }
         } else {
-            Section { content } header: { header.foregroundStyle(theme.muted) } footer: { footer.foregroundStyle(theme.muted) }
+            Section { content } header: { quiet(header) } footer: { quiet(footer) }
         }
+    }
+
+    /// A button among the words keeps the tint: the grey would be its color too.
+    private func quiet(_ words: some View) -> some View {
+        words.foregroundStyle(theme.muted).buttonStyle(SectionButton())
+    }
+}
+
+/// A button in a section's heading or note, in the tint as the system's is there.
+private struct SectionButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.theme.onPage) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(theme.faint))
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .contentShape(Rectangle())
     }
 }
 

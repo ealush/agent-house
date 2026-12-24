@@ -181,7 +181,7 @@ struct UsageView: View {
                 AhSectionHeader(title: "Tokens per day")
                 Spacer()
                 Button(asTable ? "Chart" : "Table") { withAnimation(.snappy) { asTable.toggle() } }
-                    .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless).textCase(nil)
+                    .font(.ah(.caption).weight(.semibold)).textCase(nil)
                     .tint(MacCheck.on ? theme.text2 : nil)
             }
         }
