@@ -122,6 +122,39 @@ func aConversationLeftAtItsEndOpensAtItsEnd(_ news: Bool) async throws {
     #expect(abs(list.contentOffset.y - (list.contentSize.height + list.contentInset.bottom - list.bounds.height)) < 1)
 }
 
+/// Something comes in under a finger that rests at the end. Lifted, the end is gone to; dragged up and let
+/// go, the fling has the view until it's done: nothing puts it anywhere on the way.
+@MainActor
+@Test(arguments: [false, true])
+func whatComesInUnderAFingerWaitsForIt(_ drags: Bool) async throws {
+    let reader = try Reader((1...22).map { said($0, paragraphs: 2) })
+    let controller = try await reader.open(), list = try reader.view(controller)
+    func below() -> CGFloat { list.contentSize.height + list.contentInset.bottom - list.bounds.height - list.contentOffset.y }
+    #expect(abs(below()) < 1, "not at the end: \(below()) below")
+    controller.hold(.resting)
+    controller.update(TranscriptContent(blocks: reader.blocks + [said(23, paragraphs: 6)]))
+    try await reader.settle()
+    #expect(below() > 100, "it moved under the finger: \(below()) below")
+    guard drags else {
+        controller.hold(nil)
+        try await reader.settle()
+        #expect(abs(below()) < 1, "lifted, the end is still \(below()) below")
+        return
+    }
+    controller.hold(.dragging)
+    for _ in 0..<6 { list.contentOffset.y -= 60 }
+    try await reader.settle()
+    let left = list.contentOffset.y
+    var placed = 0
+    controller.placed = { placed += 1 }
+    controller.hold(.gone)
+    try await reader.settle()
+    #expect(placed == 0, "put in its place \(placed) times in the middle of a fling")
+    controller.hold(nil)
+    controller.scrollViewDidEndDecelerating(list)
+    #expect(abs(list.contentOffset.y - left) < 1, "let go at \(left), at rest at \(list.contentOffset.y)")
+}
+
 /// A turn with a thought that folds, long once it's open.
 private func thought(_ seq: Int, lines: Int) -> FeedBlock {
     let text = (1...lines).map { "Line \($0) of what it thought about before it said anything at all." }.joined(separator: "\n\n")

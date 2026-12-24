@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -95,6 +95,12 @@ test('what scripts/ci-changes.sh says of a real change: docs alone pass with the
     assert.equal(skipping('apps/server/x.ts'), 'server, server-ui, security-regression, integration');
     assert.equal(skipping('apps/ios/x.swift'), 'swift, integration, apple');
     assert.equal(skipping('.github/workflows/x.yml'), 'server, server-ui, security-regression, swift, integration, apple');
+    // An app file the server's tests read runs them too: broken there, it showed up on main alone.
+    const tests = join(here, '..', 'apps', 'server', 'test');
+    const read = readdirSync(tests).filter((f) => f.endsWith('.test.ts')).flatMap((f) =>
+      [...readFileSync(join(tests, f), 'utf8').matchAll(/(?:URL|import)\(\s*'(?:\.\.\/)*(apps\/ios\/[^']+\.\w+)'/g)].map((m) => m[1]));
+    assert.ok(read.includes('apps/ios/Sources/Domain/Theme.swift'), read.join(', '));
+    for (const file of new Set(read)) assert.equal(skipping(file), 'server, server-ui, security-regression, swift, integration, apple', file);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

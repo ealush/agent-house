@@ -91,8 +91,8 @@ installed apps decode strictly.
 One workflow, [`.github/workflows/ci.yml`](.github/workflows/ci.yml). A pull request runs what
 its files can break ([`scripts/ci-changes.sh`](scripts/ci-changes.sh)): `apps/server` and the
 root `bin/` run the server's jobs (tests, browser, security); `apps/ios` runs the app's (`swift
-test` on Linux, `verify.sh` on macOS); `packages/protocol`, the workspace files and CI itself
-run everything; the app-against-server `integration` runs for either side; `contract` (the
+test` on Linux, `verify.sh` on macOS); `packages/protocol`, the workspace files, CI itself and
+the few app files the server's tests read run everything; the app-against-server `integration` runs for either side; `contract` (the
 app's static checks, its feature gates against the server's, every route reachable) always
 runs. Docs alone run only `contract`. Pushes to `main` run everything. `ci-ok` is the check to
 require: it passes only when every job the changes need succeeded, so one that was cancelled or

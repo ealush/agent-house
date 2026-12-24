@@ -32,6 +32,9 @@ while IFS= read -r f; do
   [[ -z $f ]] && continue
   case $f in
     apps/server/*) server=true; why="server" ;;
+    # What the server's own tests read of the app: the colors, the keys and the demo's GitHub both clients share.
+    apps/ios/Sources/Domain/Theme.swift|apps/ios/Sources/Domain/BuiltinPalettes.swift|apps/ios/Sources/Platform/Style.swift|apps/ios/Sources/Keyboard/Commands.swift|apps/ios/scripts/demo/gh.mjs)
+      both; why="app, read by the server's tests: both" ;;
     apps/ios/*) ios=true; why="app" ;;
     packages/protocol/*) both; why="contract: both" ;;
     bin/*) server=true; why="server (its root entry points)" ;;

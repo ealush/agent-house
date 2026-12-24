@@ -33,7 +33,11 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    **Conversation** (new, or the last one in the folder) change where they stand. The last capsule
    holds the rare ones: Name, tmux session, additional CLI arguments (quoted, never concatenated
    into a shell string). One you changed has its value heavier. Under them, in words: who already
-   writes in a shared checkout, and what the chosen permissions mean.
+   writes in a shared checkout, and what the chosen permissions mean. Last, for an agent that asks at
+   its start whether to trust the folder, the checkbox **Trust the folder automatically**: on, ah
+   says yes to that question for you, once; off, the question is yours, and it stays off for that
+   agent on this device. An agent that never asks, and a shell, have no such checkbox; on another
+   machine, that machine's agent counts.
 4. **The box**, the same as a session's: + for files, the microphone, Send. The
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it

@@ -1,4 +1,4 @@
-#if !SWIFT_PACKAGE && canImport(UIKit)
+#if !SWIFT_PACKAGE && canImport(UIKit) && !targetEnvironment(macCatalyst)
 import SwiftUI
 import Testing
 import UIKit
