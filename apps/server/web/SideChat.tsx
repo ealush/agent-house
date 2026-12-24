@@ -48,6 +48,8 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
   const msgRefs = useRef(new Map<string, HTMLDivElement>());
   const seenRef = useRef(0);
   const prevLenRef = useRef(0);
+  /** What was said is read: until then the empty chat's words aren't shown, to be swapped for it. */
+  const [read, setRead] = useState(false);
   // Serializes sends so concurrent replies can't interleave the server log.
   const tailRef = useRef<Promise<void>>(Promise.resolve());
   // Bumped on session switch and on clear: late completions apply nothing.
@@ -67,6 +69,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
   useEffect(() => {
     genRef.current += 1;
     tailRef.current = Promise.resolve();
+    setRead(false);
     setError(null);
     seenRef.current = 0;
     prevLenRef.current = 0;
@@ -75,6 +78,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
       .chat(w.uid)
       .then((r) => {
         setMessages(r.messages.map((m, i) => ({ ...m, key: m.id != null ? `m${m.id}` : `i${i}`, state: 'sent' as RowState })));
+        setRead(true);
         // This chat's own pick, else the active subscription.
         setSubId(r.subscriptionId ?? undefined);
       })
@@ -213,7 +217,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
   }
 
   const noSub = subs !== null && subs.length === 0;
-  const showEmpty = !messages.length && !noSub && !error;
+  const showEmpty = read && subs !== null && !messages.length && !noSub && !error;
 
   return (
     <div className="panel-body sidechat">

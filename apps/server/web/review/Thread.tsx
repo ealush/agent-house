@@ -100,6 +100,8 @@ export function Thread({
 }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [cards, setCards] = useState<Finding[]>([]);
+  /** What was said is read: until then the first questions aren't shown, to be swapped for it. */
+  const [read, setRead] = useState(false);
   const [subs, setSubs] = useState<Subscription[] | null>(null);
   const [subId, setSubId] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState('');
@@ -140,6 +142,7 @@ export function Thread({
       .then((t) => {
         setRows(t.messages.map((m) => ({ ...m, key: `m${m.id}` })));
         setCards(t.findings);
+        setRead(true);
         // This thread's own pick, else the active subscription.
         setSubId(t.subscriptionId ?? undefined);
       })
@@ -149,6 +152,7 @@ export function Thread({
     gen.current++;
     setRows([]);
     setCards([]);
+    setRead(false);
     setError(null);
     setSubId(undefined);
     void load();
@@ -256,7 +260,7 @@ export function Thread({
       )}
       {error && <p className="panel-msg">{error}</p>}
       <div className="sidechat-log" ref={logRef}>
-        {!rows.length && !noSub && (
+        {!rows.length && read && subs !== null && !noSub && (
           <div className="sidechat-empty">
             <Icon name="sparkle" size={28} />
             <p className="title">{on ? `Ask about ${on.role || `#${on.pr}`}` : 'Ask about the stack'}</p>
