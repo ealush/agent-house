@@ -756,7 +756,7 @@ final class ReviewModel {
                 let now = try await freshly(id)
                 if let why = plan.changed(to: now.landing(with: last.pr).map(\.landing)) { return .changed(why, now) }
             }
-            let result = try await review.merge(id, pr: last.pr, approveHead: approveHead, plan: plan)
+            let result = try await review.merge(id, pr: last.pr, expectedHead: approveHead || !hostHoldsPlan ? last.head : nil, approveHead: approveHead, plan: plan)
             // It has merged: a page that can't be read afresh now says nothing against that.
             if stack?.id == id {
                 if let now = try? await review.stack(id) { stack = now }
@@ -764,7 +764,8 @@ final class ReviewModel {
             }
             return .merged(next: result.next, restack: result.restack, waiting: result.waiting, with: (result.waiting == nil ? result.merged : plan.map(\.pr)).filter { $0 != last.pr })
         } catch {
-            guard case .stackChanged(let why) = APIError.wrap(error) else { return .refused(APIError.wrap(error).message) }
+            guard case .stackChanged(let said) = APIError.wrap(error) else { return .refused(APIError.wrap(error).message) }
+            let why = Self.whatChanged(said)
             do { return .changed(why, try await reread(id)) } catch { return .refused(Self.unread(why, error)) }
         }
     }
@@ -784,7 +785,8 @@ final class ReviewModel {
             if let listed = try? await review.stacks() { stacks = listed }
             return .done(result)
         } catch {
-            guard case .stackChanged(let why) = APIError.wrap(error) else { return .refused(APIError.wrap(error).message) }
+            guard case .stackChanged(let said) = APIError.wrap(error) else { return .refused(APIError.wrap(error).message) }
+            let why = Self.whatChanged(said)
             do { return .changed(why, try await reread(id)) } catch { return .refused(Self.unread(why, error)) }
         }
     }
@@ -801,6 +803,13 @@ final class ReviewModel {
         let now = try await review.stack(id)
         if stack?.id == id { stack = now }
         return now
+    }
+
+    /// What the host says changed, as a sentence of its own under the dialog's "The stack changed".
+    nonisolated static func whatChanged(_ said: String) -> String {
+        let lead = "the stack changed since you confirmed: "
+        let what = said.hasPrefix(lead) ? String(said.dropFirst(lead.count)) : said
+        return what.prefix(1).uppercased() + what.dropFirst() + (what.hasSuffix(".") ? "" : ".")
     }
 
     private static func unread(_ why: String, _ error: any Error) -> String { "\(why) The new list couldn’t be read: \(APIError.wrap(error).message)" }

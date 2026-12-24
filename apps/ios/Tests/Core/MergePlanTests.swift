@@ -40,7 +40,7 @@ private final class StackHost: HTTPTransport, @unchecked Sendable {
             let top = whole ? body.upTo ?? 0 : Int(path.split(separator: "/")[5]) ?? 0
             let lands = whole ? StackMergePlan(stack: now, method: "merge").upTo(top).lands : now.landing(with: top)
             let landing: [MergeLanding] = lands.map(\.landing)
-            if holdsPlan, landing != body.plan ?? [] { return answer(409, Data(##"{"error":"#9 would merge too now.","code":"stack_changed"}"##.utf8)) }
+            if holdsPlan, landing != body.plan ?? [] { return answer(409, Data(##"{"error":"the stack changed since you confirmed: #9 would land too","code":"stack_changed"}"##.utf8)) }
             let stop = stopped?.pr ?? .max
             let merged = lands.map(\.pr).filter { (pr: Int) in pr < stop || stopped == nil }
             if whole { return answer(200, try JSONEncoder().encode(StackMergeResult(merged: merged, restack: [], waiting: nil, stopped: stopped, next: nil))) }
@@ -76,7 +76,7 @@ private func model(_ host: StackHost) -> ReviewModel {
     #expect(host.asked == [.init(path: "/api/review/stacks/s1/merge", upTo: 2, expectedHead: nil, plan: first)], "what the dialog listed, once")
 
     // The host refused: the new list is shown with its reason, and nothing went by itself.
-    #expect(dialog.changed == "#9 would merge too now.")
+    #expect(dialog.changed == "#9 would land too.")
     #expect(dialog.lands.map(\.pr) == [1, 9, 2] && dialog.result == nil && dialog.failure == nil)
 
     // Asked again, it's the new list that goes.
@@ -105,7 +105,7 @@ private func model(_ host: StackHost) -> ReviewModel {
     #expect(shown.landing(with: 1).isEmpty, "merged already")
     let host = StackHost(shown)
     let outcome = await MergeDialog(.layer(2, approving: false), stack: shown).merge(with: model(host), hostHoldsPlan: true)
-    #expect(host.asked == [.init(path: "/api/review/stacks/s1/layers/2/merge", upTo: nil, expectedHead: "h2", plan: [MergeLanding(pr: 3, head: "h3"), MergeLanding(pr: 2, head: "h2")])])
+    #expect(host.asked == [.init(path: "/api/review/stacks/s1/layers/2/merge", upTo: nil, expectedHead: nil, plan: [MergeLanding(pr: 3, head: "h3"), MergeLanding(pr: 2, head: "h2")])])
     #expect(outcome?.toast(pr: 2) == "Merged #3, #2")
 }
 
@@ -141,6 +141,14 @@ private func model(_ host: StackHost) -> ReviewModel {
     let one = MergeDialog(.layer(1, approving: false), stack: shown, settle: .zero)
     let outcome = await one.merge(with: model(host), hostHoldsPlan: false)
     #expect(outcome == .merged(next: nil, restack: [], waiting: nil))
+    #expect(host.asked.last?.expectedHead == "h1", "all it holds a layer to")
+}
+
+@MainActor
+@Test func approvingNamesTheHeadItApproves() async {
+    let shown = stack([layer(1, approved: false)]), host = StackHost(shown)
+    _ = await MergeDialog(.layer(1, approving: true), stack: shown).merge(with: model(host), hostHoldsPlan: true)
+    #expect(host.asked.map(\.expectedHead) == ["h1"])
 }
 
 @MainActor
@@ -160,11 +168,13 @@ private func model(_ host: StackHost) -> ReviewModel {
     host.unreadable = true
     let dialog = MergeDialog(.stack, stack: shown)
     await dialog.merge(with: model(host), hostHoldsPlan: true)
-    #expect(dialog.failure == "#9 would merge too now. The new list couldn’t be read: GitHub is away")
+    #expect(dialog.failure == "#9 would land too. The new list couldn’t be read: GitHub is away")
     #expect(dialog.changed == nil && dialog.lands.map(\.shownHead) == ["h1"])
 }
 
 @Test func whatIsDifferentIsSaidInWords() {
+    #expect(ReviewModel.whatChanged("the stack changed since you confirmed: #5 would land too; #2 comes later now") == "#5 would land too; #2 comes later now.")
+    #expect(ReviewModel.whatChanged("GitHub's stack changed just now: it would merge #1, #5 — look at it again") == "GitHub's stack changed just now: it would merge #1, #5 — look at it again.")
     let a = MergeLanding(pr: 1, head: "aaaaaaaaaa"), b = MergeLanding(pr: 2, head: "bbbbbbbbbb")
     #expect([a, b].changed(to: [a, b]) == nil)
     #expect([a].changed(to: [a, b]) == "#2 would land too now.")

@@ -85,9 +85,10 @@ struct ReviewAPI: Sendable {
     func mergeStack(_ id: String, method: String?, markReviewed: Bool, plan: [MergeLanding]) async throws -> StackMergeResult {
         try await api.call("POST", "\(s(id))/merge", json: MergeStackBody(method: method, markReviewed: markReviewed, upTo: plan.last?.pr, plan: plan))
     }
-    /// Merge one layer, the plan's last; what's before it lands with it.
-    func merge(_ id: String, pr: Int, approveHead: Bool = false, plan: [MergeLanding]) async throws -> LayerMergeResult {
-        try await api.call("POST", "\(l(id, pr))/merge", json: MergeLayerBody(outOfOrder: false, expectedHead: plan.last?.head, approveHead: approveHead ? true : nil, plan: plan))
+    /// Merge one layer, the plan's last; what's before it lands with it. `expectedHead`, for a host that
+    /// doesn't read the plan or for approving that head: a host that does checks it first, and says only that.
+    func merge(_ id: String, pr: Int, expectedHead: String?, approveHead: Bool = false, plan: [MergeLanding]) async throws -> LayerMergeResult {
+        try await api.call("POST", "\(l(id, pr))/merge", json: MergeLayerBody(outOfOrder: false, expectedHead: expectedHead, approveHead: approveHead ? true : nil, plan: plan))
     }
     func closeLayer(_ id: String, pr: Int, comment: String? = nil, removeIfDone: Bool = false) async throws -> CloseLayerResult {
         try await api.call("POST", "\(l(id, pr))/close", json: CloseLayerBody(comment: comment, removeIfDone: removeIfDone))
