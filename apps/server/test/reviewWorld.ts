@@ -175,6 +175,8 @@ else if (a[0] === 'api' && a[1] === 'graphql') {
   }
   // What a description names: aliased issueOrPullRequest reads, answered from st.issues.
   else if (q.includes('issueOrPullRequest')) { const r = {}; for (const m of q.matchAll(/n(\\d+):issueOrPullRequest/g)) r['n' + m[1]] = (st.issues || {})[m[1]] || null; out({ data: { repository: r } }); }
+  // st.threadsDown: GitHub fails the read of a PR's threads (a 502).
+  else if (q.includes('reviewThreads') && st.threadsDown) { console.error('HTTP 502: Bad Gateway (https://api.github.com/graphql)'); process.exit(1); }
   else if (q.includes('reviewThreads')) out({ data: { repository: { pullRequest: { reviewThreads: { nodes: st.threads || [] } } } } });
   else { fs.appendFileSync(file + '.log', 'MUTATION ' + q + '\\n'); out({ data: {} }); }
 }

@@ -625,7 +625,7 @@ export function LayerView({
       toast(r.added ? `${r.added} thread${r.added > 1 ? 's' : ''} from GitHub` : 'No new threads on GitHub');
       onFindings();
     } catch (e) {
-      showError(e, "Couldn't read GitHub's threads");
+      toast({ text: "Couldn't read GitHub's comments", detail: failed(e), tone: 'error', action: { label: 'Try again', run: () => void importThreads() } });
     } finally {
       setImporting(false);
     }
