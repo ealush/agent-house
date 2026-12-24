@@ -320,7 +320,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   the end only with a keyboard.
 - **One way to the rest**: talking it over and the terminal are under *More ways to answer*, a small
   line with a finger's reach; the reach goes into the card's own room, not on top of it.
-- **A question isn't introduced**: no "Asked you" over it.
+- **A question isn't introduced**: no "Asked you" or "Waiting for you" over it; it is the title, said once.
+  Asked in more than one sentence, the last is the title and what leads up to it is under it, whole.
+- **What a yes allows is read before the answers**: what the agent's screen says besides its question is under it,
+  small and whole, in the Inbox as in the conversation.
+- **While an answer is sent** it keeps its look, with a spinner; the others step back to 40 %.
 - **One count.** The Inbox's tab, the iPad and Mac sidebar and the "Needs you" heading count the
   same things (`HubStore.needsYou`), job decisions and cut-off sessions included.
 - **A key answers only what you could have read** (iPhone, iPad and Mac; the card, the empty message

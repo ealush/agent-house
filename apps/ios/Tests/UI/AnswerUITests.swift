@@ -66,6 +66,26 @@ final class AnswerUITests: XCTestCase {
         try await answered("Yes, tapped on the Inbox's card", .once)
     }
 
+    /// A question by itself is the card's title, said once, with what leads up to it under it.
+    func testAQuestionIsItsCardsTitle() async throws {
+        try launch(touch: true)
+        try await ask("/folder")
+        let title = app.staticTexts["Is this a directory you created or one you trust?"].firstMatch
+        if !title.waitForExistence(timeout: 5) { try tap(request) }
+        guard title.waitForExistence(timeout: 10) else { throw Failure("the question isn't the title") }
+        attach("folder-1-inbox")
+        // The path has marks in it that keep it on one line.
+        let lead = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Adding a new directory:' AND label ENDSWITH %@", "This session hasn't worked here before.")).firstMatch
+        guard lead.exists, lead.frame.minY >= title.frame.maxY else { throw Failure("what leads up to it isn't under it") }
+        let allows = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'read, edit, and execute files here' AND label ENDSWITH 'Your answer holds for this session.'")).firstMatch
+        guard allows.exists, allows.frame.minY >= lead.frame.maxY, allows.frame.maxY <= answer("No, start without it").frame.minY else { throw Failure("what a yes allows isn't over the answers") }
+        guard !app.staticTexts["Waiting for you"].exists else { throw Failure("it's introduced") }
+        try tap(answer("No, start without it"))
+        attach("folder-2-sent")
+        guard try await host.waits(Self.session, false) else { throw Failure("the agent still waits") }
+        guard try await host.screen(Self.session).contains("Started without it") else { throw Failure("the agent got another answer") }
+    }
+
     /// A request its screen shows only the end of says so, and the terminal is one tap away.
     func testARequestWithoutItsBeginningSaysSo() async throws {
         try launch(touch: true)
