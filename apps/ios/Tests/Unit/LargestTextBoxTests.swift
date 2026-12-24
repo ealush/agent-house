@@ -15,11 +15,6 @@ private struct NoHost: HTTPTransport {
 @MainActor
 @Test(arguments: [UIContentSizeCategory.large, .extraExtraExtraLarge, .accessibilityExtraExtraExtraLarge])
 func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) async throws {
-    // The words' font goes by the current traits (`AhType.uiFont`), here the app's: the window's own size
-    // is for SwiftUI's controls alone.
-    let was = UITraitCollection.current
-    UITraitCollection.current = was.modifyingTraits { $0.preferredContentSizeCategory = size }
-    defer { UITraitCollection.current = was }
     let device = DeviceDescriptor(name: "phone", client: "c")
     let scene = SceneModel(sceneID: "box", app: AppModel(services: AppServices(
         database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),

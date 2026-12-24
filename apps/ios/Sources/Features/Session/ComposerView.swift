@@ -1380,7 +1380,7 @@ struct ComposerTextField: UIViewRepresentable {
         // text system's paste, which drops whatever the box doesn't say it takes, and which
         // asks `pasteDelegate` what each pasted thing becomes.
         view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ComposerTextView.pastedTypes)
-        view.font = AhType.uiFont(.body)
+        view.font = Self.font(context)
         view.adjustsFontForContentSizeCategory = true
         view.backgroundColor = .clear
         view.textContainerInset = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
@@ -1390,6 +1390,14 @@ struct ComposerTextField: UIViewRepresentable {
         view.text = composer.text
         setTraits(view)
         return view
+    }
+
+    /// The words at the text size of the box they're in, as its buttons are.
+    private static func font(_ context: Context) -> UIFont {
+        let size = UIContentSizeCategory(context.environment.dynamicTypeSize)
+        var font = UIFont.preferredFont(forTextStyle: .body)
+        UITraitCollection.current.modifyingTraits { $0.preferredContentSizeCategory = size }.performAsCurrent { font = AhType.uiFont(.body) }
+        return font
     }
 
     /// A touch keyboard's Return starts a new line, as in Messages (Send is the button); with a
@@ -1436,7 +1444,7 @@ struct ComposerTextField: UIViewRepresentable {
     func updateUIView(_ view: ComposerTextView, context: Context) {
         context.coordinator.parent = self
         // The app's text size changed (⌘+ ⌘− on the Mac): the box's words follow it.
-        let font = AhType.uiFont(.body)
+        let font = Self.font(context)
         if view.font != font { view.setFont(font) }
         // Room for + and Send changes the width the text wraps in, so the box is measured again:
         // a long draft's first line was cut off when Send came in beside it.
