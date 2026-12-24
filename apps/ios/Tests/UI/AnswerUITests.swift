@@ -83,6 +83,30 @@ final class AnswerUITests: XCTestCase {
         guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("it didn't go back to its messages") }
     }
 
+    /// What a yes runs is in sight to its last word, or the card says there's more.
+    func testNoneOfACommandIsOutOfSightWithoutAWord() async throws {
+        try launch(touch: true)
+        for (asked, ends) in [("/rotate wide", "rm -rf ./keys/old"), ("/rotate tall", "rm -rf ./keys/old")] {
+            try await ask(asked)
+            let command = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '$ ' AND label CONTAINS %@", ends)).firstMatch
+            if !command.waitForExistence(timeout: 5) { try tap(request) }
+            guard command.waitForExistence(timeout: 10) else { throw Failure("\(asked): the card has no command") }
+            let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all'")).firstMatch
+            attach("\(asked.dropFirst(8))-1-inbox")
+            guard command.frame.minX >= 0, command.frame.maxX <= app.frame.width else { throw Failure("\(asked): it runs off the side, \(command.frame)") }
+            if asked == "/rotate tall" {
+                guard all.exists else { throw Failure("nothing says there's more") }
+                try tap(all)
+                guard app.buttons["Show less"].firstMatch.waitForExistence(timeout: 5) else { throw Failure("it didn't open") }
+                attach("tall-2-all")
+            } else {
+                guard !all.exists else { throw Failure("all of it is there, and it offers more") }
+            }
+            try tap(answer("No"))
+            guard try await host.waits(Self.session, false) else { throw Failure("\(asked): not answered") }
+        }
+    }
+
     private func attach(_ name: String) {
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name

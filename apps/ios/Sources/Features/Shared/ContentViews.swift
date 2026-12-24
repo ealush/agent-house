@@ -760,6 +760,9 @@ struct CodeBlockView: View {
     /// The way its lines read: code, a command and a tool's output left to right; a fence of
     /// words in Hebrew or Arabic from the right (`Bidi.codeDirection`). Its buttons stay put.
     var direction: TextDirection = .leftToRight
+    /// What an answer approves: its lines wrap, and what's past the first eight is behind Show all
+    /// (`WholeText`), so none of it is out of sight without a word.
+    var whole = false
     @Environment(\.theme) private var theme
     @Environment(\.snippetRun) private var snippetRun
     @Environment(\.selectsAcross) private var selectsAcross
@@ -785,13 +788,22 @@ struct CodeBlockView: View {
                     .padding(.top, 8)
             }
             HStack(alignment: .top, spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    codeText
+                if whole {
+                    WholeText(text: code) { codeText }
                         .padding(.leading, 12)
                         .padding(.trailing, 4)
                         .padding(.vertical, 11)
+                        // Another request starts folded.
+                        .id(code)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        codeText
+                            .padding(.leading, 12)
+                            .padding(.trailing, 4)
+                            .padding(.vertical, 11)
+                    }
+                    .environment(\.layoutDirection, LayoutDirection(direction))
                 }
-                .environment(\.layoutDirection, LayoutDirection(direction))
                 if let runs, let snippetRun {
                     Button {
                         Haptics.tap()
@@ -847,6 +859,91 @@ struct CodeBlockView: View {
             .padding(.horizontal, 8)
             .frame(minWidth: 40, minHeight: 40)
             .contentShape(Rectangle())
+    }
+}
+
+/// Text that is all in sight, wrapped, up to eight lines. Longer, it fades out at the foot over a
+/// button that shows the rest. Which of the two is settled as it's laid out: a card that grew once
+/// it had been measured would move the answers under a finger.
+struct WholeText<Words: View>: View {
+    static var lines: Int { 8 }
+
+    let text: String
+    @ViewBuilder let words: Words
+    @Environment(\.theme) private var theme
+    @State private var open = false
+
+    var body: some View {
+        if open {
+            VStack(alignment: .leading, spacing: 0) {
+                all
+                button("Show less")
+            }
+        } else {
+            UpToHeight {
+                ViewThatFits(in: .vertical) {
+                    all
+                    VStack(alignment: .leading, spacing: 0) {
+                        eightLines
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .overlay(alignment: .topLeading) { all }
+                            .clipped()
+                            .mask { fade }
+                        button(count > Self.lines ? "Show all \(count) lines" : "Show all")
+                    }
+                }
+                eightLines
+            }
+        }
+    }
+
+    private var count: Int { text.components(separatedBy: "\n").count }
+
+    private var all: some View {
+        words.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// As tall as eight lines of it are, at any text size.
+    private var eightLines: some View {
+        Text(Array(repeating: "M", count: Self.lines).joined(separator: "\n")).font(theme.mono).fixedSize(horizontal: false, vertical: true)
+            .hidden()
+            .accessibilityHidden(true)
+    }
+
+    /// The last two lines go out.
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.75), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+    }
+
+    private func button(_ title: String) -> some View {
+        Button {
+            Haptics.tap()
+            open.toggle()
+        } label: {
+            Text(title).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: MacCheck.on ? 28 : 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Offers its first view the height of its second, which isn't drawn.
+private struct UpToHeight: Layout {
+    private func offer(_ width: CGFloat?, _ subviews: Subviews) -> ProposedViewSize {
+        let limit = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return ProposedViewSize(width: width, height: limit)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(offer(proposal.width, subviews))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let offered = offer(bounds.width, subviews)
+        subviews[0].place(at: bounds.origin, proposal: offered)
+        subviews[1].place(at: bounds.origin, proposal: offered)
     }
 }
 
