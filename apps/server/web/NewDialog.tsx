@@ -44,6 +44,8 @@ type Props = {
   initialPreset?: string;
   /** The joined host the folder is on, when it's known (its Checkouts). */
   initialMachine?: string;
+  /** Opened for that folder, not only near it: one chosen here before doesn't take its place. */
+  placed?: boolean;
   /** Optional initial supervision metadata (e.g., launching inside a Space Portal). */
   initialSupervision?: Supervision | null;
   /** Optional Space context (chiefs available in this Space for default supervision). */
@@ -60,12 +62,26 @@ const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The first message as it was left: closed to go and
+ * New session as it was left: closed to go and
  * read another session, it opens again as it was, its words and files (an upload still
- * under way lands in it, open or not). Kept until it starts a session. The files are on
- * `host` only.
+ * under way lands in it, open or not) and what was chosen. Kept until it starts a session.
+ * The files are on `host` only.
  */
-type Kept = { host: string; prompt: string; files: Attachment[] };
+type Kept = { host: string; prompt: string; files: Attachment[]; chosen?: Chosen };
+type Folder = { machine: string; cwd: string };
+type Chosen = {
+  agent?: string;
+  /** Its model, effort and permissions, if you picked any of them. */
+  launch?: { mode: string } & Pick;
+  resume: boolean;
+  args: string;
+  /** Where it starts, if you picked that or it was opened for it: otherwise it follows the session you're in. */
+  folder?: Folder & { origin: Folder; hub: (Folder & { here: string }) | null };
+  worktree: boolean | null;
+  label: string;
+  session: string;
+  newSession: string;
+};
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
 alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
@@ -194,7 +210,7 @@ function countLaunch(id: string) {
 }
 
 
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
   const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
@@ -202,6 +218,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     return draft && hosts.includes(draft.host) ? draft : undefined;
   });
   const [host, setHost] = useState(left?.host ?? initialHost);
+  const was = left?.chosen;
   const state = hostState(host) ?? hostState(hosts[0])!;
   const client = clientFor(host);
   // The machines joined to this page's own ah (HSE-7), and which one it starts on: '' is the host
@@ -210,7 +227,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const homeClient = clientFor(home);
   const machines = machinesOf(hostState(home), PICK_MACHINE);
   const hub = machines.find((m) => m.kind === 'local');
-  const [machine, setMachine] = useState('');
+  // Opened for a folder (a project's own +), that's the folder; and a machine that left is no choice.
+  const [wasIn] = useState(() => (placed || (was?.folder?.machine && !machines.some((m) => m.id === was.folder!.machine)) ? undefined : was?.folder));
+  const [machine, setMachine] = useState(wasIn?.machine ?? '');
   const on = machine ? machines.find((m) => m.id === machine) : undefined;
   // Its folders are that machine's. Everything else is asked of the ah it joined.
   const there = useMemo(() => (machine ? onMachine(client, machine) : client), [client, machine]);
@@ -224,7 +243,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const front = frontAgents(agents, state.windows.map((w) => w.agent), use, FRONT);
   // What you used last; on a device that has never started anything, an agent (the most used
   // here, or one running on the host), since agents are what ah is for. Shell is one tap away.
-  const [presetId, setPresetId] = useState(() => initialPreset ?? localStorage.getItem('ah.lastPreset') ?? front[0]?.id ?? presets[0]?.id ?? 'shell');
+  const [presetId, setPresetId] = useState(() => initialPreset ?? was?.agent ?? localStorage.getItem('ah.lastPreset') ?? front[0]?.id ?? presets[0]?.id ?? 'shell');
   const preset = presets.find((p) => p.id === presetId) ?? presets[0];
   const rest = agents.filter((a) => !front.includes(a));
   const [lastAgent, setLastAgent] = useState(() => (preset?.command ? preset.id : (localStorage.getItem('ah.lastAgent') ?? front[0]?.id)));
@@ -234,17 +253,17 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   };
   // Nothing to go on (no focused session, nothing started from this device): the project of
   // the session that was active last, rather than the home folder.
-  const [cwd, setCwd] = useState(() => (initialCwd === '~' ? (newestProject(state.windows) ?? '~') : canonicalProjectPath(initialCwd)));
+  const [cwd, setCwd] = useState(() => wasIn?.cwd ?? (initialCwd === '~' ? (newestProject(state.windows) ?? '~') : canonicalProjectPath(initialCwd)));
   // The folder as it was last chosen, and where: what another machine's folder is worked out from.
-  const origin = useRef({ machine: '', cwd });
+  const origin = useRef(wasIn?.origin ?? { machine: '', cwd });
   // You chose the machine or the folder: nothing here changes either again by itself.
-  const touched = useRef(false);
+  const touched = useRef(!!wasIn);
   const turn = useRef(0);
-  const [settling, setSettling] = useState(machines.length > 0);
+  const [settling, setSettling] = useState(machines.length > 0 && !wasIn);
   // Why it isn't starting on the machine used last.
   const [why, setWhy] = useState<string | null>(null);
   // This ah's folder for the project, while the one shown is another machine's: its Space goes by it.
-  const [hubFolder, setHubFolder] = useState<{ machine: string; cwd: string; here: string } | null>(null);
+  const [hubFolder, setHubFolder] = useState<{ machine: string; cwd: string; here: string } | null>(wasIn?.hub ?? null);
   const roots = (id: string) => machines.find((m) => m.id === id)?.roots ?? [];
   const hubId = hub?.id ?? '';
   /** Goes to `id` (the hub's own, or a joined one's), in the project's folder there, unless something newer took over. */
@@ -260,7 +279,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // Opens on the machine you last started a session on for this project.
   const joined = machines.length > 0;
   useEffect(() => {
-    if (!joined || host !== home) return setSettling(false);
+    if (!joined || host !== home || touched.current) return setSettling(false);
     let live = true;
     const mine = turn.current;
     const current = () => live && turn.current === mine && !touched.current;
@@ -338,20 +357,23 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     const next = sp.projects?.[0] ?? sp.path;
     if (next) pickFolder(next);
   };
-  const [label, setLabel] = useState('');
+  const [label, setLabel] = useState(was?.label ?? '');
   // Where it goes unless you say otherwise: the default isn't there until something started in it.
   const [usualSession] = useState(state.sessions.includes(state.defaultSession) ? state.defaultSession : (state.sessions[0] ?? NEW_SESSION));
-  const [session, setSession] = useState(usualSession);
-  const [newSession, setNewSession] = useState(state.sessions.length ? '' : state.defaultSession);
-  const [resume, setResume] = useState(false);
+  const [session, setSession] = useState(was && (was.session === NEW_SESSION || state.sessions.includes(was.session)) ? was.session : usualSession);
+  const [newSession, setNewSession] = useState(was?.newSession ?? (state.sessions.length ? '' : state.defaultSession));
+  // What was chosen for the agent goes with the agent.
+  const its = was && was.agent === preset?.id ? was : undefined;
+  const [resume, setResume] = useState(its?.resume ?? false);
   // The worktree switch: null until touched, then what was chosen. Untouched, a host with
   // Checkouts isolates a coding agent in a repository by itself (CHK-1); an older host doesn't.
-  const [worktreeTouched, setWorktree] = useState<boolean | null>(null);
+  const [worktreeTouched, setWorktree] = useState<boolean | null>(was?.worktree ?? null);
   const [ownershipConflict, setOwnershipConflict] = useState(false);
-  const [mode, setMode] = useState('default');
-  const [pick, setPick] = useState<Pick>({});
+  // A dangerous mode is picked each time: never as it was left.
+  const [mode, setMode] = useState(() => (its?.launch && !preset?.modes?.find((m) => m.id === its.launch!.mode)?.dangerous ? its.launch.mode : 'default'));
+  const [pick, setPick] = useState<Pick>({ model: its?.launch?.model, effort: its?.launch?.effort });
   // You picked one of those here, on this agent; and what of it the machine you then picked doesn't have.
-  const chose = useRef(false);
+  const chose = useRef(!!its?.launch);
   const [lacks, setLacks] = useState<{ on: string; agent: string; what: string[] } | null>(null);
   const choosing = () => {
     chose.current = true;
@@ -381,10 +403,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     moveAttachments(onHost(client, machine), filesNow.current, (edit) => editKept(draftKey, host, edit));
   }, [settling, filesFollow, host, machine]);
   const started = useRef(false);
-  // What's here is what opening it again finds, until it starts a session.
-  useEffect(() => {
-    if (!started.current) kept.set(draftKey, { host, prompt, files });
-  }, [draftKey, host, prompt, files]);
   useEffect(() => {
     showing.set(draftKey, setFiles);
     return () => {
@@ -397,7 +415,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // the files of the folder it will run in, and it can be dictated into.
   const [promptCaret, setPromptCaret] = useState(0);
   const syncPromptCaret = () => setPromptCaret(promptArea.current?.selectionStart ?? 0);
-  const [extraArgs, setExtraArgs] = useState('');
+  const [extraArgs, setExtraArgs] = useState(its?.args ?? '');
+  // What's here is what opening it again finds, until it starts a session.
+  useEffect(() => {
+    if (started.current) return;
+    const folder = (touched.current || placed) && !settling ? { machine, cwd, origin: { ...origin.current }, hub: hubFolder } : undefined;
+    const launch = chose.current ? { mode, ...pick } : undefined;
+    kept.set(draftKey, { host, prompt, files, chosen: { agent: preset?.id, launch, resume, args: extraArgs, folder, worktree: worktreeTouched, label, session, newSession } });
+  }, [draftKey, host, prompt, files, preset?.id, mode, pick, resume, extraArgs, settling, machine, cwd, hubFolder, worktreeTouched, label, session, newSession]);
   const [page, setPage] = useState<Page | null>(null);
   const [anchor, setAnchor] = useState<React.CSSProperties | undefined>(undefined);
   const [browsing, setBrowsing] = useState(false);
@@ -480,8 +505,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }, [there, path, settling]);
 
   // Per-agent memory of the last launch choices. A dangerous mode is never restored.
+  const launching = useRef(its ? `${host}/${preset?.id}` : '');
   useEffect(() => {
-    if (!preset) return;
+    const now = `${host}/${preset?.id}`;
+    if (!preset || launching.current === now) return;
+    launching.current = now;
     chose.current = false;
     setExtraArgs('');
     setResume(false);
