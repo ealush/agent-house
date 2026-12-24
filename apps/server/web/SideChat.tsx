@@ -3,6 +3,7 @@ import type { ChatMsg, Followup, HostApi, SendResult, Subscription, Win } from '
 import { askConfirm, showError, showNotice } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
+import { webHref } from './webHref.ts';
 import { SubscriptionPicker } from './SubscriptionPicker.tsx';
 
 // Side chat: talk about the session's change without polluting the agent's
@@ -270,7 +271,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
               <div className="sidechat-bubble">
                 {m.role === 'assistant' ? (
                   m.state === 'sent' ? (
-                    <Markdown text={m.text} />
+                    <Markdown text={m.text} resolveHref={webHref} />
                   ) : (
                     <Thinking since={m.at * 1000} />
                   )

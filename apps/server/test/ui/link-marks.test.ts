@@ -1,6 +1,6 @@
 // Every link in an answer says where it goes before its words: a pull request's chip its
 // arrows, a review's chip its stack, a session's chip its agent's logo, a link to GitHub
-// GitHub's mark, any other web page a globe.
+// GitHub's mark, any other web page a globe, a mail address an envelope.
 // Real page → disposable host → a stand-in GitHub (me/proj, #1 ← #2 ← #3 in review) and a
 // stand-in agent whose answer has one of each (test/ui/reviewHost.ts).
 import { after, before, test } from 'node:test';
@@ -24,6 +24,7 @@ const SAYS = [
   '| The bug | https://github.com/someone/else/issues/41 |',
   '| The docs | [Release notes](https://example.com/releases) |',
   '| Who fixed it | #{self} |',
+  '| Who to ask | sam@example.com |',
 ].join('\n');
 
 before(async () => {
@@ -67,6 +68,10 @@ for (const [name, options] of [
       const docs = answer.locator('a[href="https://example.com/releases"]');
       assert.equal(await docs.locator('svg.link-mark').getAttribute('data-mark'), 'globe');
       assert.equal((await docs.textContent())?.trim(), 'Release notes');
+      // A mail address: an envelope.
+      const mail = answer.locator('a[href="mailto:sam@example.com"]');
+      assert.equal(await mail.locator('svg.link-mark').getAttribute('data-mark'), 'mail');
+      assert.equal((await mail.textContent())?.trim(), 'sam@example.com');
       // The mark is the size of the words it leads, on their line.
       const box = await docs.locator('svg.link-mark').boundingBox();
       const size = await docs.evaluate((a) => parseFloat(getComputedStyle(a).fontSize));

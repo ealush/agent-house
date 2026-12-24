@@ -346,6 +346,80 @@ test('desktop: j / k and ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt) walk the layers the wa
   await ctx.close();
 });
 
+for (const where of ['phone', 'desktop'] as const)
+  test(`${where}: a link in a pull request's words that leads nowhere from here is plain words; the rest go where GitHub's do`, { skip, timeout: 120_000 }, async () => {
+    const body = [
+      'Read [the guide](docs/guide.md), [the one beside it](./b.md), [the one above](../c.md) and [Node](nodejs.org), as [checked below](#checked).',
+      'Built on [the first part](/me/proj/pull/1), [a mirror](//example.com/x) and [the plan](https://example.com/plan). Ask sam@example.com.[^1]',
+      '![a drawing](docs/flow.png)',
+      '[^1]: Or anyone.',
+    ].join('\n\n');
+    const { ctx, page, errors } = await host.open(where === 'phone' ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 860 } }, `review/${host.stackId}/2`);
+    await page.route('**/layers/2/context', (route) => route.fulfill({ json: { ...CONTEXT, github: { ...CONTEXT.github, body }, events: [{ ...CONTEXT.events[1], body: 'See [the notes](docs/notes.md) and [the log](https://example.com/log).' }] } }));
+    await page.reload();
+    if (where === 'phone') await page.getByRole('tab', { name: 'Overview' }).click();
+    else await page.getByTitle('Read the description').click();
+    const words = page.locator('.gh-md').filter({ hasText: 'the guide' }).first();
+    await words.waitFor({ timeout: 20_000 });
+    assert.deepEqual(await words.locator('a').evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute('href')])), [
+      ['the first part', 'https://github.com/me/proj/pull/1'],
+      ['a mirror', '//example.com/x'],
+      ['the plan', 'https://example.com/plan'],
+      ['sam@example.com', 'mailto:sam@example.com'],
+    ]);
+    const said = await words.innerText();
+    for (const w of ['Read the guide, the one beside it, the one above and Node, as checked below.', 'a drawing', 'Or anyone.']) assert.ok(said.includes(w), `${w} in: ${said}`);
+    assert.ok(!said.includes('↩'), said);
+    if (shots) await page.screenshot({ path: join(shots, `dead-links-${where}.png`) });
+    await page.getByRole('tab', { name: /^Conversation/ }).click();
+    const comment = page.locator('.gh-md').filter({ hasText: 'the notes' }).first();
+    await comment.waitFor({ timeout: 10_000 });
+    assert.deepEqual(await comment.locator('a').allTextContents(), ['the log']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+test("phone: a dead link is plain words in the briefing, in what the reviewer says and in the plan too, and a live one has its mark", { skip, timeout: 120_000 }, async () => {
+  const says = (what: string) => `${what}: see [the guide](docs/guide.md), [the file](/home/me/plan.md) and [below](#checked), then [the site](https://example.com/${what}) or [Sam](mailto:sam@example.com).[^1]\n\n[^1]: A note.`;
+  const { ctx, page, errors } = await host.open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, `review/${host.stackId}/2`);
+  await page.route(`**/api/review/stacks/${host.stackId}`, async (route) => {
+    const res = await route.fetch();
+    const stack = await res.json();
+    stack.layers.find((l: { pr: number }) => l.pr === 2).current.summary = says('briefing');
+    stack.planPath = '/home/me/plan.md';
+    await route.fulfill({ response: res, json: stack });
+  });
+  await page.route('**/stacks/*/chat', (route) => route.fulfill({ json: { messages: [{ id: 1, role: 'user', text: 'Where?', at: 1, pr: 2, context: [] }, { id: 2, role: 'assistant', text: says('reviewer'), at: 2, pr: 2, context: [] }], findings: [], subscriptionId: null } }));
+  await page.route('**/stacks/*/plan', (route) => route.fulfill({ json: { path: '/home/me/plan.md', text: says('plan') } }));
+  await page.reload();
+  const reads = async (within: string, what: string) => {
+    const words = page.locator(`${within} .md`).filter({ hasText: `${what}: see` }).first();
+    await words.waitFor({ timeout: 20_000 });
+    assert.deepEqual(await words.locator('a').evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute('href'), a.querySelector('svg.link-mark')?.getAttribute('data-mark')])), [
+      ['the site', `https://example.com/${what}`, 'globe'],
+      ['Sam', 'mailto:sam@example.com', 'mail'],
+    ], what);
+    const said = await words.innerText();
+    assert.ok(said.includes('see the guide, the file and below, then') && !said.includes('↩'), said);
+    if (shots) await page.screenshot({ path: join(shots, `dead-links-${what}.png`) });
+  };
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await reads('.briefing', 'briefing');
+  await page.locator('.bar-reviewer').click();
+  await reads('.sidechat-bubble', 'reviewer');
+  await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}`);
+  await page.reload();
+  // The stack's page quotes the plan's file: its paths are the host's, not GitHub's.
+  const quoted = page.locator('.stack-purpose .gh-md');
+  await quoted.waitFor({ timeout: 20_000 });
+  assert.deepEqual(await quoted.locator('a').allTextContents(), ['the site', 'Sam']);
+  await page.getByText('Stack details').click();
+  await page.getByRole('button', { name: 'Read', exact: true }).click({ timeout: 10_000 });
+  await reads('.plan-text', 'plan');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 // Every built-in palette whose accent is too faint for words on one of these (test/reading-tones.test.ts has every theme's numbers).
 const palettes = (JSON.parse(readFileSync(new URL('../../../../packages/design/palettes.json', import.meta.url), 'utf8')).palettes as { id: string }[])
   .filter((p) => ['catppuccin-latte', 'dracula', 'gruvbox-light', 'one-dark', 'solarized-dark', 'solarized-light'].includes(p.id));
