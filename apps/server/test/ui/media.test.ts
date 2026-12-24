@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -69,7 +70,7 @@ setInterval(() => {}, 1 << 30);
   assert.equal(created.status, 201, created.body);
   uid = created.json().uid;
   await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid && w.harnessId), 20_000, 'the transcript');
-  browser = await chromium.launch({ executablePath: chrome });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
   if (shots) mkdirSync(shots, { recursive: true });
 });
 

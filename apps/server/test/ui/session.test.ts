@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -58,7 +59,7 @@ before(async () => {
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
   }
-  browser = await chromium.launch({ executablePath: chrome, args: ['--disable-lcd-text'] });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome, args: ['--disable-lcd-text'] }));
   if (shots) mkdirSync(shots, { recursive: true });
 });
 

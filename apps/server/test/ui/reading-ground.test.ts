@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { readPixels } from './paint.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -34,7 +35,7 @@ before(async () => {
     await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
   }
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-  browser = await chromium.launch({ executablePath });
+  browser = withoutWorker(await chromium.launch({ executablePath }));
 });
 
 after(async () => {
@@ -66,7 +67,7 @@ const feed = {
 async function phone(theme: string, desktop = false) {
   const palette = palettes.find((p) => p.id === theme);
   const mode: 'light' | 'dark' = palette?.mode ?? (theme as 'light' | 'dark');
-  const ctx = await browser.newContext({ viewport: desktop ? DESKTOP : SIZE, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: mode, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: desktop ? DESKTOP : SIZE, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: mode });
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

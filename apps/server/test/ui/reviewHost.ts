@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, type Ah } from '../helpers.ts';
 import { pr, putState, world } from '../reviewWorld.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 export const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -100,7 +101,7 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
     if (made.status !== 201) throw new Error(`agent: ${made.status} ${made.body}`);
     agentUid = made.json().uid;
   }
-  const browser = await chromium.launch({ executablePath: chrome, args: opts.args });
+  const browser = withoutWorker(await chromium.launch({ executablePath: chrome, args: opts.args }));
   return {
     agentInput: () => (existsSync(heard) ? readFileSync(heard, 'utf8') : ''),
     ah,
@@ -127,9 +128,7 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
     },
     open: async (options, hash, theme = 'light') => {
       for (const previous of browser.contexts()) await previous.close();
-      // No service worker: a page it takes over as page.route is set up asks past the stand-in,
-      // for good (composer.test.ts has the same).
-      const ctx = await browser.newContext({ serviceWorkers: 'block', ...options });
+      const ctx = await browser.newContext(options);
       const errors: string[] = [];
       const page = await ctx.newPage();
       page.on('pageerror', (e) => errors.push(e.message));

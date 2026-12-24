@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -64,7 +65,7 @@ before(async () => {
   });
   await new Promise<void>((r) => link.listen(0, '127.0.0.1', r));
   linkPort = (link.address() as { port: number }).port;
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
 });
 
 after(async () => {
@@ -85,7 +86,8 @@ function deploy(build?: string) {
 async function open(options: BrowserContextOptions = { viewport: { width: 1280, height: 900 } }) {
   for (const previous of browser.contexts()) await previous.close();
   await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '' } });
-  const ctx = await browser.newContext(options);
+  // With its service worker, as an installed app has.
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', ...options });
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -559,7 +561,7 @@ test('a subscription the push service replaced is handed to the host with the ol
 
 test('an alert that’s done with goes: needing you once the session moved on, finished once it’s opened', { skip, timeout: 60_000 }, async () => {
   // The device's list of alerts, as the browser hands it to the page (a headless one keeps none).
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1280, height: 900 } });
   await ctx.addInitScript((uid) => {
     const closed: string[] = ((window as any).closedTags = []);
     const n = (tag: string, data: object) => ({ tag, data, close: () => closed.push(tag) });
@@ -586,7 +588,8 @@ test('an alert that’s done with goes: needing you once the session moved on, f
 
 test('push on here, and the host forgot this browser: the page subscribes it again with what was chosen', { skip, timeout: 60_000 }, async () => {
   const endpoint = 'https://push.example/forgotten';
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // The subscription hangs on the service worker's registration.
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1280, height: 900 } });
   try {
     await ctx.grantPermissions(['notifications']);
     await ctx.addInitScript((endpoint) => {
