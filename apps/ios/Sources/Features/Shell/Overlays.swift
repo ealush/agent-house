@@ -870,7 +870,8 @@ extension View {
 }
 
 /// Sessions you're not looking at that need you or just finished: a card each, with the
-/// way there. "Finished" leaves on its own; "needs you" stays until you go or it's answered.
+/// way there. "Finished" leaves on its own; "needs you" stays until you go or it's answered,
+/// or you've come to it in the Inbox.
 struct NudgeStack: View {
     let scene: SceneModel
     let targets: OverlayTargets
@@ -889,6 +890,7 @@ struct NudgeStack: View {
         .padding(.top, scene.narrow ? 54 : 72)
         .padding(.horizontal, 16)
         .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: scene.nudges.map(\.id))
+        .onChange(of: scene.nudgesRead) { scene.dismissNudgesRead() }
         .onChange(of: scene.nudges.last?.id) { _, id in
             guard let nudge = scene.nudges.last, nudge.id == id else { return }
             if nudge.kind == .needsYou { Haptics.warning() } else { Haptics.success() }

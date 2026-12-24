@@ -73,6 +73,28 @@ final class SceneModel {
     /// The Inbox lists the notes instead of the sessions.
     var inboxShowsNotes = false
 
+    /// The top of the Inbox is on screen, where what needs you is (its title says so as it comes
+    /// and goes; the Mac's has none, and nudges as everywhere).
+    var inboxTopShown = false
+
+    /// You're looking at what needs you, and this session's request is there: a nudge would say it
+    /// twice, over the Inbox's own title.
+    func readsRequest(of row: SessionRow?) -> Bool {
+        guard inboxTopShown, route == .inbox, !searchOpen, !inboxShowsNotes, sheet == nil, !sheetUp else { return false }
+        guard let project = shownInboxProject else { return true }
+        return row.map(project.holds) ?? false
+    }
+
+    /// The nudges for requests you've come to in the Inbox: they go, and don't come back as you leave it.
+    var nudgesRead: [Int] {
+        nudges.filter { $0.kind == .needsYou && readsRequest(of: hub?.row($0.key)) }.map(\.id)
+    }
+
+    func dismissNudgesRead() {
+        let read = nudgesRead
+        if !read.isEmpty { nudges.removeAll { read.contains($0.id) } }
+    }
+
     /// The Inbox's project while there's still such a project to show (a chosen one that's
     /// gone shows every project, and comes back if it does).
     var shownInboxProject: InboxProject? {
@@ -499,6 +521,7 @@ final class SceneModel {
             guard let kind else { continue }
             nudges.removeAll { $0.key == row.key }
             held.removeAll { $0.key == row.key }
+            if kind == .needsYou, awaySince == nil, readsRequest(of: row) { continue }
             nudgeID += 1
             let nudge = Nudge(id: nudgeID, key: row.key, title: row.title, agent: row.dto.agent, kind: kind)
             if awaySince != nil { held.append(nudge) } else { show([nudge]) }
@@ -526,7 +549,7 @@ final class SceneModel {
     func backInFront(since: Date, told: Set<String>) {
         guard awaySince == since else { return }
         awaySince = nil
-        let fresh = held.filter { !told.contains($0.key) && !shows($0.key) }
+        let fresh = held.filter { !told.contains($0.key) && !shows($0.key) && !($0.kind == .needsYou && readsRequest(of: hub?.row($0.key))) }
         held = []
         show(fresh)
     }

@@ -95,6 +95,8 @@ final class AnswerUITests: XCTestCase {
             attach("\(asked.dropFirst(8))-1-inbox")
             guard command.frame.minX >= 0, command.frame.maxX <= app.frame.width else { throw Failure("\(asked): it runs off the side, \(command.frame)") }
             if asked == "/rotate tall" {
+                // It came in with the Inbox in front: its card says it, and no nudge over the title says it again.
+                guard !app.buttons["Dismiss"].firstMatch.exists else { throw Failure("a nudge for the request that's open here") }
                 guard all.exists else { throw Failure("nothing says there's more") }
                 try tap(all)
                 guard app.buttons["Show less"].firstMatch.waitForExistence(timeout: 5) else { throw Failure("it didn't open") }
