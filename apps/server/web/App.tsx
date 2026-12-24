@@ -463,12 +463,20 @@ export function App({ onLock }: { onLock: () => void }) {
     const url = hash ? `#${hash}` : location.pathname;
     if (mode === 'push') history.pushState({ ah: route, back: { page, selected } }, '', url);
     else if (mode === 'replace') history.replaceState({ ...history.state, ah: route }, '', url);
+    // Going somewhere leaves New session, which stands over the page (its words are kept): picking
+    // even the page under it, or a Back or a link that moves. Setting the address right doesn't, nor
+    // does a link's second event. Only the one open now: a link may open another before this lands.
+    const leaves = how.history === 'none' ? !sameRoute(route, { page, selected }) : !how.history;
+    const land = () => {
+      setRoute(route);
+      if (leaves) setCreating((now) => (now === creating ? null : now));
+    };
     // A phone's Settings is a sheet that rises over the page (sheet.tsx), not a page to fade to.
     const sheet = narrow && (route.page === 'settings') !== (page === 'settings');
     if (how.still || sheet || (route.page === page && route.selected === selected)) {
       landOwed();
-      setRoute(route);
-    } else transition(() => setRoute(route), heading(route));
+      land();
+    } else transition(land, heading(route));
   }
   /**
    * A view's own Back (the chevron, an edge swipe, closing Settings): the

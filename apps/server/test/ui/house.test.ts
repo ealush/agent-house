@@ -839,6 +839,36 @@ test('New session: below 6, a file attached before it settles keeps it here, in 
   await page.context().close();
 });
 
+test('New session steps aside for wherever you go, with its words kept', { skip, timeout: 60_000 }, async () => {
+  const { hub, project } = house;
+  assert.equal((await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, worktree: false, label: 'Over there' } })).status, 201);
+  const page = await device(project);
+  await page.goto(url('#notes'), { waitUntil: 'domcontentloaded' });
+  const words = form(page).locator('#ns-prompt');
+  const start = () => page.locator('.new-btn', { hasText: 'New session' }).click();
+  const aside = async (where: RegExp, how: string) => {
+    await page.waitForFunction((re) => new RegExp(re).test(location.hash) && !document.querySelector('.new-session'), where.source, { timeout: 5000 }).catch(() => assert.fail(`${how}: New session is still over the page, at ${page.url()}`));
+    await start();
+    assert.equal(await words.inputValue(), 'Tidy the parser', `${how}: the words are kept`);
+  };
+  await start();
+  await words.fill('Tidy the parser');
+  await page.locator('.nav-item', { hasText: 'Jobs' }).click();
+  await aside(/^#jobs$/, 'another page');
+  // The page it was opened over, which is where you already are.
+  await page.locator('.nav-item', { hasText: 'Jobs' }).click();
+  await aside(/^#jobs$/, 'the page under it');
+  await page.locator('.side-session', { hasText: 'Over there' }).first().click();
+  await aside(/^#[\w-]{6,}$/, 'a session');
+  await page.goBack();
+  await aside(/^#jobs$/, 'Back');
+  // A link that opens it opens it, whatever page it's followed from.
+  await page.evaluate(() => (location.hash = '#new'));
+  await page.waitForTimeout(800);
+  assert.equal(await form(page).count(), 1, 'the link to New session leaves it open');
+  await page.context().close();
+});
+
 test('Usage, and Checkouts: a machine of their own choice, this ah first, one that’s away not to be picked', { skip, timeout: 60_000 }, async () => {
   const { farId, project } = house;
   const page = await device(project);
