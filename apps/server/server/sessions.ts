@@ -17,6 +17,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
+import { readPermission } from './permission.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -911,6 +912,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const rec = registry.get(uid)!;
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       let ask: Ask | null = null;
+      // Its hook says something needs permission; what, only its screen does (permission.ts).
+      const permission = status === 'waiting' && !gate && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && !isQuestionDialog(tail) ? readPermission(tail, hookAsk) : null;
       if (status === 'waiting' && gate) {
         ask = {
           kind: 'screen',
@@ -919,6 +922,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           gate: gate.gate,
           ...(gate.accept ? { trust: { accept: gate.accept } } : {}),
         };
+      } else if (permission) {
+        ask = permission.ask;
       } else if (status === 'waiting') {
         ask = hooked ? (hookAsk ?? { kind: 'question', text: 'Waiting for your input' }) : asksOnScreen(tail);
         if (agent && isQuestionDialog(tail)) {
@@ -957,6 +962,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const prompt = !agent && !hookDetail && atShellPrompt(w.command, procs, w.panePid, quiet);
       const detail = limit && status !== 'busy' && status !== 'waiting'
         ? limit
+        // What it last did isn't what it asks now: clients take this for the command to approve.
+        : permission
+        ? permission.command && `$ ${permission.command}`
         : hookDetail
         ? hookDetail.kind === 'command' ? `$ ${hookDetail.text}` : hookDetail.text
         : agent ? null : shellDetail(prompt ? await promptScroll(w.windowId, w.activity) : tail, prompt);
@@ -990,7 +998,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         limitResetsAt: status === 'busy' || status === 'waiting' ? null : limitResetsAt,
         ask,
         // Approve / Deny type the preset's keys: never into a sign-in or trust screen.
-        answerable: status === 'waiting' && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
+        answerable: status === 'waiting' && !permission?.unread && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
         askId: status === 'waiting' ? askFingerprint(ask, hookAsk?.questions) : null,
         viewers,
         devices,

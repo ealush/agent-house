@@ -56,6 +56,56 @@ test('the Claude hook records each step of a turn, and clears the ask when it en
   }
 });
 
+// Claude Code's Notification says only that something needs permission. The call it's taken for is
+// one still open: a finished one was run and done, and approving "it" ran a subagent's command.
+test('only a call that is still open is taken for what needs permission', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-hook-'));
+  const sock = join(dir, 's');
+  const env = { ...process.env };
+  delete env.TMUX;
+  const tmux = (...args: string[]) => execFileSync('tmux', ['-S', sock, ...args], { env, encoding: 'utf8' });
+  try {
+    tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'hooktest');
+    const pane = tmux('display-message', '-p', '-t', 'hooktest', '#{pane_id}').trim();
+    const pid = tmux('display-message', '-p', '#{pid}').trim();
+    const hook = (payload: object) => {
+      const r = spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: 'c1', ...payload }), env: { ...env, TMUX: `${sock},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    const opt = (name: string) => tmux('show-options', '-w', '-v', '-q', '-t', pane, name).trim();
+    const call = (hook_event_name: string, id: string | undefined, command: string) => hook({ hook_event_name, tool_name: 'Bash', tool_input: { command }, tool_use_id: id });
+    /** What a prompt that comes now is taken for. */
+    const asked = () => {
+      hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' });
+      return JSON.parse(opt('@ah-ask')).text;
+    };
+    hook({ hook_event_name: 'UserPromptSubmit' });
+    call('PreToolUse', 'toolu_01', 'date +%H; ls "#{pane_id}"');
+    assert.equal(asked(), 'date +%H; ls "#{pane_id}"', 'open, and to the letter');
+    call('PostToolUse', 'toolu_01', 'date +%H; ls "#{pane_id}"');
+    assert.equal(asked(), 'Needs your permission', 'finished');
+    // Two at once: the first one's end leaves the second open.
+    call('PreToolUse', 'toolu_02', 'one');
+    call('PreToolUse', 'toolu_03', 'two');
+    call('PostToolUse', 'toolu_02', 'one');
+    assert.equal(asked(), 'two');
+    // Refused, a call has no end of its own; the turn's end is its end.
+    hook({ hook_event_name: 'Stop' });
+    assert.match(opt('@ah-detail'), /two/, 'what it did last is still said');
+    assert.equal(asked(), 'Needs your permission', 'the turn is over');
+    // A Claude Code whose payloads name no call.
+    call('PreToolUse', undefined, 'three');
+    assert.equal(asked(), 'three');
+    call('PostToolUse', undefined, 'three');
+    assert.equal(asked(), 'Needs your permission');
+  } finally {
+    try {
+      tmux('kill-server');
+    } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // A background subagent goes on after the turn that started it has stopped. Its tool calls
 // (`agent_id` set: the order below is Claude Code 2.x's, recorded) set the session back to
 // "working" over that finished turn: every message queued behind it, Send Now waited for a stop
@@ -91,6 +141,7 @@ test("a background subagent's tool calls don't make a finished turn read as work
     // One that asks for permission blocks on you all the same.
     hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission', ...sub });
     assert.equal(opt('@ah-state'), 'waiting');
+    assert.doesNotMatch(opt('@ah-ask'), /Mac checks/, "and it isn't the main agent's finished call that asks");
     hook({ hook_event_name: 'SubagentStop', ...sub });
     // The main agent's own next turn is read as ever.
     hook({ hook_event_name: 'UserPromptSubmit' });

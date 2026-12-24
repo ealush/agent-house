@@ -1,0 +1,18 @@
+ Bash command · from the general-purpose agent               ctrl+x r to report
+ Write demo note into git info directory
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ echo demo > .git/info/note
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ │ Claude requested permissions to edit /home/me/code/billing/.git/info/note
+ │ which is a sensitive file.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /home/me/code/billing/.git/info from this
+      project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+ ↑ 1 more line
+ tab to amend · ctrl+x ctrl+k twice to stop background agents · esc to cancel

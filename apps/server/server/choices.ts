@@ -53,8 +53,48 @@ export function parseScreenOptions(lines: string[]): ScreenOption[] {
  * The picker and what it is about: up to `max` lines above its first row (the
  * command to approve, a dialog's summary), stopping at a rule or the screen top.
  */
-export function parsePicker(lines: string[], max = 8): { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; end: number } | null {
-  return parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
+export function parsePicker(lines: string[], max = 8): Picker | null {
+  const clipped = parseClipped(lines, max);
+  if (clipped) return clipped;
+  const picker: Picker | null = parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
+  if (!picker) return null;
+  // More of it than its top edge is off the pane, by its own count: what looks like its beginning isn't.
+  const more = lines.slice(picker.end + 1, picker.end + 4).map((l) => MORE.exec(l)).find(Boolean);
+  return more && Number(more[1]) > 1 ? { ...picker, cut: true } : picker;
+}
+
+/** `clipped`: not all its rows are on screen, so `options` are only some of them. */
+export type Picker = { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; end: number; clipped?: true };
+
+/** What Claude Code (2.1.358) says under a dialog taller than its pane: "↑ 9 more lines". */
+const MORE = /^\s*↑ (\d+) more lines?\s*$/;
+/** A row of one: an arrow in the cursor's place is where the rows go on ("↓ 2. Yes, and …", "↑ 2. …"). */
+const CLIPPED_ROW = /^\s*([❯↑↓])?\s*(\d{1,2})\.\s+(\S.*?)\s*$/;
+
+/**
+ * Claude Code's dialog in a pane too short for its rows (a phone with its keyboard up): it shows
+ * the ones round the cursor, so they needn't start at 1, nor be more than one.
+ */
+function parseClipped(lines: string[], max: number): Picker | null {
+  const foot = lines.findLastIndex((l) => MORE.test(l));
+  if (foot < 0 || lines.length - 1 - foot > 2) return null;
+  const asked = lines.slice(0, foot).findLastIndex((l) => ASKS_LEAVE.test(l.trim()));
+  if (asked < 0) return null;
+  const rows: Array<{ n: number; mark?: string; label: string }> = [];
+  let start = -1;
+  for (let i = asked + 1; i < foot; i++) {
+    const m = CLIPPED_ROW.exec(lines[i]);
+    if (m && (!rows.length || Number(m[2]) === rows.at(-1)!.n + 1)) {
+      if (start < 0) start = i;
+      rows.push({ n: Number(m[2]), mark: m[1], label: m[3] });
+    } else if (rows.length) rows.at(-1)!.label += ` ${lines[i].trim()}`;
+  }
+  const cursor = rows.findIndex((r) => r.mark === '❯');
+  // Every row there: a list like any other.
+  const whole = rows.length > 1 && rows[0].n === 1 && !rows.some((r) => r.mark === '↑' || r.mark === '↓');
+  if (cursor < 0 || whole) return null;
+  const options = rows.map((r) => ({ key: String(r.n), label: r.label }));
+  return { options, context: contextAbove(lines, start, max, true).context, cut: true, cursor, end: foot - 1, clipped: true };
 }
 
 /**
@@ -166,7 +206,7 @@ export function promptAbove(lines: string[], max = 8): { context: string; cut: b
 }
 
 /** A permission prompt's own first line: nothing over it is part of it. */
-const PROMPT_TOP = /^(?:(?:bash|shell|run) command|(?:edit|create|write|overwrite|read) file|edit notebook|fetch|web search|tool use|would you like to (?:run the following command|make the following edits)\?)$/i;
+const PROMPT_TOP = /^(?:(?:bash|shell|run) command(?:\s+·\s+from the \S.*)?|(?:edit|create|write|overwrite|read) file|edit notebook|fetch|web search|tool use|would you like to (?:run the following command|make the following edits)\?)$/i;
 /** How far in the agents draw that line (Claude 1, Codex 2; in a box, from its border): further in it's the command's own words. */
 const HEADING_IN = 2;
 /** Claude's permission question: over it there's always a heading or a rule, on a screen tall enough. */

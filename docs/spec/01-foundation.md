@@ -20,7 +20,7 @@ decides what a session is doing.
 
 - Every process lives in a tmux window. ah's per-window metadata lives in
   tmux user options (`@ah-harness`, `@ah-harness-id`, `@ah-state`,
-  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-model`, `@ah-seen`).
+  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`).
 - Each viewer is its own throwaway tmux session grouped with the target
   (`server/terminal.ts`), so devices look at different windows independently,
   and tmux reaps a viewer when its connection goes.

@@ -1,0 +1,22 @@
+✻ Waiting for 1 background agent to finish
+
+────────────────────────────────────────────────────────────────────────────────
+ Bash command · from the general-purpose agent               ctrl+x r to report
+ Build directory tree, sleep, concatenate READMEs, echo finished
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ for f in alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo
+ │  lima; do mkdir -p "build/$f/one" "build/$f/two" "build/$f/three"; cp
+ │  README.md "build/$f/one/README.md"; cp README.md "build/$f/two/README.md";
+ │  cp README.md "build/$f/three/README.md"; done; sleep 5; for f in alpha
+ │  bravo charlie delta echo foxtrot golf hotel india juliet kilo lima; do cat
+ │  "build/$f/one/README.md" "build/$f/two/README.md" > "build/$f/both.md";
+ │  done; echo finished
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ A variable in this command can't be checked before it runs
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and switch to auto mode · auto mode handles these prompts for you
+   3. No
+
+ tab to amend · ctrl+x ctrl+k twice to stop background agents · esc to cancel

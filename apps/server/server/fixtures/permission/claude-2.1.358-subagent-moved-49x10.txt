@@ -1,0 +1,10 @@
+ │ a sensitive file.
+
+ Do you want to proceed?
+ ↑ 2. Yes, and always allow access to
+      /home/me/code/billing/.git/info from this
+      project
+ ❯ 3. Yes, and switch to auto mode · auto mode
+      handles these prompts for you
+ ↑ 10 more lines
+ ctrl+x ctrl+k twice to stop ba… · esc to cancel
