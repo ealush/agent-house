@@ -77,6 +77,10 @@ final class AnswerUITests: XCTestCase {
         try tap(app.buttons["Open Terminal"].firstMatch)
         try await Task.sleep(for: .seconds(3))
         attach("2-terminal")
+        // The app keeps a session on the side it was left on: back to its messages, for whoever opens it next.
+        try tap(app.buttons["Session menu"].firstMatch)
+        try tap(app.buttons["Messages"].firstMatch)
+        guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("it didn't go back to its messages") }
     }
 
     private func attach(_ name: String) {
@@ -207,7 +211,9 @@ final class AnswerUITests: XCTestCase {
         try await Task.sleep(for: .seconds(4))
         guard let now = try await host.asks(Self.session) else { throw Failure("\(place): the second tap answered the next request") }
         guard now.contains("revoke.sh") else { throw Failure("\(place): the first tap answered nothing") }
-        // One tap still answers it at once.
+        // One tap still answers it at once. In the Inbox the answered card has gone, the next of what
+        // needs you may be the open one, and this session's new request a row under it.
+        if !answer("Yes").waitForExistence(timeout: 2) { try tap(request) }
         try tap(answer("Yes"))
         try await answered("the next request on \(place), after a moment", .once)
     }
