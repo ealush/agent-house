@@ -392,7 +392,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **A delegated task opens its agent** with one tap; its details are in its menu.
 - **What ah types itself is ah's** ([gui.md](../gui.md)): on the left under ah's mark, never your bubble,
   with no session to open. Your answer to a question is a card: "You answered", the question under it as
-  it was asked, muted, then your words. A question of more than five lines shows four and unfolds; with
+  it was asked, muted, in lines of 1.4, then your words. A question of more than five lines shows four and unfolds; with
   nothing hidden there is nothing to press. "Question expired" and "You closed a question" show the
   question the same way, without a card, and unfold to ah's words; the rest is a line that unfolds. The
   queue and search name it on one line. Its own words are muted, quieter than what anyone

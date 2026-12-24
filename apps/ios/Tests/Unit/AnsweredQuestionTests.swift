@@ -58,6 +58,13 @@ import UIKit
     #expect(!five.chevron && five.height > four.height + 10, "five lines are shown whole")
     #expect(six.chevron && abs(six.height - four.height) < 1, "of six, the first four")
     #expect(long.height == longer.height && abs(long.height - four.height) < 1, "four lines, however long it is")
+    // From one line to the next, folded or whole: 1.4 of the words' size, as the web's. One line alone has nothing under it.
+    let one = try await card("answer", nil, lines(1)), size = AhType.size(.subheadline)
+    for (count, height) in [(4, four.height), (5, five.height), (4, six.height)] {
+        let step = (height - one.height) / CGFloat(count - 1) / size
+        #expect(abs(step - 1.4) < 0.05, "\(count) lines: \(step)")
+    }
+    #expect(one.height == short.height && one.height - none.height < size * 1.4 + 2, "one line keeps its height")
     let expired = try await card("event", "expired", sentence + "Shall it write them as they come?")
     #expect(expired.chevron && expired.height > 70, "it reads whole too, and ah's own words are folded under it")
 }
