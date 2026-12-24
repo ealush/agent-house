@@ -274,7 +274,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
 - **Its words**: what it wants, or the question, is semibold in the text's color; the answers are
   regular, their descriptions 13 pt and quieter. Pink is the filled answer's alone.
-- **One plum** (`DecisionGround`), solid: the same in the Inbox, in a session and over the terminal.
+- **One plum** (`DecisionGround`), solid: in the Inbox, in a session and over the terminal. In a phone's
+  conversation the ground under it is lifted, so the card stands off the surface as it does off the
+  Inbox's ground (at least 1.19:1 in dark, `ReadingTones`).
 - **A control looks like what it does.** Circles and squares, at the left, only where you pick
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
@@ -406,12 +408,19 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 - **A phone's lists of cards** (the Inbox, Jobs, Settings, a Space) stand on the ground (`Theme.page`).
 - **What you read or write stands on the surface**: a conversation, a note, New Session, and what fades
-  into it (its bar, the sub-sessions' strip, the composer), from edge to edge with no band. The ground
+  into it (its bar, the sub-sessions' strip, the composer), from edge to edge with no band. In a light
+  theme whose surface is darker than its background (Catppuccin Latte, Gruvbox Light, Solarized
+  Light), a phone reads on the background: reading never gets darker (`ThemePalette.reading`). The ground
   changing as you open one says you went in. A sheet is the surface too.
 - **An iPad** and a Mac have the ground in the sidebar and the surface beside it, whatever is open, with
   one hairline between them. The terminal keeps its theme's own ground.
-- **Raised and sunken things** (your message, code, another session's card) have their own tones, made
-  to stand on the surface. A phone's floating controls stand on both grounds: their edge is mixed from
+- **What stands on it is measured, in every palette** (`ReadingTones`, as `CardTones` for a list): your
+  message at least 1.22:1 off that ground in dark and 1.13 in light, where the lists' ground is the
+  natural bubble; code and chips 1.10, on a message or a card with a ground of its own too; another session's card 1.06 and its dashed line; a request's
+  card 1.19 in dark and 1.11 in light. The palette's own tone where it's far enough, a step further
+  where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
+  raised and sunken tones.
+- **A phone's floating controls** stand on both grounds: their edge is mixed from
   the one it's harder to tell from (`platterEdge`).
 
 ## DS-16 · The app's New Job: what it does, then the rest — shipped

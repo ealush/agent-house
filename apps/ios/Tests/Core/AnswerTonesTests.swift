@@ -11,7 +11,7 @@ import Testing
 
 private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
 
-private let places: [AnswerTones.Place] = [.card, .surface]
+private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading]
 
 @Test func anAnswerStandsOffWhatsUnderItInEveryPalette() {
     #expect(palettes.count == 17)

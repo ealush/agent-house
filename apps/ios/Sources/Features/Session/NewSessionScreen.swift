@@ -649,6 +649,7 @@ struct NewSessionScreen: View {
                 .padding(.bottom, 8)
             #endif
         }
+        .environment(\.theme, theme.forReading)
         .frame(maxWidth: groupWidth)
         .frame(maxWidth: .infinity)
         #if targetEnvironment(macCatalyst)
@@ -656,7 +657,7 @@ struct NewSessionScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deskHeight = $0 + Self.bar }
         #endif
         // The ground a session's screen has.
-        .background(theme.surface)
+        .background(theme.readingPage)
         // A folder from Finder is where it starts (a host on this Mac, and the hub's own).
         .macFolderDrop { url in
             if draft.host == nil, let folder = scene.startingFolder(dropped: url) {

@@ -280,6 +280,7 @@ struct AskPanelView: View {
             }
             #endif
             .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
+            .environment(\.theme, compact ? theme : theme.inRequest)
             // The keyboard's place is a ring on the answer it's at, never one around the card.
             .background { if !compact { DecisionGround(corner: Corner.card) } }
             .accessibilityElement(children: .contain)

@@ -666,15 +666,19 @@ extension View {
     func decisionCard() -> some View { modifier(DecisionCard()) }
 }
 
-/// The ground of whatever waits on your answer: one plum, solid, so it's the same in the Inbox,
-/// in a session and over the terminal.
+/// The ground of whatever waits on your answer: one plum, solid, in the Inbox, in a session and over
+/// the terminal; in a phone's conversation lifted, to stand as far off it as off the Inbox's ground.
 struct DecisionGround: View {
     let corner: CGFloat
     @Environment(\.theme) private var theme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        shape.fill(theme.surface).overlay(shape.fill(theme.accentTint))
+        if let request = theme.request {
+            shape.fill(request)
+        } else {
+            shape.fill(theme.surface).overlay(shape.fill(theme.accentTint))
+        }
     }
 }
 

@@ -59,6 +59,10 @@ struct ThemePalette: Hashable, Sendable {
         )
     }
 
+    /// The ground a phone's conversation, note and New Session are read on: the surface, and in a light
+    /// palette whose surface is darker than its background, the background. Reading never gets darker.
+    var reading: String { isDark || Self.luminance(surface) >= Self.luminance(background) ? surface : background }
+
     // The design system's derived layers, from the palette (so a host's Omarchy theme gets them too).
     var lineStrong: String { isDark ? "#ffffff29" : "#00000029" }
     /// The ring around a floating control, as a solid color: the text's, mixed into the ground it
