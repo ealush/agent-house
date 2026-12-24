@@ -5,13 +5,16 @@ import UIKit
 @testable import AgentHubNative
 
 /// A link takes the color measured on the ground the app draws under it (`LinkTones`), on a phone and on
-/// anything wider, in every theme.
+/// anything wider, in every theme; and a chip its fill and its words' color (`ChipTones`).
 @MainActor
 @Test func aLinkIsMeasuredOnTheGroundThatIsDrawn() {
     func hex(_ color: UIColor, _ palette: ThemePalette, _ idiom: UIUserInterfaceIdiom) -> [Int] {
         var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
         color.resolvedColor(with: UITraitCollection { $0.userInterfaceIdiom = idiom; $0.userInterfaceStyle = palette.isDark ? .dark : .light }).getRed(&r, green: &g, blue: &b, alpha: &a)
         return [r, g, b].map { Int(($0 * 255).rounded()) }
+    }
+    func percent(_ color: UIColor, _ palette: ThemePalette, _ idiom: UIUserInterfaceIdiom) -> Int {
+        Int((color.resolvedColor(with: UITraitCollection { $0.userInterfaceIdiom = idiom; $0.userInterfaceStyle = palette.isDark ? .dark : .light }).cgColor.alpha * 100).rounded())
     }
     func parts(_ hex: String) -> [Int] {
         let value = Int(hex.dropFirst(), radix: 16) ?? -1
@@ -30,6 +33,7 @@ import UIKit
                 (reading.inRequest, .phone, .request, reading.request), (plain.inRequest, .pad, .wideRequest, nil),
                 (plain.inBox, .phone, .box, plain.tile), (plain.inBox, .pad, .box, plain.tile),
                 (plain.onCard, .phone, .card, plain.cards(\.card)), (plain.onCard, .pad, .card, plain.cards(\.card)),
+                (plain.inField, .phone, .field, Color(uiColor: plain.uiPlatter)), (plain.inField, .pad, .field, Color(uiColor: plain.uiPlatter)),
                 // Your message on a review's page isn't the box's.
                 (plain.inBox.inBubble, .pad, .wideBubble, plain.bubble),
             ]
@@ -39,6 +43,12 @@ import UIKit
                 let set = hex(UIColor(theme.sunken), palette, idiom), under = parts(LinkTones.under(ground, palette)[0])
                 #expect(zip(zip(set, under).map { Double($0 + $1) / 2 }, parts(LinkTones.under(ground, palette, table: true)[0])).allSatisfy { abs($0 - Double($1)) <= 1 }, "a table's ground isn't what's drawn, \(ground), \(palette.accent)")
                 #expect(hex(theme.uiLink, palette, idiom) == parts(LinkTones.color(on: ground, in: palette)), "\(ground), \(palette.accent)")
+                for (shown, table) in [(theme, false), (theme.inTable, true)] {
+                    let chip = ChipTones(on: ground, in: palette, table: table), colors = shown.mention
+                    #expect(hex(colors.words, palette, idiom) == parts(chip.words), "a chip's words, \(ground), \(palette.accent)")
+                    #expect(hex(colors.fill, palette, idiom) == parts(palette.accent) && hex(colors.edge, palette, idiom) == parts(palette.accent), "a chip's tint, \(ground), \(palette.accent)")
+                    #expect(percent(colors.fill, palette, idiom) == chip.fill && percent(colors.edge, palette, idiom) == 40, "a chip's fill, \(ground), \(palette.accent)")
+                }
                 if let drawn { #expect(hex(UIColor(drawn), palette, idiom) == parts(LinkTones.under(ground, palette)[0]), "\(ground) isn't what's drawn, \(palette.accent)") }
             }
         }

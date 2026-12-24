@@ -2,7 +2,7 @@ import Foundation
 
 /// The color of a link in words: the theme's accent, moved toward its text's color only as far as it
 /// takes to read at 4.5:1 on what the words stand on. Where the accent does already, it's the accent.
-/// Not a chip's (@file, #session), which stands on a tint of its own.
+/// A chip (@file, #session) stands on a tint of its own: `ChipTones`.
 enum LinkTones {
     /// What words with a link in them stand on.
     enum Ground: CaseIterable, Sendable {
@@ -14,6 +14,8 @@ enum LinkTones {
         case box, card
         /// A page beside a sidebar (iPad, Mac), your message there, another session's, a request's card.
         case surface, wideBubble, wideOther, wideRequest
+        /// The box you write in: the solid ground under its glass (`Theme.uiPlatter`), and a Mac's, the glass alone.
+        case field, glass
     }
 
     static let read = 4.5
@@ -33,7 +35,7 @@ enum LinkTones {
         case .other: tones.otherCode
         case .request: tones.requestCode
         case .card: CardTones(palette).code
-        case .lists, .box, .surface, .wideBubble, .wideOther, .wideRequest: palette.sunken
+        case .lists, .box, .surface, .wideBubble, .wideOther, .wideRequest, .field, .glass: palette.sunken
         }
         return under.map { ThemePalette.mix($0, set, 0.5) }
     }
@@ -51,11 +53,26 @@ enum LinkTones {
         case .wideBubble: [palette.raised]
         case .wideOther: [ThemePalette.mix(palette.surface, palette.raised, 0.45)]
         case .wideRequest: [ThemePalette.mix(palette.surface, palette.brand, palette.isDark ? 0.12 : 0.07)]
+        case .field: [palette.isDark ? palette.raised : palette.surface]
+        // As the system draws it over the page, measured in every theme (`ChipTonesTests`): lighter than
+        // a dark page by about a tenth of white, a light one's own color but never lighter than #f0f0f0.
+        case .glass: palette.isDark ? [ThemePalette.mix(palette.surface, "#ffffff", 0.1)] : [ThemePalette.mix(palette.surface, "#000000", 0.01), "#f0f0f0"]
         }
     }
 
-    static func color(on ground: Ground, in palette: ThemePalette, table: Bool = false) -> String {
+    /// The same as they may be painted: what's laid over them, see-through, can come out a step nearer the
+    /// words than it works out to (`ChipTones.painted`). A solid color is painted as it is.
+    static func painted(_ ground: Ground, _ palette: ThemePalette, table: Bool = false) -> [String] {
         let under = under(ground, palette, table: table)
+        let laid = switch ground {
+        case .wideOther, .wideRequest, .glass: true
+        case .reading, .bubble, .other, .request, .lists, .box, .card, .surface, .wideBubble, .field: table
+        }
+        return laid ? under.map { ChipTones.painted($0, dark: palette.isDark) } : under
+    }
+
+    static func color(on ground: Ground, in palette: ThemePalette, table: Bool = false) -> String {
+        let under = painted(ground, palette, table: table)
         // In whole percent, as the web's.
         let far = { (percent: Int) in ThemePalette.mix(palette.accent, palette.text, Double(percent) / 100) }
         let most = most(on: ground)

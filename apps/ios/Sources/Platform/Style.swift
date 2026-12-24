@@ -92,6 +92,32 @@ private final class HexColors: @unchecked Sendable {
         return color
     }
 
+    private var chips: [Link: ChipColors] = [:]
+
+    /// A chip's, the same way.
+    func chip(_ palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> ChipColors {
+        let key = Link(palette: palette, wide: wide, phone: phone, table: table)
+        lock.lock()
+        defer { lock.unlock() }
+        if let kept = chips[key] { return kept }
+        let tones = { (ground: LinkTones.Ground, dark: Bool) in
+            let shown: ThemePalette = palette ?? (dark ? .dark : .light)
+            return (accent: shown.accent, chip: ChipTones(on: ground, in: shown, table: table))
+        }
+        let onWide = (dark: tones(wide, true), light: tones(wide, false)), onPhone = (dark: tones(phone, true), light: tones(phone, false))
+        let shown = { @Sendable (traits: UITraitCollection) in
+            let pair = traits.userInterfaceIdiom == .phone ? onPhone : onWide
+            return traits.userInterfaceStyle == .dark ? pair.dark : pair.light
+        }
+        // `cached` takes this lock too: only once a color is asked for, never in here.
+        let colors = ChipColors(
+            words: UIColor { .cached(hex: shown($0).chip.words) },
+            fill: UIColor { let one = shown($0); return .cached(hex: one.accent).withAlphaComponent(CGFloat(one.chip.fill) / 100) },
+            edge: UIColor { .cached(hex: shown($0).accent).withAlphaComponent(MentionChip.border) })
+        chips[key] = colors
+        return colors
+    }
+
     static let dynamicChart = UIColor { $0.userInterfaceStyle == .dark ? chartDark : chartLight }
     static let chartDark = UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1)
     static let chartLight = UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)
@@ -154,8 +180,9 @@ struct Theme: Hashable, Sendable {
     var stands = Stands.anywhere
     /// The same on an iPad and a Mac too, where only a link's color goes by it (`link`).
     private(set) var lies = Stands.anywhere
-    /// In a box on a review's page, and in a table: a link's ground too.
+    /// In a box on a review's page, in the box you write in, and in a table: a link's ground too.
     private(set) var boxed = false
+    private(set) var fielded = false
     private(set) var tabled = false
     /// It's for words on a list's card (`CardTones`).
     var carded = false
@@ -269,6 +296,7 @@ struct Theme: Hashable, Sendable {
         theme.carded = true
         theme.lies = .anywhere
         theme.boxed = false
+        theme.fielded = false
         return theme
     }
     /// And for what's inside your own message there, another session's, or a request's card.
@@ -280,11 +308,13 @@ struct Theme: Hashable, Sendable {
         theme.lies = ground
         theme.boxed = false
         theme.carded = false
+        theme.fielded = false
         theme.tabled = false
         if stands == .reading { theme.stands = ground }
         return theme
     }
     var inBox: Theme { var theme = self; theme.boxed = true; return theme }
+    var inField: Theme { var theme = self; theme.fielded = true; return theme }
     /// A Mac's table has no ground of its own.
     @MainActor var inTable: Theme { var theme = self; theme.tabled = !MacCheck.on; return theme }
     /// What a page of lists stands on: a phone's is the ground, with its cards on it; beside a
@@ -304,18 +334,31 @@ struct Theme: Hashable, Sendable {
     /// A link among words, on what they stand on (`LinkTones`): the one place that decides it.
     var link: Color { Color(uiColor: uiLink) }
     var uiLink: UIColor {
-        let wide: LinkTones.Ground, phone: LinkTones.Ground
+        let ground = linkGround
+        return HexColors.shared.link(followsSystem ? nil : palette, wide: ground.wide, phone: ground.phone, table: tabled)
+    }
+    /// A chip among them, on the same ground (`ChipTones`).
+    var mention: ChipColors {
+        let ground = linkGround
+        return HexColors.shared.chip(followsSystem ? nil : palette, wide: ground.wide, phone: ground.phone, table: tabled)
+    }
+    private var linkGround: (wide: LinkTones.Ground, phone: LinkTones.Ground) {
         switch stands == .anywhere ? lies : stands {
-        case _ where boxed: (wide, phone) = (.box, .box)
-        case _ where carded: (wide, phone) = (.card, .card)
-        case .anywhere: (wide, phone) = (.surface, .lists)
-        case .reading: (wide, phone) = (.surface, .reading)
+        case _ where fielded:
+            #if targetEnvironment(macCatalyst)
+            (.glass, .glass)
+            #else
+            (.field, .field)
+            #endif
+        case _ where boxed: (.box, .box)
+        case _ where carded: (.card, .card)
+        case .anywhere: (.surface, .lists)
+        case .reading: (.surface, .reading)
         // A list's request on a phone has the wide one's ground, too.
-        case .bubble: (wide, phone) = (.wideBubble, stands == .bubble ? .bubble : .wideBubble)
-        case .other: (wide, phone) = (.wideOther, stands == .other ? .other : .wideOther)
-        case .request: (wide, phone) = (.wideRequest, stands == .request ? .request : .wideRequest)
+        case .bubble: (.wideBubble, stands == .bubble ? .bubble : .wideBubble)
+        case .other: (.wideOther, stands == .other ? .other : .wideOther)
+        case .request: (.wideRequest, stands == .request ? .request : .wideRequest)
         }
-        return HexColors.shared.link(followsSystem ? nil : palette, wide: wide, phone: phone, table: tabled)
     }
     /// A folder's symbol, what's picked, "this one": nothing that wants you. On a Mac pink is
     /// kept for what does, and these are in the text's color.
