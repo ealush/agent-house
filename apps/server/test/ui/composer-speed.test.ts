@@ -13,9 +13,9 @@
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
 // 4× CPU is a slower phone on a slower runner: over GitHub's a new line took 22 to 58 ms, and a plain
 // key 8 to 28. So a new line is judged against the plain keys typed just before it: what it would take
-// where they take what they usually do (USUAL_KEY), 32 to 56 ms in the same runs. What that catches: a
-// line made about twice as slow, always; 1.7 times, on 10 runners of 14; 1.5 or 1.6 times passes more
-// often than not. A change that slows keys and lines alike doesn't show in it: the keys' own limits are
+// where they take what they usually do (USUAL_KEY), 32 to 56 ms in the same runs. What that catches, as
+// measured: a line made 1.7 times as slow, on 10 runners of 14; 1.6 times, on 6; 1.5 times, on 4. Nothing
+// slower was tried. A change that slows keys and lines alike doesn't show in it: the keys' own limits are
 // for that.
 // AH_COMPOSER_SPEED_OUT=<file> writes the numbers as JSON.
 import { after, before, test } from 'node:test';
