@@ -4,8 +4,9 @@ import Foundation
 /// answered, the next takes its place. A session that asks again right after its answer gets the
 /// place back: an agent asks again and again, and each time it would have been one tap more.
 struct OpenNeed: Equatable {
-    /// How long an answered one's place is kept. Later, the one that took it is being read.
-    static let kept: TimeInterval = 10
+    /// How long an answered one's place is kept. No longer: the one that took it is being read by then,
+    /// and a finger on its way to an answer there would meet another request.
+    static let kept: TimeInterval = 3
 
     private var chosen: String?
     /// The one that was open before the list moved on by itself, and until when it may come back.

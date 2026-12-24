@@ -23,13 +23,13 @@ private func opened(_ steps: [([String], TimeInterval)], choosing: (after: Int, 
 @Test func aSessionThatAsksAgainGetsItsPlaceBack() {
     #expect(opened([(["keys", "deploy"], 0), (["deploy"], 5), (["deploy", "keys"], 6)]) == ["keys", "deploy", "keys"])
     // Again and again.
-    #expect(opened([(["keys", "deploy"], 0), (["deploy"], 5), (["deploy", "keys"], 6), (["deploy"], 30), (["deploy", "keys"], 33)]) == ["keys", "deploy", "keys", "deploy", "keys"])
+    #expect(opened([(["keys", "deploy"], 0), (["deploy"], 5), (["deploy", "keys"], 6), (["deploy"], 30), (["deploy", "keys"], 32)]) == ["keys", "deploy", "keys", "deploy", "keys"])
     // Others that come in between don't end it.
     #expect(opened([(["keys", "deploy"], 0), (["deploy"], 5), (["review", "deploy"], 6), (["review", "deploy", "keys"], 7)]).last == "keys")
 }
 
-@Test func aSessionThatAsksMuchLaterDoesntCloseWhatYouRead() {
-    #expect(opened([(["keys", "deploy"], 0), (["deploy"], 5), (["keys", "deploy"], 16)]) == ["keys", "deploy", "deploy"])
+@Test func aSessionThatAsksLaterDoesntCloseWhatYouRead() {
+    #expect(opened([(["keys", "deploy"], 0), (["deploy"], 5), (["keys", "deploy"], 8.5)]) == ["keys", "deploy", "deploy"])
 }
 
 @Test func whatYouOpenYourselfStaysOpen() {

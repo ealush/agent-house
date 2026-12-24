@@ -277,7 +277,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 - **One request is open**: a card with its answers, the only one in plum. The first
   to come in, or the one you tap; it stays open while others come and go, and once it's answered
-  the next takes its place, unless, on iPhone and iPad, the same session asks again within ten seconds and you've
+  the next takes its place, unless, on iPhone and iPad, the same session asks again within three seconds and you've
   opened nothing else: then it has its place back. The others are rows: who asks, what in one line, and
   since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
