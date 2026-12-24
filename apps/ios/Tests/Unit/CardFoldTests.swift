@@ -37,18 +37,21 @@ private func place(_ index: Int, of count: Int, on group: String) -> CardPlace {
 private struct Shot {
     var cards: [ClosedRange<Int>] = []
     var faults: [String] = []
+    /// Taken while rows or cards were on their way.
+    var moving = false
     /// In whole rows' heights: the column just clips the round corners.
     var heights: [Int] { cards.map { ($0.count + 4) / 10 * 10 } }
 }
 
-/// The list in a window of its own, changed and looked at while it moves.
+/// The list in a window of its own, changed and looked at while it moves. What moves in it runs slower than
+/// in the app, by as much as this machine is slow at looking.
 @MainActor private final class Stage {
     let groups = Groups()
     private let window: UIWindow
     private let size = CGSize(width: 402, height: 900)
     private let still: Bool
 
-    init(_ groups: [(String, [String])], still: Bool = false) async throws {
+    init(_ groups: [(String, [String])], still: Bool = false, slowed: Bool = true) async throws {
         self.still = still
         self.groups.all = groups.map { (name: $0.0, rows: $0.1) }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -59,6 +62,41 @@ private struct Shot {
         window.isHidden = false
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(400))
+        if slowed, !still { try await slow() }
+    }
+
+    /// Timed before anything moves, so that a fold's first pictures are close together too.
+    private func slow() async throws {
+        let start = CACurrentMediaTime()
+        for _ in 0..<5 {
+            _ = try shot()
+            try await Task.sleep(for: .milliseconds(6))
+        }
+        pace((CACurrentMediaTime() - start) / 5)
+    }
+
+    /// Ninety pictures for each second of a fold, however long a `picture` takes, and half as fast as in the
+    /// app at the most. A machine can get busy halfway: then it goes on slower from where it is. Slowed, never
+    /// stopped: the list ends a fold when its animations end.
+    private func pace(_ picture: Double) {
+        let layer = window.layer, speed = Float(min(0.5, max(0.02, 1 / (90 * picture))))
+        guard speed < layer.speed * 0.8 else { return }
+        let now = CACurrentMediaTime(), here = clock
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.timeOffset = here
+        layer.beginTime = layer.superlayer?.convertTime(now, from: nil) ?? now
+        layer.speed = speed
+        CATransaction.commit()
+    }
+
+    /// The time in the window, in which its animations run.
+    private var clock: Double { window.layer.convertTime(CACurrentMediaTime(), from: nil) }
+
+    private var moving: Bool {
+        guard let list else { return false }
+        let grounds = list.subviews.filter { $0 is CardGrounds }.flatMap(\.subviews)
+        return (grounds + list.subviews.filter { $0 is UICollectionViewCell }).contains { $0.layer.animationKeys()?.isEmpty == false }
     }
 
     func close() { window.isHidden = true }
@@ -93,14 +131,25 @@ private struct Shot {
         list.layoutIfNeeded()
     }
 
-    /// Every frame of the next `seconds`.
-    func film(_ seconds: Double) async throws -> [Shot] {
-        var shots: [Shot] = []
-        let end = CACurrentMediaTime() + seconds
+    /// Every frame of a change, till it has come to rest and a little after; or of its next `seconds`, by its
+    /// own clock. Twenty seconds of ours are the most it gets.
+    func film(_ seconds: Double? = nil) async throws -> [Shot] {
+        var shots: [Shot] = [], moved = false, resting = 0
+        let start = clock, end = CACurrentMediaTime() + 20
+        var last = CACurrentMediaTime()
         while CACurrentMediaTime() < end {
-            shots.append(try shot())
+            let moving = moving
+            var frame = try shot()
+            frame.moving = moving
+            shots.append(frame)
+            moved = moved || moving
+            resting = moving ? 0 : resting + 1
+            if let seconds { if clock - start >= seconds { return shots } } else if moved, resting >= 10 { return shots }
             try await Task.sleep(for: .milliseconds(6))
+            if !still { pace(CACurrentMediaTime() - last) }
+            last = CACurrentMediaTime()
         }
+        Issue.record(moved ? "it never came to rest" : "it never moved")
         return shots
     }
 
@@ -136,7 +185,8 @@ private struct Shot {
 }
 
 @MainActor private func whole(_ shots: [Shot], cards: ClosedRange<Int>, _ what: String) {
-    #expect(shots.count > 12, "\(what): \(shots.count) frames are too few to say anything")
+    let moving = shots.filter(\.moving).count
+    #expect(moving > 12, "\(what): \(moving) frames of it moving are too few to say anything")
     let bad = shots.enumerated().filter { !$0.element.faults.isEmpty || !cards.contains($0.element.cards.count) }
     #expect(bad.isEmpty, "\(what): \(bad.count) of \(shots.count) frames, first \(bad.first.map { "\($0.offset): \($0.element.cards) \($0.element.faults.prefix(3))" } ?? "")")
     #expect(Set(shots.map { $0.cards.map(\.upperBound) }).count > 3, "\(what): its edge travels")
@@ -151,9 +201,9 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
             defer { stage.close() }
             let cards = below.isEmpty ? 1...1 : 2...2
             stage.change("Working", to: family + workers + after)
-            whole(try await stage.film(0.6), cards: cards, "opening, \(after) after it, \(below) below")
+            whole(try await stage.film(), cards: cards, "opening, \(after) after it, \(below) below")
             stage.change("Working", to: family + after)
-            whole(try await stage.film(0.6), cards: cards, "closing, \(after) after it, \(below) below")
+            whole(try await stage.film(), cards: cards, "closing, \(after) after it, \(below) below")
         }
     }
 
@@ -165,7 +215,7 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
             stage.change("Working", to: step.isMultiple(of: 2) ? family + workers : family)
             shots += try await stage.film(0.11)
         }
-        shots += try await stage.film(0.7)
+        shots += try await stage.film()
         whole(shots, cards: 2...2, "turned round")
         let last = try #require(shots.last)
         #expect(last.heights == [420, 60], "it ends as the last tap left it: \(last.cards)")
@@ -174,7 +224,8 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
     /// Cells are used again while the card moves: none keeps the cut of the row it was.
     @Test func aRowScrolledInDuringAFoldIsntCut() async throws {
         let many = (1...16).map { "worker \($0)" }, quiet = (1...40).map { "quiet \($0)" }
-        let stage = try await Stage([("Working", family + many), ("Quiet", quiet)])
+        // As fast as in the app: what's looked at is what the list does with its cells, at any moment.
+        let stage = try await Stage([("Working", family + many), ("Quiet", quiet)], slowed: false)
         defer { stage.close() }
         var most = 0, during = 0, after = 0
         for step in 0..<6 {
@@ -203,23 +254,23 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
         let stage = try await Stage([("Working", ["a", "b"]), ("Quiet", ["c", "d"])])
         defer { stage.close() }
         stage.change("Working", to: ["new", "a", "b"])
-        whole(try await stage.film(0.6), cards: 2...2, "one more on top")
+        whole(try await stage.film(), cards: 2...2, "one more on top")
         stage.change("Working", to: ["new", "a"])
-        whole(try await stage.film(0.6), cards: 2...2, "the last one ended")
+        whole(try await stage.film(), cards: 2...2, "the last one ended")
         stage.change("Working", to: ["a"])
-        whole(try await stage.film(0.6), cards: 2...2, "the first one ended")
+        whole(try await stage.film(), cards: 2...2, "the first one ended")
         withAnimation(.snappy(duration: 0.2)) { stage.groups.all = [(name: "Working", rows: ["a", "d"]), (name: "Quiet", rows: ["c"])] }
-        whole(try await stage.film(0.6), cards: 2...2, "one went from Quiet to Working")
+        whole(try await stage.film(), cards: 2...2, "one went from Quiet to Working")
     }
 
     @Test func aGroupFoldsUpToItsHeading() async throws {
         let stage = try await Stage([("Working", ["a"]), ("Quiet", ["b", "c", "d"])])
         defer { stage.close() }
         stage.change("Quiet", to: [])
-        whole(try await stage.film(0.6), cards: 1...2, "folding")
+        whole(try await stage.film(), cards: 1...2, "folding")
         #expect(try stage.shot().cards.count == 1)
         stage.change("Quiet", to: ["b", "c", "d"])
-        whole(try await stage.film(0.6), cards: 1...2, "unfolding")
+        whole(try await stage.film(), cards: 1...2, "unfolding")
         #expect(try stage.shot().heights == [60, 180])
     }
 
