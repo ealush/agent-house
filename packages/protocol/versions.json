@@ -48,6 +48,7 @@
     "spaces": 4,
     "subagents": 1,
     "supervision": 1,
+    "trustOnce": 1,
     "turnClock": 1,
     "unsent": 2,
     "uploads": 2,

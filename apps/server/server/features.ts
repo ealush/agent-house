@@ -140,6 +140,8 @@ export const FEATURES: Record<string, number> = {
   moveAccepted: 1,
   /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. */
   messageFrom: 2,
+  /** An agent's folder-trust question is asked once per project: launch `trust` says yes only in a project you've trusted on that machine, and a yes by a person signed in makes it one (server/knownProjects.ts). Without it, `trust` says yes in any folder. */
+  trustOnce: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
 };
