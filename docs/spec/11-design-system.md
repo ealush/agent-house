@@ -290,7 +290,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   own words" has the same height, corner and edge, and Answer beside it once there's something to send.
 - **A way out isn't an answer**: *Dismiss* and *More ways to answer* are words without a ground,
   smaller, quieter and further off.
-- **`Backticks` are code**: in a question's title, its text and its answers, never drawn as ticks. What stands between
+- **`Backticks` are code**: in a question's title, its text and its answers, waiting or answered, never drawn as ticks. What stands between
   two fences is a block on lines of its own, without the fences and their language.
 - **Heights**: 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
   the end only with a keyboard.

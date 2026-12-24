@@ -813,6 +813,9 @@ private struct ToolBodyView: View {
 
     init(body: ToolBody) { body_ = body }
 
+    /// An answered question's small words: `code` as code, as while it waited.
+    private func words(_ text: String) -> Text { AskWords.text(text, theme, on: .surface, style: .caption) }
+
     var body: some View {
         switch body_ {
         case .shell(let command, let description, let output):
@@ -844,7 +847,7 @@ private struct ToolBodyView: View {
             } else {
                 ForEach(questions, id: \.question) { q in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(q.question).font(.ah(.callout).weight(.semibold))
+                        AskWords.text(q.question, theme, on: .surface, style: .callout).font(.ah(.callout).weight(.semibold))
                         ForEach(Array(q.choices.enumerated()), id: \.offset) { i, choice in
                             let picked = q.picked(choice)
                             // Beside its name, an explanation leaves both a word's width at the largest sizes: under it there.
@@ -853,18 +856,18 @@ private struct ToolBodyView: View {
                                 Image(systemName: picked ? "checkmark.circle.fill" : "circle").foregroundStyle(picked ? theme.done : theme.faint)
                                 if under {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(choice)
-                                        if let d = q.descriptions[i] { Text(d).foregroundStyle(theme.muted) }
+                                        words(choice)
+                                        if let d = q.descriptions[i] { words(d).foregroundStyle(theme.muted) }
                                     }
                                     .fixedSize(horizontal: false, vertical: true)
                                 } else {
-                                    Text(choice)
-                                    if let d = q.descriptions[i] { Text("— \(d)").foregroundStyle(theme.muted) }
+                                    words(choice)
+                                    if let d = q.descriptions[i] { words("— \(d)").foregroundStyle(theme.muted) }
                                 }
                             }
                             .font(.ah(.caption))
                         }
-                        if let answer = q.answer { Text("Answer: \(answer)").font(.ah(.caption)) }
+                        if let answer = q.answer { words("Answer: \(answer)").font(.ah(.caption)) }
                     }
                 }
             }

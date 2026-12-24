@@ -173,6 +173,17 @@ struct AskParts: Equatable, Sendable {
         return words.range(of: #"\b(always|auto|all)\b|don't ask|for this session"#, options: .regularExpression) == nil
     }
 
+    /// The words alone, where code can't be drawn as code: without its ticks, a block on lines of its own.
+    static func plain(_ words: String) -> String {
+        var out = "", after = false
+        for span in codeSpans(words) {
+            if !out.isEmpty, span.block || after { out += "\n" }
+            after = span.block
+            out += span.words
+        }
+        return out
+    }
+
     /// An agent's words in runs: the plain ones, and what stood in `backticks` or between two fences,
     /// without the ticks and a fence's language. `block`: from between fences, on lines of its own; the
     /// line breaks round it are its. A tick with no partner on its line stays what it is, and so does a

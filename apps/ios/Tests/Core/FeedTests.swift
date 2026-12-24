@@ -260,6 +260,10 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     guard case .questions(let shown, let waiting) = answered.body else { Issue.record("not questions"); return }
     #expect(!waiting)
     #expect(shown.map(\.answer) == ["Warn", "Only ah's"])
+    // Its line has no room to draw code as code: the words, without the ticks.
+    let coded = ToolCall(id: "c", name: "AskUserQuestion", args: ["questions": .array([.object(["question": .string("Keep `SessionStore`?\nIt holds two maps.")])])])
+    let picked = ToolResult(callId: "c", text: "", isError: false, data: ["answers": .object(["Keep `SessionStore`?\nIt holds two maps.": .string("Yes, in\n```sh\nsrc/cache\n```")])], images: nil, truncated: nil)
+    #expect(ToolPresentation(call: coded, result: picked).summary == "Keep SessionStore? → Yes, in src/cache")
 }
 
 @Test func anOptionWithACommaInItsLabelIsShownPicked() {
