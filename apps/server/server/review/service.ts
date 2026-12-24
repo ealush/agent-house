@@ -73,6 +73,47 @@ import type { BranchCommit } from './git.ts';
 
 export class ReviewError extends DomainError {}
 
+/** One step of a confirmed stack merge: every layer you confirmed, the ones this step is to land, and the head each must still be at. */
+type MergeStep = { confirmed: ReadonlySet<number>; run: number[]; heads: ReadonlyMap<number, string> };
+/** `plan`: the layers one merge was confirmed for, itself last. `step`: it's a step of the whole stack's. */
+type MergeOpts = { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean; plan?: MergePlan; step?: MergeStep };
+
+const headOf = (l: LayerView) => l.current?.headSha ?? l.headSha;
+const numbers = (prs: number[]) => prs.map((n) => `#${n}`).join(', ');
+
+/** What merging `l` lands: itself, and under it the open layers of the same GitHub stack, bottom up. */
+const landing = (v: StackView, l: LayerView): LayerView[] => [
+  ...(l.ghStack === null ? [] : v.layers.filter((x) => x.state === 'open' && x.ghStack === l.ghStack && x.ghPos! < l.ghPos!).sort((a, b) => a.ghPos! - b.ghPos!)),
+  l,
+];
+
+/** Refuses a merge that would land anything but what was confirmed: the same layers, in that order, at those heads. */
+function holdToPlan(plan: MergePlan, lands: LayerView[], v: StackView): void {
+  const [then, today] = [plan.map((x) => x.pr), lands.map((l) => l.pr)];
+  const refuse = (what: string) => new ReviewError(409, `the stack changed since you confirmed: ${what}`, 'stack_changed');
+  const added = today.filter((n) => !then.includes(n));
+  const stateOf = (n: number) => v.layers.find((l) => l.pr === n)?.state;
+  // With the last one gone there's no telling how far it goes: only what left is said.
+  const ends = today.includes(then.at(-1)!);
+  const gone = then
+    .filter((n) => !today.includes(n) && (ends || stateOf(n) !== 'open'))
+    .map((n) => `#${n} ${!stateOf(n) ? "isn't in it any more" : stateOf(n) === 'open' ? 'comes later now' : `is ${stateOf(n)} now`}`);
+  if (added.length || gone.length) throw refuse([...(added.length ? [`${numbers(added)} would land too`] : []), ...gone].join('; '));
+  if (then.some((n, i) => n !== today[i])) throw refuse(`its order is ${numbers(today)} now`);
+  for (const [i, l] of lands.entries()) {
+    const at = headOf(l);
+    if (plan[i].head !== at) throw refuse(`a new commit landed on #${l.pr} (${at.slice(0, 7)}) — review it first`);
+  }
+}
+
+/** The same between a stack merge's steps, where what an earlier step landed and GitHub's restack of the rest are its own doing. */
+function holdToStep(step: MergeStep, l: LayerView, lands: number[]): void {
+  const added = lands.filter((n) => !step.confirmed.has(n));
+  if (added.length) throw new ReviewError(409, `${numbers(added)} would merge with #${l.pr} now, and ${added.length === 1 ? "wasn't" : "weren't"} in what you confirmed`, 'stack_changed');
+  const left = step.run.filter((n) => !lands.includes(n));
+  if (left.length) throw new ReviewError(409, `${numbers(left)} wouldn't merge with #${l.pr} any more: the stack changed`, 'stack_changed');
+}
+
 const now = () => Math.floor(Date.now() / 1000);
 const PLAN_MAX = 200_000;
 const THREAD_HISTORY = 24;
@@ -236,6 +277,8 @@ export type StackView = {
 };
 /** What a merge did: the PRs that landed, those GitHub retargeted onto the trunk, and whether GitHub is still at it. */
 export type MergeOutcome = { next: number | null; retargeted: number[]; restack: number[]; merged: number[]; waiting: 'github' | 'queue' | null };
+/** What you confirmed a merge of: each pull request that lands, in order, at the head you were shown. */
+export type MergePlan = { pr: number; head: string }[];
 /** What merging the stack did: the PRs that landed, those left to restack, whether GitHub is still at it, and where it stopped and why. */
 export type StackMergeOutcome = { merged: number[]; restack: number[]; waiting: 'github' | 'queue' | null; stopped: { pr: number; why: string } | null; next: number | null };
 export type StackSummary = {
@@ -2146,12 +2189,11 @@ export class ReviewService {
    * Yours to ask for, so asked of GitHub even while it has this host slowed down (server/githubLimit.ts):
    * the fresh read of the head it merges, the merge, and the look at whether it landed.
    */
-  merge(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean; heads?: ReadonlyMap<number, string> } = {}): Promise<MergeOutcome> {
+  merge(id: string, pr: number, opts: MergeOpts = {}): Promise<MergeOutcome> {
     return githubLimit.byHand(() => this.mergeNow(id, pr, opts));
   }
 
-  /** `heads`: what each layer that lands must still be at, the ones GitHub's stack merge takes along under `pr` included. */
-  private async mergeNow(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean; heads?: ReadonlyMap<number, string> } = {}): Promise<MergeOutcome> {
+  private async mergeNow(id: string, pr: number, opts: MergeOpts = {}): Promise<MergeOutcome> {
     await this.sync(id, true);
     const s = await this.stack(id);
     let v = await this.view(id, { autoSync: false });
@@ -2162,10 +2204,12 @@ export class ReviewService {
     if (opts.expectedHead && head !== opts.expectedHead) {
       throw new ReviewError(409, `a new commit landed on #${pr} (${head.slice(0, 7)}) — refresh and review it first`);
     }
-    for (const x of v.layers) {
-      if (x.state !== 'open' || (x !== l && !(l.ghStack !== null && x.ghStack === l.ghStack && x.ghPos! < l.ghPos!))) continue;
-      const at = x.current?.headSha ?? x.headSha;
-      const named = opts.heads?.get(x.pr);
+    const lands = landing(v, l);
+    if (opts.plan) holdToPlan(opts.plan, lands, v);
+    if (opts.step) holdToStep(opts.step, l, lands.map((x) => x.pr));
+    for (const x of lands) {
+      const at = headOf(x);
+      const named = opts.step?.heads.get(x.pr);
       if (named && named !== at) throw new ReviewError(409, `a new commit landed on #${x.pr} (${at.slice(0, 7)}) — refresh and review it first`);
     }
     if (opts.approveHead) {
@@ -2181,7 +2225,7 @@ export class ReviewService {
     if (failing.length) throw new ReviewError(409, `${failing[0].label}: ${failing[0].detail ?? 'not yet'}`);
     const reviewedHead = l.current!.headSha;
     if (!/^[0-9a-f]{40}$/.test(reviewedHead)) throw new ReviewError(409, 'the reviewed head is unknown');
-    if (l.ghStack !== null) return this.mergeNative(s, v, l, reviewedHead);
+    if (l.ghStack !== null) return this.mergeNative(s, v, l, reviewedHead, opts.step);
     await this.gh(() => mergePr(s.repoRoot, pr, s.mergeMethod as MergeMethod, reviewedHead));
     await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { state: 'merged' } });
     const { retargeted, restack } = await this.retargetOnto(s, v.layers.filter((x) => x.state === 'open' && x.baseRef === l.headRef));
@@ -2222,24 +2266,35 @@ export class ReviewService {
    * markReviewed, your review mark, which it then sets at `heads`: the head of each layer as
    * you were shown it. One that has moved on since refuses the whole merge before anything is
    * marked or merged, and a layer whose head wasn't named is never marked.
+   * `plan` is the merge as you confirmed it. The layers it covers now have to be exactly those, in
+   * that order, at those heads, or nothing is marked or merged (`stack_changed`). Without one, `heads`
+   * has to name each of them; a request with neither is taken for the stack as it is when it comes.
+   * Whichever it is, no step lands a layer that wasn't in it, whatever changes on the way.
    * It stops at the first step that fails, that GitHub hasn't finished, or that
    * leaves the next layer to restack (squash or rebase on a chain: ah doesn't
    * rewrite branches).
    */
-  async mergeStack(id: string, opts: { method?: string; markReviewed?: boolean; upTo?: number; heads?: Record<number, string> } = {}): Promise<StackMergeOutcome> {
+  async mergeStack(id: string, opts: { method?: string; markReviewed?: boolean; upTo?: number; heads?: Record<number, string>; plan?: MergePlan } = {}): Promise<StackMergeOutcome> {
+    const upTo = opts.plan?.at(-1)?.pr ?? opts.upTo;
+    if (opts.plan && opts.upTo !== undefined && opts.upTo !== upTo) throw new ReviewError(400, `upTo is #${opts.upTo}, and the plan ends at #${upTo}`);
+    const named = opts.plan ? Object.fromEntries(opts.plan.map((x) => [x.pr, x.head])) : opts.heads;
     if (opts.method) await this.update(id, { mergeMethod: opts.method });
     await this.sync(id, true);
     const v = await this.view(id);
     const open = v.layers.filter((l) => l.state === 'open');
-    const end = opts.upTo === undefined ? open.length - 1 : open.findIndex((l) => l.pr === opts.upTo);
-    if (end < 0) throw new ReviewError(opts.upTo === undefined ? 409 : 404, opts.upTo === undefined ? 'nothing left to merge' : `#${opts.upTo} is not an open layer of this stack`);
+    const end = upTo === undefined ? open.length - 1 : open.findIndex((l) => l.pr === upTo);
+    if (opts.plan) holdToPlan(opts.plan, open.slice(0, end + 1), v);
+    if (end < 0) throw new ReviewError(upTo === undefined ? 409 : 404, upTo === undefined ? 'nothing left to merge' : `#${upTo} is not an open layer of this stack`);
     const todo = open.slice(0, end + 1);
+    const unnamed = opts.heads && !opts.plan ? todo.filter((l) => !opts.heads![l.pr]) : [];
+    if (unnamed.length) throw new ReviewError(409, `the stack changed: ${numbers(unnamed.map((l) => l.pr))} would land too, and wasn't in what you confirmed`, 'stack_changed');
+    const confirmed = new Set(todo.map((l) => l.pr));
     const toMark = new Map<number, string>();
     // What was checked here is what lands: each step holds its layers to these heads again.
     const checked = new Map<number, string>();
     for (const l of todo) {
-      const seen = opts.heads?.[l.pr];
-      const head = l.current?.headSha ?? l.headSha;
+      const seen = named?.[l.pr];
+      const head = headOf(l);
       checked.set(l.pr, head);
       if (seen && seen !== head) throw new ReviewError(409, `a new commit landed on #${l.pr} (${head.slice(0, 7)}) — refresh and review it first`);
       if (!opts.markReviewed || !l.gates.some((g) => g.key === 'reviewed' && !g.ok)) continue;
@@ -2256,6 +2311,11 @@ export class ReviewService {
     if (toMark.size) await this.approveAll(id, toMark);
     const out: StackMergeOutcome = { merged: [], restack: [], waiting: null, stopped: null, next: null };
     for (let i = 0; i < todo.length; ) {
+      // GitHub took it along with one above it already.
+      if (out.merged.includes(todo[i].pr)) {
+        i++;
+        continue;
+      }
       let j = i;
       if (todo[i].ghStack !== null) while (j + 1 < todo.length && todo[j + 1].ghStack === todo[i].ghStack && (todo[j + 1].ghPos ?? 0) > (todo[j].ghPos ?? 0)) j++;
       const moved = todo.slice(i, j + 1).find((x) => out.restack.includes(x.pr));
@@ -2264,7 +2324,7 @@ export class ReviewService {
         break;
       }
       try {
-        const step = await this.merge(id, todo[j].pr, { outOfOrder: true, heads: checked });
+        const step = await this.merge(id, todo[j].pr, { outOfOrder: true, step: { confirmed, run: todo.slice(i, j + 1).map((l) => l.pr).filter((n) => !out.merged.includes(n)), heads: checked } });
         out.merged.push(...step.merged);
         out.restack.push(...step.restack);
         // GitHub rebases what's left of its stack itself: those have new heads, held to the same patch by their gate.
@@ -2311,8 +2371,20 @@ export class ReviewService {
    * on the sync just before). GitHub checks the head of the PR asked for, then
    * retargets and rebases what's left itself, so ah doesn't.
    */
-  private async mergeNative(s: ReviewStack, v: StackView, l: LayerView, head: string): Promise<MergeOutcome> {
-    const prs = [...v.layers.filter((x) => x.ghStack === l.ghStack && x.ghPos! < l.ghPos! && x.state === 'open').map((x) => x.pr), l.pr];
+  private async mergeNative(s: ReviewStack, v: StackView, l: LayerView, head: string, step?: MergeStep): Promise<MergeOutcome> {
+    const prs = landing(v, l).map((x) => x.pr);
+    // GitHub is told one pull request and lands what's under it, so what that is now is read again
+    // just before asking: the sync goes on with the last answer it had when GitHub can't say.
+    const stacks = await listStacks(s.repoRoot, s.repo);
+    if (!stacks) throw new ReviewError(502, `GitHub can't say right now what would merge with #${l.pr}, so it wasn't asked to merge it — try again`);
+    const on = stacks.find((x) => x.prs.some((p) => p.number === l.pr))?.prs ?? [];
+    // GitHub may list what a step just landed as open a moment longer, here or in the sync.
+    const landed = new Set(v.layers.filter((x) => x.state === 'merged').map((x) => x.pr));
+    const takes = on.slice(0, on.findIndex((p) => p.number === l.pr) + 1).filter((p) => p.open && !p.merged && !landed.has(p.number)).map((p) => p.number);
+    if (step) holdToStep(step, l, takes);
+    const merged = new Set(on.filter((p) => p.merged).map((p) => p.number));
+    if (!takes.includes(l.pr) || takes.some((n) => !prs.includes(n)) || prs.some((n) => !takes.includes(n) && !merged.has(n)))
+      throw new ReviewError(409, `GitHub's stack changed just now: ${takes.length ? `it would merge ${numbers(takes)}` : `#${l.pr} isn't in one any more`} — look at it again`, 'stack_changed');
     let r: MergeRequest = await this.gh(() => requestMerge(s.repoRoot, s.repo, l.pr, s.mergeMethod as MergeMethod, head));
     let unread = 0;
     let why = '';

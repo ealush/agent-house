@@ -24,6 +24,7 @@ import { FileInventory, FilesMenu, useViewed } from './Files.tsx';
 import { parsePatch } from '../patch.ts';
 import { ArchitectureSection } from './Architecture.tsx';
 import type { Evidence } from './architecture.ts';
+import { planOf } from './stackMerge.ts';
 import { toast } from '../toast.tsx';
 import { MOD } from '../shortcuts.tsx';
 import { returnKey } from '../shortcuts.ts';
@@ -525,7 +526,7 @@ export function LayerView({
   const onlyNeedsReview = !!rev && layer.gates.length > 0 && !gatesOk && layer.gates.every((g) => g.ok || g.key === 'reviewed');
   const onlyOrder = layer.gates.length > 0 && layer.gates.every((g) => g.ok || g.key === 'order') && !gatesOk;
   // In a GitHub stack, GitHub merges the layers under it along with it.
-  const under = layer.ghStack !== null ? stack.layers.filter((l) => l.ghStack === layer.ghStack && (l.ghPos ?? 0) < (layer.ghPos ?? 0) && l.state === 'open') : [];
+  const under = layer.ghStack !== null ? stack.layers.filter((l) => l.ghStack === layer.ghStack && (l.ghPos ?? 0) < (layer.ghPos ?? 0) && l.state === 'open').sort((a, b) => (a.ghPos ?? 0) - (b.ghPos ?? 0)) : [];
   const names = (ls: Layer[]) => ls.map((l) => l.role || `#${l.pr}`).join(', ');
   const reviewedNow = layer.approved && layer.samePatch;
 
@@ -578,7 +579,11 @@ export function LayerView({
               },
         );
         if (!ok) return;
-        const out = await api.merge(stack.id, layer.pr, { outOfOrder, expectedHead: rev?.headSha, approveHead });
+        const out = await api.merge(stack.id, layer.pr, { outOfOrder, expectedHead: rev?.headSha, approveHead, plan: planOf([...under, layer]) }).catch((e) => {
+          // Refused for a change here: the page shows the stack as it is now.
+          onStack();
+          throw e;
+        });
         onStack(await api.stack(stack.id));
         const next = out.next ? stack.layers.find((l) => l.pr === out.next) : null;
         if (out.waiting) toast(out.waiting === 'queue' ? `${label} is in the merge queue` : `GitHub is merging ${label}`);

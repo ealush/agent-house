@@ -113,6 +113,8 @@ export type Layer = {
   ghPos: number | null;
 };
 export type Owner = { uid: string; key: string; title: string; agent: string | null; status: string; live: boolean; branch: string | null } | null;
+/** One pull request of a merge you confirm, at the head you were shown. */
+export type MergePlanItem = { pr: number; head: string };
 export type Stack = {
   id: string;
   title: string;
@@ -254,9 +256,10 @@ export function reviewApi(base = '') {
       r<{ github: { posted: boolean; url: string | null; inline: number; error: string | null }; stack: Stack }>('POST', `${l(id, pr)}/github-review`, body),
     /** Merge the stack bottom up, to the top or to `upTo`; it stops where a step fails, waits on GitHub, or leaves a restack. */
     /** `heads`: each layer's head as you were shown it; the host merges nothing if one has moved on. */
-    mergeStack: (id: string, body: { method?: string; markReviewed?: boolean; upTo?: number; heads: Record<number, string> }) =>
+    /** `plan`: what the dialog listed; the host merges exactly that or refuses (`stack_changed`). `upTo` and `heads` say it to a host from before `reviewMergePlan`. */
+    mergeStack: (id: string, body: { method?: string; markReviewed?: boolean; upTo?: number; heads: Record<number, string>; plan: MergePlanItem[] }) =>
       r<{ merged: number[]; restack: number[]; waiting: 'github' | 'queue' | null; stopped: { pr: number; why: string } | null; next: number | null }>('POST', `${s(id)}/merge`, body),
-    merge: (id: string, pr: number, opts: boolean | { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean } = false) =>
+    merge: (id: string, pr: number, opts: boolean | { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean; plan?: MergePlanItem[] } = false) =>
       r<{ next: number | null; retargeted: number[]; restack: number[]; merged: number[]; waiting: 'github' | 'queue' | null }>('POST', `${l(id, pr)}/merge`, typeof opts === 'boolean' ? { outOfOrder: opts } : opts),
     closeLayer: (id: string, pr: number, body: { comment?: string; removeIfDone?: boolean } = {}) =>
       r<{ stack: Stack | null; removed: boolean }>('POST', `${l(id, pr)}/close`, body),

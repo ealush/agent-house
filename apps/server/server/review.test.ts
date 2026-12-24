@@ -246,6 +246,153 @@ test('review: merging the stack marks and lands the heads you were shown, never 
   });
 });
 
+/** The merge a dialog lists: the open layers up to one, in order, at the heads shown. */
+const listed = (v: { layers: { pr: number; state: string; headSha: string; current: { headSha: string } | null }[] }, upTo: number) => {
+  const open = v.layers.filter((l) => l.state === 'open');
+  return open.slice(0, open.findIndex((l) => l.pr === upTo) + 1).map((l) => ({ pr: l.pr, head: l.current?.headSha ?? l.headSha }));
+};
+const changed = (why: RegExp) => (e: unknown) => {
+  assert.equal((e as { code?: string }).code, 'stack_changed', String(e));
+  assert.equal((e as { status?: number }).status, 409);
+  assert.match(String(e), why);
+  return true;
+};
+const landed = (log: string) => [...log.matchAll(/^pr merge (\d+)|pulls\/(\d+)\/merge-async -f/gm)].map((m) => Number(m[1] ?? m[2]));
+
+const changes: { name: string; upTo: number; why: RegExp; change: (t: Awaited<ReturnType<typeof setup>>, id: string) => Promise<unknown> }[] = [
+  { name: 'added', upTo: 4, why: /#2 would land too$/, change: (t, id) => t.svc.update(id, { order: [1, 2, 4, 3] }) },
+  { name: 'removed', upTo: 2, why: /#4 isn't in it any more$/, change: (t, id) => t.svc.removeLayer(id, 4) },
+  { name: 'its last one removed', upTo: 4, why: /confirmed: #4 isn't in it any more$/, change: (t, id) => t.svc.removeLayer(id, 4) },
+  { name: 'replaced', upTo: 2, why: /#5 would land too; #4 isn't in it any more$/, change: async (t, id) => {
+    await t.svc.removeLayer(id, 4);
+    t.w.g('checkout', '-q', '-b', 'other-fix', 'base');
+    await t.w.commit('e.ts', 'export const e = 1;\n', 'another fix');
+    const h5 = t.w.publish('other-fix', 5);
+    await t.setState((s) => void s.prs.push(pr(5, 'other-fix', 'base', h5)));
+    await t.svc.addLayers(id, [5]);
+    await t.svc.update(id, { order: [1, 5, 2, 3] });
+    await t.svc.sync(id, true);
+    await t.svc.approve(id, 5);
+  } },
+  { name: 'reordered', upTo: 3, why: /its order is #1, #2, #4, #3 now$/, change: (t, id) => t.svc.update(id, { order: [1, 2, 4, 3] }) },
+  { name: 'merged meanwhile', upTo: 4, why: /#1 is merged now$/, change: (t) => t.setState((s) => void (s.prs.find((p) => p.number === 1)!.state = 'MERGED')) },
+];
+for (const c of changes) for (const markReviewed of [true, false])
+  test(`review: a stack merge you confirmed is refused whole once the stack has changed: ${c.name}, ${markReviewed ? 'marking it reviewed' : 'all reviewed already'}`, async () => {
+    const t = await setup();
+    await withGh(t.w, async () => {
+      const { id } = await t.svc.create(t.w.local, { pr: 1 });
+      await t.svc.sync(id);
+      let v = await t.svc.view(id);
+      assert.deepEqual(v.layers.map((l) => l.pr), [1, 4, 2, 3]);
+      const plan = listed(v, c.upTo);
+      // What wasn't in the list is reviewed either way, as when another client reviewed it: no gate holds it back.
+      for (const l of v.layers) if (!markReviewed || !plan.some((x) => x.pr === l.pr)) await t.svc.approve(id, l.pr);
+      await c.change(t, id);
+      const marked = async () => (await t.svc.view(id, { autoSync: false })).layers.map((l) => [l.pr, l.approved]);
+      const before = await marked();
+      await assert.rejects(t.svc.mergeStack(id, { markReviewed, upTo: c.upTo, plan }), changed(c.why));
+      assert.deepEqual(await marked(), before, 'nothing is marked');
+      assert.deepEqual(landed(await readFile(`${t.w.stateFile}.log`, 'utf8')), [], 'nothing merges');
+      if (c.name !== 'added') return;
+      // Shown the stack as it is now, it goes.
+      v = await t.svc.view(id);
+      const now = listed(v, v.layers.filter((l) => l.state === 'open').at(-1)!.pr);
+      const out = await t.svc.mergeStack(id, { markReviewed: true, plan: now });
+      assert.deepEqual([out.merged, out.stopped], [now.map((x) => x.pr), null]);
+    });
+  });
+
+test('review: a merge that names only heads never lands a layer it did not name; one that names nothing holds to the stack as it came', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const { id } = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(id);
+    const v = await t.svc.view(id);
+    const heads = Object.fromEntries(listed(v, 4).map((x) => [x.pr, x.head]));
+    await t.svc.approve(id, 2);
+    await t.svc.update(id, { order: [1, 2, 4, 3] });
+    for (const markReviewed of [true, false]) await assert.rejects(t.svc.mergeStack(id, { markReviewed, upTo: 4, heads }), changed(/#2 would land too, and wasn't in what you confirmed$/));
+    assert.deepEqual((await t.svc.view(id)).layers.filter((l) => l.approved).map((l) => l.pr), [2]);
+    assert.deepEqual(landed(await readFile(`${t.w.stateFile}.log`, 'utf8')), []);
+    await assert.rejects(t.svc.mergeStack(id, { upTo: 4, plan: listed(v, 1) }), /upTo is #4, and the plan ends at #1/);
+  });
+});
+
+/** GitHub's stack #7 of #1, #2 and #3, all reviewed, #4 beside it; `at` runs as the merge comes to #3. */
+async function stackedMerge(at: (t: Awaited<ReturnType<typeof setup>>, id: string) => Promise<void>, late = false) {
+  const t = await setup();
+  await t.setState((s) => void ((s as Record<string, unknown>).stacks = [{ number: 7, prs: [1, 2, 3] }]));
+  return withGh(t.w, async () => {
+    const { id } = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(id, true);
+    const v = await t.svc.view(id);
+    assert.deepEqual(v.layers.map((l) => [l.pr, l.ghStack]), [[1, 7], [4, null], [2, 7], [3, 7]]);
+    for (const l of v.layers) await t.svc.approve(id, l.pr);
+    const [merge, view] = [t.svc.merge.bind(t.svc), t.svc.view.bind(t.svc)];
+    t.svc.merge = async (i, n, opts) => {
+      if (n !== 3) return merge(i, n, opts);
+      if (!late) await at(t, id);
+      // `late`: once this step has read GitHub, just before it asks for the merge.
+      else t.svc.view = async (...a) => {
+        const out = await view(...a);
+        t.svc.view = view;
+        await at(t, id);
+        return out;
+      };
+      return merge(i, n, opts);
+    };
+    const out = await t.svc.mergeStack(id, { plan: listed(v, 3) });
+    return { out, asked: landed(await readFile(`${t.w.stateFile}.log`, 'utf8')) };
+  });
+}
+/** #5 is put under #3 in GitHub's stack, reviewed. */
+const slipIn = async (t: Awaited<ReturnType<typeof setup>>, id: string | null) => {
+  t.w.g('checkout', '-q', '-b', 'slipped', 'feat');
+  await t.w.commit('e.ts', 'export const e = 1;\n', 'slipped in');
+  const h5 = t.w.publish('slipped', 5);
+  await t.setState((s) => {
+    s.prs.push(pr(5, 'slipped', 'feat', h5));
+    (s as Record<string, any>).stacks[0].prs = [1, 2, 5, 3];
+  });
+  if (!id) return;
+  await t.svc.sync(id, true);
+  if (!(await t.svc.view(id)).layers.some((l) => l.pr === 5)) await t.svc.addLayers(id, [5]);
+  await t.svc.approve(id, 5);
+};
+
+test('review: a layer put under the next step while the stack merges stops it there, with what landed said', async () => {
+  const whole = await stackedMerge(async () => {});
+  assert.deepEqual([whole.out.merged, whole.out.stopped, whole.asked], [[1, 4, 2, 3], null, [1, 4, 3]], "GitHub's restack and what this merge landed itself are no change");
+  const { out, asked } = await stackedMerge(slipIn);
+  assert.deepEqual(out.merged, [1, 4]);
+  assert.deepEqual(out.stopped, { pr: 3, why: "#5 would merge with #3 now, and wasn't in what you confirmed" });
+  assert.deepEqual(asked, [1, 4], 'GitHub is not asked for the rest');
+});
+
+test("review: what GitHub would land is read again just before it is asked, and it isn't asked when it can't say", async () => {
+  const slipped = await stackedMerge((t) => slipIn(t, null), true);
+  assert.deepEqual([slipped.out.merged, slipped.out.stopped, slipped.asked], [[1, 4], { pr: 3, why: "#5 would merge with #3 now, and wasn't in what you confirmed" }, [1, 4]]);
+  const down = await stackedMerge((t) => t.setState((s) => void ((s as Record<string, unknown>).stacksDown = true)), true);
+  assert.deepEqual([down.out.merged, down.asked], [[1, 4], [1, 4]]);
+  assert.match(down.out.stopped!.why, /GitHub can't say right now what would merge with #3/);
+});
+
+test("review: one layer's merge lands only what its confirmation named, the ones GitHub takes along under it included", async () => {
+  const t = await setup();
+  await t.setState((s) => void ((s as Record<string, unknown>).stacks = [{ number: 7, prs: [1, 2, 3] }]));
+  await withGh(t.w, async () => {
+    const { id } = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(id, true);
+    const v = await t.svc.view(id);
+    for (const l of v.layers) await t.svc.approve(id, l.pr);
+    const head = (n: number) => ({ pr: n, head: v.layers.find((l) => l.pr === n)!.current!.headSha });
+    await assert.rejects(t.svc.merge(id, 3, { outOfOrder: true, plan: [head(1), head(3)] }), changed(/#2 would land too$/));
+    assert.deepEqual(landed(await readFile(`${t.w.stateFile}.log`, 'utf8')), []);
+    assert.deepEqual((await t.svc.merge(id, 3, { outOfOrder: true, plan: [head(1), head(2), head(3)] })).merged, [1, 2, 3]);
+  });
+});
+
 test('review: a commit swapped in while the stack merges stops it there, the same patch or not; marks go on together or not at all', async () => {
   const t = await setup();
   await withGh(t.w, async () => {
