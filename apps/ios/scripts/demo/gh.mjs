@@ -155,6 +155,33 @@ else if (a[0] === 'api' && a[1] === 'graphql') {
     process.stdout.write(JSON.stringify(errors.length ? { data: { repository: r }, errors } : { data: { repository: r } }));
     if (errors.length) process.exit(1);
   }
+  // A pull request's context (its description, author, commits and threads). Asked before the threads
+  // alone, which this query has in it too.
+  else if (q.includes('timelineItems')) {
+    const p = pr(a.find((x) => x.startsWith('n='))?.slice(2));
+    if (!p) out({ data: { repository: { pullRequest: null } } });
+    else {
+      const threads = (st.threads ?? {})[p.number] ?? [];
+      const commits = remoteGit('log', '--reverse', '--format=%H%x1f%cI%x1f%s', `${p.baseRefOid}..${p.headRefOid}`).split('\n').filter(Boolean).map((l) => l.split('\x1f'));
+      // As GitHub says a time: in UTC.
+      for (const c of commits) c[1] = new Date(c[1]).toISOString();
+      const events = commits.map(([oid, committedDate, messageHeadline]) => ({ __typename: 'PullRequestCommit', commit: { oid, messageHeadline, committedDate, author: { name: p.author.login, user: p.author } } }));
+      if (p.mergedAt) events.push({ __typename: 'MergedEvent', actor: { login: 'you' }, createdAt: p.mergedAt });
+      out({ data: { repository: { pullRequest: {
+        number: p.number, title: p.title, url: p.url, body: p.body, isDraft: p.isDraft, state: p.state, reviewDecision: null,
+        createdAt: commits[0]?.[1] ?? p.updatedAt, updatedAt: p.updatedAt, author: { __typename: 'User', ...p.author },
+        labels: { nodes: [] }, closingIssuesReferences: { nodes: [] }, latestReviews: { nodes: [] },
+        commits: { totalCount: commits.length }, comments: { totalCount: 0 },
+        reviewThreads: { totalCount: threads.length, nodes: threads },
+        timelineItems: { totalCount: events.length, nodes: events },
+      } } } });
+    }
+  }
+  // The pull requests a description names (#102), for their titles.
+  else if (/n\d+:issueOrPullRequest/.test(q)) {
+    const named = (n) => (pr(n) ? { __typename: 'PullRequest', number: pr(n).number, title: pr(n).title, url: pr(n).url, state: pr(n).state } : null);
+    out({ data: { repository: Object.fromEntries([...q.matchAll(/n(\d+):issueOrPullRequest/g)].map((m) => [`n${m[1]}`, named(m[1])])) } });
+  }
   else if (q.includes('reviewThreads')) {
     const n = Number(a.find((x) => x.startsWith('n='))?.slice(2));
     out({ data: { repository: { pullRequest: { reviewThreads: { nodes: (st.threads ?? {})[n] ?? [] } } } } });

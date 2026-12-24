@@ -453,7 +453,9 @@ export function App({ onLock }: { onLock: () => void }) {
    * already moved the URL.
    */
   const going = useRef({ page, selected });
-  function go(next: { page?: Page; selected?: string | null }, how: { still?: boolean; history?: 'push' | 'replace' | 'none'; path?: string } = {}) {
+  /** New session gives way to where you go. What was typed and chosen in it is there when it opens again (NewDialog.tsx). */
+  const leaveNew = (open: typeof creating) => setCreating((now) => (now === open ? null : now));
+  function go(next: { page?: Page; selected?: string | null }, how: { still?: boolean; history?: 'push' | 'replace' | 'none'; path?: string; /** Whether it leaves New session, which stands over the page: going somewhere does (even to the page under it), setting the address right doesn't. */ leaves?: boolean } = {}) {
     // From where navigation has got to, drawn or not: a switch still on its way counts.
     const { page, selected } = going.current;
     const route = { page: next.page ?? page, selected: next.selected === undefined ? selected : next.selected };
@@ -463,12 +465,17 @@ export function App({ onLock }: { onLock: () => void }) {
     const url = hash ? `#${hash}` : location.pathname;
     if (mode === 'push') history.pushState({ ah: route, back: { page, selected } }, '', url);
     else if (mode === 'replace') history.replaceState({ ...history.state, ah: route }, '', url);
+    const land = () => {
+      setRoute(route);
+      // Only the one open now: a link may open another before this lands.
+      if (how.leaves ?? !how.history) leaveNew(creating);
+    };
     // A phone's Settings is a sheet that rises over the page (sheet.tsx), not a page to fade to.
     const sheet = narrow && (route.page === 'settings') !== (page === 'settings');
     if (how.still || sheet || (route.page === page && route.selected === selected)) {
       landOwed();
-      setRoute(route);
-    } else transition(() => setRoute(route), heading(route));
+      land();
+    } else transition(land, heading(route));
   }
   /**
    * A view's own Back (the chevron, an edge swipe, closing Settings): the
@@ -518,6 +525,7 @@ export function App({ onLock }: { onLock: () => void }) {
     // In split view the sidebar points the focused pane at the session (F46);
     // otherwise it navigates the single view.
     if (layout && key) {
+      leaveNew(creating);
       // Already in a pane: go there. Two viewers of one session fight over its size.
       const shown = paneLeaves(layout).find((p) => p.sessionKey === key);
       if (shown) {
@@ -1039,14 +1047,15 @@ export function App({ onLock }: { onLock: () => void }) {
 
   useEffect(() => {
     // Back/Forward, or a hash set from outside (a push notification): the URL has moved already.
-    const onHash = () => {
+    const onHash = (e?: Event) => {
       // A step a swipe has already shown (ours, or the browser's own) lands without a second animation.
       const still = popStill.current || edgeGesture();
       popStill.current = false;
       const route = fromHash();
       if (searchLink()) setInboxSearch((s) => ({ ...s, open: true }));
       if (!route.selected) leaveSplitRef.current();
-      goRef.current(route, { history: 'none', still });
+      // A link followed is told twice, and the second must not close what the first opened (#new).
+      goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
       handLinkPlace();
       startFromLink();
     };
@@ -1816,6 +1825,8 @@ export function App({ onLock }: { onLock: () => void }) {
       {creating && state && (
         <Suspense fallback={<div className="page" />}>
         <NewDialog
+          // Asked for a project (its own +) while it's open: that project's.
+          key={`${creating.host ?? ''}/${creating.machine ?? ''}/${creating.cwd ?? ''}`}
           hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
           initialHost={creating.host ?? current?.host ?? state.hostname}
           hostState={hostState}
@@ -1824,6 +1835,7 @@ export function App({ onLock }: { onLock: () => void }) {
           initialPrompt={creating.prompt}
           initialPreset={creating.preset}
           initialMachine={creating.machine}
+          placed={!!(creating.cwd || creating.machine)}
           spaceContext={creating.spaceContext}
           onClose={() => setCreating(null)}
           onSent={sent}
