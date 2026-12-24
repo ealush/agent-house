@@ -135,3 +135,22 @@ test("tokens.css carries ah's own two as worked out", () => {
     assert.deepEqual(Object.fromEntries(Object.keys(tones).map((k) => [k, vars[k]])), tones, name);
   }
 });
+
+test('grey words read on the background and the surface in every theme, no greyer than they need to be, and ah\'s own stay as they are', () => {
+  const moved: string[] = [];
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars);
+    for (const name of ['--text-2', '--muted', '--faint']) {
+      const on = (tone: string) => Math.min(contrast(tone, vars['--bg']), contrast(tone, vars['--surface']));
+      assert.ok(on(t[name]) >= 4.5, `${id}: ${name} ${t[name]} is ${on(t[name]).toFixed(2)}`);
+      if (on(vars[name]) >= 4.5) assert.equal(t[name], vars[name], `${id}: ${name} read already`);
+      else {
+        assert.ok(on(t[name]) < 4.7, `${id}: ${name} went no further than it needs, ${on(t[name]).toFixed(2)}`);
+        if (name === '--muted') moved.push(id);
+      }
+    }
+    // Still grey beside the words: what says less is never the stronger of the two.
+    assert.ok(contrast(t['--muted'], vars['--surface']) < contrast(vars['--text'], vars['--surface']), id);
+  }
+  assert.deepEqual(themes.map((t) => t.id).filter((id) => !moved.includes(id)), ['ah dark', 'ah light', 'github-dark']);
+});
