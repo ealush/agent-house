@@ -85,9 +85,9 @@ async function device(cwd: string, o: BrowserContextOptions = { viewport: { widt
 }
 const url = (hash = '') => `http://localhost:${house.hub.port}/${hash}`;
 const form = (page: Page) => page.locator('.new-session');
-/** New session's options, behind the box's one button. */
-const settingsOf = (page: Page) => page.getByRole('dialog', { name: 'Session settings', exact: true });
-const openSettings = (page: Page) => form(page).getByRole('button', { name: 'Session settings', exact: true }).click();
+/** One of New session's settings, in sight with its value; a press opens its choices. */
+const setting = (page: Page, name: string) => form(page).locator('.ns-set', { hasText: name });
+const choices = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true }).locator('.picker');
 // "in proj ⌄ on far ⌄". (By place: a tooltip on show has the button's title.)
 const folder = (page: Page) => form(page).locator('.ns-where > .popover-wrap:nth-child(1) > button');
 const machine = (page: Page) => form(page).locator('.ns-where > .popover-wrap:nth-child(2) > button');
@@ -179,29 +179,21 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   await openNew(page);
   await pick(page, 'desk');
   await form(page).getByRole('radio', { name: 'Codex' }).click();
-  const settings = settingsOf(page);
-  const setting = (name: string) => settings.locator('.composer-option-row', { hasText: name });
   const choose = async (at: string, what: string) => {
-    await openSettings(page);
-    await setting(at).click();
-    await settings.locator('.picker').getByRole('button', { name: new RegExp(`^${what}`) }).click();
-    await setting(at).filter({ hasText: what }).waitFor();
-    await page.keyboard.press('Escape');
-    await settings.waitFor({ state: 'detached' });
+    await setting(page, at).click();
+    await choices(page, at).getByRole('button', { name: new RegExp(`^${what}`) }).click();
+    await choices(page, at).waitFor({ state: 'detached' });
+    await setting(page, at).filter({ hasText: what }).waitFor();
   };
   await choose('Model', 'GPT X');
   await choose('Effort', 'High');
-  assert.deepEqual(await form(page).locator('.ns-said').allTextContents(), ['GPT X', 'High effort'], 'what you changed, under the box');
-  await openSettings(page);
-  assert.equal(await setting('Permissions').count(), 0, 'this one has none');
-  await page.keyboard.press('Escape');
-  await settings.waitFor({ state: 'detached' });
+  assert.deepEqual(await form(page).locator('.ns-set.own').allTextContents(), ['Model GPT X', 'Effort High'], 'what you changed is told apart');
+  assert.equal(await setting(page, 'Permissions').count(), 0, 'this one has none');
 
   await pick(page, 'far');
   await form(page).getByText("Codex on far doesn't have GPT X or high effort: its own default is used.").waitFor();
-  await openSettings(page);
-  await setting('Model').click();
-  const models = (await settings.locator('.picker').textContent()) ?? '';
+  await setting(page, 'Model').click();
+  const models = (await choices(page, 'Model').textContent()) ?? '';
   assert.match(models, /GPT Far/);
   assert.doesNotMatch(models, /GPT X/);
   await shot(page, 'catalog-desktop');
@@ -210,9 +202,8 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
     await shot(page, 'catalog-phone');
     await page.setViewportSize({ width: 1280, height: 860 });
   }
-  await settings.locator('.picker').getByRole('button', { name: /^GPT Far/ }).click();
-  await page.keyboard.press('Escape');
-  await settings.waitFor({ state: 'detached' });
+  await choices(page, 'Model').getByRole('button', { name: /^GPT Far/ }).click();
+  await choices(page, 'Model').waitFor({ state: 'detached' });
   assert.equal(await form(page).getByText(/doesn't have/).count(), 0, 'said until you choose');
   await choose('Permissions', 'Plan');
   await form(page).getByRole('textbox', { name: 'Message' }).fill('count the gulls');
@@ -232,9 +223,8 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   await openNew(old);
   await pick(old, 'far');
   await form(old).getByRole('radio', { name: 'Codex' }).click();
-  await openSettings(old);
-  await settingsOf(old).locator('.composer-option-row', { hasText: 'Model' }).click();
-  await settingsOf(old).locator('.picker').getByRole('button', { name: /^GPT X/ }).waitFor();
+  await setting(old, 'Model').click();
+  await choices(old, 'Model').getByRole('button', { name: /^GPT X/ }).waitFor();
   await old.context().close();
 });
 
@@ -846,6 +836,120 @@ test('New session: below 6, a file attached before it settles keeps it here, in 
   await showing(page, 'desk');
   assert.equal(await pathOf(page), here);
   assert.equal(await form(page).locator('.composer-file', { hasText: 'shot.txt' }).count(), 1);
+  await page.context().close();
+});
+
+test('New session steps aside for wherever you go, and opens again as it was left', { skip, timeout: 120_000 }, async () => {
+  const { hub, project } = house;
+  const other = join(dirname(project), 'other');
+  mkdirSync(other, { recursive: true });
+  const made = await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, worktree: false, label: 'Over there' } });
+  assert.equal(made.status, 201);
+  const page = await device(project);
+  await page.goto(url('#notes'), { waitUntil: 'domcontentloaded' });
+  const start = async () => {
+    await page.locator('.new-btn', { hasText: 'New session' }).click();
+    await form(page).waitFor();
+  };
+  const nav = (name: string) => page.locator('.nav-item', { hasText: name }).click();
+  await start();
+  await form(page).getByRole('radio', { name: 'Codex' }).click();
+  for (const [at, what] of [['Model', 'GPT X'], ['Effort', 'High']]) {
+    await setting(page, at).click();
+    await choices(page, at).getByRole('button', { name: new RegExp(`^${what}`) }).click();
+    await choices(page, at).waitFor({ state: 'detached' });
+  }
+  await folder(page).click();
+  await form(page).getByLabel('Folder', { exact: true }).fill(other);
+  await page.keyboard.press('Escape');
+  await form(page).locator('#ns-prompt').fill('Tidy the parser');
+
+  /** Nothing over the page, at `where`; and New session, opened again, as it was. */
+  const aside = async (how: string, where: string) => {
+    await page.waitForFunction((at) => location.hash === at && !document.querySelector('.new-session'), where, { timeout: 5000 }).catch(async () => assert.fail(`${how}: at ${await page.evaluate(() => location.hash)}, ${await form(page).count()} New session over the page; wanted ${where}`));
+    await start();
+    assert.equal(await form(page).locator('#ns-prompt').inputValue(), 'Tidy the parser', `${how}: the words are kept`);
+    assert.equal(await form(page).getByRole('radio', { name: 'Codex' }).getAttribute('aria-checked'), 'true', `${how}: the agent is kept`);
+    assert.deepEqual(await form(page).locator('.ns-set.own').allTextContents(), ['Model GPT X', 'Effort High'], `${how}: the model and effort are kept`);
+    assert.equal(await pathOf(page), other, `${how}: the folder is kept`);
+  };
+  const session = `#${made.json().uid}`;
+  await nav('Review');
+  await aside('another page', '#review');
+  await nav('Review');
+  await aside('the page under it', '#review');
+  await page.locator('.side-session', { hasText: 'Over there' }).first().click();
+  await aside('a session', session);
+  await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+  await aside('Settings', '#settings');
+  await page.goBack();
+  await aside('Back', session);
+  await page.goForward();
+  await aside('Forward', '#settings');
+  await page.keyboard.press('Control+Shift+Digit4');
+  await aside('the keyboard', '#review');
+  await page.keyboard.press('Control+Shift+K');
+  await page.locator('dialog.switcher[open] input').fill('Over there');
+  await page.locator('dialog.switcher[open] [role=option]', { hasText: 'Over there' }).first().waitFor();
+  await page.keyboard.press('Enter');
+  await aside('the switcher', session);
+  // Escape closes it and goes nowhere.
+  await page.keyboard.press('Escape');
+  await aside('Escape', session);
+
+  // A link to it opens it from anywhere, over whatever stood there, and Back leads where you were.
+  await nav('Jobs');
+  await page.waitForFunction(() => location.hash === '#jobs');
+  await page.evaluate(() => (location.hash = '#new'));
+  await form(page).waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(await form(page).count(), 1, 'the link leaves it open');
+  await page.goBack();
+  await aside('Back after the link', '#jobs');
+  await page.context().close();
+});
+
+test('New session as it was left: a project’s own + is for that project, and a dangerous mode is chosen again each time', { skip, timeout: 60_000 }, async () => {
+  const { hub, project } = house;
+  const mine = join(dirname(project), 'mine');
+  mkdirSync(mine, { recursive: true });
+  assert.equal((await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, worktree: false, label: 'At home' } })).status, 201);
+  const page = await device(project);
+  await withState(page, (s) => {
+    for (const p of [...s.presets, ...s.executionHosts.flatMap((h: any) => h.presets ?? [])]) if (p.id === 'codex') p.modes = [{ id: 'default', name: 'Ask' }, { id: 'plan', name: 'Plan' }, { id: 'yolo', name: 'Skip permissions', dangerous: true }];
+  });
+  await page.goto(url(), { waitUntil: 'domcontentloaded' });
+  const start = () => page.locator('.new-btn', { hasText: 'New session' }).click();
+  const permit = async (what: string) => {
+    await setting(page, 'Permissions').click();
+    await choices(page, 'Permissions').getByRole('button', { name: new RegExp(what) }).click();
+    await setting(page, 'Permissions').filter({ hasText: what }).waitFor();
+  };
+  await start();
+  await form(page).getByRole('radio', { name: 'Codex' }).click();
+  await folder(page).click();
+  await form(page).getByLabel('Folder', { exact: true }).fill(mine);
+  await page.keyboard.press('Escape');
+  await permit('Plan');
+  await page.keyboard.press('Escape');
+  await start();
+  await setting(page, 'Permissions').filter({ hasText: 'Plan' }).waitFor();
+  await permit('Skip permissions');
+  await page.keyboard.press('Escape');
+  await start();
+  await setting(page, 'Permissions').filter({ hasText: 'Ask' }).waitFor();
+  assert.equal(await pathOf(page), mine);
+  // Its + shows while you're over its heading.
+  await page.locator(`.side-label[data-flip="g:${basename(project)}"]`).hover();
+  await page.getByRole('button', { name: `New session in ${basename(project)}`, exact: true }).first().click();
+  await form(page).waitFor();
+  await page.waitForFunction((name) => document.querySelector('.new-session .ns-where')?.textContent?.includes(name), basename(project));
+  assert.equal(await pathOf(page), project, 'asked for a project while it is open, it is that project’s');
+  await page.keyboard.press('Escape');
+  await form(page).waitFor({ state: 'detached' });
+  await start();
+  assert.equal(await pathOf(page), project, 'and still is when it opens again');
+  assert.equal(await form(page).getByRole('radio', { name: 'Codex' }).getAttribute('aria-checked'), 'true');
   await page.context().close();
 });
 

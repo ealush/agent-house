@@ -391,9 +391,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One time a turn**: when it finished. How long it took is for a pointer and VoiceOver.
 - **A delegated task opens its agent** with one tap; its details are in its menu.
 - **What ah types itself is ah's** ([gui.md](../gui.md)): on the left under ah's mark, never your bubble,
-  with no session to open. Your answer to a question is a card, "You answered" and the question on one
-  muted line that unfolds, your words always under it. The rest ("Question expired") is a line that
-  unfolds. The queue and search name it the same way. Its own words are muted, quieter than what anyone
+  with no session to open. Your answer to a question is a card: "You answered", the question under it as
+  it was asked, muted, then your words. A question of more than five lines shows four and unfolds; with
+  nothing hidden there is nothing to press. "Question expired" and "You closed a question" show the
+  question the same way, without a card, and unfold to ah's words; the rest is a line that unfolds. The
+  queue and search name it on one line. Its own words are muted, quieter than what anyone
   said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
@@ -489,3 +491,18 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   most"). A switch the job can't start without is never behind it.
 - **Start is under the thumb** on a phone: a capsule across the foot, with what's still missing said
   over it. Elsewhere it's the sheet's own bar button.
+
+## DS-17 · The app's New Session: every setting at a glance — shipped
+
+- **Every setting is on the page**, a capsule of its own and one tap from its menu: model, effort,
+  permissions, Space, supervision, More. They wrap onto lines, never behind one control. At the agent's
+  default a capsule says what it sets; changed, its value.
+- **One group on the box**, in the thumb's reach: the agents, "in" the folder ("on" the machine), the
+  settings. It moves up with the box, so all of it is in sight over the keyboard; at the largest text it scrolls.
+- **Every agent is in sight**, a dense list that wraps, 36 high and 44 to a finger. The picked one is filled with
+  ink's tint; its name isn't said again under it. Where the list would push something off the page (an iPad's
+  narrow window over the keyboard, a small phone, the largest text) it's one line that scrolls sideways, the picked
+  one leading: neither it nor a setting is ever the one that's hidden.
+- **What you choose here is a button you can see**: an edge round each agent and round the folder.
+- **It explains only a problem**, or a folder it will make. While it's chosen, the folder isn't in the
+  title as well.

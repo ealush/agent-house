@@ -186,7 +186,7 @@ struct Theme: Hashable, Sendable {
     private(set) var tabled = false
     /// It's for words on a list's card (`CardTones`).
     var carded = false
-    /// It\'s for a row of a list drawn as cards: its greys alone are the card\'s.
+    /// It's for a row of a list drawn as cards: its greys alone are the card\'s.
     private(set) var rowed = false
     /// It's for the words on a tag (`tile`).
     private(set) var tagged = false

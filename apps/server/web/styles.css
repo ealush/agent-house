@@ -15239,37 +15239,12 @@ select.space-select {
   gap: 8px;
 }
 
-/* New session: who, where, how, then the box, down one left edge. The agents wrap where there's
-   room, and slide under a finger on a phone. */
+/* New session: who, where, how, then the box, down one left edge. The agents wrap, a mark and a
+   name each; the chosen one is told by its weight, and nothing moves as you choose. */
 .ns-agents {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-}
-/* Room for seven: columns as wide as their longest name, over the box's whole width. */
-@media (min-width: 1040px) {
-  .app:not(.narrow) .ns-agents {
-    display: grid;
-    grid-template-columns: repeat(7, auto);
-    justify-content: space-between;
-  }
-
-  .app:not(.narrow) .ns-tile {
-    min-width: 0;
-  }
-}
-.narrow .ns-agents {
-  flex: none;
-  flex-wrap: nowrap;
-  /* Above and under too: what slides is cut at its own edge, the keyboard's ring with it. */
-  margin: -4px -16px;
-  padding: 4px 16px;
-  overflow-x: auto;
-  scroll-padding-inline: 16px;
-  scrollbar-width: none;
-}
-.ns-agents::-webkit-scrollbar {
-  display: none;
 }
 .ns-tile {
   display: flex;
@@ -15286,19 +15261,18 @@ select.space-select {
   font-size: var(--type-14);
   cursor: pointer;
 }
-:root[data-touch] .ns-tile {
-  min-height: 44px;
-  border-radius: var(--corner-block);
+/* A finger's reach is the gap's too: 44 px a row, the pill itself 36. */
+:root[data-touch] .ns-agents {
+  gap: 8px 2px;
 }
-/* A phone's: its mark over its name, four and a bit in view, so the row says there are more. */
-.narrow .ns-tile {
-  flex-direction: column;
-  gap: 6px;
-  min-width: 72px;
-  height: auto;
-  padding: 10px 8px 8px;
-  border-radius: var(--corner-block);
-  font-size: var(--type-13);
+:root[data-touch] :is(.ns-tile, .ns-set) {
+  position: relative;
+  height: 36px;
+}
+:root[data-touch] :is(.ns-tile, .ns-set)::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 .ns-tile:focus-visible {
   outline: 2px solid var(--text);
@@ -15314,16 +15288,6 @@ select.space-select {
   width: 14px;
   height: 14px;
 }
-.narrow .ns-tile .chip.xl {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--corner-tile);
-}
-.narrow .ns-tile .chip.xl svg,
-.narrow .ns-tile .chip.xl img:not(.tile) {
-  width: 22px;
-  height: 22px;
-}
 :where(:root:not([data-touch])) .ns-tile:hover {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
@@ -15333,10 +15297,19 @@ select.space-select {
   font-weight: 600;
 }
 .ns-tile-name {
+  display: grid;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* As wide as when it's chosen, so choosing moves no other. */
+.ns-tile-name::after {
+  content: attr(data-name) / '';
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
 }
 .ns-place {
   display: inline-flex;
@@ -15362,11 +15335,6 @@ select.space-select {
   left: 0;
   transform-origin: top left;
 }
-.ns-tree {
-  padding-inline-start: 4px;
-  color: var(--muted);
-  font-size: var(--type-13);
-}
 .ns-prompt .icon-btn[aria-disabled='true'] {
   opacity: 0.4;
 }
@@ -15376,39 +15344,57 @@ select.space-select {
   color: var(--muted);
   font-size: var(--type-13);
 }
-/* The rarer choices, under the rows of the same sheet: no card in a card. */
+/* The rare ones, straight on their sheet: no card in a card. */
 .ns-more .more {
-  padding: 12px 8px 8px;
+  padding: 4px 8px 8px;
   border: 0;
-  border-top: 1px solid var(--line);
   border-radius: 0;
   background: none;
 }
-/* Under the box, what you changed, by its value; each opens its own page. */
-.ns-chips {
+/* How it runs, all in sight: a setting's name, quiet, and what it's at. What isn't as it comes is heavier. */
+.ns-settings {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 4px;
+  gap: 6px;
 }
-.ns-said {
+:root[data-touch] .ns-settings {
+  gap: 8px 6px;
+}
+.ns-set {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 0;
-  border-radius: var(--corner-block);
-  background: none;
-  color: var(--text-2);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  font: inherit;
   font-size: var(--type-13);
-  font-weight: 500;
+  white-space: nowrap;
 }
-.ns-said.danger {
+:root[data-touch] .ns-set {
+  padding: 0 12px;
+  font-size: var(--type-14);
+}
+.ns-set-name {
+  color: var(--muted);
+}
+.ns-set-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ns-set.own .ns-set-value {
+  font-weight: 600;
+}
+.ns-set.danger .ns-set-value {
   color: var(--danger);
 }
-:root[data-touch] .ns-said {
-  height: 44px;
-}
-:where(:root:not([data-touch])) .ns-said:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text);
+:where(:root:not([data-touch])) .ns-set:hover,
+.ns-set[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
 }
 .ns-place-menu .picker-name > span:first-child {
   flex: none;
