@@ -70,6 +70,7 @@ import {
 import { fingerprint } from './env.ts';
 import { features } from './features.ts';
 import type { NoticesState } from './notices/store.ts';
+import type { KnownProjects } from './knownProjects.ts';
 import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
@@ -172,6 +173,8 @@ export type CoreConnections = {
   apns: Apns;
   launchEnv: () => Promise<Record<string, string>>;
   views: CoreViews;
+  /** The projects you've trusted on this machine (server/knownProjects.ts). */
+  projects: Pick<KnownProjects, 'has' | 'add'>;
   checkouts?: CoreCheckoutPort;
   /** A transcript ah copied for a fork: usage counts it from here on. */
   copied: (file: string) => void;
@@ -196,7 +199,7 @@ export type CoreConnections = {
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
-  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate' }) => Promise<SendResult>;
+  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
@@ -353,6 +356,7 @@ export class Core {
   private launchEnv: () => Promise<Record<string, string>> = async () => ({});
   private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null };
   private checkoutPort: CoreCheckoutPort | null = null;
+  private projects: CoreConnections['projects'] = { has: () => false, add: () => {} };
   /** A transcript ah just made as a copy (a fork): usage counts only what's written to it from now. */
   private copied: (file: string) => void = () => {};
   private onRekey: ((oldUid: string, newUid: string) => Promise<void> | void) | null = null;
@@ -378,6 +382,7 @@ export class Core {
     this.push.apns = c.apns;
     this.launchEnv = c.launchEnv;
     this.views = c.views;
+    this.projects = c.projects;
     this.checkoutPort = c.checkouts ?? null;
     this.copied = c.copied;
     this.onRekey = c.onRekey ?? null;
@@ -1448,7 +1453,7 @@ export class Core {
    * Delivers a prompt to a session wherever it is: typed in now if the agent is idle,
    * queued until its next idle moment if busy, and resumed first if it isn't running.
    */
-  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null } = {}): Promise<SendResult> {
+  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null; /** A person signed in said it (`choose`). */ person?: boolean } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
     const resolvedTarget = this.registry.uidOf(ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
@@ -1485,7 +1490,7 @@ export class Core {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, o.actorUid);
+      await this.choose(shown!.uid, row.key, o.actorUid, undefined, o.person === true && !(o.said ?? o.from));
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
     }
@@ -1760,10 +1765,10 @@ export class Core {
    * A message for a session on another host: who it's from is said here, where that's known, and
    * its host types it, queues it or answers the picker with it, as it would one of its own.
    */
-  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender }): Promise<SendResult> {
+  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; person?: boolean }): Promise<SendResult> {
     const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.published()) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode, ...(o.person && !o.actorUid && !from ? { person: true } : {}) });
     if (o.remember !== false && !from) this.remember(text);
     return out;
   }
@@ -2216,9 +2221,10 @@ export class Core {
    * Picks one row of a numbered picker on screen (a permission prompt's "Yes, and
    * don't ask again"). The key must be one the fresh screen still offers. `prompt` is the
    * `askId` the caller saw, as in `answer`: most prompts offer a "1", so the key alone can't
-   * tell the request it was meant for from the one that replaced it.
+   * tell the request it was meant for from the one that replaced it. `person`: a person signed in
+   * said it (`byPerson`, http.ts). Not known to be one, a yes to a trust question isn't yours.
    */
-  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string) {
+  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false) {
     this.assertControl(actorUid, uid, 'choose');
     const state = await this.tick();
     const w = state.windows.find((w) => w.uid === uid);
@@ -2234,6 +2240,7 @@ export class Core {
     }
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
+    let trusted: string | null = null;
     const option = await this.withInput(uid, async () => {
       // Another session's yes is for the request its guardrail read, named or not.
       await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
@@ -2242,9 +2249,14 @@ export class Core {
       if (asksLeave(w.ask) && (!picker || inputBoxUp(lines))) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       const found = picker?.options.find((o) => o.key === key);
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
+      const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
+      const folder = this.registry.get(uid)?.cwd;
       await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
+      // Yours makes the project known here; anyone else's only lets this one go on.
+      if (trusting && person && !actorUid && folder && readsAsYes(found.label)) trusted = folder;
       return found;
     });
+    if (trusted) this.projects.add(trusted);
     // The agent records that it asked, not which row: what you picked stays in its
     // conversation (server/feed/picked.ts).
     const at = Date.now();
@@ -2329,14 +2341,16 @@ export class Core {
   }
 
   /**
-   * Sessions launched with `trust` ("skip startup confirmations") get the agent's
-   * folder-trust prompt accepted for them, once: the launch flag is cleared as the
-   * keys go in. Runs from the tick, so it never ticks itself.
+   * Sessions launched with `trust` ("Trust the folder automatically") get the agent's
+   * folder-trust prompt accepted for them, once, in a project you've trusted before: the launch
+   * flag is cleared as the keys go in. In any other the question is yours, and your yes to it
+   * answers the others waiting there. Runs from the tick, so it never ticks itself.
    */
   private acceptTrust(windows: WindowView[]) {
     for (const w of windows) {
       if (w.status !== 'waiting' || !w.ask?.trust || this.trusting.has(w.uid)) continue;
-      if (this.registry.get(w.uid)?.meta['ah.launch.trust'] !== true) continue;
+      const rec = this.registry.get(w.uid);
+      if (rec?.meta['ah.launch.trust'] !== true || !this.projects.has(rec.cwd)) continue;
       const accept = w.ask.trust.accept;
       this.trusting.add(w.uid);
       void this.withInput(w.uid, async () => {

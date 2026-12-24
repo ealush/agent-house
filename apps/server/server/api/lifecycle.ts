@@ -202,7 +202,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         name,
         command,
         env: { ...acquired.env, ...spaceContextEnv },
-        // "Skip startup confirmations": ah accepts the agent's folder-trust prompt.
+        // "Trust the folder automatically": ah accepts the agent's folder-trust prompt, in a project you've trusted (Core.acceptTrust).
         meta: {
           ...launchMeta,
           ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),

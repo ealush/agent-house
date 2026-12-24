@@ -35,7 +35,8 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    into a shell string). One you changed has its value heavier. Under them, in words: who already
    writes in a shared checkout, and what the chosen permissions mean. Last, for an agent that asks at
    its start whether to trust the folder, the checkbox **Trust the folder automatically**: on, ah
-   says yes to that question for you, once; off, the question is yours, and it stays off for that
+   says yes to that question for you in a project you've trusted before, and in a new one leaves it
+   to you, once (below); off, the question is always yours, and it stays off for that
    agent on this device. An agent that never asks, and a shell, have no such checkbox; on another
    machine, that machine's agent counts.
 4. **The box**, the same as a session's: + for files, the microphone, Send. The
@@ -47,6 +48,23 @@ Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
 model used (P11). A device that has started nothing opens on Agent, with its
 most-used agent (or one running on the host) chosen and the keyboard on it. Start is the ⌘↵ button. ah starts sessions only from presets.
+
+**A project is trusted once.** Your yes to an agent's trust question, checkbox on or off, makes the
+project known on that machine for every agent, and answers the sessions already waiting there with
+the checkbox on. A no doesn't. Plain Approve and Deny are never offered for a trust question.
+
+- A project is its repository: its folders and its worktrees, by git's common directory. A clone is
+  another project, whatever its remote, and so is a folder whose `.git` points at a repository that
+  doesn't list it. Outside git it's that folder alone, not what's in it or above it. A repository at
+  your home folder or above it covers nothing: a folder in it counts by itself.
+- Another session's answer never counts as yours. A yes is yours only when a person signed in (the
+  web page, the app) gives it on the question's card, or sends its row's key as a message. When ah
+  can't tell who said it, the session goes on and the project asks again: a yes typed in a terminal,
+  one from `ah` or an API token (any session on the machine can use those), any at all where
+  sign-in is off, and one a hub on an older ah passes on.
+- Known from the start are the projects where this machine's sessions say an agent has worked. A
+  shell's folder isn't, nor where an agent that asks never got as far as a conversation.
+- Each machine keeps its own: a session moved to another brings no trust with it.
 
 ## SES-3 · New folder — shipped
 

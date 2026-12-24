@@ -2,7 +2,7 @@
 // questions, its launch settings, Stop, plus your draft, focus and recent prompts.
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
-import { actorUid, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
+import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
 import { namedByHub } from '../hosts/decision.ts';
 import type { Core } from '../core.ts';
 import { draftParts, type Drafts } from '../drafts.ts';
@@ -20,7 +20,7 @@ const promptSeen = (body: any): string | undefined => (body.prompt === undefined
 
 export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
   return [
-    route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/send$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/send$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
       // `id`: the client's name for this message, so a retry (an answer lost on a phone's
       // network) is recognized rather than typed twice. Optional; it becomes the queue id.
@@ -29,7 +29,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const text = str(body.text, 'text', MESSAGE_MAX);
       let out;
       try {
-        out = await core.send(m[1], text, body.enter !== false, undefined, { id, actorUid: actorUid(req) });
+        out = await core.send(m[1], text, body.enter !== false, undefined, { id, actorUid: actorUid(req), person: byPerson(req, caller) });
       } catch (err) {
         audit(req, 'session.send.failed', { ref: m[1], ...failure(err) });
         if (devlog.enabled) devlog.event('send', { ref: m[1], id, outcome: 'failed', error: (err as Error).message, ...(await messageDetail(text)) });
@@ -58,10 +58,10 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const q = (url.searchParams.get('q') ?? '').slice(0, 200);
       return send(res, 200, await projectFiles(cwd, q));
     }),
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/choose$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/choose$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req);
       const key = str(body.key, 'key', 8);
-      const option = await core.choose(m[1], key, actorUid(req), promptSeen(body));
+      const option = await core.choose(m[1], key, actorUid(req), promptSeen(body), byPerson(req, caller));
       audit(req, 'session.choose', { uid: m[1], key, label: option.label.slice(0, 80) });
       return send(res, 200, { ok: true, label: option.label });
     }),

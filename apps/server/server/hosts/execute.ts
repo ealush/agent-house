@@ -42,7 +42,7 @@ export type ExecuteDeps = {
   launches: Launches;
   /** How a launch this host wrote down ended, when it stopped in between. */
   settleLaunch: (row: LaunchRow) => Promise<Record<string, unknown>>;
-  say: (uid: string, text: string, o: { enter: boolean; id?: string; actor: string | null; said: MessageFrom | null }) => Promise<unknown>;
+  say: (uid: string, text: string, o: { enter: boolean; id?: string; actor: string | null; said: MessageFrom | null; person: boolean }) => Promise<unknown>;
   /** Its window now, if it still runs, and the tmux server that's in. */
   windowOf: (uid: string) => Promise<{ id: string; epoch: string; cwd: string } | null>;
   /** Its attached shell's window (attachedTerminal.ts), and the tmux server that's in. */
@@ -117,7 +117,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     const { origin, headers } = d.local();
     return fetch(origin + path, {
       method,
-      headers: { ...more, ...headers, 'x-ah-hub-mode': by.mode, ...(by.actor ? { 'x-ah-session': by.actor } : {}), 'accept-encoding': 'identity', ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1', origin }) },
+      headers: { ...more, ...headers, 'x-ah-hub-mode': by.mode, ...(by.person ? { 'x-ah-hub-person': '1' } : {}), ...(by.actor ? { 'x-ah-session': by.actor } : {}), 'accept-encoding': 'identity', ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1', origin }) },
       body: method === 'GET' ? undefined : (body ?? '{}'),
       signal,
     });
@@ -232,7 +232,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const rec = known(a.uid);
       if (!by || typeof a.text !== 'string' || typeof a.enter !== 'boolean' || !(a.id === null || typeof a.id === 'string')) throw bad();
       told(rec.id, a.house);
-      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), actor: by.actor, said: saidBy(a.from) }));
+      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), actor: by.actor, said: saidBy(a.from), person: by.person === true }));
       return { status: 200, body: out };
     },
 
