@@ -160,7 +160,8 @@ repo's files, uploads) come through ah, read with the host's `gh` login,
 because the page only loads images from ah; any other image is its alt text
 as a link. A link's path is GitHub's (`/owner/repo/pull/1` opens on github.com). One that only means
 something beside the text it was written in (`docs/guide.md`, `nodejs.org`, `#checked`, a footnote's
-number) would open ah's own page, so it is plain words. → A-30, A-31, A-32 (fixed)
+number) would open ah's own page, so it is plain words. So it is in a briefing, a plan and what
+the reviewer says, where a path on the host is too. → A-30, A-31, A-32 (fixed)
 
 ## REV-8 · Sending to the agent — shipped
 

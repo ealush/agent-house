@@ -10,6 +10,7 @@ import { look } from '../agents.ts';
 import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
 import { Markdown } from '../Markdown.tsx';
+import { webHref } from '../webHref.ts';
 import { GitHubText, type ImageUrl } from './GitHubText.tsx';
 import { errorText } from '../errors.ts';
 import { MethodSwitch } from './StackMerge.tsx';
@@ -311,7 +312,7 @@ export function PlanDialog({ path, text, image, onClose }: { path: string | null
           <h2>{path ? path.split('/').pop() : "The first PR's description"}</h2>
         </header>
         {/* A plan file is yours; without one it's the first PR's description, as GitHub shows it. */}
-        <div className="plan-text">{!text ? <p className="hint">The plan couldn't be read.</p> : path ? <Markdown text={text} /> : <GitHubText text={text.replace(/^\(No plan file; this is the root PR's description\.\)\n/, '')} image={image} />}</div>
+        <div className="plan-text">{!text ? <p className="hint">The plan couldn't be read.</p> : path ? <Markdown text={text} resolveHref={webHref} /> : <GitHubText text={text.replace(/^\(No plan file; this is the root PR's description\.\)\n/, '')} image={image} />}</div>
         <div className="actions">
           <button type="submit" className="btn">
             Close

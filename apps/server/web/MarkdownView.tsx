@@ -1,6 +1,6 @@
 // The markdown renderer itself: react-markdown, GFM and their parser, about half the page's
 // script. Loaded on its own (Markdown.tsx) except by the conversation view, which is lazy already.
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { rehypeDirection } from './bidi.ts';
@@ -44,10 +44,11 @@ export const MarkdownView = memo(function MarkdownView({
 }: MarkdownProps) {
   const components = useMemo<Components>(
     () => ({
-      a: ({ href = '', children }: { href?: string; children?: ReactNode }) => {
+      a: ({ node, href = '', children }) => {
         // A `file:` link means a file on the host; without a renderer that knows the host, it's text.
         const to = resolveHref ? resolveHref(href) : FILE.test(href) ? null : href;
-        if (to === null || !to) return <>{children}</>;
+        // A footnote's arrow back to its number: with no link it's nothing.
+        if (!to) return node?.properties && 'dataFootnoteBackref' in node.properties ? null : <>{children}</>;
         const mark = linkMark(to);
         return (
           <a href={to} target="_blank" rel="noreferrer noopener" dir="auto">

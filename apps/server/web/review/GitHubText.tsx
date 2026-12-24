@@ -35,13 +35,14 @@ const text = (n: unknown): string => {
  * Markdown as GitHub shows it, for what comes from GitHub: PR descriptions and
  * review comments. GFM plus GitHub's safe HTML. Images on GitHub come through
  * ah (the page loads images only from ah); any other image is its alt text, as
- * a link. A link that leads nowhere from here is its words (gitHubHref). A ```suggestion block
+ * a link. A link that leads nowhere from here is its words (gitHubHref; webHref for words that
+ * aren't GitHub's, a plan's). A ```suggestion block
  * reads as the change it suggests.
  */
-export const GitHubText = memo(function GitHubText({ text: md, image }: { text: string; image: ImageUrl }) {
+export const GitHubText = memo(function GitHubText({ text: md, image, resolveHref = gitHubHref }: { text: string; image: ImageUrl; resolveHref?: (href: string) => string | null }) {
   const components: Components = {
     a: ({ node, href = '', children }) => {
-      const to = gitHubHref(href);
+      const to = resolveHref(href);
       if (to)
         return (
           <a href={to} target="_blank" rel="noreferrer noopener">
@@ -49,10 +50,10 @@ export const GitHubText = memo(function GitHubText({ text: md, image }: { text: 
           </a>
         );
       // A footnote's arrow back to its number: with no link it's nothing.
-      return 'dataFootnoteBackref' in ((node as Element | undefined)?.properties ?? {}) ? null : <>{children}</>;
+      return node?.properties && 'dataFootnoteBackref' in node.properties ? null : <>{children}</>;
     },
     img: ({ src, alt, width, height }) => {
-      const url = typeof src === 'string' ? gitHubHref(src) : null;
+      const url = typeof src === 'string' ? resolveHref(src) : null;
       const local = url && fromGitHub(url) ? image(url) : null;
       if (!url) return src ? <>{alt || 'Image'}</> : null;
       if (!local)
