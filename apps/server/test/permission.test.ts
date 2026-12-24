@@ -16,12 +16,14 @@ const keys = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').split
 /** As recorded: Claude Code's Notification names no agent and no call, whoever it's for. */
 const PROMPT = { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' };
 
-async function session(size: string, ...screens: string[]) {
+async function session(size: string, ...args: [object, ...string[]] | string[]) {
+  const more = typeof args[0] === 'object' ? args[0] : {};
+  const screens = args.filter((a): a is string => typeof a === 'string');
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   const log = `${dir}/keys.log`;
   const command = ['exec', process.execPath, path('./fixtures/drawn-dialog.js'), log, ...screens.map(screen)].join(' ');
   // As it is set on a real host: at 1, a row that counts seconds would read as still between two of them.
-  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'] }] }, dir);
+  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'], ...more }] }, dir);
   try {
     const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } });
     assert.equal(made.status, 201, made.body);
@@ -121,6 +123,42 @@ test('a request answered in the terminal stops waiting, though the agent it was 
     }
     await sleep(300);
     assert.equal(keys(s.log), '', 'nothing typed into the empty box');
+  } finally {
+    await cleanup(s.ah);
+  }
+});
+
+// No hook has spoken: the screen alone says what the session does.
+test("a request's words over the input box offer no Approve; a request does, until the box is back", async () => {
+  const { DEFAULT_PRESETS } = await import('../server/config.ts');
+  const { waitingPatterns } = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
+  const dir = mkdtempSync(join(tmpdir(), 'ah-screens-'));
+  const [rule, told] = ['─'.repeat(80), join(dir, 'told.txt')];
+  writeFileSync(told, ['❯ a worker asks for its permission:', '', '  Bash command', '    make release', '  Do you want to proceed?', '', '● That one is theirs to answer.', '', rule, '❯ half a message', rule, '  ⏵⏵ auto mode on (shift+tab to cycle)'].join('\n'));
+  const s = await session('80x24', { waitingPatterns }, told, 'command-80x24', told);
+  try {
+    const refused = async (what: string) => {
+      for (const body of [{ answer: 'approve' }, { answer: 'deny' }]) {
+        const r = await http(s.ah, 'POST', `/api/sessions/${s.uid}/answer`, { body });
+        assert.deepEqual([r.status, r.json().code], [409, 'not_waiting'], `${what}: ${r.body}`);
+      }
+    };
+    // Past the quiet period (4 s) after which a request's words count.
+    for (let i = 0; i < 12; i++) {
+      const w = await s.window();
+      assert.deepEqual([w.status === 'waiting', w.ask, w.askId, w.answerable], [false, null, null, false], JSON.stringify(w.ask));
+      await sleep(500);
+    }
+    await refused('told of one');
+    s.next();
+    const up = await until(async () => { const w = await s.window(); return w.status === 'waiting' && w.answerable && w; }, 10_000, 'its own request is seen');
+    assert.deepEqual([up.statusSource, up.ask.kind], ['screen', 'screen']);
+    s.next();
+    await until(() => s.ah.tmux('capture-pane', '-p', '-t', s.id).includes('half a message'), 5000, 'answered in the terminal');
+    const late = await http(s.ah, 'POST', `/api/sessions/${s.uid}/answer`, { body: { answer: 'approve', prompt: up.askId } });
+    assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], late.body);
+    await sleep(300);
+    assert.equal(keys(s.log), '', 'nothing went into the box');
   } finally {
     await cleanup(s.ah);
   }

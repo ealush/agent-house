@@ -18,7 +18,7 @@ import { TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
+import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -41,7 +41,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
-import { callbackFor, compileGates, inputBoxUp, readGate, type Gate, type GateKind } from './agentgate.ts';
+import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
@@ -2180,9 +2180,7 @@ export class Core {
       if (now.askId !== w.askId) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
       const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
       const picker = parsePicker(lines);
-      // A request its hook reported is a dialog, and only a dialog takes these keys: with none up
-      // they'd go into the agent's input box.
-      if (asksLeave(now.ask) && (!picker || inputBoxUp(lines))) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
+      if (requestGone(now.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       // Enter takes the highlighted row: a yes only when that row says yes, never a trust prompt's "No, exit".
       if (answer === 'approve' && keys.includes('Enter')) {
         const on = picker?.cursor === undefined || picker.cursor < 0 ? null : picker.options[picker.cursor];
@@ -2246,7 +2244,7 @@ export class Core {
       await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
       const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
       const picker = parsePicker(lines);
-      if (asksLeave(w.ask) && (!picker || inputBoxUp(lines))) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
+      if (requestGone(w.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       const found = picker?.options.find((o) => o.key === key);
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
       const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
