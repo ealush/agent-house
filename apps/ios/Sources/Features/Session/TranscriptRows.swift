@@ -497,9 +497,6 @@ struct AhSays: View {
     let from: MessageFrom
     let text: String
     @State private var open = false
-    /// How tall the question is, and as many lines of it as are shown whole.
-    @State private var whole: CGFloat = 0
-    @State private var most: CGFloat = 0
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -513,9 +510,6 @@ struct AhSays: View {
     private var question: String? { from.question.flatMap { $0.isEmpty ? nil : $0 } }
     /// The first of ah's own words, where it's about no question. An answer's words are under it already.
     private var peek: String? { question == nil && !answer ? from.peek(text) : nil }
-    private var cut: Bool { whole > most + 1 }
-    /// Whether there's more than what's shown.
-    private var folds: Bool { !answer || cut }
     /// At the largest text sizes the two don't fit beside each other.
     private var stacked: Bool { typeSize.isAccessibilitySize }
     /// Under the words of the first line, past its mark; in a card, from the card's edge.
@@ -534,18 +528,22 @@ struct AhSays: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if folds {
-                Button {
-                    rowWillResize?()
-                    open.toggle()
-                } label: { head }
-                .buttonStyle(.plain)
-                .accessibilityLabel(spoken)
-                .accessibilityValue(open ? "Unfolded" : "Folded")
-                .accessibilityHint(open ? "Folds it" : answer ? "Shows the whole question" : "Shows all of it")
-            } else {
-                head.accessibilityElement(children: .ignore).accessibilityLabel(spoken)
-            }
+            // Whether it folds is known as it's laid out (`Longer`), so it never changes its height after.
+            head.accessibilityHidden(true)
+                .overlayPreferenceValue(Longer.self) { longer in
+                    if !answer || longer {
+                        Button {
+                            rowWillResize?()
+                            open.toggle()
+                        } label: { chevron }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(spoken)
+                        .accessibilityValue(open ? "Unfolded" : "Folded")
+                        .accessibilityHint(open ? "Folds it" : answer ? "Shows the whole question" : "Shows all of it")
+                    } else {
+                        Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityLabel(spoken)
+                    }
+                }
             if answer || open {
                 MarkdownView(text, compact: true, keepingLineBreaks: true)
                     .environment(\.proseInk, answer ? theme.text : theme.muted)
@@ -574,18 +572,28 @@ struct AhSays: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) { words }
                 }
                 Spacer(minLength: 4)
-                if folds {
-                    Image(systemName: "chevron.down")
-                        .font(.ah(.caption))
-                        .foregroundStyle(theme.muted)
-                        .rotationEffect(.degrees(open ? 180 : 0))
-                        .animation(.snappy, value: open)
-                }
+                // The chevron's room.
+                mark.hidden()
             }
             if let question { asked(question).padding(.leading, under) }
         }
         .padding(.vertical, answer ? 0 : 8)
         .frame(minHeight: answer ? nil : MacCheck.on ? 32 : 44)
+    }
+
+    private var mark: some View { Image(systemName: "chevron.down").font(.ah(.caption)).foregroundStyle(theme.muted) }
+
+    /// At the first line's end, over all of the head, which it folds and unfolds.
+    private var chevron: some View {
+        ZStack(alignment: .trailing) {
+            // As tall as the first line.
+            AhGlyph(size: Self.mark).hidden()
+            Text(from.ahLabel).font(.ah(.subheadline)).lineLimit(1).hidden()
+            mark.rotationEffect(.degrees(open ? 180 : 0)).animation(.snappy, value: open)
+        }
+        .padding(.vertical, answer ? 0 : 8)
+        // A line alone is centred in its row, as its words are.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: question != nil || stacked ? .topTrailing : .trailing)
         .contentShape(Rectangle())
     }
 
@@ -596,22 +604,42 @@ struct AhSays: View {
         }
     }
 
-    private func asked(_ question: String) -> some View {
+    @ViewBuilder private func asked(_ question: String) -> some View {
         let words = AskWords.text(question, theme, style: .subheadline).font(.ah(.subheadline)).foregroundStyle(theme.muted)
-        return words
-            .lineLimit(open ? nil : cut ? Self.lines.first : Self.lines.whole)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Both unseen, to tell whether it's longer.
-            .background(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    words.fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
-                    words.lineLimit(Self.lines.whole).fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { most = $0 }
+        let whole = words.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+        if open {
+            // Unfolded it can be folded again, and only what's longer was.
+            whole.preference(key: Longer.self, value: true)
+        } else {
+            AsTallAsFirst {
+                words.lineLimit(Self.lines.whole).fixedSize(horizontal: false, vertical: true).hidden().accessibilityHidden(true)
+                ViewThatFits(in: .vertical) {
+                    whole
+                    words.lineLimit(Self.lines.first).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .preference(key: Longer.self, value: true)
                 }
-                .hidden().accessibilityHidden(true)
             }
+        }
+    }
+}
+
+/// The question goes on past what's shown.
+private struct Longer: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// Its second view, offered no more height than its first takes. The first is only measured.
+private struct AsTallAsFirst: Layout {
+    private func offer(_ width: CGFloat?, _ views: Subviews) -> ProposedViewSize {
+        ProposedViewSize(width: width, height: views[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height + 1)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[1].sizeThatFits(offer(proposal.width, subviews))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: bounds.origin, proposal: offer(bounds.width, subviews)) }
     }
 }
 

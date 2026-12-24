@@ -13,9 +13,9 @@ import UIKit
     /// Its height, and whether anything is drawn where a chevron stands.
     func card(_ kind: String, _ event: String?, _ question: String?) async throws -> (height: CGFloat, chevron: Bool) {
         let from = MessageFrom(kind: kind, session: "x", event: event, by: "ah", question: question)
-        var height: CGFloat = 0
+        var height: CGFloat = 0, heights: [CGFloat] = []
         let theme = Theme(palette: .light, followsSystem: false)
-        let view = AhSays(from: from, text: "Yes").onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        let view = AhSays(from: from, text: "Yes").onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0; heights.append($0) }
             .frame(width: 360).frame(width: 390, height: 700, alignment: .top).background(theme.surface).environment(\.theme, theme).environment(\.dynamicTypeSize, .large)
         let host = UIHostingController(rootView: view)
         host.safeAreaRegions = []
@@ -27,6 +27,8 @@ import UIKit
         defer { window.isHidden = true }
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
+        // A row that came in with one height and took another would move the conversation.
+        #expect(heights.count == 1, "\(question ?? "no question"): \(heights)")
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
