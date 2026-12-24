@@ -205,6 +205,14 @@ def check(port_kit: Path | None) -> list[str]:
             if bare.search(line.split("//")[0]):
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: bare glass has no edge when it isn't drawn; use ahGlass or ahGlassButton (Shared/Floating.swift)")
 
+    # The system's own heading and note over and under a section are too pale on a light theme's page.
+    plain = re.compile(r"(?<![\w.])Section(?: \{|\()")
+    for folder in ("Settings", "Setup"):
+        for swift in sorted((ROOT / "Sources/Features" / folder).rglob("*.swift")):
+            for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+                if plain.search(line.split("//")[0]):
+                    problems.append(f"{swift.relative_to(ROOT)}:{n}: a plain Section has the system's grey; use AhSection (Shared/AhComponents.swift)")
+
     # Package.swift compiles these on Linux too, where Apple's frameworks aren't. A Mac builds a
     # stray one without a word, so it's named here. What only an Apple platform has goes under #if.
     portable = {"Foundation", "Testing", "Observation", "GRDB", "SwiftTerm"}

@@ -28,7 +28,7 @@ struct HostsSection: View {
     private var list: some View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error, action: model.loaded ? nil : ("Retry", { reload() })).formBanner() }
-            Section {
+            AhSection {
                 if !model.loaded, model.error == nil { ProgressView().frame(maxWidth: .infinity) }
                 ForEach(model.machines) { machine in
                     NavigationLink {
@@ -49,7 +49,7 @@ struct HostsSection: View {
                     Text("Sessions on any of these are in your lists like the rest. Choose the machine when you start one.")
                 }
             }
-            Section {
+            AhSection {
                 Button("Add a Machine…", systemImage: "plus") { adding = true }
                     .disabled(!model.loaded)
                     .accessibilityIdentifier("add-machine")
@@ -122,7 +122,7 @@ private struct MachineSettings: View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error, action: ("OK", { model.clearError() })).formBanner() }
             if !machine.online, let problem = machine.problem { Banner(text: problem, tone: .warning).formBanner() }
-            Section {
+            AhSection {
                 LabeledContent("Status", value: HouseRules.status(machine))
                 if !machine.online {
                     LabeledContent("Last seen") {
@@ -136,7 +136,7 @@ private struct MachineSettings: View {
                 if machine.isHub { Text("The host this app talks to. It keeps the list of sessions on every machine here.") }
             }
             if let attention = machine.attention, machine.online || !attention.isEmpty {
-                Section(attention.isEmpty ? "In Step" : "Needs Attention") {
+                AhSection(attention.isEmpty ? "In Step" : "Needs Attention") {
                     if attention.isEmpty { Text("All in step with this host.").foregroundStyle(theme.muted) }
                     ForEach(attention, id: \.self) { Label($0.text, systemImage: "exclamationmark.circle").foregroundStyle(theme.text) }
                 }
@@ -144,13 +144,13 @@ private struct MachineSettings: View {
             }
             agents(machine)
             if !machine.isHub {
-                Section("Folders") {
+                AhSection("Folders") {
                     let roots = machine.roots ?? []
                     if roots.isEmpty { Text("It hasn’t said which.").foregroundStyle(theme.muted) }
                     ForEach(roots, id: \.self) { Text($0).font(.ahMono(.callout)).lineLimit(2).truncationMode(.middle).textSelection(.enabled) }
                 }
             }
-            Section {
+            AhSection {
                 test(machine)
                 if !machine.isHub {
                     Button("Rename…", systemImage: "pencil") {
@@ -169,7 +169,7 @@ private struct MachineSettings: View {
             }
             .disabled(model.changing != nil)
             if !machine.isHub {
-                Section {
+                AhSection {
                     Button("Remove \(machine.name)…", systemImage: "trash", role: .destructive) { removing = machine }
                         .disabled(model.changing != nil)
                         .accessibilityIdentifier("machine-remove")
@@ -201,7 +201,7 @@ private struct MachineSettings: View {
         let listed: [(id: String, name: String)] = machine.isHub
             ? account.hub.presets(host: nil).filter { $0.offered && !$0.isShell }.map { ($0.id, $0.name) }
             : HouseRules.agents(machine).map { ($0.id, $0.name) }
-        Section("Agents") {
+        AhSection("Agents") {
             if listed.isEmpty { Text("None found.").foregroundStyle(theme.muted) }
             ForEach(listed, id: \.id) { agent in
                 HStack(spacing: 10) {
@@ -258,7 +258,7 @@ private struct AddMachineSheet: View {
         NavigationStack {
             AhForm {
                 if let joined = model.joined {
-                    Section {
+                    AhSection {
                         Label("\(joined.name) joined", systemImage: "checkmark.circle.fill").foregroundStyle(theme.done)
                             .accessibilityIdentifier("machine-joined")
                     } footer: {
@@ -292,7 +292,7 @@ private struct AddMachineSheet: View {
 
     @ViewBuilder
     private var command: some View {
-        Section {
+        AhSection {
             if let command = model.command {
                 Text(command)
                     .font(.ahMono(.callout))
@@ -317,7 +317,7 @@ private struct AddMachineSheet: View {
         } footer: {
             if model.command != nil { Text("Good for \(model.minutes) minutes, for one machine. Don’t share it: it lets a machine join this House.") }
         }
-        Section {
+        AhSection {
             Text("Then start ah there, or restart it if it’s running. The machine appears here by itself.")
         } footer: {
             Text("Sessions start in that machine’s project folders; add `--root <folder>` to choose others. An ah that already has sessions of its own can’t join.")

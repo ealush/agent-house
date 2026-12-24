@@ -321,7 +321,7 @@ struct LocalHostSettingsSection: View {
     }
 
     var body: some View {
-        Section {
+        AhSection {
             HStack(spacing: 10) {
                 Circle()
                     .fill(statusColor)

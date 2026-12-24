@@ -15,12 +15,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $section) {
-                Section("This device") {
+                AhSection("This device") {
                     NavigationLink(value: SettingsSection.security) { SettingsRowLabel(section: .security, title: SettingsSection.security.title) }
                         .macContextMenu { LinkButtons(place: Place(.settings(nil)), scene: scene) }
                 }
                 .ahRow(sizeClass == .compact)
-                Section("Agent House") {
+                AhSection("Agent House") {
                     ForEach(SettingsSection.allCases.filter { $0 != .security && $0.offered(on: scene.hub) }, id: \.self) { s in
                         NavigationLink(value: s) { SettingsRowLabel(section: s, title: s.title) }
                             .contextMenu { LinkButtons(place: Place(.settings(s.rawValue)), scene: scene) }
@@ -243,7 +243,7 @@ private struct SecuritySection: View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if let notice = model.notice { Banner(text: notice).formBanner() }
-            Section("Hosts on this device") {
+            AhSection("Hosts on this device") {
                 ForEach(scene.app.accounts) { other in
                     Button {
                         scene.useAccount(other.origin)
@@ -264,7 +264,7 @@ private struct SecuritySection: View {
             #if targetEnvironment(macCatalyst)
             LocalHostSettingsSection(scene: scene)
             #endif
-            Section {
+            AhSection {
                 LabeledContent("Enrolled as", value: account.account.label)
                 LabeledContent("Device ID", value: String(account.account.deviceId.prefix(12)))
                 Button("Lock Now", systemImage: "lock") { Task { await account.lock() } }
@@ -278,7 +278,7 @@ private struct SecuritySection: View {
                 Text("Locking ends this sign-in; Face ID signs back in. Removing ends every sign-in from this device and deletes its key.")
                 #endif
             }
-            Section {
+            AhSection {
                 if let code = model.code {
                     HStack {
                         Text(code.code).font(.ahMono(.title).weight(.semibold)).textSelection(.enabled)
@@ -312,7 +312,7 @@ private struct SecuritySection: View {
                 Text("On the new device, open the app (or a browser) at this address and enter the code. Codes come only from a device that’s already signed in.")
             }
             if let overview = model.overview {
-                Section("Signed in") {
+                AhSection("Signed in") {
                     ForEach(overview.sessions) { signIn in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -326,7 +326,7 @@ private struct SecuritySection: View {
                     Button("Sign Out Every Other Device", role: .destructive) { confirmOthers = true }
                 }
                 if let devices = overview.devices, !devices.isEmpty {
-                    Section("Enrolled devices") {
+                    AhSection("Enrolled devices") {
                         ForEach(devices) { device in
                             HStack {
                                 Text(device.label + (device.current ? " (this one)" : ""))
@@ -337,7 +337,7 @@ private struct SecuritySection: View {
                     }
                 }
                 if !overview.passkeys.isEmpty {
-                    Section("Passkeys (web)") {
+                    AhSection("Passkeys (web)") {
                         ForEach(overview.passkeys) { passkey in
                             HStack {
                                 Text(passkey.label)
@@ -347,7 +347,7 @@ private struct SecuritySection: View {
                         }
                     }
                 }
-                Section {
+                AhSection {
                     if let made = model.newToken {
                         NewTokenCard(name: made.name, secret: made.secret, scene: scene) { model.dismissToken() }
                     }
@@ -367,7 +367,7 @@ private struct SecuritySection: View {
                 } footer: {
                     Text("For scripts and other tools that call this host’s API. A token is shown once, when it’s made.")
                 }
-                Section {
+                AhSection {
                     LabeledContent("Master password", value: overview.password ? "Set" : "Not set")
                     LabeledContent("Sign-ins last", value: "\(Int(overview.maxDays)) days, or \(Int(overview.idleHours)) hours idle")
                 } header: {
@@ -376,10 +376,10 @@ private struct SecuritySection: View {
                     Text("The master password is set or removed on the host itself (`ah auth password`).")
                 }
                 // Above the log, which runs to sixty rows: it sat at the bottom of them.
-                Section {
+                AhSection {
                     Button("Clear Prompt History", role: .destructive) { confirming = .prompts }
                 }
-                Section("Activity") {
+                AhSection("Activity") {
                     ForEach(Array(model.activity.prefix(60).enumerated()), id: \.offset) { _, row in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline) {
@@ -519,7 +519,7 @@ private struct AppearanceSection: View {
         AhForm {
             // A grid of swatches, each a box on its ground with a line of its text and a dot of
             // its accent: a palette is picked for its look, which a name in a list didn't give.
-            Section {
+            AhSection {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: MacCheck.on ? 5 : 4), spacing: MacCheck.on ? 12 : 16) {
                     ForEach(choices, id: \.0) { appearance, name, palette in
                         Button {
@@ -544,7 +544,7 @@ private struct AppearanceSection: View {
             } footer: {
                 Text("ah follows the device’s look. Omarchy takes the host’s theme and font. Every other palette has its own light or dark look.")
             }
-            Section {
+            AhSection {
                 Toggle("Focus mode", isOn: $app.preferences.focusMode)
                 if !app.preferences.focusMode {
                     Toggle("Fold tool steps in transcripts", isOn: $app.preferences.stepsHidden)
@@ -554,7 +554,7 @@ private struct AppearanceSection: View {
             } footer: {
                 Text("Focus mode shows the conversation: your messages and the agent’s replies. Its steps and thinking stay out of the way until you tap the working line above the box, or Show Steps in the session’s menu. Anything it asks you always shows.")
             }
-            Section {
+            AhSection {
                 Picker("Pictures in messages", selection: $app.preferences.pictureLook) {
                     Text("Stack").tag(DevicePreferences.PictureLook.stack)
                     Text("Grid").tag(DevicePreferences.PictureLook.grid)
@@ -564,7 +564,7 @@ private struct AppearanceSection: View {
                     ? "Several pictures in a message sit in a pile, the first on top. Tap it to see them all, and swipe through."
                     : "Several pictures in a message sit side by side as tiles. Tap one to open it there, and swipe through.")
             }
-            Section {
+            AhSection {
                 Picker("Group sessions", selection: $app.preferences.sessionSort) {
                     Text("By Space").tag(DevicePreferences.SessionSort.project)
                     Text("All sessions").tag(DevicePreferences.SessionSort.recent)
@@ -587,7 +587,7 @@ private struct AppearanceSection: View {
                 case .manual: Text("Rows stay where you drag them, and new sessions join in the order they were opened. Drag in a Space’s block; “All sessions” has none.")
                 }
             }
-            Section("Terminal") {
+            AhSection("Terminal") {
                 Stepper("Font size \(Int(app.preferences.terminalFontSize))", value: $app.preferences.terminalFontSize, in: TerminalTextSize.range, step: 1)
                 Picker("On-screen keys", selection: $app.preferences.keyBar) {
                     Text("Without a keyboard").tag(DevicePreferences.KeyBarMode.auto)
@@ -595,7 +595,7 @@ private struct AppearanceSection: View {
                     Text("Never").tag(DevicePreferences.KeyBarMode.off)
                 }
             }
-            Section {
+            AhSection {
                 TextField("Device name", text: Binding(get: { app.preferences.deviceName ?? "" }, set: { app.preferences.deviceName = $0.isEmpty ? nil : $0 }), prompt: Text(app.systemName))
             } header: {
                 Text("This device’s name")
@@ -603,7 +603,7 @@ private struct AppearanceSection: View {
                 Text("What other devices see when this one has a session open, from the next time Agent House opens.")
             }
             #if targetEnvironment(macCatalyst)
-            Section {
+            AhSection {
                 Toggle("Show in menu bar", isOn: $app.preferences.macMenuBarItem)
                 Toggle("Global New Session shortcut (⌥Space)", isOn: $app.preferences.macGlobalHotkey)
             } header: {
@@ -692,7 +692,7 @@ private struct ShortcutsSection: View {
             Group {
             if windowed {
                 // No bar to hold a search field: it's the first row, over what it finds.
-                Section {
+                AhSection {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
                         TextField("Search by name or keys", text: $query).textFieldStyle(.plain).autocorrectionDisabled()
@@ -703,7 +703,7 @@ private struct ShortcutsSection: View {
                     }
                 }
             }
-            Section {
+            AhSection {
                 // Panes and a pointer are an iPad's and a Mac's: a phone has neither.
                 if UIDevice.current.userInterfaceIdiom != .phone {
                     Toggle("Focus follows the pointer", isOn: $app.preferences.focusFollowsPointer)
@@ -740,7 +740,7 @@ private struct ShortcutsSection: View {
                 Text(UIDevice.current.userInterfaceIdiom == .phone ? "A shortcut needs ⌃, ⌥ or ⌘; a two-key shortcut’s second key may be bare." : "With a trackpad or mouse, the pane under the pointer takes the keyboard. A shortcut needs ⌃, ⌥ or ⌘; a two-key shortcut’s second key may be bare.")
             }
             if let problem {
-                Section {
+                AhSection {
                     VStack(alignment: .leading, spacing: 10) {
                         Label(problem.message, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(theme.danger)
@@ -759,7 +759,7 @@ private struct ShortcutsSection: View {
             ForEach([CommandGroup.navigate, .session, .workspace], id: \.self) { group in
                 let rows = commands.filter { $0.group == group }
                 if !rows.isEmpty {
-                    Section(group.rawValue) {
+                    AhSection(group.rawValue) {
                         ForEach(rows) { command in
                             ShortcutRow(command: command, app: app, recording: $recording) { chord in record(command.id, chord) }
                         }
@@ -769,7 +769,7 @@ private struct ShortcutsSection: View {
             if commands.isEmpty {
                 Text(pressed != nil ? "Nothing is bound to those keys." : "No command matches.").foregroundStyle(theme.muted)
             }
-            Section {
+            AhSection {
                 Button("Reset Every Shortcut", role: .destructive) { confirmReset = true }
                     .disabled(app.keyBindings.modified.isEmpty)
             }
@@ -1023,7 +1023,7 @@ private struct NotificationsSection: View {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
                 })).formBanner()
             }
-            Section {
+            AhSection {
                 Toggle("Notify this device", isOn: Binding(get: { app.preferences.notifications.enabled }, set: { on in
                     app.preferences.notifications.enabled = on
                     Task {
@@ -1038,7 +1038,7 @@ private struct NotificationsSection: View {
             } footer: {
                 Text("Approve and Deny appear on a notification only for a plain permission prompt, and only answer the prompt it shows: if the session asks something else by then, nothing is sent and a note says so. Reply appears on a session that finished. Both need the device unlocked. The icon badge counts sessions waiting on you, on every host.")
             }
-            Section {
+            AhSection {
                 Toggle("Notifications from \(account.hostname)", isOn: Binding(get: { !muted }, set: { on in
                     var prefs = app.preferences.notifications
                     prefs.mutedHosts.removeAll { $0 == account.origin }
@@ -1050,13 +1050,13 @@ private struct NotificationsSection: View {
             } footer: {
                 Text(muted ? "\(account.hostname) won’t notify this device. Your other hosts still do." : "The choices above apply to every host this device is signed in to. Turn this off to hear nothing from \(account.hostname) on this device.")
             }
-            Section {
+            AhSection {
                 Toggle("Live Activities", isOn: Binding(get: { app.preferences.notifications.liveActivities }, set: { app.preferences.notifications.liveActivities = $0 }))
             } footer: {
                 Text("A session you send a message to from here shows on the Lock Screen and in the Dynamic Island while it works, and for a while after it finishes. With the app put away, the host keeps it current once it has an APNs key.")
             }
             if let registration = model.status?.registration {
-                Section("Registered with this host") {
+                AhSection("Registered with this host") {
                     LabeledContent("Environment", value: registration.environment)
                     LabeledContent("Preview", value: registration.preview)
                     LabeledContent("Since", value: Elapsed.format(Date(timeIntervalSince1970: registration.at / 1000), now: .now))
@@ -1092,7 +1092,7 @@ private struct AgentsSection: View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if let harnesses = model.harnesses {
-                Section {
+                AhSection {
                     ForEach(harnesses.agents) { agent in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
@@ -1113,12 +1113,12 @@ private struct AgentsSection: View {
                 } header: {
                     Text("Offered in New Session")
                 }
-                Section {
+                AhSection {
                     Button(model.checking ? "Checking…" : "Check Versions", systemImage: "arrow.clockwise") { Task { await model.check() } }.disabled(model.checking)
                     Button("Add an Agent…", systemImage: "plus") { adding = true }
                 }
                 if !harnesses.suggestions.isEmpty {
-                    Section("Found on the host") {
+                    AhSection("Found on the host") {
                         ForEach(harnesses.suggestions, id: \.command) { s in
                             Button("Add \(s.name) (\(s.command))") { Task { await model.add(name: s.name, command: s.command, resume: nil) } }
                         }
@@ -1180,7 +1180,7 @@ private struct SubscriptionsSection: View {
     var body: some View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
-            Section {
+            AhSection {
                 ForEach(model.list) { s in
                     Button {
                         editing = SubscriptionDraft(id: s.id, name: s.name, baseUrl: s.baseUrl, model: s.model, envName: s.envName)
@@ -1215,7 +1215,7 @@ private struct SubscriptionsSection: View {
                 Text("Side chat, the reviewer and summaries use these. Keys are stored on the host and only ever shown masked.")
             }
             if briefingLoaded && !model.list.isEmpty {
-                Section {
+                AhSection {
                     Picker("Review briefings", selection: Binding(get: { briefing }, set: { id in
                         briefing = id
                         Task { _ = try? await ReviewAPI(api: model.api).setSummaryModel(id) }
@@ -1261,20 +1261,20 @@ private struct SubscriptionEditor: View {
                 if let error = model.error { Banner(text: error, tone: .error) }
                 TextField("Name", text: $draft.name)
                 TextField("Base URL", text: $draft.baseUrl).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                Section {
+                AhSection {
                     SecureField(draft.id == nil ? "API key" : "New API key (leave empty to keep)", text: $key)
                     if let provider = SubscriptionsSettings.provider(for: draft.baseUrl), let url = URL(string: provider.keyURL) {
                         Link("Create a key at \(provider.name)", destination: url)
                     }
                 }
-                Section("Model") {
+                AhSection("Model") {
                     TextField("Model", text: $draft.model).textInputAutocapitalization(.never).autocorrectionDisabled()
                     if !model.models.isEmpty {
                         Picker("Available", selection: $draft.model) { ForEach(model.models, id: \.self) { Text($0).tag($0) } }
                     }
                     Button("Load the Model List") { Task { await model.discoverModels(baseUrl: draft.baseUrl, apiKey: key.isEmpty ? nil : key, id: draft.id) } }
                 }
-                Section {
+                AhSection {
                     Toggle("Export the key to new sessions", isOn: Binding(get: { draft.envName != nil }, set: { on in
                         draft.envName = on ? (SubscriptionsSettings.provider(for: draft.baseUrl)?.envName ?? "MODEL_API_KEY") : nil
                     }))
@@ -1346,7 +1346,7 @@ private struct VoiceSection: View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if model.hostDoesVoice == false {
-                Section {
+                AhSection {
                     Text("This host’s Agent House can’t hear dictation yet. Until it’s updated, \(device) writes down what you say.").foregroundStyle(theme.muted)
                 }
             } else if let settings = model.settings {
@@ -1376,7 +1376,7 @@ private struct VoiceSection: View {
     }
 
     @ViewBuilder private func speech(_ settings: VoiceSettings) -> some View {
-        Section {
+        AhSection {
             Picker("Hears You", selection: Binding(get: { settings.speech?.subscriptionId }, set: { id in Task { await model.hearWith(id) } })) {
                 Text(Device).tag(String?.none)
                 ForEach(model.subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
@@ -1403,7 +1403,7 @@ private struct VoiceSection: View {
     }
 
     @ViewBuilder private func tidy(_ settings: VoiceSettings) -> some View {
-        Section {
+        AhSection {
             Picker("Tidied By", selection: Binding(get: { settings.cleanup?.subscriptionId }, set: { id in Task { await model.tidyWith(id) } })) {
                 Text("Nobody").tag(String?.none)
                 ForEach(model.subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
@@ -1428,7 +1428,7 @@ private struct VoiceSection: View {
     }
 
     @ViewBuilder private func languageSection(_ settings: VoiceSettings) -> some View {
-        Section {
+        AhSection {
             Picker("Language", selection: Binding(get: { settings.language }, set: { code in
                 Task {
                     await model.setLanguage(code)
@@ -1446,7 +1446,7 @@ private struct VoiceSection: View {
     }
 
     @ViewBuilder private func words(_ settings: VoiceSettings) -> some View {
-        Section {
+        AhSection {
             ForEach(settings.vocabulary, id: \.self) { w in
                 Text(w)
                     .swipeActions { Button { Task { await model.removeWord(w) } } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger)) }
@@ -1470,7 +1470,7 @@ private struct VoiceSection: View {
 
     /// This device's own choice, not the host's.
     private var whileYouSpeak: some View {
-        Section {
+        AhSection {
             Toggle("Words as You Speak", isOn: Binding(get: { scene.app.preferences.wordsAsYouSpeak }, set: { scene.app.preferences.wordsAsYouSpeak = $0 }))
         } footer: {
             Text("A long dictation is heard in parts of about ten seconds while you speak. On, each goes into the box as soon as it’s heard, and everything is tidied once you’re done; off, the words go in when you’re done. Hold the microphone a moment to start, and you’ll also see what you’re saying now above the box.")
@@ -1478,7 +1478,7 @@ private struct VoiceSection: View {
     }
 
     private var onDevice: some View {
-        Section {
+        AhSection {
             LabeledContent("Microphone") {
                 switch microphone {
                 case .allowed: Text("Allowed")
@@ -1556,7 +1556,7 @@ private struct ReadAloudSection: View {
 
     var body: some View {
         if let settings = voice.settings {
-            Section {
+            AhSection {
                 Picker("Read By", selection: Binding(get: { settings.reading?.subscriptionId }, set: { id in Task { await voice.readWith(id) } })) {
                     Text("Off").tag(String?.none)
                     ForEach(voice.subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
@@ -1645,7 +1645,7 @@ private struct EnvironmentSection: View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if let state = model.state {
-                Section {
+                AhSection {
                     ForEach(state.vars) { v in
                         Button {
                             editing = EnvVarDraft(original: v.name, name: v.name, value: v.value ?? "", secret: v.secret)
@@ -1664,12 +1664,12 @@ private struct EnvironmentSection: View {
                     Text("Every new session window starts with these. Secret values never come back to this device.")
                 }
                 if !state.exports.isEmpty {
-                    Section("From subscriptions") {
+                    AhSection("From subscriptions") {
                         ForEach(state.exports, id: \.name) { e in LabeledContent(e.name, value: e.subscription).font(.ahMono(.callout)) }
                     }
                 }
                 if !state.stale.isEmpty {
-                    Section("Started before a change") {
+                    AhSection("Started before a change") {
                         ForEach(state.stale, id: \.uid) { s in
                             HStack {
                                 VStack(alignment: .leading) {
@@ -1745,7 +1745,7 @@ private struct SearchSection: View {
     var body: some View {
         AhForm {
             #if targetEnvironment(macCatalyst)
-            Section {
+            AhSection {
                 Toggle("Index session titles in Spotlight", isOn: $app.preferences.macSpotlightIndexing)
             } header: {
                 Text("Spotlight on this Mac")
@@ -1759,7 +1759,7 @@ private struct SearchSection: View {
                 Toggle("Full-text search", isOn: Binding(get: { status.enabled }, set: { on in
                     if on { Task { await model.setEnabled(true) } } else { confirmOff = true }
                 }))
-                Section("Index") {
+                AhSection("Index") {
                     LabeledContent("Transcripts", value: "\(status.sourcesIndexed) of \(status.sourcesKnown)")
                     LabeledContent("Entries", value: "\(status.entries)")
                     LabeledContent("Side chats", value: "\(status.chatEntries)")
@@ -1843,7 +1843,7 @@ private struct SystemSection: View {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if let notice = model.notice { Banner(text: notice).formBanner() }
             if let hooks = model.hooks {
-                Section {
+                AhSection {
                     LabeledContent("Claude", value: "\(hooks.claude.wired) of \(hooks.claude.of) hooks")
                     LabeledContent("Codex", value: hooks.codex.wired ? "Wired" : hooks.codex.otherNotify ? "Another notify program is set" : "Not wired")
                     let wired = hooks.claude.wired == hooks.claude.of && hooks.codex.wired
@@ -1855,7 +1855,7 @@ private struct SystemSection: View {
                     Text("Hooks tell Agent House the moment an agent needs you or finishes, instead of reading its screen.")
                 }
                 if let audit = hooks.audit, !audit.isEmpty {
-                    Section("Screen rules") {
+                    AhSection("Screen rules") {
                         ForEach(audit.keys.sorted(), id: \.self) { agent in
                             let a = audit[agent]!
                             VStack(alignment: .leading, spacing: 2) {
@@ -1868,7 +1868,7 @@ private struct SystemSection: View {
                 }
             }
             if let desktop = model.desktop {
-                Section {
+                AhSection {
                     LabeledContent("In the app launcher", value: desktop.installed ? "Yes" : "No")
                     Button(desktop.installed ? "Remove from the launcher" : "Add to the launcher", systemImage: desktop.installed ? "minus.circle" : "plus.app") {
                         Task { await model.setDesktop(install: !desktop.installed) }
@@ -1902,7 +1902,7 @@ private struct SystemSection: View {
                 }
             }
             if let hub = scene.hub { HostVersionSection(hub: hub, updater: hub.hostUpdate) }
-            Section {
+            AhSection {
                 Button("Clear uploaded files…", role: .destructive) { confirmUploads = true }
                 Button("Restart Agent House…", role: .destructive) { confirmRestart = true }
                 Button(role: .destructive) {
@@ -1931,7 +1931,7 @@ private struct SystemSection: View {
                 Text("Rebuild clears the host’s web build, builds it again from its checkout, then restarts. Sessions keep running through both.")
             }
             DeveloperSections(model: developer, scene: scene)
-            Section("This app") {
+            AhSection("This app") {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                 LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")
             }
@@ -1974,7 +1974,7 @@ private struct HostVersionSection: View {
         let others = (hub.state(host: nil)?.supports("houseUpdate") ?? false) ? updater.others : []
         let missing = hub.hostBehind
         Group {
-            Section {
+            AhSection {
                 if let v = updater.version {
                     // What the server loaded; its checkout too, when that moved on without a restart.
                     if let running = v.running, running.commit != v.commit {
@@ -2045,7 +2045,7 @@ private struct HostVersionSection: View {
                     : "This host can’t update itself from the app yet. On the host, in Agent House’s checkout, run git pull --ff-only, pnpm build and systemctl --user restart ah.")
             }
             if !others.isEmpty, let v = updater.version {
-                Section {
+                AhSection {
                     if v.house?.hub == "failed", let house = v.house {
                         Text("This machine’s update to \(String(house.to.prefix(8))) didn’t start, so no other machine was asked.")
                             .font(.ah(.caption)).foregroundStyle(theme.danger)
@@ -2144,7 +2144,7 @@ private struct DeveloperSections: View {
 
     var body: some View {
         if model.hostSupports {
-            Section {
+            AhSection {
                 Toggle("Keep a Log on the Host", isOn: Binding(get: { model.host?.server ?? false }, set: { on in Task { await model.setHost(on) } }))
                     .disabled(model.host == nil)
                 if let host = model.host {
@@ -2159,7 +2159,7 @@ private struct DeveloperSections: View {
                 Text("A folder a day; folders older than the last \(model.host?.keepDays ?? 3) days are deleted. It holds the messages sent (their words, and their attachments’ sizes but never the files), every request, the queue, restarts and errors. Never passwords, tokens or cookies.")
             }
         }
-        Section {
+        AhSection {
             Toggle("Keep a Log on This Device", isOn: Binding(get: { model.deviceOn }, set: { model.setDevice($0) }))
             if model.deviceOn || model.kept > 0 {
                 Picker("Time", selection: $model.span) {
