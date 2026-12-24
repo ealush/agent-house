@@ -77,6 +77,34 @@ final class AnswerUITests: XCTestCase {
         try tap(app.buttons["Open Terminal"].firstMatch)
         try await Task.sleep(for: .seconds(3))
         attach("2-terminal")
+        // The app keeps a session on the side it was left on: back to its messages, for whoever opens it next.
+        try tap(app.buttons["Session menu"].firstMatch)
+        try tap(app.buttons["Messages"].firstMatch)
+        guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("it didn't go back to its messages") }
+    }
+
+    /// What a yes runs is in sight to its last word, or the card says there's more.
+    func testNoneOfACommandIsOutOfSightWithoutAWord() async throws {
+        try launch(touch: true)
+        for (asked, ends) in [("/rotate wide", "rm -rf ./keys/old"), ("/rotate tall", "rm -rf ./keys/old")] {
+            try await ask(asked)
+            let command = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '$ ' AND label CONTAINS %@", ends)).firstMatch
+            if !command.waitForExistence(timeout: 5) { try tap(request) }
+            guard command.waitForExistence(timeout: 10) else { throw Failure("\(asked): the card has no command") }
+            let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all'")).firstMatch
+            attach("\(asked.dropFirst(8))-1-inbox")
+            guard command.frame.minX >= 0, command.frame.maxX <= app.frame.width else { throw Failure("\(asked): it runs off the side, \(command.frame)") }
+            if asked == "/rotate tall" {
+                guard all.exists else { throw Failure("nothing says there's more") }
+                try tap(all)
+                guard app.buttons["Show less"].firstMatch.waitForExistence(timeout: 5) else { throw Failure("it didn't open") }
+                attach("tall-2-all")
+            } else {
+                guard !all.exists else { throw Failure("all of it is there, and it offers more") }
+            }
+            try tap(answer("No"))
+            guard try await host.waits(Self.session, false) else { throw Failure("\(asked): not answered") }
+        }
     }
 
     private func attach(_ name: String) {
@@ -207,7 +235,9 @@ final class AnswerUITests: XCTestCase {
         try await Task.sleep(for: .seconds(4))
         guard let now = try await host.asks(Self.session) else { throw Failure("\(place): the second tap answered the next request") }
         guard now.contains("revoke.sh") else { throw Failure("\(place): the first tap answered nothing") }
-        // One tap still answers it at once.
+        // One tap still answers it at once. In the Inbox the answered card has gone, the next of what
+        // needs you may be the open one, and this session's new request a row under it.
+        if !answer("Yes").waitForExistence(timeout: 2) { try tap(request) }
         try tap(answer("Yes"))
         try await answered("the next request on \(place), after a moment", .once)
     }
