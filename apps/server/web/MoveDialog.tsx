@@ -95,6 +95,8 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
   // '' until you type one: the machine picks the project's folder there.
   const [folder, setFolder] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
+  // The try that was refused because something new turned up: what it said stays over the new list.
+  const refused = useRef(false);
   const asked = (folder ?? '').trim();
   // No folder named: the other machine makes the one it has none for (its checkout, its worktree), as
   // the plan says. A hub from before that doesn't read `prepare`.
@@ -109,7 +111,8 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
     let live = true;
     const t = window.setTimeout(
       () => {
-        setError(null);
+        if (!refused.current) setError(null);
+        refused.current = false;
         setConfirmed(false);
         move<MachinePlan>({ preview: true }).then(
           (p) => live && setPlan({ cwd: p.cwd, requirements: p.requirements ?? [], prepare: p.prepare ?? null, asked }),
@@ -135,8 +138,10 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
     setError(null);
     setMoving(true);
     onMoving(true);
+    // Agreed to is what's on screen: the host stops at anything else it finds on the way.
+    const shown = plan?.requirements.flatMap((r) => (r.blocking ? [] : (r.state ?? []))) ?? [];
     try {
-      const { problem } = await move<{ problem?: string }>({ ...(confirmed ? { acceptWarnings: true } : {}) });
+      const { problem } = await move<{ problem?: string }>({ ...(confirmed ? { acceptWarnings: true, ...(shown.length ? { accepted: shown } : {}) } : {}) });
       if (open.current) onArrived?.(to.name, problem);
       else if (problem) void showError(new Error(problem), `“${target.title}” moved to ${to.name}`);
       else toast(`“${target.title}” moved to ${to.name}`);
@@ -147,7 +152,11 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
       onMoving(false);
       setError(errorText(err));
       // Something to know since it was asked: shown, to be agreed to.
-      if (err instanceof ApiError && err.code === 'needs_confirmation') setAgain((n) => n + 1);
+      if (err instanceof ApiError && err.code === 'needs_confirmation') {
+        refused.current = true;
+        setConfirmed(false);
+        setAgain((n) => n + 1);
+      }
     }
   }
 

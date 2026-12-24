@@ -85,7 +85,6 @@ export function useOutbox(uid: string): Outgoing[] {
   return useSyncExternalStore(subscribe, () => forUid(uid));
 }
 
-/** Whitespace-insensitive, the way an agent's transcript may reflow what was typed. */
 /**
  * Where a message's words were when it was sent (SES-10, the app's send flight): its bubble flies
  * from there to its place in the conversation. Kept a moment; the conversation takes it once.
@@ -96,7 +95,12 @@ export const flights = new Map<string, { left: number; bottom: number; at: numbe
 export const uploadWords = (o: Pick<Outgoing, 'upload' | 'uploads'>) =>
   (o.upload ?? 0) >= 0.995 ? 'Finishing the upload' : `Uploading ${(o.uploads ?? 1) === 1 ? 'the attachment' : `${o.uploads} attachments`} · ${Math.round((o.upload ?? 0) * 100)}%`;
 
-export const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+/**
+ * The way an agent's transcript may have what was typed: re-wrapped, and without characters nobody
+ * sees (a word joiner from a pasted note), as the host tells it too (server/feed/landed.ts).
+ */
+export const sameText = (a: string, b: string) => plain(a) === plain(b);
+const plain = (s: string) => s.normalize('NFC').replace(/[\p{Cf}\uFFFC]+/gu, '').replace(/\s+/g, ' ').trim();
 
 const PICTURE = /(?<=^|\s)(?:'[^'\n]*\.(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?)'|(?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?))(?=\s|$)/gi;
 const MARK = /\s*\[Image #\d+\]\s*/g;

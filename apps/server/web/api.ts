@@ -443,7 +443,8 @@ export type ContinuePlan = {
 };
 
 /** Moving a stopped session to another host (server/migrate). */
-export type MoveRequirement = { code: string; message: string; blocking: boolean };
+/** `state`: a mark of exactly what a warning is about, sent back as accepted (`moveAccepted`); absent from hosts before it. */
+export type MoveRequirement = { code: string; message: string; blocking: boolean; state?: string };
 export type MovePreview = { preflight: { ok: boolean; destCwd: string | null; resolvedBy: string | null; requirements: MoveRequirement[]; existing: string; host: string } };
 export type Migration = { id: string; role: 'outgoing' | 'incoming'; state: string; peer: string; sourceUid: string | null; destUid: string | null; harness: string; title: string; sourceCwd: string; destCwd: string | null; error: string | null; createdAt: number; updatedAt: number };
 

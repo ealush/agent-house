@@ -36,7 +36,7 @@ import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
 import { QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
-import { confirms, conversationAnswered, conversationHas, markConversation, type ConversationMark } from './feed/landed.ts';
+import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
@@ -303,8 +303,9 @@ export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' 
 
 /** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
 function shownItem(q: QueueItem): QueueItem {
+  const { since: _since, ...item } = q;
   const m = unwrapMessage(q.text);
-  return m ? { ...q, text: m.body, from: m.from } : q;
+  return m ? { ...item, text: m.body, from: m.from } : item;
 }
 
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
@@ -459,7 +460,7 @@ export class Core {
       paste: (windowId, text, enter, w, id) => (w ? this.typeInto(w, text, enter, id) : t.pasteText(windowId, text, enter)),
       applyLaunchChange: (uid, change) => this.applyLaunchChange(uid, change),
       transcriptMark: (w) => this.transcriptMark(w),
-      landed: (uid, mark, text) => this.landed(uid, mark, text),
+      landed: (uid, sought) => this.landed(uid, sought),
       writing: async (w) => {
         const file = await this.transcriptFile(w.uid, w.harnessId);
         // A SQLite store (Antigravity) writes its write-ahead log first.
@@ -1638,21 +1639,26 @@ export class Core {
     return markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId));
   }
 
-  /** Whether the session's conversation has `text` from the user after `mark`; yes when it can't be told. */
-  private async landed(uid: string, mark: ConversationMark, text: string): Promise<boolean> {
-    const file = mark.file ?? (await this.transcriptFile(uid));
-    if (file) return conversationHas(mark, file, text);
+  /** For each message ah typed into the session, whether its conversation has it after its mark. */
+  private async landed(uid: string, sought: Sought[]): Promise<Landing[]> {
+    const now = sought.some((s) => !s.mark.file) ? await this.transcriptFile(uid) : null;
+    const files = sought.map((s) => s.mark.file ?? now);
     // Its first message, and still no conversation once the agent settled: agents write theirs
     // when they take one, so it wasn't taken (Grok's start screen kept it in its box).
-    if (mark.file === null) return false;
-    // A conversation it had that ah can't find now: nobody can tell, so it's never typed twice.
-    return true;
+    const found = sought.map((): Landing => ({ landed: 'no' }));
+    for (const file of new Set(files)) {
+      if (!file) continue;
+      const at = files.flatMap((f, i) => (f === file ? [i] : []));
+      const there = await findLanded(file, at.map((i) => sought[i]));
+      at.forEach((i, k) => (found[i] = there[k]));
+    }
+    return found;
   }
 
-  /** Whether the agent answered the message it was given after `mark` (yes when nobody can tell). */
-  private async answered(uid: string, mark: ConversationMark, text: string): Promise<boolean> {
-    const file = mark.file ?? (await this.transcriptFile(uid));
-    return file ? conversationAnswered(mark, file, text) : true;
+  /** Whether the agent answered the first of `sought`, typed into it a moment ago with the rest (yes when nobody can tell). */
+  private async answered(uid: string, sought: Sought[]): Promise<boolean> {
+    const file = sought[0].mark.file ?? (await this.transcriptFile(uid));
+    return file ? conversationAnswered(file, sought) : true;
   }
 
   private feedOf(uid: string, agent: string | null): string | undefined {
@@ -3064,11 +3070,13 @@ export class Core {
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
           console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in with the urgent message`);
           text = `${again}\n\n${next.text}`;
+          // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
+          if (owed && again === owed.text) this.queues.clear(uid, owed.id);
         }
         // Taken into the conversation and stopped before a word of answer (Codex keeps it and
         // ends the turn): it goes back first in line, to go in after the urgent one. Never
         // lost; typed twice, once to no answer, as a prompt Claude hands back is.
-        else if (fresh && !requeued && Date.now() - fresh.at < 5000 && !(await this.answered(uid, fresh.mark, fresh.item.text))) cutOff = fresh.item;
+        else if (fresh && !requeued && Date.now() - fresh.at < 5000 && !(await this.answered(uid, fresh.sought))) cutOff = fresh.item;
       } else if (stopping) {
         await t.sendKeys(live.id, ...this.interruptKeys(live));
       }
