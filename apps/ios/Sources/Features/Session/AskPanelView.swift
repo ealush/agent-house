@@ -24,9 +24,9 @@ struct AskSummaryView: View {
             if parts.cut { CutNote(unread: parts.unread, terminal: terminal) }
             // Last, right above the answers: what "Yes" runs.
             if let command = parts.command {
-                CodeBlockView(code: "$ \(command)", tone: .command)
+                CodeBlockView(code: "$ \(command)", tone: .command, whole: true)
             } else if let approves = parts.approves {
-                CodeBlockView(code: approves, tone: .command)
+                CodeBlockView(code: approves, tone: .command, whole: true)
             }
             if !parts.review.isEmpty {
                 ReviewList(items: parts.review)
