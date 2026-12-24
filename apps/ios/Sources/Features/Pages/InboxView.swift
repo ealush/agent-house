@@ -583,6 +583,9 @@ struct InboxTitle: View {
                     .foregroundStyle(project == nil ? theme.muted : theme.accent)
             }
             .contentShape(Rectangle())
+            // Another Space's name is there at once, and the chevron after it: moved there on the list's
+            // animation, it could stay where the last name ended, on top of a longer one.
+            .transaction { $0.animation = nil }
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)

@@ -70,6 +70,11 @@ final class CardGrounds: UIView {
         /// It goes by fading where it stands: its rows fade with it, and aren't cut.
         var fades = false
     }
+    /// When each of a card's animations is over, by its layer's clock: ours to say. They're copies of the
+    /// list's, and on a phone some never ended: the card stood off its rows by where it had come from, for good.
+    private var ends: [ObjectIdentifier: [String: Double]] = [:]
+    /// None of the list's own takes this long.
+    static let longest = 1.5
 
     private let marks = NSHashTable<CardMarkView>.weakObjects()
     private var grounds: [CardName: Ground] = [:]
@@ -87,6 +92,7 @@ final class CardGrounds: UIView {
     /// the change is over, and its mark may be gone by then.
     private let cuts = NSHashTable<UICollectionViewCell>.weakObjects()
     private var size: NSKeyValueObservation?
+    private var back: (any NSObjectProtocol)?
     private var sweeping = false
     /// The page beside a row that's swiped aside, over the row.
     private var margins: [ObjectIdentifier: (cell: () -> UICollectionViewCell?, view: UIView)] = [:]
@@ -99,6 +105,10 @@ final class CardGrounds: UIView {
         own.layer.zPosition = -1
         list.insertSubview(own, at: 0)
         own.size = list.observe(\.contentSize) { [weak own] _, _ in MainActor.assumeIsolated { own?.setNeedsLayout() } }
+        // What was moving as you left has long arrived when you're back.
+        own.back = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak own] _ in
+            MainActor.assumeIsolated { own?.arrive() }
+        }
         return own
     }
 
@@ -107,6 +117,11 @@ final class CardGrounds: UIView {
         // Its cell may come from a row that was cut. If this one is to be, it's cut before it's drawn.
         if let cell = mark.cell { uncut(cell) }
         setNeedsLayout()
+    }
+
+    override func willMove(toSuperview list: UIView?) {
+        super.willMove(toSuperview: list)
+        if list == nil, let back { NotificationCenter.default.removeObserver(back); self.back = nil }
     }
 
     override func layoutSubviews() {
@@ -156,7 +171,9 @@ final class CardGrounds: UIView {
     private func settle() {
         guard let list = superview as? UICollectionView else { return }
         let cells = list.subviews.compactMap { $0 as? UICollectionViewCell }
-        let spring = Self.newest(cells.map(\.layer))
+        // Out of sight nothing moves: what's set moving there could still stand at its start when you're back.
+        let away = window?.windowScene?.activationState == .background
+        let spring = away ? nil : Self.newest(cells.map(\.layer))
         if !turning, spring == nil || spring?.beginTime == 0 {
             turning = true
             turn += 1
@@ -165,6 +182,7 @@ final class CardGrounds: UIView {
             DispatchQueue.main.async { [weak self] in self?.turning = false }
         }
         margins.keys.forEach(clear)
+        grounds.values.forEach { end($0.view) }
         // One that no longer comes or goes: the list has it for another row, or has put it away.
         for cell in cuts.allObjects where cell.superview !== list || Self.newest([cell.layer], "opacity") == nil { uncut(cell) }
         let rows = marks.allObjects.filter { $0.cell?.superview === list && $0.window != nil }
@@ -218,7 +236,7 @@ final class CardGrounds: UIView {
             view.isHidden = false
             view.layer.opacity = 1
             view.layer.removeAnimation(forKey: "opacity")
-            if from == nil, let spring { Self.fade(view.layer, from: 0, to: 1, spring) }
+            if from == nil, let spring { fade(view, from: 0, to: 1, spring) }
             view.backgroundColor = card.rows[0].fill
             view.layer.borderWidth = card.rows[0].edge == nil ? 0 : 1
             view.layer.borderColor = card.rows[0].edge?.resolvedColor(with: traitCollection).cgColor
@@ -274,7 +292,7 @@ final class CardGrounds: UIView {
         }
         // Folded up, it's seen till it arrives, and gone then: `sweep` comes later.
         view.layer.opacity = 0
-        Self.fade(view.layer, from: 1, to: lead == nil ? 0 : 1, spring)
+        fade(view, from: 1, to: lead == nil ? 0 : 1, spring)
     }
 
     /// From the list's edge to a row as wide as this, at rest: the same on both sides.
@@ -302,6 +320,7 @@ final class CardGrounds: UIView {
             view.layer.removeAnimation(forKey: keys.size)
             return
         }
+        for key in [keys.position, keys.size] { ends(view, key, spring) }
         view.layer.add(Self.like(spring, "position", from: NSValue(cgPoint: CGPoint(x: from.midX - to.midX, y: from.midY - to.midY)), to: NSValue(cgPoint: .zero)), forKey: keys.position)
         view.layer.add(Self.like(spring, "bounds.size", from: NSValue(cgSize: CGSize(width: from.width - to.width, height: from.height - to.height)), to: NSValue(cgSize: .zero)), forKey: keys.size)
     }
@@ -355,13 +374,40 @@ final class CardGrounds: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             sweeping = false
+            grounds.values.forEach { self.end($0.view) }
             guard !grounds.values.contains(where: { $0.view.layer.animationKeys()?.isEmpty == false }) else { return sweep(after: 0.1) }
             cuts.allObjects.forEach(uncut)
             for (name, ground) in grounds where ground.left != nil {
+                ends[ObjectIdentifier(ground.view)] = nil
                 ground.view.removeFromSuperview()
                 grounds[name] = nil
             }
         }
+    }
+
+    /// Notes when an animation that's put on now is over, whatever it says itself.
+    private func ends(_ view: UIView, _ key: String, _ spring: CAAnimation) {
+        let layer = view.layer, now = layer.convertTime(CACurrentMediaTime(), from: nil)
+        // `beginTime` is 0 for one just added: it begins now.
+        let begins = spring.beginTime == 0 ? now : min(spring.beginTime, now)
+        ends[ObjectIdentifier(view), default: [:]][key] = begins + min(spring.duration, Self.longest) + 0.1
+    }
+
+    /// Takes a card's animations off once they're over: it stands where the layout has it.
+    private func end(_ view: UIView) {
+        let id = ObjectIdentifier(view), now = view.layer.convertTime(CACurrentMediaTime(), from: nil)
+        for key in view.layer.animationKeys() ?? [] where ends[id]?[key] ?? 0 <= now {
+            view.layer.removeAnimation(forKey: key)
+            ends[id]?[key] = nil
+        }
+    }
+
+    /// Every card and row where it belongs, at once.
+    private func arrive() {
+        for ground in grounds.values { ground.view.layer.removeAllAnimations() }
+        ends = [:]
+        cuts.allObjects.forEach(uncut)
+        setNeedsLayout()
     }
 
     // MARK: The list's own animation
@@ -388,13 +434,21 @@ final class CardGrounds: UIView {
         move.fromValue = from
         move.toValue = to
         move.byValue = nil
+        // It runs once, and past its end nothing of it is left.
+        move.fillMode = .removed
+        move.isRemovedOnCompletion = true
+        move.repeatCount = 0
+        move.autoreverses = false
+        move.speed = 1
+        move.timeOffset = 0
         return move
     }
 
-    private static func fade(_ layer: CALayer, from: Double, to: Double, _ spring: CAAnimation) {
-        let move = like(spring, "opacity", from: from as NSNumber, to: to as NSNumber)
+    private func fade(_ view: UIView, from: Double, to: Double, _ spring: CAAnimation) {
+        ends(view, "opacity", spring)
+        let move = Self.like(spring, "opacity", from: from as NSNumber, to: to as NSNumber)
         (move as? CABasicAnimation)?.isAdditive = false
-        layer.add(move, forKey: "opacity")
+        view.layer.add(move, forKey: "opacity")
     }
 }
 #endif
