@@ -19,16 +19,11 @@ struct ReadingTones: Hashable, Sendable {
     let other: String
     /// `code` in it.
     let otherCode: String
-    /// Whatever waits on your answer: the plum of a request's card (`AnswerTones` puts its answers on it).
-    let request: String
-    /// The command it wants to run, a preview: a block on that card.
-    let requestCode: String
 
     /// As far as a list's card from its page.
     static let bubbles = CardTones.rise
     static let small = 1.1
     static let others = 1.06
-    static let requests = (dark: 1.19, light: 1.11)
     static let read = 7.0
 
     init(_ palette: ThemePalette) {
@@ -60,16 +55,6 @@ struct ReadingTones: Hashable, Sendable {
         let strong = Self.step(palette.text2, toward: palette.text) { ThemePalette.contrast($0, lies) >= Self.read }
         words = ThemePalette.contrast(strong, lies) >= Self.read ? strong : Self.step(palette.text, toward: far) { ThemePalette.contrast($0, lies) >= Self.read }
         bubbleCode = Self.step(lies, toward: dark ? "#000000" : "#ffffff") { ThemePalette.contrast($0, lies) >= Self.small }
-        let plum = { (ground: String) in ThemePalette.mix(ground, palette.brand, dark ? 0.12 : 0.07) }
-        // At least as far as the same card stands off the lists' ground, and that very card where it
-        // does. What's under the plum is lifted for it, not the plum made louder.
-        let floor = max(dark ? Self.requests.dark : Self.requests.light, ThemePalette.contrast(plum(palette.surface), palette.background))
-        let listed = plum(palette.surface)
-        let asked = off(listed) >= floor ? listed : plum(Self.step(page, toward: far) { off(plum($0)) >= floor })
-        request = asked
-        // White in light, as the answers under it are; set in, in dark.
-        let block = dark ? palette.sunken : "#ffffff"
-        requestCode = ThemePalette.contrast(block, asked) >= Self.small ? block : Self.step(block, toward: "#000000") { ThemePalette.contrast($0, asked) >= Self.small }
     }
 
     /// The first color on the way from one to another that will do; the last where none does.

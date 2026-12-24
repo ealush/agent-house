@@ -886,7 +886,9 @@ struct AskCard: View {
     let row: SessionRow
     let scene: SceneModel
     let hub: HubStore
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var page
+    /// On a request's card.
+    private var theme: Theme { page.inRequest }
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {

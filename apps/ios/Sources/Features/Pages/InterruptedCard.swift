@@ -6,7 +6,9 @@ struct InterruptedCard: View {
     let incident: InterruptedIncident
     let model: InterruptionsModel
     let open: (HistoryRow) -> Void
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var page
+    /// On a request's card.
+    private var theme: Theme { page.inRequest }
 
     var body: some View {
         let busy = model.busy.contains(incident.id) || incident.sessions.contains { model.busy.contains($0.dto.ref) }

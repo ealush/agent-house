@@ -6,7 +6,7 @@ import Testing
 @testable import AgentHubNative
 #endif
 
-// Every answer looks like a button, on ah's plum and on any theme's: a ground or an edge you can
+// Every answer looks like a button, on ah's cards and on any theme's: a ground or an edge you can
 // tell from the card, and words that read on it.
 
 private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
@@ -19,8 +19,11 @@ private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading]
         for place in places {
             let tones = AnswerTones(palette, on: place)
             let ground = AnswerTones.ratio(tones.ground, tones.under), edge = AnswerTones.ratio(tones.edge, tones.under)
-            #expect(edge >= (palette.isDark ? 2.47 : 1.8), "\(name), \(place): edge \(edge)")
-            #expect(palette.isDark ? ground >= 1.36 : tones.ground == "#ffffff", "\(name), \(place): ground \(ground)")
+            // On a request's card its edge makes the button: 3 to 1, and the card's own ground in it.
+            let asked = place == .card || place == .asked
+            #expect(edge >= (asked ? 3 : palette.isDark ? 2.47 : 1.8), "\(name), \(place): edge \(edge)")
+            #expect(asked ? tones.ground == tones.under : palette.isDark ? ground >= 1.36 : tones.ground == "#ffffff", "\(name), \(place): ground \(ground)")
+            #expect(AnswerTones.ratio(tones.filledEdge, tones.under) >= 3, "\(name), \(place): the filled one's edge")
             // The picked one, and all of them with Increase Contrast, seen from both sides.
             for (which, color) in [("picked", tones.picked), ("strong", tones.strong)] {
                 #expect(min(AnswerTones.ratio(color, tones.ground), AnswerTones.ratio(color, tones.under)) >= 3, "\(name), \(place): \(which)")

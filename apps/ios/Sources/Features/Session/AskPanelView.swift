@@ -13,13 +13,18 @@ struct AskSummaryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(parts.kind).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)).foregroundStyle(theme.text)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                RequestMark()
+                Text(parts.kind).foregroundStyle(theme.text).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.ah(MacCheck.on ? .body : .callout).weight(.semibold))
             // A screen in front of the prompt is read whole: its words are the instructions.
             if let gate = parts.gate {
                 GateTextView(lines: parts.gateLines, gate: gate)
             }
             if let description = parts.description {
                 AskWords.text(description, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if parts.cut { CutNote(unread: parts.unread, terminal: terminal) }
             // Last, right above the answers: what "Yes" runs.
@@ -299,7 +304,7 @@ struct AskPanelView: View {
                             // A new request starts with nothing picked, the same words or not.
                             .id((row.dto.askId ?? "") + ask.text + options.map(\.label).joined(separator: "\n"))
                     } else if ask.gate == nil {
-                        ApproveDenyView(target: target, compact: compact, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
+                        ApproveDenyView(target: target, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
                             .padding(.leading, edge)
                             .id((row.dto.askId ?? "") + ask.text)
                     }
@@ -329,7 +334,7 @@ struct AskPanelView: View {
             .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
             .environment(\.theme, compact ? theme : theme.inRequest)
             // The keyboard's place is a ring on the answer it's at, never one around the card.
-            .background { if !compact { DecisionGround(corner: Corner.card) } }
+            .modifier(OwnGround(on: !compact))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(row.title) needs you")
             // The window asks for the answer controls: take the keyboard.
@@ -357,6 +362,15 @@ struct AskPanelView: View {
             guard let keyboard else { return }
             keyboard.scene.requestFocus(keyboard.leave)
         }
+    }
+}
+
+/// The panel on a card of its own; in the Inbox it's on the row's.
+private struct OwnGround: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.decisionGround() } else { content }
     }
 }
 
@@ -573,7 +587,6 @@ final class RowCursor {
 /// keyboard: ←/→ move between them, Return chooses.
 struct ApproveDenyView: View {
     let target: AskTarget
-    let compact: Bool
     let onReply: (() -> Void)?
     let keys: AskKeyInput
     let leave: () -> Void
@@ -597,7 +610,7 @@ struct ApproveDenyView: View {
                         if let chord = hints?.approve { AnswerKeys(chord: chord) }
                     }
                     .fontWeight(.semibold)
-                    .frame(maxWidth: compact || MacCheck.on ? nil : .infinity)
+                    .frame(maxWidth: MacCheck.on ? nil : .infinity)
                 }
                 .buttonStyle(AnswerStyle(look: .filled, ring: keys.focused && cursor.index == 0, centered: true))
                 Button(role: .destructive) {
@@ -607,7 +620,7 @@ struct ApproveDenyView: View {
                         AnswerLabel("Deny", symbol: "xmark", sending: sent == "deny", ink: theme.text)
                         if let chord = hints?.deny { AnswerKeys(chord: chord) }
                     }
-                    .frame(maxWidth: compact || MacCheck.on ? nil : .infinity)
+                    .frame(maxWidth: MacCheck.on ? nil : .infinity)
                 }
                 .buttonStyle(AnswerStyle(ring: keys.focused && cursor.index == 1, centered: true))
             } else if let onReply {
@@ -960,8 +973,10 @@ struct QuestionFormView: View {
                                     Text(header).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted)
                                 }
                                 // The whole question, however long: it's what you're answering.
-                                (AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
+                                ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
                                     .fixedSize(horizontal: false, vertical: true)
+                                    // The mark is for the eyes alone.
+                                    .accessibilityLabel(AskWords.spoken(question.question) + (question.multiSelect ? "  Pick any." : ""))
                             }
                             if question.hasPreviews {
                                 previewed(qi, question)

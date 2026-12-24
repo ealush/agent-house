@@ -65,6 +65,7 @@ struct AnswerGround: ViewModifier {
             .background {
                 if look == .filled {
                     shape.fill(pressed ? theme.answer(\.filledPressed) : theme.answer(hovered ? \.filledHovered : \.filled))
+                        .overlay(shape.strokeBorder(theme.answer(\.filledEdge, on: place), lineWidth: 1))
                 } else if look == .waiting {
                     shape.fill(theme.text.opacity(0.08))
                 } else {
@@ -134,6 +135,11 @@ struct AnswerField<Field: View>: View {
 /// What an agent wrote in a question or an answer: its `code` drawn as code, never with the ticks.
 /// Nothing else in it is read as Markdown: "*.ts" is a pattern here, not emphasis.
 struct AskWords {
+    /// The words alone, as they're read out.
+    static func spoken(_ words: String) -> String {
+        AskParts.codeSpans(words).map(\.words).joined()
+    }
+
     /// `style`: the size of the words around it, which the caller sets. `film`: behind `code`, where
     /// it isn't the card's (on the filled answer). A block of code stands on lines of its own; `oneLine`:
     /// in a row that has only one, among the words.

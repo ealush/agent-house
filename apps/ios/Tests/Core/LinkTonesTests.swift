@@ -35,7 +35,7 @@ private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark
     let light = try #require(palettes.first { $0.id == "solarized-light" }?.palette)
     #expect(LinkTones.painted(.surface, light) == LinkTones.under(.surface, light), "a solid color is painted as it is")
     for (id, palette) in palettes {
-        for (ground, table) in [(LinkTones.Ground.reading, true), (.surface, true), (.wideOther, false), (.wideRequest, false), (.glass, false)] {
+        for (ground, table) in [(LinkTones.Ground.reading, true), (.surface, true), (.wideOther, false), (.glass, false)] {
             let color = LinkTones.color(on: ground, in: palette, table: table)
             for (under, painted) in zip(LinkTones.under(ground, palette, table: table), LinkTones.painted(ground, palette, table: table)) {
                 #expect(under != painted && ThemePalette.contrast(color, painted) >= 4.5, "\(id), \(ground): \(ThemePalette.contrast(color, painted))")

@@ -69,6 +69,17 @@ private final class HexColors: @unchecked Sendable {
         return tones
     }
 
+    private var requests: [ThemePalette: [Bool: RequestTones]] = [:]
+
+    func request(of palette: ThemePalette, reading: Bool) -> RequestTones {
+        lock.lock()
+        defer { lock.unlock() }
+        if let tones = requests[palette]?[reading] { return tones }
+        let tones = RequestTones(palette, reading: reading)
+        requests[palette, default: [:]][reading] = tones
+        return tones
+    }
+
     private struct Link: Hashable { let palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool }
     private var links: [Link: UIColor] = [:]
 
@@ -265,15 +276,14 @@ struct Theme: Hashable, Sendable {
 
     var background: Color { pair(\.background) }
     var surface: Color { pair(\.surface) }
-    var raised: Color { carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.raised) : reading(\.raised)) }
-    var sunken: Color { carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.sunken) : reading(\.sunken)) }
+    var raised: Color { asks ? request(\.box) : carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.raised) : reading(\.raised)) }
+    var sunken: Color { asks ? request(\.box) : carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.sunken) : reading(\.sunken)) }
     /// `code` on what has a ground of its own.
     private var inside: KeyPath<ReadingTones, String>? {
         switch stands {
         case .bubble: \.bubbleCode
         case .other: \.otherCode
-        case .request: \.requestCode
-        case .anywhere, .reading: nil
+        case .anywhere, .reading, .request: nil
         }
     }
     /// A control in a row of them, over what's read.
@@ -281,8 +291,14 @@ struct Theme: Hashable, Sendable {
     /// Your message, and another session's.
     var bubble: Color { stands == .anywhere ? raised : reading(\.bubble) }
     var other: Color { stands == .anywhere ? raised.opacity(0.45) : reading(\.other) }
-    /// The plum under whatever waits on your answer; nil: its tint over the surface (`DecisionGround`).
-    var request: Color? { stands == .anywhere ? nil : reading(\.request) }
+    /// Whether this is for what's inside a request's card, in a conversation or in a list.
+    private var asks: Bool { stands == .request || stands == .anywhere && lies == .request }
+    /// A tone of the card of whatever waits on your answer (`RequestTones`): a phone's conversation's, or a list's.
+    func request(_ key: KeyPath<RequestTones, String>) -> Color {
+        let reading = stands != .anywhere, tones = HexColors.shared.request(of:reading:)
+        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark, reading)[keyPath: key], light: tones(.light, reading)[keyPath: key])) }
+        return Color(uiColor: .cached(hex: tones(palette, reading)[keyPath: key]))
+    }
     private func reading(_ key: KeyPath<ReadingTones, String>) -> Color {
         let tones = HexColors.shared.reading(of:)
         if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark)[keyPath: key], light: tones(.light)[keyPath: key])) }
@@ -349,9 +365,9 @@ struct Theme: Hashable, Sendable {
     @MainActor var readingPage: Color { UIDevice.current.userInterfaceIdiom == .phone ? pair(\.reading) : surface }
     var text: Color { pair(\.text) }
     private var onACard: Bool { carded || rowed }
-    var text2: Color { stands == .bubble ? reading(\.words) : onACard ? cards(\.text2) : pair(\.text2) }
-    var muted: Color { carded && tagged ? cards(\.tagMuted) : onACard ? cards(\.muted) : pair(\.muted) }
-    var faint: Color { carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
+    var text2: Color { asks ? request(\.text2) : stands == .bubble ? reading(\.words) : onACard ? cards(\.text2) : pair(\.text2) }
+    var muted: Color { asks ? request(\.muted) : carded && tagged ? cards(\.tagMuted) : onACard ? cards(\.muted) : pair(\.muted) }
+    var faint: Color { asks ? request(\.faint) : carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
     /// A link among words, on what they stand on (`LinkTones`): the one place that decides it.

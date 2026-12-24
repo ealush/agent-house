@@ -30,7 +30,7 @@ import UIKit
                 (reading, .phone, .reading, Color(uiColor: UIColor(hex: palette.reading))),
                 (reading.inBubble, .phone, .bubble, reading.bubble), (plain.inBubble, .pad, .wideBubble, plain.bubble),
                 (reading.inOther, .phone, .other, reading.other), (plain.inOther, .pad, .wideOther, nil),
-                (reading.inRequest, .phone, .request, reading.request), (plain.inRequest, .pad, .wideRequest, nil),
+                (reading.inRequest, .phone, .request, reading.request(\.card)), (plain.inRequest, .pad, .wideRequest, plain.request(\.card)),
                 (plain.inBox, .phone, .box, plain.tile), (plain.inBox, .pad, .box, plain.tile),
                 (plain.onCard, .phone, .card, plain.cards(\.card)), (plain.onCard, .pad, .card, plain.cards(\.card)),
                 (plain.inField, .phone, .field, Color(uiColor: plain.uiPlatter)), (plain.inField, .pad, .field, Color(uiColor: plain.uiPlatter)),

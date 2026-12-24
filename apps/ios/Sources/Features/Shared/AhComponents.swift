@@ -140,7 +140,7 @@ extension View {
 
 extension View {
     /// The other answers beside the filled one. The system's bordered button; drawn here on the Mac,
-    /// whose own is a grey that goes muddy on the decision's plum.
+    /// whose own is a grey that hardly stands off a card.
     @ViewBuilder func ahQuiet() -> some View {
         #if targetEnvironment(macCatalyst)
         buttonStyle(MacQuietStyle())
@@ -748,24 +748,67 @@ extension ToolbarContent {
 
 extension View {
     /// A card of its own in a list, for the one kind of thing that gets one: a decision that waits
-    /// on you. Its own height, a gap from the next, the quiet tint of what needs you, no edge.
+    /// on you. Its own height, a gap from the next, a list's ground.
     func decisionCard() -> some View { modifier(DecisionCard()) }
 }
 
-/// The ground of whatever waits on your answer: one plum, solid, in the Inbox, in a session and over
-/// the terminal; in a phone's conversation lifted, to stand as far off it as off the Inbox's ground.
+/// The ground of whatever waits on your answer: a card like a list's own (`RequestTones`), in the Inbox, in a
+/// session and over the terminal. Among a phone's cards it's one of them; anywhere else it has a line round it.
 struct DecisionGround: View {
     let corner: CGFloat
+    /// Where its commands are, top to bottom: each a band from edge to edge.
+    var bands: [CGRect] = []
     @Environment(\.theme) private var theme
+    @Environment(\.inboxCards) private var cards
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        if let request = theme.request {
-            shape.fill(request)
-        } else {
-            shape.fill(theme.surface).overlay(shape.fill(theme.accentTint))
+        ZStack(alignment: .top) {
+            shape.fill(theme.request(\.card))
+            ForEach(Array(bands.enumerated()), id: \.offset) { _, band in
+                Rectangle().fill(theme.request(\.box)).frame(height: band.height).offset(y: band.minY)
+            }
+        }
+        .overlay {
+            if contrast == .increased || !cards {
+                shape.strokeBorder(theme.request(contrast == .increased ? \.strongLine : \.line), lineWidth: 1)
+            }
         }
     }
+}
+
+/// Where a command stands on its request's card, so the card can draw the band under it: from its own edge
+/// to edge, however far in the words start (a Mac's and an iPad's start further in than a phone's).
+struct RequestBands: PreferenceKey {
+    static let defaultValue: [Anchor<CGRect>] = []
+    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
+}
+
+extension View {
+    /// Says it's a command on a request's card.
+    func requestBand() -> some View { anchorPreference(key: RequestBands.self, value: .bounds) { [$0] } }
+
+    /// The card under what waits on your answer, with the bands of its commands.
+    func decisionGround(corner: CGFloat = Corner.card) -> some View {
+        backgroundPreferenceValue(RequestBands.self) { bands in
+            GeometryReader { card in DecisionGround(corner: corner, bands: bands.map { card[$0] }) }
+        }
+    }
+}
+
+/// By what a request wants: the round "?" that means it's yours to answer. With the filled answer, the only
+/// accent on its card.
+struct RequestMark: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Image(systemName: Self.symbol).foregroundStyle(theme.request(\.mark)).accessibilityHidden(true)
+    }
+
+    static let symbol = "questionmark.circle.fill"
+    /// The same, running in with a question's words.
+    @MainActor static func among(_ theme: Theme) -> Text { Text(Image(systemName: symbol)).foregroundStyle(theme.request(\.mark)) + Text("  ") }
 }
 
 /// The room over and under a decision's card in its list.
@@ -780,7 +823,6 @@ extension EnvironmentValues {
 
 private struct DecisionCard: ViewModifier {
     @Environment(\.theme) private var theme
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.decisionRoom) private var room
     @Environment(\.inboxCards) private var cards
 
@@ -788,18 +830,18 @@ private struct DecisionCard: ViewModifier {
         #if targetEnvironment(macCatalyst)
         EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
         #else
-        // On a phone, on the page's margin, which among cards is the section's. An iPad has room for the card to stand out by its own
-        // padding, so its mark and words are on the lines of the rows around it.
-        let side: CGFloat = cards || sizeClass == .regular ? 0 : 16
+        // On the page's margin, clear of the pane's edges and the sidebar's line; among cards that's the section's.
+        let side: CGFloat = cards ? 0 : 16
         return EdgeInsets(top: room.top, leading: side, bottom: room.bottom, trailing: side)
         #endif
     }
 
     func body(content: Content) -> some View {
         content
+            .environment(\.theme, theme.inRequest)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { DecisionGround(corner: Corner.card) }
+            .decisionGround()
             .listRowBackground(Color.clear)
             .listRowInsets(insets)
             .listRowSeparator(.hidden)
