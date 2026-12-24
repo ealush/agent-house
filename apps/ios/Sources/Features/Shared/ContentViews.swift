@@ -353,7 +353,7 @@ private struct ParagraphView: View {
                 let direction = Bidi.direction(inlines)
                 InlineText.text(inlines, theme: theme, direction: direction)
                     .foregroundStyle(ink ?? theme.text2)
-                    .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft)
+                    .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), colors: theme.mention, rightToLeft: direction == .rightToLeft)
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))
                     .textSelection(.enabled)
@@ -456,7 +456,7 @@ enum InlineText {
         let font = AhType.uiFont(style)
         /// Where a link goes, before its words (`LinkMark`).
         func lead(_ url: String) -> Text? {
-            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: MentionChip.isChip(url) ? theme.accent : theme.link, ink: theme.text) }
+            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: MentionChip.isChip(url) ? Color(uiColor: theme.mention.words) : theme.link, ink: theme.text) }
         }
         enum Part {
             case words(AttributedString)
@@ -607,9 +607,9 @@ enum InlineText {
             var a = attributed(text, theme: theme, style: style, isolating: isolating)
             if let target = URL(string: url) ?? URL(string: url.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "") {
                 a.link = target
-                a.foregroundColor = MentionChip.isChip(url) ? theme.accent : theme.link
+                a.foregroundColor = MentionChip.isChip(url) ? Color(uiColor: theme.mention.words) : theme.link
                 // An @file or #session chip reads as a chip.
-                if MentionChip.isChip(url) { a.backgroundColor = theme.accent.opacity(0.12) }
+                if MentionChip.isChip(url) { a.backgroundColor = Color(uiColor: theme.mention.fill) }
             }
             return a
         case .image:
@@ -708,7 +708,7 @@ private struct TableBlock: View {
         let direction = Bidi.direction(inlines)
         let font = AhType.uiFont(style)
         return InlineText.text(inlines, theme: theme.inTable, style: style, direction: direction)
-            .chips(InlineText.hasChips(inlines), font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft)
+            .chips(InlineText.hasChips(inlines), font: font, colors: theme.inTable.mention, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
     }
 

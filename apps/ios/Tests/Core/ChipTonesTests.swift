@@ -1,0 +1,72 @@
+import Foundation
+import Testing
+#if SWIFT_PACKAGE
+@testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
+
+// A chip's words read on its fill, whatever it stands on, in ah's palettes and in every theme.
+
+private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark), ("ah-light", .light)] + BuiltinPalette.all.map { ($0.id, $0.palette) }
+
+@Test func aChipReadsOnItsFillOnEveryGroundInEveryPalette() {
+    #expect(palettes.count == 17)
+    for (id, palette) in palettes {
+        for ground in LinkTones.Ground.allCases {
+            for table in [false, true] {
+                let chip = ChipTones(on: ground, in: palette, table: table)
+                let read = { (words: String, fill: Int) in
+                    LinkTones.under(ground, palette, table: table).map { ThemePalette.contrast(words, ThemePalette.mix($0, palette.accent, Double(fill) / 100)) }.min() ?? 0
+                }
+                let place = "\(id), \(ground)\(table ? ", in a table" : "")"
+                #expect(read(chip.words, chip.fill) >= 4.5, "\(place): \(read(chip.words, chip.fill))")
+                #expect((ChipTones.least...ChipTones.most).contains(chip.fill), "\(place)")
+                if chip.words == palette.accent {
+                    // No fainter than it must be.
+                    #expect(chip.fill == ChipTones.most || read(palette.accent, chip.fill + 1) < 4.5, "\(place): \(chip.fill)")
+                } else {
+                    // The words move only where the faintest fill isn't enough, and no further than that takes.
+                    #expect(chip.fill == ChipTones.least && read(palette.accent, chip.fill) < 4.5, "\(place)")
+                    let far = far(chip.words, palette)
+                    #expect(read(ThemePalette.mix(palette.accent, palette.text, Double(far - 1) / 100), chip.fill) < 4.5, "\(place): \(far)")
+                }
+            }
+        }
+    }
+}
+
+private func far(_ words: String, _ palette: ThemePalette) -> Int {
+    (0...100).first { ThemePalette.mix(palette.accent, palette.text, Double($0) / 100) == words } ?? 100
+}
+
+/// A Mac's composer is the system's glass: what it was drawn as over the page, off a Mac (macOS 27).
+@Test func aChipReadsOnTheGlassAsAMacDrawsIt() {
+    let drawn = ["ah-dark": "#343648", "ah-light": "#f0f0f0", "tokyo-night": "#2a2a35", "catppuccin-mocha": "#2c2c3c", "catppuccin-latte": "#e5e7ed", "nord": "#393f4c",
+                 "dracula": "#353642", "gruvbox-dark": "#303435", "gruvbox-light": "#f2e6c0", "solarized-dark": "#0d3743", "solarized-light": "#ede7d5", "one-dark": "#343941",
+                 "monokai": "#323330", "github-dark": "#151820", "rose-pine": "#333147", "everforest": "#384148", "kanagawa": "#2a2a34"]
+    for (id, palette) in palettes {
+        let chip = ChipTones(on: .glass, in: palette), read = ThemePalette.contrast(chip.words, ThemePalette.mix(drawn[id]!, palette.accent, Double(chip.fill) / 100))
+        #expect(read >= 4.5, "\(id): \(read)")
+        // What it's taken for is close to that.
+        let off = LinkTones.under(.glass, palette).map { ThemePalette.contrast($0, drawn[id]!) }.min()!
+        #expect(off < 1.12, "\(id): \(off)")
+    }
+}
+
+/// The web goes by the same rule on grounds of its own: these are the app's numbers.
+@Test func howStrongAChipsFillIs() {
+    /// "7": the fill; "2 w22": the least, and how far the words go.
+    func tones(_ id: String, _ ground: LinkTones.Ground, table: Bool = false) -> String {
+        let palette = palettes.first { $0.id == id }!.palette, chip = ChipTones(on: ground, in: palette, table: table)
+        return chip.words == palette.accent ? "\(chip.fill)" : "\(chip.fill) w\(far(chip.words, palette))"
+    }
+    for ground in LinkTones.Ground.allCases { for table in [false, true] { print("chips, \(ground)\(table ? ", in a table" : ""): \(palettes.map { "\($0.id) \(tones($0.id, ground, table: table))" }.joined(separator: ", "))") } }
+    let places: [LinkTones.Ground] = [.reading, .surface, .bubble, .wideBubble, .field, .glass]
+    #expect(places.map { tones("ah-dark", $0) } == ["12", "12", "2", "7", "7", "2 w9"])
+    #expect(places.map { tones("ah-light", $0) } == ["12", "12", "8", "11", "12", "8"])
+    #expect(places.map { tones("catppuccin-latte", $0) } == ["4", "2 w8", "2 w18", "2 w58", "2 w8", "2 w10"])
+    #expect(places.map { tones("gruvbox-light", $0) } == ["2 w23", "2 w30", "2 w32", "2 w36", "2 w30", "2 w32"])
+    #expect(places.map { tones("dracula", $0) } == ["12", "12", "2 w22", "2 w22", "2 w22", "4"])
+    #expect(places.map { tones("monokai", $0) } == ["12", "12", "12", "12", "12", "12"])
+}
