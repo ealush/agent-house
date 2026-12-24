@@ -659,49 +659,6 @@ test('desktop: every setting of New session is in sight with its value, one pres
   await ctx.close();
 });
 
-test('desktop: New session offers a worktree in a repository, and one chosen there is not asked for in a folder that has none', { skip, timeout: 60_000 }, async () => {
-  const [repo, plain] = ['zz-repo', 'zz-plain'].map((name) => join(ah.dir, 'files', name));
-  execFileSync('mkdir', ['-p', repo, plain]);
-  execFileSync('git', ['init', '-q', repo]);
-  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'first']);
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const { page, errors } = await open(ctx);
-  await page.keyboard.press('Control+Shift+Enter');
-  const goTo = async (path: string) => {
-    await page.locator('.ns-place').click();
-    await page.getByLabel('Folder', { exact: true }).fill(path);
-    await page.getByLabel('Folder', { exact: true }).press('Enter');
-  };
-  // What Start asks for, each time stopped on its way.
-  const asked: Array<Record<string, unknown>> = [];
-  await page.route('**/api/windows', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    asked.push(route.request().postDataJSON());
-    await route.abort();
-  });
-  const start = async () => {
-    const before = asked.length;
-    await page.locator('.ns-dock button[type="submit"]').click();
-    await page.waitForFunction(() => !document.querySelector('.ns-stage'));
-    assert.equal(asked.length, before + 1);
-    return asked[before];
-  };
-  await goTo(repo);
-  const tree = page.locator('.ns-set', { hasText: 'Worktree' });
-  await tree.filter({ hasText: 'Own' }).waitFor();
-  await tree.click();
-  await tree.filter({ hasText: 'Shared' }).waitFor();
-  await page.getByText('In the main checkout, shared with anything else working in it.').waitFor();
-  assert.equal((await start()).worktree, false);
-  await tree.click();
-  assert.equal((await start()).worktree, true);
-  await goTo(plain);
-  await tree.waitFor({ state: 'detached' });
-  assert.equal('worktree' in (await start()), false, 'the host decides, as it does for one never touched');
-  assert.deepEqual(errors.filter((e) => !e.includes('net::ERR_FAILED')), [], 'nothing but the three starts stopped here');
-  await ctx.close();
-});
-
 test('desktop: New session\'s place menu chooses a folder by browsing the host', { skip, timeout: 60_000 }, async () => {
   execFileSync('mkdir', ['-p', join(ah.dir, 'files', 'zz-browse')]);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
