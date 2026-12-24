@@ -102,7 +102,7 @@ const FAQ = [
   ['What does it cost?', `Nothing. Agent House is free and open source, under the <a href="${doc('LICENSE')}">MIT license</a>. You keep using the agent subscriptions you already pay for.`],
   ['Do I need new API keys?', `No. It runs the real command-line tools, signed in the way you already use them. Only voice and the AI reviewer need <a href="${doc('docs/configuration.md#ai-providers')}">a key of your own</a>.`],
   ['Which computer can it run on?', `A Linux computer or a Mac that stays on. You can reach it from any device with a browser. <a href="${doc('docs/install.md')}">What it needs</a>`],
-  ['Which agents work?', `The sixteen in the house above, any shell, and <a href="${doc('docs/agents.md#add-your-own')}">any other command-line agent you add</a>. All have a terminal view, and all but Crush and Qwen Code have a chat view too.`],
+  ['Which agents work?', `${RESIDENTS.map(([, name]) => name).join(', ')}, any shell, and <a href="${doc('docs/agents.md#add-your-own')}">any other command-line agent you add</a>. All have a terminal view, and all but Crush and Qwen Code have a chat view too.`],
   ['Will my iPhone tell me when an agent needs me?', `Yes. For alerts while it’s closed, add the web app to your Home Screen. The App Store app can alert you only while it’s open, because there is no Agent House server to send them through. <a href="${doc('docs/apps.md#notifications')}">Which client does what</a>`],
   ['What if my computer restarts?', 'Agent House starts again, and interrupted sessions come back by themselves.'],
 ];

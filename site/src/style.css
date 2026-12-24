@@ -234,7 +234,7 @@ footer p { font-size: 14px; color: #cbb0c4; max-width: 62em; }
   .lane { width: 112%; max-width: none; margin-left: -6%; }
   summary { font-size: 17px; }
   .ask { margin-top: -15%; }
-  .glass b { display: none; }
+  .glass b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .logo { width: 26px; height: 26px; }
   .house { margin-top: 12px; }
   pre { padding: 62px 16px 18px; font-size: 14px; }

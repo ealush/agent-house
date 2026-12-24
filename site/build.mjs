@@ -52,7 +52,9 @@ function clip(name, alt, cls = '') {
 }
 
 /** An agent's logo, inline. One-color marks are drawn white for dark grounds: here they take the text's color. */
+const logos = new Set();
 function logo(id) {
+  logos.add(id);
   if (id === 'vibe') return '<i class="logo" aria-hidden="true">V</i>';
   const svg = join(assets, `logos/${id}.svg`);
   if (!existsSync(svg)) return `<img class="logo" src="data:image/webp;base64,${readFileSync(join(assets, `logos/${id}.webp`)).toString('base64')}" width="32" height="32" alt="">`;
@@ -109,6 +111,7 @@ const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirect
 const files = walk(assets).filter((f) => !f.startsWith('logos/'));
 for (const f of used) if (!files.includes(f)) problems.push(`missing file: assets/${f}`);
 for (const f of files) if (!used.has(f)) problems.push(`unused file: assets/${f}`);
+for (const f of readdirSync(join(assets, 'logos'))) if (!logos.has(f.replace(/\.\w+$/, ''))) problems.push(`unused file: assets/logos/${f}`);
 
 // Links into this repository name a file, and a heading, that exist in this checkout.
 const slug = (h) => h.trim().toLowerCase().replace(/[`*]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-');
@@ -136,7 +139,8 @@ if (process.argv.includes('--serve')) {
   const types = { html: 'text/html; charset=utf-8', avif: 'image/avif', webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', mp4: 'video/mp4', xml: 'application/xml' };
   const port = Number(process.env.PORT ?? 4173);
   http.createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    let path;
+    try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end('Bad request'); return; }
     const name = path.replace(/^\/agent-house\/?/, '') || 'index.html';
     const file = join(dist, name);
     if (!path.startsWith('/agent-house') || !file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404).end('Not found'); return; }

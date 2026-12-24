@@ -49,10 +49,12 @@ card.addEventListener('click', (e) => {
 // Clips: play while on screen, unless the visitor asked for less motion or paused it.
 const narrow = matchMedia('(max-width: 700px)');
 const start = (btn) => {
+  const src = (narrow.matches && btn.dataset.small) || btn.dataset.clip;
   let v = $('video', btn.parentElement);
+  if (v && v.getAttribute('src') !== src) { v.classList.remove('ready'); v.src = src; v.addEventListener('playing', () => { v.classList.add('ready'); }, { once: true }); }
   if (!v) {
     v = document.createElement('video');
-    Object.assign(v, { muted: true, loop: true, playsInline: true, src: (narrow.matches && btn.dataset.small) || btn.dataset.clip });
+    Object.assign(v, { muted: true, loop: true, playsInline: true, src });
     v.setAttribute('aria-hidden', 'true');
     v.addEventListener('playing', () => { v.classList.add('ready'); }, { once: true });
     btn.before(v);
@@ -68,6 +70,9 @@ $$('.play').forEach((b) => {
   seen.observe(b);
   b.addEventListener('click', () => { if (b.classList.contains('on')) { b.dataset.paused = '1'; stop(b); } else { delete b.dataset.paused; start(b); } });
 });
+// The window crossed to the other layout, or the visitor now wants less motion.
+narrow.addEventListener('change', () => $$('.play').forEach((b) => { if (b.classList.contains('on')) start(b); else $('video', b.parentElement)?.classList.remove('ready'); }));
+still.addEventListener('change', () => { if (still.matches) $$('.play.on').forEach(stop); });
 
 // Tabs: click, or arrow keys, Home and End.
 const tabs = $$('[role=tab]');
