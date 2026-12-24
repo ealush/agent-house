@@ -267,8 +267,11 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
         let stage = try await Stage([("Working", ["a"]), ("Quiet", ["b", "c", "d"])])
         defer { stage.close() }
         stage.change("Quiet", to: [])
-        whole(try await stage.film(), cards: 1...2, "folding")
-        #expect(try stage.shot().cards.count == 1)
+        let folding = try await stage.film()
+        whole(folding, cards: 1...2, "folding")
+        // A film ends with ten pictures at rest.
+        let left = folding.suffix(10).filter { $0.cards.count != 1 }.count
+        #expect(left == 0, "folded up, the card is gone at once: still there in \(left) of 10")
         stage.change("Quiet", to: ["b", "c", "d"])
         whole(try await stage.film(), cards: 1...2, "unfolding")
         #expect(try stage.shot().heights == [60, 180])
