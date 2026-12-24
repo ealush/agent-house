@@ -35,13 +35,13 @@ const images = readdirSync(join(assets, 'img'));
 const srcset = (name) => images.map((f) => f.match(new RegExp(`^${name}-(\\d+)\\.avif$`))).filter(Boolean)
   .map((m) => [Number(m[1]), m[0]]).sort((a, b) => a[0] - b[0]).map(([w, f]) => `assets/img/${f} ${w}w`).join(', ');
 
-/** A picture: AVIF in several widths, a WebP for old browsers, and its phone version when there is one. */
-function shot(name, alt, { sizes = '(max-width: 1240px) 92vw, 1160px', cls = '', bare = false } = {}) {
+/** A picture: AVIF in several widths, a WebP for old browsers, and its phone version when there is one. `first` is for the one on screen at load. */
+function shot(name, alt, { sizes = '(max-width: 1240px) 92vw, 1160px', cls = '', first = false } = {}) {
   const [w, h] = webpSize(join(assets, `img/${name}.webp`));
   const small = images.includes(`${name}-s.webp`) ? webpSize(join(assets, `img/${name}-s.webp`)) : null;
   const narrow = small ? `<source media="(max-width: 700px)" type="image/avif" srcset="${srcset(`${name}-s`)}" sizes="92vw" width="${small[0]}" height="${small[1]}"><source media="(max-width: 700px)" srcset="assets/img/${name}-s.webp" width="${small[0]}" height="${small[1]}">` : '';
-  const picture = `<picture>${narrow}<source type="image/avif" srcset="${srcset(name)}" sizes="${sizes}"><img src="assets/img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async"></picture>`;
-  return bare ? `<div class="shot">${picture}</div>` : `<div class="shot ${cls}">${picture}</div>`;
+  const picture = `<picture>${narrow}<source type="image/avif" srcset="${srcset(name)}" sizes="${sizes}"><img src="assets/img/${name}.webp" width="${w}" height="${h}" alt="${alt}" ${first ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"'}></picture>`;
+  return `<div class="shot ${cls}">${picture}</div>`;
 }
 
 /** A silent clip: its last frame as a picture, which main.js covers with the video when it's on screen. */
@@ -86,10 +86,10 @@ const html = `<!doctype html>
 <title>${TITLE}</title>
 <meta name="description" content="${DESCRIPTION}">
 <link rel="canonical" href="${URL_BASE}">
-<meta name="theme-color" content="#2a0f33">
+<meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website"><meta property="og:url" content="${URL_BASE}"><meta property="og:site_name" content="Agent House">
 <meta property="og:title" content="${TITLE}"><meta property="og:description" content="${DESCRIPTION}">
-<meta property="og:image" content="${URL_BASE}assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A house at dusk with sixteen lit windows, one for each coding agent. One window is pink: that agent needs you.">
+<meta property="og:image" content="${URL_BASE}assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="One Inbox for all your coding agents: the Agent House Inbox on a computer and a phone.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="apple-itunes-app" content="app-id=6834570872">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">

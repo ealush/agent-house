@@ -9,7 +9,7 @@ node site/build.mjs --serve    # and serves it at http://127.0.0.1:4173/agent-ho
 
 | Path | What it is |
 |---|---|
-| `src/page.mjs` | All the words and drawings |
+| `src/page.mjs` | All the words |
 | `src/style.css`, `src/main.js` | Inlined into the page. It works without JavaScript |
 | `assets/` | Pictures, clips, fonts, agent logos |
 | `build.mjs` | Node only, no packages. Fails on a missing or unused file, a link to a page or heading that isn't in this repository, and install steps that differ from the main README |
