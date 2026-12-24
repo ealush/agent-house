@@ -1,0 +1,30 @@
+name: probe
+on:
+  push:
+    branches: ['chief/probe-*']
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: ./scripts/bootstrap.sh
+      - name: The app's unit tests on iOS 26
+        run: |
+          id=$(xcrun simctl list devices available --json | python3 -c 'import json,re,sys
+          for r,e in json.load(sys.stdin)["devices"].items():
+              if re.search(r"\.iOS-26", r):
+                  for d in e:
+                      if d["name"].startswith("iPhone"): print(d["udid"]); sys.exit()')
+          xcrun simctl bootstatus "$id" -b >/dev/null
+          xcodebuild test -project AgentHubNative.xcodeproj -scheme AgentHubNative -destination "platform=iOS Simulator,id=$id" -derivedDataPath DerivedData -skipPackagePluginValidation -only-testing:AgentHubNativeTests -resultBundlePath bar.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | grep -vE 'CHHaptic' | tail -n 1500
+          exit ${PIPESTATUS[0]}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: edges, path: /tmp/edge-*.png }

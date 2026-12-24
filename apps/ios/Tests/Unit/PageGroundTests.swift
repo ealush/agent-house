@@ -33,6 +33,12 @@ private func edge(of screen: some View, _ palette: ThemePalette) async throws ->
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try #require(CGContext(data: &column, width: 1, height: image.height, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: -2, y: 0, width: image.width, height: image.height))
+    let rows = (0..<image.height).map { String(format: "#%02x%02x%02x", column[4 * $0], column[4 * $0 + 1], column[4 * $0 + 2]) }
+    var start = 0; var said: [String] = []
+    for y in 1...rows.count where y == rows.count || rows[y] != rows[start] { said.append("\(start)-\(y - 1) \(rows[start])"); start = y }
+    let name = String(String(describing: type(of: screen)).prefix(16)) + "-" + palette.background.dropFirst()
+    print("EDGE", name, said.joined(separator: ", "))
+    try? UIImage(cgImage: image).pngData()?.write(to: URL(fileURLWithPath: "/tmp/edge-\(name.filter { $0.isLetter || $0.isNumber || $0 == "-" }).png"))
     return Set((0..<image.height).map { String(format: "#%02x%02x%02x", column[4 * $0], column[4 * $0 + 1], column[4 * $0 + 2]) })
 }
 
