@@ -122,8 +122,8 @@ struct ReviewBox: ViewModifier {
     var padding: CGFloat = 12
     @Environment(\.theme) private var theme
     func body(content: Content) -> some View {
-        if MacCheck.on { content } else {
-            content.padding(padding).background(theme.tile, in: RoundedRectangle(cornerRadius: padding, style: .continuous))
+        if MacCheck.on { content.environment(\.dropsDeadLinks, true) } else {
+            content.environment(\.dropsDeadLinks, true).environment(\.theme, theme.inBox).padding(padding).background(theme.tile, in: RoundedRectangle(cornerRadius: padding, style: .continuous))
         }
     }
 }

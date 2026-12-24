@@ -8,6 +8,8 @@ struct CardMark: UIViewRepresentable {
     let fill: Color
     /// Round the card, while the system asks for more contrast.
     let edge: Color?
+    /// What the cards lie on.
+    let page: Color
 
     func makeUIView(context: Context) -> CardMarkView { CardMarkView() }
 
@@ -15,6 +17,7 @@ struct CardMark: UIViewRepresentable {
         view.place = place
         view.fill = UIColor(fill)
         view.edge = edge.map { UIColor($0) }
+        view.page = UIColor(page)
         view.grounds?.setNeedsLayout()
     }
 }
@@ -23,8 +26,10 @@ final class CardMarkView: UIView {
     var place = CardPlace(0, of: 1, on: "")
     var fill = UIColor.clear
     var edge: UIColor?
+    var page = UIColor.clear
     fileprivate weak var grounds: CardGrounds?
     fileprivate weak var cell: UICollectionViewCell?
+    private var aside: NSKeyValueObservation?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -44,6 +49,10 @@ final class CardMarkView: UIView {
         guard let list = above as? UICollectionView else { return }
         grounds = CardGrounds.of(list)
         grounds?.add(self)
+        // A swipe moves the cell itself; the list tells no one.
+        aside = cell?.layer.observe(\.position) { [weak self] _, _ in
+            MainActor.assumeIsolated { if let self, let cell = self.cell { self.grounds?.moved(cell, page: self.page) } }
+        }
     }
 }
 
@@ -79,6 +88,8 @@ final class CardGrounds: UIView {
     private let cuts = NSHashTable<UICollectionViewCell>.weakObjects()
     private var size: NSKeyValueObservation?
     private var sweeping = false
+    /// The page beside a row that's swiped aside, over the row.
+    private var margins: [ObjectIdentifier: (cell: () -> UICollectionViewCell?, view: UIView)] = [:]
 
     static func of(_ list: UICollectionView) -> CardGrounds {
         if let own = list.subviews.lazy.compactMap({ $0 as? CardGrounds }).first { return own }
@@ -103,6 +114,43 @@ final class CardGrounds: UIView {
         UIView.performWithoutAnimation { settle() }
     }
 
+    // MARK: A row swiped aside
+
+    /// The list moves a swiped row as a whole, off its card and over the page. So a piece of the page lies
+    /// over it there, at rest while the row moves: the words end at the card's edge, however fast it goes.
+    /// It's only on the side the row leaves by; its actions are on the other.
+    fileprivate func moved(_ cell: UICollectionViewCell, page: UIColor) {
+        guard let list = superview, cell.superview === list else { return }
+        let id = ObjectIdentifier(cell), side = Self.side(cell.frame.width, in: list), aside = cell.frame.minX - side
+        guard abs(aside) > 0.5 else { return margins[id] == nil ? () : clear(id) }
+        let view = margins[id]?.view ?? UIView()
+        if margins[id] == nil {
+            view.isUserInteractionEnabled = false
+            view.accessibilityElementsHidden = true
+            view.layer.zPosition = 1
+            list.addSubview(view)
+            margins[id] = ({ [weak cell] in cell }, view)
+        }
+        UIView.performWithoutAnimation {
+            view.backgroundColor = page
+            view.frame = CGRect(x: aside < 0 ? 0 : list.bounds.width - side, y: cell.frame.minY, width: side, height: cell.frame.height)
+        }
+    }
+
+    /// The page's piece goes once its row is back in its place, or gone.
+    private func clear(_ id: ObjectIdentifier) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, let margin = margins[id] else { return }
+            if let list = superview, let cell = margin.cell(), cell.superview === list, !cell.isHidden {
+                let side = Self.side(cell.frame.width, in: list)
+                if abs(cell.frame.minX - side) > 0.5 { return }
+                if abs((cell.layer.presentation() ?? cell.layer).frame.minX - side) > 0.5 { return clear(id) }
+            }
+            margin.view.removeFromSuperview()
+            margins[id] = nil
+        }
+    }
+
     // MARK: Where each card belongs
 
     private func settle() {
@@ -116,6 +164,7 @@ final class CardGrounds: UIView {
             start = grounds.compactMapValues { $0.left == nil ? $0.view.frame : nil }
             DispatchQueue.main.async { [weak self] in self?.turning = false }
         }
+        margins.keys.forEach(clear)
         // One that no longer comes or goes: the list has it for another row, or has put it away.
         for cell in cuts.allObjects where cell.superview !== list || Self.newest([cell.layer], "opacity") == nil { uncut(cell) }
         let rows = marks.allObjects.filter { $0.cell?.superview === list && $0.window != nil }
@@ -147,7 +196,8 @@ final class CardGrounds: UIView {
             let items = Self.extent(on.map { ($0.path.item, $0.row.place.index, $0.row.place.count) }, of: list.numberOfItems(inSection: section), visible: visible[section] ?? [])
             guard let top = Self.frame(IndexPath(item: items.lowerBound, section: section), in: list),
                   let bottom = Self.frame(IndexPath(item: items.upperBound, section: section), in: list) else { continue }
-            let rect = CGRect(x: InboxView.cardSide, y: top.minY, width: list.bounds.width - 2 * InboxView.cardSide, height: bottom.maxY - top.minY)
+            // As wide as its rows, and where they are at rest: one may be swiped aside.
+            let rect = CGRect(x: Self.side(top.width, in: list), y: top.minY, width: top.width, height: bottom.maxY - top.minY)
             let lead = items.lowerBound > 0 ? list.cellForItem(at: IndexPath(item: items.lowerBound - 1, section: section)) : list.supplementaryView(forElementKind: heading, at: IndexPath(item: 0, section: section))
             shown[name] = (rect, lead, own.map(\.row))
         }
@@ -161,7 +211,7 @@ final class CardGrounds: UIView {
             // Rows from the group's other card, which the open request parts from this one.
             for row in card.rows {
                 guard let cell = row.cell, let old = before[ObjectIdentifier(cell)], let card = old.card, card.group == name.group, card != name else { continue }
-                from = from?.union(old.frame.insetBy(dx: InboxView.cardSide, dy: 0)) ?? old.frame.insetBy(dx: InboxView.cardSide, dy: 0)
+                from = from?.union(old.frame) ?? old.frame
             }
             from = from ?? Self.arrival(card.rect, rows: card.rows, lead: card.lead, before: before)
             move(view, from: from ?? card.rect, to: card.rect, spring)
@@ -226,6 +276,9 @@ final class CardGrounds: UIView {
         view.layer.opacity = 0
         Self.fade(view.layer, from: 1, to: lead == nil ? 0 : 1, spring)
     }
+
+    /// From the list's edge to a row as wide as this, at rest: the same on both sides.
+    private static func side(_ width: CGFloat, in list: UIView) -> CGFloat { (list.bounds.width - width) / 2 }
 
     private static func frame(_ path: IndexPath, in list: UICollectionView) -> CGRect? {
         list.collectionViewLayout.layoutAttributesForItem(at: path)?.frame

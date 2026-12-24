@@ -405,7 +405,7 @@ struct MacStackDetails: View {
                 }
                 if stack.planPath != nil {
                     part("Plan") {
-                        if let plan = model.plan?.text { MarkdownView(GitHubHTML.remembered(plan), compact: true) } else { ProgressView().controlSize(.small) }
+                        if let plan = model.plan?.text { MarkdownView(GitHubHTML.remembered(plan), compact: true).environment(\.dropsDeadLinks, true) } else { ProgressView().controlSize(.small) }
                     }
                 }
             }
