@@ -65,10 +65,15 @@ function sign(from: MessageFrom, body: string): string {
   return createHmac('sha256', key).update(said).update('\n\n').update(squash(body)).digest('base64url').slice(0, 22);
 }
 
+const written = (from: MessageFrom): MessageFrom => ({ ...from, ...Object.fromEntries(CARRIED.map((f) => [f, from[f] === undefined ? undefined : escape(String(from[f]))])) });
+
+/** Who a message is from, in one word: tells its words from the same ones of another (feed/landed.ts). */
+export const envelopeKey = (from: MessageFrom): string => sign(written(from), '');
+
 /** `body` in its tag, signed. `hints`: for the agent, on taking it, reading the session, answering it. */
 export function wrapMessage(from: MessageFrom, text: string, hints: Hints = {}): string {
   const body = defused(text);
-  const clean = { ...from, ...Object.fromEntries(CARRIED.map((f) => [f, from[f] === undefined ? undefined : escape(String(from[f]))])) } as MessageFrom;
+  const clean = written(from);
   const attrs = [
     ...CARRIED.filter((f) => clean[f]).map((f) => `${f}="${clean[f]}"`),
     ...HINTS.filter((h) => hints[h]).map((h) => `${h}="${escape(hints[h]!)}"`),

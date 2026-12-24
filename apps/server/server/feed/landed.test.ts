@@ -4,10 +4,18 @@ import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered, conversationHas, markConversation, linesFor } from './landed.ts';
+import { conversationAnswered as answered, findLanded, markConversation, linesFor, type ConversationMark, type Sought } from './landed.ts';
+import { linkHints } from '../sessionLinks.ts';
+import { wrapMessage } from '../envelope.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
 
 const user = (content: string) => JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n';
+
+const agentSays = (text: string) => JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } }) + '\n';
+
+const landing = async (mark: ConversationMark, file: string, text: string) => (await findLanded(file, [{ mark, text }]))[0].landed;
+const conversationHas = async (mark: ConversationMark, file: string, text: string) => (await landing(mark, file, text)) === 'yes';
+const conversationAnswered = (mark: ConversationMark, file: string, text: string) => answered(file, [{ mark, text }]);
 
 test('a message is found in a line transcript after the mark only, however its words are wrapped', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
@@ -20,7 +28,7 @@ test('a message is found in a line transcript after the mark only, however its w
     appendFileSync(file, user('The workspaces 1-9  isn’t "very"\nuseful\nsecond line'));
     assert.equal(await conversationHas(mark, file, said), true);
     assert.equal(await conversationHas(mark, file, 'before'), false, 'what came before the mark is not it');
-    assert.equal(await conversationHas({ ...mark, size: 1 << 30 }, file, said), true, 'a rewritten file: never typed twice');
+    assert.equal(await landing({ ...mark, size: 1 << 30 }, file, said), 'unsure', 'a rewritten file: nobody can tell, so never typed twice, nor said to be there');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -130,8 +138,10 @@ test('messages made from one template are told apart: one arriving is not the ot
     assert.equal(await conversationHas(mark, file, `${ask(801)}\nand merge it`), false, 'one that says more has not arrived');
     // A stop that hands a prompt back has both in one message (Send Now); a picture's token can sit right at the end.
     appendFileSync(file, user(`${ask(802)}\n\nStop and look at this[Image #1]`));
-    assert.equal(await conversationHas(mark, file, ask(802)), true);
-    assert.equal(await conversationHas(mark, file, 'Stop and look at this /tmp/shot.png'), true);
+    assert.equal(await conversationHas(mark, file, `${ask(802)}\n\nStop and look at this /tmp/shot.png`), true);
+    const both = await findLanded(file, [ask(802), 'Stop and look at this /tmp/shot.png'].map((text) => ({ mark, text })));
+    assert.deepEqual(both.map((l) => l.landed), ['yes', 'yes'], 'made of two ah typed: each of them');
+    assert.equal(await landing(mark, file, ask(802)), 'unsure', 'on its own, that turn says more than it');
     // Tags the feed takes out of what you pasted are no reason to type it again.
     appendFileSync(file, user('<pasted_content id="1">\nthe build log\n</pasted_content>\nwhat broke?'));
     assert.equal(await conversationHas(mark, file, '<pasted_content id="1">\nthe build log\n</pasted_content>\nwhat broke?'), true);
@@ -174,5 +184,149 @@ test('a message typed into a running turn has landed once Claude Code hands it t
     assert.equal(await conversationHas(mark, file, said), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A conversation to write turns to, marked where it ends now. */
+async function talk(adapter = 'claude') {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  const file = join(dir, 't.jsonl');
+  writeFileSync(file, user('before'));
+  const says = (...lines: string[]) => appendFileSync(file, lines.join(''));
+  const find = async (...sought: Array<string | Omit<Sought, 'mark'>>) => (await findLanded(file, sought.map((s) => ({ mark, ...(typeof s === 'string' ? { text: s } : s) })))).map((l) => l.landed);
+  const mark = await markConversation(adapter, file);
+  return { file, mark, says, find, end: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("another message that holds the whole text isn't it: not there for sure, nor missing for sure", async () => {
+  for (const said of ['Do not merge PR #801', 'merge PR #801 once the checks pass', 'Did you\nmerge PR #801\nyesterday?', 'merge PR #801 [Image #1]']) {
+    const { mark, file, says, find, end } = await talk();
+    try {
+      says(user(said), agentSays('OK'));
+      assert.deepEqual(await find('merge PR #801'), ['unsure'], said);
+      assert.equal(await conversationAnswered(mark, file, 'merge PR #801'), true, "can't be told: never typed twice");
+      assert.deepEqual(await find('merge PR #80'), ['no'], 'other words are no doubt');
+      // Its own turn, after that one.
+      says(user('merge PR #801'));
+      assert.deepEqual(await find('merge PR #801'), ['yes'], said);
+    } finally {
+      end();
+    }
+  }
+});
+
+test('one turn confirms one message: the same words sent twice need two', async () => {
+  const { file, mark, says, find, end } = await talk();
+  try {
+    says(user('run the tests'), agentSays('Green.'));
+    assert.deepEqual(await find('run the tests', 'run the tests'), ['yes', 'no']);
+    const [{ turn }] = await findLanded(file, [{ mark, text: 'run the tests' }]);
+    assert.deepEqual(await find({ text: 'run the tests', taken: [turn!] }), ['no'], 'that turn was the other one');
+    says(user('run the tests'));
+    assert.deepEqual(await find('run the tests', 'run the tests'), ['yes', 'yes']);
+    assert.deepEqual(await find({ text: 'run the tests', taken: [turn!] }), ['yes']);
+  } finally {
+    end();
+  }
+});
+
+test('messages an agent joined into one turn are each there, when all of it is what ah typed', async () => {
+  const { says, find, end } = await talk();
+  try {
+    says(user('check the logs\nthen the docs\n\ncheck the logs'));
+    assert.deepEqual(await find('then the docs', 'check the logs', 'check the logs'), ['yes', 'yes', 'yes']);
+    assert.deepEqual(await find('then the docs', { text: 'check the logs', times: 2 }), ['yes', 'yes'], 'one typed twice, both copies in it');
+    assert.deepEqual(await find('then the docs', 'check the logs'), ['unsure', 'unsure'], 'some of it is nothing ah typed');
+  } finally {
+    end();
+  }
+});
+
+test("what's put around a message on its way is no part of it, and who it's from is", async () => {
+  const chief = { kind: 'message', session: 'c', title: 'Chief <1>', role: 'chief' } as const;
+  const [ours, theirs] = [wrapMessage(chief, 'look at the logs'), wrapMessage({ ...chief, session: 'd' }, 'look at the logs')];
+  const linked = linkHints('go on from #ab12cd34', () => 'Fix the "queue"', 'ah');
+  const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } };
+  const midTurn = (prompt: unknown) => JSON.stringify({ type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' } } }) + '\n';
+  const cases: Array<[adapter: string, line: string, text: string, is?: string]> = [
+    ['claude', user('<pasted_content id="3">\nthe build log\n</pasted_content>\nwhat broke?'), 'the build log\nwhat broke?'],
+    ['claude', user('[Image #1] [Image #2] what is this'), '/up/a.png /up/b.jpg what is this'],
+    ['claude', user('compare [Image #1]with this[Image #2]'), "compare '/up/my shot.png' with this /up/b.png"],
+    ['claude', user('look at /up/a.png please'), 'look at /up/a.png please'],
+    ['claude', user('look at /up/other.png please'), 'look at /up/a.png please', 'unsure'],
+    // Claude Code 2.1.346 and later, a picture sent while it worked: blocks, not a string.
+    ['claude', midTurn([{ type: 'text', text: 'and this one [Image #8]' }, picture]), 'and this one /up/c.png'],
+    ['claude', midTurn([{ type: 'text', text: 'and this one' }, picture]), 'and this one /up/c.png'],
+    ['claude', user(linked), linked],
+    ['claude', user(ours), ours],
+    ['claude', user(ours), theirs, 'unsure'],
+    ['claude', user(ours), 'look at the logs', 'unsure'],
+    ['claude', user('ah\u00e9 l\u2019\u200bid\u00e9e'), 'ahe\u0301 l\u2019ide\u0301e'],
+    ['codex', JSON.stringify({ type: 'response_item', timestamp: new Date().toISOString(), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<image name=[Image #1]>' }, { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0KGgo=' }, { type: 'input_text', text: '</image>' }, { type: 'input_text', text: '[Image #1] what is this' }] } }) + '\n', '/up/a.png what is this'],
+    ['codex', JSON.stringify({ type: 'response_item', timestamp: new Date().toISOString(), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'then the docs' }] } }) + '\n', 'then the docs'],
+    ['grok', JSON.stringify({ type: 'user', content: [{ type: 'text', text: '<user_query>\nthen the docs\n</user_query>' }], prompt_index: 1 }) + '\n', 'then the docs'],
+    ['cursor', JSON.stringify({ role: 'user', message: { content: [{ type: 'text', text: '<user_query>\nthen the docs\n</user_query>' }] } }) + '\n', 'then the docs'],
+  ];
+  for (const [adapter, line, text, is = 'yes'] of cases) {
+    const { says, find, end } = await talk(adapter);
+    try {
+      says(line);
+      assert.deepEqual(await find(text), [is], `${adapter}: ${line}`);
+    } finally {
+      end();
+    }
+  }
+  const { says, find, end } = await talk();
+  try {
+    says(user(`${ours}\n${theirs}`));
+    assert.deepEqual(await find(theirs, ours), ['yes', 'yes'], "two sessions' messages in one turn");
+  } finally {
+    end();
+  }
+});
+
+test('a conversation too long to read past its mark: found at its start, else nobody can tell', async () => {
+  const { says, find, end } = await talk();
+  try {
+    says(user('start the migration'));
+    const filler = agentSays('x'.repeat(1 << 20));
+    for (let i = 0; i < 65; i++) says(filler);
+    says(user('and the docs'));
+    assert.deepEqual(await find('start the migration', 'and the docs'), ['yes', 'unsure']);
+  } finally {
+    end();
+  }
+});
+
+test('what nobody sees in a pasted text is no difference, on either side', async () => {
+  const pasted = '\u2060Shopping list\u2060\n\t\ufffc two\u200b pears\u200d, one co\u00adconut\ufeff\n\tand the bread';
+  const kept = 'Shopping list\n    \ufffc two pears, one coconut\n    and the bread';
+  for (const turn of [kept, kept.replace('\ufffc', ''), `<pasted_content id="9f">\n${kept}\n</pasted_content id="9f">`]) {
+    const { says, find, end } = await talk();
+    try {
+      says(user(turn));
+      assert.deepEqual(await find(pasted), ['yes'], turn);
+      assert.deepEqual(await find(kept), ['yes'], turn);
+    } finally {
+      end();
+    }
+  }
+});
+
+test('a turn that could be the message, changed on the way, is never "not there"', async () => {
+  const text = 'Look at \u201cSettings\u201d \u2192 Devices \u{1f527}, then say what\u2019s wrong.';
+  for (const [turn, is] of [
+    ['Look at "Settings" -> Devices , then say what\'s wrong', 'unsure'],
+    ['Look at \u201cSettings\u201d \u2192 Devices', 'unsure'],
+    ['Look at "Settings" -> Profile, then say what\'s wrong', 'no'],
+    ['Look at', 'no'],
+  ]) {
+    const { says, find, end } = await talk();
+    try {
+      says(user(turn));
+      assert.deepEqual(await find(text), [is], turn);
+    } finally {
+      end();
+    }
   }
 });
