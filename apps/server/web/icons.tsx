@@ -70,6 +70,7 @@ const PATHS: Record<string, string> = {
   stack: 'M12 3 3 7.5l9 4.5 9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z',
+  mail: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 7l8.5 6.5L20.5 7',
   reload: 'M20 12a8 8 0 1 1-2.34-5.66L20 8M20 3v5h-5',
   external: 'M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5',
   sparkle: 'M12 3c.7 5.3 3.7 8.3 9 9-5.3.7-8.3 3.7-9 9-.7-5.3-3.7-8.3-9-9 5.3-.7 8.3-3.7 9-9z',
@@ -115,11 +116,11 @@ const GITHUB_MARK =
   'M16 .4a16 16 0 0 0-5.06 31.18c.8.15 1.1-.35 1.1-.77s0-1.64 0-3c-4.45 1-5.39-1.89-5.39-1.89a4.2 4.2 0 0 0-1.8-2.32c-1.46-1 .11-1 .11-1a3.36 3.36 0 0 1 2.45 1.65 3.41 3.41 0 0 0 4.65 1.33 3.42 3.42 0 0 1 1-2.14c-3.55-.41-7.29-1.78-7.29-7.91a6.23 6.23 0 0 1 1.65-4.3A5.75 5.75 0 0 1 7.59 7S8.94 6.6 12 8.67a15.12 15.12 0 0 1 8 0C23.06 6.6 24.4 7 24.4 7a5.72 5.72 0 0 1 .16 4.23 6.19 6.19 0 0 1 1.65 4.3c0 6.14-3.75 7.5-7.31 7.89a3.81 3.81 0 0 1 1.09 3c0 2.14 0 3.86 0 4.39s.29.92 1.1.77A16 16 0 0 0 16 .4z';
 
 /**
- * The mark before a link's words, for where it goes (web/linkMarks.ts): GitHub's, a globe, or a
- * file on the host. Sized in em, so it's the size of the words it leads, in a heading as in a
+ * The mark before a link's words, for where it goes (web/linkMarks.ts): GitHub's, a globe, an
+ * envelope, or a file on the host. Sized in em, so it's the size of the words it leads, in a heading as in a
  * footnote.
  */
-export const LinkMarkIcon = memo(function LinkMarkIcon({ mark }: { mark: 'github' | 'globe' | 'file' | 'picture' }) {
+export const LinkMarkIcon = memo(function LinkMarkIcon({ mark }: { mark: 'github' | 'globe' | 'mail' | 'file' | 'picture' }) {
   return mark === 'github' ? (
     <svg className="link-mark" data-mark="github" viewBox="0 0 32 32" fill="currentColor" aria-hidden>
       <path fillRule="evenodd" d={GITHUB_MARK} />

@@ -8,6 +8,7 @@ import { SectionLabel } from '../PageHead.tsx';
 import { Popover } from '../ModelPicker.tsx';
 import { Icon } from '../icons.tsx';
 import { Markdown } from '../Markdown.tsx';
+import { webHref } from '../webHref.ts';
 import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
@@ -1189,7 +1190,7 @@ export function LayerView({
       {rev?.summary ? (
         <>
           {summarizing && <p className="hint">Writing it again…</p>}
-          <Markdown text={rev.summary} />
+          <Markdown text={rev.summary} resolveHref={webHref} />
         </>
       ) : summarizing ? (
         <p className="hint">Reading the layer for a briefing…</p>

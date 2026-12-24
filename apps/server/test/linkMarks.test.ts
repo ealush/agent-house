@@ -18,8 +18,12 @@ test('the rest of the web is a globe; not one that only names GitHub', () => {
   assert.equal(linkMark('https://github.com.evil.example/a'), 'globe');
 });
 
-test('mail, paths and anchors carry no mark', () => {
-  assert.equal(linkMark('mailto:a@b.c'), null);
+test('a mail address is an envelope', () => {
+  assert.equal(linkMark('mailto:a@b.c'), 'mail');
+  assert.equal(linkMark('MAILTO:a@b.c?subject=Hi'), 'mail');
+});
+
+test('paths and anchors carry no mark', () => {
   assert.equal(linkMark('/home/me/plan.md'), null);
   assert.equal(linkMark('#section'), null);
   assert.equal(linkMark(''), null);
