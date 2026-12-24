@@ -83,8 +83,10 @@ typed into an agent whose conversation ah reads (any with a chat view) is
 watched until that conversation shows it from the user; the next one waits
 behind it. One the agent settles without gets one more Enter; still not seen,
 it is shown as **not confirmed** (first in the queue, `unsent: true`, for a client
-that asks with `?unsent=1`), folded tray or not: "We couldn't confirm this was
-delivered. It may already be in the session." **Send again** looks in the
+that asks with `?unsent=1`), folded tray or not: "This may have arrived. Check the
+conversation before sending it again.", never that the agent didn't take it: ah can't
+know that. It's looked for again as ah starts, whenever the session settles, and once a
+minute while a turn runs. **Send again** looks in the
 conversation once more and lets it go if it's there; else it goes first in line
 (a turn that runs, or a question, isn't stopped for it), and what's left of the first
 one in the agent's box is taken out before it's typed. Cancel lets it go, out of

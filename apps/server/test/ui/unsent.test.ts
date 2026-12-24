@@ -88,7 +88,7 @@ test('a message the agent never took shows in the queue tray as not sent, on a p
       const row = page.locator('.queue-row.unsent');
       await row.waitFor();
       assert.equal(await row.locator('.queue-text').innerText(), said);
-      assert.equal((await row.locator('.queue-unsent').innerText()).trim(), "We couldn't confirm this was delivered. It may already be in the session.");
+      assert.equal((await row.locator('.queue-unsent').innerText()).trim(), 'This may have arrived. Check the conversation before sending it again.');
       assert.equal(await page.locator('.msg.user.pending').count(), 0, 'not a bubble in the conversation too');
       assert.doesNotMatch(await page.locator('.queue-tray').innerText(), /Sent one by one|Up next/, 'nothing is queued: no word of a queue');
       assert.ok(await row.getByRole('button', { name: 'Send again' }).isVisible());

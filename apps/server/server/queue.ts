@@ -22,7 +22,7 @@ export type QueueItem = {
   launchChange?: LaunchChange;
   /** Its id is its sender's (an idempotency id), not one ah made up: remembered once delivered. */
   named?: boolean;
-  /** Typed in, but the agent's conversation never showed it (QueueManager.unsent): not queued. */
+  /** Typed in, and its own turn isn't in the agent's conversation as ah reads it (QueueManager.unsent): not queued. It may have arrived all the same, so whoever shows it says that, never that the agent didn't take it. */
   unsent?: boolean;
   /** Times ah typed it again because its conversation never showed it: kept with it, across restarts. */
   retyped?: number;
@@ -186,6 +186,8 @@ class Deliveries {
 /** While a turn runs, how often and for how long its conversation is looked in for what started it. */
 const SEEN_EVERY_MS = 3000;
 const SEEN_FOR_MS = 60_000;
+/** While a turn runs, how often its conversation is looked in for what's shown as not confirmed. */
+const LOOK_AGAIN_MS = 60_000;
 
 /** A message shown as not sent: as it was typed, where its conversation was then, and the turns since that were others of ah's. */
 type NotSent = { item: QueueItem; mark: ConversationMark; taken?: number[] };
@@ -230,6 +232,8 @@ export class QueueManager {
   private stuck = new Map<string, number>();
   /** Items shown as not sent whose Send again is checking their conversation right now. */
   private resending = new Set<string>();
+  /** When a session's conversation was last looked in for what's shown as not confirmed. */
+  private lookedAgain = new Map<string, number>();
   private graceMs: number;
 
   constructor(registry: Registry, rt: QueueRuntime, opts: { confirmGraceMs?: number } = {}) {
@@ -582,10 +586,14 @@ export class QueueManager {
         w.unsent = this.unsent(w.uid).length;
       });
     }
-    // One shown as not sent that the conversation has now (sent by hand from the
-    // terminal, or with the next message) isn't one any more.
+    // One shown as not confirmed that the conversation has now (sent by hand from the
+    // terminal, or with the next message), or had all along by a rule ah has learnt since, isn't
+    // one any more. While it works its conversation grows by megabytes: looked in now and then.
     for (const w of windows) {
-      if (asked.has(w.uid) || !this.notSentOf(w.uid).length || w.status === 'busy') continue;
+      if (asked.has(w.uid) || !this.notSentOf(w.uid).length) continue;
+      const t = Date.now();
+      if (w.status === 'busy' && t - (this.lookedAgain.get(w.uid) ?? 0) < LOOK_AGAIN_MS) continue;
+      this.lookedAgain.set(w.uid, t);
       await this.find(w.uid, this.unconfirmed.get(w.uid));
       w.unsent = this.unsent(w.uid).length;
     }

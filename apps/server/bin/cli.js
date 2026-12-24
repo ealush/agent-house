@@ -2102,7 +2102,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const q = await call('GET', `/api/sessions/${uid}/queue${unsent ? '?unsent=1' : ''}`);
       if (json) return console.log(JSON.stringify(q, null, 2));
       if (!q.length) return console.log('queue empty');
-      for (const item of q) console.log(`${item.id}${item.unsent ? ' [unsent]' : ''}  ${item.text.split('\n')[0]}`);
+      for (const item of q) console.log(`${item.id}${item.unsent ? ' [unsent: may have arrived]' : ''}  ${item.text.split('\n')[0]}`);
       return;
     }
     case 'checkouts': {
