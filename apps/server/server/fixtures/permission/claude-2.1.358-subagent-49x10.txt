@@ -1,0 +1,10 @@
+ │ /home/me/code/billing/.git/info/note which is
+ │ a sensitive file.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+ ↓ 2. Yes, and always allow access to
+      /home/me/code/billing/.git/info from this
+      project
+ ↑ 9 more lines
+ tab to amend · ctrl+x ctrl+k t… · esc to cancel

@@ -40,6 +40,7 @@ import { confirms, conversationAnswered, conversationHas, markConversation, type
 import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
+import { asksLeave } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub } from './hosts/decision.ts';
@@ -1523,9 +1524,10 @@ export class Core {
       // dialog is not a question this text answers: the TUI drops the paste and takes the
       // Enter as its highlighted row, so the text would vanish and the row be chosen for
       // you. It waits in the queue and goes in once that's answered and the agent is at
-      // its prompt. (The dialog is answered with its own form: POST …/questions.)
+      // its prompt. (The dialog is answered with its own form: POST …/questions.) So does a
+      // permission request, its rows listed or not: a pane too short for them lists none.
       let held: SendResult['held'] =
-        w?.agent && w.status === 'waiting' ? (w.ask?.gate?.kind ?? (w.ask?.options?.length || w.ask?.kind === 'choice' ? 'picker' : undefined)) : undefined;
+        w?.agent && w.status === 'waiting' ? (w.ask?.gate?.kind ?? (w.ask?.options?.length || w.ask?.kind === 'choice' || asksLeave(w.ask) ? 'picker' : undefined)) : undefined;
       // One answer per question, from any device (answers.ts): a second answer to the one
       // just answered would land as a new turn nobody asked for, so it's refused, as a
       // second approve is. Text typed without Enter answers nothing and claims nothing.
@@ -2219,7 +2221,8 @@ export class Core {
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     const option = await this.withInput(uid, async () => {
-      await this.stillAsking(uid, prompt);
+      // Another session's yes is for the request its guardrail read, named or not.
+      await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
       const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
       const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
       const found = picker?.options.find((o) => o.key === key);
