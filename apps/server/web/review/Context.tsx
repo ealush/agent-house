@@ -198,8 +198,8 @@ export function ContextCard({
               </span>
             )}
             {g.updatedAt && (
-              <span className="faint">
-                {g.createdAt ? '· updated' : 'Updated'} <Time iso={g.updatedAt} />
+              <span className={g.createdAt ? 'then faint' : 'faint'}>
+                {g.createdAt ? 'updated' : 'Updated'} <Time iso={g.updatedAt} />
               </span>
             )}
             {g.draft && <span className="glance-pill warn">Draft</span>}
@@ -482,14 +482,12 @@ export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge, c
             <span>
               <b>{commenter(started.who)}</b> started it <Time iso={started.at} text={dayOf(started.at)} /> <span className="faint">({span(started.at)})</span>
             </span>
-            <span className="faint">·</span>
           </>
         )}
-        <span>
+        <span className={started ? 'then' : undefined}>
           {files} files <span className="add-n">+{add.toLocaleString()}</span> <span className="del-n">−{del.toLocaleString()}</span>
         </span>
-        <span className="faint">·</span>
-        <span>
+        <span className="then">
           {reviewed} of {stack.layers.length} reviewed
           {/* A phone's header has no room for it. */}
           {narrow && merged > 0 && `, ${merged} merged`}

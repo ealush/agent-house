@@ -1,5 +1,5 @@
-// A layer's files before its lines: grouped by folder, the biggest first, with what you've
-// marked viewed. The app's "What changed" and its Files menu; Viewed is GitHub's box, per
+// A layer's files before its lines, by folder, with what you've marked viewed: What changed the
+// biggest first, the Files menu in the diff's order. The app's "What changed" and its Files menu; Viewed is GitHub's box, per
 // layer at its head (a new revision starts over), kept while the tab lives.
 import { useState } from 'react';
 import type { FileDiff } from '../patch.ts';
@@ -19,6 +19,17 @@ export function groupFiles(files: FileDiff[]): Folder[] {
   return [...by]
     .map(([dir, fs]) => ({ dir, files: fs.toSorted((a, b) => size(b) - size(a)), size: fs.reduce((n, f) => n + size(f), 0) }))
     .toSorted((a, b) => b.size - a.size);
+}
+
+/** Files as the diff has them, under their folder's name each time it changes. */
+export function filesInOrder(files: FileDiff[]): { dir: string; files: FileDiff[] }[] {
+  const out: { dir: string; files: FileDiff[] }[] = [];
+  for (const f of files) {
+    const last = out.at(-1);
+    if (last?.dir === dirOf(f.path)) last.files.push(f);
+    else out.push({ dir: dirOf(f.path), files: [f] });
+  }
+  return out;
 }
 
 // ---------- Viewed: per stack, layer and head; in memory, and in this tab's sessionStorage
@@ -107,7 +118,7 @@ export function FileInventory({ files, viewed, onOpen }: { files: FileDiff[]; vi
   );
 }
 
-/** Above the diff: every file by folder, a pick away, with what you've viewed. */
+/** Above the diff: every file in its order there, a pick away, with what you've viewed. */
 export function FilesMenu({ files, viewed, onOpen }: { files: FileDiff[]; viewed: Set<string>; onOpen: (path: string) => void }) {
   if (files.length < 2) return null;
   return (
@@ -130,8 +141,8 @@ export function FilesMenu({ files, viewed, onOpen }: { files: FileDiff[]; viewed
     >
       {(close) => (
         <div className="review-menu files-menu" role="menu" aria-label="Files">
-          {groupFiles(files).map((d) => (
-            <div key={d.dir} role="group" aria-label={d.dir || 'The top of the repository'}>
+          {filesInOrder(files).map((d) => (
+            <div key={d.files[0].path} role="group" aria-label={d.dir || 'The top of the repository'}>
               <p className="inv-dir mono">{d.dir ? `${d.dir}/` : '(top)'}</p>
               {d.files.map((f) => (
                 <button key={f.path} type="button" role="menuitem" onClick={() => (close(), onOpen(f.path))}>

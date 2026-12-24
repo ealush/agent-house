@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Finding, Layer, ReviewApi, Verdict } from '../reviewApi.ts';
 import { askText, showError } from '../ask.tsx';
 import { age } from '../agents.ts';
@@ -91,6 +91,7 @@ export function FindingRow({
     if (note?.trim()) await set({ state: 'wontfix', note: note.trim() }, 'Waiving…');
   };
   const [resolving, setResolving] = useState(false);
+  const image = useCallback((src: string) => api.imageUrl(stackId, src), [api, stackId]);
   const saveEdit = async () => {
     const { title, body } = splitNote(editing ?? '');
     if (!title) return;
@@ -180,7 +181,7 @@ export function FindingRow({
       )}
       {editing === null && (open || f.state === 'proposed') && f.body && (
         <div className="finding-body">
-          <GitHubThread body={f.body} image={(src) => api.imageUrl(stackId, src)} />
+          <GitHubThread body={f.body} image={image} />
         </div>
       )}
       {(verdict?.evidence || (f.note && f.state !== 'open')) && (open || st?.tone === 'needs' || f.state === 'wontfix') && <p className="finding-note">{verdict?.evidence || f.note}</p>}
