@@ -53,6 +53,7 @@
     "movePrepare": 1,
     "moveAccepted": 1,
     "messageFrom": 2,
+    "trustOnce": 1,
     "replyUserAt": 1
   },
   "uploads": {
