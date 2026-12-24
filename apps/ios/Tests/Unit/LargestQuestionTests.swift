@@ -1,0 +1,87 @@
+#if !SWIFT_PACKAGE && canImport(UIKit)
+import SwiftUI
+import Testing
+import UIKit
+@testable import AgentHubNative
+
+// Questions at the largest text size, on a phone's width: waiting for you, and answered.
+// AH_CARD_SHOTS=<folder> (TEST_RUNNER_AH_CARD_SHOTS from xcodebuild) keeps the pictures.
+
+@MainActor
+private func drawn(_ view: some View, _ name: String, size type: DynamicTypeSize = .accessibility5, width: CGFloat = 366) -> CGSize {
+    let palette = ThemePalette.dark
+    let host = UIHostingController(rootView: view.frame(width: width).environment(\.theme, Theme(palette: palette, followsSystem: false)).environment(\.dynamicTypeSize, type))
+    host.safeAreaRegions = []
+    let size = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    if let folder = ProcessInfo.processInfo.environment["AH_CARD_SHOTS"], let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .dark
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = host
+        window.backgroundColor = UIColor(Theme(palette: palette, followsSystem: false).surface)
+        host.view.backgroundColor = .clear
+        window.makeKeyAndVisible()
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        try? image.pngData()?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+        window.isHidden = true
+    }
+    return size
+}
+
+@MainActor
+private func waiting(_ questions: [AskDTO.Question], picked: [[Int]]? = nil, typed: String? = nil) -> some View {
+    let form = QuestionForm(questions: questions, initial: picked), store = AskFormStore()
+    if let typed {
+        let model = store.model("typed") { QuestionFormModel(form: form) { _ in true } }
+        model.openOther(0)
+        model.form.setOther(0, text: typed)
+    }
+    return QuestionFormView(form: form, progress: nil, keys: AskKeyInput(), chat: { true }, terminal: {}, kept: typed.map { _ in (store, "typed") }) { _ in true }
+        .padding(16)
+        .background { DecisionGround(corner: Corner.card) }
+}
+
+private let stored = AskDTO.Question(question: "Where should sign-in sessions be stored?", header: "Storage", multiSelect: false, options: [
+    .init(label: "Postgres", description: "The main database; sessions survive deploys", checked: nil, preview: nil),
+    .init(label: "Signed cookies", description: "Nothing stored server-side; can’t revoke one", checked: nil, preview: nil),
+])
+private let events = AskDTO.Question(question: "Which events should the audit log keep?", header: "Audit log", multiSelect: true, options: [
+    .init(label: "Sign-ins", description: "Every successful and failed sign-in", checked: nil, preview: nil),
+    .init(label: "Role changes", description: nil, checked: nil, preview: nil),
+])
+
+/// A question the agent asked, answered: the step it leaves, open.
+@MainActor
+private func answered(described: String?) throws -> some View {
+    let option: (String) -> JSONValue = { label in .object(["label": .string(label)].merging(described.map { ["description": .string($0)] } ?? [:]) { a, _ in a }) }
+    let call = ToolCall(id: "q", name: "AskUserQuestion", args: ["questions": .array([.object(["question": .string(stored.question), "options": .array(["Postgres", "Signed cookies"].map(option))])])])
+    let result = ToolResult(callId: "q", text: "", isError: false, data: ["answers": .object([stored.question: .string("Postgres")])], images: nil, truncated: nil)
+    return ToolRowView(view: ToolPresentation(call: call, result: result))
+}
+
+@MainActor
+@Test func anAnsweredQuestionsOptionsReadAtTheLargestTextSize() throws {
+    // What an option means stands under its name there: beside it, both broke in the middle of a word.
+    let named = drawn(try answered(described: nil), "answered-names")
+    let short = drawn(try answered(described: "Fast"), "answered-short")
+    let whole = drawn(try answered(described: "The main database; sessions survive deploys"), "answered")
+    #expect(short.height > named.height + 60, "a line under each name: \(short.height), \(named.height)")
+    #expect([named, short, whole].allSatisfy { $0.width <= 366 })
+    // At the usual size they share a line.
+    #expect(abs(drawn(try answered(described: "Fast"), "answered-usual", size: .large).height - drawn(try answered(described: nil), "answered-names-usual", size: .large).height) < 1)
+}
+
+@MainActor
+@Test func aWaitingQuestionIsDrawnAtTheLargestTextSize() {
+    #expect(drawn(waiting([stored]), "waiting-one").width <= 366)
+    #expect(drawn(waiting([stored], typed: "In Redis"), "waiting-typed").width <= 366)
+    #expect(drawn(waiting([stored, events], picked: [[0], [0]]), "waiting-form").width <= 366)
+    #expect(drawn(waiting([stored, events], picked: [[0], [0]]), "waiting-form-usual", size: .large).width <= 366)
+    #expect(drawn(waiting([stored], typed: "In Redis"), "waiting-typed-usual", size: .large).width <= 366)
+}
+#endif

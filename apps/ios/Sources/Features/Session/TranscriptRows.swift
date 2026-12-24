@@ -808,6 +808,7 @@ struct ToolRowView: View {
 private struct ToolBodyView: View {
     let body_: ToolBody
     @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.hostFiles) private var hostFiles
 
     init(body: ToolBody) { body_ = body }
@@ -845,10 +846,21 @@ private struct ToolBodyView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(q.question).font(.ah(.callout).weight(.semibold))
                         ForEach(Array(q.choices.enumerated()), id: \.offset) { i, choice in
-                            HStack {
-                                Image(systemName: q.picked(choice) ? "checkmark.circle.fill" : "circle").foregroundStyle(q.picked(choice) ? theme.done : theme.faint)
-                                Text(choice)
-                                if let d = q.descriptions[i] { Text("— \(d)").foregroundStyle(theme.muted) }
+                            let picked = q.picked(choice)
+                            // Beside its name, an explanation leaves both a word's width at the largest sizes: under it there.
+                            let under = typeSize.isAccessibilitySize
+                            HStack(alignment: under ? .firstTextBaseline : .center) {
+                                Image(systemName: picked ? "checkmark.circle.fill" : "circle").foregroundStyle(picked ? theme.done : theme.faint)
+                                if under {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(choice)
+                                        if let d = q.descriptions[i] { Text(d).foregroundStyle(theme.muted) }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    Text(choice)
+                                    if let d = q.descriptions[i] { Text("— \(d)").foregroundStyle(theme.muted) }
+                                }
                             }
                             .font(.ah(.caption))
                         }
