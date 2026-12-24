@@ -45,7 +45,7 @@ private struct DiffPanel: View {
     @State var model: DiffModel
     let session: SessionModel
     let scene: SceneModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var commenting: (file: String, line: DiffLine)?
     /// Where the line being commented on sits, so it stays lit while you write.
     @State private var commentingAt: (file: Int, line: Int)?
@@ -758,7 +758,7 @@ private struct ChatPanel: View {
 private struct PastChatsView: View {
     let api: APIClient
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var query = ""
     @State private var chats: [ChatSummary] = []
     @State private var error: String?
@@ -855,7 +855,7 @@ private struct PastChatView: View {
 
 private struct QueuePanel: View {
     let session: SessionModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var confirmRemoveAll = false
 
     var body: some View {
@@ -1553,7 +1553,7 @@ private struct PreviewWebView: UIViewRepresentable {
 private struct StackPanel: View {
     let session: SessionModel
     let scene: SceneModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var stack: SessionStack?
     @State private var error: String?
     @State private var starting = false

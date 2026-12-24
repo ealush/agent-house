@@ -385,7 +385,7 @@ struct NoticesSection: View {
     let model: JobsModel
     /// Opens the session a notice is from; nil when it isn't running.
     let open: (String) -> (() -> Void)?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         Section {
@@ -432,7 +432,7 @@ struct JobDetailView: View {
     let hub: HubStore
     let edit: (JobDTO) -> Void
     let cancel: (JobDTO) -> Void
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         List {
@@ -568,7 +568,9 @@ struct JobEditor: View {
     /// What's seldom changed: closed until you open it.
     @State private var showsOptions = false
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -627,7 +629,7 @@ struct JobEditor: View {
             .edgeBar(.bottom) {
                 if thumb || missing != nil {
                     VStack(spacing: 8) {
-                        if let missing { Text(missing).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                        if let missing { Text(missing).font(.ah(.caption)).foregroundStyle(page.muted) }
                         // Under the thumb on a phone, across it.
                         if thumb {
                             saveButton

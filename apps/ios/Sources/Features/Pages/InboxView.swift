@@ -12,7 +12,7 @@ struct InboxView: View {
     /// Where the search field is on screen (a list's rows don't see its named spaces), so a tap
     /// anywhere else folds the keyboard. Held on `InboxScrolled` (non-observable), not `@State`:
     /// it changes on every frame of a scroll while the search row moves.
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     /// "Focus the session list" (⌃⇧0) on a phone, whose session list this is.
@@ -2082,7 +2082,9 @@ struct SearchResults: View {
     @Bindable var model: SearchModel
     /// The Inbox's one project, when its chevron chose one: the lists keep to it too.
     var project: InboxProject? = nil
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
     /// "You" / "Agent" beside an excerpt, as wide as the text size makes them.
     @ScaledMetric(relativeTo: .caption2) private var speakerWidth: CGFloat = 38
     /// The whole of History under what's typed, not only its first rows.
@@ -2297,7 +2299,7 @@ struct SearchResults: View {
             Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold))
         }
         .font(Font.ah(MacCheck.on ? .callout : .footnote).weight(.rests))
-        .foregroundStyle(on ? (MacCheck.on ? theme.text : theme.accent) : theme.text2)
+        .foregroundStyle(on ? (MacCheck.on ? theme.text : theme.accent) : page.text2)
         .padding(.horizontal, MacCheck.on ? 10 : 12)
         .frame(minHeight: MacCheck.on ? 28 : 32)
         .modifier(MacChipGround(on: on))

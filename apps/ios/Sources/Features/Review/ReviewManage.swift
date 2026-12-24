@@ -8,7 +8,7 @@ struct StackManageSheet: View {
     /// For Copy Link and Share Link (none where a sheet has no scene to say it copied).
     var scene: SceneModel? = nil
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var title: String
     @State private var planPath: String
     @State private var owners: [OwnerSuggestion] = []

@@ -464,6 +464,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   box to write in), it reads on it painted one step nearer the link as well, as a chip's words do.
 - **Grey words in the app** are the web's (`greyTone`): a theme's own grey, moved toward its text's color only as far as
   4.5:1 takes on the background and on the surface (`GreyTones`, where a theme's palette is made).
+  A list's card on a phone is lighter than a dark theme's page, so the words on it have greys of their own, as far as the card
+  takes (`CardTones`; a row gets them from `ahRow`, a page that writes its rows itself takes `\.theme.inRow`).
+  Words on a tag there have theirs, measured on the tag (`inTag`), so the card's stay calm. The Mac has no cards.
 - **A chip in the app** (@file, #session, a pull request) goes by the web's rule: filled with 12 percent of the
   accent, or less, down to 2, as far as its words need to read at 4.5:1 on what it stands on, as painted (a step
   of color off what the fill works out to); only where 2 is still too much do they move, as a link's do

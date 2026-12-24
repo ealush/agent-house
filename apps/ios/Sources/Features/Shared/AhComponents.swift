@@ -111,7 +111,8 @@ private struct TabTitleWord: ViewModifier {
 struct AhSectionHeader: View {
     let title: String
     var count: Int? = nil
-    @Environment(\.theme) private var theme
+    /// It stands over the card, though `ahRow` on a whole section reaches it too.
+    @Environment(\.theme.onPage) private var theme
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -533,6 +534,7 @@ private struct AhRowGround: ViewModifier {
                 .listRowSeparatorTint(theme.line)
         } else if on {
             content
+                .environment(\.theme, theme.inRow)
                 #if targetEnvironment(macCatalyst)
                 // The Mac's own inset is 4 pt: two lines touched the card's edge.
                 .listRowInsets(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14))

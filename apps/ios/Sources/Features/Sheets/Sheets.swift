@@ -67,7 +67,7 @@ struct SceneSheet: View {
 struct NewSessionSheet: View {
     let scene: SceneModel
     let context: SceneModel.NewSessionContext
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var host: String?
     /// The joined machine it starts on, by id (docs/spec/20-one-house.md); nil: the host itself.
     @State private var machine: String?
@@ -652,7 +652,7 @@ struct ForksSheet: View {
     let session: SessionModel
     @State private var changed: [String: Int] = [:]
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var lines: [ForkFamily.Line] {
         guard let row = session.row else { return [] }
@@ -920,7 +920,7 @@ struct SendToSheet: View {
     @State private var target: String?
     @State private var busy = false
     @State private var error: String?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var others: [SessionRow] { (scene.hub?.rows ?? []).filter { $0.key != session.key } }
     /// Never a shell by default: a reply's lines would run as commands.
@@ -1010,7 +1010,7 @@ struct BranchSheet: View {
     let session: SessionModel
     @State private var model: DiffModel
     @State private var query = ""
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     init(scene: SceneModel, session: SessionModel) {
         self.scene = scene
@@ -1133,7 +1133,9 @@ struct WorktreesView: View {
     @State private var removing: (tree: WorktreeInfo, machine: String?)?
     @State private var confirmingBulk = false
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
 
     var body: some View {
         NavigationStack {
@@ -1169,7 +1171,7 @@ struct WorktreesView: View {
                         heading("Not in use")
                     } footer: {
                         Text("Removing a worktree deletes its checkout; its branch is kept.")
-                            .font(MacCheck.on ? .ah(.caption) : .ah(.footnote)).foregroundStyle(theme.muted)
+                            .font(MacCheck.on ? .ah(.caption) : .ah(.footnote)).foregroundStyle(page.muted)
                     }
                 }
                 }
@@ -1416,7 +1418,7 @@ struct LaunchPickerSheet: View {
     let scene: SceneModel
     let session: SessionModel
     let setting: LaunchState.Setting
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         let launch = session.launch

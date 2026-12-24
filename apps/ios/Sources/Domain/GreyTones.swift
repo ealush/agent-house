@@ -5,8 +5,12 @@ import Foundation
 /// comment's in code, too faint for a time or a label. The web's rule (`greyTone`), and its colors.
 enum GreyTones {
     static func grey(_ own: String, background: String, surface: String, text: String) -> String {
-        // The harder of the two; what reads there reads on the other.
-        let under = ThemePalette.contrast(own, background) < ThemePalette.contrast(own, surface) ? background : surface
+        grey(own, on: [background, surface], text: text)
+    }
+
+    static func grey(_ own: String, on grounds: [String], text: String) -> String {
+        // The hardest of them; what reads there reads on the others.
+        guard let under = grounds.min(by: { ThemePalette.contrast(own, $0) < ThemePalette.contrast(own, $1) }) else { return own }
         guard ThemePalette.contrast(own, under) < LinkTones.read else { return own }
         return (1...100).lazy.map { ThemePalette.mix(own, text, Double($0) / 100) }.first { ThemePalette.contrast($0, under) >= LinkTones.read } ?? text
     }

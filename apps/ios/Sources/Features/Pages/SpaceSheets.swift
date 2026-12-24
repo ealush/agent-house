@@ -360,7 +360,7 @@ struct SpaceSettingsSheet: View {
 /// Settings → Spaces: the Spaces folder, the plain Spaces, and removed ones to restore.
 struct SpacesSection: View {
     @State var model: SpacesSettings
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         AhForm {

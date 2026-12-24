@@ -39,7 +39,7 @@ private struct PortableContinue: View {
     @State var model: ContinueModel
     @State private var customModel = ""
     @State private var readRecord = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         NavigationStack {

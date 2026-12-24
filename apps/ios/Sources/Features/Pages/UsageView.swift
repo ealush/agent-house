@@ -12,7 +12,7 @@ struct UsageView: View {
     @State private var picked: Date?
     @State private var sharing: URL?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -364,7 +364,7 @@ private struct UsageTile: View {
     let value: String
     let hint: String
     var estimate = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         #if targetEnvironment(macCatalyst)
@@ -415,7 +415,7 @@ struct SessionUsageSheet: View {
     let scene: SceneModel
     let session: SessionModel
     @State private var model: SessionUsageModel?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         NavigationStack {

@@ -44,7 +44,7 @@ enum CommitGlyph {
 struct SessionCommitsSheet: View {
     let session: SessionModel
     let scene: SceneModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     /// The commit whose review is being started, or the branch whose pull request is being opened.
     @State private var starting: String?
     @State private var opening: String?
