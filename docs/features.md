@@ -5,7 +5,7 @@ What Agent House does, one part at a time. For exact behavior, see the [product 
 **On this page:** [Inbox](#inbox) · [Sessions](#sessions) · [Continuity](#continuity) ·
 [Workspace](#workspace) · [Files, diff and preview](#files-diff-and-preview) · [Checkouts](#checkouts) ·
 [Review](#review) · [Jobs](#jobs) · [Recovery](#recovery) · [Usage](#usage) · [Spaces](#spaces) ·
-[Agents working together](#agents-working-together) · [Another agent](#continue-in-another-agent) ·
+[Chief of Staff](#chief-of-staff) · [Agents working together](#agents-working-together) · [Another agent](#continue-in-another-agent) ·
 [Several computers](#several-computers) · [Notes](#notes) · [Voice](#voice) ·
 [Notifications](#notifications) · [Appearance](#appearance)
 
@@ -57,10 +57,13 @@ A session is an agent, or a plain shell, running in tmux on your computer.
 
 ## Files, diff and preview
 
-- **Files.** Browse, upload, download and preview. Insert a path into your message.
+- **Files.** Browse the session's folder, upload, download, and open pictures, documents, video and code.
+  Insert a path into your message.
 - **Diff.** See uncommitted changes. Click a line to send the agent a comment about it.
 - **Preview.** Open the session's dev server on any of your devices, with live reload. It uses the same
   sign-in, on an address of its own.
+
+![A chat with an agent beside a live preview of the page it's building](images/preview.webp)
 
 Agent House reads and writes only the [folders you allow](configuration.md#files).
 
@@ -119,17 +122,50 @@ Everything is read from the agents' own files on your computer. Export it as CSV
 
 ## Spaces
 
-A Space groups sessions from any number of projects. It's a folder with shared preferences
-(`AGENTS.md`), memory and files that every agent in it can read. Use one for each client, product or
-interest.
+A Space groups sessions from any number of projects. Use one for each client, product or interest.
+
+It's a folder on your computer, `~/spaces/<name>`, that every agent in the Space can read:
+
+| In it | What it's for |
+|---|---|
+| `AGENTS.md` | preferences: how you want work done here |
+| `memory/` | what agents learned and should remember |
+| `artifacts/` | files they made for you |
+
+- **Make one** with **+** beside Spaces in the sidebar, or `ah space new <name>`.
+- **Attach a project**, and every session started in it joins the Space. You can also move any session in by
+  hand.
+- A Space's page has its sessions, notes, files, memory and preferences.
+- Removing a Space can be undone.
+
+## Chief of Staff
+
+A Chief of Staff is an agent that runs a Space for you. Tell it what you want in one message. It can:
+
+- start other agents, on any of your [computers](#several-computers), and give each its part;
+- follow them, answer routine questions and pass results along;
+- leave to you what only you should decide, such as anything destructive.
+
+Its workers show under it, and you can open and talk to any of them yourself. Workers can report to the Chief
+but can't control it.
+
+Start one from the Space's page with **Start Chief of Staff**, or with `ah space chief <space>`. It can be
+almost any agent you have.
+
+![A Chief of Staff splits a task between three sessions on two computers, and passes on a message from one](images/chief.gif)
 
 ## Agents working together
 
-Agents in a session can use `ah` too. They can start other sessions, message them, wait for them, share a
-task list and ask you a question that lands in your Inbox.
+Sessions can work with each other with or without a Chief, whatever agent each one runs:
 
-A Space can have a **Chief of Staff**: one agent that hands out work, watches it and reports back to you.
-Messages agents send each other are marked with who sent them, so they never look like yours.
+- **Start** another session and give it a task.
+- **Message** it. A busy session gets the message when it's free. Mail waits until it's read.
+- **Wait** for it, and read its answer.
+- **Share** a task list.
+- **Ask you** something. The question lands in your Inbox.
+
+A message from another session carries its sender's name, so it never looks like yours. You can send one
+yourself with **Send to…** in a session's menu.
 
 See [Let agents drive agents](cli.md#let-agents-drive-agents).
 
@@ -149,7 +185,17 @@ There are two ways to use Agent House on more than one computer:
 | **Set up** | `ah hosts pair` on the main one, then `ah join <address> <code>` on the other | set [`peers`](configuration.md#peers) |
 | **Best for** | sending work to a bigger or different computer | computers that also work alone |
 
-A session can move to another computer and carry on there: `ah move`, or **Move to another machine** in the session's menu.
+With one House, you pick the computer in **New session**, and every session shows in the same Inbox. Sessions
+on different computers can message each other, and one Chief can run them all.
+
+### Move a session
+
+A session can stop on one computer and go on in the same conversation on another: **Move to Another Machine…**
+in its menu, or `ah move <session> --to <computer>`. You first see what will happen.
+
+- In one House, this works for Claude Code, Codex and Muse.
+- The conversation moves. Uncommitted changes stay behind, so commit them first.
+- If the project isn't there yet, Agent House can clone it.
 
 ## Notes
 

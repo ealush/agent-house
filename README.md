@@ -41,9 +41,24 @@ your computer, with the accounts and settings you already have.
 - **Sessions that don't die.** They live in [tmux](https://github.com/tmux/tmux). Close the laptop, lose
   the connection or restart Agent House, and they keep running.
 - **Agents that don't collide.** In a git project, each new session gets its own branch and folder.
+- **Agents that work together.** They can start, message and wait for each other, or work under one that
+  runs the show.
 - **Your subscriptions.** Agent House drives the real command-line tools. It never resells tokens.
 - **Private by design.** No account, no cloud, no tracking. Your devices connect over your own
   [Tailscale](https://tailscale.com) network and sign in with a passkey.
+
+## A team of agents, with a Chief of Staff
+
+<p align="center">
+  <img src="docs/images/chief.gif" width="100%" alt="You ask the Chief of Staff to ship saved searches. It starts three sessions: Claude Code and Codex on one computer, and Claude Code on another. One worker messages back that the API is ready, and the Chief tells the next one to start.">
+</p>
+
+- **[Spaces](docs/features.md#spaces)** group sessions from any number of projects, with shared instructions,
+  memory and files.
+- **[A Chief of Staff](docs/features.md#chief-of-staff)** runs a Space. Tell it what you want. It starts the
+  other agents, hands out the work, follows it and reports back.
+- **[Sessions talk to each other](docs/features.md#agents-working-together).** Claude Code can message Codex,
+  even on another computer. You always see who said what.
 
 ## Features
 
@@ -73,6 +88,45 @@ live session, and nothing restarts.
 
 </td>
 <td width="50%"><img src="docs/images/steer.gif" width="100%" alt="In a chat: pressing a suggested reply. The agent reads a file, makes two edits, runs the tests and reports the result."></td>
+</tr>
+<tr>
+<td width="50%">
+
+### Files and live preview
+
+Browse a session's files, upload and download, and open pictures and documents. Preview the site your agent
+is building from any device, with live reload.
+
+[Docs →](docs/features.md#files-diff-and-preview)
+
+</td>
+<td width="50%"><img src="docs/images/close-files.webp" width="100%" alt="Two side panels: a project's files, and a live preview of the page the agent is building."></td>
+</tr>
+<tr>
+<td width="50%">
+
+### All your computers, one Inbox
+
+Join another Linux computer or Mac, and pick where each session runs. Move a session to another computer and
+it goes on in the same conversation.
+
+[Docs →](docs/features.md#several-computers)
+
+</td>
+<td width="50%"><img src="docs/images/close-machines.webp" width="100%" alt="New session: a row of agents, a project, and a menu to pick which of two computers it runs on."></td>
+</tr>
+<tr>
+<td width="50%">
+
+### Switch agents mid-conversation
+
+Hit a limit in Claude Code? Continue in Codex, or most other agents. You see what carries over first, and the
+original stays as it was.
+
+[Docs →](docs/features.md#continue-in-another-agent)
+
+</td>
+<td width="50%"><img src="docs/images/close-continue.webp" width="100%" alt="Continue in Codex: what carries over from the Claude Code conversation, with a choice of model and effort."></td>
 </tr>
 <tr>
 <td width="50%">
@@ -127,11 +181,8 @@ Tokens and estimated cost by model, provider and day, and how close you are to y
 </tr>
 </table>
 
-**And also:** [several computers in one Inbox](docs/features.md#several-computers),
-[agents that manage other agents](docs/features.md#agents-working-together),
-[continuing after usage limits](docs/features.md#recovery),
-[moving a conversation to another agent](docs/features.md#continue-in-another-agent),
-[voice](docs/features.md#voice) and a [CLI](docs/cli.md).
+**And also:** [continuing after usage limits](docs/features.md#recovery), [undoing a turn](docs/features.md#sessions),
+[notes](docs/features.md#notes), [voice](docs/features.md#voice) and a [CLI](docs/cli.md) for all of it.
 
 ## Install
 
