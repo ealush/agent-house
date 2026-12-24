@@ -9,14 +9,10 @@ import { startAh, cleanup, http, until } from './helpers.ts';
 const fixture = fileURLToPath(new URL('./fixtures/move-picker.js', import.meta.url));
 const preset = { id: 'mover', name: 'Mover', command: `exec ${process.execPath} ${fixture}`, match: '^node$', trust: { pattern: 'Trust this folder\\? Codex can', accept: '^Trust and continue' } };
 
-test('an option whose key only moves the cursor is picked: a trust accepted at launch, and one chosen from the app', async () => {
+test('an option whose key only moves the cursor is picked: a trust chosen from the app, and one accepted at launch', async () => {
   const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [preset] });
   try {
     const screen = (id: string) => ah.tmux('capture-pane', '-p', '-J', '-t', id);
-    // Started trusting its folder: ah accepts the prompt itself.
-    const auto = (await http(ah, 'POST', '/api/windows', { body: { preset: 'mover', cwd: `${ah.dir}/files`, trust: true } })).json();
-    await until(() => screen(auto.id).includes('TRUSTED'), 20000, 'trusted at launch');
-
     // Chosen from the app.
     const asked = (await http(ah, 'POST', '/api/windows', { body: { preset: 'mover', cwd: `${ah.dir}/files` } })).json();
     const view = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === asked.uid);
@@ -24,6 +20,10 @@ test('an option whose key only moves the cursor is picked: a trust accepted at l
     const chose = await http(ah, 'POST', `/api/sessions/${asked.uid}/choose`, { body: { key: '1' } });
     assert.equal(chose.status, 200, chose.body);
     await until(() => screen(asked.id).includes('TRUSTED'), 10000, 'trusted from the app');
+
+    // Started trusting its folder, which you have now: ah accepts the prompt itself.
+    const auto = (await http(ah, 'POST', '/api/windows', { body: { preset: 'mover', cwd: `${ah.dir}/files`, trust: true } })).json();
+    await until(() => screen(auto.id).includes('TRUSTED'), 20000, 'trusted at launch');
   } finally {
     await cleanup(ah);
   }

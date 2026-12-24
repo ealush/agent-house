@@ -88,6 +88,12 @@ async function start(page: Page) {
   await page.waitForFunction(() => /^#[\w-]{6,}$/.test(location.hash) && location.hash !== '#new');
   return page.evaluate(() => location.hash.slice(1));
 }
+/** What's on the page once its sheet has come up. */
+async function picture(page: Page, name: string, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(SHOTS!, `${name}.png`) });
+}
 type At = 'hub' | 'far';
 /** The agent's own screen, on the machine it runs on. */
 const screen = async (uid: string, at: At) => {
@@ -103,16 +109,30 @@ async function stillAsks(uid: string, at: At) {
   assert.doesNotMatch(await screen(uid, at), /TRUSTED/);
 }
 
-test('New session trusts the folder by itself unless you turn that off, which is remembered for that agent', { skip, timeout: 120_000 }, async () => {
+test('New session leaves a new project’s question to you once, then trusts it by itself unless you turn that off, which is remembered for that agent', { skip, timeout: 120_000 }, async () => {
   const { page, sent } = await device();
   await openNew(page);
   assert.equal(await box(page).isChecked(), true, 'on by default');
-  assert.equal(await form(page).locator('label', { hasText: 'Trust the folder automatically' }).getAttribute('title'), 'When Asker asks whether to trust this folder, ah says yes for you.');
+  assert.equal(await form(page).locator('label', { hasText: 'Trust the folder automatically' }).getAttribute('title'), 'When Asker asks whether to trust this folder, ah says yes for you in a project you’ve trusted before. In a new one, you’re asked once.');
+  await form(page).getByText('A new project asks you once.', { exact: true }).waitFor();
   if (SHOTS) for (const [kind, viewport] of [['desktop', { width: 1280, height: 860 }], ['phone', { width: 390, height: 844 }]] as const) {
-    await page.setViewportSize(viewport);
-    await page.screenshot({ path: join(SHOTS, `${kind}.png`) });
+    await picture(page, kind, viewport);
   }
   await page.setViewportSize({ width: 1280, height: 860 });
+  // A project this machine has never seen: the question is yours, on its card, and asked once.
+  await stillAsks(await start(page), 'hub');
+  assert.equal(sent.at(-1)!.trust, true);
+  const accept = page.getByRole('button', { name: /Trust and continue/ });
+  await accept.waitFor();
+  if (SHOTS) for (const [kind, viewport] of [['asks-desktop', { width: 1280, height: 860 }], ['asks-phone', { width: 390, height: 844 }]] as const) {
+    await picture(page, kind, viewport);
+  }
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const asked = await page.evaluate(() => location.hash.slice(1));
+  await accept.click();
+  await trusted(asked, 'hub');
+
+  await openNew(page);
   await trusted(await start(page), 'hub');
   assert.equal(sent.at(-1)!.trust, true);
   assert.doesNotMatch((await page.evaluate(() => localStorage.getItem('ah.launch.asks'))) ?? '', /trust/, 'stored only when it is off');
@@ -163,13 +183,18 @@ test('only an agent that asks has the checkbox: not a shell, nor one whose machi
   await page.context().close();
 });
 
-test('on another machine it is trusted there', { skip, timeout: 90_000 }, async () => {
+test('on another machine it is that machine’s own: what you trusted here asks there, once', { skip, timeout: 90_000 }, async () => {
   const { page, sent } = await device();
   await openNew(page);
   await on(page, 'far');
   assert.equal(await box(page).isChecked(), true);
   const uid = await start(page);
   assert.deepEqual([sent.at(-1)!.trust, (sent.at(-1)!.placement as { hostId: string }).hostId], [true, house.farId]);
+  await stillAsks(uid, 'far');
+  await page.getByRole('button', { name: /Trust and continue/ }).click();
   await trusted(uid, 'far');
+  await openNew(page);
+  await on(page, 'far');
+  await trusted(await start(page), 'far');
   await page.context().close();
 });

@@ -18,6 +18,7 @@ import { TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
+import { typedYes } from './typedYes.ts';
 import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
@@ -70,6 +71,7 @@ import {
 import { fingerprint } from './env.ts';
 import { features } from './features.ts';
 import type { NoticesState } from './notices/store.ts';
+import type { KnownProjects } from './knownProjects.ts';
 import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
@@ -172,6 +174,8 @@ export type CoreConnections = {
   apns: Apns;
   launchEnv: () => Promise<Record<string, string>>;
   views: CoreViews;
+  /** The projects you've trusted on this machine (server/knownProjects.ts). */
+  projects: Pick<KnownProjects, 'has' | 'add'>;
   checkouts?: CoreCheckoutPort;
   /** A transcript ah copied for a fork: usage counts it from here on. */
   copied: (file: string) => void;
@@ -352,6 +356,7 @@ export class Core {
   private launchEnv: () => Promise<Record<string, string>> = async () => ({});
   private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null };
   private checkoutPort: CoreCheckoutPort | null = null;
+  private projects: CoreConnections['projects'] = { has: () => false, add: () => {} };
   /** A transcript ah just made as a copy (a fork): usage counts only what's written to it from now. */
   private copied: (file: string) => void = () => {};
   private onRekey: ((oldUid: string, newUid: string) => Promise<void> | void) | null = null;
@@ -377,6 +382,8 @@ export class Core {
     this.push.apns = c.apns;
     this.launchEnv = c.launchEnv;
     this.views = c.views;
+    this.projects = c.projects;
+    typedYes.onYes = (_uid, cwd) => this.projects.add(cwd);
     this.checkoutPort = c.checkouts ?? null;
     this.copied = c.copied;
     this.onRekey = c.onRekey ?? null;
@@ -2228,6 +2235,7 @@ export class Core {
     }
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
+    let trusted: string | null = null;
     const option = await this.withInput(uid, async () => {
       // Another session's yes is for the request its guardrail read, named or not.
       await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
@@ -2236,9 +2244,17 @@ export class Core {
       if (asksLeave(w.ask) && (!picker || inputBoxUp(lines))) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       const found = picker?.options.find((o) => o.key === key);
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
+      const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
+      const folder = this.registry.get(uid)?.cwd;
       await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
+      if (trusting) {
+        typedYes.answered(w.id);
+        // Yours makes the project known here; another session's only lets this one go on.
+        if (!actorUid && folder && readsAsYes(found.label)) trusted = folder;
+      }
       return found;
     });
+    if (trusted) this.projects.add(trusted);
     // The agent records that it asked, not which row: what you picked stays in its
     // conversation (server/feed/picked.ts).
     const at = Date.now();
@@ -2323,14 +2339,16 @@ export class Core {
   }
 
   /**
-   * Sessions launched with `trust` ("skip startup confirmations") get the agent's
-   * folder-trust prompt accepted for them, once: the launch flag is cleared as the
-   * keys go in. Runs from the tick, so it never ticks itself.
+   * Sessions launched with `trust` ("Trust the folder automatically") get the agent's
+   * folder-trust prompt accepted for them, once, in a project you've trusted before: the launch
+   * flag is cleared as the keys go in. In any other the question is yours, and your yes to it
+   * answers the others waiting there. Runs from the tick, so it never ticks itself.
    */
   private acceptTrust(windows: WindowView[]) {
     for (const w of windows) {
       if (w.status !== 'waiting' || !w.ask?.trust || this.trusting.has(w.uid)) continue;
-      if (this.registry.get(w.uid)?.meta['ah.launch.trust'] !== true) continue;
+      const rec = this.registry.get(w.uid);
+      if (rec?.meta['ah.launch.trust'] !== true || !this.projects.has(rec.cwd)) continue;
       const accept = w.ask.trust.accept;
       this.trusting.add(w.uid);
       void this.withInput(w.uid, async () => {

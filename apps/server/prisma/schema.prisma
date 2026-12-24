@@ -695,3 +695,13 @@ model Notice {
   @@index([dismissedAt, createdAt])
   @@index([fromUid, createdAt])
 }
+
+// A project you said yes to when an agent asked whether to trust it (server/knownProjects.ts):
+// ah answers that question there from then on. This machine's own; it doesn't travel.
+model TrustedProject {
+  /// The repository's common git directory, or a folder outside git; links followed.
+  project String @id
+  /// yes: you answered it | before: you'd run agents there before ah kept this
+  how     String
+  at      Int    @default(0)
+}

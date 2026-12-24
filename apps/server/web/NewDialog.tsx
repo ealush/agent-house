@@ -165,7 +165,7 @@ const DIR_PROBLEM: Partial<Record<DirState, string>> = {
 /** The settings sheet: one setting's own choices, or the rare ones together. */
 type Page = 'more' | 'model' | 'effort' | 'mode' | 'space' | 'supervision';
 
-type Remembered = { mode?: string; model?: string; effort?: string; /** Only when it's off: ah answers an agent's folder-trust question unless you said not to. */ trust?: false };
+type Remembered = { mode?: string; model?: string; effort?: string; /** Only when it's off: in a project you've trusted, ah answers an agent's folder-trust question unless you said not to. */ trust?: false };
 const memKey = (preset: string) => `ah.launch.${preset}`;
 function remembered(preset: string): Remembered {
   try {
@@ -789,7 +789,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }
 
   const who = preset?.name ?? 'The agent';
-  const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you.`;
+  const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you in a project you’ve trusted before. In a new one, you’re asked once.`;
   // Beside a folder's name, the folder it's in.
   const parentOf = (p: string) => {
     const up = p.replace(/\/[^/]+\/?$/, '') || '/';
@@ -1251,7 +1251,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         {asksTrust && (
           <label className="check ns-trust" title={trustSays}>
             <input type="checkbox" checked={trusts} aria-description={trustSays} onChange={(e) => trustFolder(e.target.checked)} />
-            <span>Trust the folder automatically</span>
+            <span className="ns-trust-says">
+              <span>Trust the folder automatically</span>
+              <span className="ns-trust-once" aria-hidden="true">A new project asks you once.</span>
+            </span>
           </label>
         )}
         {browsing && createPortal(

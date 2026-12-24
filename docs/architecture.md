@@ -123,7 +123,7 @@ running session's back.
 |---|---|---|---|
 | Sessions & lifecycle | The registry of sessions (uid ↔ tmux window ↔ conversation), launch, resume, fork, status, the state stream | `core.ts`, `sessions.ts`, `registry.ts`, `launch.ts`, `tmux.ts`, `stateStream.ts` | `SessionGateway` (for other contexts), `Core` (for routes) |
 | Messaging & delivery | Typing into an agent, the per-session queue, delivery confirmation, the delivered-id ledger | `queue.ts`, `core.ts` (send, sendNow) | `Core.send` → `SendResult` |
-| Screens & answers | Reading an agent's screen (pickers, questions, sign-in/trust gates), answering it once | `choices.ts`, `agentgate.ts`, `answers.ts` (pure), `core.ts` (answering) | `WindowView.ask`, `askId` |
+| Screens & answers | Reading an agent's screen (pickers, questions, sign-in/trust gates), answering it once | `choices.ts`, `agentgate.ts`, `answers.ts`, `typedYes.ts` (pure), `knownProjects.ts` (the projects you've trusted, `TrustedProject`), `core.ts` (answering) | `WindowView.ask`, `askId` |
 | Turn snapshots | The tree before each turn, the per-session switch, retention | `turnSnapshots.ts`, `snapshots.ts`; restore in `core.ts` | `Core.listSnapshots`, `restoreSnapshot` |
 | Conversations & feeds | Transcripts on disk, per-harness adapters, the feed stream | `feed/`, `discovery.ts`, `replies.ts`, `search.ts` | `feedPage`, `streamFeed`, `discover` |
 | Portability & migration | Continuing a conversation in another agent or host | `portable/`, `migrate/`, `fork.ts` | `PortableService`, `MigrationService` deps |

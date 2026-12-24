@@ -72,6 +72,7 @@ import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { NoticesStore } from './notices/store.ts';
+import { KnownProjects, projectsBefore } from './knownProjects.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
 import { notesApi } from './notes/api.ts';
 import { MailboxStore } from './fleet/mailbox.ts';
@@ -191,6 +192,7 @@ const HUB_CALL = randomBytes(24).toString('base64url');
 // What ah types for another session is signed with this host's key (server/envelope.ts).
 setEnvelopeKey(auth.hostKey('ah-message'));
 const core = new Core(config, viewers);
+const knownProjects = new KnownProjects(getDb());
 // Checkouts (server/checkouts, docs/spec/18-checkouts.md): automatic worktree isolation,
 // atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, GC.
 const unanswered = new Unanswered();
@@ -1073,6 +1075,7 @@ core.connect({
     interruptions: () => interruptions.state(),
     recoveryOf: (s) => recovery.viewOf(s),
   },
+  projects: knownProjects,
   checkouts: {
     acquireForLaunch: (input) => checkouts.acquireForLaunch(input),
     ensureForResume: (input) => checkouts.ensureForResume(input),
@@ -1660,6 +1663,10 @@ try {
   process.exit(1);
 }
 await hosts.load();
+// Unread, no project is known: agents' trust questions are yours until it can be.
+await knownProjects
+  .load(() => projectsBefore(core.registry.all(), (agent) => !!config.presets.find((p) => p.id === agent)?.trust))
+  .catch((err) => console.error('trusted projects: reading them failed:', err));
 await core.loadPrompts();
 await elsewhere.load();
 await notes.load().catch((err) => console.error('notes: reading the cursor failed:', err));
