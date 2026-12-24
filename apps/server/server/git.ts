@@ -187,7 +187,7 @@ export async function onRemote(dir: string, sha: string): Promise<boolean> {
   return (await git(dir, 'branch', '--remotes', '--contains', sha).catch(() => '')).trim() !== '';
 }
 
-export type HeadInfo = { branch: string | null; head: string; dirty: number };
+export type HeadInfo = { branch: string | null; head: string; dirty: number; /** The files and how each is changed, as git lists them: tells one set of as many from another. */ changes: string };
 
 /** Where a checkout stands: current branch, HEAD commit, uncommitted file count. */
 export async function headInfo(dir: string): Promise<HeadInfo> {
@@ -197,7 +197,7 @@ export async function headInfo(dir: string): Promise<HeadInfo> {
     git(root, 'rev-parse', 'HEAD').then((s) => s.trim()).catch(() => ''),
     git(root, 'status', '--porcelain').catch(() => ''),
   ]);
-  return { branch, head, dirty: status.split('\n').filter(Boolean).length };
+  return { branch, head, dirty: status.split('\n').filter(Boolean).length, changes: status };
 }
 
 /** How far `to` is from `from`: commits only `to` has, and commits only `from` has. Null when it can't be told (a commit that isn't there, a shallow clone). */

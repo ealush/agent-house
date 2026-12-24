@@ -400,6 +400,7 @@
     "serverUpdate": 2,
     "houseUpdate": 1,
     "movePrepare": 1,
+    "moveAccepted": 1,
     "messageFrom": 2,
     "replyUserAt": 1
   },

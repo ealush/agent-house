@@ -230,6 +230,15 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   by its repository's origin, the folder this session was in there before, or the one you last
   started the same repository in. What isn't blocking has to be
   accepted (`acceptWarnings`, `--yes`), else `needs_confirmation`.
+- Accepted is what was shown, and nothing else (`moveAccepted` 1). Each warning has a `state`, a mark
+  of exactly what it's about (which files are changed, which commit it's at), and the move names the
+  ones that were on screen (`accepted`). It's looked at again once a folder was made, once the
+  session has stopped, and by the other machine as it takes it. A warning that isn't among them
+  stops the move there: what was made or sent is taken back, the session runs where it was, and
+  the answer is `needs_confirmation` with today's `requirements`. A warning that has gone is no
+  reason to ask. The same files changed further aren't told apart. A client that names none (from
+  before this) is taken to have seen what there was as it asked. What only the folder a move made
+  could show (its commit isn't at the origin after all) is said by the next plan.
 - Only the conversation moves. Uncommitted changes, branches and worktrees stay where they are,
   and the preview says so. ah never commits or pushes to bring them along.
 - A machine with no folder for it, when none is named, says what it would make (`prepare`,

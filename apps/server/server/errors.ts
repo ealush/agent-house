@@ -8,16 +8,19 @@ export class DomainError extends Error {
   readonly status: number;
   /** A stable machine-readable reason, sent beside the message (clients branch on it, not on wording). */
   readonly code?: string;
-  constructor(status: number, message: string, code?: string) {
+  /** What the refusal is about, for a client to show: sent beside the message, never in place of it. */
+  readonly more?: Record<string, unknown>;
+  constructor(status: number, message: string, code?: string, more?: Record<string, unknown>) {
     super(message);
     this.status = status;
     if (code) this.code = code;
+    if (more) this.more = more;
   }
 }
 
 export type ErrorReply = {
   status: number;
-  body: { error: string; code?: string };
+  body: { error: string; code?: string; [more: string]: unknown };
   /** The client may still be sending a body ah refused (too large, no room): close, don't drain it. */
   close: boolean;
   /** Unexpected: worth a line in the log. Never sent beyond "internal error". */
@@ -32,7 +35,7 @@ export function errorReply(err: unknown): ErrorReply {
   const stderr = (err as { stderr?: unknown } | null)?.stderr;
   const message = internal ? 'internal error' : (typeof stderr === 'string' && stderr.trim()) || (err as Error).message;
   const code = err instanceof DomainError && typeof err.code === 'string' ? err.code : undefined;
-  return { status, body: { error: message, ...(code ? { code } : {}) }, close: status === 413 || status === 507, internal };
+  return { status, body: { ...(err instanceof DomainError && !internal ? err.more : {}), error: message, ...(code ? { code } : {}) }, close: status === 413 || status === 507, internal };
 }
 
 /** What a refusal or failure says, for the audit log: never the message itself. */
