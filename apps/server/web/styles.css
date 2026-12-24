@@ -5164,6 +5164,10 @@ label:has(> input[type='checkbox'][switch]) small {
   margin-top: 12px;
 }
 
+.sidechat-empty .sugg {
+  text-align: start;
+}
+
 /* A reply on its way: the bubble sits slightly dimmed until the server
    confirms it, so sending feels instant even on a slow provider. */
 .sidechat-msg.sending .sidechat-bubble,
@@ -5449,6 +5453,11 @@ label:has(> input[type='checkbox'][switch]) small {
 .sidechat-bubble .md ul,
 .sidechat-bubble .md ol {
   padding-inline-start: 1.4em;
+}
+
+.sidechat-bubble .md .task-list-item {
+  list-style: none;
+  margin-inline-start: -1.4em;
 }
 
 /* An item that reads the other way from its list (an English one in a Hebrew list) has its marker
@@ -7388,8 +7397,8 @@ ul.queue-items {
 }
 
 /* A Markdown document, read as it's meant to be: a page's width, its pictures within it.
-   Under .gui for a message's Markdown look, on the sheet's own ground. */
-.file-preview-doc.gui {
+   Under .gui for a message's Markdown look, on the sheet's own ground. A note's preview is one too. */
+:is(.file-preview-doc, .note-preview).gui {
   background: none;
 }
 
@@ -7397,11 +7406,11 @@ ul.queue-items {
   font-size: var(--type-15);
 }
 
-.file-preview-doc.gui .md :is(h1, .md-h1) {
+:is(.file-preview-doc, .note-preview).gui .md :is(h1, .md-h1) {
   font-size: 1.6em;
 }
 
-.file-preview-doc.gui .md :is(h2, .md-h2) {
+:is(.file-preview-doc, .note-preview).gui .md :is(h2, .md-h2) {
   font-size: 1.3em;
 }
 
