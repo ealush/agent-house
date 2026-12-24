@@ -22,6 +22,7 @@ import { compileGates, inputBoxUp, mayHaveScrolled, pickerAtBottom, pickerLast, 
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
+import { wholeQuestion } from './wholeQuestion.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
@@ -946,7 +947,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         } else if (agent) {
           const picker = parsePicker(tail);
           // What the picker is about (the command, a dialog's summary) beats the hook's one-liner.
-          if (picker) ask = { ...ask, options: picker.options, text: picker.context || ask.text, cut: picker.cut };
+          if (picker) ask = { ...ask, options: picker.options, text: wholeQuestion(picker.context) || ask.text, cut: picker.cut };
         }
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;

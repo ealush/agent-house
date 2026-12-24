@@ -111,6 +111,10 @@ topic a file, never a secret) and by the person.
 
 A session in the Space reads them wherever it works: its harness gets `--add-dir` to the
 Space's folder and the Space's pointer (SPC-7), so nothing is written into a project.
+Claude Code asks about that folder as a session starts, unless it was trusted there before: "Adding
+a new directory", with *No, start without it* and *Yes, add it*. It's a question of its own, not the
+folder-trust one (SES-2): ah never answers it, a yes makes no project known and holds for that
+session, and the request says which folder.
 
 ## SPC-5 Removing and restoring
 
