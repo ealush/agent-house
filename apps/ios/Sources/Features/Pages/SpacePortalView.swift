@@ -139,7 +139,7 @@ struct SpaceChiefStrip: View {
     let hub: HubStore
     let project: InboxProject
     let portal: SpacePortalModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @Environment(\.inboxCards) private var cards
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
@@ -497,7 +497,7 @@ struct SpaceFilesContent: View {
     @State private var sharing: URL?
     @State private var newFolder: String?
     @State private var importing = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -863,7 +863,7 @@ struct SpaceTasksContent: View {
     @State private var newPriority = 2
     @State private var newAssignee = ""
     @State private var adding = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -1091,7 +1091,9 @@ struct SpaceMemoryContent: View {
     @State private var drafts: [String: String] = [:]
     @State private var newFile = ""
     @State private var pendingDeleteFile: String?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -1121,7 +1123,7 @@ struct SpaceMemoryContent: View {
                     if let ctx = space?.contextPath, ctx != space?.path {
                         Text("Stored in Space-owned context (\(ctx)) so your repository stays clean.")
                             .font(.ah(.caption))
-                            .foregroundStyle(theme.muted)
+                            .foregroundStyle(page.muted)
                     }
                 }
                 Section {
@@ -1451,7 +1453,9 @@ private struct SpaceContextSheet: View {
     let api: APIClient
     let spaceName: String
     let portal: SpacePortalModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
 
     var body: some View {
         NavigationStack {
@@ -1511,7 +1515,7 @@ private struct SpaceContextSheet: View {
                         } footer: {
                             Text("Harnesses launched in \(spaceName) receive this context via AH_SPACE_CONTEXT_FILE, CLI flags, MCP tools, and SessionStart hooks.")
                                 .font(.ah(.caption))
-                                .foregroundStyle(theme.muted)
+                                .foregroundStyle(page.muted)
                         }
                         Section {
                             ScrollView(.horizontal, showsIndicators: true) {

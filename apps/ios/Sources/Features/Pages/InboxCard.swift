@@ -35,6 +35,7 @@ private struct InboxRowPlace: ViewModifier {
     let on: Bool
     let air: CGFloat
     @Environment(\.inboxCards) private var cards
+    @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
@@ -47,6 +48,7 @@ private struct InboxRowPlace: ViewModifier {
                 .listRowInsets(EdgeInsets(top: air, leading: InboxView.cardWords, bottom: air, trailing: InboxView.cardWords))
                 .listRowSeparator(.hidden)
                 .listRowBackground(CardGround(place: place))
+                .environment(\.theme, theme.inRow)
         } else {
             content
                 .ahRow(air: air)

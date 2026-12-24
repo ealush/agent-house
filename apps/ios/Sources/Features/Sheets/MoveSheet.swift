@@ -32,7 +32,7 @@ private struct MoveForm: View {
     @State private var choosingFolder = false
     /// How it ended was said.
     @State private var told = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     /// Why it can't go right now: it's working, or waiting for an answer.
     private var wait: String? { MoveRules.wait(session.row?.dto.status) }

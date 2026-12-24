@@ -723,7 +723,7 @@ struct ShortcutsView: View {
     let scene: SceneModel
     @State private var query = ""
     @FocusState private var searching: Bool
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         let bindings = scene.app.keyBindings

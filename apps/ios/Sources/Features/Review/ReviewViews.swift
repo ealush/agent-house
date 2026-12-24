@@ -271,7 +271,7 @@ private struct StartReviewView: View {
     let model: ReviewModel
     let created: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var repo: ReviewRepo?
     @State private var candidates: Candidates?
     @State private var picked: [Int] = []
@@ -696,6 +696,7 @@ struct StackCockpitView: View {
             Section {
                 ForEach(stack.layers.reversed()) { layer in
                     LayerRow(layer: layer, top: layer.pr == stack.layers.last?.pr, pushes: scene.narrow)
+                        .environment(\.theme, scene.narrow ? theme.inRow : theme)
                         .tag(layer.pr)
                         // Beside its page a layer is lit as a session is in the sidebar, on the column's ground.
                         .listRowBackground(RoundedRectangle(cornerRadius: scene.narrow ? 0 : 12, style: .continuous)
@@ -707,6 +708,7 @@ struct StackCockpitView: View {
                         }
                 }
                 StackTrunkRow(name: stack.trunk)
+                    .environment(\.theme, scene.narrow ? theme.inRow : theme)
                     .listRowBackground(ground)
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
@@ -789,7 +791,7 @@ struct StackCockpitView: View {
                 }
         }
         HStack(spacing: 10) {
-            Image(systemName: "pin").foregroundStyle(theme.faint).accessibilityHidden(true)
+            Image(systemName: "pin").foregroundStyle((scene.narrow ? theme.inRow : theme).faint).accessibilityHidden(true)
             TextField("Pin a decision the whole stack follows", text: $decision)
         }
         .font(.ah(.callout))
@@ -3230,7 +3232,7 @@ private struct NewFindingSheet: View {
     @State private var failed: String?
     @FocusState private var naming: Bool
     @FocusState private var detailing: Bool
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         NavigationStack {
@@ -3305,7 +3307,7 @@ private struct QuickCommentSheet: View {
     let path: String
     let line: DiffLine
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var comment = ""
     @State private var severity: Finding.Severity = .should
     @State private var sending = false
@@ -3619,7 +3621,7 @@ private struct RejectSheet: View {
     /// Request changes was picked: what to write goes in the send sheet, once this one's gone.
     let requestChanges: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var choice: Choice = .changes
     @State private var comment = ""
     @State private var removeIfDone = true
@@ -4141,7 +4143,7 @@ struct StackMergeSheet: View {
     /// from its stack: the list. Without it, the sheet only says so.
     var review: ((Layer) -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var method: String
     /// How far it goes, where more than one layer could land.
     @State private var scope: Scope = .all

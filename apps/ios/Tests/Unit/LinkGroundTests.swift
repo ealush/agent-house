@@ -41,6 +41,17 @@ import UIKit
             for idiom in [UIUserInterfaceIdiom.phone, .pad] {
                 #expect(hex(UIColor(plain.onCard.tile), palette, idiom) == parts(CardTones(palette).code) && CardTones(palette).code != CardTones(palette).card, "a tile on a card, \(palette.accent)")
             }
+            // On a card the greys are the card's, in a list's row too, where nothing else is: not a tag's ground, not a link.
+            for idiom in [UIUserInterfaceIdiom.phone, .pad] {
+                let greys = { (theme: Theme) in [theme.text2, theme.muted, theme.faint].map { hex(UIColor($0), palette, idiom) } }
+                let others = { (theme: Theme) in [UIColor(theme.raised), UIColor(theme.sunken), UIColor(theme.tile), UIColor(theme.text), theme.uiLink].map { hex($0, palette, idiom) } }
+                let tones = CardTones(palette), carded = [tones.text2, tones.muted, tones.faint].map(parts)
+                #expect(greys(plain.onCard) == carded && greys(plain.inRow) == carded, "a card's greys, \(palette.accent)")
+                #expect(greys(plain.inRow.onPage) == greys(plain) && greys(plain.inRow.inOther) == greys(plain.inOther), "off the card, \(palette.accent)")
+                let tag = [tones.text2, tones.tagMuted, tones.tagFaint].map(parts)
+                #expect(greys(plain.onCard.inTag) == tag && greys(plain.inTag) == greys(plain) && greys(plain.inRow.inTag) == carded, "a tag's words, \(palette.accent)")
+                #expect(others(plain.inRow) == others(plain), "a row's greys alone, \(palette.accent)")
+            }
             for (theme, idiom, ground, drawn) in places {
                 // In a table there: half the theme's set-in tone over it.
                 #expect(hex(theme.inTable.uiLink, palette, idiom) == parts(LinkTones.color(on: ground, in: palette, table: true)), "a table, \(ground), \(palette.accent)")

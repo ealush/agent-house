@@ -186,6 +186,10 @@ struct Theme: Hashable, Sendable {
     private(set) var tabled = false
     /// It's for words on a list's card (`CardTones`).
     var carded = false
+    /// It's for a row of a list drawn as cards: its greys alone are the card's.
+    private(set) var rowed = false
+    /// It's for the words on a tag (`tile`).
+    private(set) var tagged = false
 
     static let system = Theme(palette: .dark, followsSystem: true)
 
@@ -310,10 +314,28 @@ struct Theme: Hashable, Sendable {
         theme.carded = false
         theme.fielded = false
         theme.tabled = false
+        theme.rowed = false
+        theme.tagged = false
         if stands == .reading { theme.stands = ground }
         return theme
     }
     var inBox: Theme { var theme = self; theme.boxed = true; return theme }
+    /// For the rows of a list drawn as cards. A row's own view has it from `ahRow` and `inboxRow`; a page that
+    /// writes its rows itself takes `\.theme.inRow`. It changes nothing but the greys (`onCard` is for what's read
+    /// there, its code and links too). A Mac's rows lie flat on the page.
+    var inRow: Theme {
+        #if targetEnvironment(macCatalyst)
+        return self
+        #else
+        var theme = self
+        theme.rowed = true
+        return theme
+        #endif
+    }
+    /// For the words on a tag: on a card its ground is another step off, and so are they.
+    var inTag: Theme { var theme = self; theme.tagged = true; return theme }
+    /// And back, for what stands between the cards.
+    var onPage: Theme { var theme = self; theme.rowed = false; return theme }
     var inField: Theme { var theme = self; theme.fielded = true; return theme }
     /// A Mac's table has no ground of its own.
     @MainActor var inTable: Theme { var theme = self; theme.tabled = !MacCheck.on; return theme }
@@ -326,9 +348,10 @@ struct Theme: Hashable, Sendable {
     /// background of a light theme whose surface is the darker one.
     @MainActor var readingPage: Color { UIDevice.current.userInterfaceIdiom == .phone ? pair(\.reading) : surface }
     var text: Color { pair(\.text) }
-    var text2: Color { stands == .bubble ? reading(\.words) : pair(\.text2) }
-    var muted: Color { pair(\.muted) }
-    var faint: Color { pair(\.faint) }
+    private var onACard: Bool { carded || rowed }
+    var text2: Color { stands == .bubble ? reading(\.words) : onACard ? cards(\.text2) : pair(\.text2) }
+    var muted: Color { carded && tagged ? cards(\.tagMuted) : onACard ? cards(\.muted) : pair(\.muted) }
+    var faint: Color { carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
     /// A link among words, on what they stand on (`LinkTones`): the one place that decides it.

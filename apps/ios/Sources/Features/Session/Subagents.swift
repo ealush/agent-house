@@ -58,7 +58,7 @@ private struct SubagentActiveDot: View {
 struct SubagentsSheet: View {
     let session: SessionModel
     let scene: SceneModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         let model = session.subagents

@@ -231,7 +231,7 @@ private struct SecuritySection: View {
     @State private var confirming: SecurityConfirm?
     @State private var naming = false
     @State private var tokenName = ""
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     init(scene: SceneModel, account: AccountSession) {
         self.scene = scene
@@ -668,7 +668,7 @@ private struct ShortcutsSection: View {
     @State private var recording: Recording?
     @State private var problem: Problem?
     @State private var confirmReset = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @Environment(\.settingsWindow) private var windowed
 
     struct Recording: Equatable {
@@ -1086,7 +1086,7 @@ private struct AgentsSection: View {
     @State private var command = ""
     @State private var resume = ""
     @State private var saving = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         AhForm {
@@ -1175,7 +1175,7 @@ private struct SubscriptionsSection: View {
     @State private var removing: Subscription?
     @State private var briefing: String?
     @State private var briefingLoaded = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         AhForm {
@@ -1321,7 +1321,7 @@ private struct VoiceSection: View {
     @State private var microphone = DeviceSpeech.microphone
     @State private var readiness: DeviceSpeech.Readiness?
     @State private var downloaded: Double?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @Environment(\.openURL) private var openURL
 
     init(model: VoiceSettingsModel, scene: SceneModel) {
@@ -1631,7 +1631,7 @@ private struct EnvironmentSection: View {
     @State var model: EnvironmentSettings
     @State private var editing: EnvVarDraft?
     @State private var removing: EnvVar?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     struct EnvVarDraft: Identifiable {
         var id: String { original ?? "new" }
@@ -1836,7 +1836,7 @@ private struct SystemSection: View {
     @State private var confirmRestart = false
     @State private var confirmUploads = false
     @State private var confirmRebuild = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         AhForm {

@@ -102,7 +102,7 @@ private struct MachineSettings: View {
     @State private var name = ""
     @State private var removing: HouseHostDTO?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private func sessions(_ machine: HouseHostDTO) -> Int { HouseRules.sessions(on: machine, rows: account.hub.rows) }
 
@@ -246,7 +246,7 @@ private struct AddMachineSheet: View {
     let hosts: HostsModel
     @State private var model: AddMachineModel
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     init(scene: SceneModel, hosts: HostsModel) {
         self.scene = scene

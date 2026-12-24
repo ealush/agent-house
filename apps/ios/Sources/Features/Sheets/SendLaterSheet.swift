@@ -11,7 +11,7 @@ struct SendLaterSheet: View {
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var choices: [SendLater.Choice] { SendLater.choices(now: Date()) }
     private var at: Date { choice == "custom" ? custom : (choices.first { $0.id == choice } ?? choices[0]).at }

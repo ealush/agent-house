@@ -48,10 +48,12 @@ struct ThemePalette: Hashable, Sendable {
         let c = theme.colors
         guard let bg = c["background"], let fg = c["foreground"], let accent = c["accent"] else { return nil }
         func pick(_ keys: String...) -> String { keys.lazy.compactMap { c[$0] }.first ?? fg }
+        let surface = pick("dark_background", "background"), text = pick("bright_foreground", "foreground")
+        let grey = { GreyTones.grey($0, background: bg, surface: surface, text: text) }
         return ThemePalette(
-            background: bg, surface: pick("dark_background", "background"), raised: pick("lighter_background", "selection"),
+            background: bg, surface: surface, raised: pick("lighter_background", "selection"),
             sunken: pick("darker_background", "dark_background"), line: fg + "1a",
-            text: pick("bright_foreground", "foreground"), text2: fg, muted: pick("dark_foreground", "muted"), faint: pick("muted", "dark_foreground"),
+            text: text, text2: grey(fg), muted: grey(pick("dark_foreground", "muted")), faint: grey(pick("muted", "dark_foreground")),
             brand: accent, accent: accent, accentStrong: accent, accentInk: bg,
             run: pick("cyan", "blue"), done: pick("green"), limited: pick("yellow", "accent"), danger: pick("red"),
             monoFont: theme.font, isDark: theme.mode != "light",

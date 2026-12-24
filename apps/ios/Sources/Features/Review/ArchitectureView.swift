@@ -69,9 +69,9 @@ struct ArchitectureSection: View {
             HStack(spacing: 8) {
                 ForEach(overview.components) { c in
                     HStack(spacing: 6) {
-                        Image(systemName: icon(c.role)).foregroundStyle(theme.muted)
+                        Image(systemName: icon(c.role)).foregroundStyle(theme.inTag.muted)
                         Text(c.id).font(.ahMono(.caption)).foregroundStyle(theme.text)
-                        Text("+\(c.additions) −\(c.deletions)").font(.ah(.caption2).monospacedDigit()).foregroundStyle(theme.faint)
+                        Text("+\(c.additions) −\(c.deletions)").font(.ah(.caption2).monospacedDigit()).foregroundStyle(theme.inTag.faint)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(theme.tile, in: Capsule())
@@ -181,7 +181,7 @@ private struct ClaimRow: View {
                         ForEach(claim.evidence, id: \.self) { e in
                             Button { show(e) } label: {
                                 HStack(spacing: 4) {
-                                    Text(e.side == .added ? "+" : e.side == .removed ? "−" : "·").foregroundStyle(e.side == .added ? theme.done : e.side == .removed ? theme.danger : theme.faint)
+                                    Text(e.side == .added ? "+" : e.side == .removed ? "−" : "·").foregroundStyle(e.side == .added ? theme.done : e.side == .removed ? theme.danger : theme.inTag.faint)
                                     Text(e.label)
                                 }
                                 .font(.ahMono(.caption2))
