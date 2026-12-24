@@ -115,12 +115,51 @@ const still = (page: Page) =>
     { timeout: 5000 },
   );
 
+/** Wait till the inbox's rows have stood in the same order and place for a second. */
+const settled = (page: Page) =>
+  page.waitForFunction(() => {
+    const w = window as unknown as { stood?: { at: number; as: string } };
+    const as = [...document.querySelectorAll('.swipe')].map((el) => `${el.textContent}@${Math.round(el.getBoundingClientRect().top)}`).join('|');
+    if (w.stood?.as !== as) w.stood = { at: performance.now(), as };
+    return performance.now() - w.stood.at > 1000;
+  }, null, { timeout: 20_000 });
+
+test('phone: a row that changes place in the list while a finger swipes it stays with the finger', { skip, timeout: 60_000 }, async () => {
+  const ctx = await phone();
+  const { page, errors } = await open(ctx);
+  const row = page.locator('.swipe', { hasText: 'alpha' }).first();
+  await row.waitFor();
+  await settled(page);
+  const cdp = await ctx.newCDPSession(page);
+  const box = (await row.boundingBox())!;
+  const from = { x: box.x + box.width - 40, y: box.y + box.height / 2 };
+  const shown = () => row.evaluate((el) => Math.round(-new DOMMatrix(getComputedStyle(el.querySelector('.swipe-front')!).transform).m41));
+  const width = await row.evaluate((el) => el.querySelectorAll('.swipe-act').length * 76);
+  // As the list does it when another session is the newer one: the row's own element goes elsewhere.
+  await row.evaluate((el) => {
+    addEventListener('pointermove', () => {
+      const entry = el.closest('li')!;
+      const other = entry.nextElementSibling ?? entry.previousElementSibling!;
+      if (other === entry.nextElementSibling) other.after(entry);
+      else other.before(entry);
+    }, { once: true, capture: true });
+  });
+  await finger(page, cdp, [from, ...line(from, { x: from.x - 50, y: from.y }, 3)]);
+  await still(page);
+  assert.equal(await shown(), width, 'the flick opens it all the way');
+  assert.equal(await page.locator('.swipe.open').count(), 1, 'and no other');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("phone: a quick flick opens a row's actions, and a flick back shuts them, wherever it's let go", { skip, timeout: 60_000 }, async () => {
   const ctx = await phone();
   const { page, errors } = await open(ctx);
   const row = page.locator('.swipe', { hasText: 'alpha' }).first();
   await row.waitFor();
   const cdp = await ctx.newCDPSession(page);
+  // A host just started names its sessions as it goes, and its rows change places: this row once they stand.
+  await settled(page);
   const box = (await row.boundingBox())!;
   const y = box.y + box.height / 2;
   const from = { x: box.x + box.width - 40, y };
