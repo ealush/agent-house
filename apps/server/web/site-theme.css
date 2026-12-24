@@ -725,6 +725,23 @@ a.card-title {
 .mission-inbox .card-needs .card-head:has(> .card-from) {
   align-items: flex-start;
 }
+/* Never what you're asked: it stands whole over the answers it takes. On a phone it has the card's
+   width, and who asks and when are on the line under it, as in the closed ones' rows. */
+.mission-inbox .card-decision .card-title {
+  display: block;
+  -webkit-line-clamp: none;
+}
+.narrow .requests .card-decision .card-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.narrow .requests .card-decision .card-title {
+  flex-basis: calc(100% - 34px);
+}
+.narrow .requests .card-decision .card-from {
+  max-width: 70%;
+  margin-inline-start: 24px;
+}
 /* The device it was last used on is a line as tall as the title's first, its small picture in the middle. */
 .mission-inbox .card-needs .card-head > .from-device {
   min-height: 24px;

@@ -177,6 +177,18 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     assert.deepEqual(asked.errors, []);
     await asked.ctx.close();
 
+    // You read all of what you're asked before its answers, near the most it may be (500 characters) too.
+    const three = 'The refund is recorded before the provider confirms it. I can move it into the provider’s callback, or keep it where it is and undo it if they say no. Which do you want?';
+    const whole = await open(browser, dist, size, { Rests: 'idle' }, { decision: `${three} ${three} ${three}`.slice(0, 480), answers: ['Move it', 'Undo it'] });
+    const title = whole.page.locator('.card-decision .card-title');
+    await title.waitFor();
+    assert.equal(await title.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), true, 'nothing of the question is cut');
+    const [asks, who, first] = await Promise.all(['.card-title', '.card-from', '.ask-option'].map(async (c) => (await whole.page.locator(`.card-decision ${c}`).first().boundingBox())!));
+    assert.ok(first.y >= asks.y + asks.height, 'over its answers');
+    if (phone) assert.ok(asks.width > 280 && who.y >= asks.y + asks.height - 5, `the card's width, who asks under it: ${JSON.stringify([asks, who])}`);
+    assert.deepEqual(whole.errors, []);
+    await whole.ctx.close();
+
     const wants = await open(browser, dist, size, { A: 'waiting' }, { choices: [{ key: '1', label: 'Yes' }, { key: '2', label: 'Yes, and always', description: 'For this folder' }, { key: '3', label: 'No' }] });
     await wants.page.locator('.need-open .ask-option').first().waitFor();
     const [yes, always, no] = await looks(wants.page, '.need-open .ask-option');
