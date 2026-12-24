@@ -1096,8 +1096,10 @@ struct DayDivider: View {
             Text(label)
                 .font(.ah(.caption2).weight(.medium))
                 .foregroundStyle(theme.faint)
-                .lineLimit(1)
-                .fixedSize()
+                // All of it at any text size: on one line, it stretched its row past the screen's edges.
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
             rule
         }
         .padding(.horizontal, 4)
