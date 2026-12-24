@@ -423,10 +423,12 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
   await ctx.close();
 });
 
-test('phone: a layer keeps its place as its page fills: nothing moves from under your finger', { skip, timeout: 120_000 }, async () => {
-  // #1: the tests before this one leave comments on #3, which stand in its diff and make it longer than the screen.
-  await fetched(1);
-  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/1`);
+test('phone: a layer keeps its place as its page fills: nothing moves from under your finger', { skip, timeout: 120_000 }, async (t) => {
+  // A stack of its own: what other tests leave on theirs (comments, files) makes a layer longer than the screen.
+  const own = await reviewHost();
+  t.after(() => own.stop());
+  await until(async () => (await http(own.ah, 'GET', `/api/review/stacks/${own.stackId}/layers/3/diff?mode=this`)).body.includes('README.md'), 20_000, '#3 is read');
+  const { ctx, page, errors } = await own.open(devices['iPhone 15 Pro'], `review/${own.stackId}/3`);
   await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
   const tabs = page.getByRole('tablist', { name: 'Layer' });
   // Where its header, tabs and what it waits on are, and whether the page is longer than the screen.
