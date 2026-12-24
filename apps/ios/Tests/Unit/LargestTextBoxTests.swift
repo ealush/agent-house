@@ -58,7 +58,12 @@ func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) as
     }
     text.becomeFirstResponder()
     text.scrollRangeToVisible(NSRange(location: text.text.utf16.count, length: 0))
-    try await Task.sleep(for: .milliseconds(100))
+    // The scroll to it is animated: looked at once it's at rest.
+    var offset = -1.0
+    while offset != Double(text.contentOffset.y) {
+        offset = Double(text.contentOffset.y)
+        try await Task.sleep(for: .milliseconds(200))
+    }
     #expect(text.bounds.insetBy(dx: 0, dy: -1).contains(end), "\(size): the caret at \(end), in view \(text.bounds)")
 }
 
