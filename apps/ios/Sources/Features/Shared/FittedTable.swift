@@ -9,6 +9,8 @@ struct FittedTable<Table: View, Cell: View>: View {
     let least: CGFloat
     /// Whether its columns have names.
     var named = true
+    /// Kept free at the stacked rows' sides, the lines between them too. The table keeps its own.
+    var inset: CGFloat = 0
     @ViewBuilder let table: Table
     /// A stacked cell; row nil is its column's name.
     @ViewBuilder let cell: (_ row: Int?, _ column: Int) -> Cell
@@ -42,6 +44,7 @@ struct FittedTable<Table: View, Cell: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, inset)
     }
 
     @ViewBuilder private func head(_ r: Int) -> some View {
