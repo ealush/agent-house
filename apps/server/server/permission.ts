@@ -64,6 +64,8 @@ export type Permission = {
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
 export const asksLeave = (ask: Ask | null) => ask?.kind === 'command' || ask?.kind === 'tool';
 
+export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
+
 /**
  * `hook`: the call the hook had open as the prompt came (bin/ah-hook.js), which may be another
  * agent's. A command is given first, then what the agent and Claude Code say about it: the order

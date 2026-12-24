@@ -18,7 +18,7 @@ import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { readPermission } from './permission.ts';
-import { compileGates, mayHaveScrolled, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { compileGates, inputBoxUp, mayHaveScrolled, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -185,13 +185,14 @@ function asksOnScreen(tail: string[]): Ask {
  * gives the same id, a change to its substantive text or choices a new one. Display
  * countdowns and progress rows aren't part of the question, nor is what's ticked in it or
  * where its cursor is. `asked`: the questions the agent's hook gave, whatever the screen shows
- * of them. Opaque to clients.
+ * of them. `since`: when the hook reported the request: Claude Code says each once, so another
+ * agent's in the same words is another one. Opaque to clients.
  */
-export function askFingerprint(ask: Ask | null, asked?: Question[]): string | null {
+export function askFingerprint(ask: Ask | null, asked?: Question[], since?: number): string | null {
   if (!ask) return null;
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
   const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
-  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}${rows && `\u0000${rows}`}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}${rows && `\u0000${rows}`}${since ? `\u0000${since}` : ''}`).digest('hex').slice(0, 16);
 }
 
 /**
@@ -540,6 +541,12 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
   return (o.new && notUp(tail, takes, o.launched)) || !tail.length || pickerAtBottom(tail) || pickerLast(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 
+/** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. */
+export async function requestUp(windowId: string): Promise<boolean> {
+  const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+  return pickerLast(tail) && !inputBoxUp(tail);
+}
+
 /**
  * A new agent hasn't drawn yet: it hasn't asked for pastes in brackets (`takes`: what tmux says,
  * null before tmux 3.6, which can't), or the line that started it (`launched`, typed into the
@@ -831,10 +838,13 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A 2.1.346 footer at the bottom is enough here: the hook already says a question is up,
       // and Esc takes the footer away with the dialog.
       if (hooked && hookState === 'waiting' && hookAsk?.kind === 'choice' && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2') hookState = 'working';
-      // A permission prompt is always a picker on screen. A hook that still says
-      // "waiting" once the screen is quiet and shows none missed its next event:
-      // don't keep the session on "needs you" for it.
-      if (hooked && hookState === 'waiting' && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && quiet && !parsePicker(tail) && !isQuestionDialog(tail)) hookState = 'done';
+      // A permission prompt ends without a word: a yes to a subagent's is heard only from the
+      // subagent (whose events aren't the session's), a no to anyone's from nobody. The screen says
+      // so, and only by proof: the agent's input box, where the dialog was, a moment after the hook
+      // spoke. A dialog that can't be read is still one. Quiet proves nothing either way:
+      // a subagent at work moves the footer every second.
+      const boxed = hooked && hookState === 'waiting' && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && inputBoxUp(tail);
+      if (boxed && now - w.hookAt >= 1) hookState = !quiet && tail.some((l) => PROGRESS_ROW.test(l)) ? 'working' : 'done';
       const rules = agent ? (waitingRules.get(agent) ?? []) : [];
       // A screen in front of the prompt (trust, sign-in, setup) is read hooks or not:
       // an agent's hooks don't run before its folder is trusted or it's signed in.
@@ -999,7 +1009,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ask,
         // Approve / Deny type the preset's keys: never into a sign-in or trust screen.
         answerable: status === 'waiting' && !permission?.unread && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
-        askId: status === 'waiting' ? askFingerprint(ask, hookAsk?.questions) : null,
+        askId: status === 'waiting' ? askFingerprint(ask, hookAsk?.questions, permission ? w.hookAt : undefined) : null,
         viewers,
         devices,
         activity: w.activity,
