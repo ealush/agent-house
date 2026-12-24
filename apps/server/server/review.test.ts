@@ -658,6 +658,37 @@ test('review: on your own PR GitHub takes only comments, so Approve and Request 
   });
 });
 
+test("review: threads GitHub couldn't be asked for are a failure with its reason, never none; a review it took is posted all the same", async () => {
+  const t = await setup();
+  const was = ghRetry.delayMs;
+  ghRetry.delayMs = 10;
+  try {
+    await t.setState((s) => {
+      (s as Record<string, unknown>).threadsDown = true;
+      (s as Record<string, unknown>).viewer = 'someone';
+    });
+    await withGh(t.w, async () => {
+      const v = await t.svc.create(t.w.local, { pr: 1 });
+      await t.svc.sync(v.id);
+      await assert.rejects(t.svc.importThreads(v.id, 2), (e: Error & { status?: number }) => e.status === 502 && /^GitHub had trouble answering \(HTTP 502\)$/.test(e.message), 'no sync asks again for these');
+      assert.equal((await t.svc.findings(v.id, 2)).length, 0);
+      // Sent, then its threads can't be looked up: it went out, and saying it hadn't would have you send it twice.
+      const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Say what c returns', severity: 'should', path: 'c.ts', lineStart: 1, lineEnd: 1 });
+      const said = await t.svc.reviewOnGitHub(v.id, 2, { event: 'COMMENT', body: 'One thing.', findingIds: [f.id] });
+      assert.deepEqual([said.github.posted, said.github.error], [true, null]);
+      assert.equal(JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews.length, 1);
+      // GitHub answers again: its threads come in.
+      await t.setState((s) => {
+        (s as Record<string, unknown>).threadsDown = false;
+        s.threads = [{ id: 'PRRT_9', isResolved: false, isOutdated: false, path: 'c.ts', line: 1, startLine: null, comments: { nodes: [{ author: { login: 'sam' }, body: 'Why one?', url: '', createdAt: '' }] } }];
+      });
+      assert.deepEqual(await t.svc.importThreads(v.id, 2), { added: 1 });
+    });
+  } finally {
+    ghRetry.delayMs = was;
+  }
+});
+
 test('review: GitHub threads become findings once; resolving replies and resolves', async () => {
   const t = await setup();
   await t.setState((s) => {

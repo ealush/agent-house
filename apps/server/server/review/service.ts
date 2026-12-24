@@ -1693,7 +1693,7 @@ export class ReviewService {
   async importThreads(id: string, pr: number): Promise<{ added: number }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
-    const threads = await reviewThreads(s.repoRoot, s.repo, pr);
+    const threads = await this.gh(() => reviewThreads(s.repoRoot, s.repo, pr));
     const known = new Set((await this.db.reviewFinding.findMany({ where: { stackId: id, ghThread: { not: null } }, select: { ghThread: true } })).map((f) => f.ghThread));
     let added = 0;
     for (const t of threads) {
@@ -2039,7 +2039,8 @@ export class ReviewService {
       }
       const url = 'url' in r ? r.url : null;
       if (inline) {
-        const threads = await reviewThreads(s.repoRoot, s.repo, l.pr);
+        // The review is on GitHub by now: threads that can't be looked up don't make it one that wasn't sent.
+        const threads = await reviewThreads(s.repoRoot, s.repo, l.pr).catch(() => []);
         const taken = new Set((await this.db.reviewFinding.findMany({ where: { stackId: s.id, ghThread: { not: null } }, select: { ghThread: true } })).map((f) => f.ghThread));
         for (const f of placed) {
           const t = threads.find((x) => !taken.has(x.id) && x.path === f.path && x.line === line(f) && x.comments[0]?.body.trim() === comment(f));

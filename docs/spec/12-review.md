@@ -146,7 +146,9 @@ a whole has none, so GitHub doesn't get it on a file's lines.
 included; resolved ones arrive fixed). The comment's own bold heading is the
 title (else its first sentence), a P0–P3 badge the severity; the rest stays
 GitHub's markdown, each reply its own comment under who wrote it and when, with
-a link to the thread. A closed finding offers *Reply & resolve on GitHub*.
+a link to the thread. A closed finding offers *Reply & resolve on GitHub*. When GitHub can't be
+read, it says so (*Couldn't read GitHub's comments*, with why and *Try again*), never that there's
+nothing new.
 
 Everything from GitHub (these comments, a layer's description, the plan when
 it is the first PR's description) is shown as GitHub shows it: GFM and
