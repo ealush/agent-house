@@ -318,6 +318,39 @@ test('desktop: j / k and ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt) walk the layers the wa
   await ctx.close();
 });
 
+for (const where of ['phone', 'desktop'] as const)
+  test(`${where}: a link in a pull request's words that leads nowhere from here is plain words; the rest go where GitHub's do`, { skip, timeout: 120_000 }, async () => {
+    const body = [
+      'Read [the guide](docs/guide.md), [the one beside it](./b.md), [the one above](../c.md) and [Node](nodejs.org), as [checked below](#checked).',
+      'Built on [the first part](/me/proj/pull/1), [a mirror](//example.com/x) and [the plan](https://example.com/plan). Ask sam@example.com.[^1]',
+      '![a drawing](docs/flow.png)',
+      '[^1]: Or anyone.',
+    ].join('\n\n');
+    const { ctx, page, errors } = await host.open(where === 'phone' ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 860 } }, `review/${host.stackId}/2`);
+    await page.route('**/layers/2/context', (route) => route.fulfill({ json: { ...CONTEXT, github: { ...CONTEXT.github, body }, events: [{ ...CONTEXT.events[1], body: 'See [the notes](docs/notes.md) and [the log](https://example.com/log).' }] } }));
+    await page.reload();
+    if (where === 'phone') await page.getByRole('tab', { name: 'Overview' }).click();
+    else await page.getByTitle('Read the description').click();
+    const words = page.locator('.gh-md').filter({ hasText: 'the guide' }).first();
+    await words.waitFor({ timeout: 20_000 });
+    assert.deepEqual(await words.locator('a').evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute('href')])), [
+      ['the first part', 'https://github.com/me/proj/pull/1'],
+      ['a mirror', '//example.com/x'],
+      ['the plan', 'https://example.com/plan'],
+      ['sam@example.com', 'mailto:sam@example.com'],
+    ]);
+    const said = await words.innerText();
+    for (const w of ['Read the guide, the one beside it, the one above and Node, as checked below.', 'a drawing', 'Or anyone.']) assert.ok(said.includes(w), `${w} in: ${said}`);
+    assert.ok(!said.includes('↩'), said);
+    if (shots) await page.screenshot({ path: join(shots, `dead-links-${where}.png`) });
+    await page.getByRole('tab', { name: /^Conversation/ }).click();
+    const comment = page.locator('.gh-md').filter({ hasText: 'the notes' }).first();
+    await comment.waitFor({ timeout: 10_000 });
+    assert.deepEqual(await comment.locator('a').allTextContents(), ['the log']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 // Every built-in palette whose accent is too faint for words on one of these (test/reading-tones.test.ts has every theme's numbers).
 const palettes = (JSON.parse(readFileSync(new URL('../../../../packages/design/palettes.json', import.meta.url), 'utf8')).palettes as { id: string }[])
   .filter((p) => ['catppuccin-latte', 'dracula', 'gruvbox-light', 'one-dark', 'solarized-dark', 'solarized-light'].includes(p.id));

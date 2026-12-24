@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { age } from '../agents.ts';
+import { gitHubHref } from './gitHubHref.ts';
 
 /** Turns a GitHub image URL into one this page can load (through ah), or null when it isn't GitHub's. */
 export type ImageUrl = (src: string) => string | null;
@@ -34,28 +35,32 @@ const text = (n: unknown): string => {
  * Markdown as GitHub shows it, for what comes from GitHub: PR descriptions and
  * review comments. GFM plus GitHub's safe HTML. Images on GitHub come through
  * ah (the page loads images only from ah); any other image is its alt text, as
- * a link. A ```suggestion block reads as the change it suggests.
+ * a link. A link that leads nowhere from here is its words (gitHubHref). A ```suggestion block
+ * reads as the change it suggests.
  */
 export const GitHubText = memo(function GitHubText({ text: md, image }: { text: string; image: ImageUrl }) {
   const components: Components = {
-    // A path is GitHub's (/owner/repo/pull/1), not ah's.
-    a: ({ href = '', children }: { href?: string; children?: ReactNode }) =>
-      href ? (
-        <a href={href.startsWith('/') && !href.startsWith('//') ? `https://github.com${href}` : href} target="_blank" rel="noreferrer noopener">
-          {children}
-        </a>
-      ) : (
-        <>{children}</>
-      ),
+    a: ({ node, href = '', children }) => {
+      const to = gitHubHref(href);
+      if (to)
+        return (
+          <a href={to} target="_blank" rel="noreferrer noopener">
+            {children}
+          </a>
+        );
+      // A footnote's arrow back to its number: with no link it's nothing.
+      return 'dataFootnoteBackref' in ((node as Element | undefined)?.properties ?? {}) ? null : <>{children}</>;
+    },
     img: ({ src, alt, width, height }) => {
-      const url = typeof src === 'string' ? src : '';
+      const url = typeof src === 'string' ? gitHubHref(src) : null;
       const local = url && fromGitHub(url) ? image(url) : null;
+      if (!url) return src ? <>{alt || 'Image'}</> : null;
       if (!local)
-        return url ? (
+        return (
           <a className="gh-img-out" href={url} target="_blank" rel="noreferrer noopener" title={url}>
             {alt || 'Image'}
           </a>
-        ) : null;
+        );
       return <GhImage url={url} local={local} alt={alt ?? ''} width={width} height={height} />;
     },
     table: ({ children }) => (
