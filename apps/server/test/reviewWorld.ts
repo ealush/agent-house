@@ -47,7 +47,9 @@ if (st.limited) {
 if (a[0] === 'pr' && a[1] === 'list' && st.trouble > 0) { st.trouble--; save(); console.error('HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)'); process.exit(1); }
 if (a[0] === 'repo' && a[1] === 'view') out({ nameWithOwner: 'me/proj', defaultBranchRef: { name: 'main' }, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false });
 else if (a[0] === 'pr' && a[1] === 'list') out(st.prs.filter((p) => a[3] === 'all' || p.state === 'OPEN'));
-else if (a[0] === 'pr' && a[1] === 'view') { const p = pr(a[2]); if (!p) { console.error('no pull requests found'); process.exit(1); } out(p); }
+// st.viewDown: GitHub fails the read of one pull request (a 502). A number that is none is said as gh says it.
+else if (a[0] === 'pr' && a[1] === 'view' && st.viewDown) { console.error('HTTP 502: Bad Gateway (https://api.github.com/graphql)'); process.exit(1); }
+else if (a[0] === 'pr' && a[1] === 'view') { const p = pr(a[2]); if (!p) { console.error('GraphQL: Could not resolve to a PullRequest with the number of ' + a[2] + '. (repository.pullRequest)'); process.exit(1); } out(p); }
 else if (a[0] === 'pr' && a[1] === 'merge') {
   const p = pr(a[2]); const i = a.indexOf('--match-head-commit');
   if (stackOf(p.number)) { console.error('X Pull request #' + p.number + ' is in a stack: merge it with the merge-async API'); process.exit(1); }
@@ -142,6 +144,8 @@ else if (a[0] === 'api' && a[1] === '--include') {
     land(n); save(); http(200, { status: 'merged', details: { message: 'Pull request was merged.', sha: pr(n).headRefOid } });
   }
   if (parts[3] === 'commits' && parts[5] === 'check-runs') {
+    // st.checksDown: GitHub fails the read of a commit's checks.
+    if (st.checksDown) http(502, { message: 'Bad Gateway' });
     const sha = parts[4];
     http(200, { check_runs: (st.checkRuns || {})[sha] || [] });
   }
@@ -177,6 +181,8 @@ else if (a[0] === 'api' && a[1] === 'graphql') {
   }
   // What a description names: aliased issueOrPullRequest reads, answered from st.issues.
   else if (q.includes('issueOrPullRequest')) { const r = {}; for (const m of q.matchAll(/n(\\d+):issueOrPullRequest/g)) r['n' + m[1]] = (st.issues || {})[m[1]] || null; out({ data: { repository: r } }); }
+  // st.threadsDown: GitHub fails the read of a PR's threads (a 502).
+  else if (q.includes('reviewThreads') && st.threadsDown) { console.error('HTTP 502: Bad Gateway (https://api.github.com/graphql)'); process.exit(1); }
   else if (q.includes('reviewThreads')) out({ data: { repository: { pullRequest: { reviewThreads: { nodes: st.threads || [] } } } } });
   else { fs.appendFileSync(file + '.log', 'MUTATION ' + q + '\\n'); out({ data: {} }); }
 }

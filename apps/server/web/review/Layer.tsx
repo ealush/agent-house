@@ -365,6 +365,7 @@ export function LayerView({
   const [checksOpen, setChecksOpen] = useState(false);
   const [checksDetail, setChecksDetail] = useState<{ key: string; data: LayerChecksDetail } | { key: string; error: string } | null>(null);
   const [checksLoading, setChecksLoading] = useState(false);
+  const [checksTry, setChecksTry] = useState(0);
   const [rerunning, setRerunning] = useState(false);
   const layerBoxRef = useRef<HTMLDivElement>(null);
   const fileJumpRef = useRef(-1);
@@ -394,7 +395,7 @@ export function LayerView({
   // Fetch detailed check runs & failure logs when the checks tray is open.
   const checksKey = `${layer.pr}:${rev?.headSha ?? layer.headSha}`;
   useEffect(() => {
-    if (!checksOpen || checksDetail?.key === checksKey) return;
+    if (!checksOpen || (checksDetail?.key === checksKey && 'data' in checksDetail)) return;
     let live = true;
     setChecksLoading(true);
     api.checks(stack.id, layer.pr).then(
@@ -404,7 +405,7 @@ export function LayerView({
     return () => {
       live = false;
     };
-  }, [checksOpen, checksKey, stack.id, layer.pr]);
+  }, [checksOpen, checksKey, stack.id, layer.pr, checksTry]);
 
   // ] / [ jump between files in the diff; f / F jump between findings on this layer.
   useEffect(() => {
@@ -631,7 +632,7 @@ export function LayerView({
       toast(r.added ? `${r.added} thread${r.added > 1 ? 's' : ''} from GitHub` : 'No new threads on GitHub');
       onFindings();
     } catch (e) {
-      showError(e, "Couldn't read GitHub's threads");
+      toast({ text: "Couldn't read GitHub's comments", detail: failed(e), tone: 'error', action: { label: 'Try again', run: () => void importThreads() } });
     } finally {
       setImporting(false);
     }
@@ -1077,7 +1078,7 @@ export function LayerView({
         </p>
       )}
       {checksLoading && !checksData && <p className="hint">Reading check runs from GitHub…</p>}
-      {checksErr && <p className="hint">Couldn't read check runs: {checksErr}</p>}
+      {checksErr && <ReadFailed what="Couldn't read its checks." error={checksErr} busy={checksLoading} onRetry={() => setChecksTry((n) => n + 1)} />}
       {checksData && (
         <ul className="checks-runs">
           {checksData.runs.toSorted((a, b) => CHECK_ORDER[checkTone(a.conclusion)] - CHECK_ORDER[checkTone(b.conclusion)]).map((r) => {

@@ -658,6 +658,37 @@ test('review: on your own PR GitHub takes only comments, so Approve and Request 
   });
 });
 
+test("review: threads GitHub couldn't be asked for are a failure with its reason, never none; a review it took is posted all the same", async () => {
+  const t = await setup();
+  const was = ghRetry.delayMs;
+  ghRetry.delayMs = 10;
+  try {
+    await t.setState((s) => {
+      (s as Record<string, unknown>).threadsDown = true;
+      (s as Record<string, unknown>).viewer = 'someone';
+    });
+    await withGh(t.w, async () => {
+      const v = await t.svc.create(t.w.local, { pr: 1 });
+      await t.svc.sync(v.id);
+      await assert.rejects(t.svc.importThreads(v.id, 2), (e: Error & { status?: number }) => e.status === 502 && /^GitHub had trouble answering \(HTTP 502\)$/.test(e.message), 'no sync asks again for these');
+      assert.equal((await t.svc.findings(v.id, 2)).length, 0);
+      // Sent, then its threads can't be looked up: it went out, and saying it hadn't would have you send it twice.
+      const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Say what c returns', severity: 'should', path: 'c.ts', lineStart: 1, lineEnd: 1 });
+      const said = await t.svc.reviewOnGitHub(v.id, 2, { event: 'COMMENT', body: 'One thing.', findingIds: [f.id] });
+      assert.deepEqual([said.github.posted, said.github.error], [true, null]);
+      assert.equal(JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews.length, 1);
+      // GitHub answers again: its threads come in.
+      await t.setState((s) => {
+        (s as Record<string, unknown>).threadsDown = false;
+        s.threads = [{ id: 'PRRT_9', isResolved: false, isOutdated: false, path: 'c.ts', line: 1, startLine: null, comments: { nodes: [{ author: { login: 'sam' }, body: 'Why one?', url: '', createdAt: '' }] } }];
+      });
+      assert.deepEqual(await t.svc.importThreads(v.id, 2), { added: 1 });
+    });
+  } finally {
+    ghRetry.delayMs = was;
+  }
+});
+
 test('review: GitHub threads become findings once; resolving replies and resolves', async () => {
   const t = await setup();
   await t.setState((s) => {
@@ -1878,6 +1909,67 @@ test('review: failedRunLog prefers job logs, falls back to the run, and tolerate
 test('review: parseFailedLog skips the node:test summary heading', () => {
   const parsed = parseFailedLog('✖ failing tests:\n✖ first test (12ms)\n✖ second test (1.5s)\n✖ first test (12ms)\n');
   assert.deepEqual(parsed.tests, ['first test', 'second test']);
+});
+
+test("review: what couldn't be read on GitHub is said as that, never as not a pull request, no failing runs or no description", async () => {
+  const t = await setup();
+  const was = ghRetry.delayMs;
+  ghRetry.delayMs = 10;
+  const set = (x: object) => t.setState((s) => void Object.assign(s, x));
+  const down = 'GitHub had trouble answering (HTTP 502)';
+  const fails = (status: number, message: string) => (e: Error & { status?: number }) => {
+    assert.deepEqual([e.status, e.message], [status, message]);
+    return true;
+  };
+  try {
+    await withGh(t.w, async () => {
+      // Opening a merged one by its number: the open list doesn't have it, so it's read on its own.
+      await t.setState((s) => void (s.prs.find((p) => p.number === 4)!.state = 'MERGED'));
+      await set({ viewDown: true });
+      await assert.rejects(t.svc.openPull('me/proj', 4), fails(502, `couldn't read #4 on GitHub: ${down}`));
+      await set({ viewDown: false });
+      await assert.rejects(t.svc.openPull('me/proj', 77), fails(404, '#77 is not a pull request in me/proj'));
+
+      const id = (await t.svc.create(t.w.local, { pr: 1 })).id;
+      await t.svc.sync(id, true);
+      const head = (await t.svc.view(id, { autoSync: false })).layers.find((l) => l.pr === 1)!.current!.headSha;
+
+      // Checks: unread isn't none, and "nothing to rerun" is only said of checks that were read.
+      await set({ checksDown: true, checkRuns: { [head]: [{ id: 101, name: 'server', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/me/proj/actions/runs/9001/job/101' }] } });
+      await assert.rejects(t.svc.layerChecks(id, 1), fails(502, down));
+      await assert.rejects(t.svc.rerunChecks(id, 1), fails(502, `couldn't read its checks on GitHub: ${down}`));
+      await set({ checksDown: false });
+      assert.deepEqual(await t.svc.rerunChecks(id, 1), { rerun: [9001] });
+      await set({ checkRuns: {} });
+      await assert.rejects(t.svc.rerunChecks(id, 1), fails(409, 'no failing workflow runs to rerun'));
+
+      // A description: the copy ah has stands in; with none it's said, to the app and to the reviewer.
+      const inner = t.svc as unknown as { bodies: Map<string, string>; env(s: unknown): Promise<Parameters<typeof runReviewTool>[0]>; stack(id: string): Promise<unknown> };
+      const copy = (await t.svc.description(id, 1)).body;
+      assert.ok(copy.trim());
+      await set({ viewDown: true });
+      assert.equal((await t.svc.description(id, 1)).body, copy);
+      inner.bodies.clear();
+      await assert.rejects(t.svc.description(id, 1), fails(502, down));
+      await assert.rejects(t.svc.plan(id), fails(502, down));
+      const env = await inner.env(await inner.stack(id));
+      const info = await runReviewTool(env, 'pr_info', { pr: 1 });
+      assert.match(info, /Checks: /, 'the rest of it still comes');
+      assert.ok(info.endsWith(`(its description couldn't be read: ${down})`), info);
+      assert.equal(await runReviewTool(env, 'plan', {}), `Tool failed: ${down}`);
+      // It answers again, within the same review.
+      await set({ viewDown: false });
+      assert.ok((await runReviewTool(env, 'pr_info', { pr: 1 })).endsWith(copy.trim()));
+      assert.match(await runReviewTool(env, 'plan', {}), /root PR's description/);
+      // One that has none says so.
+      inner.bodies.clear();
+      await t.setState((s) => void ((s.prs.find((p) => p.number === 1) as unknown as { body: string }).body = ''));
+      assert.match(await runReviewTool(env, 'pr_info', { pr: 1 }), /\(no description\)$/);
+      assert.equal((await t.svc.description(id, 1)).body, '');
+    });
+  } finally {
+    ghRetry.delayMs = was;
+  }
 });
 
 test('review: layerChecks reports per-job failing tests, flake hints, passedAbove, and reruns failed jobs', async () => {
