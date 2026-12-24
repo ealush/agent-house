@@ -115,11 +115,11 @@ struct ReviewIntegrationTests {
         // Merge and next: a stale merge intent for #101 (a head it never had) changes nothing;
         // the head it was reviewed at merges, and the next layer comes up.
         await model.select(101)
-        let stale = await model.merge(expectedHead: String(repeating: "0", count: 40))
+        let stale = await model.merge(summary.id, plan: [MergeLanding(pr: 101, head: String(repeating: "0", count: 40))], hostHoldsPlan: false)
         guard case .changed = stale else { Issue.record("a stale merge intent should stop at the client, got \(stale)"); return }
         #expect(try Self.ghState(101)?["state"] as? String == "OPEN", "nothing merged")
-        let merged = await model.merge(expectedHead: head101)
-        guard case .merged(let next, _, _) = merged else { Issue.record("expected a merge, got \(merged)"); return }
+        let merged = await model.merge(summary.id, plan: [MergeLanding(pr: 101, head: head101)], hostHoldsPlan: false)
+        guard case .merged(let next, _, _, _) = merged else { Issue.record("expected a merge, got \(merged)"); return }
         #expect(next == 102)
         #expect(try Self.ghState(101)?["state"] as? String == "MERGED")
         #expect(model.layer?.pr == 102, "the next layer is up")
@@ -127,7 +127,7 @@ struct ReviewIntegrationTests {
         let retargeted = try await poll("#102 retargeted", timeout: 20) { try await review.stack(summary.id).layers.first { $0.pr == 102 && $0.baseRef == "main" } }
         #expect(retargeted.baseRef == "main")
         // #102 isn't reviewed at its new head: it can't land.
-        let refusedMerge = await model.merge(expectedHead: now102)
+        let refusedMerge = await model.merge(summary.id, plan: [MergeLanding(pr: 102, head: now102)], hostHoldsPlan: false)
         guard case .refused = refusedMerge else { Issue.record("an unreviewed layer should be refused, got \(refusedMerge)"); return }
         #expect(try Self.ghState(102)?["state"] as? String == "OPEN")
     }

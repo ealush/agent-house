@@ -715,16 +715,18 @@ final class ReviewModel {
     // MARK: Merge
 
     enum MergeOutcome: Equatable, Sendable {
-        case merged(next: Int?, restack: [Int], waiting: String?)
-        /// The head moved after you looked: nothing merged; review the new revision.
-        case changed(String)
+        /// `with`: what landed with it, from under it in GitHub's stack.
+        case merged(next: Int?, restack: [Int], waiting: String?, with: [Int] = [])
+        /// What would land isn't what you confirmed: nothing merged; the stack as it is now.
+        case changed(String, ReviewStack)
         case refused(String)
 
         /// What a merge that went through says once its sheet has closed (it closes, so the
         /// page behind, already on the next layer, can be seen); nil for one that didn't.
         func toast(pr: Int) -> String? {
-            guard case .merged(_, let restack, let waiting) = self else { return nil }
-            let done = waiting != nil ? "GitHub is finishing the merge of #\(pr)" : "Merged #\(pr)"
+            guard case .merged(_, let restack, let waiting, let under) = self else { return nil }
+            let landed = (under + [pr]).map { "#\($0)" }.joined(separator: ", ")
+            let done = waiting != nil ? "GitHub is finishing the merge of \(landed)" : "Merged \(landed)"
             return restack.isEmpty ? done : "\(done) · \(restack.map { "#\($0)" }.joined(separator: ", ")) \(restack.count == 1 ? "needs" : "need") a restack"
         }
 
@@ -732,41 +734,76 @@ final class ReviewModel {
         var failure: String? {
             switch self {
             case .merged: return nil
-            case .changed(let message), .refused(let message): return message
+            case .changed(let message, _), .refused(let message): return message
             }
         }
     }
 
-    /// Merge this layer at the head you reviewed (or explicitly approve & merge that exact head).
-    /// Re-fetches first: a head that moved since confirmation stops the merge here, and the host checks again itself.
-    func merge(expectedHead: String, outOfOrder: Bool = false, approveHead: Bool = false) async -> MergeOutcome {
-        guard let id = stack?.id, let pr = selectedPR else { return .refused("No layer selected") }
+    enum StackMergeOutcome: Equatable, Sendable {
+        case done(StackMergeResult)
+        /// What would land isn't what you confirmed: nothing merged; the stack as it is now.
+        case changed(String, ReviewStack)
+        case refused(String)
+    }
+
+    /// Merge one layer, `plan`'s last, at the heads you were shown (or explicitly approve & merge that
+    /// exact head). The host refuses when something else would land (`hostHoldsPlan`: `reviewMergePlan`);
+    /// for an older one the stack is read afresh first and compared here.
+    func merge(_ id: String, plan: [MergeLanding], approveHead: Bool = false, hostHoldsPlan: Bool) async -> MergeOutcome {
+        guard let last = plan.last else { return .refused("No layer selected") }
         do {
-            let fresh = try await review.sync(id)
-            stack = fresh
-            guard let l = fresh.layers.first(where: { $0.pr == pr }) else { return .refused("#\(pr) is no longer in this stack") }
-            guard l.headSha == expectedHead else { return .changed("#\(pr) changed since you looked (now \(l.headSha.prefix(7))). Review the new revision before merging.") }
-            let result = try await review.merge(id, pr: pr, outOfOrder: outOfOrder, expectedHead: expectedHead, approveHead: approveHead)
-            stack = try await review.stack(id)
-            if let next = result.next { await select(next) }
-            return .merged(next: result.next, restack: result.restack, waiting: result.waiting)
+            if !hostHoldsPlan {
+                let now = try await freshly(id)
+                if let why = plan.changed(to: now.landing(with: last.pr).map(\.landing)) { return .changed(why, now) }
+            }
+            let result = try await review.merge(id, pr: last.pr, approveHead: approveHead, plan: plan)
+            // It has merged: a page that can't be read afresh now says nothing against that.
+            if stack?.id == id {
+                if let now = try? await review.stack(id) { stack = now }
+                if let next = result.next { await select(next) }
+            }
+            return .merged(next: result.next, restack: result.restack, waiting: result.waiting, with: (result.waiting == nil ? result.merged : plan.map(\.pr)).filter { $0 != last.pr })
         } catch {
-            return .refused(APIError.wrap(error).message)
+            guard case .stackChanged(let why) = APIError.wrap(error) else { return .refused(APIError.wrap(error).message) }
+            do { return .changed(why, try await reread(id)) } catch { return .refused(Self.unread(why, error)) }
         }
     }
 
-    /// Bottom-up to the last layer that can land; never marks anything reviewed for you.
-    /// Merge stack `id` bottom-up to `upTo`: the one open here, or one from the list. The
-    /// list follows what landed.
-    func mergeStack(_ id: String, method: String, upTo: Int?) async -> StackMergeResult? {
-        var result: StackMergeResult?
-        await load("merge") {
-            result = try await review.mergeStack(id, method: method, markReviewed: false, upTo: upTo)
-            if stack?.id == id { stack = try await review.stack(id) }
+    /// Merge stack `id` bottom-up, exactly `plan`: the stack open here, or one from the list. Never
+    /// marks anything reviewed for you. The list follows what landed.
+    func mergeStack(_ id: String, method: String, plan: [MergeLanding], hostHoldsPlan: Bool) async -> StackMergeOutcome {
+        guard let last = plan.last else { return .refused("Nothing can merge yet") }
+        do {
+            if !hostHoldsPlan {
+                let now = try await freshly(id)
+                let lands = StackMergePlan(stack: now, method: method).upTo(last.pr).lands
+                if let why = plan.changed(to: lands.map(\.landing)) { return .changed(why, now) }
+            }
+            let result = try await review.mergeStack(id, method: method, markReviewed: false, plan: plan)
+            if stack?.id == id, let now = try? await review.stack(id) { stack = now }
             if let listed = try? await review.stacks() { stacks = listed }
+            return .done(result)
+        } catch {
+            guard case .stackChanged(let why) = APIError.wrap(error) else { return .refused(APIError.wrap(error).message) }
+            do { return .changed(why, try await reread(id)) } catch { return .refused(Self.unread(why, error)) }
         }
-        return result
     }
+
+    /// The stack synced with GitHub now, on the page too when it's the one open there.
+    private func freshly(_ id: String) async throws -> ReviewStack {
+        let now = try await review.sync(id)
+        if stack?.id == id { stack = now }
+        return now
+    }
+
+    /// The stack as the host has it after saying it changed (it has just synced it).
+    private func reread(_ id: String) async throws -> ReviewStack {
+        let now = try await review.stack(id)
+        if stack?.id == id { stack = now }
+        return now
+    }
+
+    private static func unread(_ why: String, _ error: any Error) -> String { "\(why) The new list couldn’t be read: \(APIError.wrap(error).message)" }
 
     /// One stack in full (its layers' gates), for merging it from the list without opening it:
     /// the stack open on the page stays as it is.
