@@ -11,10 +11,12 @@
 // has more such keys. So the 95th percentile is judged on the key's work, that wait left out; the
 // whole time is judged at its median (work put off into the wait shows there) and its slowest. Component counts come from a stand-in React DevTools hook
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
-// "4× CPU" is one phone, whatever the machine: a runner a third slower than the last one made it a
-// slower phone, and everything on it took a third longer (a new line 31 to 68 ms over 25 runs, always
-// about twice a plain key). So a fixed job, none of it ah's, is timed first (machine()), and the
-// page is slowed by less on a slow machine and by more on a quick one.
+// 4× CPU is a slower phone on a slower runner: over GitHub's a new line took 22 to 58 ms, and a plain
+// key 8 to 28. So a new line is judged against the plain keys typed just before it: what it would take
+// where they take what they usually do (USUAL_KEY), 32 to 56 ms in the same runs. What that catches: a
+// line made about twice as slow, always; 1.7 times, on 10 runners of 14; 1.5 or 1.6 times passes more
+// often than not. A change that slows keys and lines alike doesn't show in it: the keys' own limits are
+// for that.
 // AH_COMPOSER_SPEED_OUT=<file> writes the numbers as JSON.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,8 +56,8 @@ const BUDGET = {
 };
 /** A phone at 4× CPU: what a mid-range phone feels. */
 const PHONE_BUDGET = { key: 50, keyMax: 100, componentsPerKey: 3, suggest: 200, chip: 120, paste: 120, attach: 250, grow: 66, longTask: 100 };
-/** The fixed job's time on the machine the phone's budgets are for, a usual GitHub runner, ms. */
-const USUAL_MACHINE = 3.3;
+/** A plain key on the phone, ms: the median of 25 runs on GitHub, where the phone's limits were set. */
+const USUAL_KEY = 18.8;
 /** Chips timed, each its own quote (the same one twice is one chip). */
 const CHIPS = 5;
 /** Never drawn by a keystroke: the conversation and the screen around the box. */
@@ -189,33 +191,6 @@ const pct = (xs: number[], p: number) => {
 };
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/**
- * How long this machine takes over a fixed job, ms: the median of many goes at what a page does on a
- * key (script, style, layout), on a blank page of its own.
- */
-async function machine(): Promise<number> {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const page = await ctx.newPage();
-  const goes = await page.evaluate(() => {
-    const goes: number[] = [];
-    for (let go = 0; go < 70; go++) {
-      const t0 = performance.now();
-      const words = Array.from({ length: 4000 }, (_, i) => `w${(i * 7919) % 4001}`).sort();
-      const box = document.body.appendChild(document.createElement('div'));
-      for (let i = 0; i < 120; i++) box.appendChild(document.createElement('p')).textContent = words.slice(i * 12, i * 12 + 12).join(' ');
-      for (const width of ['300px', '340px', '280px']) {
-        box.style.width = width;
-        void box.offsetHeight;
-      }
-      box.remove();
-      goes.push(performance.now() - t0);
-    }
-    return goes.slice(20); // the first ones compile it
-  });
-  await ctx.close();
-  return pct(goes, 50);
-}
-
 async function openLong(options: BrowserContextOptions, cpu: number, count = false) {
   const ctx = await browser.newContext(options);
   await ctx.addInitScript(HOOK, count);
@@ -292,10 +267,7 @@ async function timed(page: Page, action: Action, session: string, n = 0): Promis
   );
 }
 
-async function run(label: string, options: BrowserContextOptions, phone: number, budget: typeof BUDGET) {
-  // A phone is the same phone on every machine; a desktop is the machine itself.
-  const job = phone > 1 ? await machine() : 0;
-  const cpu = phone > 1 ? Math.max(1, r1((phone * USUAL_MACHINE) / job)) : 1;
+async function run(label: string, options: BrowserContextOptions, cpu: number, budget: typeof BUDGET) {
   // What a keystroke draws, counted on a page of its own.
   const counted = await openLong(options, cpu, true);
   // In a stretch the host said nothing in. Typing that made it say something would have it in every one, and fail.
@@ -364,7 +336,6 @@ async function run(label: string, options: BrowserContextOptions, phone: number,
   );
   const numbers = {
     label,
-    ...(phone > 1 ? { job: r1(job), cpu } : {}),
     keyP50: r1(pct(keys, 50)),
     keyP95: r1(pct(keys, 95)),
     keyMax: r1(Math.max(0, ...keys)),
@@ -377,6 +348,7 @@ async function run(label: string, options: BrowserContextOptions, phone: number,
     longTasks: typing.longTasks,
     growP50: r1(pct(grew, 50)),
     growMax: r1(Math.max(0, ...grew)),
+    ...(cpu > 1 ? { growUsual: r1((pct(grew, 50) * USUAL_KEY) / pct(keys, 50)) } : {}),
     growLongTasks: growing.longTasks,
     at: r1(at),
     slash: r1(slash),
@@ -398,7 +370,8 @@ async function run(label: string, options: BrowserContextOptions, phone: number,
   const wrong = drawn.filter((n) => NOT_PER_KEY.includes(n));
   assert.deepEqual(wrong, [], `${label}: typing drew ${wrong.join(', ')}`);
   assert.ok(Math.max(0, ...typing.longTasks, ...growing.longTasks) <= budget.longTask, `${label}: a long task while typing: ${[...typing.longTasks, ...growing.longTasks]}`);
-  assert.ok(numbers.growP50 <= budget.grow, `${label}: a new line to its frame, median ${numbers.growP50} ms > ${budget.grow}`);
+  const grow = numbers.growUsual ?? numbers.growP50;
+  assert.ok(grow <= budget.grow, `${label}: a new line to its frame, median ${grow} ms > ${budget.grow} (${numbers.growP50} ms here, where a key takes ${numbers.keyP50})`);
   assert.ok(numbers.at <= budget.suggest && numbers.slash <= budget.suggest, `${label}: lists took @ ${numbers.at} / ${numbers.slash} ms > ${budget.suggest}`);
   assert.ok(numbers.chip <= budget.chip, `${label}: a chip took ${numbers.chip} ms > ${budget.chip} (the median of ${numbers.chips.join(', ')})`);
   assert.ok(numbers.paste <= budget.paste, `${label}: 5,000 pasted characters took ${numbers.paste} ms > ${budget.paste}`);
