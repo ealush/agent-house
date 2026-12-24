@@ -2103,7 +2103,7 @@ struct SearchResults: View {
                     .lineLimit(1)
                     ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(excerpt.role == "user" ? "You" : "Agent").font(.ah(.caption)).foregroundStyle(theme.muted).frame(width: speakerWidth, alignment: .leading)
+                            Text(searchSpeaker(excerpt.role)).font(.ah(.caption)).foregroundStyle(theme.muted).frame(width: speakerWidth, alignment: .leading)
                             HighlightedSnippet(snippet: excerpt.snippet, lines: 2)
                         }
                     }
@@ -2349,7 +2349,7 @@ struct SearchResults: View {
                     }
                     ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(excerpt.role == "user" ? "You" : "Agent").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint).frame(width: speakerWidth, alignment: .leading)
+                            Text(searchSpeaker(excerpt.role)).font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint).frame(width: speakerWidth, alignment: .leading)
                             HighlightedSnippet(snippet: excerpt.snippet, lines: 3)
                         }
                     }
@@ -2805,5 +2805,15 @@ struct FlatListStyle: ViewModifier {
         #else
         content.listStyle(.grouped).environment(\.plainRows, true)
         #endif
+    }
+}
+
+/// Who said what a search found: you, the agent, or neither (`system`: what ah typed for another
+/// session or itself, your answers among it).
+private func searchSpeaker(_ role: String) -> String {
+    switch role {
+    case "user": "You"
+    case "system": "Other"
+    default: "Agent"
     }
 }

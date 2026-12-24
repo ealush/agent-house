@@ -264,6 +264,7 @@ private struct BlockView: View {
     /// Its own Markdown, for a swipe on it to quote (`\.quotesBlocks`): a list's, item by item.
     var source: MarkdownSource?
     @Environment(\.theme) private var theme
+    @Environment(\.proseInk) private var ink
     /// The direction of the place it's in (before its own, `readingDirection`, is applied).
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -295,8 +296,8 @@ private struct BlockView: View {
         case .quote(let blocks):
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(theme.accent.opacity(0.5)).frame(width: 3)
-                // Quieter than what's said around it.
-                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted).environment(\.proseInk, nil)
+                // Quieter than what's said around it; in words that are quiet already (ah's own), no louder.
+                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted).environment(\.proseInk, ink == theme.text ? nil : ink)
             }
             // As tall as its words: the bar is a shape, and takes any height it's offered.
             .fixedSize(horizontal: false, vertical: true)
