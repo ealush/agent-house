@@ -53,4 +53,28 @@ private func pixels(_ window: UIWindow) throws -> Data {
     try await reader.settle()
     #expect(try pixels(reader.window) == expected)
 }
+
+/// The app set to dark on a device in light, or the other way round.
+@MainActor
+@Test func aWidgetsWordsAreInTheThemesInkWhateverTheDeviceIsSetTo() async throws {
+    let json = #"{"type":"stats","title":"This week","items":[{"label":"Runs","value":"128"}]}"#
+    let widget = WidgetModel(try JSONDecoder().decode(Widget.self, from: Data(json.utf8)))
+    func drawn(_ device: UIUserInterfaceStyle) async throws -> Data {
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 300)
+        window.overrideUserInterfaceStyle = device
+        window.rootViewController = UIHostingController(rootView: ZStack {
+            dark.background.ignoresSafeArea()
+            WidgetView(model: widget) { _ in }
+        }.environment(\.theme, dark))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for _ in 0..<6 {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try pixels(window)
+    }
+    #expect(try await drawn(.light) == drawn(.dark))
+}
 #endif
