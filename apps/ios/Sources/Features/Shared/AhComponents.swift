@@ -767,7 +767,7 @@ struct DecisionGround: View {
         ZStack(alignment: .top) {
             shape.fill(theme.request(\.card))
             ForEach(Array(bands.enumerated()), id: \.offset) { _, band in
-                Rectangle().fill(theme.request(\.box)).frame(height: band.height).offset(y: band.minY)
+                RequestBand().frame(height: band.height).offset(y: band.minY)
             }
         }
         .overlay {
@@ -776,6 +776,11 @@ struct DecisionGround: View {
             }
         }
     }
+}
+
+private struct RequestBand: View {
+    @Environment(\.theme) private var theme
+    var body: some View { Rectangle().fill(theme.request(\.box)) }
 }
 
 /// Where a command stands on its request's card, so the card can draw the band under it: from its own edge
@@ -788,6 +793,19 @@ struct RequestBands: PreferenceKey {
 extension View {
     /// Says it's a command on a request's card.
     func requestBand() -> some View { anchorPreference(key: RequestBands.self, value: .bounds) { [$0] } }
+
+    /// The bands of the commands in what scrolls on a card: drawn there, to go with them, and inside the card's line.
+    /// `first` is told where the first one starts.
+    func drawsRequestBands(first: @escaping (CGFloat?) -> Void) -> some View {
+        backgroundPreferenceValue(RequestBands.self) { bands in
+            GeometryReader { place in
+                ForEach(Array(bands.map { place[$0] }.enumerated()), id: \.offset) { _, band in RequestBand().frame(height: band.height).offset(y: band.minY) }
+                Color.clear.onChange(of: bands.first.map { place[$0].minY }, initial: true) { first($1) }
+            }
+            .padding(.horizontal, 1)
+        }
+        .transformPreference(RequestBands.self) { $0 = [] }
+    }
 
     /// The card under what waits on your answer, with the bands of its commands.
     func decisionGround(corner: CGFloat = Corner.card) -> some View {

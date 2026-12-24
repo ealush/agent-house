@@ -8,6 +8,8 @@ struct AskSummaryView: View {
     var showTerminalText = true
     /// To the session's terminal, for a request that isn't whole here.
     var terminal: (() -> Void)?
+    /// It stands over that terminal: what's missing is right above it.
+    var overTerminal = false
     @Environment(\.theme) private var theme
     @State private var showRaw = false
 
@@ -26,7 +28,7 @@ struct AskSummaryView: View {
                 AskWords.text(description, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if parts.cut { CutNote(unread: parts.unread, terminal: terminal) }
+            if parts.cut { CutNote(unread: parts.unread, terminal: overTerminal ? nil : terminal, overTerminal: overTerminal) }
             // Last, right above the answers: what "Yes" runs.
             if let command = parts.command {
                 CodeBlockView(code: "$ \(command)", tone: .command, whole: true)
@@ -54,11 +56,12 @@ struct AskSummaryView: View {
 private struct CutNote: View {
     let unread: Bool
     let terminal: (() -> Void)?
+    let overTerminal: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(unread ? "What it asks can’t be read from here. Read it in the terminal before you answer." : "Part of this may be missing. Read it in the terminal before you answer.")
+            Text("\(unread ? "What it asks can’t be read from here." : "Part of this may be missing.") Read it \(overTerminal ? "above" : "in the terminal") before you answer.")
                 .font(.ah(.callout)).foregroundStyle(theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let terminal {
@@ -248,11 +251,24 @@ struct AskPanelView: View {
 
     let target: AskTarget
     var compact = false
+    /// Over the terminal: how tall it can be. Its words scroll in that, and its answers are held at its foot.
+    var room: CGFloat? = nil
     var keyboard: AskKeyboard? = nil
     var onReply: (() -> Void)? = nil
     var onUseTerminal: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @State private var keys = AskKeyInput()
+    /// How tall the answers are, with the space round them.
+    @State private var answersHeight: CGFloat = 0
+    /// Where the command starts, from the card's top; nil without one.
+    @State private var commandTop: CGFloat?
+    /// The space over its first line, and that line; or a heading and a line about it.
+    @ScaledMetric(relativeTo: .body) private var firstLine: CGFloat = 30
+    @ScaledMetric(relativeTo: .body) private var firstWords: CGFloat = 72
+
+    /// The answers are held under the words only while the first of those stay in sight with them. With less room
+    /// (a phone on its side, the keyboard up) all of it scrolls, from the top: never an answer to something unread.
+    private var holdsAnswers: Bool { room.map { answersHeight + (commandTop.map { $0 + firstLine } ?? firstWords) <= $0 } ?? true }
 
     var body: some View {
         let row = target.row
@@ -262,18 +278,13 @@ struct AskPanelView: View {
                 let review = !parts.review.isEmpty
                 let questions = review ? [] : (ask.questions ?? [])
                 let dialog = !review && ask.kind == .choice && questions.isEmpty ? ask.dialog : nil
-                if !compact {
-                    // A question speaks for itself: its form starts with it.
-                    // With a command, nothing comes between it and the answers: the terminal's own text is
-                    // in the terminal, under More ways to answer.
-                    if questions.isEmpty && dialog == nil { AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil, terminal: onUseTerminal) }
-                }
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })
                     QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
                     .id(id)
+                    .modifier(CardScroll(on: room != nil, toTheFoot: true))
                 } else if let dialog {
                     // Read off the screen, only the highlighted option's preview is known; the
                     // others still answer as a preview question does.
@@ -294,26 +305,19 @@ struct AskPanelView: View {
                         return await target.answerDialog(question: dialog.question, answer: answer)
                     }
                     .id(id)
+                    .modifier(CardScroll(on: room != nil, toTheFoot: true))
+                } else if compact {
+                    answers(ask, row: row)
                 } else {
-                    if let gate = ask.gate {
-                        GateActionsView(target: target, gate: gate)
+                    // A question speaks for itself: its form starts with it.
+                    // With a command, nothing comes between it and the answers: the terminal's own text is
+                    // in the terminal, under More ways to answer.
+                    VStack(alignment: .leading, spacing: 12) {
+                        AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil, terminal: onUseTerminal, overTerminal: room != nil)
+                        if !holdsAnswers { answers(ask, row: row) }
                     }
-                    if let options = ask.options, !options.isEmpty {
-                        ScreenChoicesView(target: target, options: options, keys: keys, showsKeys: keyboard?.scene.hardwareKeyboard == true, leave: leave)
-                            .padding(.leading, edge)
-                            // A new request starts with nothing picked, the same words or not.
-                            .id((row.dto.askId ?? "") + ask.text + options.map(\.label).joined(separator: "\n"))
-                    } else if ask.gate == nil {
-                        ApproveDenyView(target: target, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
-                            .padding(.leading, edge)
-                            .id((row.dto.askId ?? "") + ask.text)
-                    }
-                    if ask.gate?.back == true || onUseTerminal != nil {
-                        HStack(spacing: 16) {
-                            if ask.gate?.back == true { GateBackButton(target: target).modifier(AskSecondaryAction()) }
-                            if let onUseTerminal { MoreWaysToAnswer(terminal: onUseTerminal) }
-                        }
-                    }
+                    .modifier(CardScroll(on: room != nil, toTheFoot: !holdsAnswers) { commandTop = $0 })
+                    if holdsAnswers { answers(ask, row: row) }
                 }
             }
             .settles(as: Self.form(row.asking, [(ask.text, (ask.options ?? []).map(\.label))] + (ask.questions ?? []).map { ($0.question, $0.options.map(\.label)) } + (ask.dialog.map { [($0.question, $0.options.map(\.label))] } ?? [])))
@@ -353,6 +357,34 @@ struct AskPanelView: View {
         }
     }
 
+    /// What it takes, its answers and the way to more of them.
+    private func answers(_ ask: AskDTO, row: SessionRow) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let gate = ask.gate {
+                GateActionsView(target: target, gate: gate)
+            }
+            if let options = ask.options, !options.isEmpty {
+                ScreenChoicesView(target: target, options: options, keys: keys, showsKeys: keyboard?.scene.hardwareKeyboard == true, leave: leave)
+                    .padding(.leading, edge)
+                    // A new request starts with nothing picked, the same words or not.
+                    .id((row.dto.askId ?? "") + ask.text + options.map(\.label).joined(separator: "\n"))
+            } else if ask.gate == nil {
+                ApproveDenyView(target: target, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
+                    .padding(.leading, edge)
+                    .id((row.dto.askId ?? "") + ask.text)
+            }
+            if ask.gate?.back == true || onUseTerminal != nil {
+                HStack(spacing: 16) {
+                    if ask.gate?.back == true { GateBackButton(target: target).modifier(AskSecondaryAction()) }
+                    if let onUseTerminal { MoreWaysToAnswer(terminal: onUseTerminal) }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: room != nil)
+        // 12 over them, 16 under them.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + 28 } action: { if room != nil { answersHeight = $0 } }
+    }
+
     /// In a Mac's Inbox what's asked and its answers start where the name does, right of the marks.
     private var edge: CGFloat { MacCheck.on && compact ? 32 : 0 }
 
@@ -361,6 +393,46 @@ struct AskPanelView: View {
         { [keyboard] in
             guard let keyboard else { return }
             keyboard.scene.requestFocus(keyboard.leave)
+        }
+    }
+}
+
+/// What a card has no room for scrolls in it, from the first line. It goes out where it's cut, so it's seen that
+/// there's more. It takes the card's own 16 round it, for the bands of its commands go from edge to edge.
+private struct CardScroll: ViewModifier {
+    let on: Bool
+    /// Nothing stands under it on the card.
+    let toTheFoot: Bool
+    /// Told where its first command starts.
+    var command: (CGFloat?) -> Void = { _ in }
+    @State private var cut = Cut()
+
+    private struct Cut: Equatable {
+        var above = false, below = false
+    }
+
+    func body(content: Content) -> some View {
+        if on {
+            ScrollView {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .top], 16)
+                    .padding(.bottom, toTheFoot ? 16 : 0)
+                    .drawsRequestBands(first: command)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: Cut.self) { Cut(above: $0.contentOffset.y > 1, below: $0.contentOffset.y + $0.containerSize.height < $0.contentSize.height - 1) } action: { cut = $1 }
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [cut.above ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                    Color.black
+                    LinearGradient(colors: [.black, cut.below ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                }
+            }
+            .padding([.horizontal, .top], -16)
+            .padding(.bottom, toTheFoot ? -16 : 0)
+        } else {
+            content
         }
     }
 }

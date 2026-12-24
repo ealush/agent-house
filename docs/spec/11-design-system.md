@@ -292,6 +292,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   terminal. Among a phone's cards it's one of them; anywhere else a line goes round it (1.36:1, and 3:1 with Increase
   Contrast), because a light conversation is as white as the card. In a phone's dark conversation the card is lifted, to stand as far off that
   ground as a list's card off its own (1.22:1). The web's: below.
+- **Over the terminal the card** takes at most two thirds of the room: each row it takes is one less for the agent's
+  own window, which the host reads the request off. Its answers are held at its foot; what it asks scrolls over them,
+  from the first line, and goes out where it's cut. Where the heading and the command's first line don't fit over the
+  answers (a phone on its side), all of it scrolls, from the top: never an answer to something unread. Its words stop
+  growing at an ordinary text size (`xxxLarge`, `xLarge` with three answers or more), as the terminal's don't grow at
+  all; the conversation has them at full size. A request that isn't whole says "Read it above", without a way to the terminal.
 - **The command is a band**, set into the card from edge to edge (at least 1.14:1, as deep in a
   conversation as in the Inbox), its words on the line of the words around it: no box in a box, so only the answers look like
   something to press.
