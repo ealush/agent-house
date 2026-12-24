@@ -397,6 +397,26 @@ const palettes = (JSON.parse(readFileSync(new URL('../../../../packages/design/p
   .filter((p) => ['catppuccin-latte', 'dracula', 'gruvbox-light', 'one-dark', 'solarized-dark', 'solarized-light'].includes(p.id));
 const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 
+test("desktop: a link you're on in a pull request's words, and a picture there, stay while the page changes", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, `review/${host.stackId}/2`);
+  const body = 'Built on [the plan](https://example.com/).\n\n![the chart](https://github.com/user-attachments/assets/1)';
+  await page.route('**/layers/2/context', (route) => route.fulfill({ json: { ...CONTEXT, github: { ...CONTEXT.github, body } } }));
+  await page.route('**/image?src=*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"/>' }));
+  await page.reload();
+  await page.getByTitle('Read the description').click();
+  const [link, chart] = [await page.getByRole('link', { name: 'the plan', exact: true }).elementHandle(), await page.locator('.ctx-desc img').elementHandle()];
+  await link!.focus();
+  const count = page.getByRole('button', { name: /open finding/ });
+  const before = (await count.count()) ? await count.first().innerText() : '';
+  const added = await finding({ title: 'One that comes while you read', body: '' });
+  await until(async () => (await count.count()) > 0 && (await count.first().innerText()) !== before, 20_000, 'the page shows the new finding');
+  assert.equal(await link!.evaluate((el) => el === document.activeElement), true, 'you are still on the link');
+  assert.equal(await chart!.evaluate((el) => el.isConnected), true, 'the picture is the same one');
+  await http(host.ah, 'DELETE', `/api/review/stacks/${host.stackId}/findings/${added.id}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 for (const where of ['phone', 'desktop'] as const)
   test(`${where}: a link reads in a pull request's words, in a fold of them and in what's said on it, in every palette`, { skip, timeout: 120_000 }, async () => {
     const link = (words: string) => `[${words}](https://example.com/)`;
