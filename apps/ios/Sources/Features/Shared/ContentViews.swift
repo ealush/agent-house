@@ -669,7 +669,7 @@ private struct TableBlock: View {
     private static let inset: CGFloat = MacCheck.on ? 0 : 10
 
     var body: some View {
-        FittedTable(columns: header.count, rows: rows.count, least: least) {
+        FittedTable(columns: header.count, rows: rows.count, least: least, inset: Self.inset) {
             ScrollView(.horizontal) {
                 TableLayout(room: width > 0 ? width - 2 * Self.inset : 480, alignments: header.indices.map(alignment)) {
                     ForEach(header.indices, id: \.self) { i in

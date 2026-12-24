@@ -490,9 +490,9 @@ struct FromCard: View {
 }
 
 /// What ah typed into this session itself (`MessageFrom.isAh`), on the left under ah's own mark, with
-/// no session to open. Your answer to the session's question is a card: which question, on a line
-/// that unfolds, and what you said, always there to read. The rest (a question that expired, a note
-/// that it was interrupted) is a line that unfolds to the words.
+/// no session to open. What it's about, a question, is there to read under its first line, up to
+/// five lines of it. Your answer to one is a card, with what you said under the question; it unfolds only where the
+/// question is longer, from its first four. The rest (a question that expired, a note that it was interrupted) unfolds to ah's words.
 struct AhSays: View {
     let from: MessageFrom
     let text: String
@@ -503,19 +503,25 @@ struct AhSays: View {
 
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private static let mark: CGFloat = 16
+    /// A question of so many lines is shown whole; a longer one's first lines, fewer, so a tap never brings just one more.
+    static let lines = (whole: 5, first: 4)
+    /// Between a question's lines, on top of the font's own: 1.4 of its size in all, as the web's.
+    private var leading: CGFloat { AhType.size(.subheadline) * scale * 0.2 }
 
     private var answer: Bool { from.isAnswer }
-    /// The question it's about, or its first line. An answer's words are under it already.
-    private var about: String { from.question ?? (answer ? "" : from.peek(text)) }
-    private var spoken: String { from.asked ?? about }
+    private var question: String? { from.question.flatMap { $0.isEmpty ? nil : $0 } }
+    /// The first of ah's own words, where it's about no question. An answer's words are under it already.
+    private var peek: String? { question == nil && !answer ? from.peek(text) : nil }
     /// At the largest text sizes the two don't fit beside each other.
     private var stacked: Bool { typeSize.isAccessibilitySize }
+    /// Under the words of the first line, past its mark; in a card, from the card's edge.
+    private var under: CGFloat { answer ? 0 : AgentMark.side(Self.mark, scale: scale) + 8 }
 
     var body: some View {
         if answer {
             content
                 .padding(.horizontal, 12)
-                .padding(.bottom, 10)
+                .padding(.vertical, 10)
                 .modifier(FromEdge())
         } else {
             content
@@ -524,27 +530,27 @@ struct AhSays: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                rowWillResize?()
-                open.toggle()
-            } label: { head }
-            .buttonStyle(.plain)
-            .accessibilityLabel(about.isEmpty ? from.ahLabel : "\(from.ahLabel): \(spoken)")
-            .accessibilityValue(open ? "Unfolded" : "Folded")
-            .accessibilityHint(open ? "Folds it" : answer ? "Shows the whole question" : "Shows all of it")
-            if answer, open, !about.isEmpty {
-                AskWords.text(about, theme, style: .footnote)
-                    .font(.ah(.footnote))
-                    .foregroundStyle(theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 8)
-                    .accessibilityHidden(true)
-            }
+            // Whether it folds is known as it's laid out (`Longer`), so it never changes its height after.
+            head.accessibilityHidden(true)
+                .overlayPreferenceValue(Longer.self) { longer in
+                    if !answer || longer {
+                        Button {
+                            rowWillResize?()
+                            open.toggle()
+                        } label: { chevron }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(spoken)
+                        .accessibilityValue(open ? "Unfolded" : "Folded")
+                        .accessibilityHint(open ? "Folds it" : answer ? "Shows the whole question" : "Shows all of it")
+                    } else {
+                        Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityLabel(spoken)
+                    }
+                }
             if answer || open {
                 MarkdownView(text, compact: true, keepingLineBreaks: true)
                     .environment(\.proseInk, answer ? theme.text : theme.muted)
-                    // Under the words of the line, past its mark.
-                    .padding(.leading, answer ? 0 : AgentMark.side(Self.mark, scale: scale) + 8)
+                    .padding(.leading, under)
+                    .padding(.top, answer ? 6 : 0)
                     .padding(.bottom, answer ? 0 : 6)
             }
         }
@@ -553,31 +559,90 @@ struct AhSays: View {
         .accessibilityIdentifier("ah-says")
     }
 
+    private var spoken: String {
+        let about = from.asked ?? peek ?? ""
+        return about.isEmpty ? from.ahLabel : "\(from.ahLabel): \(about)"
+    }
+
     private var head: some View {
-        HStack(alignment: stacked ? .firstTextBaseline : .center, spacing: 8) {
-            AhGlyph(size: Self.mark)
-            if stacked {
-                VStack(alignment: .leading, spacing: 2) { words }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 8) { words }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: stacked ? .firstTextBaseline : .center, spacing: 8) {
+                AhGlyph(size: Self.mark)
+                if stacked {
+                    VStack(alignment: .leading, spacing: 2) { words }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { words }
+                }
+                Spacer(minLength: 4)
+                // The chevron's room.
+                mark.hidden()
             }
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.down")
-                .font(.ah(.caption))
-                .foregroundStyle(theme.muted)
-                .rotationEffect(.degrees(open ? 180 : 0))
-                .animation(.snappy, value: open)
+            if let question { asked(question).padding(.leading, under) }
         }
-        .padding(.vertical, stacked ? 8 : 0)
-        .frame(minHeight: MacCheck.on ? 32 : 44)
+        .padding(.vertical, answer ? 0 : 8)
+        .frame(minHeight: answer ? nil : MacCheck.on ? 32 : 44)
+    }
+
+    private var mark: some View { Image(systemName: "chevron.down").font(.ah(.caption)).foregroundStyle(theme.muted) }
+
+    /// At the first line's end, over all of the head, which it folds and unfolds.
+    private var chevron: some View {
+        ZStack(alignment: .trailing) {
+            // As tall as the first line.
+            AhGlyph(size: Self.mark).hidden()
+            Text(from.ahLabel).font(.ah(.subheadline)).lineLimit(1).hidden()
+            mark.rotationEffect(.degrees(open ? 180 : 0)).animation(.snappy, value: open)
+        }
+        .padding(.vertical, answer ? 0 : 8)
+        // A line alone is centred in its row, as its words are.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: question != nil || stacked ? .topTrailing : .trailing)
         .contentShape(Rectangle())
     }
 
     @ViewBuilder private var words: some View {
         Text(from.ahLabel).font(.ah(.subheadline)).foregroundStyle(theme.text).lineLimit(stacked ? nil : 1).layoutPriority(1)
-        if !open, !about.isEmpty {
-            AskWords.text(about, theme, style: .subheadline).font(.ah(.subheadline)).foregroundStyle(theme.muted).lineLimit(1)
+        if !open, let peek, !peek.isEmpty {
+            AskWords.text(peek, theme, style: .subheadline).font(.ah(.subheadline)).foregroundStyle(theme.muted).lineLimit(1)
         }
+    }
+
+    @ViewBuilder private func asked(_ question: String) -> some View {
+        // All three have the same spacing: what's hidden measures what's drawn.
+        let words = AskWords.text(question, theme, style: .subheadline).font(.ah(.subheadline)).foregroundStyle(theme.muted).lineSpacing(leading)
+        let whole = words.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+        if open {
+            // Unfolded it can be folded again, and only what's longer was.
+            whole.preference(key: Longer.self, value: true)
+        } else {
+            AsTallAsFirst {
+                words.lineLimit(Self.lines.whole).fixedSize(horizontal: false, vertical: true).hidden().accessibilityHidden(true)
+                ViewThatFits(in: .vertical) {
+                    whole
+                    words.lineLimit(Self.lines.first).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .preference(key: Longer.self, value: true)
+                }
+            }
+        }
+    }
+}
+
+/// The question goes on past what's shown.
+private struct Longer: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// Its second view, offered no more height than its first takes. The first is only measured.
+private struct AsTallAsFirst: Layout {
+    private func offer(_ width: CGFloat?, _ views: Subviews) -> ProposedViewSize {
+        ProposedViewSize(width: width, height: views[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height + 1)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[1].sizeThatFits(offer(proposal.width, subviews))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: bounds.origin, proposal: offer(bounds.width, subviews)) }
     }
 }
 
