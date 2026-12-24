@@ -345,6 +345,14 @@ private final class TranscriptCollectionView: UICollectionView {
     /// `.snappy`'s spring, which a SwiftUI row's own animations use.
     static let resizeSpring = (duration: 0.5, bounce: 0.15)
 
+    #if DEBUG
+    /// A finger on it, for tests: nothing there can put one down.
+    var finger: TranscriptController.Finger?
+    override var isTracking: Bool { finger.map { $0 != .gone } ?? super.isTracking }
+    override var isDragging: Bool { finger.map { $0 != .resting } ?? super.isDragging }
+    override var isDecelerating: Bool { finger.map { $0 == .gone } ?? super.isDecelerating }
+    #endif
+
     override func layoutSubviews() {
         guard let (cell, height) = animatesNextLayout else { return lay() }
         animatesNextLayout = nil
@@ -972,13 +980,15 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     }
 
     /// A finger resting on it (a tap, a long press) lifts without a drag, and nothing says so: the
-    /// end, which waited for it, is gone to then. A drag or a fling says when it's done (`settled`).
+    /// end, which waited for it, is gone to then. A drag or a fling says when it's done (`settled`),
+    /// and is left alone till it has: one that began with a rest has gone from the end by the time it's let go.
     private func placeOnceLifted() {
         guard collectionView.isTracking, lifting == nil else { return }
         lifting = Task { [weak self] in
             while self?.collectionView.isTracking == true { try? await Task.sleep(for: .milliseconds(50)) }
-            self?.lifting = nil
-            self?.place()
+            guard let self else { return }
+            lifting = nil
+            if anchor == .end, !collectionView.isDragging, !collectionView.isDecelerating { place() }
         }
     }
 
@@ -2241,6 +2251,10 @@ extension TranscriptController {
         /// The last swipe to quote or reuse a message (`TranscriptCell.SwipeTrace`).
         var swipe: TranscriptCell.SwipeTrace?
     }
+
+    /// A finger on the transcript, for tests: at rest, moving it, or let go with the fling still running.
+    enum Finger { case resting, dragging, gone }
+    func hold(_ finger: Finger?) { collectionView.finger = finger }
 
     /// What a tap on a row's fold does, for tests: it says it will, then draws at another height.
     func resize(row: Int, to height: CGFloat) {
