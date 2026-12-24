@@ -3,6 +3,7 @@
 // never by a path the destination would write to, and carries no secrets: the
 // session's environment travels as variable names only, and credential stores,
 // keys and provider tokens are never part of it.
+import { createHash } from 'node:crypto';
 
 export const MANIFEST_VERSION = 1;
 
@@ -54,8 +55,8 @@ export type Manifest = {
     /** Between hosts of one House: what it knows of its messages, so one asked for again after the move isn't typed twice, and one it never took still shows. */
     kept?: { delivered?: string[]; unsent?: unknown[]; recover?: boolean };
   };
-  /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). `bundles`: the source sends the commits that aren't, for a folder the move makes. */
-  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null; bundles?: boolean };
+  /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). `bundles`: the source sends the commits that aren't, for a folder the move makes. `changes`: a mark of which files are uncommitted. */
+  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null; bundles?: boolean; changes?: string };
   /** The source transcript's file name (Codex names rollouts by time). */
   transcriptName: string;
   files: ManifestFile[];
@@ -64,7 +65,25 @@ export type Manifest = {
   env: string[];
 };
 
-export type Requirement = { code: string; message: string; blocking: boolean };
+/** `state`: on what isn't blocking, exactly what it's about, for whoever accepts it to name (`accepted`). Opaque; absent from hosts before it. */
+export type Requirement = { code: string; message: string; blocking: boolean; state?: string };
+
+/** What a warning is about, as a mark that changes when that does: which files, which commit, not only how many. */
+export const stateOf = (code: string, ...facts: unknown[]): string => `${code}:${createHash('sha256').update(JSON.stringify(facts)).digest('hex').slice(0, 16)}`;
+
+/** The marks of the warnings in `list`. */
+export const statesOf = (list: Requirement[]): string[] => list.flatMap((r) => (r.blocking || !r.state ? [] : [r.state]));
+
+/** The warnings in `list` that aren't among those accepted. */
+export const unaccepted = (list: Requirement[], accepted: string[]): Requirement[] => list.filter((r) => !r.blocking && !(r.state && accepted.includes(r.state)));
+
+/** What's said when some weren't: each a sentence of its own. */
+export const confirmFirst = (list: Requirement[]): string => `Confirm first: ${list.map((r) => r.message.replace(/\.$/, '')).join('. ')}.`;
+
+/** The marks a request names as accepted; undefined when it names none, as clients before them. */
+export function acceptedOf(v: unknown): string[] | undefined {
+  return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.length <= 200).slice(0, 50) : undefined;
+}
 
 export type Preflight = {
   ok: boolean;
@@ -110,6 +129,7 @@ export function validManifest(m: unknown, maxBytes: number): Manifest {
   }
   if (v.project?.pushed !== undefined && v.project.pushed !== null && typeof v.project.pushed !== 'boolean') fail('project.pushed');
   if (v.project?.bundles !== undefined && typeof v.project.bundles !== 'boolean') fail('project.bundles');
+  if (v.project?.changes !== undefined && (typeof v.project.changes !== 'string' || v.project.changes.length > 100)) fail('project.changes');
   if (!Array.isArray(v.files) || v.files.length > 200) fail('files');
   const names = new Set<string>();
   for (const f of v.files) {

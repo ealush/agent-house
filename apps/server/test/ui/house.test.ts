@@ -379,9 +379,14 @@ test('a session moves to another machine: where it would work, what to know, the
   warned = false;
   await page.unroute(`**/api/sessions/${uid}/move`);
   let known = false;
+  let files = 'one';
+  const sent: unknown[] = [];
   await page.route(`**/api/sessions/${uid}/move`, async (r) => {
     const body = r.request().postDataJSON();
-    if (body.preview) return r.fulfill({ json: { ok: true, hostId: hubId, host: 'desk', cwd: project, requirements: known ? [{ code: 'uncommitted', blocking: false, message: '1 uncommitted file stays on far.' }] : [] } });
+    if (body.preview) return r.fulfill({ json: { ok: true, hostId: hubId, host: 'desk', cwd: project, requirements: known ? [{ code: 'uncommitted', blocking: false, message: '1 uncommitted file stays on far.', state: `uncommitted:${files}` }] : [] } });
+    if (body.acceptWarnings) sent.push(body.accepted);
+    // Another file by the time it's asked: as many, and not the one agreed to.
+    if (body.acceptWarnings && files === 'one') return (files = 'two'), r.fulfill({ status: 409, json: { error: "It wasn't moved: something changed on far. It runs where it was.", code: 'needs_confirmation' } });
     if (!body.acceptWarnings) return (known = true), r.fulfill({ status: 409, json: { error: 'There is something to confirm first', code: 'needs_confirmation' } });
     assert.equal(body.hostId, hubId);
     on = null;
@@ -394,7 +399,16 @@ test('a session moves to another machine: where it would work, what to know, the
   await dialog.getByText('1 uncommitted file stays on far.').waitFor();
   await dialog.getByLabel('Move it anyway').check();
   await dialog.getByRole('button', { name: 'Move to desk' }).click();
+  // Refused: it says so over the list as it is now, which is to be agreed to again.
+  await dialog.getByRole('alert').getByText('something changed on far').waitFor();
+  await dialog.getByText('1 uncommitted file stays on far.').waitFor();
+  assert.equal(await dialog.getByLabel('Move it anyway').isChecked(), false);
+  assert.equal(await dialog.getByRole('button', { name: 'Move to desk' }).isDisabled(), true);
+  await shot(page, 'move-asks-again');
+  await dialog.getByLabel('Move it anyway').check();
+  await dialog.getByRole('button', { name: 'Move to desk' }).click();
   await page.locator('.toast', { hasText: 'Moved to desk' }).waitFor();
+  assert.deepEqual(sent, [['uncommitted:one'], ['uncommitted:two']]);
   await page.context().close();
 });
 

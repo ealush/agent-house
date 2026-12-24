@@ -27,15 +27,15 @@ import { conversationId } from '../portable/extract.ts';
 import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
-import { MANIFEST_VERSION, ManifestError, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
+import { MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
 import { applyCommits, branchHead, described, hasBranch, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
 
 export class MigrateError extends DomainError {
   declare readonly code: string;
-  constructor(status: number, code: string, message: string) {
-    super(status, message, code);
+  constructor(status: number, code: string, message: string, more?: Record<string, unknown>) {
+    super(status, message, code, more);
   }
 }
 
@@ -238,6 +238,7 @@ export class MigrationService {
         worktree: !!rec?.meta['ah.worktree'],
         pushed: root && head?.head ? await onRemote(root, head.head) : null,
         bundles: true,
+        ...(head?.dirty ? { changes: stateOf('files', head.changes) } : {}),
       },
       transcriptName: basename(r.file),
       files,
@@ -538,6 +539,8 @@ export class MigrationService {
   async preflight(input: unknown, cwd: string | null, leftovers: Row[] = [], o: { prepare?: boolean } = {}): Promise<Preflight> {
     const m = this.checked(input);
     const reqs: Requirement[] = [];
+    // `facts`: what it's about, which is what's accepted; the words alone can stay the same.
+    const warn = (code: string, message: string, ...facts: unknown[]) => void reqs.push({ code, blocking: false, message, state: stateOf(code, ...facts) });
     const preset = this.deps.presets().find((p) => p.id === m.session.harness);
     if (!MOVABLE.has(m.session.harness)) reqs.push({ code: 'unsupported_harness', blocking: true, message: `this host can't take ${m.session.harness} conversations` });
     else if (!preset) reqs.push({ code: 'missing_harness', blocking: true, message: `${this.deps.host()} has no ${m.session.harness} agent set up: add it there first (Settings → Agents)` });
@@ -547,40 +550,43 @@ export class MigrationService {
     const offer = cwd ? null : await this.proposal(m, dest);
     const preparing = !!offer && o.prepare === true;
     if (offer && preparing) {
-      reqs.push({ code: 'will_prepare', blocking: false, message: described(offer, this.deps.host()) });
+      warn('will_prepare', described(offer, this.deps.host()), described(offer, this.deps.host()));
       const has = offer.kind === 'worktree' ? !!m.project.head && (await hasCommit(offer.repo, m.project.head)) : m.project.pushed !== false;
       // Its commits go with it into a checkout this makes (a clone, or a worktree on a branch it makes), from a source that sends them.
       const travel = m.project.bundles === true && m.project.pushed === false && (offer.kind === 'clone' || (offer.kind === 'worktree' && !(await hasBranch(offer.repo, offer.worktree.branch))));
-      if (offer.kind !== 'folder' && m.project.head && !has) reqs.push(travel
-        ? { code: 'commits_travel', blocking: false, message: `commits on ${m.project.branch ?? 'its branch'} up to ${m.project.head.slice(0, 7)} aren't on ${m.project.remote ?? 'its origin'}: they go with it, from ${m.from.host}, and nothing is pushed` }
-        : { code: 'commit_missing', blocking: false, message: `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files` });
+      if (offer.kind !== 'folder' && m.project.head && !has) {
+        if (travel) warn('commits_travel', `commits on ${m.project.branch ?? 'its branch'} up to ${m.project.head.slice(0, 7)} aren't on ${m.project.remote ?? 'its origin'}: they go with it, from ${m.from.host}, and nothing is pushed`, m.project.head);
+        else warn('commit_missing', `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files`, m.project.head);
+      }
       // A worktree is made on its branch as that is here already, wherever that stands (addWorktree).
       if (offer.kind === 'worktree' && m.project.head && has) {
         const at = await branchHead(offer.repo, offer.worktree.branch);
-        if (at && at !== m.project.head) reqs.push({ code: 'commit_differs', blocking: false, message: `${offer.worktree.branch} in ${offer.repo} here is at ${await this.apart(offer.repo, m.project.head, at)}` });
+        if (at && at !== m.project.head) warn('commit_differs', `${offer.worktree.branch} in ${offer.repo} here is at ${await this.apart(offer.repo, m.project.head, at)}`, m.project.head, at);
       }
     } else if (!dest.cwd) {
       reqs.push({ code: 'missing_project', blocking: true, message: cwd ? `${cwd} isn't a folder inside ${this.deps.host()}'s project folders` : offer ? `no folder for it on ${this.deps.host()} yet: ${described(offer, this.deps.host())}, or name a folder` : `no checkout of ${m.project.remote ?? 'the project'} in ${this.deps.host()}'s project folders (and ${m.session.cwd} isn't there): clone it, or name the folder` });
     } else if (m.project.head || m.project.branch) {
       const root = await toplevel(dest.cwd).catch(() => null);
-      if (!root) reqs.push({ code: 'not_a_repository', blocking: false, message: `${dest.cwd} isn't a git checkout here; the files won't match what the conversation saw` });
+      if (!root) warn('not_a_repository', `${dest.cwd} isn't a git checkout here; the files won't match what the conversation saw`, dest.cwd);
       else {
         const has = !m.project.head || (await hasCommit(root, m.project.head));
-        if (!has) reqs.push({ code: 'commit_missing', blocking: false, message: `commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files` });
+        // On its way with the conversation, into the checkout this move made: nothing is missing.
+        const coming = !has && m.files.some((f) => f.name === 'commits') && !!(await this.madeAt(dest.cwd))?.owns;
+        if (!has && !coming) warn('commit_missing', `commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files`, m.project.head);
         const here = await headInfo(root).catch(() => null);
         // Having the commit isn't being at it. A different branch at the very commit the session left
         // is the same files (an ah worktree branch nothing was committed on): nothing to confirm.
         const same = !!m.project.head && here?.head === m.project.head;
-        if (m.project.branch && here?.branch && here.branch !== m.project.branch && !same) reqs.push({ code: 'branch_differs', blocking: false, message: `${root} here is on ${here.branch}; the session worked on ${m.project.branch}` });
-        else if (m.project.head && here?.head && has && !same) reqs.push({ code: 'commit_differs', blocking: false, message: `${root} here is at ${await this.apart(root, m.project.head, here.head)}` });
-        if (here?.dirty) reqs.push({ code: 'checkout_dirty', blocking: false, message: `${root} here has ${here.dirty} uncommitted change${here.dirty === 1 ? '' : 's'} the session never saw: the agent will work on top of ${here.dirty === 1 ? 'it' : 'them'}` });
+        if (m.project.branch && here?.branch && here.branch !== m.project.branch && !same) warn('branch_differs', `${root} here is on ${here.branch}; the session worked on ${m.project.branch}`, m.project.branch, here.branch, here.head);
+        else if (m.project.head && here?.head && has && !same) warn('commit_differs', `${root} here is at ${await this.apart(root, m.project.head, here.head)}`, m.project.head, here.head);
+        if (here?.dirty) warn('checkout_dirty', `${root} here has ${here.dirty} uncommitted change${here.dirty === 1 ? '' : 's'} the session never saw: the agent will work on top of ${here.dirty === 1 ? 'it' : 'them'}`, root, here.changes);
       }
     }
-    if (m.project.dirty > 0) reqs.push({ code: 'uncommitted_changes', blocking: false, message: `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git` });
+    if (m.project.dirty > 0) warn('uncommitted_changes', `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git`, m.project.changes ?? m.project.dirty);
     if (m.env.length) {
       const here = new Set(await this.deps.envNames().catch(() => []));
       const missing = m.env.filter((n) => !here.has(n));
-      if (missing.length) reqs.push({ code: 'env_missing', blocking: false, message: `session variables set on ${m.from.host} but not here: ${missing.join(', ')} (Settings → Environment; values never travel)` });
+      if (missing.length) warn('env_missing', `session variables set on ${m.from.host} but not here: ${missing.join(', ')} (Settings → Environment; values never travel)`, [...missing].sort());
     }
     // Already here: this very migration, restored before (a retry), or something else
     // under that id, which is never overwritten.
@@ -612,8 +618,14 @@ export class MigrationService {
     }
   }
 
-  /** The source opens (or re-opens) its migration here. */
-  async receive(input: unknown, cwd: string | null, from: string): Promise<MigrationView> {
+  /** What a move of this last while made for `cwd` here, whose commits haven't been put in it yet. */
+  private async madeAt(cwd: string): Promise<(Made & { at: number; applied?: boolean }) | undefined> {
+    const here = await realPath(cwd);
+    return (await Promise.all([...this.made.values()].map(async (x) => (!x.applied && x.at > Date.now() - MADE_MS && (await realPath(x.cwd)) === here ? x : null)))).find((x) => !!x) ?? undefined;
+  }
+
+  /** The source opens (or re-opens) its migration here. `accepted`: the marks of the warnings the person agreed to; one that isn't among them refuses it. */
+  async receive(input: unknown, cwd: string | null, from: string, accepted?: string[]): Promise<MigrationView> {
     const m = this.checked(input);
     const prior = await this.db.migration.findUnique({ where: { id: m.id } });
     if (prior) {
@@ -623,6 +635,8 @@ export class MigrationService {
     if (from === HOUSE) for (const r of await this.leftovers(m.session.harnessId, m.session.uid)) await this.rollback(r.id);
     const pre = await this.preflight(m, cwd && expandHome(cwd));
     if (!pre.ok) throw new MigrateError(409, pre.requirements.find((r) => r.blocking)?.code ?? 'refused', pre.requirements.filter((r) => r.blocking).map((r) => r.message).join(' '));
+    const unseen = accepted ? unaccepted(pre.requirements, accepted) : [];
+    if (unseen.length) throw new MigrateError(409, 'needs_confirmation', confirmFirst(unseen), { requirements: pre.requirements });
     await mkdir(this.staging(m.id), { recursive: true, mode: 0o700 });
     const row = await this.db.migration.create({
       data: { id: m.id, role: 'incoming', state: 'receiving', peer: m.from.host, sourceUid: m.session.uid || null, ...(from === HOUSE ? { destUid: m.session.uid } : {}), harness: m.session.harness, harnessId: m.session.harnessId, title: m.session.title, sourceCwd: m.session.cwd, destCwd: pre.destCwd, manifestJson: JSON.stringify(m), preflightJson: JSON.stringify({ ...pre, from }), createdAt: now(), updatedAt: now() },
@@ -676,8 +690,7 @@ export class MigrationService {
     const cwd = row.destCwd!;
     // Its commits the origin doesn't have, in the checkout this move made for it (#780); never in one that was here.
     if (m.files.some((f) => f.name === 'commits') && m.project.head) {
-      const here = await realPath(cwd);
-      const made = (await Promise.all([...this.made.values()].map(async (x) => (!x.applied && x.at > Date.now() - MADE_MS && (await realPath(x.cwd)) === here ? x : null)))).find((x) => !!x);
+      const made = await this.madeAt(cwd);
       if (made) {
         await applyCommits(made, join(this.staging(id), 'commits'), m.project.head).catch((err) => {
           throw new MigrateError(409, 'commits_failed', `its commits couldn't go with it: ${(err as Error).message}`);

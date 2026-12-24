@@ -20,6 +20,7 @@
     "media": 1,
     "messageFrom": 2,
     "migration": 1,
+    "moveAccepted": 1,
     "movePrepare": 1,
     "multiHostExecution": 9,
     "notes": 2,
