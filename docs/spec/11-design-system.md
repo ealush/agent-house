@@ -80,7 +80,10 @@ ground, pink cursor) use the same values.
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
   words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:
   the page, your bubble, a card, a request, an opened step, and in Review a comment's box and a fold in a pull request's
-  words, where it goes 52% of the way at most, so it still looks like a link (`linkTone`). A
+  words, where it goes 52% of the way at most, so it still looks like a link (`linkTone`). A chip (an
+  @file, a session, a pull request) is filled with 12% of the accent, or less, in whole percent down to 2, as far as its words need to
+  read at 4.5:1 on what it stands on, the box you type in too; only where 2% is still too much do the words move, as a
+  link's do (`chipTone`). Its outline is 40% of the accent everywhere, and all of it under the pointer. A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
