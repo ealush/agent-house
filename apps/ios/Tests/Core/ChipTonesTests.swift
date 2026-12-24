@@ -16,8 +16,9 @@ private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark
         for ground in LinkTones.Ground.allCases {
             for table in [false, true] {
                 let chip = ChipTones(on: ground, in: palette, table: table)
+                // As it may be drawn: a step beside what the fill works out to.
                 let read = { (words: String, fill: Int) in
-                    LinkTones.under(ground, palette, table: table).map { ThemePalette.contrast(words, ThemePalette.mix($0, palette.accent, Double(fill) / 100)) }.min() ?? 0
+                    LinkTones.under(ground, palette, table: table).map { ThemePalette.contrast(words, ChipTones.painted(ThemePalette.mix($0, palette.accent, Double(fill) / 100), dark: palette.isDark)) }.min() ?? 0
                 }
                 let place = "\(id), \(ground)\(table ? ", in a table" : "")"
                 #expect(read(chip.words, chip.fill) >= 4.5, "\(place): \(read(chip.words, chip.fill))")
@@ -38,6 +39,12 @@ private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark
 
 private func far(_ words: String, _ palette: ThemePalette) -> Int {
     (0...100).first { ThemePalette.mix(palette.accent, palette.text, Double($0) / 100) == words } ?? 100
+}
+
+@Test func aFillMayBePaintedAStepNearerTheWords() {
+    #expect(ChipTones.painted("#2a2c3e", dark: true) == "#2b2d3f")
+    #expect(ChipTones.painted("#ebe1b7", dark: false) == "#eae0b6")
+    #expect(ChipTones.painted("#ff00fe", dark: true) == "#ff01ff" && ChipTones.painted("#00ff01", dark: false) == "#00fe00")
 }
 
 /// A Mac's composer is the system's glass: what it was drawn as over the page, off a Mac (macOS 27).
@@ -63,10 +70,10 @@ private func far(_ words: String, _ palette: ThemePalette) -> Int {
     }
     for ground in LinkTones.Ground.allCases { for table in [false, true] { print("chips, \(ground)\(table ? ", in a table" : ""): \(palettes.map { "\($0.id) \(tones($0.id, ground, table: table))" }.joined(separator: ", "))") } }
     let places: [LinkTones.Ground] = [.reading, .surface, .bubble, .wideBubble, .field, .glass]
-    #expect(places.map { tones("ah-dark", $0) } == ["12", "12", "2", "7", "7", "2 w9"])
-    #expect(places.map { tones("ah-light", $0) } == ["12", "12", "8", "11", "12", "8"])
-    #expect(places.map { tones("catppuccin-latte", $0) } == ["4", "2 w8", "2 w18", "2 w58", "2 w8", "2 w10"])
-    #expect(places.map { tones("gruvbox-light", $0) } == ["2 w23", "2 w30", "2 w32", "2 w36", "2 w30", "2 w32"])
-    #expect(places.map { tones("dracula", $0) } == ["12", "12", "2 w22", "2 w22", "2 w22", "4"])
+    #expect(places.map { tones("ah-dark", $0) } == ["12", "12", "2 w1", "6", "6", "2 w11"])
+    #expect(places.map { tones("ah-light", $0) } == ["12", "12", "7", "11", "12", "8"])
+    #expect(places.map { tones("catppuccin-latte", $0) } == ["4", "2 w10", "2 w20", "2 w60", "2 w10", "2 w11"])
+    #expect(places.map { tones("gruvbox-light", $0) } == ["2 w24", "2 w31", "2 w32", "2 w37", "2 w31", "2 w32"])
+    #expect(places.map { tones("dracula", $0) } == ["12", "12", "2 w23", "2 w23", "2 w23", "3"])
     #expect(places.map { tones("monokai", $0) } == ["12", "12", "12", "12", "12", "12"])
 }
