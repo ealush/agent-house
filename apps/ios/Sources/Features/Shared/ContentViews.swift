@@ -93,6 +93,8 @@ extension EnvironmentValues {
 extension EnvironmentValues {
     /// The ink of a text's paragraphs, where it isn't the quieter one of notes and reviews.
     @Entry var proseInk: Color?
+    /// Whether a link that leads nowhere is its words alone (everywhere in Review), not a link nothing answers.
+    @Entry var dropsDeadLinks = false
 }
 
 extension View {
@@ -113,6 +115,7 @@ struct MarkdownView: View {
     var compact = false
     @Environment(\.theme) private var theme
     @Environment(\.hostFiles) private var hostFiles
+    @Environment(\.dropsDeadLinks) private var dropsDeadLinks
     @Environment(\.textMenu) private var textMenu
     @Environment(\.quotesBlocks) private var quotesBlocks
     @Environment(\.layoutDirection) private var layoutDirection
@@ -219,7 +222,9 @@ extension MarkdownView {
     }
 
     private func linkingFiles(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
-        hostFiles?.away == true ? Markdown.withoutFileLinks(blocks) : linkingMentions(blocks)
+        let away = hostFiles?.away == true
+        let linked = away ? Markdown.withoutFileLinks(blocks) : linkingMentions(blocks)
+        return dropsDeadLinks ? Markdown.withoutDeadLinks(linked, opensFiles: !away && hostFiles?.open != nil) : linked
     }
 
     /// "@path" naming a file that's there: a link that opens it (looked up as it's drawn, drawn

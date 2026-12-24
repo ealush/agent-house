@@ -447,6 +447,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
   past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
   mark (the globe, GitHub's) beside it to tell it by. @file and #session chips have a tint of their own and keep the accent.
+- **A link leads somewhere, or it's words.** In Review a link nothing would open is its words alone: a path in the
+  repository, a place on the page, a file on the host. In a text from GitHub `/owner/repo/…` is on
+  github.com. Before a link's words stands where it goes: GitHub's mark, a globe for the rest of the web, an
+  envelope for a mail address.
 - **A phone's floating controls** stand on both grounds: their edge is mixed from
   the one it's harder to tell from (`platterEdge`).
 
