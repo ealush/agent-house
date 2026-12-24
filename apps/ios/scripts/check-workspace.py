@@ -207,11 +207,21 @@ def check(port_kit: Path | None) -> list[str]:
 
     # The system's own heading and note over and under a section are too pale on a light theme's page.
     plain = re.compile(r"(?<![\w.])Section(?: \{|\()")
-    for folder in ("Settings", "Setup"):
-        for swift in sorted((ROOT / "Sources/Features" / folder).rglob("*.swift")):
-            for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
-                if plain.search(line.split("//")[0]):
-                    problems.append(f"{swift.relative_to(ROOT)}:{n}: a plain Section has the system's grey; use AhSection (Shared/AhComponents.swift)")
+    for swift in sorted((ROOT / "Sources/Features").rglob("*.swift")):
+        # AhSection itself wraps the system's.
+        if swift.name == "AhComponents.swift":
+            continue
+        lines = [line.split("//")[0].rstrip() for line in swift.read_text(encoding="utf-8").splitlines()]
+        for n, line in enumerate(lines, 1):
+            opener = line
+            if re.search(r"\b(?:header|footer): \{", line) and line.lstrip().startswith("}"):
+                # What this brace closes opened on the nearest line above as far in.
+                indent = line[: len(line) - len(line.lstrip())]
+                opener = next((up for up in reversed(lines[: n - 1]) if up.startswith(indent) and up[len(indent):][:1] not in ("", " ", "}", "#")), "")
+            elif not re.search(r"(?<![\w.])Section\(|\b(?:header|footer): \{", line):
+                continue
+            if plain.search(opener):
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: a plain Section's heading and note have the system's grey; use AhSection, or MenuSection in a menu (Shared/AhComponents.swift)")
 
     # Package.swift compiles these on Linux too, where Apple's frameworks aren't. A Mac builds a
     # stray one without a word, so it's named here. What only an Apple platform has goes under #if.

@@ -433,7 +433,10 @@ extension View {
     func ahRow(_ on: Bool = true, air: CGFloat = 8) -> some View { modifier(AhRowGround(on: on, air: air)) }
 }
 
-/// A form's section, as the system's, with its heading and its note in the theme's grey: the system's own
+/// A menu's section: the menu is the system's, and its headings' grey with it.
+typealias MenuSection = Section
+
+/// A list's or a form's section, as the system's, with its heading and its note in the theme's grey: the system's own
 /// is made for its own grounds, and on a light theme's page it's too pale to read. One that sets a color keeps it.
 struct AhSection<Header: View, Content: View, Footer: View>: View {
     @ViewBuilder let content: Content
@@ -447,12 +450,30 @@ struct AhSection<Header: View, Content: View, Footer: View>: View {
         if Header.self == EmptyView.self, Footer.self == EmptyView.self {
             Section { content }
         } else if Footer.self == EmptyView.self {
-            Section { content } header: { header.foregroundStyle(theme.muted) }
+            Section { content } header: { quiet(header) }
         } else if Header.self == EmptyView.self {
-            Section { content } footer: { footer.foregroundStyle(theme.muted) }
+            Section { content } footer: { quiet(footer) }
         } else {
-            Section { content } header: { header.foregroundStyle(theme.muted) } footer: { footer.foregroundStyle(theme.muted) }
+            Section { content } header: { quiet(header) } footer: { quiet(footer) }
         }
+    }
+
+    /// A button among the words keeps the tint: the grey would be its color too.
+    private func quiet(_ words: some View) -> some View {
+        words.foregroundStyle(theme.muted).buttonStyle(SectionButton())
+    }
+}
+
+/// A button in a section's heading or note, in the tint as the system's is there.
+private struct SectionButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.theme.onPage) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(theme.faint))
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .contentShape(Rectangle())
     }
 }
 

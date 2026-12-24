@@ -39,7 +39,7 @@ private struct SearchList: View {
         let phone = scene.narrow
         List {
             // Its title in the page, as the Inbox's and Review's are, with no bar over it.
-            Section { } header: {
+            AhSection { } header: {
                 AhLargeTitle(title: "Search", tagline: project.map { $0.isOutside ? "\($0.title)." : "In \($0.title)." } ?? "", tab: ("search", scene)).textCase(nil)
                     .padding(.top, buttons)
             }

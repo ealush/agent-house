@@ -44,7 +44,7 @@ private struct PortableContinue: View {
     var body: some View {
         NavigationStack {
             AhForm {
-                Section { route } footer: { routeFooter }
+                AhSection { route } footer: { routeFooter }
                 if let operation = model.operation {
                     progress(operation)
                 } else if let error = model.startError {
@@ -54,8 +54,8 @@ private struct PortableContinue: View {
                 } else if let blocked = model.plan?.blocked {
                     Section { Banner(text: blocked.message, tone: .warning).formBanner() }
                 }
-                Section("Continue in") { agents }
-                Section {
+                AhSection("Continue in") { agents }
+                AhSection {
                     Picker("How", selection: $model.intent) {
                         Text("Continue").tag(ContinueModel.Intent.continue)
                         Text("Fork").tag(ContinueModel.Intent.fork)
@@ -73,7 +73,7 @@ private struct PortableContinue: View {
                     }
                 }
                 if let chosen = model.chosen, model.launchOptions, LaunchOptionRows.offersChoices(chosen) {
-                    Section("\(chosen.name)’s model") {
+                    AhSection("\(chosen.name)’s model") {
                         LaunchOptionRows(preset: chosen, mode: $model.mode, model: $model.model, customModel: $customModel, effort: $model.effort)
                     }
                 }
@@ -165,7 +165,7 @@ private struct PortableContinue: View {
         if model.planError != nil {
             EmptyView()
         } else if let plan = model.plan {
-            Section {
+            AhSection {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(ContinueWords.headline(plan.strategy, to: agentName(plan.destination.harness)), systemImage: ContinueWords.isNative(plan.strategy) ? "checkmark.seal" : "doc.text.magnifyingglass")
                         .font(.ah(.body).weight(.semibold))
@@ -179,7 +179,7 @@ private struct PortableContinue: View {
                 Text("What happens")
             }
             if !plan.transfers.isEmpty {
-                Section("Carries over") {
+                AhSection("Carries over") {
                     ForEach(plan.transfers, id: \.self) { line in
                         Label { Text(line).font(.ah(.callout)) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.done) }
                     }
@@ -189,14 +189,14 @@ private struct PortableContinue: View {
                 }
             }
             if !plan.limitations.isEmpty {
-                Section("Doesn’t carry over") {
+                AhSection("Doesn’t carry over") {
                     ForEach(plan.limitations, id: \.self) { limit in
                         Label { Text(limit.message).font(.ah(.callout)) } icon: { Image(systemName: "minus.circle").foregroundStyle(theme.muted) }
                     }
                 }
             }
             if let handoff = plan.handoff {
-                Section {
+                AhSection {
                     DisclosureGroup(isExpanded: $readRecord) {
                         ScrollView {
                             Text(handoff.preview).font(.ahMono(.caption)).foregroundStyle(theme.text2)
@@ -223,7 +223,7 @@ private struct PortableContinue: View {
     // MARK: Under way
 
     private func startFailed(_ error: String) -> some View {
-        Section {
+        AhSection {
             Banner(text: error, tone: .error).formBanner()
         } header: {
             Text("It didn’t go through")
@@ -231,7 +231,7 @@ private struct PortableContinue: View {
     }
 
     private func progress(_ operation: ContinueOperation) -> some View {
-        Section {
+        AhSection {
             if operation.state == "failed" || operation.state == "cancelled" {
                 Banner(text: model.startError ?? operation.error ?? (operation.state == "cancelled" ? "Cancelled. Nothing more will start." : "It didn’t go through."), tone: operation.state == "failed" ? .error : .info).formBanner()
             } else {
@@ -327,17 +327,17 @@ private struct HandoffContinue: View {
         NavigationStack {
             AhForm {
                 Banner(text: "This host can’t carry a conversation between agents itself yet. Agent House starts the agent you pick with this conversation’s text as its first message: a record of what was said, not the other agent’s memory.", tone: .info).formBanner()
-                Section("Continue in") {
+                AhSection("Continue in") {
                     Picker("Agent", selection: $preset) {
                         ForEach(presets, id: \.id) { p in Text(p.name).tag(Optional(p.id)) }
                     }
                 }
                 if let chosen, LaunchOptionRows.offersChoices(chosen) {
-                    Section("\(chosen.name)’s model") {
+                    AhSection("\(chosen.name)’s model") {
                         LaunchOptionRows(preset: chosen, mode: $mode, model: $model, customModel: $customModel, effort: $effort)
                     }
                 }
-                Section {
+                AhSection {
                     if loading { ProgressView("Reading the conversation…") }
                     TextEditor(text: $text).frame(minHeight: 220).font(.ahMono(.callout))
                 } header: {

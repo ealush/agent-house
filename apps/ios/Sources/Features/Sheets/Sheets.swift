@@ -131,7 +131,7 @@ struct NewSessionSheet: View {
             AhForm {
                 if let error { Banner(text: error, tone: .error) }
                 if let machines {
-                    Section {
+                    AhSection {
                         MachineField(machines: machines, selected: machine) { choose(machine: $0) }
                             .accessibilityIdentifier("new-session-machine")
                     } footer: {
@@ -160,7 +160,7 @@ struct NewSessionSheet: View {
                         }
                     }
                 }
-                Section("Agent") {
+                AhSection("Agent") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(presets, id: \.id) { p in
@@ -184,7 +184,7 @@ struct NewSessionSheet: View {
                         }
                     }
                 }
-                Section {
+                AhSection {
                     HStack(spacing: 10) {
                         Image(systemName: dirState == .new ? "folder.badge.plus" : "folder").foregroundStyle(theme.mark)
                         if editingFolder || cwd.isEmpty {
@@ -253,7 +253,7 @@ struct NewSessionSheet: View {
                     Text("Where")
                 }
                 if let preset, !preset.isShell, LaunchOptionRows.offersChoices(preset) || preset.trust != nil {
-                    Section("How") {
+                    AhSection("How") {
                         if LaunchOptionRows.offersChoices(preset) {
                             LaunchOptionRows(preset: preset, mode: $mode, model: $model, customModel: $customModel, effort: $effort)
                         }
@@ -279,7 +279,7 @@ struct NewSessionSheet: View {
                         Label("\(file.name) attached", systemImage: "doc.text").font(.ah(.callout)).foregroundStyle(theme.muted)
                     }
                 }
-                Section("More") {
+                AhSection("More") {
                     TextField("Name (optional)", text: $label)
                     // The host's own: a joined machine's aren't listed, and it picks.
                     if machine == nil {
@@ -610,7 +610,7 @@ struct FolderPicker: View {
                     if listing.parent == nil {
                         let others = (listing.roots ?? []).filter { $0 != listing.path && !$0.contains("/.cache/") }
                         if !others.isEmpty {
-                            Section("Other Places") {
+                            AhSection("Other Places") {
                                 ForEach(others, id: \.self) { root in
                                     Button { Task { await model.open(root) } } label: { Label(root, systemImage: "folder") }
                                 }
@@ -776,7 +776,7 @@ struct ForkSheet: View {
                     if !info.canFork {
                         Banner(text: info.reason ?? "This session can’t be forked.", tone: .error)
                     } else {
-                        Section {
+                        AhSection {
                             TextField("Name", text: $name)
                             TextField("First message for the fork (optional)", text: $prompt, axis: .vertical).lineLimit(2...6)
                         } footer: {
@@ -784,7 +784,7 @@ struct ForkSheet: View {
                             Text("A new \(preset?.name ?? info.harness) session with this conversation, in its own worktree off \(info.branch ?? "the current branch")\(info.head.map { " at \($0.prefix(7))" } ?? "").")
                         }
                         if let preset, !preset.isShell, LaunchOptionRows.offersChoices(preset) {
-                            Section {
+                            AhSection {
                                 LaunchOptionRows(preset: preset, mode: $mode, model: $model, customModel: $customModel, effort: $effort)
                             } header: {
                                 Text("How it runs")
@@ -934,7 +934,7 @@ struct SendToSheet: View {
         NavigationStack {
             AhForm {
                 if let error { Banner(text: error, tone: .error) }
-                Section {
+                AhSection {
                     Picker("To", selection: $target) {
                         ForEach(others, id: \.key) { row in
                             Text("\(row.title)\(row.dto.agent == nil ? " (shell)" : "")\(scene.hub?.multiHost == true ? " · \(row.host)" : "")").tag(Optional(row.key))
@@ -1052,7 +1052,7 @@ struct BranchSheet: View {
                             Label("Create “\(created)”", systemImage: "plus.circle.fill")
                         }
                     }
-                    Section {
+                    AhSection {
                         ForEach(rows, id: \.name) { b in
                             Button {
                                 if b.current { return }
@@ -1144,7 +1144,7 @@ struct WorktreesView: View {
                 Group {
                 if let error = model.error { Banner(text: error, tone: .error, action: model.loaded ? nil : ("Retry", { Task { await model.load() } })) }
                 if !model.results.isEmpty {
-                    Section("Just now") {
+                    AhSection("Just now") {
                         ForEach(model.results, id: \.path) { r in
                             Label((r.path as NSString).lastPathComponent + (r.ok ? " removed" : ": " + (r.error ?? "kept")), systemImage: r.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .font(.ah(.callout))
@@ -1163,10 +1163,10 @@ struct WorktreesView: View {
                     ContentUnavailableView("No Worktrees", systemImage: "square.on.square.dashed", description: Text("Start a session with “Its own worktree” to give an agent a branch and checkout of its own."))
                 }
                 if !sections.inUse.isEmpty {
-                    Section { ForEach(sections.inUse) { row($0) } } header: { heading("In use") }
+                    AhSection { ForEach(sections.inUse) { row($0) } } header: { heading("In use") }
                 }
                 if !sections.free.isEmpty {
-                    Section {
+                    AhSection {
                         ForEach(sections.free) { row($0) }
                     } header: {
                         heading("Not in use")
@@ -1425,7 +1425,7 @@ struct LaunchPickerSheet: View {
         let launch = session.launch
         NavigationStack {
             List {
-                Section {
+                AhSection {
                     if setting == .model {
                         ForEach(launch.preset?.models ?? [], id: \.id) { m in
                             row(m.name, detail: m.description, current: m.id == launch.model?.id) { scene.applyPlan(session.plan(model: m.id)) }

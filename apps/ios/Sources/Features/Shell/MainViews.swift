@@ -188,7 +188,7 @@ struct MoreMenu: View {
                 Divider()
             }
             if settings {
-                Section(host.map { "Connected to \($0)" } ?? "") {
+                MenuSection(host.map { "Connected to \($0)" } ?? "") {
                     Button("Settings…", systemImage: "gearshape") { scene.perform("go-settings") }
                 }
             }

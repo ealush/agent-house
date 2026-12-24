@@ -255,7 +255,7 @@ struct InboxView: View {
                     if let space {
                         SpaceNotesContent(scene: scene, hub: hub, project: space, portal: portal, notes: notes)
                     } else {
-                        Section {
+                        AhSection {
                             ForEach(notes) { note in NoteListRow(note: note, scene: scene, showsProject: project == nil) }
                         } header: {
                             AhSectionHeader(title: "Notes", count: notes.count).inboxHeading()
@@ -283,7 +283,7 @@ struct InboxView: View {
                     } } ?? scene.sidebarSections, notes: [], leavesOutWaiting: true)
                 } else {
                 if !inbox.held.isEmpty {
-                    Section {
+                    AhSection {
                         group(inbox.held, on: "held", workers: inbox.workers, space: space?.name)
                     } header: {
                         InboxHeading(title: "Held up", count: inbox.held.count)
@@ -291,7 +291,7 @@ struct InboxView: View {
                     .flatSection()
                 }
                 if !inbox.running.isEmpty {
-                    Section {
+                    AhSection {
                         group(inbox.running, on: "working", workers: inbox.workers, space: space?.name)
                     } header: {
                         InboxHeading(title: "Working", count: inbox.running.count)
@@ -299,7 +299,7 @@ struct InboxView: View {
                     .flatSection()
                 }
                 if !inbox.finished.isEmpty {
-                    Section {
+                    AhSection {
                         // One over the limit is shown, not counted: "1 more" takes its room.
                         let folds = !showsAllFinished && inbox.finished.count > Self.newestFinished + 1
                         group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, on: "finished", workers: inbox.workers, space: space?.name, more: folds ? inbox.finished.count - Self.newestFinished : 0)
@@ -309,7 +309,7 @@ struct InboxView: View {
                     .flatSection()
                 }
                 if !inbox.quiet.isEmpty {
-                    Section {
+                    AhSection {
                         if showsQuiet {
                             group(inbox.quiet, on: "quiet", workers: inbox.workers, space: space?.name)
                         }
@@ -339,7 +339,7 @@ struct InboxView: View {
                     }
                     let recent = Array((project.map { p in hub.history.filter { p.holds($0) } } ?? hub.history).prefix(3))
                     if !recent.isEmpty {
-                        Section {
+                        AhSection {
                             ForEach(recent) { item in HistoryRowView(item: item, scene: scene, hub: hub).inboxRow(CardPlace(recent.firstIndex { $0.id == item.id } ?? 0, of: recent.count, on: "recent")) }
                         } header: {
                             InboxHeading(title: "Recent conversations")
@@ -537,7 +537,7 @@ struct InboxTitle: View {
                 Label(placing ? "All Sessions" : "All Spaces", systemImage: "square.stack").tag(InboxProject?.none)
             }
             if !menu.spaces.isEmpty {
-                Section("Spaces") {
+                MenuSection("Spaces") {
                     Picker("Spaces", selection: selection) {
                         ForEach(menu.spaces, id: \.self) { choice in spaceLabel(choice).tag(Optional(choice)) }
                     }
@@ -545,7 +545,7 @@ struct InboxTitle: View {
             }
             // An older host's projects; a `spaces` 3 host lists none (they attach to Spaces).
             if !menu.projects.isEmpty {
-                Section("Projects") {
+                MenuSection("Projects") {
                     Picker("Projects", selection: selection) {
                         ForEach(menu.projects, id: \.self) { choice in
                             Label(hub.multiHost ? "\(choice.name) — \(choice.host)" : choice.name, systemImage: "folder").tag(Optional(choice))
@@ -777,7 +777,7 @@ private struct NeedsYouSection: View {
     var body: some View {
         let open = open
         let at = needs.firstIndex { $0.id == open }
-        Section {
+        AhSection {
             ForEach(needs) { need in
                 let index = needs.firstIndex { $0.id == need.id } ?? 0
                 if need.id == open {
@@ -1503,7 +1503,7 @@ struct SessionBlocks: View {
             let recent = section.id == SessionOrdering.recentSection
             let under = notes.inSections[section.id] ?? []
             let rows = leavesOutWaiting ? section.rows.filter { $0.dto.status != .waiting } : section.rows
-            Section {
+            AhSection {
                 if recent || onlyOutside { InboxLead() }
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
@@ -1532,7 +1532,7 @@ struct SessionBlocks: View {
             .cardSection()
         }
         ForEach(notes.groups, id: \.id) { group in
-            Section {
+            AhSection {
                 ForEach(group.notes) { note in
                     noteRow(note, showsProject: group.id.hasPrefix("notes:host:"), place: CardPlace(group.notes.firstIndex { $0.key == note.key } ?? 0, of: group.notes.count, on: group.id))
                 }
@@ -1911,7 +1911,7 @@ struct MoveToSpaceMenu: View {
         let projectSpace = SpacePlacement.attachedSpace(folder: row.dto.projectPath, spaces: spaces, home: home)
         let current = row.spaceName
         Menu("Move to Space", systemImage: "square.stack.3d.up") {
-            Section(current.map { "In \($0)" } ?? "In no Space") {
+            MenuSection(current.map { "In \($0)" } ?? "In no Space") {
                 ForEach(spaces) { space in
                     Button { move(to: space.name, said: "Moved to \(space.name)") } label: {
                         Label(space.name, systemImage: current == space.name ? "checkmark" : "square.stack.3d.up")
@@ -2222,7 +2222,7 @@ struct SearchResults: View {
             rows()
         }
         #else
-        Section { rows() } header: { InboxHeading(title: title, count: count) }
+        AhSection { rows() } header: { InboxHeading(title: title, count: count) }
         #endif
     }
 

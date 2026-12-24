@@ -25,7 +25,7 @@ struct SendLaterSheet: View {
         NavigationStack {
             AhForm {
                 if let error { Banner(text: error, tone: .error).formBanner() }
-                Section {
+                AhSection {
                     TextField("Message", text: $text, prompt: Text("Pull main and rerun the checks."), axis: .vertical)
                         .lineLimit(3...10)
                         .focused($focused)
@@ -34,7 +34,7 @@ struct SendLaterSheet: View {
                 } footer: {
                     Text("It goes when the time comes, with this app closed.")
                 }
-                Section {
+                AhSection {
                     Picker("When", selection: $choice) {
                         ForEach(choices) { Text($0.title).tag($0.id) }
                         Text("Pick a Time…").tag("custom")

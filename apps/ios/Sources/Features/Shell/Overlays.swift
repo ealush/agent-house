@@ -736,7 +736,7 @@ struct ShortcutsView: View {
                 ForEach([CommandGroup.navigate, .session, .workspace], id: \.self) { group in
                     let commands = found.filter { $0.group == group }
                     if !commands.isEmpty {
-                        Section {
+                        AhSection {
                             ForEach(commands) { c in
                                 HStack(spacing: 10) {
                                     if !MacCheck.on { Image(systemName: CommandCatalog.icon(c.id)).frame(width: 22).foregroundStyle(theme.muted) }
