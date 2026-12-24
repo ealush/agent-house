@@ -11,6 +11,7 @@ key of its own (`apns` in `config.json`) never uses it.
 | `src/h2.ts` | One HTTP/2 request over a socket |
 | `src/apple.ts` | Apple's signing token, and the one alert the relay ever sends |
 | `src/tls.ts` | The socket to Apple, which refuses a certificate that isn't Apple's |
+| `src/ticket.ts` | Opens a ticket: a phone's device token, sealed for this relay and one host ([the format](../../packages/protocol/README.md#alerts-through-the-relay)) |
 | `src/check.ts` | A Worker of its own: can a Worker reach Apple, and which way? |
 
 What Apple is given says nothing about you: always "Agent House: Something needs a look", and a
