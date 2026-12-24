@@ -1,0 +1,23 @@
+❯ Run exactly this Bash command yourself: mkdir -p build/x && cp README.md
+  build/x/
+
+  Ran 1 shell command
+
+● I ran mkdir -p build/x && cp README.md build/x/ exactly as given. It completed
+  with no output, so both steps succeeded: build/x/ exists and README.md is
+  copied into it.
+
+✻ Baked for 2s · done 6:41 PM
+
+❯ Run exactly this Bash command yourself: sleep 9 && cp README.md
+  build/x/again.md
+
+  Waiting 9 seconds, then copying README.md to build/x/again.md · 2s
+  ⎿  $ sleep 9 && cp README.md build/x/again.md
+
+✢ Clauding… ({t}s · ↓ 109 tokens)
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt

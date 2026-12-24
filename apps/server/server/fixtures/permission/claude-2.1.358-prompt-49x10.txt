@@ -1,0 +1,10 @@
+  I haven't checked the filesystem afterward to
+  confirm build/out/README.md exists or that
+  scratch/old is gone.
+
+✻ Worked for 1m 25s · done 6:24 PM
+
+─────────────────────────────────────────────────
+❯ check if the cleanup finished
+─────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

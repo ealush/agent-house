@@ -1,0 +1,16 @@
+✻ Waiting for 1 background agent to finish
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ check if the cleanup finished
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ↓ to manage
+
+  ● main
+  ◯ general-purpose  Running cleanup and copy in demo                      1m {t}s · ↓ 15.8k tokens
