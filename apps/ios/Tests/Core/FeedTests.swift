@@ -489,6 +489,10 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(Outbox.sameText("<pasted_content id=\"0781\">\nStart an overnight polish\n</pasted_content id=\"0781\">", "Start an overnight polish"))
     #expect(Outbox.sameText("Start an\u{200B} overnight polish", "Start an overnight polish"))
     #expect(!Outbox.sameText("Start a polish", "Start an overnight polish"))
+    // What nobody sees is left out on either side, also where no letter is there to go by.
+    #expect(Outbox.sameText("\u{2060}👍 !", "👍 \u{200B}!") && Outbox.sameText("👍", "\u{FEFF}👍\u{2060}"))
+    #expect(Outbox.sameText("→ \u{2060} →", "→ →"), "and leaves no gap of its own")
+    #expect(!Outbox.sameText("\u{2060}👍", "👎") && !Outbox.sameText("\u{2060}", "👍"))
     // Taken by the host, and a turn of yours lands after it in words that match nothing here:
     // that turn is this message, and the bubble goes (it stayed beside it for half a minute).
     let outbox = Outbox()

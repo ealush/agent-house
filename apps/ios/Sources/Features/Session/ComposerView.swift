@@ -2394,7 +2394,7 @@ class ComposerTextView: UITextView {
 
 /// Queued follow-ups above the composer (`apps/server/web/QueueTray.tsx`): Send now, Edit, Cancel,
 /// drag to reorder; and our own just-queued messages until the host lists them. Above them, what
-/// was typed in and the agent never took: Send Again, Edit, Let Go.
+/// was typed in and never seen to arrive: Send Again, Edit, Let Go.
 struct QueueTrayView: View {
     @Bindable var queue: QueueModel
     let composer: ComposerModel
@@ -2433,7 +2433,7 @@ struct QueueTrayView: View {
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
     private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
-    private var lineTitle: String { onlyUnsent ? "Not sent" : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : "From other sessions" }
+    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : "From other sessions" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
@@ -2461,7 +2461,11 @@ struct QueueTrayView: View {
                                 }
                                 // Folded, it still says what goes next.
                                 Text(lineDetail(shut: shut))
-                                    .font(.ah(.caption2)).foregroundStyle(theme.muted).lineLimit(1)
+                                    .font(.ah(.caption2)).foregroundStyle(theme.muted)
+                                    // What to do about one that may have arrived is read whole.
+                                    .lineLimit(onlyUnsent && !shut ? nil : 1)
+                                    .fixedSize(horizontal: false, vertical: onlyUnsent && !shut)
+                                    .multilineTextAlignment(.leading)
                             }
                         }
                         .contentShape(Rectangle())
@@ -2610,7 +2614,7 @@ struct QueueTrayView: View {
     private func lineDetail(shut: Bool) -> String {
         if onlyUnsent {
             if shut { return queue.unsent.first.map { Uploads.summary($0.text) } ?? "" }
-            return "Typed in, but the agent never took it"
+            return QueueUnconfirmed.line
         }
         if shut {
             guard let next = queue.items.first else { return onlyTheirs ? "" : "Sending…" }
@@ -2676,7 +2680,7 @@ struct QueueTrayView: View {
         .accessibilityIdentifier("queue-their-row")
     }
 
-    /// One the agent never took: it may still sit in the terminal's box, so it isn't typed again
+    /// One that wasn't seen to arrive: it may be in the conversation already, so it isn't typed again
     /// unless you say so.
     private func unsentRow(_ item: QueueItem) -> some View {
         HStack(spacing: 10) {
@@ -2686,7 +2690,8 @@ struct QueueTrayView: View {
                 .frame(width: 20, height: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(Uploads.summary(item.text)).font(.ah(.callout)).lineLimit(2)
-                Text("Not sent · Edit it, send it again or let it go").font(.ah(.caption2)).foregroundStyle(theme.danger).lineLimit(1)
+                Text(QueueUnconfirmed.short).font(.ah(.caption2)).foregroundStyle(theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if queue.sending.contains(item.id) {

@@ -19,7 +19,7 @@
 // evidence and links it the same way (the app reads it as a page). A folder holding `.demo-untrusted` opens on the
 // folder-trust picker, as Claude Code does in a folder it hasn't been trusted in; trusting it removes the mark.
 // A folder holding `.demo-deaf` loses every Enter: what's typed stays typed and never goes in, as a
-// message whose Enter a busy terminal dropped (for the app's "Not sent" row).
+// message whose Enter a busy terminal dropped (for the app's "Not confirmed" row).
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';

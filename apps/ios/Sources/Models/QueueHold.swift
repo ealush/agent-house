@@ -27,3 +27,12 @@ enum QueueHold {
         return age >= 60 ? "Waited \(waited(age)) · \(why)" : why
     }
 }
+
+/// A message that was typed in and whose own turn wasn't found (`unsent`). It may have arrived, so
+/// nothing here says it didn't.
+enum QueueUnconfirmed {
+    static let title = "Not confirmed"
+    static let line = "This may have arrived. Check the conversation before sending it again."
+    /// Under the message itself, beside its buttons.
+    static let short = "May have arrived · Check before sending again"
+}

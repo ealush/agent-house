@@ -209,6 +209,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     let last = try decode(ProjectMachinesDTO.self, "house-last.json")
     #expect(last.last == far.id && last.folders[far.id] != nil)
     let plan = try decode(MovePlanDTO.self, "house-move-plan.json")
+    #expect(plan.requirements.allSatisfy { $0.blocking || $0.state?.hasPrefix("\($0.code):") == true }, "each warning has its mark (`moveAccepted`)")
     #expect(plan.ok && plan.cwd != nil && plan.requirements.map(\.code) == ["uncommitted_changes"])
     #expect(plan.prepare == nil)
     // A folder the hub has none of (`movePrepare`): what it makes first, and where it then works.

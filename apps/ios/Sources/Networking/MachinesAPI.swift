@@ -107,6 +107,9 @@ struct MovePlanDTO: Codable, Equatable, Sendable {
         let code: String
         let blocking: Bool
         let message: String
+        /// What isn't blocking has a mark of exactly what it's about, sent back as accepted
+        /// (`moveAccepted`). Absent from hosts before it.
+        var state: String? = nil
     }
     /// What the machine makes for it first, having no folder for it (`movePrepare`): its checkout,
     /// cloned from its origin; its own worktree; or a folder.
@@ -180,8 +183,13 @@ extension APIClient {
     /// Moves it: stopped, carried over and started again there when it runs, which can take a
     /// minute. Asked again after an answer that was lost, it answers as done.
     /// A clone there first can take as long as the network does.
-    func move(_ uid: String, to machine: String, cwd: String? = nil, acceptWarnings: Bool) async throws -> MovedSessionDTO {
-        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, acceptWarnings: acceptWarnings, prepare: cwd == nil ? true : nil), timeout: cwd == nil ? 900 : 240)
+    ///
+    /// `accepting`: the warnings that were shown. The host stops at any other it finds on the way;
+    /// one from before `moveAccepted` gives them no marks, and accepts what there is.
+    func move(_ uid: String, to machine: String, cwd: String? = nil, accepting shown: [MovePlanDTO.Requirement]) async throws -> MovedSessionDTO {
+        let marks = shown.filter { !$0.blocking }.compactMap(\.state)
+        let body = MoveBody(hostId: machine, cwd: cwd, acceptWarnings: !shown.isEmpty, accepted: marks.isEmpty ? nil : marks, prepare: cwd == nil ? true : nil)
+        return try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: body, timeout: cwd == nil ? 900 : 240)
     }
 }
 
@@ -226,5 +234,6 @@ private struct MoveBody: Encodable {
     let cwd: String?
     var preview: Bool? = nil
     var acceptWarnings: Bool? = nil
+    var accepted: [String]? = nil
     var prepare: Bool? = nil
 }

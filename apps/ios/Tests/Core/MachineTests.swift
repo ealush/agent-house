@@ -330,6 +330,8 @@ private final class MovingHost: HTTPTransport, @unchecked Sendable {
     var cwd: Any = "~/code/app"
     var requirements: [[String: Any]] = [["code": "dirty", "blocking": false, "message": "2 files aren’t committed. They stay behind."]]
     var refuse: (status: Int, message: String)?
+    /// Something else to know turns up as it's moved, as on a host with `moveAccepted`.
+    var turnsUp: [String: Any]?
     var lost = false
 
     var bodies: [[String: Any]] { lock.withLock { requests.map(\.body) } }
@@ -352,6 +354,11 @@ private final class MovingHost: HTTPTransport, @unchecked Sendable {
             return ok(["ok": !requirements.contains { $0["blocking"] as? Bool == true }, "hostId": to, "host": "mac", "cwd": body["cwd"] ?? cwd, "requirements": requirements])
         }
         if lost { throw URLError(.timedOut) }
+        if let new = turnsUp {
+            turnsUp = nil
+            requirements.append(new)
+            return ok(["error": "Confirm first: \(new["message"]!)", "code": "needs_confirmation", "requirements": requirements], status: 409)
+        }
         if let refuse { return ok(["error": refuse.message, "code": "session_busy"], status: refuse.status) }
         return ok(["uid": "u1", "hostId": to, "cwd": "~/code/app", "resumed": true, "id": "@900001"])
     }
@@ -398,6 +405,30 @@ private func client(_ host: MovingHost) -> APIClient {
     #expect(moved?.uid == "u1" && moved?.resumed == true)
     let sent = try #require(host.bodies.last)
     #expect(sent["preview"] == nil && sent["cwd"] as? String == "~/work/app" && sent["acceptWarnings"] as? Bool == true)
+    #expect(sent["accepted"] == nil, "an older host gives them no marks")
+}
+
+/// Accepted is what was on screen: what turns up on the way is shown and asked for anew, and never
+/// accepted by a tap that was meant for the list before it.
+@MainActor
+@Test func aMoveAcceptsTheWarningsThatWereShownAndNoOther() async throws {
+    let host = MovingHost()
+    host.requirements = [["code": "uncommitted_changes", "blocking": false, "message": "2 files stay behind.", "state": "uncommitted_changes:aa"]]
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host), settle: .milliseconds(60))
+    await move.refresh()
+    host.turnsUp = ["code": "commit_differs", "blocking": false, "message": "app here is a commit behind.", "state": "commit_differs:bb"]
+    #expect(await move.move() == nil)
+    #expect(host.bodies[1]["accepted"] as? [String] == ["uncommitted_changes:aa"])
+    #expect(host.bodies.count == 3 && host.bodies[2]["preview"] as? Bool == true, "asked what it would do now, and not moved")
+    #expect(move.asksAgain && move.moveError == "Confirm first: app here is a commit behind.")
+    #expect(move.plan?.requirements.map(\.code) == ["uncommitted_changes", "commit_differs"])
+
+    #expect(!move.canMove, "the second of two quick taps")
+    #expect(await move.move() == nil && host.bodies.count == 3)
+    while move.settling { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(await move.move()?.uid == "u1")
+    #expect(host.bodies[3]["accepted"] as? [String] == ["uncommitted_changes:aa", "commit_differs:bb"])
+    #expect(!move.asksAgain && move.moveError == nil)
 }
 
 @MainActor

@@ -258,7 +258,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   (`session_busy`), as its own machine finds it. An idle one is stopped, moved and resumed. Until it
   runs again it takes no messages and no other move (`session_moving`).
 - It brings what ah knows of its messages: one asked for again by its id isn't typed twice, and one
-  its agent never took still shows as not sent.
+  ah never saw arrive still shows as not confirmed.
 - The hub reads the conversation from one host and gives it to the other, over the hosts' own
   connections; its hash is checked where it arrives, and it's read back before anything else
   changes. If any of it fails, the session is resumed where it was, and the error says so.

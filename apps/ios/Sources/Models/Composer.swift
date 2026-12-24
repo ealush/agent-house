@@ -124,10 +124,21 @@ final class Outbox {
     /// that, its letters and digits alone (a paste's wrapper, invisible joiners and punctuation
     /// an input box changed left out).
     static func sameText(_ a: String, _ b: String) -> Bool {
-        func squash(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        func squash(_ s: String) -> String { seen(s).split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         if squash(a) == squash(b) { return true }
         let x = letters(a)
         return !x.isEmpty && x == letters(b)
+    }
+
+    /// Without what nobody sees: characters from copied text (a word joiner, a zero-width space)
+    /// that an agent leaves out of its transcript, and what stands for something a paste left
+    /// behind. As the host matches them (`squash`, `apps/server/server/feed/landed.ts`).
+    private static func seen(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.unicodeScalars.filter { c in
+            if c.properties.isWhitespace { return true }
+            let kind = c.properties.generalCategory
+            return kind != .format && kind != .control && c != "\u{FFFC}"
+        }))
     }
 
     private static func letters(_ s: String) -> String {
