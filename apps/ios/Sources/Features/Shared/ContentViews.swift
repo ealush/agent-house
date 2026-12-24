@@ -90,6 +90,22 @@ extension EnvironmentValues {
     }
 }
 
+extension EnvironmentValues {
+    /// The ink of a text's paragraphs, where it isn't the quieter one of notes and reviews.
+    @Entry var proseInk: Color?
+}
+
+extension View {
+    /// What was said in a conversation, by an agent, another session or you: in the text's full ink.
+    func said() -> some View { modifier(Said()) }
+}
+
+private struct Said: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View { content.environment(\.proseInk, theme.text) }
+}
+
 /// Parsed GFM drawn natively. Links go through `LinkPolicy`: web links open in the browser,
 /// host paths open through the file API, anything else is refused.
 struct MarkdownView: View {
@@ -279,7 +295,8 @@ private struct BlockView: View {
         case .quote(let blocks):
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(theme.accent.opacity(0.5)).frame(width: 3)
-                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted)
+                // Quieter than what's said around it.
+                MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted).environment(\.proseInk, nil)
             }
             // As tall as its words: the bar is a shape, and takes any height it's offered.
             .fixedSize(horizontal: false, vertical: true)
@@ -318,6 +335,7 @@ private struct ParagraphView: View {
     let inlines: [MarkdownInline]
     @Environment(\.theme) private var theme
     @Environment(\.textMenu) private var textMenu
+    @Environment(\.proseInk) private var ink
 
     var body: some View {
         let images = inlines.compactMap(\.picture)
@@ -328,7 +346,7 @@ private struct ParagraphView: View {
             } else {
                 let direction = Bidi.direction(inlines)
                 InlineText.text(inlines, theme: theme, direction: direction)
-                    .foregroundStyle(theme.text2)
+                    .foregroundStyle(ink ?? theme.text2)
                     .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft)
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))
@@ -629,6 +647,7 @@ private struct TableBlock: View {
     let rows: [[[MarkdownInline]]]
     @Environment(\.theme) private var theme
     @Environment(\.selectsAcross) private var selectsAcross
+    @Environment(\.proseInk) private var ink
     /// Tells this table's cells from another's, in what a selection copies.
     @State private var key = Int.random(in: 0..<Int.max)
     @State private var width: CGFloat = 0
@@ -652,7 +671,7 @@ private struct TableBlock: View {
                     }
                     ForEach(rows.indices, id: \.self) { r in
                         ForEach(rows[r].indices, id: \.self) { i in
-                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
+                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(ink ?? theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
                         }
                     }
                     Divider()
@@ -666,7 +685,7 @@ private struct TableBlock: View {
                 if rows[row].indices.contains(column) {
                     cell(rows[row][column], row: row + 1, column: column, style: column == 1 ? .footnote : .callout)
                         .font(.ah(column == 1 ? .footnote : .callout))
-                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : theme.text2)
+                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : ink ?? theme.text2)
                 }
             } else {
                 words(header[column], style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.muted)

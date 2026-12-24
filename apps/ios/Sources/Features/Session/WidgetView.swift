@@ -49,7 +49,7 @@ struct WidgetView: View {
                         Text(title).font(.ah(.headline))
                     }
                 }
-                if !body.isEmpty { MarkdownView(body, compact: true) }
+                if !body.isEmpty { MarkdownView(body, compact: true).said() }
                 if !actions.isEmpty, answered {
                     // Out of date, a button is only words: what you answered, or that nobody did.
                     let used = picked ?? model.chosen(by: answer)
