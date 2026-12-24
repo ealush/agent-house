@@ -104,7 +104,6 @@ struct SessionScreen: View {
                 // system, a phone drew the hard edge, an opaque band with a hairline in a tint the
                 // transcript doesn't have.
                 ZStack { surface }
-                    .environment(\.theme, theme.onPage)
                     .animation(.smooth(duration: 0.18), value: session.surface)
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
             }
@@ -142,7 +141,7 @@ struct SessionScreen: View {
         // terminal, it's the terminal's own color: the navigation bar over it is styled for the
         // terminal (light title and buttons over a dark one, `SessionHostController.updateBar`),
         // and over the page's light surface that read as white on white.
-        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : theme.page).ignoresSafeArea() }
+        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : theme.surface).ignoresSafeArea() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         // A panel beside the conversation in an iPad's portrait left it a column a few words
         // wide, with the sidebar beside it: the sidebar makes way while the panel is out.
@@ -536,7 +535,7 @@ private struct SessionHeader: View {
         // Glyphs in the label color, as a bar's are; status and branch keep their own.
         .tint(.primary)
         // The page's own ground, a hairline under it: a bar of another grey read as a second window.
-        .background(theme.page)
+        .background(theme.surface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(theme.line).frame(height: 1 / displayScale)
         }
@@ -1251,7 +1250,7 @@ private struct ChiefSubSessionsBar: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
             }
-            .background(theme.page)
+            .background(theme.surface)
             .overlay(alignment: .bottom) { Divider() }
         }
     }

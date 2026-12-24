@@ -53,8 +53,7 @@ struct NoteScreen: View {
                            }))
             }
         }
-        .environment(\.theme, theme.onPage)
-        .background(theme.page)
+        .background(theme.surface)
         .onAppear { scene.followNote(key) }
         .onChange(of: notes.successors) { scene.followNote(key) }
     }
@@ -470,7 +469,7 @@ private struct NoteBar: View {
         // A soft edge, as a scroll view has under a toolbar: the words fade out there rather
         // than run into the glass. Down to the screen's edge; it takes no touches.
         .background(alignment: .top) {
-            LinearGradient(stops: [.init(color: theme.page.opacity(0), location: 0), .init(color: theme.page.opacity(0.85), location: 0.55)],
+            LinearGradient(stops: [.init(color: theme.surface.opacity(0), location: 0), .init(color: theme.surface.opacity(0.85), location: 0.55)],
                            startPoint: .top, endPoint: .bottom)
                 .padding(.top, -12)
                 .ignoresSafeArea(.container, edges: .bottom)

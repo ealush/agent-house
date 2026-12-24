@@ -63,9 +63,11 @@ struct ThemePalette: Hashable, Sendable {
     var lineStrong: String { isDark ? "#ffffff29" : "#00000029" }
     /// The ring around a floating control, as a solid color: the text's, mixed into the ground it
     /// stands on. `quiet` is for the small ones that come in rows, so a row of rings isn't louder
-    /// than what's in them.
-    func platterEdge(contrast: Bool, quiet: Bool = false) -> String {
-        Self.mix(background, text, contrast ? 0.72 : quiet ? (isDark ? 0.16 : 0.15) : isDark ? 0.24 : 0.26)
+    /// than what's in them. `anywhere` is for one that stands on a list's ground or on the surface a
+    /// conversation is read on: mixed into the one it's harder to tell from.
+    func platterEdge(contrast: Bool, quiet: Bool = false, anywhere: Bool = false) -> String {
+        let under = anywhere && AnswerTones.ratio(text, surface) < AnswerTones.ratio(text, background) ? surface : background
+        return Self.mix(under, text, contrast ? 0.72 : quiet ? (isDark ? 0.16 : 0.15) : isDark ? 0.24 : 0.26)
     }
     var accentTint: String { Self.alpha(brand, isDark ? 0.12 : 0.07) }
     var accentLine: String { Self.alpha(brand, isDark ? 0.45 : 0.35) }

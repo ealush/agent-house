@@ -767,7 +767,7 @@ struct ComposerFloat: View {
         // through the glass and between the chips. No shadow of its own: a shadow drawn over
         // glass flattens it into a dark slab.
         .background {
-            LinearGradient(stops: [.init(color: theme.page.opacity(0), location: 0), .init(color: theme.page.opacity(0.96), location: 0.4)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(stops: [.init(color: theme.surface.opacity(0), location: 0), .init(color: theme.surface.opacity(0.96), location: 0.4)], startPoint: .top, endPoint: .bottom)
                 .padding(.top, -28)
                 .padding(.horizontal, -12)
                 .padding(.bottom, -8)

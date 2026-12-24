@@ -71,13 +71,13 @@ ground, pink cursor) use the same values.
 - **Frame**: a desktop window runs edge to edge: the sidebar on the ground colour,
   one hairline, the page on the surface: every page, a conversation, New session and
   their headers alike, so opening a session never changes the ground (`--canvas`). On a
-  phone's web client lists stand on the ground colour, and what you read or write (a
+  phone lists stand on the ground colour, and what you read or write (a
   conversation, a note, New session) on the surface with its header, strip and box, one tone
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
   surface too. Your bubble (1.13:1 in light, 1.22 in dark), a request's card (1.19), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
-  and never less than they did on the ground, in every palette (`readingTones.ts`). A
+  and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
@@ -402,13 +402,17 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   it; merge, its session and remove are its swipes and its menu, and "Merge" stands in the row once
   it's ready. The title has no sentence under it unless something needs you.
 
-## DS-15 · The app's grounds: one canvas — shipped
+## DS-15 · The app's grounds: lists on the ground, reading on the surface — shipped
 
-- **A phone** stands on the ground, every page and every session: opening one never changes it. A
-  sheet is the surface. **An iPad** and a Mac have the ground in the sidebar and the surface beside it,
-  whatever is open, with one hairline between them. The terminal keeps its theme's own ground.
-- **What's raised off a phone's ground** (your message, code) takes the card's tone (`Theme.onPage`):
-  the raised and sunken tones are a step off the surface, and vanish on the ground.
+- **A phone's lists of cards** (the Inbox, Jobs, Settings, a Space) stand on the ground (`Theme.page`).
+- **What you read or write stands on the surface**: a conversation, a note, New Session, and what fades
+  into it (its bar, the sub-sessions' strip, the composer), from edge to edge with no band. The ground
+  changing as you open one says you went in. A sheet is the surface too.
+- **An iPad** and a Mac have the ground in the sidebar and the surface beside it, whatever is open, with
+  one hairline between them. The terminal keeps its theme's own ground.
+- **Raised and sunken things** (your message, code, another session's card) have their own tones, made
+  to stand on the surface. A phone's floating controls stand on both grounds: their edge is mixed from
+  the one it's harder to tell from (`platterEdge`).
 
 ## DS-16 · The app's New Job: what it does, then the rest — shipped
 

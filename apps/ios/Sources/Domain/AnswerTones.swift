@@ -5,8 +5,8 @@ import Foundation
 /// plum as on a host's own theme.
 struct AnswerTones: Hashable, Sendable {
     /// What the answers stand on: a request's card, or (an agent's choices in the conversation) the
-    /// page, which is the ground on a phone and the surface beside a sidebar.
-    enum Place: Hashable, Sendable { case card, ground, surface }
+    /// surface it's read on.
+    enum Place: Hashable, Sendable { case card, surface }
 
     /// What's under the answers, as one solid color.
     let under: String
@@ -41,7 +41,6 @@ struct AnswerTones: Hashable, Sendable {
     init(_ palette: ThemePalette, on place: Place = .card) {
         let under = switch place {
         case .card: ThemePalette.mix(palette.surface, palette.brand, palette.isDark ? 0.12 : 0.07)
-        case .ground: palette.background
         case .surface: palette.surface
         }
         let ground = palette.isDark ? Self.step(under, toward: palette.text) { Self.ratio($0, under) >= Self.rise } : "#ffffff"

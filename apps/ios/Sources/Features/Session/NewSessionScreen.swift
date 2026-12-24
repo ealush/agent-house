@@ -639,7 +639,6 @@ struct NewSessionScreen: View {
             #else
             if !inNavigationBar { header }
             conversation
-                .environment(\.theme, theme.onPage)
                 .frame(maxHeight: .infinity)
                 // The / @ # suggestions or dictation's word just above the box, over the stage, as
                 // a session's float over its conversation: nothing moves while they come and go.
@@ -656,7 +655,8 @@ struct NewSessionScreen: View {
         .frame(maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deskHeight = $0 + Self.bar }
         #endif
-        .background(theme.page)
+        // The ground a session's screen has.
+        .background(theme.surface)
         // A folder from Finder is where it starts (a host on this Mac, and the hub's own).
         .macFolderDrop { url in
             if draft.host == nil, let folder = scene.startingFolder(dropped: url) {
