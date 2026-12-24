@@ -173,49 +173,90 @@ struct AskParts: Equatable, Sendable {
         return words.range(of: #"\b(always|auto|all)\b|don't ask|for this session"#, options: .regularExpression) == nil
     }
 
-    /// An agent's words in runs: the plain ones and what stood in `backticks`, without the ticks. A
-    /// tick with no partner stays what it is. `limit`: at most so many letters, never with half of
-    /// a code run's ticks.
-    static func codeSpans(_ text: String, limit: Int? = nil) -> [(words: String, code: Bool)] {
-        // Every run of ticks, and for each the next one as long: once over the text, however many
-        // ticks an agent sends and however few of them close.
-        var runs: [Range<String.Index>] = [], lengths: [Int] = []
-        var at = text.startIndex
-        while let tick = text[at...].firstIndex(of: "`") {
-            let run = text[tick...].prefix { $0 == "`" }
-            runs.append(tick..<run.endIndex)
-            lengths.append(run.count)
-            at = run.endIndex
+    /// An agent's words in runs: the plain ones, and what stood in `backticks` or between two fences,
+    /// without the ticks and a fence's language. `block`: from between fences, on lines of its own; the
+    /// line breaks round it are its. A tick with no partner on its line stays what it is, and so does a
+    /// fence with no end. As the web reads them (`web/codeSpans.ts`). `limit`: at most so many letters,
+    /// never with half of a code run's ticks.
+    static func codeSpans(_ text: String, limit: Int? = nil) -> [(words: String, code: Bool, block: Bool)] {
+        var out: [(words: String, code: Bool, block: Bool)] = []
+        var plain = text.startIndex
+        for span in spans(text) {
+            // Two blocks one after the other share the line break between them.
+            if plain < span.whole.lowerBound { out.append((String(text[plain..<span.whole.lowerBound]), false, false)) }
+            let inside = text[span.code]
+            let bare = !span.block && inside.first == " " && inside.last == " " && inside.contains { $0 != " " } ? inside.dropFirst().dropLast() : inside
+            out.append((String(bare), true, span.block))
+            plain = span.whole.upperBound
         }
-        var closing = [Int?](repeating: nil, count: runs.count), next: [Int: Int] = [:]
-        for run in runs.indices.reversed() {
-            closing[run] = next[lengths[run]]
-            next[lengths[run]] = run
-        }
-        var out: [(words: String, code: Bool)] = []
-        var plain = text.startIndex, run = 0
-        while run < runs.count {
-            guard let close = closing[run] else { run += 1; continue }
-            if plain < runs[run].lowerBound { out.append((String(text[plain..<runs[run].lowerBound]), false)) }
-            let inside = text[runs[run].upperBound..<runs[close].lowerBound]
-            let bare = inside.first == " " && inside.last == " " && inside.contains { $0 != " " } ? inside.dropFirst().dropLast() : inside
-            out.append((String(bare), true))
-            plain = runs[close].upperBound
-            run = close + 1
-        }
-        if plain < text.endIndex { out.append((String(text[plain...]), false)) }
+        if plain < text.endIndex { out.append((String(text[plain...]), false, false)) }
         guard let limit else { return out }
-        var left = limit, kept: [(words: String, code: Bool)] = []
+        var left = limit, kept: [(words: String, code: Bool, block: Bool)] = []
         for span in out {
             if span.words.count > left {
-                kept.append((String(span.words.prefix(left)), span.code))
-                kept.append(("…", false))
+                kept.append((String(span.words.prefix(left)), span.code, span.block))
+                kept.append(("…", false, false))
                 break
             }
             kept.append(span)
             left -= span.words.count
         }
         return kept
+    }
+
+    /// Where code stands in a text, its ticks included, and the code within that. Read once from end to
+    /// end, however many ticks an agent sends and however few of them close.
+    private static func spans(_ text: String) -> [(whole: Range<String.Index>, code: Range<String.Index>, block: Bool)] {
+        let bytes = text.utf8, tick = UInt8(ascii: "`"), space = UInt8(ascii: " "), newline = UInt8(ascii: "\n")
+        let lines = bytes.split(separator: newline, omittingEmptySubsequences: false)
+        /// How many ticks a line's fence has, three or more after spaces only, and whether nothing but
+        /// spaces comes after them: one that can end a block. 0: no fence.
+        let fences = lines.map { line -> (ticks: Int, bare: Bool) in
+            let from = line.drop { $0 == space }, after = from.drop { $0 == tick }
+            let ticks = from.count - after.count
+            guard ticks >= 3, !after.contains(tick) else { return (0, false) }
+            return (ticks, after.allSatisfy { $0 == space || $0 == 9 || $0 == 13 })
+        }
+        var out: [(whole: Range<String.Index>, code: Range<String.Index>, block: Bool)] = []
+        // The shortest fence known to have no end further on: a longer one has none either.
+        var unended = Int.max, at = 0
+        while at < lines.count {
+            let line = lines[at], fence = fences[at].ticks
+            if fence > 0, fence < unended {
+                if let end = fences[(at + 1)...].firstIndex(where: { $0.bare && $0.ticks >= fence }) {
+                    // The line breaks round it go with it: a block stands on lines of its own.
+                    let from = line.startIndex == bytes.startIndex ? line.startIndex : bytes.index(before: line.startIndex)
+                    let to = lines[end].endIndex == bytes.endIndex ? bytes.endIndex : bytes.index(after: lines[end].endIndex)
+                    let code = end == at + 1 ? lines[end].startIndex..<lines[end].startIndex : lines[at + 1].startIndex..<lines[end - 1].endIndex
+                    out.append((from..<to, code, true))
+                    at = end + 1
+                    continue
+                }
+                unended = fence
+            }
+            // Every run of ticks in the line, and for each the next one as long.
+            var runs: [Range<String.Index>] = [], lengths: [Int] = []
+            var place = line.startIndex
+            while let start = line[place...].firstIndex(of: tick) {
+                let run = line[start...].prefix { $0 == tick }
+                runs.append(start..<run.endIndex)
+                lengths.append(run.count)
+                place = run.endIndex
+            }
+            var closing = [Int?](repeating: nil, count: runs.count), next: [Int: Int] = [:]
+            for run in runs.indices.reversed() {
+                closing[run] = next[lengths[run]]
+                next[lengths[run]] = run
+            }
+            var run = 0
+            while run < runs.count {
+                guard let close = closing[run] else { run += 1; continue }
+                out.append((runs[run].lowerBound..<runs[close].upperBound, runs[run].upperBound..<runs[close].lowerBound, false))
+                run = close + 1
+            }
+            at += 1
+        }
+        return out
     }
 
     /// For display: a path in a choice ("./keys", "src/app") stays on one line when the

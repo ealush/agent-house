@@ -135,11 +135,15 @@ struct AnswerField<Field: View>: View {
 /// Nothing else in it is read as Markdown: "*.ts" is a pattern here, not emphasis.
 struct AskWords {
     /// `style`: the size of the words around it, which the caller sets. `film`: behind `code`, where
-    /// it isn't the card's (on the filled answer).
-    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil) -> Text {
+    /// it isn't the card's (on the filled answer). A block of code stands on lines of its own; `oneLine`:
+    /// in a row that has only one, among the words.
+    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil, oneLine: Bool = false) -> Text {
         var out = AttributedString()
+        var after = false
         for span in AskParts.codeSpans(words, limit: limit) {
-            var part = AttributedString(AskParts.keepingPaths(span.words))
+            if !out.characters.isEmpty, span.block || after { out += AttributedString(oneLine ? " " : "\n") }
+            after = span.block
+            var part = AttributedString(AskParts.keepingPaths(oneLine ? span.words.replacingOccurrences(of: "\n", with: " ") : span.words))
             if span.code {
                 part.font = .ahMono(style)
                 part.backgroundColor = film ?? theme.codeFilm(on: place)
