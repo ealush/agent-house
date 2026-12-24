@@ -330,6 +330,7 @@ struct InboxView: View {
                         InboxLead()
                         ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).inboxRow(CardPlace(index, of: 3, on: "coming"), air: 8) }
                     }
+                    .cardSection()
                 } else if rows.isEmpty {
                     Section {
                         EmptyState(symbol: "tray", title: project.map { $0.isOutside ? "Nothing Running Outside a Space" : "Nothing Running in \($0.name)" } ?? "No Sessions Running", message: "Start one, or pick up where you left off.", action: ("New Session", { scene.perform("new-session") }))
@@ -343,6 +344,7 @@ struct InboxView: View {
                         } header: {
                             InboxHeading(title: "Recent conversations")
                         }
+                        .cardSection()
                     }
                 }
                 }
@@ -1527,6 +1529,7 @@ struct SessionBlocks: View {
                     if cards { header.cardHeading() } else { header }
                 }
             }
+            .cardSection()
         }
         ForEach(notes.groups, id: \.id) { group in
             Section {
@@ -1545,6 +1548,7 @@ struct SessionBlocks: View {
                     InboxHeading(title: group.title, count: group.notes.count)
                 }
             }
+            .cardSection()
         }
     }
 
@@ -2662,7 +2666,7 @@ extension View {
         #if targetEnvironment(macCatalyst)
         self
         #else
-        listSectionSeparator(.hidden)
+        listSectionSeparator(.hidden).cardSection()
         #endif
     }
 

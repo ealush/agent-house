@@ -14,6 +14,7 @@ import { chromium, devices, type Browser, type BrowserContext, type CDPSession, 
 import palettes from '../../../../packages/design/palettes.json' with { type: 'json' };
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { openLevel } from './menus.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p): p is string => !!p && existsSync(p));
@@ -59,7 +60,7 @@ before(async () => {
   }
   ah.tmux('new-session', '-d', '-s', 'fdn', '-n', 'alpha');
   ah.tmux('new-window', '-t', 'fdn', '-n', 'bravo');
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
 });
 
 after(async () => {
@@ -841,7 +842,8 @@ test("desktop: text follows the reader's text size: 14px at the browser's defaul
 });
 
 test("desktop: Appearance has the app's palettes: picking one repaints the page and the terminal in it, and it's there again after a reload", { skip, timeout: 60_000 }, async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // With the service worker, which the reload's first paint goes through.
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx, '#settings/appearance');
   const group = page.getByRole('radiogroup', { name: 'Theme' });
   // Under their row, on a press.

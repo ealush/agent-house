@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -57,7 +58,7 @@ before(async () => {
     else process.env.AH_DIST = saved.dist;
   }
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle');
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
 });
 
 after(async () => {

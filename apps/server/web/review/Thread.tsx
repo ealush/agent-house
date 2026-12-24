@@ -5,6 +5,7 @@ import type { Attachment, Finding, Followup, Layer, ReviewApi, ThreadMsg } from 
 import { askConfirm, showError, showNotice } from '../ask.tsx';
 import { Icon } from '../icons.tsx';
 import { Markdown } from '../Markdown.tsx';
+import { webHref } from '../webHref.ts';
 import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { FindingRow } from './Findings.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useComposerMic } from '../composerCore.tsx';
@@ -275,7 +276,7 @@ export function Thread({
           return (
             <div key={m.key} className={`sidechat-msg ${m.role}${m.pending ? ' sending' : ''}`}>
               {m.role === 'user' && <AskedOn m={m} layers={layers} />}
-              <div className="sidechat-bubble">{m.role === 'assistant' ? m.pending ? <Thinking since={m.at * 1000} /> : <Markdown text={m.text} /> : m.text}</div>
+              <div className="sidechat-bubble">{m.role === 'assistant' ? m.pending ? <Thinking since={m.at * 1000} /> : <Markdown text={m.text} resolveHref={webHref} /> : m.text}</div>
               {m.failed && (
                 <div className="msg-meta failed">
                   <span>Couldn't ask: {m.failed}</span>

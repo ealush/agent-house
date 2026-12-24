@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { readPixels } from './paint.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -55,7 +56,7 @@ before(async () => {
   // Grey-scale text, as on a phone or a Retina screen: where fontconfig asks for LCD text (CI's
   // runners) Chromium tints the box's own letters but not the layer's, and the line-up check
   // would read those colors as letters out of place. On screen only the layer's are seen.
-  browser = webkitPath ? await webkit.launch({ executablePath: webkitPath }) : await chromium.launch({ executablePath: chrome, args: ['--disable-lcd-text'] });
+  browser = withoutWorker(webkitPath ? await webkit.launch({ executablePath: webkitPath }) : await chromium.launch({ executablePath: chrome, args: ['--disable-lcd-text'] }));
   if (shots) mkdirSync(shots, { recursive: true });
 });
 
@@ -71,10 +72,7 @@ async function open(options: BrowserContextOptions, target = uid, theme: 'light'
   // Each test starts from an empty box: a draft an earlier one left on the host keeps its files,
   // and would bring them back as tiles into this one's.
   await http(ah, 'PUT', `/api/sessions/${target}/draft`, { body: { text: '' } });
-  // No service worker: the page installs one once it's idle, and once it takes the page over,
-  // page.route no longer sees the page's requests. A send a test meant to cut off then reached
-  // the host (no "Couldn't send"), and one meant to lose its answer was never asked again.
-  const ctx = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  const ctx = await browser.newContext(options);
   const errors: string[] = [];
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));

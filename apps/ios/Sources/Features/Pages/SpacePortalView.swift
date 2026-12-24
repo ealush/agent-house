@@ -140,6 +140,7 @@ struct SpaceChiefStrip: View {
     let project: InboxProject
     let portal: SpacePortalModel
     @Environment(\.theme) private var theme
+    @Environment(\.inboxCards) private var cards
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -161,12 +162,13 @@ struct SpaceChiefStrip: View {
             Section {
                 InboxLead()
                 if let error = portal.error {
-                    Banner(text: error, tone: .error).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                    Banner(text: error, tone: .error).listRowInsets(EdgeInsets(top: 6, leading: cards ? 0 : 12, bottom: 6, trailing: cards ? 0 : 12))
                 }
                 ForEach(chiefs) { chief in
                     chiefRow(chief)
                 }
             }
+            .cardSection()
         }
     }
 

@@ -6,6 +6,7 @@ import { Icon } from '../icons.tsx';
 import { dayYear, stamp } from '../dates.ts';
 import { age } from '../agents.ts';
 import { commenter, GitHubText, type ImageUrl } from './GitHubText.tsx';
+import { webHref } from '../webHref.ts';
 
 const ms = (iso: string) => Date.parse(iso);
 /** Someone GitHub still names: a deleted account answers as "ghost", which says nothing. */
@@ -77,14 +78,14 @@ const firstLine = (body: string) =>
     .trim();
 
 /** The description, read in place: its first screen, and the rest a tap away. */
-export function Description({ body, image, empty = 'No description on GitHub.' }: { body: string; image: ImageUrl; empty?: string }) {
+export function Description({ body, image, resolveHref, empty = 'No description on GitHub.' }: { body: string; image: ImageUrl; resolveHref?: (href: string) => string | null; empty?: string }) {
   const [all, setAll] = useState(false);
   const long = body.length > 900 || body.split('\n').length > 18;
   if (!body.trim()) return <p className="hint">{empty}</p>;
   return (
     <div className="ctx-desc-wrap">
       <div className={`ctx-desc ${long && !all ? 'clamped' : ''}`}>
-        <GitHubText text={body} image={image} />
+        <GitHubText text={body} image={image} resolveHref={resolveHref} />
       </div>
       {long && (
         <button className="btn ghost small ctx-more" aria-expanded={all} onClick={() => setAll(!all)}>
@@ -502,7 +503,7 @@ export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge, c
       {children}
       {purpose.trim() && (
         <div className="stack-purpose" title={stack.planPath ? `From ${stack.planPath.split('/').pop()}` : `From ${root.role || `#${root.pr}`}'s description`}>
-          <Description body={purpose} image={image} />
+          <Description body={purpose} image={image} resolveHref={stack.planPath ? webHref : undefined} />
           {stack.planPath && (
             <button className="btn ghost small" onClick={onPlan}>
               Open the plan

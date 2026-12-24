@@ -1,8 +1,8 @@
 // What a phone's screens stand on (docs/spec/11-design-system.md DS-4): lists on the ground, what
 // you read or write (a conversation, a note, New session) on the surface, or a light palette's lighter
 // background, one tone from the status bar to the home indicator; and what lies on it (your bubble,
-// code, another session's card, a request) in a tone of its own; and a link's words, which read on each of
-// them, on a phone and a desktop. Read from painted pixels, light and dark. AH_UI_SHOTS=<dir> saves screenshots.
+// code, another session's card, a request) in a tone of its own; and a link's words and a chip's, which
+// read on each of them, on a phone and a desktop. Read from painted pixels, light and dark. AH_UI_SHOTS=<dir> saves screenshots.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { readPixels } from './paint.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -21,7 +22,7 @@ const skip = executablePath ? false : 'no Chromium';
 const SHOTS = process.env.AH_UI_SHOTS;
 const SIZE = { width: 390, height: 844 };
 const DESKTOP = { width: 1200, height: 760 };
-/** The same words with a link, wherever one can stand in a conversation. */
+/** The same words with a link (and a chip: a file, a session), wherever one can stand in a conversation. */
 const LINK = 'https://example.com/login';
 
 let browser: Browser;
@@ -34,7 +35,7 @@ before(async () => {
     await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
   }
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-  browser = await chromium.launch({ executablePath });
+  browser = withoutWorker(await chromium.launch({ executablePath }));
 });
 
 after(async () => {
@@ -56,9 +57,9 @@ const said = (seq: number, role: 'user' | 'assistant', text: string, from?: obje
 const feed = {
   type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false,
   entries: [
-    said(1, 'user', 'After signing in I land on `/home`. It should take me back where I was, as in [the ticket](' + LINK + ').'),
-    said(2, 'assistant', 'The address is lost in `signIn()`: it always goes to `/`. I keep it now and go back to it.\n\n```ts\nconst next = safePath(query.next);\nredirect(next ?? "/");\n```\n\nAn address on another site is refused, so a link can\'t send you away. The rules are in [the login guide](' + LINK + ').'),
-    said(3, 'user', 'All 24 pass with `pnpm test`, two of them new: [the run](' + LINK + ').', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
+    said(1, 'user', 'After signing in I land on `/home`. It should take me back where I was. See @login.ts and [the ticket](' + LINK + ').'),
+    said(2, 'assistant', 'The address is lost in `signIn()`: it always goes to `/`. I keep it now and go back to it.\n\n```ts\nconst next = safePath(query.next);\nredirect(next ?? "/");\n```\n\nAn address on another site is refused, so a link can\'t send you away. The rules are in [the login guide](' + LINK + '), and #b2c3d4e5 tests them.'),
+    said(3, 'user', 'All 24 pass with `pnpm test`, two of them new, in @login.ts: [the run](' + LINK + ').', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
     said(4, 'assistant', 'Both cases are covered. It is ready for you to look at.'),
   ],
 };
@@ -66,7 +67,7 @@ const feed = {
 async function phone(theme: string, desktop = false) {
   const palette = palettes.find((p) => p.id === theme);
   const mode: 'light' | 'dark' = palette?.mode ?? (theme as 'light' | 'dark');
-  const ctx = await browser.newContext({ viewport: desktop ? DESKTOP : SIZE, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: mode, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: desktop ? DESKTOP : SIZE, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: mode });
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -95,7 +96,7 @@ async function phone(theme: string, desktop = false) {
     const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
     if (existsSync(path)) return route.fulfill({ path });
     const api = url.pathname;
-    const json = /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) ? [] : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/state') ? state :
+    const json = api === '/api/fs/list' ? { entries: [{ name: 'login.ts', type: 'file' }] } : /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) ? [] : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/state') ? state :
       api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') :
       api === '/api/notes' ? { notes: [note], cursor: 1, more: false } : api === '/api/prompts' ? [] : api.endsWith('/prompts') ? { prompts: [] } :
       api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {};
@@ -198,25 +199,45 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
   });
 }
 
-// The palettes whose accent is too faint for words on some ground (test/reading-tones.test.ts has every theme's numbers).
-for (const theme of ['gruvbox-light', 'solarized-light', 'solarized-dark', 'catppuccin-latte']) for (const where of ['phone', 'desktop'] as const) {
-  test(`${where}, ${theme}: a link reads in your bubble, in a reply and in another session's card`, { skip, timeout: 60_000 }, async () => {
+// ah's own two, and the palettes whose accent is too faint for words on some ground (test/reading-tones.test.ts has every theme's numbers).
+for (const theme of ['dark', 'light', 'gruvbox-light', 'solarized-light', 'solarized-dark', 'catppuccin-latte']) for (const where of ['phone', 'desktop'] as const) {
+  test(`${where}, ${theme}: a link and a chip read in your bubble, in a reply and in another session's card, and a chip in the box you type in`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, errors } = await phone(theme, where === 'desktop');
     await page.evaluate((uid) => (location.hash = uid), chat.uid);
-    await page.locator('.gui .from-card .md a').waitFor();
+    await page.locator('.gui .from-card .md a.file-chip').waitFor();
+    const field = page.getByRole('textbox', { name: 'Message', exact: true });
+    await field.fill('Look at @login.ts once more');
+    const typed = page.locator('.composer .mention-chip');
+    await typed.waitFor();
     await settled(page);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `links-${where}-${theme}.png`) });
-    for (const [what, link, box] of [
-      ['your bubble', '.msg.user .bubble a', '.msg.user .bubble'], ['a reply', '.msg.agent .md a', null], ["another session's card", '.from-card .md a', '.from-card'],
+    const inkOf = (selector: string) => page.locator(selector).first().evaluate((a) => getComputedStyle(a).color.match(/\d+/g)!.slice(0, 3).map(Number));
+    for (const [what, inside, box] of [
+      ['your bubble', '.msg.user .bubble', '.msg.user .bubble'], ['a reply', '.msg.agent .md', null], ["another session's card", '.from-card .md', '.from-card'],
     ] as const) {
-      const words = page.locator(`.gui ${link}`).first();
-      const at = (await page.locator(box ? `.gui ${box}` : `.gui ${link}`).first().boundingBox())!;
+      const link = `.gui ${inside} a:not(.mention-chip)`, chip = `.gui ${inside} a.mention-chip`;
+      const at = (await page.locator(box ? `.gui ${box}` : link).first().boundingBox())!;
       // Clear of the words: inside the box's top edge, or just before the link's line for one on the page.
       const [ground] = await readPixels(page, [box ? { x: at.x + at.width / 2, y: at.y + 4 } : { x: at.x + 1, y: at.y - 1 }]);
-      const ink = await words.evaluate((a) => getComputedStyle(a).color.match(/\d+/g)!.slice(0, 3).map(Number));
+      const ink = await inkOf(link);
       assert.ok(contrast(ink, ground) >= 4.5, `a link in ${what}: ${ink} on ${ground} is ${contrast(ink, ground).toFixed(2)}:1`);
+      await chipReads(chip, what, -2);
     }
+    // The box, with the caret in it and without.
+    await chipReads('.composer .mention-chip', 'the box, typed in', 1);
+    await field.evaluate((el: HTMLElement) => el.blur());
+    await settled(page);
+    await chipReads('.composer .mention-chip', 'the box', 1);
     assert.deepEqual(errors, []);
     await ctx.close();
+
+    /** Its words on its own fill, read just after them: in its padding, or in the box, where it has none, in the shadow round it. */
+    async function chipReads(selector: string, what: string, past: number) {
+      const b = (await page.locator(selector).first().boundingBox())!;
+      const [fill] = await readPixels(page, [{ x: b.x + b.width + past, y: b.y + b.height / 2 }]);
+      const ink = await inkOf(selector);
+      // Worked out it's 4.5 or more (test/reading-tones.test.ts); so faint a tint is painted in whole steps of colour, up to 0.03 off.
+      assert.ok(contrast(ink, fill) >= 4.47, `a chip in ${what}: ${ink} on ${fill} is ${contrast(ink, fill).toFixed(2)}:1`);
+    }
   });
 }

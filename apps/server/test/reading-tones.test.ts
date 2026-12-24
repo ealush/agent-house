@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { linkTone, readingTones } from '../web/readingTones.ts';
+import { chipTone, linkTone, readingTones } from '../web/readingTones.ts';
 import { contrast, mix } from '../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
 
@@ -12,7 +12,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 const palettes = JSON.parse(read('../../../packages/design/palettes.json')).palettes as Array<OmarchyPalette & { id: string }>;
 const css = read('../web/tokens.css');
 /** A theme's own block of tokens.css: its first after `from`. */
-const block = (from: number) => Object.fromEntries([...css.slice(from, css.indexOf('\n}', from)).matchAll(/^\s*(--[\w-]+): (#[0-9a-f]{6});/gm)].map((m) => [m[1], m[2]]));
+const block = (from: number) => Object.fromEntries([...css.slice(from, css.indexOf('\n}', from)).matchAll(/^\s*(--[\w-]+): (#[0-9a-f]{6}|\d+%);/gm)].map((m) => [m[1], m[2]]));
 const dark = block(css.indexOf('/* ground and surfaces */'));
 const own = { dark, light: { ...dark, ...block(css.indexOf("\n:root[data-theme='light'] {\n  --bg")) } };
 const themes = [
@@ -94,6 +94,35 @@ test("a link's words read at 4.5:1 on whatever they stand on, in any theme, and 
   assert.deepEqual(moved, ['catppuccin-latte', 'dracula', 'gruvbox-light', 'one-dark', 'solarized-dark', 'solarized-light'].toSorted((a, b) => ids.indexOf(a) - ids.indexOf(b)));
   // Where not even the text's colour reads, that's as far as it goes.
   assert.equal(linkTone({ '--accent': '#808080', '--text': '#8a8a8a' }, '#777777'), '#8a8a8a');
+});
+
+test("a chip's words read at 4.5:1 on whatever it stands on, with as much of its fill as they leave, in any theme", (ctx) => {
+  assert.equal(themes.length, 17);
+  const moved = new Set<string>();
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars), accent = vars['--accent'], ink = vars['--text'], says: string[] = [];
+    const grounds: Array<[string, string, string]> = [["a phone's list", '--bg-chip', vars['--bg']], ['a page', '--read-chip', vars['--surface']], ["a phone's conversation", '--phone-chip', t['--reading']]];
+    for (const [place, prefix] of [['desktop', '--read-'], ['phone', '--phone-']] as const)
+      for (const [what, name] of [['the box', 'box'], ['the box, typed in', 'box-focus'], ['your bubble', 'bubble'], ["another session's card", 'card'], ['a request', 'ask'], ['a step', 'step']]) grounds.push([`${what} (${place})`, `${prefix}${name}-chip`, t[prefix + name]]);
+    for (const [where, name, ground] of grounds) {
+      const fill = Number(t[name].replace('%', '')), words = t[`${name}-ink`];
+      const reads = (color: string, percent: number) => contrast(color, mix(ground, accent, percent / 100));
+      const at = `${id}: a chip on ${where} (${ground}) is ${words} on ${fill}%, ${reads(words, fill).toFixed(2)}:1`;
+      assert.ok(Number.isInteger(fill) && fill >= 2 && fill <= 12, at);
+      assert.ok(reads(words, fill) >= 4.5, at);
+      // The fill goes first, one percent at a time: one more and the accent wouldn't read.
+      if (fill < 12) assert.ok(reads(accent, fill + 1) < 4.5, `${at}: no fainter than it needs`);
+      if (words !== accent) {
+        const step = Array.from({ length: 101 }, (_, i) => mix(accent, ink, i / 100)).indexOf(words);
+        assert.ok(fill === 2 && reads(accent, 2) < 4.5 && step > 0 && reads(mix(accent, ink, (step - 1) / 100), 2) < 4.5, `${at}: the words move only where the least fill is too much, and no further than they need (${step}%)`);
+        moved.add(id);
+        says.push(`${where} 2% + words ${step}%`);
+      } else says.push(`${where} ${fill}%`);
+    }
+    ctx.diagnostic(`${id}: ${says.join(' · ')}`);
+  }
+  assert.deepEqual([...moved], ['ah dark', 'catppuccin-latte', 'gruvbox-light', 'solarized-dark', 'solarized-light']);
+  assert.deepEqual(chipTone(own.dark, own.dark['--surface']), { fill: 12, ink: own.dark['--accent'] });
 });
 
 test("tokens.css carries ah's own two as worked out", () => {

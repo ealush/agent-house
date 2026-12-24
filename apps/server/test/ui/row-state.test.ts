@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Locator } from 'playwright-core';
 import { build } from 'vite';
+import { withoutWorker } from './withoutWorker.ts';
 
 const until = async (is: () => Promise<boolean>, what: string) => {
   for (let i = 0; i < 100; i++, await new Promise((r) => setTimeout(r, 20))) if (await is()) return;
@@ -30,7 +31,7 @@ before(async () => {
   if (skip) return;
   dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : mkdtempSync(join(tmpdir(), 'ah-row-'));
   if (!process.env.AH_UI_DIST) await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
-  browser = await chromium.launch({ executablePath });
+  browser = withoutWorker(await chromium.launch({ executablePath }));
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 });
 after(async () => {
@@ -72,7 +73,7 @@ const look = (row: Locator) => row.evaluate((r) => {
 });
 
 test('Tab, a press and a finger have only what they change styled again, however long the page', { skip, timeout: 60_000 }, async () => {
-  const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const css = readdirSync(join(dist, 'assets')).filter((f) => f.endsWith('.css')).map((f) => readFileSync(join(dist, 'assets', f), 'utf8'));
   await page.setContent(`<!doctype html><html><head>${css.map((c) => `<style>${c}</style>`).join('')}</head><body><div class="side-row"><a class="side-session" href="#"><span class="side-text">One</span><span class="status-mark"></span></a><button class="row-more" aria-expanded="false">More</button></div>${'<div class="msg"><p>Words <code>x</code></p></div>'.repeat(1000)}</body></html>`);
@@ -103,7 +104,7 @@ test('Tab, a press and a finger have only what they change styled again, however
 
 for (const [width, scheme] of [[224, 'dark'], [264, 'light'], [264, 'dark'], [420, 'light']] as const) {
   test(`a sidebar of ${width}, ${scheme}: a row's state is whole or not drawn, and its title doesn't move`, { skip, timeout: 60_000 }, async () => {
-    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 }, colorScheme: scheme, reducedMotion: 'reduce' });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, reducedMotion: 'reduce' });
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
