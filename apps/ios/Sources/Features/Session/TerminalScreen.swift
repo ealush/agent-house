@@ -3,6 +3,20 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// Its one view at the height it wants, but at most two thirds of what there is.
+struct UpToTwoThirds: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        var size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        if let room = proposal.height { size.height = min(size.height, (room * 2 / 3).rounded(.down)) }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// A session's real terminal: SwiftTerm's emulator fed by a WebSocket to a tmux viewer of
 /// its own, so this device looks independently of every other. Keys go out only on a live
 /// socket; while it reconnects the screen says so instead of swallowing them.
@@ -20,49 +34,62 @@ struct TerminalScreen: View {
     @State private var dropping = false
     /// The question you chose to answer in the terminal itself: its card stays aside until another comes.
     @State private var setAside: String?
+    /// How tall the terminal and the card over it are together.
+    @State private var room: CGFloat?
     /// Bumped to attach afresh (back from the background).
     @State private var attachment = 0
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                if let controller {
-                    TerminalViewRepresentable(controller: controller, scene: scene, sessionKey: session.key, sticky: StickyModifiers(ctrl: $ctrl, alt: $alt, shift: $shift), attached: attached)
-                        // A view of its own per controller: kept, the last session's frozen
-                        // screen stayed up, taking the keys, while the new one wasn't drawn.
-                        .id(ObjectIdentifier(controller))
-                        // A little breathing room inside the terminal's own background.
-                        .padding(.horizontal, 10)
-                        .padding(.top, 6)
-                        .ignoresSafeArea(.container, edges: .bottom)
+            VStack(spacing: 0) {
+                ZStack(alignment: .top) {
+                    if let controller {
+                        TerminalViewRepresentable(controller: controller, scene: scene, sessionKey: session.key, sticky: StickyModifiers(ctrl: $ctrl, alt: $alt, shift: $shift), attached: attached)
+                            // A view of its own per controller: kept, the last session's frozen
+                            // screen stayed up, taking the keys, while the new one wasn't drawn.
+                            .id(ObjectIdentifier(controller))
+                            // A little breathing room inside the terminal's own background.
+                            .padding(.horizontal, 10)
+                            .padding(.top, 6)
+                            .ignoresSafeArea(.container, edges: .bottom)
+                    }
+                    if let controller {
+                        TerminalStatusOverlay(controller: controller, session: session)
+                    }
+                    if dropping {
+                        Label("Drop to upload, and type its path", systemImage: "arrow.down.doc")
+                            .font(.ah(.callout).weight(.medium))
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .floats(in: Capsule())
+                            .padding(.top, 16)
+                    }
                 }
-                if let controller {
-                    TerminalStatusOverlay(controller: controller, session: session)
+                // Files dropped from Files, Photos or Finder upload to the host, and their paths are
+                // typed in (`apps/server/web/TerminalSurface.tsx`).
+                .onDrop(of: [.fileURL, .image, .data], isTargeted: $dropping) { providers in
+                    controller?.upload(providers)
+                    return controller != nil
                 }
-                if dropping {
-                    Label("Drop to upload, and type its path", systemImage: "arrow.down.doc")
-                        .font(.ah(.callout).weight(.medium))
-                        .padding(.horizontal, 14).padding(.vertical, 10)
-                        .floats(in: Capsule())
-                        .padding(.top, 16)
+                // Over the terminal it answers in, the card can be put aside (a sign-in that wants its
+                // code pasted into the terminal, a screen it reads wrong): it's back for the next question.
+                if !attached, session.waiting, let ask = session.row?.dto.ask, setAside != (session.row?.dto.askId ?? ask.text) {
+                    // As tall as what it asks, up to two thirds of the room: every row it takes is one less for the
+                    // agent's own window, which the host reads the request off. Past that its words scroll. For the
+                    // same reason they stop growing at an ordinary size, sooner with three answers or more: so the
+                    // command's first line and every answer are in sight together. The terminal's never grow at all.
+                    UpToTwoThirds {
+                        AskPanelView(target: AskTarget(session: session), room: (room ?? .infinity) * 2 / 3 - 20, keyboard: AskKeyboard(scene: scene, key: session.key, leave: .terminal(session.key)), onReply: { scene.requestFocus(.terminal(session.key)) }, onUseTerminal: {
+                            setAside = session.row?.dto.askId ?? ask.text
+                            scene.requestFocus(.terminal(session.key))
+                        })
+                            .padding(10)
+                    }
+                    .dynamicTypeSize(...((ask.options?.count ?? 0) > 2 ? DynamicTypeSize.xLarge : .xxxLarge))
+                    .layoutPriority(1)
                 }
             }
-            // Files dropped from Files, Photos or Finder upload to the host, and their paths are
-            // typed in (`apps/server/web/TerminalSurface.tsx`).
-            .onDrop(of: [.fileURL, .image, .data], isTargeted: $dropping) { providers in
-                controller?.upload(providers)
-                return controller != nil
-            }
-            // Over the terminal it answers in, the card can be put aside (a sign-in that wants its
-            // code pasted into the terminal, a screen it reads wrong): it's back for the next question.
-            if !attached, session.waiting, let ask = session.row?.dto.ask, setAside != (session.row?.dto.askId ?? ask.text) {
-                AskPanelView(target: AskTarget(session: session), keyboard: AskKeyboard(scene: scene, key: session.key, leave: .terminal(session.key)), onReply: { scene.requestFocus(.terminal(session.key)) }, onUseTerminal: {
-                    setAside = session.row?.dto.askId ?? ask.text
-                    scene.requestFocus(.terminal(session.key))
-                })
-                    .padding(10)
-            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             if scene.app.preferences.showsKeyBar(hardwareKeyboard: scene.hardwareKeyboard) {
                 KeyBar(ctrl: $ctrl, alt: $alt, shift: $shift, hideKeyboard: controller?.hasKeyboard == true ? { controller?.view.endEditing(true) } : nil) { bytes in
                     controller?.send(bytes)

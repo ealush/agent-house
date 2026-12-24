@@ -761,7 +761,8 @@ struct CodeBlockView: View {
     /// words in Hebrew or Arabic from the right (`Bidi.codeDirection`). Its buttons stay put.
     var direction: TextDirection = .leftToRight
     /// What an answer approves: its lines wrap, and what's past the first eight is behind Show all
-    /// (`WholeText`), so none of it is out of sight without a word.
+    /// (`WholeText`), so none of it is out of sight without a word. It has no box: its card draws a
+    /// band under it, from edge to edge (`decisionGround`), and its words start where the card's do.
     var whole = false
     @Environment(\.theme) private var theme
     @Environment(\.snippetRun) private var snippetRun
@@ -790,7 +791,6 @@ struct CodeBlockView: View {
             HStack(alignment: .top, spacing: 0) {
                 if whole {
                     WholeText(text: code) { codeText }
-                        .padding(.leading, 12)
                         .padding(.trailing, 4)
                         .padding(.vertical, 11)
                         // Another request starts folded.
@@ -829,9 +829,11 @@ struct CodeBlockView: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(copied ? "Copied" : "Copy code")
+                // Its mark ends where the words do; its reach goes on into the card's own room.
+                .padding(.trailing, whole ? -12 : 0)
             }
         }
-        .background(theme.sunken, in: RoundedRectangle(cornerRadius: Corner.code, style: .continuous))
+        .modifier(CodeGround(banded: whole))
         // Code is laid out left to right wherever it is (a Hebrew list's item, a quote).
         .environment(\.layoutDirection, .leftToRight)
     }
@@ -859,6 +861,20 @@ struct CodeBlockView: View {
             .padding(.horizontal, 8)
             .frame(minWidth: 40, minHeight: 40)
             .contentShape(Rectangle())
+    }
+}
+
+/// Under a block of code: a box of its own, or its request's card's band.
+private struct CodeGround: ViewModifier {
+    let banded: Bool
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        if banded {
+            content.requestBand()
+        } else {
+            content.background(theme.sunken, in: RoundedRectangle(cornerRadius: Corner.code, style: .continuous))
+        }
     }
 }
 

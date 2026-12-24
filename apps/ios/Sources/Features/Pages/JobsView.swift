@@ -257,7 +257,9 @@ struct JobRow: View {
 struct JobDecisionCard: View {
     let decision: JobsStateDTO.Waiting
     let model: JobsModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var page
+    /// On a request's card.
+    private var theme: Theme { page.inRequest }
     @State private var expanded = false
     @State private var words = ""
     @FocusState private var typing: Bool

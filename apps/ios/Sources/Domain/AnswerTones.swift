@@ -1,11 +1,11 @@
 import Foundation
 
 /// What an answer on a request's card is painted with, found in any palette by how far it must
-/// stand from the card, not by a fixed color: a ground of its own and an edge you can see, on ah's
-/// plum as on a host's own theme.
+/// stand from the card, not by a fixed color: an edge you can see and words that read, in ah's own
+/// colors as in a host's theme.
 struct AnswerTones: Hashable, Sendable {
     /// What the answers stand on: a request's card, that card in a phone's conversation
-    /// (`ReadingTones.request`), or (an agent's choices in one) the surface, or the ground a phone's
+    /// (`RequestTones`), or (an agent's choices in one) the surface, or the ground a phone's
     /// is read on.
     enum Place: Hashable, Sendable { case card, asked, surface, reading }
 
@@ -22,6 +22,8 @@ struct AnswerTones: Hashable, Sendable {
     let picked: String
     /// Under an answer's words: it reads on every ground the answer takes.
     let quiet: String
+    /// Round the filled answer: its own color, or a step further off the card where that stands too near.
+    let filledEdge: String
     /// In an empty field, which stands on what's under the answers.
     let hint: String
     /// The film behind `code`, and how much of it.
@@ -41,12 +43,14 @@ struct AnswerTones: Hashable, Sendable {
 
     init(_ palette: ThemePalette, on place: Place = .card) {
         let under = switch place {
-        case .card: ThemePalette.mix(palette.surface, palette.brand, palette.isDark ? 0.12 : 0.07)
-        case .asked: ReadingTones(palette).request
+        case .card: RequestTones(palette, reading: false).card
+        case .asked: RequestTones(palette, reading: true).card
         case .surface: palette.surface
         case .reading: palette.reading
         }
-        let ground = palette.isDark ? Self.step(under, toward: palette.text) { Self.ratio($0, under) >= Self.rise } : "#ffffff"
+        // On a request's card an answer is its edge and its words; elsewhere, in dark, it's lifted too.
+        let outlined = place == .card || place == .asked
+        let ground = outlined ? under : palette.isDark ? Self.step(under, toward: palette.text) { Self.ratio($0, under) >= Self.rise } : "#ffffff"
         self.under = under
         self.ground = ground
         // `code` lies on a film that lifts it off the ground; where its words would no longer read, on a dark one.
@@ -57,14 +61,14 @@ struct AnswerTones: Hashable, Sendable {
         let code = palette.isDark && !reads(ground, film) ? ("#000000", 0.25) : film
         self.code = code.0
         codeAmount = code.1
-        // The pointer: a step toward the words, or toward the card where they'd no longer read. Pressed,
-        // it sinks: in dark into the card itself, its edge still round it.
+        // The pointer: a step toward the words, or away from them where they'd no longer read. Pressed, it
+        // sinks: in dark into the card where it's lifted off it, else deeper than the card.
         let nearer = ThemePalette.mix(ground, palette.text, palette.isDark ? 0.07 : 0.06)
-        let hovered = reads(nearer, code) ? nearer : ThemePalette.mix(ground, under, 0.4)
-        let pressed = palette.isDark ? under : ThemePalette.mix(ground, palette.text, 0.12)
+        let hovered = reads(nearer, code) ? nearer : outlined ? ThemePalette.mix(ground, "#000000", 0.12) : ThemePalette.mix(ground, under, 0.4)
+        let pressed = !palette.isDark ? ThemePalette.mix(ground, palette.text, 0.12) : outlined ? ThemePalette.mix(ground, "#000000", 0.3) : under
         self.hovered = hovered
         self.pressed = pressed
-        let edge = Self.step(under, toward: palette.text) { Self.ratio($0, under) >= (palette.isDark ? Self.edges.dark : Self.edges.light) }
+        let edge = Self.step(under, toward: palette.text) { Self.ratio($0, under) >= (outlined ? Self.strongEdges : palette.isDark ? Self.edges.dark : Self.edges.light) }
         self.edge = edge
         // An edge is seen from both its sides.
         let clear = { (color: String) in min(Self.ratio(color, under), Self.ratio(color, ground)) >= Self.strongEdges }
@@ -79,6 +83,7 @@ struct AnswerTones: Hashable, Sendable {
         let away = ThemePalette.luminance(palette.accentInk) > ThemePalette.luminance(palette.accentStrong) ? "#000000" : "#ffffff"
         let filled = Self.step(palette.accentStrong, toward: away) { Self.ratio($0, palette.accentInk) >= Self.reads }
         self.filled = filled
+        filledEdge = Self.step(filled, toward: palette.isDark ? "#ffffff" : "#000000") { Self.ratio($0, under) >= Self.strongEdges }
         filledHovered = ThemePalette.mix(filled, away, 0.1)
         filledPressed = ThemePalette.mix(filled, away, 0.22)
     }

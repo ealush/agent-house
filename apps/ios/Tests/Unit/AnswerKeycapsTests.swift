@@ -12,7 +12,7 @@ private func render(hints: (approve: Chord?, deny: Chord?)?) throws -> UIImage {
     let object: [String: Any] = ["id": "%1", "uid": "u1", "name": "u1", "title": "u1", "statusSource": "hook", "project": "app", "projectPath": "/app", "status": "waiting", "command": "node", "agent": "claude", "answerable": true]
     let row = SessionRow(key: "u1", host: "box", isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)))
     let hub = HubStore(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "Mac", client: "c")))
-    let view = ApproveDenyView(target: AskTarget(row: row, hub: hub) { _, _ in }, compact: false, onReply: nil, keys: AskKeyInput(), leave: {}, hints: hints)
+    let view = ApproveDenyView(target: AskTarget(row: row, hub: hub) { _, _ in }, onReply: nil, keys: AskKeyInput(), leave: {}, hints: hints)
         .padding(14)
         .frame(width: 420, height: 72)
         .environment(\.theme, Theme(palette: .light, followsSystem: false))

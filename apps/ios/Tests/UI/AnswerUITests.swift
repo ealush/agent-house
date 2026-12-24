@@ -109,6 +109,54 @@ final class AnswerUITests: XCTestCase {
         }
     }
 
+    /// At the largest text size a card is taller than the screen. In the conversation its answers are reached with the
+    /// page; over the terminal they're held at its foot, with the command's first line in sight above them.
+    func testTheAnswersAreReachedAtTheLargestText() async throws {
+        try launch(touch: true)
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        try launch(touch: true)
+        for (asked, last) in [("/rotate cut", "No"), ("/rotate", "No, and tell")] {
+            try await ask(asked)
+            try open()
+            try reach(answer(last), "in the conversation")
+            attach("\(asked.dropFirst())-1-conversation")
+            app.open(URL(string: "agenthub://local/\(try await host.uid(Self.session))?view=terminal")!)
+            // Its window is the phone's now, and the host has read the request off it again. Nothing is scrolled.
+            try await Task.sleep(for: .seconds(8))
+            guard answer(last).waitForExistence(timeout: 15) else { throw Failure("\(asked): no card over the terminal") }
+            attach("\(asked.dropFirst())-2-terminal")
+            let copy = app.buttons["Copy code"].firstMatch, yes = answer("Yes"), no = answer(last)
+            guard copy.isHittable, yes.isHittable, no.isHittable else { throw Failure("\(asked): out of sight over the terminal, the command \(copy.frame), yes \(yes.frame), no \(no.frame)") }
+            guard copy.frame.midY < yes.frame.minY, no.frame.maxY < app.frame.maxY else { throw Failure("\(asked): the command \(copy.frame) isn't over the answers, \(yes.frame) \(no.frame)") }
+            guard !app.buttons["Open Terminal"].exists else { throw Failure("\(asked): a way to the terminal, over the terminal") }
+            no.tap()
+            try await answered("\(asked): No, at the largest text over the terminal", .declined)
+            try tap(app.buttons["Session menu"].firstMatch)
+            try tap(app.buttons["Messages"].firstMatch)
+            guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("it didn't go back to its messages") }
+            app.terminate()
+            try launch(touch: true)
+        }
+    }
+
+    /// On the screen and tappable, after scrolling at most as a person would.
+    private func reach(_ answer: XCUIElement, _ place: String) throws {
+        guard answer.waitForExistence(timeout: 10) else { throw Failure("\(place): no \(answer)") }
+        // One that isn't drawn any more can't be asked whether it's hittable.
+        func inReach() -> Bool { answer.exists && answer.isHittable && app.frame.contains(CGPoint(x: answer.frame.midX, y: answer.frame.midY)) }
+        // From the card's side: at this size the arrow to the latest stands where a swipe of the app
+        // starts, over the taller message box, and a drag on a button scrolls nothing.
+        for _ in 0..<8 where !inReach() {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.55))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.2)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        if !inReach() {
+            attach("out of reach \(place)")
+            throw Failure("\(place): out of reach, \(answer.exists ? "\(answer.frame)" : "not drawn")")
+        }
+    }
+
     private func attach(_ name: String) {
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name

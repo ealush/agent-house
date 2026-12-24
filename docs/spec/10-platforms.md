@@ -260,9 +260,9 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   out; scrolled away, the round button at the foot says "Question" and goes there. In the
   sidebar the title comes first: without room for both, the label is a 16 pt pink circle
   with a question mark.
-- **A permission** says what it wants in the text's color: the plum says it's yours to
-  answer, and the pink is the answer's alone. Its command is one flat block, and in the
-  Inbox its answers start where the command does.
+- **A permission** says what it wants in the text's color: the round "?" before it says it's yours to
+  answer, and the only other pink is the answer's. Its command is one flat band across the card, and in the
+  Inbox its answers start where the command's words do.
 - **A side panel's** header is 36 pt, its name quieter than the session's title. Its rows
   lie flat on the panel, from the name's left edge; a diff's lines are flat bands to its
   sides. An empty panel is one line ("No uncommitted changes.").
@@ -287,7 +287,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
   under their Spaces. Nothing to say, it says "Nothing needs you."
   - What needs you comes first, under "Needs you 3". The first request is open: its card,
-    as tall as what it asks, on the one quiet plum surface. The others wait as 48 pt
+    as tall as what it asks, with a thin line round it (DS-11). The others wait as 48 pt
     lines, a hairline apart (who, what it asks, since when: the heading says they wait); a click, or Return, opens one where it
     is, and it stays open. Their count, in the sidebar, is all of them: sessions,
     reviews, jobs' decisions and interruptions.

@@ -23,7 +23,7 @@ enum LinkTones {
     /// looks like the words around it (Everforest needed 70); Catppuccin Latte needs 51.
     static func most(on ground: Ground) -> Int { ground == .box ? 52 : 100 }
 
-    /// The colors under the words: what the views draw (`ReadingTones`, `CardTones`, `DecisionGround`,
+    /// The colors under the words: what the views draw (`ReadingTones`, `CardTones`, `RequestTones`,
     /// `ReviewBox`). `table`: in a table there, which lies half a set-in tone deeper (not a Mac's).
     static func under(_ ground: Ground, _ palette: ThemePalette, table: Bool = false) -> [String] {
         let under = under(ground, palette)
@@ -33,9 +33,10 @@ enum LinkTones {
         case .reading: tones.sunken
         case .bubble: tones.bubbleCode
         case .other: tones.otherCode
-        case .request: tones.requestCode
+        case .request: RequestTones(palette, reading: true).box
+        case .wideRequest: RequestTones(palette, reading: false).box
         case .card: CardTones(palette).code
-        case .lists, .box, .surface, .wideBubble, .wideOther, .wideRequest, .field, .glass: palette.sunken
+        case .lists, .box, .surface, .wideBubble, .wideOther, .field, .glass: palette.sunken
         }
         return under.map { ThemePalette.mix($0, set, 0.5) }
     }
@@ -45,14 +46,14 @@ enum LinkTones {
         case .reading: [palette.reading]
         case .bubble: [ReadingTones(palette).bubble]
         case .other: [ReadingTones(palette).other]
-        case .request: [ReadingTones(palette).request]
+        case .request: [RequestTones(palette, reading: true).card]
         case .lists: [palette.background, palette.card, palette.surface]
         case .box: [palette.tile]
         case .card: [CardTones(palette).card]
         case .surface: [palette.surface]
         case .wideBubble: [palette.raised]
         case .wideOther: [ThemePalette.mix(palette.surface, palette.raised, 0.45)]
-        case .wideRequest: [ThemePalette.mix(palette.surface, palette.brand, palette.isDark ? 0.12 : 0.07)]
+        case .wideRequest: [RequestTones(palette, reading: false).card]
         case .field: [palette.isDark ? palette.raised : palette.surface]
         // As the system draws it over the page, measured in every theme (`ChipTonesTests`): lighter than
         // a dark page by about a tenth of white, a light one's own color but never lighter than #f0f0f0.
@@ -65,8 +66,8 @@ enum LinkTones {
     static func painted(_ ground: Ground, _ palette: ThemePalette, table: Bool = false) -> [String] {
         let under = under(ground, palette, table: table)
         let laid = switch ground {
-        case .wideOther, .wideRequest, .glass: true
-        case .reading, .bubble, .other, .request, .lists, .box, .card, .surface, .wideBubble, .field: table
+        case .wideOther, .glass: true
+        case .reading, .bubble, .other, .request, .wideRequest, .lists, .box, .card, .surface, .wideBubble, .field: table
         }
         return laid ? under.map { ChipTones.painted($0, dark: palette.isDark) } : under
     }

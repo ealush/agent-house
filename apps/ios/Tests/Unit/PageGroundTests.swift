@@ -134,7 +134,11 @@ func whatStandsInAConversationTakesItsMeasuredTones(_ palette: ThemePalette) {
     #expect(UIColor(reading.bubble) == .cached(hex: phone ? tones.bubble : palette.raised))
     #expect(UIColor(reading.raised) == .cached(hex: phone ? tones.raised : palette.raised))
     #expect(UIColor(reading.inBubble.text2) == .cached(hex: phone ? tones.words : palette.text2))
-    #expect(reading.request.map { UIColor($0) } == (phone ? .cached(hex: tones.request) : nil))
+    // A request's card is a list's own; in a phone's conversation, that conversation's.
+    for (theme, tones) in [(theme, RequestTones(palette, reading: false)), (reading, RequestTones(palette, reading: phone))] {
+        #expect(UIColor(theme.request(\.card)) == .cached(hex: tones.card))
+        #expect(UIColor(theme.inRequest.sunken) == .cached(hex: tones.box) && UIColor(theme.inRequest.faint) == .cached(hex: tones.faint))
+    }
 }
 
 /// The ink each of these words is drawn in.

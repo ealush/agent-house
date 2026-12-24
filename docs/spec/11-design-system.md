@@ -276,26 +276,38 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 ## DS-11 · What needs you: one open, the rest in line — shipped
 
-- **One request is open**: a card with its answers, the only one in plum. The first
+- **One request is open**: a card with its answers. The first
   to come in, or the one you tap; it stays open while others come and go, and once it's answered
   the next takes its place, unless, on iPhone and iPad, the same session asks again within three seconds and you've
   opened nothing else: then it has its place back. The others are rows: who asks, what in one line, and
   since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
-  Mac, as tall as what it says, no edge. The keyboard's place is a ring on the answer it's at (2 pt
+  Mac, as tall as what it says. The keyboard's place is a ring on the answer it's at (2 pt
   in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
-- **Its words**: what it wants, or the question, is semibold in the text's color; the answers are
-  regular, their descriptions 13 pt and quieter. Pink is the filled answer's alone.
-- **One plum** (`DecisionGround`), solid: in the Inbox, in a session and over the terminal. In a phone's
-  conversation the ground under it is lifted, so the card stands off the surface as it does off the
-  Inbox's ground (at least 1.19:1 in dark, `ReadingTones`).
+- **Its words**: what it wants, or the question, is semibold in the text's color, after a round "?" in
+  the accent, the mark that means "needs you"; the answers are
+  regular, their descriptions 13 pt and quieter. The accent is that mark's and the filled answer's alone:
+  never the card's ground, which would read as an error. All its words read at 4.5:1 or more, the time too.
+- **Its ground** (the app: `RequestTones`): a card like a list's own, in the Inbox, in a session and over the
+  terminal. Among a phone's cards it's one of them; anywhere else a line goes round it (1.36:1, and 3:1 with Increase
+  Contrast), because a light conversation is as white as the card. In a phone's dark conversation the card is lifted, to stand as far off that
+  ground as a list's card off its own (1.22:1). The web's: below.
+- **Over the terminal the card** takes at most two thirds of the room: each row it takes is one less for the agent's
+  own window, which the host reads the request off. Its answers are held at its foot; what it asks scrolls over them,
+  from the first line, and goes out where it's cut. Where the heading and the command's first line don't fit over the
+  answers (a phone on its side), all of it scrolls, from the top: never an answer to something unread. Its words stop
+  growing at an ordinary text size (`xxxLarge`, `xLarge` with three answers or more), as the terminal's don't grow at
+  all; the conversation has them at full size. A request that isn't whole says "Read it above", without a way to the terminal.
+- **The command is a band**, set into the card from edge to edge (at least 1.14:1, as deep in a
+  conversation as in the Inbox), its words on the line of the words around it: no box in a box, so only the answers look like
+  something to press.
 - **A control looks like what it does.** Circles and squares, at the left, only where you pick
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, where it's as wide as its word.
-- **Every answer looks like a button.** Each has a ground of its own (light: white; dark: the card's
-  plum, a tenth of the way to the text's color) and an edge of at least 1.5:1 against the card in
-  every palette, stronger with Increase Contrast; its words start 16 in. A question's options are
+- **Every answer looks like a button.** In the app each has an edge of at least 3:1 against the card in every palette,
+  on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
+  stronger with Increase Contrast; its words start 16 in. Approve and Deny are equally wide under a finger, as wide as their words under a pointer. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a
   block with 14 pt corners. 8 apart, as wide as a phone's card, else a column of 480 at most. Pressed,
   it sinks towards the card, its words as readable as before (4.5:1); picked, before you submit, its mark is filled and its edge stronger. "Or in your
@@ -339,7 +351,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One text edge** (iPad): the title, the headings and every row's name start on one line, 52 pt
   into the list; marks hang to its left (16 in, 24 wide, 20 on a phone, 12 to the words). A phone's title and
   headings stand over the marks. In the open request, what it asks and every answer start under its
-  name, "Yes" too, on the line of the names around it; on a phone they have the card's whole width, all on its margin. A session's row is 64 pt with one line under its name; what's
+  name, "Yes" too, 16 further in than the names around it: its card stands on the page's margin, 16 from the pane's
+  edges. On a phone they have the card's whole width, all on its margin. A session's row is 64 pt with one line under its name; what's
   only running never takes more room than what's new.
 - **Another device's session** is marked on its own row, a small device and "From iPad"; opening
   it goes on from there. No banner over the list.
@@ -469,7 +482,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **What stands on it is measured, in every palette** (`ReadingTones`, as `CardTones` for a list): your
   message at least 1.22:1 off that ground in dark and 1.13 in light, where the lists' ground is the
   natural bubble; code and chips 1.10, on a message or a card with a ground of its own too; another session's card 1.06 and its dashed line; a request's
-  card 1.19 in dark and 1.11 in light. The palette's own tone where it's far enough, a step further
+  card 1.22 in dark, and in light a line round it (DS-11). The palette's own tone where it's far enough, a step further
   where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
   raised and sunken tones.
 - **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
@@ -478,7 +491,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
   past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
   mark (the globe, GitHub's) beside it to tell it by.
-  Where the ground is a see-through tint (a table, on a wide screen another session's or a request's card, a Mac's
+  Where the ground is a see-through tint (a table, on a wide screen another session's card, a Mac's
   box to write in), it reads on it painted one step nearer the link as well, as a chip's words do.
 - **Grey words in the app** are the web's (`greyTone`): a theme's own grey, moved toward its text's color only as far as
   4.5:1 takes on the background and on the surface (`GreyTones`, where a theme's palette is made).
