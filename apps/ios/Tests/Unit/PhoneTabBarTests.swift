@@ -105,6 +105,12 @@ func aPlattersGroundIsSolidAndItsEdgeShows(_ palette: ThemePalette) {
         #expect(contrast(palette.platterEdge(contrast: false), on) >= 1.3)
         #expect(contrast(palette.platterEdge(contrast: true), on) >= 3)
     }
+    // A phone's stand on a list's ground and on the surface a conversation is read on.
+    for on in [palette.background, palette.surface] {
+        #expect(contrast(palette.platterEdge(contrast: false, anywhere: true), on) >= 1.3)
+        #expect(contrast(palette.platterEdge(contrast: true, anywhere: true), on) >= 3)
+        #expect(contrast(palette.platterEdge(contrast: false, quiet: true, anywhere: true), on) >= 1.15)
+    }
     // The small ones' softer edge still shows on the page, and Increase Contrast makes it as strong.
     #expect(contrast(palette.platterEdge(contrast: false, quiet: true), palette.background) >= 1.15)
     #expect(palette.platterEdge(contrast: true, quiet: true) == palette.platterEdge(contrast: true))

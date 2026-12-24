@@ -16,8 +16,6 @@ struct WidgetView: View {
     @Environment(\.hostFiles) private var hostFiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: Int?
-    /// What the conversation is drawn on (`Theme.page`).
-    private static var page: AnswerTones.Place { UIDevice.current.userInterfaceIdiom == .phone ? .ground : .surface }
     @State private var asTable = false
 
     var body: some View {
@@ -73,7 +71,7 @@ struct WidgetView: View {
             }
         case .choices(let prompt, let options):
             VStack(alignment: .leading, spacing: 10) {
-                if !prompt.isEmpty { AskWords.text(prompt, theme, on: Self.page, style: .headline).font(.ah(.headline)).foregroundStyle(theme.text) }
+                if !prompt.isEmpty { AskWords.text(prompt, theme, on: .surface, style: .headline).font(.ah(.headline)).foregroundStyle(theme.text) }
                 // Each is an answer sent at once: a button, as a permission's are.
                 VStack(alignment: .leading, spacing: AnswerLayout.apart) {
                     ForEach(Array(options.enumerated()), id: \.offset) { i, option in
@@ -84,8 +82,8 @@ struct WidgetView: View {
                             reply(option.reply)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                AskWords.text(option.label, theme, on: Self.page)
-                                if let d = option.description { AskWords.text(d, theme, on: Self.page, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet, on: Self.page)) }
+                                AskWords.text(option.label, theme, on: .surface)
+                                if let d = option.description { AskWords.text(d, theme, on: .surface, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet, on: .surface)) }
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: option.description != nil), alignment: .leading)
@@ -94,7 +92,7 @@ struct WidgetView: View {
                     }
                 }
                 .frame(maxWidth: AnswerLayout.column, alignment: .leading)
-                .environment(\.answersStandOn, Self.page)
+                .environment(\.answersStandOn, .surface)
             }
         case .table(let title, let columns, let rows):
             tableView(title: title, columns: columns, rows: rows)

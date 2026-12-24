@@ -4,9 +4,10 @@ import Foundation
 /// stand from the card, not by a fixed color: a ground of its own and an edge you can see, on ah's
 /// plum as on a host's own theme.
 struct AnswerTones: Hashable, Sendable {
-    /// What the answers stand on: a request's card, or (an agent's choices in the conversation) the
-    /// page, which is the ground on a phone and the surface beside a sidebar.
-    enum Place: Hashable, Sendable { case card, ground, surface }
+    /// What the answers stand on: a request's card, that card in a phone's conversation
+    /// (`ReadingTones.request`), or (an agent's choices in one) the surface, or the ground a phone's
+    /// is read on.
+    enum Place: Hashable, Sendable { case card, asked, surface, reading }
 
     /// What's under the answers, as one solid color.
     let under: String
@@ -41,8 +42,9 @@ struct AnswerTones: Hashable, Sendable {
     init(_ palette: ThemePalette, on place: Place = .card) {
         let under = switch place {
         case .card: ThemePalette.mix(palette.surface, palette.brand, palette.isDark ? 0.12 : 0.07)
-        case .ground: palette.background
+        case .asked: ReadingTones(palette).request
         case .surface: palette.surface
+        case .reading: palette.reading
         }
         let ground = palette.isDark ? Self.step(under, toward: palette.text) { Self.ratio($0, under) >= Self.rise } : "#ffffff"
         self.under = under
