@@ -408,7 +408,7 @@ struct NoticesSection: View {
                     }
                 }
                 .accessibilityElement(children: .contain)
-                .inboxRow(CardPlace(ordered.firstIndex { $0.id == notice.id } ?? 0, of: ordered.count), air: 8)
+                .inboxRow(CardPlace(ordered.firstIndex { $0.id == notice.id } ?? 0, of: ordered.count, on: "notices"), air: 8)
             }
         } header: {
             InboxHeading(title: "Notices", count: notices.count)

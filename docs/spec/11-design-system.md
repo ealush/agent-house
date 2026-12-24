@@ -324,6 +324,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   edge, 20 pt corners, its words 16 in; no border, no shadow. Its name stands over it at 15 pt, semibold, in the
   text's color, 24 from the card before and 8 from its own. Hairlines stand only between two rows of a
   card, from the names on. The rows fade out under the tab bar.
+- **A card is one shape at every frame** (`CardGrounds`): one ground behind its rows, never a piece per
+  row. When rows come or go it takes its new size on the list's own animation, four round corners all the
+  way, and cuts them off at its edge. Their words may fade, its ground doesn't. With Reduce Motion it's
+  there at once.
 - **The card's tone is found, not picked** (`CardTones`): 1.22:1 from the page in a dark palette, white on
   at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
