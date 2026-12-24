@@ -5160,6 +5160,10 @@ label:has(> input[type='checkbox'][switch]) small {
   margin: 0;
 }
 
+.sidechat-empty .suggestions {
+  margin-top: 12px;
+}
+
 /* A reply on its way: the bubble sits slightly dimmed until the server
    confirms it, so sending feels instant even on a slow provider. */
 .sidechat-msg.sending .sidechat-bubble,
@@ -15248,8 +15252,9 @@ select.space-select {
 .narrow .ns-agents {
   flex: none;
   flex-wrap: nowrap;
-  margin-inline: -16px;
-  padding-inline: 16px;
+  /* Above and under too: what slides is cut at its own edge, the keyboard's ring with it. */
+  margin: -4px -16px;
+  padding: 4px 16px;
   overflow-x: auto;
   scroll-padding-inline: 16px;
   scrollbar-width: none;
