@@ -20,7 +20,8 @@ async function session(size: string, ...screens: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   const log = `${dir}/keys.log`;
   const command = ['exec', process.execPath, path('./fixtures/drawn-dialog.js'), log, ...screens.map(screen)].join(' ');
-  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'] }] }, dir);
+  // As it is set on a real host: at 1, a row that counts seconds would read as still between two of them.
+  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'] }] }, dir);
   try {
     const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } });
     assert.equal(made.status, 201, made.body);
@@ -120,6 +121,29 @@ test('a request answered in the terminal stops waiting, though the agent it was 
     }
     await sleep(300);
     assert.equal(keys(s.log), '', 'nothing typed into the empty box');
+  } finally {
+    await cleanup(s.ah);
+  }
+});
+
+test('a message held by a request goes in once its dialog has gone, though the footer never stands still', async () => {
+  const s = await session('100x45', 'subagent-100x45', 'answered-subagent-running-100x45');
+  try {
+    const w = await asked(s);
+    const text = 'and then the docs';
+    const sent = await http(s.ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text } });
+    assert.equal(sent.json().outcome, 'queued', sent.body);
+    await sleep(2500);
+    assert.equal(keys(s.log), '', 'held while the dialog is up');
+    // Answered in the terminal: Claude Code's hook says nothing, and the subagent's row counts on.
+    s.next();
+    await until(() => s.ah.tmux('capture-pane', '-p', '-t', s.id).includes('check if the cleanup finished'), 5000, 'the input box is back');
+    const late = await http(s.ah, 'POST', `/api/sessions/${s.uid}/answer`, { body: { answer: 'approve', prompt: w.askId } });
+    assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], late.body);
+    const gone = Date.now();
+    await until(() => keys(s.log).includes(text), 10_000, 'the message typed in');
+    assert.ok(Date.now() - gone < 8000, 'within seconds');
+    assert.equal(keys(s.log).replaceAll(/\x1b\[20[01]~/g, '').trimStart().indexOf(text), 0, 'and nothing before it: Approve typed no key');
   } finally {
     await cleanup(s.ah);
   }
