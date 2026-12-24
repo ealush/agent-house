@@ -72,6 +72,9 @@ final class CardGrounds: UIView {
     private var turning = false
     private var before: Places = [:]
     private var start: [CardName: CGRect] = [:]
+    /// The cells cut off at their card's edge, held themselves: the list may give one to another row before
+    /// the change is over, and its mark may be gone by then.
+    private let cuts = NSHashTable<UICollectionViewCell>.weakObjects()
     private var size: NSKeyValueObservation?
     private var sweeping = false
 
@@ -88,6 +91,8 @@ final class CardGrounds: UIView {
 
     fileprivate func add(_ mark: CardMarkView) {
         marks.add(mark)
+        // Its cell may come from a row that was cut. If this one is to be, it's cut before it's drawn.
+        if let cell = mark.cell { uncut(cell) }
         setNeedsLayout()
     }
 
@@ -109,6 +114,8 @@ final class CardGrounds: UIView {
             start = grounds.compactMapValues { $0.left == nil ? $0.view.frame : nil }
             DispatchQueue.main.async { [weak self] in self?.turning = false }
         }
+        // One that no longer comes or goes: the list has it for another row, or has put it away.
+        for cell in cuts.allObjects where cell.superview !== list || Self.newest([cell.layer], "opacity") == nil { uncut(cell) }
         let rows = marks.allObjects.filter { $0.cell?.superview === list && $0.window != nil }
         // Where the layout has them: while a change is coming in, the views themselves may still stand where they were.
         var after: Places = [:]
@@ -264,7 +271,14 @@ final class CardGrounds: UIView {
             }
             mask.frame = frame.offsetBy(dx: -own.minX, dy: -own.minY)
             cell.layer.mask = mask
+            cuts.add(cell)
         }
+    }
+
+    private func uncut(_ cell: UICollectionViewCell) {
+        guard cuts.contains(cell) else { return }
+        cell.layer.mask = nil
+        cuts.remove(cell)
     }
 
     /// Once nothing moves any more: the cuts and the cards that left are taken away.
@@ -275,7 +289,7 @@ final class CardGrounds: UIView {
             guard let self else { return }
             sweeping = false
             guard !grounds.values.contains(where: { $0.view.layer.animationKeys()?.isEmpty == false }) else { return sweep(after: 0.1) }
-            for row in marks.allObjects where row.cell?.layer.mask != nil { row.cell?.layer.mask = nil }
+            cuts.allObjects.forEach(uncut)
             for (name, ground) in grounds where ground.left != nil {
                 ground.view.removeFromSuperview()
                 grounds[name] = nil

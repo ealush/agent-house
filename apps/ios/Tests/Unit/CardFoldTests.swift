@@ -69,6 +69,23 @@ private struct Shot {
         }
     }
 
+    var list: UICollectionView? {
+        func find(_ view: UIView) -> UICollectionView? { view as? UICollectionView ?? view.subviews.lazy.compactMap(find).first }
+        return find(window)
+    }
+    /// The cells that are cut off, and those of them that neither come nor go.
+    var cut: (all: Int, wrongly: Int) {
+        let cut = list?.subviews.filter { $0 is UICollectionViewCell && !$0.isHidden && $0.layer.mask != nil } ?? []
+        return (cut.count, cut.filter { cell in !(cell.layer.animationKeys() ?? []).contains { (cell.layer.animation(forKey: $0) as? CABasicAnimation)?.keyPath == "opacity" } }.count)
+    }
+
+    func scroll(by distance: CGFloat) {
+        guard let list else { return }
+        let most = max(0, list.contentSize.height - list.bounds.height)
+        list.contentOffset.y = min(max(0, list.contentOffset.y + distance), most)
+        list.layoutIfNeeded()
+    }
+
     /// Every frame of the next `seconds`.
     func film(_ seconds: Double) async throws -> [Shot] {
         var shots: [Shot] = []
@@ -145,6 +162,34 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
         whole(shots, cards: 2...2, "turned round")
         let last = try #require(shots.last)
         #expect(last.heights == [420, 60], "it ends as the last tap left it: \(last.cards)")
+    }
+
+    /// Cells are used again while the card moves: none keeps the cut of the row it was.
+    @Test func aRowScrolledInDuringAFoldIsntCut() async throws {
+        let many = (1...16).map { "worker \($0)" }, quiet = (1...40).map { "quiet \($0)" }
+        let stage = try await Stage([("Working", family + many), ("Quiet", quiet)])
+        defer { stage.close() }
+        var most = 0, during = 0, after = 0
+        for step in 0..<6 {
+            stage.change("Working", to: step.isMultiple(of: 2) ? family : family + many)
+            for _ in 0..<8 {
+                try await Task.sleep(for: .milliseconds(12))
+                stage.scroll(by: step % 4 < 2 ? 220 : -220)
+                most = max(most, stage.cut.all)
+                during = max(during, stage.cut.wrongly)
+            }
+        }
+        #expect(most > 0, "no row was ever cut, so this says nothing")
+        #expect(during == 0, "while it moves, \(during) cells cut that neither come nor go")
+        try await Task.sleep(for: .milliseconds(1200))
+        // Through the whole list and back: cells the list had put away come out again.
+        for step in 0..<40 {
+            after = max(after, stage.cut.all)
+            stage.scroll(by: step < 20 ? 300 : -300)
+            try await Task.sleep(for: .milliseconds(12))
+        }
+        #expect(after == 0, "\(after) cells still cut at rest")
+        #expect(try stage.shot().faults.isEmpty)
     }
 
     @Test func rowsComeAndGoAtBothEndsOfACard() async throws {
