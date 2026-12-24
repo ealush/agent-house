@@ -251,7 +251,7 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     var mergeRefusal: String?
     let head = String(repeating: "a", count: 40)
 
-    private func makeStack(_ id: String) -> ReviewStack {
+    func makeStack(_ id: String) -> ReviewStack {
         let l = Layer(
             pr: 7, role: "F1", position: 0, title: "Ship feature", url: "https://github.com/o/r/pull/7", author: "me",
             state: "open", draft: false, headRef: "feat", baseRef: "main", headSha: head, mergeable: "MERGEABLE",
@@ -333,8 +333,10 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     #expect(Outcome.merged(next: nil, restack: [], waiting: "req-1").toast(pr: 101) == "GitHub is finishing the merge of #101")
     #expect(Outcome.merged(next: 102, restack: [102], waiting: nil).toast(pr: 101) == "Merged #101 · #102 needs a restack")
     #expect(Outcome.merged(next: 102, restack: [102, 103], waiting: nil).toast(pr: 101) == "Merged #101 · #102, #103 need a restack")
-    #expect(Outcome.changed("#101 changed since you looked").toast(pr: 101) == nil)
-    #expect(Outcome.changed("#101 changed since you looked").failure == "#101 changed since you looked")
+    #expect(Outcome.merged(next: nil, restack: [], waiting: nil, with: [99, 100]).toast(pr: 101) == "Merged #99, #100, #101", "what landed with it")
+    let now = ReviewV2StubHost().makeStack("st1")
+    #expect(Outcome.changed("#101 changed since you looked", now).toast(pr: 101) == nil)
+    #expect(Outcome.changed("#101 changed since you looked", now).failure == "#101 changed since you looked")
 }
 
 @MainActor
@@ -374,7 +376,7 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     let model = ReviewModel(api: api)
     await model.open(ReviewRoute(stack: "st1", pr: 7))
 
-    let outcome = await model.merge(expectedHead: host.head, approveHead: true)
+    let outcome = await model.merge("st1", plan: [MergeLanding(pr: 7, head: host.head)], approveHead: true, hostHoldsPlan: false)
     #expect(host.mergeCalls.count == 1)
     #expect(outcome == .refused("Head branch was modified. Review and try the merge again."))
     // No toast, so the sheet stays; it shows the host's words.
@@ -401,7 +403,7 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     #expect(host.dispatchedComments == ["Guard nil token"])
 
     // 3. Approve & merge sends exact expectedHead + approveHead=true.
-    let mergeOutcome = await model.merge(expectedHead: host.head, approveHead: true)
+    let mergeOutcome = await model.merge("st1", plan: [MergeLanding(pr: 7, head: host.head)], approveHead: true, hostHoldsPlan: false)
     #expect(mergeOutcome == .merged(next: nil, restack: [], waiting: nil))
     #expect(host.mergeCalls.count == 1 && host.mergeCalls[0].1 == host.head && host.mergeCalls[0].2 == true)
 

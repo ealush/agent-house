@@ -5,6 +5,7 @@ import { withCatalog } from '../catalog.ts';
 import { expandHome } from '../config.ts';
 import { defaultName, resolveDir } from '../core.ts';
 import { DomainError } from '../errors.ts';
+import { acceptedOf } from '../migrate/manifest.ts';
 import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
@@ -201,7 +202,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         name,
         command,
         env: { ...acquired.env, ...spaceContextEnv },
-        // "Skip startup confirmations": ah accepts the agent's folder-trust prompt.
+        // "Trust the folder automatically": ah accepts the agent's folder-trust prompt, in a project you've trusted (Core.acceptTrust).
         meta: {
           ...launchMeta,
           ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),
@@ -366,9 +367,10 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const hostId = str(body.hostId, 'hostId', 64).trim();
       const cwd = body.cwd === undefined || body.cwd === null ? null : str(body.cwd, 'cwd', 1024).trim() || null;
       // `prepare`: the other machine makes the folder it proposed for it (movePrepare).
+      // `accepted`: the warnings that were shown, by their `state` (moveAccepted).
       const prepare = body.prepare === true;
       if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd, prepare));
-      const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true, prepare });
+      const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true, accepted: acceptedOf(body.accepted), prepare });
       audit(req, 'session.move', { uid: m[1], host: hostId, cwd: out.cwd, resumed: out.resumed });
       return send(res, 200, out);
     }),

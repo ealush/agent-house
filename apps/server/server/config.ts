@@ -84,7 +84,7 @@ export type Preset = {
    * picker row that trusts the folder. While it is up the session waits for you
    * and a message sent to it is queued, never typed into the prompt (the paste
    * is dropped and its Enter answers the default row). A session launched with
-   * `trust` has it accepted by ah.
+   * `trust` has it accepted by ah, in a project you have trusted before (server/knownProjects.ts).
    */
   trust?: { pattern: string; accept: string };
   /**

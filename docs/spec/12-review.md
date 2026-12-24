@@ -201,7 +201,13 @@ A layer merges only at its reviewed head, through GitHub. In a stack on GitHub
 the merge goes through GitHub's stack merge (with the layers under it, all or
 none), a gate checks those layers too, the base gate reads *Lands in
 <trunk>*, and *Needs a restack* means the branch no longer sits on the one
-under it. A merge dialog says what lands and how. A layer's merge that goes through
+under it. A merge dialog says what lands and how, with the layers under it GitHub lands along with it.
+In the app the list a dialog opened with is what it asks for, each pull request at the head shown
+(`plan`, `reviewMergePlan`), whatever the page has learned since. If anything else would land now (one
+added, gone, in another order, or a new commit), nothing merges: the dialog says the stack changed and
+how, shows the new list and asks again, and never sends by itself. A layer with a new commit of its own
+is reviewed first. For a host that doesn't read the list, the app syncs the stack and compares just
+before. A layer's merge that goes through
 closes its dialog (a toast says *Merged #n*, and what needs a restack), so the next
 layer can be seen; one that doesn't keeps the dialog open, saying why. A stack merge GitHub is still
 running is never called failed because its status couldn't be read: only GitHub's word for it is a
@@ -221,8 +227,16 @@ marked reviewed at its current head, in both clients, and lands what's below
 it. On the web, marking them as it merges is an explicit choice in the same
 dialog (*Mark these reviewed and merge them*), which lists each layer and the
 head it would mark; only then does the button read *Mark reviewed & merge*. The
-merge names each head as it was shown: if one has moved on since, nothing is
-marked or merged, the dialog says which, and a new head takes the tick off.
+merge sends the list as it was shown (`plan`: each pull request that lands, in
+order, at its head). If another has joined it, one has left, the order is
+different or a head has moved on, nothing is marked or merged: the dialog says
+what changed, shows the stack as it is now with what's new in it named, takes
+the tick off and asks again. It holds to that list between its steps too: what
+GitHub would land with a layer is read again just before each step, and one
+that wasn't confirmed stops the merge there, with what landed so far. Merging
+one layer sends its list the same way: itself and the layers GitHub lands under
+it. (An app from before `plan` names only how far to go; it's held to the stack
+as it is when its request arrives.)
 Marking one layer reviewed, and a verdict posted to GitHub, name theirs too.
 The app has no such choice: there you review each layer first. A blocking
 finding, a failing check or a conflict still holds the layer, and the merge

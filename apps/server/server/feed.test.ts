@@ -579,6 +579,9 @@ test('feed stream: a viewer holding the transcript carries on from its own copy,
 
 test('claude: a message typed while it worked shows where it went in; a subagent’s report or a task’s notice does not', () => {
   const queued = (attachment: Record<string, unknown>) => parseClaudeLine({ type: 'attachment', uuid: 'q', timestamp: at, attachment: { type: 'queued_command', ...attachment } }, 3);
+  // With a picture it's blocks (Claude Code 2.1.346 on).
+  const pictured = [{ type: 'text', text: 'and this [Image #8]' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }];
+  assert.deepEqual(queued({ prompt: pictured, commandMode: 'prompt', origin: { kind: 'human' }, imagePasteIds: [8] })?.parts, [{ type: 'text', text: 'and this [Image #8]' }, { type: 'media', kind: 'image', src: 'data:image/png;base64,iVBORw0KGgo=' }]);
   const yours = queued({ prompt: '<pasted_content id="2bbb">\ncheck the deploy too\n</pasted_content>', commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true });
   assert.equal(yours?.role, 'user');
   assert.deepEqual(yours?.parts, [{ type: 'text', text: 'check the deploy too' }]);

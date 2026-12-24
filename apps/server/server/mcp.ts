@@ -796,6 +796,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         ...(asStr(args.model) ? { model: asStr(args.model) } : {}),
         ...(asStr(args.effort) ? { effort: asStr(args.effort) } : {}),
         ...(typeof args.worktree === 'boolean' ? { worktree: args.worktree } : {}),
+        // In a project you've trusted; in a new one its agent's question is yours (server/knownProjects.ts).
         trust: true,
         supervision,
       }).catch(noAnswer);

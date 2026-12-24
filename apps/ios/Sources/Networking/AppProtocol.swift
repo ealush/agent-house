@@ -35,6 +35,7 @@ enum AppProtocol {
         "reviewContext": 1,
         "reviewKnownPulls": 1,
         "reviewLinks": 1,
+        "reviewMergePlan": 1,
         "reviewPost": 1,
         "reviewPulls": 1,
         "reviewReady": 1,

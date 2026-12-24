@@ -35,7 +35,8 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    into a shell string). One you changed has its value heavier. Under them, in words: who already
    writes in a shared checkout, and what the chosen permissions mean. Last, for an agent that asks at
    its start whether to trust the folder, the checkbox **Trust the folder automatically**: on, ah
-   says yes to that question for you, once; off, the question is yours, and it stays off for that
+   says yes to that question for you in a project you've trusted before, and in a new one leaves it
+   to you, once (below); off, the question is always yours, and it stays off for that
    agent on this device. An agent that never asks, and a shell, have no such checkbox; on another
    machine, that machine's agent counts.
 4. **The box**, the same as a session's: + for files, the microphone, Send. The
@@ -47,6 +48,23 @@ Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
 model used (P11). A device that has started nothing opens on Agent, with its
 most-used agent (or one running on the host) chosen and the keyboard on it. Start is the ⌘↵ button. ah starts sessions only from presets.
+
+**A project is trusted once.** Your yes to an agent's trust question, checkbox on or off, makes the
+project known on that machine for every agent, and answers the sessions already waiting there with
+the checkbox on. A no doesn't. Plain Approve and Deny are never offered for a trust question.
+
+- A project is its repository: its folders and its worktrees, by git's common directory. A clone is
+  another project, whatever its remote, and so is a folder whose `.git` points at a repository that
+  doesn't list it. Outside git it's that folder alone, not what's in it or above it. A repository at
+  your home folder or above it covers nothing: a folder in it counts by itself.
+- Another session's answer never counts as yours. A yes is yours only when a person signed in (the
+  web page, the app) gives it on the question's card, or sends its row's key as a message. When ah
+  can't tell who said it, the session goes on and the project asks again: a yes typed in a terminal,
+  one from `ah` or an API token (any session on the machine can use those), any at all where
+  sign-in is off, and one a hub on an older ah passes on.
+- Known from the start are the projects where this machine's sessions say an agent has worked. A
+  shell's folder isn't, nor where an agent that asks never got as far as a conversation.
+- Each machine keeps its own: a session moved to another brings no trust with it.
 
 ## SES-3 · New folder — shipped
 
@@ -83,12 +101,25 @@ typed into an agent whose conversation ah reads (any with a chat view) is
 watched until that conversation shows it from the user; the next one waits
 behind it. One the agent settles without gets one more Enter; still not seen,
 it is shown as **not confirmed** (first in the queue, `unsent: true`, for a client
-that asks with `?unsent=1`), folded tray or not: "We couldn't confirm this was
-delivered. It may already be in the session." **Send again** looks in the
+that asks with `?unsent=1`), folded tray or not: "This may have arrived. Check the
+conversation before sending it again.", never that the agent didn't take it: ah can't
+know that. It's looked for again as ah starts, whenever the session settles, and once a
+minute while a turn runs. **Send again** looks in the
 conversation once more and lets it go if it's there; else it goes first in line
 (a turn that runs, or a question, isn't stopped for it), and what's left of the first
 one in the agent's box is taken out before it's typed. Cancel lets it go, out of
 a box ah can read too, and it goes on its own once the conversation has it.
+**Shown means that very message.** A turn confirms a message when it is the message:
+all its words and no others, once what's put around it on the way is off (paste and
+picture tags, characters nobody sees, which Claude Code leaves out of a pasted note, a picture's token for its path, ah's line after a link, the tag of a
+session's message), or when it's made up of messages ah typed and nothing else (an agent
+that joins what waited into one turn). One turn confirms one message: the same words sent
+twice need two. A turn that has the words and more ("Do not merge PR #801" has "merge
+PR #801"), the same letters with other marks between them, or most of it and nothing
+else settles nothing, nor does a conversation ah can't read from where it was: that
+message is never typed again unasked, it's shown as not confirmed until its own turn is
+there or you send it again. Only one no turn could be is typed again. One about to be typed again is looked for once more first,
+from where it was first typed: agents write late.
 **One message, one place:** queued, on its way (the window's `delivering`, a
 bubble that says Sending…), in the conversation, or not confirmed. Each move is
 said as it happens, and every one of them survives a reload and ah restarting.

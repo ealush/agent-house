@@ -4,7 +4,7 @@
 import { createReadStream } from 'node:fs';
 import { WebSocket } from 'ws';
 import { DomainError } from '../errors.ts';
-import type { Manifest, Preflight } from '../migrate/manifest.ts';
+import { acceptedOf, type Manifest, type Preflight } from '../migrate/manifest.ts';
 import { HOUSE, type MigrationService } from '../migrate/service.ts';
 import type { HostLinks } from './hub.ts';
 import type { End } from './move.ts';
@@ -26,7 +26,7 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     preflight: (m, cwd, uid, prepare) => s.preflightFor(m, cwd, uid, prepare),
     prepare: (m) => s.prepare(m),
     unprepare: (token) => s.unprepare(token),
-    receive: async (m, cwd) => void (await s.receive(m, cwd, HOUSE)),
+    receive: async (m, cwd, accepted) => void (await s.receive(m, cwd, HOUSE, accepted)),
     stage: async (id, f, body) => void (await s.stage(id, f.name, body, f.sha256)),
     commit: async (id, uid) => ({ cwd: (await s.commit(id, uid)).cwd }),
     verify: async (id) => (await s.verify(id)).resumable,
@@ -42,8 +42,8 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
 export function farEnd(name: string, hostId: string, links: HostLinks): End {
   if (links.online(hostId) && links.protocol(hostId) < 2) throw new HostError(501, `${name} runs an older ah, which can't move sessions: update it`, 'unsupported_on_host');
   const refusal = (r: { status: number; body: unknown }) => {
-    const b = (r.body ?? {}) as { error?: string; code?: string };
-    return new HostError(r.status, b.error ?? `${name} refused`, b.code);
+    const { error, code, ...more } = (r.body ?? {}) as { error?: string; code?: string };
+    return new HostError(r.status, error ?? `${name} refused`, code, more);
   };
   const ask = async <T>(step: string, args: Record<string, unknown>): Promise<T> => {
     const r = await links.call(hostId, 'move', { step, ...args }, STEP_MS);
@@ -68,7 +68,7 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
       return r.body as { cwd: string; token: string };
     },
     unprepare: async (token) => void (await ask('unprepare', { token })),
-    receive: async (m, cwd) => void (await ask('receive', { manifest: m, cwd })),
+    receive: async (m, cwd, accepted) => void (await ask('receive', { manifest: m, cwd, accepted })),
     stage: async (id, f, body) => {
       const ws = await socket({ dir: 'in', id, file: f.name, sha256: f.sha256 });
       const r = await deliver(body, ws);
@@ -109,7 +109,7 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
         return ok(made);
       }
       case 'unprepare': return ok(await end.unprepare(text(a.token)));
-      case 'receive': return ok(await end.receive(a.manifest as Manifest, await folder(a.cwd)));
+      case 'receive': return ok(await end.receive(a.manifest as Manifest, await folder(a.cwd), acceptedOf(a.accepted)));
       case 'commit': return ok(await end.commit(text(a.id), text(a.uid)));
       case 'verify': return ok({ ok: await end.verify(text(a.id)) });
       case 'arrive': return ok(await end.arrive(text(a.id)));

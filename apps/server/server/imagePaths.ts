@@ -1,8 +1,11 @@
 // Image paths in a message: Claude Code swaps each one it's pasted for "[Image #N]" and
 // attaches the picture. Pure functions; tmux.ts pastes, queue.ts reads the transcript.
 
+/** The endings of the image files agents take from a message. */
+export const IMAGE_TYPES = '(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?)';
+
 /** An image file's path, which Claude Code swaps for "[Image #1]" as it takes the prompt. */
-export const IMAGE_PATH = /(?:^|\s)(?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?)(?=\s|$)/gi;
+export const IMAGE_PATH = new RegExp(`(?:^|\\s)(?:~|\\.{0,2})/\\S+\\.${IMAGE_TYPES}(?=\\s|$)`, 'gi');
 
 /** A piece of a message to paste on its own: words, or a run of image paths (`images` of them). */
 export type PastePiece = { text: string; images: number };

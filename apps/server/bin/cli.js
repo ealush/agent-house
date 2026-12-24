@@ -1084,7 +1084,9 @@ export async function run(cmd, args) {
         if (preview) return;
         if (!plan.ok) process.exit(1);
         if (plan.requirements.length && !yes) fail('confirm the warnings above with --yes');
-        const done = await call('POST', path, { ...body, acceptWarnings: yes });
+        // Agreed to is what's printed above: anything else that turns up on the way stops the move.
+        const accepted = plan.requirements.flatMap((r) => r.state ?? []);
+        const done = await call('POST', path, { ...body, acceptWarnings: yes, ...(accepted.length ? { accepted } : {}) });
         if (json) return console.log(JSON.stringify(done, null, 2));
         console.log(`moved: ${done.uid} is on ${plan.host} in ${done.cwd}${done.resumed ? ', running' : ''}`);
         if (done.problem) fail(done.problem);
@@ -2100,7 +2102,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const q = await call('GET', `/api/sessions/${uid}/queue${unsent ? '?unsent=1' : ''}`);
       if (json) return console.log(JSON.stringify(q, null, 2));
       if (!q.length) return console.log('queue empty');
-      for (const item of q) console.log(`${item.id}${item.unsent ? ' [unsent]' : ''}  ${item.text.split('\n')[0]}`);
+      for (const item of q) console.log(`${item.id}${item.unsent ? ' [unsent: may have arrived]' : ''}  ${item.text.split('\n')[0]}`);
       return;
     }
     case 'checkouts': {

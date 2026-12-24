@@ -66,6 +66,7 @@ test("one message, one place: a bubble here, the host's word that it's on its wa
 test('a message with a picture is the turn that has "[Image #7]" in the place of its path', () => {
   const path = '/home/me/.cache/ah/uploads/2026-01-02T03-04-05-678Z-image.png';
   assert.equal(asSaid('[Image #7]  check this box', `${path}  check this box`), true);
+  assert.equal(asSaid('check this box', 'check\u2060 this\u200b b\u00adox'), true, 'what nobody sees, an agent leaves out');
   assert.equal(asSaid('look at [Image #8]', `look at ${path}`), true);
   assert.equal(asSaid('[Image #3]push this', `${path} push this`), true, 'glued, as Claude Code writes it');
   assert.equal(asSaid('[Image #1] [Image #2] which', `'/up/ah/uploads/my shot.png' ${path} which`), true);

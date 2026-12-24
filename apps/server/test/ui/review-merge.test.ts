@@ -183,6 +183,48 @@ test('a push while the merge dialog is open: nothing is marked or merged, and th
   await ctx.close();
 });
 
+test('another client puts a pull request into the stack while the merge dialog is open: nothing merges, the new list shows, and it asks again', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  await card.hover();
+  await card.getByRole('button', { name: /^Merge / }).click();
+  const dialog = page.locator('dialog.review-merge-stack');
+  const optIn = dialog.getByRole('checkbox', { name: /^Mark .* reviewed at the versions? shown/ });
+  await optIn.check();
+  // #5 comes between #2 and #3, and is reviewed: no gate would hold it back.
+  w.g('checkout', '-q', '-b', 'slipped', 'feat');
+  await w.commit('e.ts', 'export const e = 1;\n', 'slipped in');
+  const now = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+  now.prs.push(pr(5, 'slipped', 'feat', w.publish('slipped', 5), { title: 'Slipped in' }));
+  writeFileSync(w.stateFile, JSON.stringify(now));
+  const api = `/api/review/stacks/${stackId}`;
+  assert.equal((await http(ah, 'POST', `${api}/sync`, { body: {} })).status, 200);
+  assert.equal((await http(ah, 'PATCH', api, { body: { order: [1, 2, 5, 3] } })).status, 200);
+  assert.equal((await http(ah, 'POST', `${api}/layers/5/approve`, { body: {} })).status, 200);
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`${api}/merge`));
+  await dialog.getByRole('button', { name: /^Mark reviewed & merge all 2/ }).click();
+  assert.deepEqual((await sent).postDataJSON().plan.map((x: { pr: number; head: string }) => [x.pr, x.head.length]), [[2, 40], [3, 40]], 'it sends what it listed');
+  const alert = dialog.getByRole('alert').filter({ hasText: 'the stack changed since you confirmed: #5 would land too' });
+  await alert.waitFor({ timeout: 30_000 });
+  assert.match(await alert.innerText(), /^Nothing merged: .* Check it, then merge again\.$/);
+  assert.deepEqual([2, 3, 5].map(stateOf), ['OPEN', 'OPEN', 'OPEN']);
+  assert.equal(await dialog.locator('.land-row').count(), 3, 'the list is the stack as it is now');
+  // Saying yes to it is yours to do again, and what's new in it is said.
+  assert.equal(await optIn.isChecked(), false);
+  await optIn.check();
+  await dialog.getByRole('button', { name: /^Mark reviewed & merge all 3/ }).waitFor();
+  assert.match(await dialog.locator('.land-row').filter({ hasText: '#5' }).innerText(), /Wasn't in the list you confirmed/);
+  assert.equal(await dialog.getByText("Wasn't in the list you confirmed").count(), 1);
+  const ink = (row: string) => dialog.locator('.land-row').filter({ hasText: row }).locator('.land-why').evaluate((el) => getComputedStyle(el).color);
+  assert.notEqual(await ink('#5'), await ink('#2'), 'and it does not read as one of the ready');
+  if (shots) await dialog.screenshot({ path: join(shots, 'desktop-dialog-changed.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  assert.equal((await http(ah, 'DELETE', `${api}/layers/5`)).status, 200);
+  const after = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+  after.prs = after.prs.filter((p: { number: number }) => p.number !== 5);
+  writeFileSync(w.stateFile, JSON.stringify(after));
+});
+
 test('a push while you write a verdict for GitHub: it is refused, not given to the new commit', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);

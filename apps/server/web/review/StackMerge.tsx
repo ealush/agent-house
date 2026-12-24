@@ -7,8 +7,9 @@ import { Glide } from '../Glide.tsx';
 import { Icon } from '../icons.tsx';
 import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
+import { ApiError } from '../api.ts';
 import { errorText } from '../errors.ts';
-import { headsOf, mergeUpTo, planStackMerge, type Method, type MergeRow } from './stackMerge.ts';
+import { headsOf, mergeUpTo, planOf, planStackMerge, type Method, type MergeRow } from './stackMerge.ts';
 import { toast } from '../toast.tsx';
 
 const METHOD: Record<Method, string> = { merge: 'Merge commits', squash: 'Squash', rebase: 'Rebase' };
@@ -65,8 +66,8 @@ export function StackMergeDialog({
   stack: Stack;
   onClose: () => void;
   onMerged: (out: StackMergeOut) => void;
-  /** The host said no (a head moved, a gate closed): read the stack again, so what's shown here is what is. */
-  onRefused: () => void;
+  /** The host said no (the stack changed, a gate closed): read the stack again, so what's shown here is what is. */
+  onRefused: () => Promise<unknown>;
   /** Hand the merge to the agent instead: up to this layer, with this method. Without it, no *Ask the agent…*. */
   onAskAgent?: (method: Method, upTo: number) => void;
 }) {
@@ -75,6 +76,8 @@ export function StackMergeDialog({
   const [method, setMethod] = useState<Method>(stack.mergeMethod);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What was confirmed when the host said the stack had changed: what's new since is marked in the list. */
+  const [refused, setRefused] = useState<number[] | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
   const [scope, setScope] = useState<'next' | 'all'>('all');
   // Merging stops at the first layer you haven't marked reviewed. Marking them as it merges is
@@ -82,8 +85,8 @@ export function StackMergeDialog({
   const [marked, setMarked] = useState<string | null>(null);
   const held = useMemo(() => planStackMerge(stack, method), [stack, method]);
   const marking = useMemo(() => planStackMerge(stack, method, { markReviewed: true }), [stack, method]);
-  // It's a yes to those heads: one that moves while this is open takes the tick off again.
-  const asShown = JSON.stringify(headsOf(marking.review));
+  // It's a yes to all that lands with it, at those heads, in that order: any change while this is open takes the tick off again.
+  const asShown = JSON.stringify([planOf(marking.review), planOf(marking.lands)]);
   const mark = marked === asShown;
   const full = mark ? marking : held;
   const plan = scope === 'next' && full.lands.length > 1 ? mergeUpTo(full, full.lands[0].pr) : full;
@@ -115,7 +118,7 @@ export function StackMergeDialog({
     setBusy(true);
     setError(null);
     try {
-      const out = await api.mergeStack(stack.id, { method, markReviewed: mark && plan.review.length > 0, upTo: plan.upTo.pr, heads: headsOf(plan.lands) });
+      const out = await api.mergeStack(stack.id, { method, markReviewed: mark && plan.review.length > 0, upTo: plan.upTo.pr, heads: headsOf(plan.lands), plan: planOf(plan.lands) });
       const landed = out.merged.length === 1 ? name(out.merged[0]) : `${out.merged.length} layers`;
       toast(
         out.waiting
@@ -127,13 +130,19 @@ export function StackMergeDialog({
       onMerged(out);
       onClose();
     } catch (err) {
-      setError(errorText(err));
+      const changed = err instanceof ApiError && err.code === 'stack_changed';
+      const why = errorText(err);
+      // The list as it is now comes first: only what's shown can be asked for again.
+      await onRefused().catch(() => {});
+      setRefused(changed ? plan.lands.map((l) => l.pr) : null);
+      setError(changed ? `Nothing merged: ${why}. This is the stack as it is now. Check it, then merge again.` : why);
       setBusy(false);
-      onRefused();
     }
   }
 
+  const isNew = (r: MergeRow) => !!refused && !refused.includes(r.layer.pr) && (r.state === 'ready' || r.state === 'review');
   const note = (r: MergeRow) => {
+    if (isNew(r)) return "Wasn't in the list you confirmed";
     if (r.state === 'review') return 'Marked reviewed as it merges';
     // Its head is beside it: said once.
     if (r.state === 'waits' || r.state === 'stays') {
@@ -179,7 +188,7 @@ export function StackMergeDialog({
                   <span className="land-title">{r.layer.title}</span>
                   <span className="land-note">
                     <span className="mono">{r.layer.role || `#${r.layer.pr}`}</span>
-                    <span className="land-why">{note(r)}</span>
+                    <span className={`land-why${isNew(r) ? ' new' : ''}`}>{note(r)}</span>
                     {headOf.has(r.layer.pr) && <span className="mono land-head">{headOf.get(r.layer.pr)}</span>}
                   </span>
                 </span>

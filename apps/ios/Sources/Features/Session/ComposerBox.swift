@@ -176,6 +176,10 @@ struct ComposerBox<Action: View>: View {
     /// which it centres. As tall as them, it read as a thin strip under the conversation.
     @ScaledMetric(relativeTo: .body) private var least: CGFloat = ComposerSize.box
     @ScaledMetric(relativeTo: .body) private var corner: CGFloat = ComposerSize.corner
+    /// About a line of the text, by its size.
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
+    /// How wide the box is, as laid out.
+    @State private var width: CGFloat = 0
     /// How wide Send (with the microphone) is in the box's corner: the text wraps short of it.
     @State private var sendSize = CGSize.zero
     /// How wide + is in the box's other corner: the text starts past it.
@@ -196,6 +200,18 @@ struct ComposerBox<Action: View>: View {
     private var pending: Bool { dictation.map { DictationPending.shows($0) } == true }
     /// Dictating with words in the box: they sit over the row, not beside its controls.
     private var overRow: Bool { listening && (!composer.text.isEmpty || pending) }
+    /// Between + and Send there's no room for words: a phone's box at the largest text sizes, whose
+    /// controls grow with them. The words have a line of their own over the row then, the box's whole
+    /// width. By the width and the text size alone, so nothing moves as Send comes and goes.
+    private var narrow: Bool {
+        let controls = control * (role.dictation == nil ? 2 : 3)
+        return width > 0 && width - controls < line * 4
+    }
+    private var ownLine: Bool { overRow || narrow && !listening }
+    /// What the row under the words leaves of the height they may have, a line of them at the least.
+    private var maxWords: CGFloat? { narrow ? maxTextHeight.map { max(line * 1.25 + 12, $0 - (least - 6)) } : maxTextHeight }
+    /// Beside the words on their own line there's only the larger editor's button.
+    private var expandRoom: CGFloat { outgrown && expand != nil ? 34 : 0 }
     /// What's in the box shows: New session's goes with the first message as it starts.
     private var showsContent: Bool { role.editable }
 
@@ -223,7 +239,12 @@ struct ComposerBox<Action: View>: View {
             // The text wraps short of Send, which sits in the box's corner (as Messages has it):
             // beside it in a row, the box was measured at one width and laid out at another,
             // and a long message lost its first line.
-            ComposerTextField(composer: composer, role: role, scene: scene, leadingRoom: attachSize.width > 0 ? attachSize.width + 2 : 0, trailingRoom: sendSize.width > 0 ? sendSize.width + 4 : 0, cornerHeight: overRow ? 0 : sendSize.height, maxHeight: maxTextHeight, keyboardAsk: keyboardAsk)
+            ComposerTextField(
+                composer: composer, role: role, scene: scene,
+                leadingRoom: narrow ? 4 : attachSize.width > 0 ? attachSize.width + 2 : 0,
+                trailingRoom: narrow ? expandRoom : sendSize.width > 0 ? sendSize.width + 4 : 0,
+                cornerHeight: ownLine ? 0 : sendSize.height, maxHeight: maxWords, keyboardAsk: keyboardAsk
+            )
                 // Dictating with nothing in it yet, the text is the row's height, unseen under
                 // the waves (the placeholder gone): the box is the row alone, as tall as at rest.
                 .frame(minHeight: listening && !overRow ? least - 12 : control - 12)
@@ -236,8 +257,8 @@ struct ComposerBox<Action: View>: View {
                     .padding(.trailing, 8)
                     .transition(.opacity)
             }
-            // The row the words come in over: ✕, the waves and ✓ (in the corners, below).
-            if overRow { Color.clear.frame(height: least - 12).accessibilityHidden(true) }
+            // The row the words stand over: ✕, the waves and ✓, or + and Send (in the corners, below).
+            if ownLine { Color.clear.frame(height: least - 12).accessibilityHidden(true) }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)
@@ -246,7 +267,7 @@ struct ComposerBox<Action: View>: View {
         // conversation rather than the box shrinking under its own text and tiles. With no cap
         // of its own, as tall as it's offered at most.
         .fixedSize(horizontal: false, vertical: maxTextHeight != nil)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { boxHeight = $0.height; width = $0.width }
         // While dictation listens, the box says so: waves the width of its foot, between ✕ and
         // ✓, in the one place from the tap on, the words going in above them.
         .overlay(alignment: .bottom) {
@@ -359,8 +380,8 @@ struct ComposerBox<Action: View>: View {
     /// a point or two low.
     private func cornerInset(for height: CGFloat) -> CGFloat {
         // Dictating, the corners are the ends of the row along the box's foot, as tall as the
-        // box at rest: they stay put as the words come in above.
-        if listening { return (least - height) / 2 }
+        // box at rest: they stay put as the words come in above. So too under words on their own line.
+        if listening || narrow { return (least - height) / 2 }
         let lineHeight = AhType.uiFont(.body).lineHeight
         if boxHeight > 0, composer.attachments.isEmpty, composer.snippets.isEmpty, textHeight < lineHeight * 2 + 12 {
             return max(6, (boxHeight - height) / 2)

@@ -432,6 +432,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **An agent's choices** are buttons, as a request's answers are (DS-11), sent by a tap, and fold into the one
   you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.
+- **The box you write in has room for words at every text size.** Its controls grow with the text; where fewer than
+  about eight letters fit between + and Send (an iPhone from the second of the accessibility sizes), the words
+  have a line of their own over the row, as wide as the box.
 
 ## DS-14 · The app's stack page: one rail — shipped
 
@@ -526,7 +529,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   permissions, Space, supervision, More. They wrap onto lines, never behind one control. At the agent's
   default a capsule says what it sets; changed, its value.
 - **Trust the folder automatically** stands under them, a switch and not behind More, for an agent that asks
-  about it: on until you turn it off, and then off for that agent from there on.
+  about it: on until you turn it off, and then off for that agent from there on. On, a project you haven't
+  trusted before still asks you, once ([SES-2](02-sessions.md)).
 - **One group on the box**, in the thumb's reach: the agents, "in" the folder ("on" the machine), the
   settings. It moves up with the box, so all of it is in sight over the keyboard; at the largest text it scrolls.
 - **Every agent is in sight**, a dense list that wraps, 36 high and 44 to a finger. The picked one is filled with

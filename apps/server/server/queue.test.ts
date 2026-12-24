@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Registry } from './registry.ts';
@@ -7,6 +8,10 @@ import { ensureMigrated } from './db.ts';
 import { QueueManager, boxHolds, type QueueItem, type QueueRuntime } from './queue.ts';
 import { PasteError } from './tmux.ts';
 import { wrapMessage, type MessageFrom } from './envelope.ts';
+import { findLanded, markConversation } from './feed/landed.ts';
+
+/** The runtime's answer from one by text alone: there, or not. */
+const each = (there: (text: string) => boolean | Promise<boolean>): QueueRuntime['landed'] => (_uid, sought) => Promise.all(sought.map(async (s) => ({ landed: (await there(s.text)) ? ('yes' as const) : ('no' as const) })));
 
 async function setup(paste: (...args: unknown[]) => Promise<void>, rt: Partial<QueueRuntime> = {}) {
   const path = join(tmpdir(), `ah-queue-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
@@ -21,7 +26,7 @@ async function setup(paste: (...args: unknown[]) => Promise<void>, rt: Partial<Q
     paste,
     applyLaunchChange: () => {},
     transcriptMark: async () => null,
-    landed: async () => false,
+    landed: each(() => false),
     writing: async () => false,
     inputBox: async () => '',
     still: async () => true,
@@ -139,7 +144,7 @@ function watched(rt: Partial<QueueRuntime> = {}) {
   const state = { landed: false, box: '', still: true, writing: false, cleared: 0 };
   const ready = setup(async (...args: unknown[]) => void typed.push(args[1] as string), {
     transcriptMark: async () => ({ adapter: 'claude', file: '/t.jsonl', size: 10, seq: 0, at: Date.now() }),
-    landed: async () => state.landed,
+    landed: each(() => state.landed),
     inputBox: async () => state.box,
     still: async () => state.still,
     writing: async () => state.writing,
@@ -384,7 +389,7 @@ test('sent again: kept as not sent (on disk) while its conversation is read; a s
   await q.confirmDeliveries([win()]);
   assert.deepEqual(q.unsent('u1').map((i) => i.id), ['a']);
   state.landed = false;
-  (q as any).rt.landed = () => new Promise<boolean>((r) => (read = r));
+  (q as any).rt.landed = each(() => new Promise<boolean>((r) => (read = r)));
   const again = q.sendAgain('u1', 'a');
   await new Promise((r) => setTimeout(r, 20));
   await registry.written('u1');
@@ -424,7 +429,7 @@ test('sent again: out of not sent and into the queue in one write; let go of mea
   await q.confirmDeliveries([win()]);
   assert.deepEqual(q.unsent('u1').map((i) => i.id), ['a']);
   let read!: (landed: boolean) => void;
-  (q as any).rt.landed = () => new Promise<boolean>((r) => (read = r));
+  (q as any).rt.landed = each(() => new Promise<boolean>((r) => (read = r)));
   const again = q.sendAgain('u1', 'a');
   await new Promise((r) => setTimeout(r, 20));
   q.clear('u1', 'a');
@@ -525,11 +530,11 @@ test('a message being settled is on its way until it is queued again, shown as n
   const { q, win } = await setup(async () => {}, {
     transcriptMark: async () => ({ file: '/t', size: 0 }) as any,
     // Reading the conversation takes a while; whoever looks meanwhile is told where it is.
-    landed: async () => {
+    landed: each(async () => {
       await new Promise((r) => setTimeout(r, 5));
       if (ready) seen.push(at());
       return there;
-    },
+    }),
     moved: () => void (ready && seen.push(at())),
   });
   ready = true;
@@ -648,7 +653,7 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
     inputBox: async () => env.box,
     captureTurnStart: async (_uid, text) => void turns.push(text),
     transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
-    ...(opts.landed ? { landed: async (_uid: string, _mark: unknown, text: string) => opts.landed!(text) } : {}),
+    ...(opts.landed ? { landed: each(opts.landed) } : {}),
   });
   q.clear('u1');
   const at = Math.floor(Date.now() / 1000) - opts.age;
@@ -713,7 +718,7 @@ async function drainSetup(opts: { midTurn?: boolean; boxes?: Array<string | null
     midTurn: () => opts.midTurn ?? true,
     inputBox: async () => (boxes.length ? boxes.shift()! : ''),
     transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
-    landed: async (_uid, _mark, text) => opts.landed?.(text) ?? true,
+    landed: each((text) => opts.landed?.(text) ?? true),
   });
   q.clear('u1');
   const chief = { kind: 'message', session: 'c', title: 'Chief', role: 'chief' } as const;
@@ -790,4 +795,186 @@ test('a delivery is on its way until the conversation has it, and still is after
   state.landed = true;
   await after.confirmDeliveries([{ ...win(), status: 'busy' }]);
   assert.equal(after.delivering('u1'), null);
+});
+
+/** A session with a real (Claude Code) conversation: `says` writes your turns to it, `typed` is what ah typed. */
+async function talking(rt: Partial<QueueRuntime> = {}) {
+  const file = join(tmpdir(), `ah-queue-talk-${process.pid}-${Math.random().toString(36).slice(2)}.jsonl`);
+  writeFileSync(file, '');
+  const typed: string[] = [];
+  const s = await setup(async (_id, text) => void typed.push(text as string), {
+    transcriptMark: () => markConversation('claude', file),
+    landed: (_uid, sought) => findLanded(file, sought),
+    ...rt,
+  });
+  s.q.clear('u1');
+  const says = (...turns: string[]) => {
+    for (const content of turns) appendFileSync(file, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n');
+  };
+  const ask = (id: string, text: string) => s.q.enqueue('u1', { id, text, enter: true, at: 0 });
+  /** ah's passes, as a tick runs them: settle what went in, type what waits. */
+  const ticks = async (n = 1, q = s.q) => {
+    for (let i = 0; i < n; i++) {
+      await q.confirmDeliveries([{ ...s.win(), queued: q.items('u1').length }]);
+      await q.deliverDue([{ ...s.win(), queued: q.items('u1').length }]);
+    }
+  };
+  const ids = (list: QueueItem[]) => list.map((i) => i.id);
+  return { ...s, typed, says, ask, ticks, queued: () => ids(s.q.items('u1')), unsent: () => ids(s.q.unsent('u1')) };
+}
+
+/** Where its conversation ends now. */
+const talkingMark = (q: QueueManager, win: () => any) => q.markFor(win(), { id: 'x', text: 'Plan for the week', enter: true, at: 0 });
+
+test("a turn that says more than the message doesn't confirm it: shown as not confirmed, never typed again unasked", async () => {
+  const { q, ask, ticks, says, typed, queued, unsent, restart } = await talking();
+  ask('m', 'merge PR #801');
+  await ticks();
+  says('Do not merge PR #801');
+  await ticks(4);
+  assert.deepEqual([typed, queued(), unsent(), q.watching('u1')], [['merge PR #801'], [], ['m'], false]);
+  const after = restart();
+  await ticks(3, after);
+  assert.deepEqual([typed.length, after.unsent('u1').map((i) => i.id)], [1, ['m']], 'and after ah restarts');
+  // Yours to send again; then its own turn is it.
+  assert.equal(await q.sendAgain('u1', 'm'), 'queued');
+  await ticks();
+  assert.deepEqual(typed, ['merge PR #801', 'merge PR #801']);
+  says('merge PR #801');
+  await ticks();
+  assert.deepEqual([queued(), unsent(), q.watching('u1')], [[], [], false]);
+});
+
+test('shown as not confirmed, it goes once its own turn is there', async () => {
+  const { ask, ticks, says, unsent, typed } = await talking();
+  ask('m', 'merge PR #801');
+  await ticks();
+  says('Do not merge PR #801');
+  await ticks(2);
+  assert.deepEqual(unsent(), ['m']);
+  says('merge PR #801');
+  await ticks();
+  assert.deepEqual([unsent(), typed.length], [[], 1]);
+});
+
+// The owner's, 2026-12-25: shown by an ah that didn't know the rule for characters nobody sees, it
+// still stood over the box after its text had arrived twice.
+test('one shown before ah knew its turn when it saw it goes by itself: at the start, and while a turn runs', async () => {
+  for (const status of ['idle', 'waiting', 'busy']) {
+    const { q, registry: reg, says, typed, restart, win } = await talking();
+    // As that ah left it: typed a second time, its mark where the conversation was before that.
+    const mark = await talkingMark(q, win);
+    assert.ok(mark);
+    says('Plan for the week', 'something else since');
+    reg.setMeta('u1', 'ah.unsent', [{ item: { id: 'old', text: 'Plan for\u2060 the week', enter: true, at: 0, retyped: 1 }, mark }]);
+    const after = restart();
+    assert.deepEqual(after.unsent('u1').map((i) => i.id), ['old']);
+    const w = { ...win(), status } as any;
+    await after.confirmDeliveries([w]);
+    assert.deepEqual([after.unsent('u1'), w.unsent, after.items('u1'), typed], [[], 0, [], []], status);
+    assert.equal(reg.get('u1')?.meta?.['ah.unsent'], undefined, 'and off the record');
+  }
+});
+
+test('while a turn runs, what’s shown as not confirmed is looked for once a minute, not at every pass', async () => {
+  let looked = 0;
+  const { q, ask, ticks, says, win, unsent } = await talking();
+  ask('m', 'merge PR #801');
+  await ticks();
+  says('Do not merge PR #801');
+  await ticks(2);
+  assert.deepEqual(unsent(), ['m']);
+  const rt = (q as any).rt;
+  const landed = rt.landed;
+  rt.landed = (...a: unknown[]) => (looked++, landed(...a));
+  (q as any).lookedAgain.clear();
+  for (let i = 0; i < 5; i++) await q.confirmDeliveries([{ ...win(), status: 'busy' }]);
+  assert.equal(looked, 1);
+  says('merge PR #801');
+  (q as any).lookedAgain.set('u1', Date.now() - 61_000);
+  await q.confirmDeliveries([{ ...win(), status: 'busy' }]);
+  assert.deepEqual([looked, unsent()], [2, []]);
+});
+
+test('the same words sent twice: the turn of one is no proof of the other, before or after a restart', async () => {
+  const { q, ask, ticks, says, typed, queued, unsent, restart } = await talking();
+  ask('one', 'run the tests');
+  await ticks(4);
+  assert.deepEqual([typed.length, unsent()], [2, ['one']], 'typed twice, never seen');
+  ask('two', 'run the tests');
+  await ticks();
+  says('run the tests');
+  await ticks(3);
+  assert.deepEqual([typed.length, queued(), unsent(), q.watching('u1')], [3, [], ['one'], false]);
+  const after = restart();
+  await ticks(2, after);
+  assert.deepEqual(after.unsent('u1').map((i) => i.id), ['one']);
+  says('run the tests');
+  await ticks(1, after);
+  assert.deepEqual(after.unsent('u1'), []);
+});
+
+test('a conversation written late: a message about to be typed again that is there by now is done', async () => {
+  const { q, win, ask, ticks, says, typed, queued, unsent } = await talking();
+  ask('m', 'run the tests');
+  await ticks();
+  await q.confirmDeliveries([win()]);
+  assert.deepEqual(queued(), ['m'], 'never seen: to be typed again');
+  says('run the tests');
+  await ticks(2);
+  assert.deepEqual([typed.length, queued(), unsent()], [1, [], []]);
+  // Written later still, once it was typed again: that turn is this message all the same.
+  ask('n', 'and the docs');
+  await ticks();
+  await q.confirmDeliveries([win()]);
+  await q.deliverDue([win()]);
+  assert.equal(typed.length, 3);
+  says('and the docs');
+  await ticks();
+  assert.deepEqual([typed.length, queued(), unsent(), q.watching('u1')], [3, [], [], false]);
+});
+
+test('identical messages of a session typed in together need a turn each; the one without goes back in line', async () => {
+  const { q, ticks, says, typed, queued, ask } = await talking({ midTurn: () => true });
+  const report = wrapMessage({ kind: 'message', session: 'c', title: 'Chief', role: 'chief' }, 'check the build');
+  ask('c1', report);
+  ask('c2', report);
+  await ticks();
+  assert.equal(typed.length, 2);
+  says(report);
+  await q.confirmDeliveries([{ uid: 'u1', id: '@1', agent: 'claude', status: 'idle', queued: 0, createdAt: 0 } as any]);
+  assert.deepEqual([queued(), q.watching('u1')], [['c2'], false]);
+  await ticks();
+  assert.equal(typed.length, 3, 'the turn there was the first one: typed again');
+});
+
+test('messages of a session its agent joined into one turn are all there', async () => {
+  const { ask, ticks, says, typed, queued, unsent, q } = await talking({ midTurn: () => true });
+  const report = (n: number) => wrapMessage({ kind: 'message', session: 'c', title: 'Chief', role: 'chief' }, `report ${n}`);
+  ask('c1', report(1));
+  ask('c2', report(2));
+  await ticks();
+  says(`${report(1)}\n${report(2)}`);
+  await ticks(2);
+  assert.deepEqual([typed.length, queued(), unsent(), q.watching('u1')], [2, [], [], false]);
+});
+
+test('a pasted text whose invisible characters the agent left out arrived: confirmed, and typed once', async () => {
+  const { q, ask, ticks, says, typed, queued, unsent } = await talking();
+  ask('m', 'Shopping\u2060 list\n\ttwo pears\u200b');
+  await ticks();
+  says('<pasted_content id="1a">\nShopping list\n\ttwo pears\n</pasted_content id="1a">');
+  await ticks(3);
+  assert.deepEqual([typed.length, queued(), unsent(), q.watching('u1')], [1, [], [], false]);
+  // Its box shows it without them too.
+  assert.equal(boxHolds('Shopping list two pears', 'Shopping\u2060 list\n\ttwo pears\u200b'), true);
+});
+
+test('a turn that could be the message is enough not to type it again, however little is off', async () => {
+  const { ask, ticks, says, typed, queued, unsent } = await talking();
+  ask('m', 'Say what\u2019s wrong \u2192 then fix it');
+  await ticks();
+  says("Say what's wrong -> then fix it");
+  await ticks(4);
+  assert.deepEqual([typed.length, queued(), unsent()], [1, [], ['m']]);
 });

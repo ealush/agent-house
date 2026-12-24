@@ -56,6 +56,8 @@ process.stdin.on('data', (chunk) => {
       continue;
     }
     console.log(`RECEIVED:${prompt}`);
+    // "LOST …": taken from the box and never written down, as an agent restarting its turn loses it.
+    if (prompt.startsWith('LOST')) continue;
     // "PICTURED …": its pictures' paths are written as Claude Code writes them: "[Image #1]" in the words, the
     // picture kept beside them, and where it came from on the next line.
     const named = prompt.match(/(?<=^|\s)\/\S+\.png(?=\s|$)/g);

@@ -4,9 +4,10 @@
 // its Space, Chief, tasks and mail stay its own. Until the destination has it whole and can
 // resume it, nothing about where it runs changes; a move that fails leaves it where it was.
 import type { Readable } from 'node:stream';
-import type { Manifest, Preflight, Requirement } from '../migrate/manifest.ts';
+import { confirmFirst, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement } from '../migrate/manifest.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
+import { DomainError } from '../errors.ts';
 import { HostError } from './store.ts';
 
 /** One host's part in a move: this machine's own, or a joined host's asked over its connection. */
@@ -23,7 +24,8 @@ export type End = {
   prepare: (m: Manifest) => Promise<{ cwd: string; token: string }>;
   /** Takes back what prepare made, for a move that didn't happen. */
   unprepare: (token: string) => Promise<void>;
-  receive: (m: Manifest, cwd: string | null) => Promise<void>;
+  /** `accepted`: the warnings the person agreed to, by their marks: refused if it finds another there now. Absent from a hub before it. */
+  receive: (m: Manifest, cwd: string | null, accepted?: string[]) => Promise<void>;
   stage: (id: string, file: Manifest['files'][number], body: Readable) => Promise<void>;
   /** The conversation put in its agent's own store there; its folder. Nothing names the session yet. */
   commit: (id: string, uid: string) => Promise<{ cwd: string }>;
@@ -87,6 +89,13 @@ export function mustRest(w: Pick<WindowView, 'status' | 'queued'> | undefined, q
 
 const STOP_MS = 20_000;
 const blocking = (p: Preflight) => p.requirements.filter((r) => r.blocking);
+/** A mark made here, of a warning's words: its host is from before it gave one. */
+const WORDS = '~words';
+const byWords = (r: Requirement) => r.state === stateOf(r.code, WORDS, r.message);
+/** Warnings about the folder itself, which nobody can give before a move has made it. */
+const OF_A_FOLDER = new Set(['not_a_repository', 'commit_missing', 'commit_differs', 'branch_differs', 'checkout_dirty']);
+/** As long as what a move found in the folder it made is told by the plan of the next. */
+const FOUND_MS = 30 * 60_000;
 
 export class Moves {
   private d: MoveDeps;
@@ -96,6 +105,11 @@ export class Moves {
   private tidying = new Map<string, Promise<void>>();
   /** Hosts that came back during a session's move: cleared up after it. */
   private later = new Map<string, Set<string>>();
+  /**
+   * What a move found only in the folder it had made (its origin no longer has the commit, say), and
+   * went no further for: the next plan there says it, or it would be found, and refused, every time.
+   */
+  private found = new Map<string, { hostId: string; at: number; warnings: Requirement[] }>();
 
   constructor(deps: MoveDeps) {
     this.d = deps;
@@ -120,6 +134,10 @@ export class Moves {
       const again = at && (await to.preflight(m, at, uid));
       if (again && again.destCwd) [pre, cwd] = [again, at];
     }
+    const requirements = pre.requirements.map((r) => (r.blocking || r.state ? r : { ...r, state: stateOf(r.code, WORDS, r.message) }));
+    const found = this.found.get(uid);
+    if (found?.hostId === hostId && pre.resolvedBy === 'prepared' && found.at > Date.now() - FOUND_MS) requirements.push(...found.warnings.filter((f) => !requirements.some((r) => r.code === f.code)));
+    pre = { ...pre, requirements };
     return { from, to, m, pre, cwd };
   }
 
@@ -137,8 +155,12 @@ export class Moves {
     return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements, prepare: offer };
   }
 
-  /** `prepare`: the other machine makes what it proposed first (a checkout, a worktree, a folder), and it's taken back if the move doesn't happen. */
-  async move(uid: string, hostId: string, o: { cwd: string | null; acceptWarnings: boolean; prepare?: boolean }): Promise<Moved> {
+  /**
+   * `prepare`: the other machine makes what it proposed first (a checkout, a worktree, a folder), and it's taken back if the move doesn't happen.
+   * `accepted`: the warnings that were shown, by their marks. Without it (a client from before it),
+   * accepting is taken to be of those there are as it's asked.
+   */
+  async move(uid: string, hostId: string, o: { cwd: string | null; acceptWarnings: boolean; accepted?: string[]; prepare?: boolean }): Promise<Moved> {
     if (this.active.has(uid)) throw new HostError(409, 'it’s already being moved', 'session_moving');
     this.active.add(uid);
     try {
@@ -163,7 +185,18 @@ export class Moves {
         if (no.length || !pre.ok) throw new HostError(409, no.map((r) => r.message).join(' ') || `${to.name} can't take it`, no[0]?.code ?? 'destination_refused');
       };
       refuse(plan.pre, plan.to);
-      if (plan.pre.requirements.length && !o.acceptWarnings) throw new HostError(409, `Confirm first: ${plan.pre.requirements.map((r) => r.message).join(' ')}`, 'needs_confirmation');
+      // Agreed to is what was shown, and nothing that turns up after: looked at again each time it's read.
+      const accepted = o.acceptWarnings ? (o.accepted ?? statesOf(plan.pre.requirements)) : [];
+      const agreed = ({ pre, m }: { pre: Preflight; m: Manifest }, made = false) => {
+        const unseen = unaccepted(pre.requirements, accepted).filter((r) => {
+          // A host from before the marks words the same thing otherwise once the folder is made, and
+          // calls commits missing that are on their way with it.
+          if (!made || !byWords(r)) return true;
+          return !(r.code === 'commit_missing' && m.files.some((f) => f.name === 'commits')) && !accepted.some((a) => a.startsWith(`${r.code}:`));
+        });
+        if (unseen.length) throw new HostError(409, confirmFirst(unseen), 'needs_confirmation', { requirements: pre.requirements });
+      };
+      agreed(plan);
       // What the other machine proposed is made now, while it still runs here (#780): a clone can
       // take a while. From here on a move that doesn't happen takes it back.
       let made: { cwd: string; token: string } | null = null;
@@ -175,6 +208,9 @@ export class Moves {
           made = await plan.to.prepare(plan.m);
           plan = await this.looked(uid, hostId, made.cwd, !!w, false, true);
           refuse(plan.pre, plan.to);
+          const warnings = unaccepted(plan.pre.requirements, accepted).filter((r) => OF_A_FOLDER.has(r.code));
+          if (warnings.length) this.found.set(uid, { hostId, at: Date.now(), warnings });
+          agreed(plan, true);
         }
         // What's known of it here can be from before a message it was just sent. One that ended can
         // have messages waiting there too.
@@ -189,13 +225,16 @@ export class Moves {
       try {
         if (w) await this.stopped(uid);
         // Read again: it has said its last word where it was.
-        const { from, to, m } = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false, false, !!made);
+        const now = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false, false, !!made);
+        const { from, to, m } = now;
+        refuse(now.pre, to);
+        agreed(now, !!made);
         // Ending it let go of what it never took.
         if (w) m.session.kept = plan.m.session.kept;
         this.d.setMeta(uid, 'ah.moving', [...this.arriving(uid), { hostId, id: m.id }]);
         await this.d.written(uid);
         sent = m.id;
-        await to.receive(m, plan.cwd);
+        await to.receive(m, plan.cwd, accepted);
         for (const f of m.files) await to.stage(m.id, f, await from.read(m.id, f.name));
         ({ cwd } = await to.commit(m.id, uid));
         if (!(await to.verify(m.id))) throw new HostError(502, `${to.name} has the conversation but can't resume it`, 'move_failed');
@@ -211,9 +250,10 @@ export class Moves {
         if (sent) await this.takeBack(uid, { hostId, id: sent });
         await unmade();
         const back = w ? await this.backWhereItWas(uid) : '';
-        const why = err instanceof HostError ? err : new HostError(502, (err as Error).message, 'move_failed');
-        throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message}${back}`, why.code ?? 'move_failed');
+        const why = err instanceof DomainError ? err : new HostError(502, (err as Error).message, 'move_failed');
+        throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message}${back}`, why.code ?? 'move_failed', why.more);
       }
+      this.found.delete(uid);
       for (const tell of this.d.told) {
         try {
           await tell(uid);
