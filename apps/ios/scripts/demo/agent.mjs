@@ -686,6 +686,8 @@ function writtenReport() {
 
 /** The permission prompt's answer: run it (1 or Enter), run it and stop asking (2), or not (3 or Esc). */
 let again = false;
+/** After /rotate cut, which draws two answers: 2 is its No. */
+let twoIsNo = false;
 /** After /rotate stale: null, then `true` while the prompt it was answered on stays up. */
 let stale = null;
 function answered(...how) {
@@ -1009,7 +1011,7 @@ function keys(chunk) {
   for (const char of chunk) {
     if (pending) {
       if (char === '\r' || char === '\n' || char === '1') answered(true);
-      else if (char === '2') answered(true, true);
+      else if (char === '2') twoIsNo ? answered(false) : answered(true, true);
       else if (char === '\x1b' || char === '3') answered(false);
       continue;
     }
@@ -1039,6 +1041,7 @@ function keys(chunk) {
     // for walking Approve and Deny on a session you've just sent to.
     if (['/rotate', '/rotate twice', '/rotate cut', '/rotate stale', '/rotate wide', '/rotate tall'].includes(prompt) && !busy) {
       again = prompt === '/rotate twice';
+      twoIsNo = prompt === '/rotate cut';
       stale = prompt === '/rotate stale' ? false : null;
       approve({ '/rotate wide': WIDE, '/rotate tall': TALL }[prompt]);
       process.stdout.write('\x1b[2J\x1b[H' + (prompt === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
