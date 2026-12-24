@@ -77,7 +77,10 @@ ground, pink cursor) use the same values.
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
   surface too. Your bubble (1.13:1 in light, 1.22 in dark), a request's card (1.19), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
-  and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A
+  and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
+  words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:
+  the page, your bubble, a card, a request, an opened step, and in Review a comment's box and a fold in a pull request's
+  words, where it goes 52% of the way at most, so it still looks like a link (`linkTone`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A

@@ -7,6 +7,7 @@
 <p align="center"><strong>Run your coding agents on your own computer. Steer them from anywhere.</strong></p>
 
 <p align="center">
+  <a href="https://ealush.com/agent-house/"><strong>Website</strong></a> ·
   <a href="#install"><strong>Install</strong></a> ·
   <a href="https://apps.apple.com/app/agenthouse/id6834570872">iPhone and iPad</a> ·
   <a href="docs/features.md">Features</a> ·
