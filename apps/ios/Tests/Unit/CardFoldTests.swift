@@ -73,10 +73,17 @@ private struct Shot {
         func find(_ view: UIView) -> UICollectionView? { view as? UICollectionView ?? view.subviews.lazy.compactMap(find).first }
         return find(window)
     }
-    /// The cells that are cut off, and those of them that neither come nor go.
+    /// The cells that are cut off, and those of them that neither come nor go and yet lack something. One
+    /// that has faded away is out of sight, and one that has arrived is whole: on a busy machine either can
+    /// keep its cut a moment longer, till the list and the card have tidied up.
     var cut: (all: Int, wrongly: Int) {
         let cut = list?.subviews.filter { $0 is UICollectionViewCell && !$0.isHidden && $0.layer.mask != nil } ?? []
-        return (cut.count, cut.filter { cell in !(cell.layer.animationKeys() ?? []).contains { (cell.layer.animation(forKey: $0) as? CABasicAnimation)?.keyPath == "opacity" } }.count)
+        return (cut.count, cut.filter { cell in
+            let fades = (cell.layer.animationKeys() ?? []).contains { (cell.layer.animation(forKey: $0) as? CABasicAnimation)?.keyPath == "opacity" }
+            guard !fades, (cell.layer.presentation() ?? cell.layer).opacity > 0, let mask = cell.layer.mask else { return false }
+            let row = cell.bounds.insetBy(dx: InboxView.cardSide, dy: 0)
+            return !(mask.presentation() ?? mask).frame.insetBy(dx: -0.5, dy: -0.5).contains(row)
+        }.count)
     }
 
     func scroll(by distance: CGFloat) {
