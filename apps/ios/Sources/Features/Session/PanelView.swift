@@ -663,6 +663,7 @@ private struct ChatPanel: View {
                             UserBubble(text: message.text)
                         } else {
                             MarkdownView(message.text)
+                                .said()
                                 .contextMenu {
                                     Button("Send to the agent", systemImage: "paperplane") {
                                         session.composer.text = message.text
@@ -831,7 +832,7 @@ private struct PastChatView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40).afterABeat(.milliseconds(300))
                 }
                 ForEach(Array((messages ?? []).enumerated()), id: \.offset) { _, message in
-                    if message.role == .user { UserBubble(text: message.text) } else { MarkdownView(message.text) }
+                    if message.role == .user { UserBubble(text: message.text) } else { MarkdownView(message.text).said() }
                 }
             }
             .padding()

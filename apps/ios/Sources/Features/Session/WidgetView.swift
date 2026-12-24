@@ -23,7 +23,8 @@ struct WidgetView: View {
             SettledChoices(question: prompt, options: options, chosen: picked ?? model.chosen(by: answer))
         } else {
             // On the page, as the words around it: what's raised is what waits for you.
-            content.padding(.vertical, MacCheck.on ? 8 : 0).frame(maxWidth: .infinity, alignment: .leading)
+            // Titles and figures name no color of their own: the theme's, not the device's black or white.
+            content.foregroundStyle(theme.text).padding(.vertical, MacCheck.on ? 8 : 0).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -48,7 +49,7 @@ struct WidgetView: View {
                         Text(title).font(.ah(.headline))
                     }
                 }
-                if !body.isEmpty { MarkdownView(body, compact: true) }
+                if !body.isEmpty { MarkdownView(body, compact: true).said() }
                 if !actions.isEmpty, answered {
                     // Out of date, a button is only words: what you answered, or that nobody did.
                     let used = picked ?? model.chosen(by: answer)

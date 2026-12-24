@@ -39,9 +39,10 @@ private func levels(_ hex: String) -> [Int] {
     return [value >> 16, value >> 8 & 0xff, value & 0xff]
 }
 
-/// `under`: beneath a navigation bar, as a phone shows it: the system draws its edges from there.
+/// A screen drawn in a window. `under`: beneath a navigation bar, as a phone shows it: the system
+/// draws its edges from there.
 @MainActor
-private func edge(of screen: some View, _ palette: ThemePalette, under bar: Bool = false) async throws -> Edge {
+private func shown(_ screen: some View, _ palette: ThemePalette, under bar: Bool = false) async throws -> UIWindow {
     let host = UIHostingController(rootView: ZStack { Color(red: 0, green: 1, blue: 0).ignoresSafeArea(); screen }
         .environment(\.theme, Theme(palette: palette, followsSystem: false)))
     host.navigationItem.title = "Payments review"
@@ -50,11 +51,18 @@ private func edge(of screen: some View, _ palette: ThemePalette, under bar: Bool
     window.overrideUserInterfaceStyle = palette.isDark ? .dark : .light
     window.rootViewController = bar ? UINavigationController(rootViewController: host) : host
     window.makeKeyAndVisible()
-    defer { window.isHidden = true }
     for _ in 0..<6 {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(50))
     }
+    return window
+}
+
+/// The colors down a screen's left edge: what it stands on.
+@MainActor
+private func edge(of screen: some View, _ palette: ThemePalette, under bar: Bool = false) async throws -> Edge {
+    let window = try await shown(screen, palette, under: bar)
+    defer { window.isHidden = true }
     let format = UIGraphicsImageRendererFormat()
     // The screen's own pixels: a hairline is one row.
     let scale = window.traitCollection.displayScale
@@ -127,5 +135,53 @@ func whatStandsInAConversationTakesItsMeasuredTones(_ palette: ThemePalette) {
     #expect(UIColor(reading.raised) == .cached(hex: phone ? tones.raised : palette.raised))
     #expect(UIColor(reading.inBubble.text2) == .cached(hex: phone ? tones.words : palette.text2))
     #expect(reading.request.map { UIColor($0) } == (phone ? .cached(hex: tones.request) : nil))
+}
+
+/// The ink each of these words is drawn in.
+@MainActor
+private func inks(of said: [String], in window: UIWindow) -> [String: UIColor] {
+    func texts(_ view: UIView) -> [UITextView] { (view as? UITextView).map { [$0] } ?? view.subviews.flatMap(texts) }
+    var inks: [String: UIColor] = [:]
+    for view in texts(window) {
+        let words = view.attributedText ?? NSAttributedString()
+        for said in said {
+            let range = (words.string as NSString).range(of: said)
+            if range.location != NSNotFound { inks[said] = words.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor }
+        }
+    }
+    return inks
+}
+
+/// What an agent, another session or you said is in the text's full ink; a quote in it, and prose
+/// anywhere else, in the quieter one.
+@MainActor
+@Test(arguments: [ThemePalette.dark, ThemePalette.light])
+func whatWasSaidIsInFullInk(_ palette: ThemePalette) async throws {
+    let window = try await shown(VStack {
+        MarkdownView("A reply\n\n- an item\n\n> a quote").said()
+        MarkdownView("A note")
+        UserBubble(text: "Your own")
+    }.environment(\.textMenu, TextMenu { _ in [] }), palette)
+    defer { window.isHidden = true }
+    let inks = inks(of: ["A reply", "an item", "a quote", "A note", "Your own"], in: window)
+    let theme = Theme(palette: palette, followsSystem: false), full = UIColor(theme.text), quiet = UIColor(theme.text2)
+    #expect(inks == ["A reply": full, "an item": full, "Your own": full, "a quote": quiet, "A note": quiet])
+}
+
+/// What ah types itself is quieter than what anyone said, a quote in it no louder than the words round
+/// it; your answer, which ah passed on, is yours.
+@MainActor
+@Test(arguments: [ThemePalette.dark, ThemePalette.light])
+func whatAhTypesIsQuieterThanWhatWasSaid(_ palette: ThemePalette) async throws {
+    let theme = Theme(palette: palette, followsSystem: false)
+    let window = try await shown(VStack {
+        AhSays(from: MessageFrom(kind: "answer", session: "x", by: "ah"), text: "Your answer")
+        // As `AhSays` draws a line of its own, unfolded.
+        MarkdownView("Go on\n\n> its quote", compact: true).environment(\.proseInk, theme.muted)
+        MarkdownView("A reply\n\n> a quote").said()
+    }.environment(\.textMenu, TextMenu { _ in [] }), palette)
+    defer { window.isHidden = true }
+    let full = UIColor(theme.text), quiet = UIColor(theme.text2), muted = UIColor(theme.muted)
+    #expect(inks(of: ["Your answer", "Go on", "its quote", "A reply", "a quote"], in: window) == ["Your answer": full, "Go on": muted, "its quote": muted, "A reply": full, "a quote": quiet])
 }
 #endif

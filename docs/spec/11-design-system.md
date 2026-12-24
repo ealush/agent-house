@@ -290,7 +290,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   own words" has the same height, corner and edge, and Answer beside it once there's something to send.
 - **A way out isn't an answer**: *Dismiss* and *More ways to answer* are words without a ground,
   smaller, quieter and further off.
-- **`Backticks` are code**: in a question's title, its text and its answers, never drawn as ticks.
+- **`Backticks` are code**: in a question's title, its text and its answers, waiting or answered, never drawn as ticks. What stands between
+  two fences is a block on lines of its own, without the fences and their language.
 - **Heights**: 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
   the end only with a keyboard.
 - **One way to the rest**: talking it over and the terminal are under *More ways to answer*, a small
@@ -362,6 +363,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One bar on an iPad**: the agent's mark, the name with how it stands right after it, and where
   it is under them (Space, branch). Review, the view switch, panels, split and ··· on the right.
   Not in a Space, or open on another device as well, isn't said there.
+- **What was said is in the text's full ink**: an agent's reply, another session's message and your
+  own, as on the web. Thinking, steps and times are the quieter lines around it.
 - **A step is a line, not a card**: 32 high, no ground, no border, a finger's reach past it. Finished
   steps in a row are one line saying what was done. What runs or failed is a row of its own, and so
   is a delegated task.
@@ -379,7 +382,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **What ah types itself is ah's** ([gui.md](../gui.md)): on the left under ah's mark, never your bubble,
   with no session to open. Your answer to a question is a card, "You answered" and the question on one
   muted line that unfolds, your words always under it. The rest ("Question expired") is a line that
-  unfolds. The queue and search name it the same way.
+  unfolds. The queue and search name it the same way. Its own words are muted, quieter than what anyone
+  said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
   width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table

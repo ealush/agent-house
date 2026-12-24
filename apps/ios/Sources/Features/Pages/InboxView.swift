@@ -858,8 +858,8 @@ private struct NeedsYouRow<Mark: View>: View {
             HStack(spacing: InboxView.markGap) {
                 mark
                 VStack(alignment: .leading, spacing: 3) {
-                    AskWords.text(title, theme).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    AskWords.text(line, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    AskWords.text(line, theme, style: .footnote, oneLine: true).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
                 Spacer(minLength: 4)
                 if let since {

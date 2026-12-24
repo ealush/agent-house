@@ -461,7 +461,8 @@ A session that ends first fails the run (retryable); so does the timeout.
   again* or *Leave it* is yours. Dependents a crash cut off are created at start.
 - **Bounded.** `jobs.maxConcurrent` (3) runs at once; `jobs.maxLaunchesPerHour` (20)
   sessions started by jobs; `jobs.maxRetriesPerMinute` (10). Past a limit a run waits
-  its turn (still `eligible`); nothing is dropped. Decisions don't count.
+  its turn (still `eligible`); nothing is dropped. Decisions don't count, nor does an answer on
+  its way back to the session that asked: neither waits for a run ahead of it, however many.
 
 ### Routes
 

@@ -15,6 +15,8 @@ const GH_TIMEOUT_MS = 30_000;
 export class GhError extends Error {}
 /** Not asked: GitHub has this host slowed down (server/githubLimit.ts). Says nothing of what was asked about. */
 export class GhSlowed extends GhError {}
+/** Asked, and no answer came to what was asked. Says nothing of it either. */
+export class GhUnread extends GhError {}
 
 const opts = (root: string, timeout: number) => ({
   cwd: root,
@@ -47,7 +49,8 @@ function unlessSlowed(args: string[]): void {
   if (isRead(args) && githubLimit.waiting()) throw new GhSlowed(githubLimit.words()!);
 }
 
-async function gh(root: string, args: string[], timeout = GH_TIMEOUT_MS): Promise<string> {
+/** `synced`: whether a sync makes this read again by itself, which a failure then says. */
+async function gh(root: string, args: string[], timeout = GH_TIMEOUT_MS, synced = true): Promise<string> {
   unlessSlowed(args);
   for (let attempt = 0; ; attempt++) {
     try {
@@ -72,7 +75,8 @@ async function gh(root: string, args: string[], timeout = GH_TIMEOUT_MS): Promis
         continue;
       }
       const code = /\b(5\d\d)\b/.exec(words)?.[1];
-      throw new GhError(`GitHub had trouble answering${code ? ` (HTTP ${code})` : ''}; ${isRead(args) ? 'it is asked again at the next sync' : 'check on GitHub whether it went through'}`);
+      const next = !isRead(args) ? '; check on GitHub whether it went through' : synced ? '; it is asked again at the next sync' : '';
+      throw new GhError(`GitHub had trouble answering${code ? ` (HTTP ${code})` : ''}${next}`);
     }
   }
 }
@@ -108,8 +112,8 @@ async function ghApi(root: string, args: string[]): Promise<{ status: number; bo
   return { status, body };
 }
 
-async function ghJson<T>(root: string, args: string[]): Promise<T> {
-  const out = await gh(root, args);
+async function ghJson<T>(root: string, args: string[], synced = true): Promise<T> {
+  const out = await gh(root, args, GH_TIMEOUT_MS, synced);
   try {
     return JSON.parse(out) as T;
   } catch {
@@ -212,11 +216,13 @@ export async function listPrs(root: string, state: 'open' | 'all' = 'open', limi
   return (Array.isArray(raw) ? raw : []).map((v) => (v && typeof v === 'object' ? toPr(v as Record<string, unknown>) : null)).filter((p): p is GhPr => !!p);
 }
 
+/** One pull request; null when GitHub says that number is none. Throws when it can't say. */
 export async function viewPr(root: string, n: number): Promise<GhPr | null> {
   try {
-    return toPr(await ghJson<Record<string, unknown>>(root, ['pr', 'view', String(n), '--json', FIELDS]));
-  } catch {
-    return null;
+    return toPr(await ghJson<Record<string, unknown>>(root, ['pr', 'view', String(n), '--json', FIELDS], false));
+  } catch (err) {
+    if (err instanceof GhError && /Could not resolve to a PullRequest|no pull requests found/i.test(err.message)) return null;
+    throw err;
   }
 }
 
@@ -328,11 +334,20 @@ export async function requestMerge(root: string, repo: string, n: number, method
   return mergeReply(r, `#${n}`);
 }
 
-/** Where a merge request stands; null once GitHub forgot it (after a day). Throws GitHub's reason when it failed. */
+/**
+ * Where a merge request stands; null once GitHub forgot it (after a day). Throws GitHub's reason
+ * when it says the merge failed, and GhUnread (or GhSlowed) when it said nothing of it: a merge
+ * goes on whether or not its status can be read.
+ */
 export async function mergeStatus(root: string, repo: string, n: number, uuid: string): Promise<MergeRequest | null> {
   if (!/^[\w-]{8,64}$/.test(uuid)) throw new GhError('invalid merge request id');
-  const r = await ghApi(root, [`repos/${repo}/pulls/${n}/merge-async/${uuid}`]);
+  const r = await ghApi(root, [`repos/${repo}/pulls/${n}/merge-async/${uuid}`]).catch((err) => {
+    throw err instanceof GhSlowed || !(err instanceof GhError) ? err : new GhUnread(err.message);
+  });
   if (r.status === 404) return null;
+  const said = r.body && !Array.isArray(r.body) ? r.body : {};
+  if (said.status !== 'failed' && (r.status < 200 || r.status >= 300))
+    throw new GhUnread(r.status >= 500 || typeof said.message !== 'string' ? `GitHub had trouble answering (HTTP ${r.status})` : said.message);
   return mergeReply(r, `#${n}`);
 }
 
@@ -379,13 +394,14 @@ export async function markReady(root: string, n: number): Promise<void> {
   await gh(root, ['pr', 'ready', String(n)]);
 }
 
-/** Detailed check runs on a commit, with workflow run IDs parsed from their Actions URLs. */
+/** Detailed check runs on a commit, with workflow run IDs parsed from their Actions URLs. Throws when GitHub can't say: none is an answer of its own. */
 export async function checkRuns(root: string, repo: string, sha: string): Promise<CheckRun[]> {
   if (!/^[0-9a-f]{7,40}$/i.test(sha)) return [];
   const r = await ghApi(root, [`repos/${repo}/commits/${sha}/check-runs?per_page=100`]);
-  if (r.status !== 200 || !r.body || Array.isArray(r.body)) return [];
-  const raw = (r.body as { check_runs?: unknown }).check_runs;
-  if (!Array.isArray(raw)) return [];
+  const answer = (r.body && !Array.isArray(r.body) ? r.body : {}) as { check_runs?: unknown; message?: unknown };
+  if (r.status !== 200) throw new GhError(r.status >= 400 && r.status < 500 && typeof answer.message === 'string' ? answer.message : `GitHub had trouble answering (HTTP ${r.status})`);
+  const raw = answer.check_runs;
+  if (!Array.isArray(raw)) throw new GhError('GitHub answered without the checks');
   return raw.flatMap((it): CheckRun[] => {
     if (!it || typeof it !== 'object') return [];
     const x = it as { id?: unknown; name?: unknown; status?: unknown; conclusion?: unknown; html_url?: unknown; details_url?: unknown };
@@ -484,17 +500,14 @@ export type ReviewThread = { id: string; resolved: boolean; outdated: boolean; p
 
 const THREADS = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100){nodes{id isResolved isOutdated path line startLine comments(first:30){nodes{author{login} body url createdAt}}}}}}}`;
 
-/** Review threads on a PR (people and bots), oldest first. [] when gh can't say. */
+/** Review threads on a PR (people and bots), oldest first. Throws when GitHub can't say: none is an answer of its own. */
 export async function reviewThreads(root: string, repo: string, n: number): Promise<ReviewThread[]> {
   const [owner, name] = repo.split('/');
   if (!owner || !name) return [];
-  let v: { data?: { repository?: { pullRequest?: { reviewThreads?: { nodes?: unknown[] } } } } };
-  try {
-    v = await ghJson(root, ['api', 'graphql', '-f', `query=${THREADS}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `n=${n}`]);
-  } catch {
-    return [];
-  }
-  return (v.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []).flatMap((t) => toThread(t) ?? []);
+  const v = await ghJson<{ data?: { repository?: { pullRequest?: { reviewThreads?: { nodes?: unknown[] } } | null } | null } }>(root, ['api', 'graphql', '-f', `query=${THREADS}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `n=${n}`], false);
+  const nodes = v.data?.repository?.pullRequest?.reviewThreads?.nodes;
+  if (!nodes) throw new GhError(`GitHub answered without #${n}'s threads`);
+  return nodes.flatMap((t) => toThread(t) ?? []);
 }
 
 function toThread(t: unknown): ReviewThread | null {
