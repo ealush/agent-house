@@ -140,6 +140,30 @@ export function inputBoxUp(tail: string[]): boolean {
   return !under.some((l) => /\besc to cancel\b|^\s*[❯↑↓]?\s*\d{1,2}\.\s|^\s*(?:do|would) you (?:want|like) to\b|^\s*↑ \d+ more line/i.test(l));
 }
 
+/** What only a request says under a box: how to pick a row of it, its rows, its question, Grok's keys for it. */
+const ASKED_BELOW = /\bto (?:navigate|select|confirm)\b|↑\/↓|\benter (?:select|submit|confirm)\b|^\s*[❯›>↑↓]?\s*\d{1,2}[.)]\s|^\s*┃|^\s*(?:do|would) you (?:want|like) to\b|^\s*(?:requesting permission for:|run this command\?)|\d+\/\d+:select\b|\btab:next answer\b|\ba:approve\b/i;
+/**
+ * An agent's own input box is up, whichever agent's: Claude Code's (inputBoxUp), "› …" or "> …"
+ * between two rules (Codex, Antigravity), Codex's from before it drew them, or a rounded one
+ * (Grok). Whatever its conversation says above it asks nothing. A request takes the box's place,
+ * or leaves it drawn and says its keys under it (Grok's plan to approve): then this says no, as
+ * it does for a box it can't read.
+ */
+export function ownBoxUp(tail: string[]): boolean {
+  if (inputBoxUp(tail)) return true;
+  const lines = tail.filter((l) => l.trim());
+  const quiet = (from: number) => lines.length - from <= UNDER_BOX && !lines.slice(from).some((l) => ASKED_BELOW.test(l));
+  const ruled = lines.findLastIndex((l, i) => i > 0 && /^\s*[›>](?:\s|$)/.test(l) && RULE.test(lines[i - 1]));
+  const foot = ruled < 0 ? -1 : lines.findIndex((l, i) => i > ruled && RULE.test(l));
+  if (foot > 0) return quiet(foot + 1);
+  const round = lines.findLastIndex((l) => /^\s*╰.*╯\s*$/.test(l));
+  const lid = round < 0 ? -1 : lines.slice(0, round).findLastIndex((l) => /^\s*╭.*╮\s*$/.test(l));
+  if (lid >= 0 && /^\s*│\s*[❯›>](?:\s|$)/.test(lines[lid + 1])) return quiet(round + 1);
+  // Its line over its status line. A picker's "›" is on a numbered row.
+  const bare = lines.findLastIndex((l) => /^›\s/.test(l));
+  return bare >= 0 && bare === lines.findLastIndex((l) => /^\S/.test(l)) && /^\s+\S.* · \S/.test(lines.at(-1)!) && bare < lines.length - 1 && !/^›\s*\d{1,2}[.)]\s/.test(lines[bare]) && quiet(bare + 1);
+}
+
 /** A turn's own row, or its footer: "✻ Delegating… (171s · esc to interrupt)". A sign-in is cancelled, never interrupted. */
 const WORKING = /\besc(?:ape)? to interrupt\b/i;
 /**

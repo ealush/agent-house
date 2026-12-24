@@ -17,8 +17,8 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { readPermission } from './permission.ts';
-import { compileGates, inputBoxUp, mayHaveScrolled, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { asksLeave, readPermission } from './permission.ts';
+import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -174,6 +174,15 @@ export type Ask = {
   /** `choice` without usable `questions`: the one question the dialog shows now, answered a step at a time. */
   dialog?: ScreenQuestion;
 };
+
+/**
+ * What it was waiting on isn't on its screen, read right before its keys are typed: they'd go into
+ * the agent's input box. A request its hook reported is a dialog, and has to be seen as one.
+ */
+export function requestGone(ask: Ask | null, screen: string[]): boolean {
+  if (ask?.gate) return false;
+  return ownBoxUp(screen) || (asksLeave(ask) && !parsePicker(screen));
+}
 
 /** What the end of the screen asks, for an agent whose hooks don't say. */
 function asksOnScreen(tail: string[]): Ask {
@@ -575,6 +584,8 @@ export function undrawn(tail: string[], launched: string): boolean {
 }
 
 export function screenAsks(lines: string[], patterns: RegExp[]): boolean {
+  // Its words over the agent's input box are in the conversation (a message about another session's request).
+  if (ownBoxUp(lines)) return false;
   const shown = lines.filter((l) => l.trim());
   const tail = shown.slice(-12).join('\n');
   if (patterns.some((re) => re.test(tail))) return true;
@@ -857,7 +868,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // Any other picker drawn at the bottom of a hookless agent's screen is a question
       // too (an update offer, a first-run choice): its rules may not know it, and a
       // message typed into it would be lost the same way.
-      const picked = !hooked && !!agent && !gate && pickerAtBottom(tail);
+      const picked = !hooked && !!agent && !gate && pickerAtBottom(tail) && !ownBoxUp(tail);
       const asks = !hooked && !!agent && quiet && ((rules.length > 0 && screenAsks(tail, rules)) || picked);
       // A prompt the hook reports is a free test of the screen rules hookless sessions use
       // (server/audit.ts). Its first moments are skipped: the TUI may not have drawn it yet.

@@ -1,12 +1,13 @@
 import { test, mock } from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, notUp, undrawn, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { loadConfig } from './config.ts';
 import { parsePicker } from './choices.ts';
+import { ownBoxUp } from './agentgate.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
 
 const base: StatusInput = { now: 1000, activity: 900, seen: 900, viewers: 0, idleAfter: 4, hook: null, screenWaiting: false };
@@ -150,6 +151,71 @@ test('muse terminal rules', () => {
     ),
   );
   assert.ok(!screenAsks(['✳ Thinking…', '> '], r));
+});
+
+// A Chief without hooks in a demo (2026-12-25): what it had just been told about a worker's request
+// stood over its input box, and ah offered to approve it. Its Enter would have sent what's in the box.
+const HR = '─'.repeat(64);
+const SAID: Record<string, string[]> = {
+  claude: ['Do you want to proceed?', 'Do you want to make this edit to notes.md?', ' ❯ 1. Yes'],
+  codex: ['Would you like to run the following command?', 'Allow command?'],
+  gemini: ['Requesting permission for:', 'Run this command?'],
+  grok: ['2/4:select  │  Tab:next option', 'Tab:next answer  │  Esc:scrollback'],
+  muse: ['Would you like to allow this network access?'],
+};
+/** Each agent's screen with its input box up: what was said last, and what's typed in it. */
+const AT_REST: Record<string, (said: string[], draft: string) => string[]> = {
+  claude: (said, draft) => [...said, HR, `❯ ${draft}`, HR, '  ⏵⏵ auto mode on (shift+tab to cycle)'],
+  codex: (said, draft) => [...said, HR, `› ${draft || 'Ask Codex to do anything'}`, HR, '  GPT-6.2-Sol default · ~/proj', '  ← for agents · ? for shortcuts'],
+  gemini: (said, draft) => [...said, HR, `> ${draft}`, HR, '? for shortcuts       auto · Gemini 4 Neon · high'],
+  grok: (said, draft) => [...said, `  ╭${'─'.repeat(40)}╮`, `  │ ❯ ${draft}`.padEnd(43) + '│', '  ╰───────── Grok 4.5 (low) · plan ─╯', '  Shift+Tab:mode  │  Ctrl+x:shortcuts'],
+};
+const CODEX_BEFORE_ITS_RULES = (said: string[], draft: string) => [...said, `› ${draft || 'Ask Codex to do anything'}`, '  gpt-6.2-sol high · ~/proj'];
+
+test("a request's words over the agent's own input box are no request", () => {
+  for (const [agent, draw] of [...Object.entries(AT_REST), ['codex', CODEX_BEFORE_ITS_RULES] as const])
+    for (const words of SAID[agent])
+      for (const draft of ['', 'Yes, go on', 'first line\n  second line'])
+        assert.equal(screenAsks(draw(['● web-pages asks for its permission:', `  ${words.trim()}`, '  It is theirs to answer.'], draft).join('\n').split('\n'), rules(agent)), false, `${agent}: ${words} / ${draft}`);
+});
+
+test('a request is still seen: on every recorded screen that has one, under a box that stays, and after a message of yours', () => {
+  const read = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+  const folder = (d: string) => readdirSync(new URL(`./fixtures/${d}`, import.meta.url)).filter((f) => f.endsWith('.txt')).map((f) => `${d}/${f}`);
+  const asking: Array<[string, string]> = [
+    ...folder('permission').filter((f) => !/answered|prompt-/.test(f)).map((f): [string, string] => ['claude', f]),
+    ...[...folder('countdown'), 'gates/trust-claude-1.txt', 'gates/edit-claude-quotes-trust.txt'].map((f): [string, string] => ['claude', f]),
+    // Grok keeps its box ("❯ Build anything") on screen under a plan to approve.
+    ...folder('grok').map((f): [string, string] => ['grok', f]),
+  ];
+  assert.ok(asking.length >= 12, `${asking.length}`);
+  for (const [agent, f] of asking) assert.equal(screenAsks(read(f), rules(agent)), true, f);
+  // Question dialogs have readers of their own (isQuestionDialog, agy's): no box is seen on one.
+  for (const f of folder('question-dialog')) assert.equal(ownBoxUp(read(f)), false, f);
+  // Recorded too: a reply that quotes such words, over the box.
+  for (const f of folder('gates').filter((f) => f.includes('reply-claude-quotes'))) assert.equal(screenAsks(read(f), rules('claude')), false, f);
+  assert.ok(read('grok/plan-approval.txt').some((l) => l.includes('│ ❯ Build anything')));
+
+  // What you said before it is drawn as the box is, between rules.
+  const agy = [HR, '> run it', '  On it.', HR, 'Requesting permission for:', '   echo done > out.txt', 'Run this command?', '> 1. Yes, run command', '  4. No, cancel', '  ↑/↓ Navigate · tab Amend', 'esc to cancel       Gemini 4 Neon · high'];
+  const codex = ['› run it', '• On it', '  Would you like to run the following command?', '  $ make release', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '  Press enter to confirm or esc to cancel'];
+  const muse = ['> run it', 'Would you like to allow this network access?', '  network: api.acme.test:443 https', '  1. Yes, proceed (y)', "> 2. Yes, don't ask again this session (p)", '  4. No, and tell Muse Code what to do differently (esc)'];
+  for (const [agent, screen] of [['gemini', agy], ['codex', codex], ['codex', codex.slice(0, 4)], ['codex', codex.slice(0, -1)], ['muse', muse]] as const) assert.equal(screenAsks([...screen], rules(agent)), true, `${agent}: ${screen.at(-1)}`);
+  for (const lines of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal(screenAsks(lines, rules('gemini')), true);
+});
+
+test('right before the keys go in, the box being back means the request has gone', () => {
+  const box = AT_REST.claude(['● Do you want to proceed?'], 'half a message');
+  const up = ['Bash command', '  ls', 'Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Esc to cancel'];
+  for (const kind of ['screen', 'command', 'tool'] as const) {
+    assert.equal(requestGone({ kind, text: 'Do you want to proceed?' }, box), true, kind);
+    assert.equal(requestGone({ kind, text: 'Do you want to proceed?' }, up), false, kind);
+  }
+  // One read only by its words, with no rows to pick, stays answerable; a hook's has to be a dialog.
+  assert.equal(requestGone({ kind: 'screen', text: 'x' }, ['Allow Codex to run this? (y)es (n)o']), false);
+  assert.equal(requestGone({ kind: 'command', text: 'x' }, ['nothing ah can read']), true);
+  // A screen in front of the agent's prompt is told by its own rules (readGate).
+  assert.equal(requestGone({ kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, box), false);
 });
 
 test('only the last screen lines count', () => {

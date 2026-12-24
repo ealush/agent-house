@@ -88,6 +88,9 @@ Sources, strongest first; each session records which it used (`statusSource`):
    conversation's own counts, never a subagent's or the one that names it.
 2. **Screen rules** (`screen`): per-preset `waitingPatterns` (permission
    prompts, question dialogs, cursor pickers, usage-limit notices).
+   With the agent's own input box up, a request's words above it are the
+   conversation's, not a request: nothing waits, and Approve or a picked row is
+   refused (`not_waiting`) if the box is back by the time its keys would go in.
 3. **Activity** (`activity`): output in the last `idleAfter` seconds (4), or a
    live tool shell below the agent, means working. An agent ah has just started
    is working until it draws something (8 seconds at most): loading isn't idle.
