@@ -58,6 +58,38 @@ struct ReviewIntegrationTests {
         return head
     }
 
+    /// Someone else opens #`pr` on #`after` and puts #`before` on it, in the same GitHub stack.
+    static func slipIn(_ pr: Int, branch: String, after: Int, before: Int) throws -> String {
+        let stateURL = github.appendingPathComponent("state.json")
+        var state = try JSONSerialization.jsonObject(with: Data(contentsOf: stateURL)) as! [String: Any]
+        var prs = state["prs"] as! [[String: Any]]
+        let under = try #require(prs.first { $0["number"] as? Int == after }?["headRefName"] as? String)
+        let clone = dir.appendingPathComponent("else-\(pr)")
+        try git("clone", "-q", "--branch", under, github.appendingPathComponent("orbit-api.git").path, clone.path)
+        try "export const TTL_MS = 30_000;\n".write(to: clone.appendingPathComponent("src/ttl.ts"), atomically: true, encoding: .utf8)
+        try git("-C", clone.path, "add", "-A")
+        try git("-C", clone.path, "commit", "-qm", "Keep the time to live in one place")
+        let head = try git("-C", clone.path, "rev-parse", "HEAD")
+        try git("-C", clone.path, "push", "-q", "origin", "HEAD:\(branch)", "HEAD:refs/pull/\(pr)/head")
+        let at = try #require(prs.firstIndex { $0["number"] as? Int == before })
+        var new = prs[at]
+        new["number"] = pr
+        new["title"] = "Keep the time to live in one place"
+        new["url"] = "https://github.com/orbit/orbit-api/pull/\(pr)"
+        new["headRefName"] = branch
+        new["headRefOid"] = head
+        prs[at]["baseRefName"] = branch
+        prs.append(new)
+        state["prs"] = prs
+        var stacks = state["stacks"] as! [[String: Any]]
+        var order = stacks[0]["prs"] as! [Int]
+        order.insert(pr, at: try #require(order.firstIndex(of: before)))
+        stacks[0]["prs"] = order
+        state["stacks"] = stacks
+        try JSONSerialization.data(withJSONObject: state).write(to: stateURL)
+        return head
+    }
+
     static func ghState(_ pr: Int) throws -> [String: Any]? {
         let state = try JSONSerialization.jsonObject(with: Data(contentsOf: github.appendingPathComponent("state.json"))) as! [String: Any]
         return (state["prs"] as? [[String: Any]])?.first { $0["number"] as? Int == pr }
@@ -112,14 +144,46 @@ struct ReviewIntegrationTests {
         #expect(layer103.gates.contains { !$0.ok }, "a failing check is a closed gate")
         #expect(!layer103.approved)
 
+        // The stack's dialog lists #101 and #102, both reviewed. While it's open someone puts a new
+        // #104 between them, reviewed too: the merge is refused whole, and the dialog shows the new list.
+        _ = try await review.approve(summary.id, pr: 102, head: now102)
+        await model.refresh()
+        let dialog = MergeDialog(.stack, stack: try #require(model.stack))
+        #expect(dialog.lands.map(\.pr) == [101, 102])
+        let github = try Data(contentsOf: Self.github.appendingPathComponent("state.json"))
+        let head104 = try Self.slipIn(104, branch: "cache/ttl", after: 101, before: 102)
+        _ = try await review.sync(summary.id)
+        _ = try await review.addLayers(summary.id, prs: [104])
+        _ = try await poll("#104 in the review", timeout: 30) { () -> ReviewStack? in
+            let synced = try await review.sync(summary.id)
+            return synced.layers.first { $0.pr == 104 }?.current?.headSha == head104 ? synced : nil
+        }
+        _ = try await review.update(summary.id, StackPatch(order: [101, 104, 102, 103]))
+        _ = try await review.approve(summary.id, pr: 104, head: head104)
+        await dialog.merge(with: model, hostHoldsPlan: true)
+        #expect(dialog.changed == "#104 would land too.", "got \(dialog.changed ?? dialog.failure ?? "neither")")
+        #expect(dialog.stack.layers.map(\.pr) == [101, 104, 102, 103] && dialog.result == nil)
+        for pr in 101...104 { #expect(try Self.ghState(pr)?["state"] as? String == "OPEN", "nothing merged: #\(pr)") }
+        // One layer the same way: #102's list, from before #104 came under it.
+        let alone = await model.merge(summary.id, plan: [MergeLanding(pr: 101, head: head101), MergeLanding(pr: 102, head: now102)], hostHoldsPlan: true)
+        guard case .changed("#104 would land too.", _) = alone else { Issue.record("expected a changed stack, got \(alone)"); return }
+        #expect(try Self.ghState(102)?["state"] as? String == "OPEN")
+        // As it was, for what follows.
+        try github.write(to: Self.github.appendingPathComponent("state.json"))
+        _ = try await review.removeLayer(summary.id, pr: 104)
+        _ = try await review.approve(summary.id, pr: 102, approved: false)
+        _ = try await review.sync(summary.id)
+        await model.refresh()
+        #expect(model.stack?.layers.map(\.pr) == [101, 102, 103])
+
         // Merge and next: a stale merge intent for #101 (a head it never had) changes nothing;
         // the head it was reviewed at merges, and the next layer comes up.
         await model.select(101)
-        let stale = await model.merge(expectedHead: String(repeating: "0", count: 40))
+        let stale = await model.merge(summary.id, plan: [MergeLanding(pr: 101, head: String(repeating: "0", count: 40))], hostHoldsPlan: true)
         guard case .changed = stale else { Issue.record("a stale merge intent should stop at the client, got \(stale)"); return }
         #expect(try Self.ghState(101)?["state"] as? String == "OPEN", "nothing merged")
-        let merged = await model.merge(expectedHead: head101)
-        guard case .merged(let next, _, _) = merged else { Issue.record("expected a merge, got \(merged)"); return }
+        let merged = await model.merge(summary.id, plan: [MergeLanding(pr: 101, head: head101)], hostHoldsPlan: true)
+        guard case .merged(let next, _, _, _) = merged else { Issue.record("expected a merge, got \(merged)"); return }
         #expect(next == 102)
         #expect(try Self.ghState(101)?["state"] as? String == "MERGED")
         #expect(model.layer?.pr == 102, "the next layer is up")
@@ -127,7 +191,7 @@ struct ReviewIntegrationTests {
         let retargeted = try await poll("#102 retargeted", timeout: 20) { try await review.stack(summary.id).layers.first { $0.pr == 102 && $0.baseRef == "main" } }
         #expect(retargeted.baseRef == "main")
         // #102 isn't reviewed at its new head: it can't land.
-        let refusedMerge = await model.merge(expectedHead: now102)
+        let refusedMerge = await model.merge(summary.id, plan: [MergeLanding(pr: 102, head: now102)], hostHoldsPlan: true)
         guard case .refused = refusedMerge else { Issue.record("an unreviewed layer should be refused, got \(refusedMerge)"); return }
         #expect(try Self.ghState(102)?["state"] as? String == "OPEN")
     }

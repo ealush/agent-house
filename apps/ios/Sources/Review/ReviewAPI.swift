@@ -79,12 +79,16 @@ struct ReviewAPI: Sendable {
         try await api.call("POST", "\(l(id, pr))/accept", json: ["overrides": Dictionary(uniqueKeysWithValues: overrides.map { (String($0.key), $0.value) })])
     }
     func importThreads(_ id: String, pr: Int) async throws -> ImportedThreads { try await api.call("POST", "\(l(id, pr))/threads") }
-    /// Merge bottom-up to `upTo`. `markReviewed` stays false unless the user explicitly reviewed each layer.
-    func mergeStack(_ id: String, method: String?, markReviewed: Bool, upTo: Int?) async throws -> StackMergeResult {
-        try await api.call("POST", "\(s(id))/merge", json: MergeStackBody(method: method, markReviewed: markReviewed, upTo: upTo))
+    /// Merge exactly `plan`, bottom up: a host that reads it (`reviewMergePlan`) refuses when anything else
+    /// would land (`stack_changed`); older ones go by its last layer. `markReviewed` stays false unless
+    /// the user explicitly reviewed each layer.
+    func mergeStack(_ id: String, method: String?, markReviewed: Bool, plan: [MergeLanding]) async throws -> StackMergeResult {
+        try await api.call("POST", "\(s(id))/merge", json: MergeStackBody(method: method, markReviewed: markReviewed, upTo: plan.last?.pr, plan: plan))
     }
-    func merge(_ id: String, pr: Int, outOfOrder: Bool = false, expectedHead: String? = nil, approveHead: Bool = false) async throws -> LayerMergeResult {
-        try await api.call("POST", "\(l(id, pr))/merge", json: MergeLayerBody(outOfOrder: outOfOrder, expectedHead: expectedHead, approveHead: approveHead ? true : nil))
+    /// Merge one layer, the plan's last; what's before it lands with it. `expectedHead`, for a host that
+    /// doesn't read the plan or for approving that head: a host that does checks it first, and says only that.
+    func merge(_ id: String, pr: Int, expectedHead: String?, approveHead: Bool = false, plan: [MergeLanding]) async throws -> LayerMergeResult {
+        try await api.call("POST", "\(l(id, pr))/merge", json: MergeLayerBody(outOfOrder: false, expectedHead: expectedHead, approveHead: approveHead ? true : nil, plan: plan))
     }
     func closeLayer(_ id: String, pr: Int, comment: String? = nil, removeIfDone: Bool = false) async throws -> CloseLayerResult {
         try await api.call("POST", "\(l(id, pr))/close", json: CloseLayerBody(comment: comment, removeIfDone: removeIfDone))
@@ -215,8 +219,8 @@ private struct CreateBody: Encodable {
     let title: String?
     let from: String?
 }
-private struct MergeStackBody: Encodable { let method: String?; let markReviewed: Bool; let upTo: Int? }
-private struct MergeLayerBody: Encodable { let outOfOrder: Bool; let expectedHead: String?; let approveHead: Bool? }
+private struct MergeStackBody: Encodable { let method: String?; let markReviewed: Bool; let upTo: Int?; let plan: [MergeLanding] }
+private struct MergeLayerBody: Encodable { let outOfOrder: Bool; let expectedHead: String?; let approveHead: Bool?; let plan: [MergeLanding] }
 private struct CloseLayerBody: Encodable { let comment: String?; let removeIfDone: Bool }
 private struct DispatchBody: Encodable { let findingIds: [Int]; let text: String?; let targetUid: String?; let newSession: [String: String]?; let kind: String?; let comment: InlineComment?; let postToGitHub: Bool?; let attachments: [String]? }
 private struct DecisionBody: Encodable {

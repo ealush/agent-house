@@ -102,7 +102,7 @@ struct ReviewHomeView: View {
             starting = true
         }
         .sheet(item: $merging) { stack in
-            StackMergeSheet(model: model, stack: stack) { layer in
+            StackMergeSheet(model: model, stack: stack, hostHoldsPlan: scene.hub?.state(host: nil)?.supports("reviewMergePlan") == true) { layer in
                 scene.openReview(ReviewRoute(stack: stack.id, pr: layer.pr))
             }
         }
@@ -608,7 +608,7 @@ struct StackCockpitView: View {
         // On a phone a layer is its own page, which picks it; here it would only race that one.
         .task(id: route) { await model.open(route, selecting: !scene.narrow) }
         .sheet(isPresented: $mergingStack) {
-            if let stack = model.stack { StackMergeSheet(model: model, stack: stack) }
+            if let stack = model.stack { StackMergeSheet(model: model, stack: stack, hostHoldsPlan: scene.hub?.state(host: nil)?.supports("reviewMergePlan") == true) }
         }
         .sheet(isPresented: $managing) {
             if let stack = model.stack { StackManageSheet(model: model, stack: stack, scene: scene) }
@@ -1338,7 +1338,7 @@ struct LayerView: View {
             }
             // A merge moves on to the next layer; the path follows once the sheet has gone.
             .sheet(item: $mergeRequest, onDismiss: followSelection) { req in
-                MergeLayerSheet(scene: scene, model: model, layer: req.layer, confidence: LayerConfidence(layer: req.layer), approveHead: req.approveHead)
+                MergeLayerSheet(scene: scene, model: model, request: req)
             }
             .sheet(item: $closingLayer, onDismiss: {
                 followSelection()
@@ -2328,7 +2328,7 @@ struct LayerView: View {
         } else if confidence.readyToMerge {
             Button {
                 Haptics.selection()
-                mergeRequest = LayerMergeRequest(layer: layer, approveHead: false)
+                mergeRequest = model.stack.map { LayerMergeRequest(stack: $0, pr: layer.pr, approveHead: false) }
             } label: {
                 // Ink on the green, as ah's light controls carry it: white on it barely read.
                 Label("Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge")
@@ -2392,7 +2392,7 @@ struct LayerView: View {
                     if confidence.onlyNeedsReview {
                         Button("Approve & Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge") {
                             Haptics.selection()
-                            mergeRequest = LayerMergeRequest(layer: layer, approveHead: true)
+                            mergeRequest = model.stack.map { LayerMergeRequest(stack: $0, pr: layer.pr, approveHead: true) }
                         }
                     }
                     if scene.narrow, !MacCheck.on, toAuthor(layer) {
@@ -3036,7 +3036,9 @@ private struct LayerDispatchRequest: Identifiable {
 
 private struct LayerMergeRequest: Identifiable {
     let id = UUID()
-    let layer: Layer
+    /// The stack as it was when you asked.
+    let stack: ReviewStack
+    let pr: Int
     let approveHead: Bool
 }
 
@@ -4061,118 +4063,152 @@ private struct ReviewerChatSheet: View {
     }
 }
 
-/// Merging one layer: exactly what lands, what's known about it, and a fresh check at the
-/// moment you confirm (a head that moved stops it). A merge that goes through closes the sheet
+/// Merging one layer: exactly what lands, what's known about it, and the host's check at the
+/// moment you confirm (anything else landing stops it). A merge that goes through closes the sheet
 /// and says so in a toast; one that doesn't keeps it open, saying why.
 private struct MergeLayerSheet: View {
     let scene: SceneModel
     let model: ReviewModel
-    let layer: Layer
-    let confidence: LayerConfidence
-    var approveHead: Bool = false
+    let pr: Int
+    let approveHead: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
-    @State private var merging = false
-    /// Why the merge didn't go through.
-    @State private var failure: String?
+    @State private var dialog: MergeDialog
+
+    init(scene: SceneModel, model: ReviewModel, request: LayerMergeRequest) {
+        self.scene = scene
+        self.model = model
+        pr = request.pr
+        approveHead = request.approveHead
+        _dialog = State(initialValue: MergeDialog(.layer(request.pr, approving: request.approveHead), stack: request.stack))
+    }
 
     var body: some View {
+        let lands = dialog.lands
         NavigationStack {
             AhForm {
-                AhSection("What lands") {
-                    LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
-                    LabeledContent("Into", value: layer.baseRef)
-                    LabeledContent("Exactly this head", value: String(layer.headSha.prefix(12)))
-                    LabeledContent("Method", value: model.stack?.mergeMethod ?? "merge")
-                }
-                AhSection("What’s known") {
-                    if approveHead {
-                        Label("Approves and merges exact head \(layer.headSha.prefix(12)) into \(layer.baseRef)", systemImage: "checkmark.seal.fill")
-                            .foregroundStyle(theme.done)
-                    } else {
-                        Label(confidence.reviewText, systemImage: "checkmark.seal")
+                MergeChangedNote(dialog: dialog)
+                if let layer = dialog.layer {
+                    AhSection {
+                        ForEach(lands.dropLast()) { under in
+                            LabeledContent("With it", value: "#\(String(under.pr)) \(under.title), at \(under.shownHead.prefix(7))")
+                        }
+                        LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
+                        LabeledContent("Into", value: (lands.first ?? layer).baseRef)
+                        LabeledContent("Exactly this head", value: String(layer.shownHead.prefix(12)))
+                        LabeledContent("Method", value: dialog.stack.mergeMethod)
+                    } header: {
+                        Text("What lands")
+                    } footer: {
+                        if lands.count > 1 { Text("GitHub merges a layer of its stack together with what’s under it.") }
                     }
-                    Label(confidence.checksText, systemImage: confidence.checks == .passing ? "checkmark.circle" : "exclamationmark.triangle")
-                    if confidence.checks == .none { Text("No CI ran on this head. Merging relies on your review alone.").font(.ah(.caption)) }
-                    Label("\(confidence.openFindings) open finding\(confidence.openFindings == 1 ? "" : "s"), \(confidence.blockingFindings) blocking", systemImage: "flag")
+                    known(layer, LayerConfidence(layer: layer))
                 }
-                if let failure {
+                if let failure = dialog.failure {
                     Section {
                         Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited)
                             .accessibilityIdentifier("merge-failure")
                     }
                 }
             }
-            .navigationTitle(approveHead ? "Approve & Merge #\(String(layer.pr))" : "Merge #\(String(layer.pr))")
+            .navigationTitle(approveHead ? "Approve & Merge #\(String(pr))" : "Merge #\(String(pr))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: failure == nil ? .cancel : .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: dialog.failure == nil ? .cancel : .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(merging ? "Merging…" : approveHead ? "Approve & Merge" : "Merge") {
+                    Button(dialog.merging ? "Merging…" : approveHead ? "Approve & Merge" : "Merge") {
                         Haptics.tap()
-                        merging = true
                         Task {
-                            let outcome = await model.merge(expectedHead: layer.headSha, approveHead: approveHead)
-                            if let toast = outcome.toast(pr: layer.pr) {
+                            guard let outcome = await dialog.merge(with: model, hostHoldsPlan: scene.hub?.state(host: nil)?.supports("reviewMergePlan") == true) else { return }
+                            if let toast = outcome.toast(pr: pr) {
                                 Haptics.success()
                                 scene.toast(toast)
                                 dismiss()
                             } else {
                                 Haptics.failure()
-                                failure = outcome.failure
-                                merging = false
                             }
                         }
                     }
-                    .disabled(merging || failure != nil)
+                    .disabled(!dialog.canMerge)
                     .buttonStyle(.glassProminent)
                     .accessibilityIdentifier("merge-layer-confirm")
                 }
             }
         }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(merging)
+        .interactiveDismissDisabled(dialog.merging)
+    }
+
+    private func known(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
+        AhSection("What’s known") {
+            if approveHead {
+                Label("Approves and merges exact head \(layer.shownHead.prefix(12)) into \(layer.baseRef)", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(theme.done)
+            } else {
+                Label(confidence.reviewText, systemImage: "checkmark.seal")
+            }
+            Label(confidence.checksText, systemImage: confidence.checks == .passing ? "checkmark.circle" : "exclamationmark.triangle")
+            if confidence.checks == .none { Text("No CI ran on this head. Merging relies on your review alone.").font(.ah(.caption)) }
+            Label("\(confidence.openFindings) open finding\(confidence.openFindings == 1 ? "" : "s"), \(confidence.blockingFindings) blocking", systemImage: "flag")
+        }
+    }
+}
+
+/// Over a merge dialog's list when the stack changed under it: what's different, and that nothing merged.
+private struct MergeChangedNote: View {
+    let dialog: MergeDialog
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if let changed = dialog.changed {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("The stack changed. Nothing merged.", systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited)
+                    Text(changed).foregroundStyle(theme.text)
+                    Text(dialog.stuck ? "Review it as it is now, then merge it." : "Below is what would land now.").foregroundStyle(theme.muted)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("merge-changed")
+            }
+        }
     }
 }
 
 /// Merging the stack bottom-up: what lands, what holds it (and why), never marking a layer reviewed for you.
 struct StackMergeSheet: View {
     let model: ReviewModel
-    let stack: ReviewStack
+    let hostHoldsPlan: Bool
     /// Open a layer you haven't reviewed (it holds the merge), where the sheet is shown away
     /// from its stack: the list. Without it, the sheet only says so.
     var review: ((Layer) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme.inRow) private var theme
-    @State private var method: String
-    /// How far it goes, where more than one layer could land.
-    @State private var scope: Scope = .all
-    @State private var result: StackMergeResult?
-    @State private var merging = false
+    @State private var dialog: MergeDialog
 
-    enum Scope: Hashable { case next, all }
-
-    init(model: ReviewModel, stack: ReviewStack, review: ((Layer) -> Void)? = nil) {
+    init(model: ReviewModel, stack: ReviewStack, hostHoldsPlan: Bool, review: ((Layer) -> Void)? = nil) {
         self.model = model
-        self.stack = stack
+        self.hostHoldsPlan = hostHoldsPlan
         self.review = review
-        _method = State(initialValue: stack.mergeMethod)
+        _dialog = State(initialValue: MergeDialog(.stack, stack: stack))
     }
 
     var body: some View {
-        let full = StackMergePlan(stack: stack, method: method)
-        let plan = scope == .next ? full.lands.first.map { full.upTo($0.pr) } ?? full : full
+        @Bindable var dialog = dialog
+        let full = dialog.full, plan = dialog.plan, stack = dialog.stack
         NavigationStack {
             AhForm {
+                MergeChangedNote(dialog: dialog)
                 if stack.methods.count > 1 {
-                    Picker("Method", selection: $method) { ForEach(stack.methods, id: \.self) { Text($0.capitalized).tag($0) } }
+                    Picker("Method", selection: $dialog.method) { ForEach(stack.methods, id: \.self) { Text($0.capitalized).tag($0) } }
+                        .disabled(dialog.merging)
                 }
                 if full.lands.count > 1, let next = full.lands.first {
-                    Picker("What lands", selection: $scope) {
-                        Text("Just \(next.name)").tag(Scope.next)
-                        Text("All \(full.lands.count)").tag(Scope.all)
+                    Picker("What lands", selection: $dialog.justNext) {
+                        Text("Just \(next.name)").tag(true)
+                        Text("All \(full.lands.count)").tag(false)
                     }
                     .pickerStyle(.segmented)
+                    .disabled(dialog.merging)
                     .accessibilityIdentifier("merge-scope")
                 }
                 AhSection {
@@ -4192,7 +4228,7 @@ struct StackMergeSheet: View {
                 } header: {
                     Text("Bottom to top, into \(stack.trunk)")
                 } footer: {
-                    if let review, let stop = plan.stop, stop.state == .review, result == nil {
+                    if let review, let stop = plan.stop, stop.state == .review, dialog.result == nil {
                         Button("Review \(stop.layer.name)") {
                             dismiss()
                             review(stop.layer)
@@ -4202,7 +4238,13 @@ struct StackMergeSheet: View {
                         .accessibilityIdentifier("merge-review-first")
                     }
                 }
-                if let result {
+                if let failure = dialog.failure {
+                    Section {
+                        Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited)
+                            .accessibilityIdentifier("merge-failure")
+                    }
+                }
+                if let result = dialog.result {
                     AhSection("Result") {
                         if !result.merged.isEmpty { Text("Merged \(result.merged.map { "#\($0)" }.joined(separator: ", "))") }
                         if let stopped = result.stopped { Text("Stopped at #\(String(stopped.pr)): \(stopped.why)") }
@@ -4214,23 +4256,21 @@ struct StackMergeSheet: View {
             .navigationTitle(plan.lands.isEmpty ? "Nothing can merge yet" : "Merge \(plan.lands.count) layer\(plan.lands.count == 1 ? "" : "s")")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: result == nil ? .cancel : .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: dialog.result == nil ? .cancel : .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(merging ? "Merging…" : "Merge") {
-                        merging = true
+                    Button(dialog.merging ? "Merging…" : "Merge") {
                         Task {
-                            result = await model.mergeStack(stack.id, method: method, upTo: plan.upTo?.pr)
-                            merging = false
-                            if result?.merged.isEmpty == false { Haptics.success() }
+                            await dialog.merge(with: model, hostHoldsPlan: hostHoldsPlan)
+                            if dialog.result?.merged.isEmpty == false { Haptics.success() } else if dialog.changed != nil || dialog.failure != nil { Haptics.failure() }
                         }
                     }
-                    .disabled(plan.lands.isEmpty || merging || result != nil)
+                    .disabled(!dialog.canMerge)
                     .buttonStyle(.glassProminent)
                     .accessibilityIdentifier("merge-confirm")
                 }
             }
         }
-        .interactiveDismissDisabled(merging)
+        .interactiveDismissDisabled(dialog.merging)
     }
 
     private func icon(_ state: StackMergePlan.State) -> String {

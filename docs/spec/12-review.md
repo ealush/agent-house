@@ -201,7 +201,13 @@ A layer merges only at its reviewed head, through GitHub. In a stack on GitHub
 the merge goes through GitHub's stack merge (with the layers under it, all or
 none), a gate checks those layers too, the base gate reads *Lands in
 <trunk>*, and *Needs a restack* means the branch no longer sits on the one
-under it. A merge dialog says what lands and how. A layer's merge that goes through
+under it. A merge dialog says what lands and how, with the layers under it GitHub lands along with it.
+In the app the list a dialog opened with is what it asks for, each pull request at the head shown
+(`plan`, `reviewMergePlan`), whatever the page has learned since. If anything else would land now (one
+added, gone, in another order, or a new commit), nothing merges: the dialog says the stack changed and
+how, shows the new list and asks again, and never sends by itself. A layer with a new commit of its own
+is reviewed first. For a host that doesn't read the list, the app syncs the stack and compares just
+before. A layer's merge that goes through
 closes its dialog (a toast says *Merged #n*, and what needs a restack), so the next
 layer can be seen; one that doesn't keeps the dialog open, saying why. A stack merge GitHub is still
 running is never called failed because its status couldn't be read: only GitHub's word for it is a
