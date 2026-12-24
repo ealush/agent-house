@@ -15265,11 +15265,11 @@ select.space-select {
 :root[data-touch] .ns-agents {
   gap: 8px 2px;
 }
-:root[data-touch] :is(.ns-tile, .ns-set) {
+:root[data-touch] :is(.ns-tile, .ns-set, .ns-trust) {
   position: relative;
   height: 36px;
 }
-:root[data-touch] :is(.ns-tile, .ns-set)::after {
+:root[data-touch] :is(.ns-tile, .ns-set, .ns-trust)::after {
   content: '';
   position: absolute;
   inset: -4px 0;
@@ -15395,6 +15395,32 @@ select.space-select {
 :where(:root:not([data-touch])) .ns-set:hover,
 .ns-set[aria-expanded='true'] {
   background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+/* Its words are the box's target too, no wider than they are. */
+.ns-trust {
+  align-items: center;
+  align-self: flex-start;
+  min-height: 24px;
+  cursor: pointer;
+}
+.ns-trust input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+:root[data-touch] .ns-trust {
+  font-size: var(--type-14);
+}
+:root[data-touch] .ns-trust input {
+  width: 20px;
+  height: 20px;
+}
+/* One of the settings: nearer to them than to the box under it. */
+@media (min-width: 761px) {
+  .ns-screen .ns-trust {
+    margin-top: -12px;
+  }
 }
 .ns-place-menu .picker-name > span:first-child {
   flex: none;
