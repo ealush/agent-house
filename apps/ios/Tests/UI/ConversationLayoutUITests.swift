@@ -517,6 +517,47 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("started-empty")
     }
 
+    /// 42. New session shows every setting there is as a button of its own, over the keyboard too, and a
+    /// changed one says its value. The agents are one row, the picked one first in it.
+    func test42NewSessionShowsEverySetting() throws {
+        if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
+        let new = app.buttons["New Session"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 15), "no New Session button")
+        new.tap()
+        let field = app.textViews["new-session-message"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no box on New Session")
+        let claude = app.buttons["Claude Code"].firstMatch, codex = app.buttons["Codex"].firstMatch
+        XCTAssertTrue(claude.waitForExistence(timeout: 10), "no Claude Code to start")
+        // On a phone and on a whole iPad every agent is in sight, none off the side.
+        for agent in [claude, codex, app.buttons["Shell"].firstMatch] {
+            XCTAssertTrue(agent.exists && agent.isHittable, "\(agent) isn't in sight")
+            XCTAssertGreaterThanOrEqual(agent.frame.minX, window.minX)
+            XCTAssertLessThanOrEqual(agent.frame.maxX, window.maxX)
+        }
+        claude.tap()
+        func setting(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
+        func inSight(_ when: String) {
+            XCTAssertTrue(claude.isHittable && claude.isSelected, "the picked agent isn't in sight \(when)")
+            for name in ["Folder, ", "Model, ", "Effort, ", "Permissions, ", "More settings"] {
+                let button = setting(name)
+                XCTAssertTrue(button.exists && button.isHittable, "\(name) isn't in sight \(when)")
+                XCTAssertLessThan(button.frame.maxY, field.frame.minY + 1, "\(name) isn't over the box \(when)")
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.6)
+        inSight("at rest")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard after tapping the box")
+        Thread.sleep(forTimeInterval: 1)
+        inSight("over the keyboard")
+        setting("Effort, ").tap()
+        let high = app.buttons["High"].firstMatch
+        XCTAssertTrue(high.waitForExistence(timeout: 5), "no High effort to pick, one tap from the page")
+        high.tap()
+        XCTAssertTrue(app.buttons["Effort, High"].firstMatch.waitForExistence(timeout: 5), "the changed effort doesn't say its value")
+        keep("settings")
+    }
+
     /// 24. A block swiped right to quote it follows the finger the whole way: drawn where the drag
     /// has it while the finger is down (the probe reads where it was drawn, not where it was asked
     /// to be), not still until it springs back at the end, while the rest of the message stays; let

@@ -484,3 +484,18 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   most"). A switch the job can't start without is never behind it.
 - **Start is under the thumb** on a phone: a capsule across the foot, with what's still missing said
   over it. Elsewhere it's the sheet's own bar button.
+
+## DS-17 · The app's New Session: every setting at a glance — shipped
+
+- **Every setting is on the page**, a capsule of its own and one tap from its menu: model, effort,
+  permissions, Space, supervision, More. They wrap onto lines, never behind one control. At the agent's
+  default a capsule says what it sets; changed, its value.
+- **One group on the box**, in the thumb's reach: the agents, "in" the folder ("on" the machine), the
+  settings. It moves up with the box, so all of it is in sight over the keyboard; at the largest text it scrolls.
+- **Every agent is in sight**, a dense list that wraps, 36 high and 44 to a finger. The picked one is filled with
+  ink's tint; its name isn't said again under it. Where the list would push something off the page (an iPad's
+  narrow window over the keyboard, a small phone, the largest text) it's one line that scrolls sideways, the picked
+  one leading: neither it nor a setting is ever the one that's hidden.
+- **What you choose here is a button you can see**: an edge round each agent and round the folder.
+- **It explains only a problem**, or a folder it will make. While it's chosen, the folder isn't in the
+  title as well.
