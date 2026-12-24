@@ -97,6 +97,11 @@ private final class ScriptedReviewHost: HTTPTransport, @unchecked Sendable {
                 return ok(try JSONEncoder().encode(PRDescription(body: "About \(pr)", url: "")))
             case "summary":
                 return ok(Data(#"{"started":false,"reason":"no subscription"}"#.utf8))
+            case "threads":
+                if failing.contains(pr) {
+                    return (Data(#"{"error":"GitHub had trouble answering (HTTP 502)"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 502, httpVersion: nil, headerFields: nil)!)
+                }
+                return ok(Data(#"{"added":\#(slow.contains(pr) ? 2 : 0)}"#.utf8))
             default:
                 break
             }
@@ -338,6 +343,27 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     await model.open(ReviewRoute(stack: "gone", pr: nil))
     #expect(model.stack == nil)
     #expect(model.error == "Your host doesn’t have this review any more. It may have been deleted.", "not the host's own “stack not found”")
+}
+
+@MainActor
+@Test func gitHubsCommentsThatCouldntBeReadAreNeverNoneNew() async {
+    let model = reviewModel(ScriptedReviewHost(slow: [2], failing: [1]))
+    await model.open(ReviewRoute(stack: "s1", pr: 1))
+    let failed = await model.importThreads()
+    #expect(failed.words == "Couldn’t read GitHub’s comments: GitHub had trouble answering (HTTP 502)")
+    #expect(failed.failed)
+    #expect(!model.loading.contains("threads"))
+    await model.select(2)
+    let some = await model.importThreads()
+    #expect(some.words == "Imported 2" && !some.failed)
+}
+
+@MainActor
+@Test func gitHubsCommentsWithNothingNewSaySo() async {
+    let model = reviewModel(ScriptedReviewHost())
+    await model.open(ReviewRoute(stack: "s1", pr: 1))
+    let none = await model.importThreads()
+    #expect(none.words == "No new threads" && !none.failed)
 }
 
 @MainActor
