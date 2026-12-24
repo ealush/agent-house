@@ -331,7 +331,8 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
     const r = byDay.get(d);
     return { day: d, value: r ? total(r) : 0, row: r ?? null };
   });
-  const max = Math.max(1, ...series.map((s) => s.value));
+  const most = Math.max(0, ...series.map((s) => s.value));
+  const max = most || 1;
   // Drawn at the size it's shown at, so its bars are as thick and as tall on every screen.
   const box = useRef<HTMLElement>(null);
   const [W, setW] = useState(920);
@@ -366,16 +367,18 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
       <figcaption className={`usage-tip ${W < 600 ? 'two' : ''}`} aria-hidden>
         {hover === null ? null : W < 600 ? say(shown).split(' · in ').map((x, i) => <span key={i}>{i ? `in ${x}` : x}</span>) : say(shown)}
       </figcaption>
-      <span className="usage-top" aria-hidden>
-        {short(max)}
-      </span>
+      {most > 0 && (
+        <span className="usage-top" aria-hidden>
+          {short(most)}
+        </span>
+      )}
       {/* A slider over the days, as the app's chart scrubs: a finger drawn across it, or the arrow keys. */}
       <svg
         viewBox={`0 0 ${W} ${H}`}
         height={H}
         role="slider"
         tabIndex={0}
-        aria-label={`Tokens per day, last ${days} days; the most was ${short(max)}`}
+        aria-label={`Tokens per day, last ${days} days; ${most ? `the most was ${short(most)}` : 'nothing recorded'}`}
         aria-valuemin={0}
         aria-valuemax={days - 1}
         aria-valuenow={read}

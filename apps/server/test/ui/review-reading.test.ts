@@ -542,9 +542,12 @@ test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, a
   // Kept for this head while the tab lives.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await seen(1).waitFor({ timeout: 20_000 });
-  // The Files menu: by folder, with what you've viewed; picking one brings its header up.
+  // The Files menu: in the diff's order, with what you've viewed; picking one brings its header up.
   await diff.getByRole('button', { name: 'Files' }).click();
   const menu = page.getByRole('menu', { name: 'Files' });
+  await menu.waitFor();
+  const inDiff = await diff.locator('section[data-path]').evaluateAll((all) => all.map((el) => el.getAttribute('data-path')));
+  assert.deepEqual(await menu.getByRole('menuitem').locator('.grow').allTextContents(), inDiff, 'the menu goes down as the diff does');
   await menu.getByRole('menuitem', { name: /big\.ts/ }).click();
   await until(async () => diff.locator('section[data-path="big.ts"] .diff-file').evaluate((el) => el === document.activeElement), 10_000, "big.ts's header has focus");
   // A new revision: nothing of it has been viewed yet.

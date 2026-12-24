@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { devices } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { contrast } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
@@ -237,6 +238,28 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   // The top layer is at the top.
   await layers.nth(0).getByRole('button').click();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("phone: the dot between two of a stack's facts goes with the line's break, never left at its end or its start", { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}`);
+  await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, github: { ...CONTEXT.github, author: { login: 'robin', avatar: null, bot: false } } } }));
+  await page.reload();
+  const facts = page.getByRole('region', { name: 'About this stack' }).locator('.ctx-meta');
+  await facts.getByText('started it').waitFor({ timeout: 20_000 });
+  const lines = await facts.evaluate((p) => {
+    const edge = p.getBoundingClientRect().left;
+    const all = [...p.children].filter((el) => !el.matches('.avatar, .btn')).map((el) => ({ says: el.textContent!.trim(), top: Math.round(el.getBoundingClientRect().top), left: Math.round(el.getBoundingClientRect().left - edge), dot: getComputedStyle(el, '::before').content.includes('·') }));
+    return { all, cut: /^inset\((\S+ ){3}0px\)$/.test(getComputedStyle(p).clipPath) };
+  });
+  assert.equal(lines.all.some((x) => x.says === '·'), false, 'a dot is never a thing of its own that a line can end on');
+  const wrapped = lines.all.filter((x, i) => i > 0 && x.top > lines.all[i - 1].top + 8);
+  assert.ok(wrapped.length > 0, `they take more than a line here: ${JSON.stringify(lines.all)}`);
+  for (const x of wrapped) assert.equal(x.left, 0, `${x.says} starts its line at the edge`);
+  assert.ok(lines.cut, "a dot before a line's first is past the edge, and cut there");
+  assert.equal(lines.all.filter((x) => x.dot).length, 2, 'both have their dot');
+  if (shots) await page.screenshot({ path: join(shots, 'phone-stack-about.png') });
   assert.deepEqual(errors, []);
   await ctx.close();
 });
