@@ -151,8 +151,8 @@ private actor Counter {
      "models":[{"id":"opus","name":"Opus 5.5","efforts":["low","medium","high","max"]},{"id":"haiku","name":"Haiku 5.5","efforts":["low","medium"]},{"id":"sonnet","name":"Sonnet 5.5"}],
      "effort":{"levels":["low","medium","high"]}}
     """#.utf8))
-    var memory = LaunchState.remembering(nil, mode: "default", model: "opus", effort: "max", trust: nil)
-    memory = LaunchState.remembering(memory, mode: "default", model: "sonnet", effort: nil, trust: nil)
+    var memory = LaunchState.remembering(nil, mode: "default", model: "opus", effort: "max")
+    memory = LaunchState.remembering(memory, mode: "default", model: "sonnet", effort: nil)
     #expect(memory.efforts == ["opus": "max", "sonnet": "default"])
     #expect(LaunchState.remembered(memory, preset: preset) == ("default", "sonnet", nil), "the last start comes back, Default effort included")
 
@@ -165,6 +165,30 @@ private actor Counter {
     let legacy = DevicePreferences.LaunchMemory(mode: "default", model: "opus", effort: "high")
     #expect(legacy.effortsByModel == ["opus": "high"], "rows from before per-model memory keep their one effort")
     #expect(LaunchState.remembered(legacy, preset: preset) == ("default", "opus", "high"))
+}
+
+/// "Trust the folder automatically" is on until you turn it off, for that agent. What the older switch
+/// left behind, a false written by every start that never touched it, turns nothing off.
+@Test func theFolderIsTrustedUntilYouTurnItOff() throws {
+    #expect(LaunchState.trusts(nil), "an agent never started")
+    let older = try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"launchMemory":{"claude":{"mode":"plan","model":"opus","effort":"high","trust":false}}}"#.utf8))
+    #expect(older.launchMemory["claude"]?.model == "opus", "the rest of the older row still counts")
+    #expect(LaunchState.trusts(older.launchMemory["claude"]), "an old false is no choice")
+
+    var preferences = older
+    preferences.launchMemory["claude"] = LaunchState.trusting(preferences.launchMemory["claude"], false)
+    // Kept through a start and the app's own next one; another agent's stays on.
+    preferences.launchMemory["claude"] = LaunchState.remembering(preferences.launchMemory["claude"], mode: "default", model: "sonnet", effort: nil)
+    let again = try JSONDecoder().decode(DevicePreferences.self, from: JSONEncoder().encode(preferences))
+    #expect(!LaunchState.trusts(again.launchMemory["claude"]), "turned off, it stays off")
+    #expect(again.launchMemory["claude"]?.model == "sonnet")
+    #expect(LaunchState.trusts(again.launchMemory["codex"]))
+    #expect(LaunchState.trusts(LaunchState.trusting(again.launchMemory["claude"], true)), "and on again")
+
+    // Turned off before the agent was ever started: the rest opens at the agent's own defaults.
+    let preset = try JSONDecoder().decode(PresetDTO.self, from: Data(#"{"id":"claude","name":"Claude Code","command":"claude","available":true,"defaultModel":"opus","defaultEffort":"medium","models":[{"id":"opus","name":"Opus 5.5","efforts":["low","medium"]}]}"#.utf8))
+    let untouched = LaunchState.remembered(LaunchState.trusting(nil, false), preset: preset)
+    #expect(untouched == LaunchState.remembered(nil, preset: preset))
 }
 
 @Test func sidebarBlockOrderIsKeptPerGrouping() throws {

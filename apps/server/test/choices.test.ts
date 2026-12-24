@@ -490,7 +490,7 @@ test('a hook stuck on "waiting" over a screen with no prompt does not hold "need
     await until(async () => {
       const w = await window();
       return w && w.status !== 'waiting' && w.statusSource === 'hook';
-    }, 10000, 'stale waiting dropped once the screen is quiet with no picker');
+    }, 10000, 'stale waiting dropped once its input box is back');
   } finally {
     await cleanup(ah);
   }

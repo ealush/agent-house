@@ -6,6 +6,8 @@ import SwiftUI
 struct AskSummaryView: View {
     let parts: AskParts
     var showTerminalText = true
+    /// To the session's terminal, for a request that isn't whole here.
+    var terminal: (() -> Void)?
     @Environment(\.theme) private var theme
     @State private var showRaw = false
 
@@ -19,9 +21,12 @@ struct AskSummaryView: View {
             if let description = parts.description {
                 AskWords.text(description, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.text2)
             }
+            if parts.cut { CutNote(unread: parts.unread, terminal: terminal) }
             // Last, right above the answers: what "Yes" runs.
             if let command = parts.command {
-                CodeBlockView(code: "$ \(command)", tone: .command)
+                CodeBlockView(code: "$ \(command)", tone: .command, whole: true)
+            } else if let approves = parts.approves {
+                CodeBlockView(code: approves, tone: .command, whole: true)
             }
             if !parts.review.isEmpty {
                 ReviewList(items: parts.review)
@@ -35,6 +40,29 @@ struct AskSummaryView: View {
                 }
                 .font(.ah(.caption))
                 .foregroundStyle(theme.muted)
+            }
+        }
+    }
+}
+
+/// Said over a request whose beginning isn't on its screen, with the way to where it is.
+private struct CutNote: View {
+    let unread: Bool
+    let terminal: (() -> Void)?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(unread ? "What it asks can’t be read from here. Read it in the terminal before you answer." : "Part of this may be missing. Read it in the terminal before you answer.")
+                .font(.ah(.callout)).foregroundStyle(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if let terminal {
+                Button(action: terminal) {
+                    Label("Open Terminal", systemImage: "apple.terminal").font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                        .frame(minHeight: MacCheck.on ? 28 : 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .ahHover()
             }
         }
     }
@@ -73,7 +101,19 @@ struct AskTarget {
         return gate.takes()
     }
 
-    /// True once the host took it.
+    /// The answer on its way to this request, from here or anywhere else in the app.
+    var answering: String? { hub.answering(row) }
+
+    /// Sends an answer and says how it went, when there's something to say. True once the host took it.
+    @discardableResult
+    private func give(_ what: String, _ choice: String, last: Bool = true, _ send: () async throws -> Void) async -> Bool {
+        gate?.answered()
+        let outcome = await hub.answer(row.key, choice, prompt: row.dto.askId, last: last, send: send)
+        if let said = outcome.said(what) { notify(said.text, said.failed) }
+        return outcome == .taken
+    }
+
+    /// What goes to a screen in front of the prompt, which may ask on: true once the host took it.
     @discardableResult
     private func run(_ what: String, _ body: () async throws -> Void) async -> Bool {
         gate?.answered()
@@ -83,7 +123,10 @@ struct AskTarget {
             return true
         } catch APIError.promptChanged {
             hub.resync()
-            notify(SessionModel.askChanged, false)
+            notify(AnswerOutcome.changedWords, false)
+        } catch APIError.notWaiting {
+            hub.resync()
+            notify(AnswerOutcome.overWords, false)
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", true)
         }
@@ -95,11 +138,13 @@ struct AskTarget {
 
     /// Only for an answerable permission prompt; the host re-checks it's this one still showing.
     func answer(approve: Bool) async {
-        await run(approve ? "approve" : "deny") { try await api.answer(row.uid, approve: approve, prompt: row.dto.askId) }
+        let choice = approve ? "approve" : "deny"
+        await give(choice, choice) { try await api.answer(row.uid, approve: approve, prompt: row.dto.askId) }
     }
 
-    func choose(_ option: AskDTO.ScreenOption) async {
-        await run("answer") { _ = try await api.choose(row.uid, key: option.key, prompt: row.dto.askId) }
+    /// True once the host took it.
+    func choose(_ option: AskDTO.ScreenOption) async -> Bool {
+        await give("answer", option.key) { _ = try await api.choose(row.uid, key: option.key, prompt: row.dto.askId) }
     }
 
     /// What the screen in front of the prompt asks to have typed. True once the host took it.
@@ -117,16 +162,18 @@ struct AskTarget {
     }
 
     func answerQuestions(_ answers: [QuestionAnswer]) async -> Bool {
-        await run("answer") { try await api.answerQuestions(row.uid, answers, prompt: row.dto.askId) }
+        await give("answer", "questions") { try await api.answerQuestions(row.uid, answers, prompt: row.dto.askId) }
     }
 
     func answerDialog(question: String, answer: QuestionAnswer) async -> Bool {
-        await run("answer") { try await api.answerQuestion(row.uid, question: question, answer: answer, prompt: row.dto.askId) }
+        // A dialog asked a question at a time goes on to the next.
+        let last = row.dto.ask?.dialog.map { $0.answered + 1 >= $0.total } ?? true
+        return await give("answer", "question", last: last) { try await api.answerQuestion(row.uid, question: question, answer: answer, prompt: row.dto.askId) }
     }
 
     /// "Chat about this": no answer; the conversation goes on in words.
     func chatAbout(question: String?) async -> Bool {
-        await run("open the chat") { try await api.chatAboutQuestions(row.uid, question: question, prompt: row.dto.askId) }
+        await give("open the chat", "chat") { try await api.chatAboutQuestions(row.uid, question: question, prompt: row.dto.askId) }
     }
 }
 
@@ -214,7 +261,7 @@ struct AskPanelView: View {
                     // A question speaks for itself: its form starts with it.
                     // With a command, nothing comes between it and the answers: the terminal's own text is
                     // in the terminal, under More ways to answer.
-                    if questions.isEmpty && dialog == nil { AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil) }
+                    if questions.isEmpty && dialog == nil { AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil, terminal: onUseTerminal) }
                 }
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })
@@ -535,14 +582,18 @@ struct ApproveDenyView: View {
     @Environment(\.theme) private var theme
     @State private var cursor = RowCursor()
 
+    /// The answer on its way, from these buttons or the same request's somewhere else.
+    private var sent: String? { cursor.sent ?? target.answering }
+
     var body: some View {
+        let sent = sent
         HStack(spacing: AnswerLayout.apart) {
             if target.row.dto.answerable {
                 Button {
                     answer(true)
                 } label: {
                     HStack(spacing: 8) {
-                        Label("Approve", systemImage: "checkmark")
+                        AnswerLabel("Approve", symbol: "checkmark", sending: sent == "approve", ink: theme.accentInk)
                         if let chord = hints?.approve { AnswerKeys(chord: chord) }
                     }
                     .fontWeight(.semibold)
@@ -553,7 +604,7 @@ struct ApproveDenyView: View {
                     answer(false)
                 } label: {
                     HStack(spacing: 8) {
-                        Label("Deny", systemImage: "xmark")
+                        AnswerLabel("Deny", symbol: "xmark", sending: sent == "deny", ink: theme.text)
                         if let chord = hints?.deny { AnswerKeys(chord: chord) }
                     }
                     .frame(maxWidth: compact || MacCheck.on ? nil : .infinity)
@@ -564,7 +615,7 @@ struct ApproveDenyView: View {
             }
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)
-        .disabled(cursor.sent != nil)
+        .disabled(sent != nil)
         .background(KeyHandler(keys: keys) { [cursor, target, onReply, leave] key in Self.key(key, cursor: cursor, target: target, onReply: onReply, leave: leave) })
     }
 
@@ -597,6 +648,32 @@ struct ApproveDenyView: View {
             cursor.index = nil
             cursor.sent = nil
         }
+    }
+}
+
+/// Approve's or Deny's words behind its mark, whose place a spinner takes while it's on its way.
+private struct AnswerLabel: View {
+    let title: String
+    let symbol: String
+    let sending: Bool
+    let ink: Color
+
+    init(_ title: String, symbol: String, sending: Bool, ink: Color) {
+        self.title = title
+        self.symbol = symbol
+        self.sending = sending
+        self.ink = ink
+    }
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol)
+                .opacity(sending ? 0 : 1)
+                .overlay { if sending { ProgressView().controlSize(.mini).tint(ink).accessibilityHidden(true) } }
+        }
+        .accessibilityValue(sending ? "Sending" : "")
     }
 }
 
@@ -675,7 +752,11 @@ private struct ScreenChoicesView: View {
         return 0
     }
 
+    /// The answer on its way, from these rows or the same request's somewhere else.
+    private var sent: String? { cursor.sent ?? target.answering }
+
     var body: some View {
+        let sent = sent
         VStack(alignment: .leading, spacing: AnswerLayout.apart) {
             ForEach(Array(options.enumerated()), id: \.element.key) { index, option in
                 Button {
@@ -686,22 +767,15 @@ private struct ScreenChoicesView: View {
                         description: option.description,
                         key: showsKeys ? (option.key.hasPrefix("nav:") ? "\(index + 1)" : option.key.uppercased()) : nil,
                         primary: index == primary,
-                        sending: cursor.sent == option.key
+                        sending: sent == option.key
                     )
                 }
                 .buttonStyle(AnswerStyle(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index))
-                .disabled(cursor.sent != nil)
+                .disabled(sent != nil)
             }
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)
         .background(KeyHandler(keys: keys) { [cursor, options, target, leave] key in Self.key(key, cursor: cursor, options: options, target: target, leave: leave) })
-        .task(id: cursor.sent) {
-            // The same prompt still up a while later: the key didn't take; allow another try.
-            guard cursor.sent != nil else { return }
-            try? await Task.sleep(for: .seconds(4))
-            cursor.index = nil
-            cursor.sent = nil
-        }
     }
 
     private static func key(_ key: AskKey, cursor: RowCursor, options: [AskDTO.ScreenOption], target: AskTarget, leave: () -> Void) -> Bool {
@@ -728,7 +802,13 @@ private struct ScreenChoicesView: View {
         guard cursor.sent == nil else { return }
         cursor.sent = option.key
         Haptics.selection()
-        Task { await target.choose(option) }
+        Task {
+            // From a host that doesn't say which request it is, the same one still up a while later
+            // means the key didn't take: another try then.
+            if await target.choose(option), target.row.dto.askId == nil { try? await Task.sleep(for: .seconds(4)) }
+            cursor.index = nil
+            cursor.sent = nil
+        }
     }
 }
 
@@ -910,12 +990,14 @@ struct QuestionFormView: View {
                             .buttonStyle(AnswerStyle(look: model.form.complete ? .filled : .waiting, ring: keys.focused && model.cursor == .submit, centered: true))
                             .disabled(!model.form.complete || model.phase == .sending)
                             // ⌘Return, from a typed answer too, is a key: held back as the card's
-                            // others are (`AnswerGate`).
+                            // others are (`AnswerGate`). It has no size: hidden from accessibility, a
+                            // second Answer over the middle of this one was still found there.
                             .background {
                                 Button("Answer") { keys.press(.submit) }
                                     .keyboardShortcut(.return, modifiers: .command)
                                     .disabled(!model.form.complete || model.phase == .sending)
                                     .opacity(0)
+                                    .frame(width: 0, height: 0)
                                     .allowsHitTesting(false)
                                     .accessibilityHidden(true)
                             }

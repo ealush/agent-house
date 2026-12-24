@@ -51,7 +51,7 @@ struct SpaceMenu: View {
 
     var body: some View {
         Menu {
-            Section(displayPath ?? project.name) {
+            MenuSection(displayPath ?? project.name) {
                 ForEach(tools) { tool in
                     Button(tool.label, systemImage: tool.symbol) { scene.sheet = .spacePortal(project, tool) }
                         .accessibilityIdentifier("space-menu-\(tool.rawValue)")
@@ -139,7 +139,7 @@ struct SpaceChiefStrip: View {
     let hub: HubStore
     let project: InboxProject
     let portal: SpacePortalModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @Environment(\.inboxCards) private var cards
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
@@ -347,7 +347,7 @@ struct SpaceNotesContent: View {
                 .listRowBackground(Color.clear)
             }
         } else {
-            Section {
+            AhSection {
                 ForEach(notes) { note in
                     HStack(spacing: 8) {
                         NoteRowView(note: note, dense: false, showsProject: false) { scene.open(note.key) }
@@ -497,7 +497,7 @@ struct SpaceFilesContent: View {
     @State private var sharing: URL?
     @State private var newFolder: String?
     @State private var importing = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -516,7 +516,7 @@ struct SpaceFilesContent: View {
     var body: some View {
         Group {
             if let rootPath = spacePath ?? contextPath {
-                Section {
+                AhSection {
                     quickJumps(rootPath)
                         .ahRow()
                     if let error = model?.error {
@@ -532,7 +532,7 @@ struct SpaceFilesContent: View {
                                 .listRowBackground(Color.clear)
                         }
                     } else {
-                        Section {
+                        AhSection {
                             ForEach(listing.entries, id: \.name) { entry in
                                 fileRow(entry)
                             }
@@ -863,7 +863,7 @@ struct SpaceTasksContent: View {
     @State private var newPriority = 2
     @State private var newAssignee = ""
     @State private var adding = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -875,7 +875,7 @@ struct SpaceTasksContent: View {
             if let error = portal.taskError {
                 Section { Banner(text: error, tone: .error) }
             }
-            Section {
+            AhSection {
                 HStack(spacing: 8) {
                     TextField("New task in \(project.name)…", text: $newTitle)
                         .submitLabel(.done)
@@ -926,7 +926,7 @@ struct SpaceTasksContent: View {
                     .listRowBackground(Color.clear)
                 }
             } else {
-                Section {
+                AhSection {
                     ForEach(portal.tasks) { task in
                         taskRow(task)
                     }
@@ -1091,7 +1091,9 @@ struct SpaceMemoryContent: View {
     @State private var drafts: [String: String] = [:]
     @State private var newFile = ""
     @State private var pendingDeleteFile: String?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -1104,7 +1106,7 @@ struct SpaceMemoryContent: View {
                 if let error = model.error {
                     Section { Banner(text: error, tone: .error) }
                 }
-                Section {
+                AhSection {
                     TextEditor(text: Binding(get: { model.preferences }, set: { model.preferences = $0 }))
                         .font(.ahMono(.callout))
                         .frame(minHeight: 140)
@@ -1121,10 +1123,10 @@ struct SpaceMemoryContent: View {
                     if let ctx = space?.contextPath, ctx != space?.path {
                         Text("Stored in Space-owned context (\(ctx)) so your repository stays clean.")
                             .font(.ah(.caption))
-                            .foregroundStyle(theme.muted)
+                            .foregroundStyle(page.muted)
                     }
                 }
-                Section {
+                AhSection {
                     if let files = model.memory {
                         ForEach(files) { file in
                             memoryRow(file, model)
@@ -1277,14 +1279,14 @@ struct StartChiefSheet: View {
             Form {
                 if let error { Banner(text: error, tone: .error).formBanner() }
                 if let machines {
-                    Section {
+                    AhSection {
                         MachineField(machines: machines, selected: machine) { machine = $0 }
                             .accessibilityIdentifier("chief-machine")
                     } footer: {
                         if let line = machineProblem ?? there?.problem { Text(line) }
                     }
                 }
-                Section {
+                AhSection {
                     Picker("Agent", selection: $presetID) {
                         ForEach(presets, id: \.id) { preset in
                             Text(preset.name).tag(preset.id)
@@ -1302,7 +1304,7 @@ struct StartChiefSheet: View {
                     }
                 }
 
-                Section {
+                AhSection {
                     Toggle("Scoped to \(project.name)", isOn: $scopedToSpace)
                     if !unmanaged.isEmpty {
                         Toggle("Adopt \(unmanaged.count) unmanaged \(unmanaged.count == 1 ? "session" : "sessions")", isOn: $adoptUnmanaged)
@@ -1315,7 +1317,7 @@ struct StartChiefSheet: View {
                          : "Host-wide Chief: can supervise sessions across any Space on \(project.host).")
                 }
 
-                Section {
+                AhSection {
                     TextEditor(text: $customInstructions)
                         .font(.ah(.callout))
                         .frame(minHeight: 100)
@@ -1451,7 +1453,9 @@ private struct SpaceContextSheet: View {
     let api: APIClient
     let spaceName: String
     let portal: SpacePortalModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
 
     var body: some View {
         NavigationStack {
@@ -1473,7 +1477,7 @@ private struct SpaceContextSheet: View {
                         if let error = portal.contextError {
                             Section { Banner(text: error, tone: .error) }
                         }
-                        Section {
+                        AhSection {
                             LabeledContent("Context Dir") {
                                 Text(ctx.contextPath)
                                     .font(.ahMono(.caption))
@@ -1511,9 +1515,9 @@ private struct SpaceContextSheet: View {
                         } footer: {
                             Text("Harnesses launched in \(spaceName) receive this context via AH_SPACE_CONTEXT_FILE, CLI flags, MCP tools, and SessionStart hooks.")
                                 .font(.ah(.caption))
-                                .foregroundStyle(theme.muted)
+                                .foregroundStyle(page.muted)
                         }
-                        Section {
+                        AhSection {
                             ScrollView(.horizontal, showsIndicators: true) {
                                 Text(ctx.markdown)
                                     .font(.ahMono(.caption))

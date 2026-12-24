@@ -67,7 +67,7 @@ struct SceneSheet: View {
 struct NewSessionSheet: View {
     let scene: SceneModel
     let context: SceneModel.NewSessionContext
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var host: String?
     /// The joined machine it starts on, by id (docs/spec/20-one-house.md); nil: the host itself.
     @State private var machine: String?
@@ -92,8 +92,6 @@ struct NewSessionSheet: View {
     @State private var effort: String?
     /// The effort picked with each model while this sheet is open, by "preset|model".
     @State private var picked: [String: String] = [:]
-    /// "Skip startup confirmations": the host answers the agent's folder-trust prompt.
-    @State private var trust = false
     @State private var label = ""
     /// "Other model version", for agents that take any model id.
     @State private var customModel = ""
@@ -122,13 +120,18 @@ struct NewSessionSheet: View {
         return all.sorted { a, b in (recent.firstIndex(of: a.id) ?? 99, a.isShell ? 1 : 0) < (recent.firstIndex(of: b.id) ?? 99, b.isShell ? 1 : 0) }
     }
     private var preset: PresetDTO? { presets.first { $0.id == presetID } }
+    /// "Trust the folder automatically", the picked agent's own.
+    private var trust: Binding<Bool> {
+        Binding(get: { LaunchState.trusts(scene.app.preferences.launchMemory[presetID]) },
+                set: { scene.app.preferences.launchMemory[presetID] = LaunchState.trusting(scene.app.preferences.launchMemory[presetID], $0) })
+    }
 
     var body: some View {
         NavigationStack {
             AhForm {
                 if let error { Banner(text: error, tone: .error) }
                 if let machines {
-                    Section {
+                    AhSection {
                         MachineField(machines: machines, selected: machine) { choose(machine: $0) }
                             .accessibilityIdentifier("new-session-machine")
                     } footer: {
@@ -157,7 +160,7 @@ struct NewSessionSheet: View {
                         }
                     }
                 }
-                Section("Agent") {
+                AhSection("Agent") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(presets, id: \.id) { p in
@@ -181,7 +184,7 @@ struct NewSessionSheet: View {
                         }
                     }
                 }
-                Section {
+                AhSection {
                     HStack(spacing: 10) {
                         Image(systemName: dirState == .new ? "folder.badge.plus" : "folder").foregroundStyle(theme.mark)
                         if editingFolder || cwd.isEmpty {
@@ -250,15 +253,15 @@ struct NewSessionSheet: View {
                     Text("Where")
                 }
                 if let preset, !preset.isShell, LaunchOptionRows.offersChoices(preset) || preset.trust != nil {
-                    Section("How") {
+                    AhSection("How") {
                         if LaunchOptionRows.offersChoices(preset) {
                             LaunchOptionRows(preset: preset, mode: $mode, model: $model, customModel: $customModel, effort: $effort)
                         }
                         if preset.trust != nil {
-                            Toggle(isOn: $trust) {
+                            Toggle(isOn: trust) {
                                 Label {
-                                    Text("Skip startup confirmations")
-                                    Text("When \(preset.name) asks whether to trust a new folder, Agent House says yes for you.")
+                                    Text(TrustFolderToggle.name)
+                                    Text(TrustFolderToggle.detail(preset.name))
                                 } icon: {
                                     Image(systemName: "checkmark.shield")
                                 }
@@ -276,7 +279,7 @@ struct NewSessionSheet: View {
                         Label("\(file.name) attached", systemImage: "doc.text").font(.ah(.callout)).foregroundStyle(theme.muted)
                     }
                 }
-                Section("More") {
+                AhSection("More") {
                     TextField("Name (optional)", text: $label)
                     // The host's own: a joined machine's aren't listed, and it picks.
                     if machine == nil {
@@ -427,7 +430,6 @@ struct NewSessionSheet: View {
         model = listed ? fit.model : p.defaultModel
         customModel = listed ? "" : (fit.model ?? "")
         effort = fit.effort
-        if p.trust == nil { trust = false }
         if p.resume == nil { resume = false }
         if !opening, let line = MachineChoice.lackingNote(p.name, on: joined?.name ?? hub?.hostname ?? "this host", lacks: fit.lacks) { machineNote = line }
     }
@@ -440,7 +442,6 @@ struct NewSessionSheet: View {
         model = listed ? last.model : p.defaultModel
         customModel = listed ? "" : (last.model ?? "")
         effort = last.effort
-        trust = p.trust != nil && scene.app.preferences.launchMemory[p.id]?.trust == true
         resume = false
     }
 
@@ -499,7 +500,7 @@ struct NewSessionSheet: View {
             resume: resume && preset.resume != nil, worktree: worktree && !create, create: create ? true : nil, git: create ? gitInit : nil,
             mode: mode == "default" ? nil : mode, model: chosenModel, effort: chosenEffort,
             extraArgs: extraArgs.trimmingCharacters(in: .whitespaces).isEmpty ? nil : extraArgs.trimmingCharacters(in: .whitespaces),
-            trust: preset.trust != nil && trust ? true : nil,
+            trust: preset.trust != nil && trust.wrappedValue ? true : nil,
             placement: machine.map { .init(hostId: $0) })
         // A note attached: uploaded to the host it starts on, its path leading the first
         // message, as the box sends a file (`ComposerModel.submit`).
@@ -518,7 +519,7 @@ struct NewSessionSheet: View {
             if let noteId = context.noteId { scene.noteStarted(noteId, key: key, host: host) }
             if !preset.isShell {
                 scene.app.preferences.launchMemory[preset.id] = LaunchState.remembering(
-                    scene.app.preferences.launchMemory[preset.id], mode: mode, model: chosenModel ?? model, effort: effort, trust: preset.trust != nil ? trust : nil)
+                    scene.app.preferences.launchMemory[preset.id], mode: mode, model: chosenModel ?? model, effort: effort)
             }
             if context.prompt == nil { scene.newSessionSheetPrompt = "" }
             scene.sheet = nil
@@ -609,7 +610,7 @@ struct FolderPicker: View {
                     if listing.parent == nil {
                         let others = (listing.roots ?? []).filter { $0 != listing.path && !$0.contains("/.cache/") }
                         if !others.isEmpty {
-                            Section("Other Places") {
+                            AhSection("Other Places") {
                                 ForEach(others, id: \.self) { root in
                                     Button { Task { await model.open(root) } } label: { Label(root, systemImage: "folder") }
                                 }
@@ -652,7 +653,7 @@ struct ForksSheet: View {
     let session: SessionModel
     @State private var changed: [String: Int] = [:]
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var lines: [ForkFamily.Line] {
         guard let row = session.row else { return [] }
@@ -775,7 +776,7 @@ struct ForkSheet: View {
                     if !info.canFork {
                         Banner(text: info.reason ?? "This session can’t be forked.", tone: .error)
                     } else {
-                        Section {
+                        AhSection {
                             TextField("Name", text: $name)
                             TextField("First message for the fork (optional)", text: $prompt, axis: .vertical).lineLimit(2...6)
                         } footer: {
@@ -783,7 +784,7 @@ struct ForkSheet: View {
                             Text("A new \(preset?.name ?? info.harness) session with this conversation, in its own worktree off \(info.branch ?? "the current branch")\(info.head.map { " at \($0.prefix(7))" } ?? "").")
                         }
                         if let preset, !preset.isShell, LaunchOptionRows.offersChoices(preset) {
-                            Section {
+                            AhSection {
                                 LaunchOptionRows(preset: preset, mode: $mode, model: $model, customModel: $customModel, effort: $effort)
                             } header: {
                                 Text("How it runs")
@@ -920,7 +921,7 @@ struct SendToSheet: View {
     @State private var target: String?
     @State private var busy = false
     @State private var error: String?
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     private var others: [SessionRow] { (scene.hub?.rows ?? []).filter { $0.key != session.key } }
     /// Never a shell by default: a reply's lines would run as commands.
@@ -933,7 +934,7 @@ struct SendToSheet: View {
         NavigationStack {
             AhForm {
                 if let error { Banner(text: error, tone: .error) }
-                Section {
+                AhSection {
                     Picker("To", selection: $target) {
                         ForEach(others, id: \.key) { row in
                             Text("\(row.title)\(row.dto.agent == nil ? " (shell)" : "")\(scene.hub?.multiHost == true ? " · \(row.host)" : "")").tag(Optional(row.key))
@@ -1010,7 +1011,7 @@ struct BranchSheet: View {
     let session: SessionModel
     @State private var model: DiffModel
     @State private var query = ""
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     init(scene: SceneModel, session: SessionModel) {
         self.scene = scene
@@ -1051,7 +1052,7 @@ struct BranchSheet: View {
                             Label("Create “\(created)”", systemImage: "plus.circle.fill")
                         }
                     }
-                    Section {
+                    AhSection {
                         ForEach(rows, id: \.name) { b in
                             Button {
                                 if b.current { return }
@@ -1133,7 +1134,9 @@ struct WorktreesView: View {
     @State private var removing: (tree: WorktreeInfo, machine: String?)?
     @State private var confirmingBulk = false
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
+    /// For words that stand on the page, between the cards.
+    @Environment(\.theme) private var page
 
     var body: some View {
         NavigationStack {
@@ -1141,7 +1144,7 @@ struct WorktreesView: View {
                 Group {
                 if let error = model.error { Banner(text: error, tone: .error, action: model.loaded ? nil : ("Retry", { Task { await model.load() } })) }
                 if !model.results.isEmpty {
-                    Section("Just now") {
+                    AhSection("Just now") {
                         ForEach(model.results, id: \.path) { r in
                             Label((r.path as NSString).lastPathComponent + (r.ok ? " removed" : ": " + (r.error ?? "kept")), systemImage: r.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .font(.ah(.callout))
@@ -1160,16 +1163,16 @@ struct WorktreesView: View {
                     ContentUnavailableView("No Worktrees", systemImage: "square.on.square.dashed", description: Text("Start a session with “Its own worktree” to give an agent a branch and checkout of its own."))
                 }
                 if !sections.inUse.isEmpty {
-                    Section { ForEach(sections.inUse) { row($0) } } header: { heading("In use") }
+                    AhSection { ForEach(sections.inUse) { row($0) } } header: { heading("In use") }
                 }
                 if !sections.free.isEmpty {
-                    Section {
+                    AhSection {
                         ForEach(sections.free) { row($0) }
                     } header: {
                         heading("Not in use")
                     } footer: {
                         Text("Removing a worktree deletes its checkout; its branch is kept.")
-                            .font(MacCheck.on ? .ah(.caption) : .ah(.footnote)).foregroundStyle(theme.muted)
+                            .font(MacCheck.on ? .ah(.caption) : .ah(.footnote)).foregroundStyle(page.muted)
                     }
                 }
                 }
@@ -1416,13 +1419,13 @@ struct LaunchPickerSheet: View {
     let scene: SceneModel
     let session: SessionModel
     let setting: LaunchState.Setting
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         let launch = session.launch
         NavigationStack {
             List {
-                Section {
+                AhSection {
                     if setting == .model {
                         ForEach(launch.preset?.models ?? [], id: \.id) { m in
                             row(m.name, detail: m.description, current: m.id == launch.model?.id) { scene.applyPlan(session.plan(model: m.id)) }
@@ -1529,11 +1532,11 @@ struct CreatingReviewSheet: View {
             // As its chip reads in the conversation it came from.
             Text(pull.label)
                 .font(.ah(.body).weight(.medium))
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(Color(uiColor: theme.mention.words))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(theme.accent.opacity(MentionChip.fill), in: RoundedRectangle(cornerRadius: MentionChip.radius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: MentionChip.radius, style: .continuous).strokeBorder(theme.accent.opacity(MentionChip.border), lineWidth: 1))
+                .background(Color(uiColor: theme.mention.fill), in: RoundedRectangle(cornerRadius: MentionChip.radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MentionChip.radius, style: .continuous).strokeBorder(Color(uiColor: theme.mention.edge), lineWidth: 1))
             Text(failure ?? "Getting it from GitHub. This can take a few seconds; you’ll be told when it’s ready.")
                 .font(.ah(.subheadline))
                 .foregroundStyle(theme.muted)

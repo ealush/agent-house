@@ -52,7 +52,7 @@ struct NewSpaceSheet: View {
                     Button("Open \(taken)", systemImage: "square.stack.3d.up") { open(taken) }
                         .accessibilityIdentifier("space-open-taken")
                 }
-                Section {
+                AhSection {
                     TextField("Trips", text: $name)
                         .onChange(of: name) { taken = nil }
                         .focused($nameFocused)
@@ -68,7 +68,7 @@ struct NewSpaceSheet: View {
                          : "A place for conversations about one thing, with no repository behind it. Every agent you start in it reads the same preferences and keeps one shared memory. It’s a folder in \(root).")
                 }
                 if attaches {
-                    Section {
+                    AhSection {
                         ForEach(known, id: \.self) { path in
                             Toggle(isOn: Binding(
                                 get: { projects.contains(path) },
@@ -91,7 +91,7 @@ struct NewSpaceSheet: View {
                         Text((joining > 0 ? (joining == 1 ? "1 session running there joins it. " : "\(joining) sessions running there join it. ") : "") + "A session you start in one of these is in this Space. A project is in one Space at most: one attached elsewhere moves here. You can change them later, and put any session in a Space by hand.")
                     }
                 }
-                Section {
+                AhSection {
                     TextEditor(text: $preferences)
                         .font(.ahMono(.callout))
                         .frame(minHeight: 120)
@@ -203,7 +203,7 @@ struct SpaceSettingsSheet: View {
         Form {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if space.kind == .space, scene.hub?.state(host: hostParam)?.supports("spaces", version: 4) == true {
-                Section {
+                AhSection {
                     TextField("Name", text: Binding(get: { title ?? space.name }, set: { title = $0 }))
                         .textInputAutocapitalization(.words)
                         .accessibilityIdentifier("space-settings-name")
@@ -229,7 +229,7 @@ struct SpaceSettingsSheet: View {
                 SpaceProjectsSection(scene: scene, hub: hub, project: project, space: space)
             }
             if model.hasContext {
-                Section {
+                AhSection {
                     TextEditor(text: Binding(get: { model.preferences }, set: { model.preferences = $0 }))
                         .font(.ahMono(.callout))
                         .frame(minHeight: 160)
@@ -245,7 +245,7 @@ struct SpaceSettingsSheet: View {
                          ? "AGENTS.md in the Space: every agent you start here reads it (Claude Code and Gemini through CLAUDE.md and GEMINI.md). A running agent picks up a change in its next conversation."
                          : "Space-owned AGENTS.md stored outside your repository (\(space.contextPath ?? "Space state")). Agents and Chiefs in this Space read it without touching git.")
                 }
-                Section {
+                AhSection {
                     if let files = model.memory {
                         ForEach(files) { file in memoryRow(file, model) }
                     } else if model.error == nil {
@@ -270,7 +270,7 @@ struct SpaceSettingsSheet: View {
                         .foregroundStyle(theme.muted)
                 }
             }
-            Section {
+            AhSection {
                 Button("Remove Space…", role: .destructive) { asking = space }
                     .disabled(space.live > 0 || model.busy)
                     .accessibilityIdentifier("space-remove")
@@ -360,13 +360,13 @@ struct SpaceSettingsSheet: View {
 /// Settings → Spaces: the Spaces folder, the plain Spaces, and removed ones to restore.
 struct SpacesSection: View {
     @State var model: SpacesSettings
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         AhForm {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if let list = model.list {
-                Section {
+                AhSection {
                     if model.plain.isEmpty {
                         Text("No Spaces yet. Make one from the Inbox’s title.").foregroundStyle(theme.muted)
                     } else {
@@ -379,7 +379,7 @@ struct SpacesSection: View {
                 } footer: {
                     Text("A Space is one you make, for the sessions about one thing: its agents share its preferences and memory. The folders they work in are projects, which you can attach to it. Spaces are folders in \(list.root) (spaces.root in the host’s config).")
                 }
-                Section {
+                AhSection {
                     if list.removed.isEmpty {
                         Text("Nothing removed.").foregroundStyle(theme.muted)
                     } else {
@@ -464,7 +464,7 @@ struct AttachProjectMenu<MenuLabel: View>: View {
         let offered = hub.knownProjects(host: project.host).filter { !attached.contains($0) }
         Menu {
             if !offered.isEmpty {
-                Section("Projects") {
+                MenuSection("Projects") {
                     ForEach(offered.prefix(20), id: \.self) { path in
                         Button { actions.attach(path) } label: {
                             Text(SpacePlacement.name(path))
@@ -507,7 +507,7 @@ struct SpaceProjectsSection: View {
     var body: some View {
         let home = hub.state(host: hostParam)?.home
         let projects = space.projects ?? []
-        Section {
+        AhSection {
             if let model {
                 let actions = SpaceProjectsActions(scene: scene, hub: hub, project: project, model: model)
                 ForEach(projects, id: \.self) { path in

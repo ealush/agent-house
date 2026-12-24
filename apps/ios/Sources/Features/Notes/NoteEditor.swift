@@ -60,7 +60,7 @@ struct NoteEditor: UIViewRepresentable {
         // Files it names and what's attached: chips, opened, taken out, or dragged elsewhere.
         let box = doc.box
         view.takesMedia = takesMedia
-        view.mentionTint = theme.uiAccent
+        view.mention = theme.mention
         view.plainColor = UIColor(theme.text)
         view.openMention = { [hostFiles] mention in
             guard let path = box.attachment(for: mention)?.path ?? box.mentionLookup?.resolve(mention.path), let open = hostFiles?.open else { return }

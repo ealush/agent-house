@@ -1476,7 +1476,7 @@ struct ComposerTextField: UIViewRepresentable {
             view.selectedTextRange = view.textRange(from: caret, to: caret)
         }
         // "@path" naming a file that's there: a chip in the text, opened or taken out from it.
-        view.mentionTint = theme.uiAccent
+        view.mention = theme.inField.mention
         view.plainColor = UIColor(theme.text)
         view.openMention = { [composer, hostFiles, role, scene] mention in
             // What's attached opens once it's up; a file the text names, in the session's folder.
@@ -1789,7 +1789,7 @@ class ComposerTextView: UITextView {
     var mentions: [Mention] = [] {
         didSet { if mentions != oldValue { styleMentions(); chipsFor = nil; setNeedsLayout() } }
     }
-    var mentionTint: UIColor = .tintColor
+    var mention = ChipColors(words: .tintColor, fill: .clear, edge: .clear)
     /// The text's own colour (the theme's), the one a mention's tint goes back to. Not read back
     /// from `textColor`: new text set beside a chip comes in with the chip's tint, and that's
     /// what `textColor` then says.
@@ -1832,9 +1832,9 @@ class ComposerTextView: UITextView {
         var wanted: [(NSRange, UIColor)] = []
         for m in mentions where NSMaxRange(m.range) <= storage.length {
             wanted.append((NSRange(location: m.range.location, length: 1), .clear))
-            wanted.append((NSRange(location: m.range.location + 1, length: m.range.length - 1), mentionTint))
+            wanted.append((NSRange(location: m.range.location + 1, length: m.range.length - 1), mention.words))
         }
-        for p in pulls where NSMaxRange(p.range) <= storage.length { wanted.append((p.range, mentionTint)) }
+        for p in pulls where NSMaxRange(p.range) <= storage.length { wanted.append((p.range, mention.words)) }
         let full = NSRange(location: 0, length: storage.length)
         var stray = false
         storage.enumerateAttribute(.foregroundColor, in: full) { value, range, stop in
@@ -2010,7 +2010,7 @@ class ComposerTextView: UITextView {
                 if i == 0 { first = box }
                 boxes[mention.range.location] = (first ?? box, box)
                 // Behind the text.
-                let chip = MentionChip.view(box, tint: mentionTint)
+                let chip = MentionChip.view(box, fill: self.mention.fill, edge: self.mention.edge)
                 insertSubview(chip, at: 0)
                 chips.append(chip)
                 // Over it: the name opens the file; held, it drags to another place in the text.
@@ -2029,7 +2029,7 @@ class ComposerTextView: UITextView {
             let remove = UIButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.removeMention?(mention) })
             remove.frame = CGRect(x: x - mark.width / 2 - 4, y: first.minY, width: mark.width + 8, height: first.height)
             remove.setImage(symbol, for: .normal)
-            remove.tintColor = mentionTint.withAlphaComponent(0.8)
+            remove.tintColor = self.mention.words.withAlphaComponent(0.8)
             remove.accessibilityLabel = "Remove \(mention.path)"
             addSubview(remove)
             chips.append(remove)
@@ -2041,7 +2041,7 @@ class ComposerTextView: UITextView {
             let lastInk = inkEnd(at: NSMaxRange(link.range) - 1, size: size)
             for (i, line) in lines.enumerated() {
                 let box = chipBox(line, from: i == 0 ? firstInk : nil, to: i == lines.count - 1 ? lastInk : nil)
-                let chip = MentionChip.view(box, tint: mentionTint)
+                let chip = MentionChip.view(box, fill: self.mention.fill, edge: self.mention.edge)
                 insertSubview(chip, at: 0)
                 chips.append(chip)
                 let open = ChipButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.openPull?(link) })
@@ -2125,17 +2125,17 @@ class ComposerTextView: UITextView {
             let ghost = UILabel()
             ghost.text = " \((text as NSString).substring(with: mention.range)) "
             ghost.font = font
-            ghost.textColor = mentionTint
+            ghost.textColor = self.mention.words
             ghost.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.95)
             ghost.layer.cornerRadius = 6
             ghost.layer.cornerCurve = .continuous
             ghost.layer.borderWidth = 1
-            ghost.layer.borderColor = mentionTint.withAlphaComponent(0.5).cgColor
+            ghost.layer.borderColor = self.mention.edge.cgColor
             ghost.layer.masksToBounds = true
             ghost.sizeToFit()
             ghost.isUserInteractionEnabled = false
             let caret = UIView()
-            caret.backgroundColor = mentionTint
+            caret.backgroundColor = self.mention.words
             caret.layer.cornerRadius = 1
             caret.isHidden = true
             addSubview(caret)

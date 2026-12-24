@@ -6,6 +6,11 @@ extension EnvironmentValues {
     @Entry var inboxCards = false
 }
 
+extension SceneModel {
+    /// Its lists' groups, and the parts of a pull request, stand on cards.
+    var standsOnCards: Bool { narrow && !MacCheck.on }
+}
+
 extension InboxView {
     /// From the page's edge to a card, and from the card's to what's on it.
     static let cardSide: CGFloat = 16
@@ -30,6 +35,7 @@ private struct InboxRowPlace: ViewModifier {
     let on: Bool
     let air: CGFloat
     @Environment(\.inboxCards) private var cards
+    @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
@@ -42,6 +48,7 @@ private struct InboxRowPlace: ViewModifier {
                 .listRowInsets(EdgeInsets(top: air, leading: InboxView.cardWords, bottom: air, trailing: InboxView.cardWords))
                 .listRowSeparator(.hidden)
                 .listRowBackground(CardGround(place: place))
+                .environment(\.theme, theme.inRow)
         } else {
             content
                 .ahRow(air: air)
@@ -63,6 +70,7 @@ private struct CardGround: View {
     @ScaledMetric(relativeTo: .body) private var text: CGFloat = 1
 
     private var indent: CGFloat {
+        guard place.line != .edge else { return InboxView.cardWords }
         let words = InboxView.cardWords + AgentMark.side(InboxView.rowMark, scale: text) + InboxView.markGap
         return place.line == .worker ? words + AgentMark.side(InboxView.workerMark, scale: text) + InboxView.markGap : words
     }

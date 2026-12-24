@@ -19,8 +19,8 @@ enum SessionActivityRules {
         } else {
             switch dto.status {
             case .waiting:
-                let ask = AskParts.line(dto.ask)
-                state = .init(phase: .waiting, detail: line(ask.isEmpty ? (said ?? dto.detail) : ask), answerable: dto.answerable, since: since, prompt: dto.answerable ? dto.askId : nil, queued: queued)
+                let ask = AskParts.line(dto.ask, detail: dto.detail)
+                state = .init(phase: .waiting, detail: line(ask.isEmpty ? said : ask), answerable: dto.answerable, since: since, prompt: dto.answerable ? dto.askId : nil, queued: queued)
             case .busy:
                 state = .init(phase: .working, detail: said ?? line(dto.detail), answerable: false, since: since, queued: queued)
             case .idle, .attention:

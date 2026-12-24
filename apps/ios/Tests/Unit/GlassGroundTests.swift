@@ -53,4 +53,18 @@ func aGlassButtonsGroundIsSolidAndAProminentOnesFilled(_ palette: ThemePalette) 
     let full = try rgb(palette.accentStrong)
     #expect(off[1] < 200 && !near(off, full))
 }
+
+/// Search's field and its ✕ get their ground before the glass has a size.
+@Test @MainActor
+func aGroundLaidOnGlassWithNoSizeYetHasItsEdgeAllRound() throws {
+    let glass = UIVisualEffectView(effect: nil), ground = GlassGroundView(frame: CGRect(x: 0, y: 0, width: 48, height: 48))
+    ground.lie(on: glass)
+    for size in [CGSize(width: 300, height: 48), CGSize(width: 48, height: 48)] {
+        glass.frame = CGRect(origin: .zero, size: size)
+        glass.layoutIfNeeded()
+        ground.layoutIfNeeded()
+        #expect(ground.bounds.size == size)
+        #expect(try #require(ground.subviews.first).frame == ground.bounds.insetBy(dx: 1, dy: 1))
+    }
+}
 #endif

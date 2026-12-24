@@ -157,7 +157,7 @@ final class ConversationLayoutUITests: XCTestCase {
         try await host.focus(Self.other, device: "Desk Mac")
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
         let row = app.buttons["session:\(Self.other)"].firstMatch
-        app.reach(row)
+        app.reach(row, unfolding: true)
         let said = expectation(for: NSPredicate(format: "label CONTAINS 'Open on Desk Mac'"), evaluatedWith: row)
         await fulfillment(of: [said], timeout: 15)
         keep("open-elsewhere")
@@ -517,6 +517,90 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("started-empty")
     }
 
+    /// 42. New session shows every setting there is as a button of its own, over the keyboard too, and a
+    /// changed one says its value. The agents are one row, the picked one first in it.
+    func test42NewSessionShowsEverySetting() throws {
+        if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
+        let new = app.buttons["New Session"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 15), "no New Session button")
+        new.tap()
+        let field = app.textViews["new-session-message"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no box on New Session")
+        let claude = app.buttons["Claude Code"].firstMatch, codex = app.buttons["Codex"].firstMatch
+        XCTAssertTrue(claude.waitForExistence(timeout: 10), "no Claude Code to start")
+        // On a phone and on a whole iPad every agent is in sight, none off the side.
+        for agent in [claude, codex, app.buttons["Shell"].firstMatch] {
+            XCTAssertTrue(agent.exists && agent.isHittable, "\(agent) isn't in sight")
+            XCTAssertGreaterThanOrEqual(agent.frame.minX, window.minX)
+            XCTAssertLessThanOrEqual(agent.frame.maxX, window.maxX)
+        }
+        claude.tap()
+        func setting(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
+        func inSight(_ when: String) {
+            XCTAssertTrue(claude.isHittable && claude.isSelected, "the picked agent isn't in sight \(when)")
+            for name in ["Folder, ", "Model, ", "Effort, ", "Permissions, ", "More settings"] {
+                let button = setting(name)
+                XCTAssertTrue(button.exists && button.isHittable, "\(name) isn't in sight \(when)")
+                XCTAssertLessThan(button.frame.maxY, field.frame.minY + 1, "\(name) isn't over the box \(when)")
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.6)
+        inSight("at rest")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard after tapping the box")
+        Thread.sleep(forTimeInterval: 1)
+        inSight("over the keyboard")
+        setting("Effort, ").tap()
+        let high = app.buttons["High"].firstMatch
+        XCTAssertTrue(high.waitForExistence(timeout: 5), "no High effort to pick, one tap from the page")
+        high.tap()
+        XCTAssertTrue(app.buttons["Effort, High"].firstMatch.waitForExistence(timeout: 5), "the changed effort doesn't say its value")
+        keep("settings")
+    }
+
+    /// 44. "Trust the folder automatically" is on the page, not behind More, and on. Turned off, it's off
+    /// for that agent when New Session opens again, and still on for another.
+    func test44NewSessionTrustsTheFolderUntilYouTurnItOff() throws {
+        func openNew() throws {
+            if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
+            let new = app.buttons["New Session"].firstMatch
+            XCTAssertTrue(new.waitForExistence(timeout: 15), "no New Session button")
+            new.tap()
+            XCTAssertTrue(app.textViews["new-session-message"].waitForExistence(timeout: 10), "no box on New Session")
+        }
+        func pick(_ agent: String) {
+            let button = app.buttons[agent].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "no \(agent) to start")
+            button.tap()
+            settle(0.6)
+        }
+        let trust = app.switches["new-session-trust"].firstMatch
+        func isOn() -> Bool { trust.value as? String == "1" }
+        try openNew()
+        pick("Claude Code")
+        XCTAssertTrue(trust.waitForExistence(timeout: 5) && trust.isHittable, "the switch isn't on the page")
+        XCTAssertTrue(trust.label.hasPrefix("Trust the folder automatically"), "it says \(trust.label)")
+        XCTAssertTrue(isOn(), "it isn't on")
+        keep("trust-on")
+        // The switch itself, at the line's end: a tap on the words doesn't flip it.
+        trust.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -24, dy: 0)).tap()
+        settle(0.6)
+        XCTAssertFalse(isOn(), "a tap didn't turn it off")
+        pick("Codex")
+        XCTAssertTrue(isOn(), "turned off for Claude Code, it's off for Codex too")
+        app.terminate()
+        app.launch()
+        try openNew()
+        pick("Claude Code")
+        XCTAssertTrue(trust.waitForExistence(timeout: 5))
+        XCTAssertFalse(isOn(), "turned off, it's on again")
+        keep("trust-off")
+        // On again, for the tests after this one.
+        trust.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -24, dy: 0)).tap()
+        settle(0.6)
+        XCTAssertTrue(isOn())
+    }
+
     /// 24. A block swiped right to quote it follows the finger the whole way: drawn where the drag
     /// has it while the finger is down (the probe reads where it was drawn, not where it was asked
     /// to be), not still until it springs back at the end, while the rest of the message stays; let
@@ -614,6 +698,10 @@ final class ConversationLayoutUITests: XCTestCase {
         // Somebody else's pull request: the foot has its review on GitHub, the page's menu its session.
         let more = app.buttons["More for #101"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
+        settle()
+        // On a phone its foot stands alone: the tabs make way, and are back on the page above it.
+        let tab = app.tabBars.buttons["Inbox"].firstMatch
+        if isPhone { XCTAssertFalse(tab.exists && tab.isHittable, "the tab bar is over the pull request's foot") }
         more.tap()
         let send = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send to '")).firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 10), "no Send to the session in the layer's menu")
@@ -634,6 +722,11 @@ final class ConversationLayoutUITests: XCTestCase {
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to ' OR label BEGINSWITH 'Queued for '")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 15), "nothing says the message was sent")
         XCTAssertTrue(message.waitForNonExistence(timeout: 5), "the message's sheet stayed after sending")
+        if isPhone {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            settle(1.5)
+            XCTAssertTrue(tab.exists && tab.isHittable, "the tab bar didn't come back with the stack's page")
+        }
     }
 
     /// 43. Every line of a pull request's menu does what it says, those that lie over the page's foot
@@ -653,23 +746,37 @@ final class ConversationLayoutUITests: XCTestCase {
             XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the page")
             let foot = more.frame.minY - 60
             more.tap()
-            let link = app.buttons["Copy Link"].firstMatch
-            XCTAssertTrue(link.waitForExistence(timeout: 5), "the menu didn't open")
+            let share = app.buttons["Share"].firstMatch
+            XCTAssertTrue(share.waitForExistence(timeout: 5), "the menu didn't open")
+            settle(0.6)
+            XCTAssertTrue(share.isHittable, "the menu's last line is out of sight: it's longer than the screen")
             let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
             guard line.exists, line.isEnabled else {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-                XCTAssertTrue(link.waitForNonExistence(timeout: 5), "the menu didn't close")
+                XCTAssertTrue(share.waitForNonExistence(timeout: 5), "the menu didn't close")
                 continue
             }
             if line.frame.maxY > foot { over += 1 }
             line.tap()
-            XCTAssertTrue(link.waitForNonExistence(timeout: 5), "'\(words)' opened the menu again")
+            XCTAssertTrue(share.waitForNonExistence(timeout: 5), "'\(words)' opened the menu again")
             settle()
             // What asks first is left again: nothing is sent, merged or rejected here.
             let cancel = app.navigationBars.buttons["Cancel"].firstMatch
             if cancel.exists { cancel.tap(); XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "its sheet stayed") }
             settle()
         }
+        // The links are one level down, and do what they say too.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More for #'")).firstMatch.tap()
+        let share = app.buttons["Share"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 5), "the menu didn't open")
+        settle(0.6)
+        share.tap()
+        let link = app.buttons["Copy Link"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "no Copy Link under Share")
+        XCTAssertTrue(app.buttons["Share Link…"].firstMatch.exists && app.buttons["Share the PR"].firstMatch.exists, "Share lacks a line")
+        settle(0.6)
+        link.tap()
+        XCTAssertTrue(link.waitForNonExistence(timeout: 5), "Copy Link opened the menu again")
         XCTAssertGreaterThan(over, 0, "no line lay over the foot, so this shows nothing")
     }
 
@@ -1225,7 +1332,7 @@ final class ConversationLayoutUITests: XCTestCase {
     private func open(_ title: String, keepDraft: Bool = false) {
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
         let row = app.descendants(matching: .any).matching(identifier: "session:\(title)").firstMatch
-        app.reach(row)
+        app.reach(row, unfolding: true)
         // An iPad in portrait may have put its sidebar away behind the session.
         if !isPhone, !row.waitForExistence(timeout: 3), app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 15), "no session row for \(title)")

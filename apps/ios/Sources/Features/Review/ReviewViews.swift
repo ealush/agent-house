@@ -21,7 +21,7 @@ struct ReviewHomeView: View {
 
     var body: some View {
         List {
-            Section { } header: {
+            AhSection { } header: {
                 let waiting = openStacks.reduce(0) { $0 + $1.needsYou }
                 let tagline: String? = {
                     // The stacks and their counts are right under it.
@@ -35,28 +35,29 @@ struct ReviewHomeView: View {
             if model.stacks.isEmpty && !loaded {
                 // Until the host has answered once: the shape of what's coming, not an empty
                 // page that then says there's nothing (before it knows).
-                ForEach(0..<2, id: \.self) { _ in StackPlaceholder().modifier(InboxTextEdge()).inboxRow() }
+                Section {
+                    InboxLead()
+                    ForEach(0..<2, id: \.self) { index in StackPlaceholder().modifier(InboxTextEdge()).inboxRow(CardPlace(index, of: 2, on: CardName(group: "loading"), line: .edge)) }
+                }
+                .flatSection()
             } else if model.stacks.isEmpty && !model.loading.contains("stacks") {
                 EmptyState(symbol: "square.stack.3d.up", title: "No Stacks in Review", message: "Start from a PR chain, a GitHub stack, or PRs you pick — or jump straight from a session.", action: ("Start a Review", { starting = true }))
                     .listRowBackground(Color.clear)
             }
             if !openStacks.isEmpty {
-                Section {
-                    ForEach(openStacks) { stack in
-                        stackRow(stack)
-                    }
+                AhSection {
+                    if doneStacks.isEmpty { InboxLead() }
+                    stackRows(openStacks, on: "open")
                 } header: {
-                    if !doneStacks.isEmpty { AhSectionHeader(title: "In review", count: openStacks.count).inboxHeading() }
+                    if !doneStacks.isEmpty { InboxHeading(title: "In review", count: openStacks.count) }
                 }
                 .flatSection()
             }
             if !doneStacks.isEmpty {
-                Section {
-                    ForEach(doneStacks) { stack in
-                        stackRow(stack)
-                    }
+                AhSection {
+                    stackRows(doneStacks, on: "done")
                 } header: {
-                    AhSectionHeader(title: "Done", count: doneStacks.count).inboxHeading()
+                    InboxHeading(title: "Done", count: doneStacks.count)
                 }
                 .flatSection()
             }
@@ -71,6 +72,8 @@ struct ReviewHomeView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         #else
         .modifier(FlatListStyle())
+        .listSectionSpacing(scene.standsOnCards ? 0 : 12)
+        .modifier(InboxCards(on: scene.standsOnCards))
         #endif
         .ahPage("Review")
         #if targetEnvironment(macCatalyst)
@@ -133,10 +136,17 @@ struct ReviewHomeView: View {
         }
     }
 
+    /// A group's stacks, on one card.
+    private func stackRows(_ stacks: [StackSummary], on group: String) -> some View {
+        ForEach(Array(stacks.enumerated()), id: \.element.id) { index, stack in
+            stackRow(stack, CardPlace(index, of: stacks.count, on: CardName(group: group), line: .edge))
+        }
+    }
+
     #if targetEnvironment(macCatalyst)
     @State private var width: CGFloat = 0
 
-    private func stackRow(_ stack: StackSummary) -> some View {
+    private func stackRow(_ stack: StackSummary, _ place: CardPlace) -> some View {
         MacStackRow(stack: stack, removing: model.loading.contains("remove:\(stack.id)"), fetching: fetching == stack.id,
                     open: { scene.openReview(ReviewRoute(stack: stack.id)) },
                     merge: stack.offersMergeOnList ? { startMerge(stack) } : nil,
@@ -147,7 +157,7 @@ struct ReviewHomeView: View {
     }
     #else
     @ViewBuilder
-    private func stackRow(_ stack: StackSummary) -> some View {
+    private func stackRow(_ stack: StackSummary, _ place: CardPlace) -> some View {
         let removing = model.loading.contains("remove:\(stack.id)")
         StackRow(stack: stack, removing: removing, fetching: fetching == stack.id, merge: stack.state == "open" && stack.offersMergeOnList ? { startMerge(stack) } : nil) {
             Haptics.selection()
@@ -172,7 +182,7 @@ struct ReviewHomeView: View {
             }
         }
         .modifier(InboxTextEdge())
-        .inboxRow()
+        .inboxRow(place)
     }
 
     #endif
@@ -215,25 +225,6 @@ struct ReviewHomeView: View {
     }
 }
 
-/// The stack as one bar, bottom layer first: a segment per layer in its status's color. Their
-/// numbers are on the stack's own page.
-struct SpineBar: View {
-    let spine: [StackSummary.Spine]
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(spine, id: \.pr) { layer in
-                Capsule()
-                    .fill(LayerColor.color(layer.status, theme))
-                    .frame(height: 4)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("#\(String(layer.pr)) \(layer.status.word)")
-            }
-        }
-    }
-}
-
 /// A stack's row before the list has loaded: its shape, breathing.
 private struct StackPlaceholder: View {
     @Environment(\.theme) private var theme
@@ -242,7 +233,6 @@ private struct StackPlaceholder: View {
         VStack(alignment: .leading, spacing: 10) {
             Capsule().fill(theme.text.opacity(0.1)).frame(width: 180, height: 12)
             Capsule().fill(theme.text.opacity(0.07)).frame(width: 120, height: 8)
-            Capsule().fill(theme.text.opacity(0.07)).frame(height: 6)
         }
         .padding(.vertical, 8)
         .breathing()
@@ -281,7 +271,7 @@ private struct StartReviewView: View {
     let model: ReviewModel
     let created: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var repo: ReviewRepo?
     @State private var candidates: Candidates?
     @State private var picked: [Int] = []
@@ -300,7 +290,7 @@ private struct StartReviewView: View {
                 }
             }
             if repo == nil {
-                Section("Pull request link") {
+                AhSection("Pull request link") {
                     HStack(spacing: 8) {
                         TextField("owner/repo#123 or GitHub URL", text: $pullLink)
                             .textInputAutocapitalization(.never)
@@ -313,7 +303,7 @@ private struct StartReviewView: View {
                             .disabled(creating || ReviewPullLink.parse(pullLink) == nil)
                     }
                 }
-                Section("Repository") {
+                AhSection("Repository") {
                     if model.repos.isEmpty {
                         Text("No repositories found yet. Paste a GitHub pull request link above, or start a session in a GitHub repository.")
                             .font(.ah(.caption))
@@ -344,7 +334,7 @@ private struct StartReviewView: View {
                 }
             } else if let candidates {
                 if !candidates.native.isEmpty {
-                    Section("GitHub stacks") {
+                    AhSection("GitHub stacks") {
                         ForEach(candidates.native, id: \.number) { stack in
                             Button { start(.native(stack.number)) } label: {
                                 HStack {
@@ -362,10 +352,10 @@ private struct StartReviewView: View {
                         }
                     }
                 }
-                Section("A chain: pick its top PR") {
+                AhSection("A chain: pick its top PR") {
                     ForEach(candidates.trees) { tree in TreeRow(tree: tree, depth: 0, disabled: creating, pick: { start(.chain($0)) }) }
                 }
-                Section("Or pick PRs, in review order") {
+                AhSection("Or pick PRs, in review order") {
                     ForEach(flatten(candidates.trees), id: \.number) { pr in
                         Button {
                             if let i = picked.firstIndex(of: pr.number) { picked.remove(at: i) } else { picked.append(pr.number) }
@@ -667,6 +657,9 @@ struct StackCockpitView: View {
     }
     #endif
 
+    /// What the stack's rows lie on: a phone's card, else the column itself.
+    private var ground: Color { scene.standsOnCards ? theme.cards(\.card) : scene.narrow ? theme.card : .clear }
+
     private func spine(_ stack: ReviewStack) -> some View {
         // On a phone a layer pushes, so no row stays lit after coming back.
         List(selection: Binding(get: { scene.narrow ? nil : model.selectedPR }, set: { pr in if let pr { Task { await model.select(pr) } } })) {
@@ -703,10 +696,11 @@ struct StackCockpitView: View {
             Section {
                 ForEach(stack.layers.reversed()) { layer in
                     LayerRow(layer: layer, top: layer.pr == stack.layers.last?.pr, pushes: scene.narrow)
+                        .environment(\.theme, scene.narrow ? theme.inRow : theme)
                         .tag(layer.pr)
                         // Beside its page a layer is lit as a session is in the sidebar, on the column's ground.
                         .listRowBackground(RoundedRectangle(cornerRadius: scene.narrow ? 0 : 12, style: .continuous)
-                            .fill(scene.narrow ? theme.card : model.selectedPR == layer.pr ? theme.tile : .clear))
+                            .fill(scene.narrow ? ground : model.selectedPR == layer.pr ? theme.tile : .clear))
                         .background {
                             if scene.narrow {
                                 NavigationLink("", value: ReviewRoute(stack: stack.id, pr: layer.pr)).opacity(0)
@@ -714,12 +708,13 @@ struct StackCockpitView: View {
                         }
                 }
                 StackTrunkRow(name: stack.trunk)
-                    .listRowBackground(scene.narrow ? theme.card : Color.clear)
+                    .environment(\.theme, scene.narrow ? theme.inRow : theme)
+                    .listRowBackground(ground)
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             .listRowSeparator(.hidden)
             if !stack.decisions.isEmpty {
-                Section {
+                AhSection {
                     ForEach(stack.decisions) { decision in
                         Text(decision.text).font(.ah(.callout))
                             // Red by tint, not role: the row stays until the host's stack comes back.
@@ -729,10 +724,12 @@ struct StackCockpitView: View {
                 } header: {
                     AhSectionHeader(title: "Pinned decisions", count: stack.decisions.count)
                 }
-                .ahRow(scene.narrow)
+                .ahRow(scene.narrow && !scene.standsOnCards)
+                .listRowBackground(ground)
+                .listRowSeparatorTint(theme.line)
             }
             // A plain section: the list's own folding one draws a second chevron.
-            Section {
+            AhSection {
                 if showsDetails { details(stack) }
             } header: {
                 Button {
@@ -752,7 +749,7 @@ struct StackCockpitView: View {
                 .accessibilityIdentifier("stack-details")
                 .accessibilityHint(showsDetails ? "Hides its author, purpose, decisions and plan" : "Shows its author, purpose, decisions and plan")
             }
-            .listRowBackground(scene.narrow ? theme.card : Color.clear)
+            .listRowBackground(ground)
             .listRowSeparatorTint(theme.line)
         }
         .listStyle(.sidebar)
@@ -794,7 +791,7 @@ struct StackCockpitView: View {
                 }
         }
         HStack(spacing: 10) {
-            Image(systemName: "pin").foregroundStyle(theme.faint).accessibilityHidden(true)
+            Image(systemName: "pin").foregroundStyle((scene.narrow ? theme.inRow : theme).faint).accessibilityHidden(true)
             TextField("Pin a decision the whole stack follows", text: $decision)
         }
         .font(.ah(.callout))
@@ -1023,8 +1020,9 @@ struct ReviewOverPage: View {
     var body: some View {
         LayerPage(scene: scene, model: model, route: route)
             .environment(\.reviewOverSession, true)
+            .environment(\.inboxCards, scene.standsOnCards)
             .scrollContentBackground(.hidden)
-            .background(theme.background.ignoresSafeArea())
+            .background(theme.page(cards: scene.standsOnCards).ignoresSafeArea())
     }
 }
 
@@ -1151,6 +1149,16 @@ struct LayerView: View {
         return model.context.entry(stack: stack.id, pr: layer.pr)?.value?.othersPR(author: layer.author) == false
     }
     private var hostChecks: Bool { scene.hub?.state(host: nil)?.supports("reviewChecks") == true }
+
+    /// "Try Again" with what went wrong, never "none" for a GitHub that couldn't be read.
+    private func importThreads() {
+        Task {
+            let out = await model.importThreads()
+            guard out.failed else { return scene.toast(out.words) }
+            scene.toast(out.words, error: true, symbol: "exclamationmark.circle.fill", undoTitle: "Try Again") { importThreads() }
+        }
+    }
+
     /// A Mac's briefing, open past what the layer does.
     @State private var briefed = false
     /// Files folded shut in the diff, by path.
@@ -1288,6 +1296,23 @@ struct LayerView: View {
             // The page's heading has the title; the bar keeps the layer's number.
             .navigationTitle(layer.name)
             .navigationBarTitleDisplayMode(.inline)
+            #if !targetEnvironment(macCatalyst)
+            .toolbar {
+                // Beside a stack's rail the bar above both has it.
+                if scene.narrow {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            Haptics.selection()
+                            showingReviewer = true
+                        } label: {
+                            Label("Open Reviewer Chat", systemImage: "sparkles")
+                        }
+                        .tint(.primary)
+                        .badge(model.attachments.count)
+                    }
+                }
+            }
+            #endif
             .sheet(isPresented: $addingFinding, onDismiss: { selectedLines = nil }) {
                 NewFindingSheet(model: model, path: selectedLines?.path, lines: selectedLines?.lines ?? [])
             }
@@ -1540,9 +1565,8 @@ struct LayerView: View {
                         Text("The model reads this layer’s diff and its stack. It shows here when it’s done.").font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
                 }
-                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .modifier(ReviewBox(elsewhere: .init()))
                 .transition(.opacity)
             } else if let blocked = model.briefingBlocked {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1563,6 +1587,7 @@ struct LayerView: View {
                         .environment(\.dropsDeadLinks, true)
                         .environment(\.hostFiles, HostFiles(place: "review|\(model.stack?.id ?? "")", load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
                 }
+                .modifier(ReviewBox())
             }
         }
         .animation(.smooth, value: model.summarizing)
@@ -1657,7 +1682,7 @@ struct LayerView: View {
     private func diffFiles(_ layer: Layer, _ proxy: ScrollViewProxy) -> some View {
         if model.diff != nil {
             ForEach(model.diffFiles, id: \.path) { file in
-                Section {
+                AhSection {
                     if !isShut(file.path) {
                         DiffFileBody(
                             file: file,
@@ -1691,7 +1716,7 @@ struct LayerView: View {
                         #if targetEnvironment(macCatalyst)
                         .background { theme.surface.padding(.horizontal, -16) }
                         #else
-                        .background { theme.background.padding(.horizontal, -16) }
+                        .background { theme.page(cards: scene.standsOnCards).padding(.horizontal, -16) }
                         #endif
                 }
             }
@@ -1925,9 +1950,8 @@ struct LayerView: View {
                             .foregroundStyle(theme.faint)
                     }
                 }
-                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .modifier(ReviewBox(elsewhere: .init()))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1938,7 +1962,7 @@ struct LayerView: View {
                 Spacer()
                 Menu {
                     Button("Add a Finding", systemImage: "flag") { selectedLines = nil; addingFinding = true }
-                    Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { Task { let n = await model.importThreads(); scene.toast(n == 0 ? "No new threads" : "Imported \(n)") } }
+                    Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { importThreads() }
                 } label: {
                     Label("Add", systemImage: "plus").font(.ah(.caption).weight(.semibold))
                 } primaryAction: {
@@ -1981,7 +2005,7 @@ struct LayerView: View {
                 }
             }
             .padding(.horizontal, MacCheck.on ? -12 : 0)
-            .background(MacCheck.on ? .clear : theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .modifier(ReviewBox(padding: 0))
             switch layer.needs {
             case "conflict":
                 Label("Conflicts with its base: needs a restack", systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited).font(.ah(.callout))
@@ -2021,8 +2045,8 @@ struct LayerView: View {
                     .buttonStyle(.bordered)
                     .disabled(model.loading.contains("accept"))
                 }
-                .padding(12)
-                .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(ReviewBox(elsewhere: .init()))
             }
             if confidence.agentWorking, let dispatch = layer.dispatch {
                 if dispatch.kind == "github" {
@@ -2162,25 +2186,45 @@ struct LayerView: View {
         #if targetEnvironment(macCatalyst)
         macDecisionBar(layer, confidence)
         #else
-        // One row while it fits; at the largest type sizes the decision takes a row of its own
-        // over the secondary actions and menu, rather than being cut to "I reviewe…".
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                primary(layer, confidence)
-                    .frame(maxWidth: .infinity)
-                secondary(layer, confidence)
-            }
-            VStack(spacing: 8) {
-                primary(layer, confidence)
-                    .frame(maxWidth: .infinity)
+        if scene.narrow {
+            phoneDecisionBar(layer, confidence)
+        } else {
+            // One row while it fits; at the largest type sizes the decision takes a row of its own
+            // over the secondary actions and menu, rather than being cut to "I reviewe…".
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    Spacer(minLength: 0)
+                    primary(layer, confidence)
+                        .frame(maxWidth: .infinity)
                     secondary(layer, confidence)
+                }
+                VStack(spacing: 8) {
+                    primary(layer, confidence)
+                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        secondary(layer, confidence)
+                    }
                 }
             }
         }
         #endif
     }
+
+    /// A phone's foot is one row: the decision, the one step that follows it when there is one, and
+    /// a menu with the rest. The Reviewer is in the bar at the top.
+    private func phoneDecisionBar(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
+        HStack(spacing: 8) {
+            primary(layer, confidence).frame(maxWidth: .infinity)
+            if layer.state == "open", openFindings(layer) > 0 {
+                feedback(layer)
+            } else if confidence.review == .current || confidence.review == .rebasedSamePatch || layer.state != "open" {
+                nextLayer
+            }
+            more(layer, confidence)
+        }
+    }
+
+    private func openFindings(_ layer: Layer) -> Int { model.findings(for: layer.pr).filter(\.isOpen).count }
 
     @ViewBuilder
     private func secondary(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
@@ -2205,28 +2249,35 @@ struct LayerView: View {
         .buttonBorderShape(.circle)
         .accessibilityLabel("Open Reviewer Chat")
 
-        if layer.state == "open" {
-            let openCount = model.findings(for: layer.pr).filter(\.isOpen).count
-            // Nobody here made it: your review goes to its author, on GitHub.
-            let author = toAuthor(layer)
-            Button {
-                Haptics.selection()
-                if author { reviewingOnGitHub = true } else { dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "") }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: author ? "arrow.triangle.pull" : "paperplane")
-                    if openCount > 0 {
-                        Text("\(openCount)").monospacedDigit()
-                    }
-                }
-                .font(.ah(.subheadline).weight(.semibold))
-                .padding(.vertical, 6)
-            }
-            .ahGlassButton()
-            .accessibilityIdentifier(author ? "review-on-github" : "send-to-session")
-            .accessibilityLabel(author ? (layer.open > 0 ? "Request Changes on GitHub, \(layer.open) open" : "Review on GitHub") : openCount > 0 ? "Send \(openCount) findings to session" : "Send feedback to session")
-        }
+        if layer.state == "open" { feedback(layer) }
+        nextLayer
+        more(layer, confidence)
+    }
 
+    /// Your findings, on their way: to the session that made it, or to its author on GitHub.
+    private func feedback(_ layer: Layer) -> some View {
+        let openCount = openFindings(layer)
+        // Nobody here made it: your review goes to its author, on GitHub.
+        let author = toAuthor(layer)
+        return Button {
+            Haptics.selection()
+            if author { reviewingOnGitHub = true } else { dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "") }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: author ? "arrow.triangle.pull" : "paperplane")
+                if openCount > 0 {
+                    Text("\(openCount)").monospacedDigit()
+                }
+            }
+            .font(.ah(.subheadline).weight(.semibold))
+            .padding(.vertical, 6)
+        }
+        .ahGlassButton()
+        .accessibilityIdentifier(author ? "review-on-github" : "send-to-session")
+        .accessibilityLabel(author ? (layer.open > 0 ? "Request Changes on GitHub, \(layer.open) open" : "Review on GitHub") : openCount > 0 ? "Send \(openCount) findings to session" : "Send feedback to session")
+    }
+
+    @ViewBuilder private var nextLayer: some View {
         if let next = model.neighbor(1) {
             Button { go(to: next) } label: {
                 HStack(spacing: 4) {
@@ -2239,7 +2290,6 @@ struct LayerView: View {
             .ahGlassButton()
             .accessibilityLabel("Next layer, \(next.name)")
         }
-        more(layer, confidence)
     }
 
     /// The one thing to do next: accept fixes, merge, approve & merge, mark reviewed, or what it's waiting on.
@@ -2333,6 +2383,10 @@ struct LayerView: View {
             if let previous = model.neighbor(-1) {
                 Button("Previous Layer: \(previous.name)", systemImage: "chevron.up") { go(to: previous) }
             }
+            // Beside the menu where there's room, or once this layer is read.
+            if scene.narrow, !MacCheck.on, let next = model.neighbor(1) {
+                Button("Next Layer: \(next.name)", systemImage: "chevron.down") { go(to: next) }
+            }
             if layer.state == "open" {
                 Section {
                     if confidence.onlyNeedsReview {
@@ -2340,6 +2394,10 @@ struct LayerView: View {
                             Haptics.selection()
                             mergeRequest = LayerMergeRequest(layer: layer, approveHead: true)
                         }
+                    }
+                    if scene.narrow, !MacCheck.on, toAuthor(layer) {
+                        Button("Review on GitHub…", systemImage: "arrow.triangle.pull") { reviewingOnGitHub = true }
+                            .accessibilityIdentifier("review-on-github")
                     }
                     let sessionTitle = model.linkedSession?.title ?? "Session"
                     Button("Send to \(sessionTitle)…", systemImage: "paperplane") {
@@ -2380,30 +2438,27 @@ struct LayerView: View {
             }
             Section {
                 if layer.approved && confidence.review != .changedSinceReview {
-                    Button("Withdraw My Review", systemImage: "arrow.uturn.backward", role: .destructive) {
+                    Button(role: .destructive) {
                         Haptics.tap()
                         Task {
                             await model.markReviewed(false)
                             if model.error == nil { scene.toast("Withdrew review") }
                         }
-                    }
+                    } label: { RedMenuLabel("Withdraw My Review", systemImage: "arrow.uturn.backward") }
                 }
                 if layer.state == "open" {
-                    Button("Reject #\(String(layer.pr))…", systemImage: "xmark.circle", role: .destructive) {
+                    Button(role: .destructive) {
                         Haptics.selection()
                         closingLayer = layer
-                    }
+                    } label: { RedMenuLabel("Reject #\(String(layer.pr))…", systemImage: "xmark.circle") }
                 }
             }
-            // A link to this layer's review, to paste in a session's box or open on another device.
-            if let id = model.stack?.id {
-                Section { LinkButtons(place: Place(.review(ReviewRoute(stack: id, pr: layer.pr))), scene: scene) }
-            }
-            if let url = URL(string: layer.url) {
-                Section {
+            // Its links are one line, so the menu fits a phone's screen without scrolling.
+            Section {
+                if let url = URL(string: layer.url) {
                     Button("Open on GitHub", systemImage: "safari") { openURL(url) }
-                    ShareLink(item: url) { Label("Share the PR", systemImage: "square.and.arrow.up") }
                 }
+                share(layer)
             }
         } label: {
             #if targetEnvironment(macCatalyst)
@@ -2423,7 +2478,21 @@ struct LayerView: View {
         .ahGlassButton(in: Circle())
         .buttonBorderShape(.circle)
         #endif
+        .tint(.primary)
         .accessibilityLabel("More for \(layer.name)")
+    }
+
+    /// Every way to hand this layer on: its page on GitHub, or a link to this review, to paste in a
+    /// session's box or open on another device.
+    private func share(_ layer: Layer) -> some View {
+        Menu("Share", systemImage: "square.and.arrow.up") {
+            if let url = URL(string: layer.url) {
+                ShareLink(item: url) { Label("Share the PR", systemImage: "arrow.triangle.pull") }
+            }
+            if let id = model.stack?.id {
+                LinkButtons(place: Place(.review(ReviewRoute(stack: id, pr: layer.pr))), scene: scene)
+            }
+        }
     }
 
     /// On a phone, puts the path at the layer shown, without the stack's animation, so a link
@@ -2521,7 +2590,7 @@ extension LayerView {
             if contextSection == .changes { macScope(proxy) }
             Menu {
                 Button("Add a Finding…", systemImage: "flag") { selectedLines = nil; addingFinding = true }
-                Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { Task { let n = await model.importThreads(); scene.toast(n == 0 ? "No new threads" : "Imported \(n)") } }
+                Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { importThreads() }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .regular)).foregroundStyle(theme.text2)
                     .frame(width: 28, height: 28).contentShape(Rectangle())
@@ -2539,7 +2608,7 @@ extension LayerView {
 
     @ViewBuilder private func macScope(_ proxy: ScrollViewProxy) -> some View {
         MacBarMenu(title: model.diffScope.label, help: "Which changes are shown") {
-            Section(model.diff.map { "\($0.from.prefix(7)) to \($0.to.prefix(7))\($0.kind == "range" ? ", range-diff" : "")" } ?? "") {
+            MenuSection(model.diff.map { "\($0.from.prefix(7)) to \($0.to.prefix(7))\($0.kind == "range" ? ", range-diff" : "")" } ?? "") {
                 ForEach(DiffScope.allCases, id: \.self) { scope in
                     Toggle(isOn: Binding(get: { model.diffScope == scope }, set: { _ in Task { await model.loadDiff(scope) } })) {
                         Text(scope.label)
@@ -3099,8 +3168,7 @@ private struct FindingRow: View {
         }
         .opacity(busy ? 0.55 : 1)
         .contextMenu { actions }
-        .padding(10)
-        .background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .modifier(ReviewBox(elsewhere: .init(color: theme.raised.opacity(0.6), padding: 10, corner: 12)))
         .alert("Why Won’t It Be Fixed?", isPresented: $waiving) {
             TextField("Reason", text: $reason)
             Button("Won’t Fix") {
@@ -3164,14 +3232,14 @@ private struct NewFindingSheet: View {
     @State private var failed: String?
     @FocusState private var naming: Bool
     @FocusState private var detailing: Bool
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         NavigationStack {
             AhForm {
                 if let path {
                     // The line itself under its place: what the finding is about, in sight.
-                    Section("Where") {
+                    AhSection("Where") {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(path)\(lines.first?.number.map { ":\($0)" } ?? "")").font(.ahMono(.caption)).foregroundStyle(theme.muted)
                             if let code = lines.first?.text.trimmingCharacters(in: .whitespaces), !code.isEmpty {
@@ -3189,7 +3257,7 @@ private struct NewFindingSheet: View {
                         .lineLimit(2...6)
                         .focused($detailing)
                 }
-                Section("Severity") {
+                AhSection("Severity") {
                     Picker("Severity", selection: $severity) { ForEach(Finding.Severity.allCases, id: \.self) { Text($0.label).tag($0) } }
                         .pickerStyle(.segmented)
                         .labelsHidden()
@@ -3239,7 +3307,7 @@ private struct QuickCommentSheet: View {
     let path: String
     let line: DiffLine
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var comment = ""
     @State private var severity: Finding.Severity = .should
     @State private var sending = false
@@ -3249,7 +3317,7 @@ private struct QuickCommentSheet: View {
         let sessionTitle = model.linkedSession?.title ?? "Session"
         NavigationStack {
             AhForm {
-                Section("Line") {
+                AhSection("Line") {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(path)\(line.number.map { ":\($0)" } ?? "")")
                             .font(.ahMono(.caption))
@@ -3260,12 +3328,12 @@ private struct QuickCommentSheet: View {
                         }
                     }
                 }
-                Section("Comment for \(sessionTitle)") {
+                AhSection("Comment for \(sessionTitle)") {
                     TextField("Tell the session what to fix here…", text: $comment, axis: .vertical)
                         .lineLimit(2...6)
                         .focused($focused)
                 }
-                Section("Severity") {
+                AhSection("Severity") {
                     Picker("Severity", selection: $severity) {
                         ForEach(Finding.Severity.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
@@ -3437,13 +3505,13 @@ private struct DispatchSheetForm: View {
         NavigationStack {
             AhForm {
                 if kind == nil && !openFindings.isEmpty {
-                    Section("Findings to fix") {
+                    AhSection("Findings to fix") {
                         ForEach(openFindings) { finding in
                             Toggle(finding.title, isOn: Binding(get: { selected.contains(finding.id) }, set: { on in if on { selected.insert(finding.id) } else { selected.remove(finding.id) } }))
                         }
                     }
                 }
-                Section {
+                AhSection {
                     if DictationCard.shows(dictation) { DictationCard(dictation: dictation, composer: box) }
                     // The box every composer has (`ComposerBox`): files (to a host that takes them),
                     // the chips, the words and dictation, as a session's has them. Send is the bar's.
@@ -3481,14 +3549,14 @@ private struct DispatchSheetForm: View {
                     }
                 }
                 if kind == nil && hostPosts {
-                    Section {
+                    AhSection {
                         Toggle("Also Post on GitHub", isOn: $post)
                             .accessibilityIdentifier("review-post")
                     } footer: {
                         Text("One review on #\(String(layer.pr)) at the head you reviewed: each finding on its line, the rest and your own words in its body.")
                     }
                 }
-                Section("Send to") {
+                AhSection("Send to") {
                     Picker("Session", selection: $target) {
                         if let owner = model.stack?.owner { Text("“\(owner.title)” (\(Self.why(owner, stack: model.stack)))").tag(Optional(owner.uid)) }
                         if let origin = model.stack?.origin, origin.uid != model.stack?.owner?.uid { Text("“\(origin.title)” (the review was opened from it)").tag(Optional(origin.uid)) }
@@ -3553,7 +3621,7 @@ private struct RejectSheet: View {
     /// Request changes was picked: what to write goes in the send sheet, once this one's gone.
     let requestChanges: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var choice: Choice = .changes
     @State private var comment = ""
     @State private var removeIfDone = true
@@ -3567,7 +3635,7 @@ private struct RejectSheet: View {
                 Section {
                     LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
                 }
-                Section {
+                AhSection {
                     row(.changes, "Request Changes", "It stays in the stack. You say what should change next, and the agent gets it with the layer and commit it's about.", "arrow.uturn.backward.circle")
                     row(.out, "Take It Out of the Stack", canTakeOut ? "Its PR stays open on GitHub; it leaves this review with its findings." : "It's the only layer in the stack.", "rectangle.stack.badge.minus")
                     row(.close, "Close #\(String(layer.pr)) on GitHub", "Out completely: the PR is closed, its branch stays.", "xmark.circle")
@@ -3575,7 +3643,7 @@ private struct RejectSheet: View {
                     Text("What happens to it")
                 }
                 if choice == .close {
-                    Section("A comment on the PR (optional)") {
+                    AhSection("A comment on the PR (optional)") {
                         TextField("Why this PR is being closed…", text: $comment, axis: .vertical)
                             .lineLimit(2...5)
                     }
@@ -4011,13 +4079,13 @@ private struct MergeLayerSheet: View {
     var body: some View {
         NavigationStack {
             AhForm {
-                Section("What lands") {
+                AhSection("What lands") {
                     LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
                     LabeledContent("Into", value: layer.baseRef)
                     LabeledContent("Exactly this head", value: String(layer.headSha.prefix(12)))
                     LabeledContent("Method", value: model.stack?.mergeMethod ?? "merge")
                 }
-                Section("What’s known") {
+                AhSection("What’s known") {
                     if approveHead {
                         Label("Approves and merges exact head \(layer.headSha.prefix(12)) into \(layer.baseRef)", systemImage: "checkmark.seal.fill")
                             .foregroundStyle(theme.done)
@@ -4075,7 +4143,7 @@ struct StackMergeSheet: View {
     /// from its stack: the list. Without it, the sheet only says so.
     var review: ((Layer) -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var method: String
     /// How far it goes, where more than one layer could land.
     @State private var scope: Scope = .all
@@ -4107,7 +4175,7 @@ struct StackMergeSheet: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("merge-scope")
                 }
-                Section {
+                AhSection {
                     ForEach(plan.rows) { row in
                         HStack {
                             Image(systemName: icon(row.state))
@@ -4135,7 +4203,7 @@ struct StackMergeSheet: View {
                     }
                 }
                 if let result {
-                    Section("Result") {
+                    AhSection("Result") {
                         if !result.merged.isEmpty { Text("Merged \(result.merged.map { "#\($0)" }.joined(separator: ", "))") }
                         if let stopped = result.stopped { Text("Stopped at #\(String(stopped.pr)): \(stopped.why)") }
                         if let waiting = result.waiting { Text("Waiting on \(waiting)") }
@@ -4213,7 +4281,7 @@ private struct ChecksDetailSheet: View {
                         Text("Reading check runs from GitHub…").font(.ah(.callout)).foregroundStyle(theme.muted)
                     }
                 } else if let detail {
-                    Section("Check runs") {
+                    AhSection("Check runs") {
                         if detail.runs.isEmpty {
                             Text("No check runs reported for this revision.").font(.ah(.callout)).foregroundStyle(theme.muted)
                         }

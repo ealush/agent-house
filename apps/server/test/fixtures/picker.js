@@ -19,7 +19,8 @@ import { appendFileSync } from 'node:fs';
 
 const [mode, log] = process.argv.slice(2);
 const STATIC = {
-  plain: ['READY', 'all done here'],
+  // No dialog: Claude Code's input box, where one would be.
+  plain: ['READY', 'all done here', '─'.repeat(40), '❯ ', '─'.repeat(40), '  ? for shortcuts'],
   permission: [
     ' Bash command',
     '   rm -rf build',

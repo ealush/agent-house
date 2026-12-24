@@ -24,7 +24,7 @@ import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
 import { moveMention, removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
-import { anchorFor, Setting } from './ComposerOptions.tsx';
+import { anchorFor } from './ComposerOptions.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { useFileDrop } from './useFileDrop.ts';
@@ -44,6 +44,8 @@ type Props = {
   initialPreset?: string;
   /** The joined host the folder is on, when it's known (its Checkouts). */
   initialMachine?: string;
+  /** Opened for that folder, not only near it: one chosen here before doesn't take its place. */
+  placed?: boolean;
   /** Optional initial supervision metadata (e.g., launching inside a Space Portal). */
   initialSupervision?: Supervision | null;
   /** Optional Space context (chiefs available in this Space for default supervision). */
@@ -60,12 +62,26 @@ const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The first message as it was left: closed to go and
+ * New session as it was left: closed to go and
  * read another session, it opens again as it was, its words and files (an upload still
- * under way lands in it, open or not). Kept until it starts a session. The files are on
- * `host` only.
+ * under way lands in it, open or not) and what was chosen. Kept until it starts a session.
+ * The files are on `host` only.
  */
-type Kept = { host: string; prompt: string; files: Attachment[] };
+type Kept = { host: string; prompt: string; files: Attachment[]; chosen?: Chosen };
+type Folder = { machine: string; cwd: string };
+type Chosen = {
+  agent?: string;
+  /** Its model, effort and permissions, if you picked any of them. */
+  launch?: { mode: string } & Pick;
+  resume: boolean;
+  args: string;
+  /** Where it starts, if you picked that or it was opened for it: otherwise it follows the session you're in. */
+  folder?: Folder & { origin: Folder; hub: (Folder & { here: string }) | null };
+  worktree: boolean | null;
+  label: string;
+  session: string;
+  newSession: string;
+};
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
 alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
@@ -146,10 +162,10 @@ const DIR_PROBLEM: Partial<Record<DirState, string>> = {
   outside: 'ah creates folders only inside the browsable folders (files.roots in the config).',
 };
 
-/** The options sheet: the list of settings, or one setting's own page. */
-type Page = 'settings' | 'model' | 'effort' | 'mode' | 'space' | 'supervision';
+/** The settings sheet: one setting's own choices, or the rare ones together. */
+type Page = 'more' | 'model' | 'effort' | 'mode' | 'space' | 'supervision';
 
-type Remembered = { mode?: string; model?: string; effort?: string };
+type Remembered = { mode?: string; model?: string; effort?: string; /** Only when it's off: ah answers an agent's folder-trust question unless you said not to. */ trust?: false };
 const memKey = (preset: string) => `ah.launch.${preset}`;
 function remembered(preset: string): Remembered {
   try {
@@ -194,7 +210,7 @@ function countLaunch(id: string) {
 }
 
 
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
   const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
@@ -202,6 +218,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     return draft && hosts.includes(draft.host) ? draft : undefined;
   });
   const [host, setHost] = useState(left?.host ?? initialHost);
+  const was = left?.chosen;
   const state = hostState(host) ?? hostState(hosts[0])!;
   const client = clientFor(host);
   // The machines joined to this page's own ah (HSE-7), and which one it starts on: '' is the host
@@ -210,7 +227,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const homeClient = clientFor(home);
   const machines = machinesOf(hostState(home), PICK_MACHINE);
   const hub = machines.find((m) => m.kind === 'local');
-  const [machine, setMachine] = useState('');
+  // Opened for a folder (a project's own +), that's the folder; and a machine that left is no choice.
+  const [wasIn] = useState(() => (placed || (was?.folder?.machine && !machines.some((m) => m.id === was.folder!.machine)) ? undefined : was?.folder));
+  const [machine, setMachine] = useState(wasIn?.machine ?? '');
   const on = machine ? machines.find((m) => m.id === machine) : undefined;
   // Its folders are that machine's. Everything else is asked of the ah it joined.
   const there = useMemo(() => (machine ? onMachine(client, machine) : client), [client, machine]);
@@ -224,7 +243,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const front = frontAgents(agents, state.windows.map((w) => w.agent), use, FRONT);
   // What you used last; on a device that has never started anything, an agent (the most used
   // here, or one running on the host), since agents are what ah is for. Shell is one tap away.
-  const [presetId, setPresetId] = useState(() => initialPreset ?? localStorage.getItem('ah.lastPreset') ?? front[0]?.id ?? presets[0]?.id ?? 'shell');
+  const [presetId, setPresetId] = useState(() => initialPreset ?? was?.agent ?? localStorage.getItem('ah.lastPreset') ?? front[0]?.id ?? presets[0]?.id ?? 'shell');
   const preset = presets.find((p) => p.id === presetId) ?? presets[0];
   const rest = agents.filter((a) => !front.includes(a));
   const [lastAgent, setLastAgent] = useState(() => (preset?.command ? preset.id : (localStorage.getItem('ah.lastAgent') ?? front[0]?.id)));
@@ -234,17 +253,17 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   };
   // Nothing to go on (no focused session, nothing started from this device): the project of
   // the session that was active last, rather than the home folder.
-  const [cwd, setCwd] = useState(() => (initialCwd === '~' ? (newestProject(state.windows) ?? '~') : canonicalProjectPath(initialCwd)));
+  const [cwd, setCwd] = useState(() => wasIn?.cwd ?? (initialCwd === '~' ? (newestProject(state.windows) ?? '~') : canonicalProjectPath(initialCwd)));
   // The folder as it was last chosen, and where: what another machine's folder is worked out from.
-  const origin = useRef({ machine: '', cwd });
+  const origin = useRef(wasIn?.origin ?? { machine: '', cwd });
   // You chose the machine or the folder: nothing here changes either again by itself.
-  const touched = useRef(false);
+  const touched = useRef(!!wasIn);
   const turn = useRef(0);
-  const [settling, setSettling] = useState(machines.length > 0);
+  const [settling, setSettling] = useState(machines.length > 0 && !wasIn);
   // Why it isn't starting on the machine used last.
   const [why, setWhy] = useState<string | null>(null);
   // This ah's folder for the project, while the one shown is another machine's: its Space goes by it.
-  const [hubFolder, setHubFolder] = useState<{ machine: string; cwd: string; here: string } | null>(null);
+  const [hubFolder, setHubFolder] = useState<{ machine: string; cwd: string; here: string } | null>(wasIn?.hub ?? null);
   const roots = (id: string) => machines.find((m) => m.id === id)?.roots ?? [];
   const hubId = hub?.id ?? '';
   /** Goes to `id` (the hub's own, or a joined one's), in the project's folder there, unless something newer took over. */
@@ -260,7 +279,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // Opens on the machine you last started a session on for this project.
   const joined = machines.length > 0;
   useEffect(() => {
-    if (!joined || host !== home) return setSettling(false);
+    if (!joined || host !== home || touched.current) return setSettling(false);
     let live = true;
     const mine = turn.current;
     const current = () => live && turn.current === mine && !touched.current;
@@ -338,20 +357,23 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     const next = sp.projects?.[0] ?? sp.path;
     if (next) pickFolder(next);
   };
-  const [label, setLabel] = useState('');
+  const [label, setLabel] = useState(was?.label ?? '');
   // Where it goes unless you say otherwise: the default isn't there until something started in it.
   const [usualSession] = useState(state.sessions.includes(state.defaultSession) ? state.defaultSession : (state.sessions[0] ?? NEW_SESSION));
-  const [session, setSession] = useState(usualSession);
-  const [newSession, setNewSession] = useState(state.sessions.length ? '' : state.defaultSession);
-  const [resume, setResume] = useState(false);
+  const [session, setSession] = useState(was && (was.session === NEW_SESSION || state.sessions.includes(was.session)) ? was.session : usualSession);
+  const [newSession, setNewSession] = useState(was?.newSession ?? (state.sessions.length ? '' : state.defaultSession));
+  // What was chosen for the agent goes with the agent.
+  const its = was && was.agent === preset?.id ? was : undefined;
+  const [resume, setResume] = useState(its?.resume ?? false);
   // The worktree switch: null until touched, then what was chosen. Untouched, a host with
   // Checkouts isolates a coding agent in a repository by itself (CHK-1); an older host doesn't.
-  const [worktreeTouched, setWorktree] = useState<boolean | null>(null);
+  const [worktreeTouched, setWorktree] = useState<boolean | null>(was?.worktree ?? null);
   const [ownershipConflict, setOwnershipConflict] = useState(false);
-  const [mode, setMode] = useState('default');
-  const [pick, setPick] = useState<Pick>({});
+  // A dangerous mode is picked each time: never as it was left.
+  const [mode, setMode] = useState(() => (its?.launch && !preset?.modes?.find((m) => m.id === its.launch!.mode)?.dangerous ? its.launch.mode : 'default'));
+  const [pick, setPick] = useState<Pick>({ model: its?.launch?.model, effort: its?.launch?.effort });
   // You picked one of those here, on this agent; and what of it the machine you then picked doesn't have.
-  const chose = useRef(false);
+  const chose = useRef(!!its?.launch);
   const [lacks, setLacks] = useState<{ on: string; agent: string; what: string[] } | null>(null);
   const choosing = () => {
     chose.current = true;
@@ -381,10 +403,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     moveAttachments(onHost(client, machine), filesNow.current, (edit) => editKept(draftKey, host, edit));
   }, [settling, filesFollow, host, machine]);
   const started = useRef(false);
-  // What's here is what opening it again finds, until it starts a session.
-  useEffect(() => {
-    if (!started.current) kept.set(draftKey, { host, prompt, files });
-  }, [draftKey, host, prompt, files]);
   useEffect(() => {
     showing.set(draftKey, setFiles);
     return () => {
@@ -397,10 +415,15 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // the files of the folder it will run in, and it can be dictated into.
   const [promptCaret, setPromptCaret] = useState(0);
   const syncPromptCaret = () => setPromptCaret(promptArea.current?.selectionStart ?? 0);
-  const [extraArgs, setExtraArgs] = useState('');
+  const [extraArgs, setExtraArgs] = useState(its?.args ?? '');
+  // What's here is what opening it again finds, until it starts a session.
+  useEffect(() => {
+    if (started.current) return;
+    const folder = (touched.current || placed) && !settling ? { machine, cwd, origin: { ...origin.current }, hub: hubFolder } : undefined;
+    const launch = chose.current ? { mode, ...pick } : undefined;
+    kept.set(draftKey, { host, prompt, files, chosen: { agent: preset?.id, launch, resume, args: extraArgs, folder, worktree: worktreeTouched, label, session, newSession } });
+  }, [draftKey, host, prompt, files, preset?.id, mode, pick, resume, extraArgs, settling, machine, cwd, hubFolder, worktreeTouched, label, session, newSession]);
   const [page, setPage] = useState<Page | null>(null);
-  // Opened as the list of them, a page goes back to it; opened from a changed one, it closes.
-  const listed = useRef(false);
   const [anchor, setAnchor] = useState<React.CSSProperties | undefined>(undefined);
   const [browsing, setBrowsing] = useState(false);
   const [projects, setProjects] = useState<string[]>([]);
@@ -482,8 +505,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }, [there, path, settling]);
 
   // Per-agent memory of the last launch choices. A dangerous mode is never restored.
+  const launching = useRef(its ? `${host}/${preset?.id}` : '');
   useEffect(() => {
-    if (!preset) return;
+    const now = `${host}/${preset?.id}`;
+    if (!preset || launching.current === now) return;
+    launching.current = now;
     chose.current = false;
     setExtraArgs('');
     setResume(false);
@@ -503,6 +529,20 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const modes = preset?.modes ?? [];
   const models = preset?.models ?? [];
   const isShell = preset?.id === 'shell' || !preset?.command;
+  // On unless you turned it off for this agent, here on this device: kept as you press it, started or not.
+  const [trusting, setTrusting] = useState<Record<string, boolean>>({});
+  const trusts = !!preset && (trusting[preset.id] ?? remembered(preset.id).trust !== false);
+  const asksTrust = !isShell && !!preset?.trust;
+  function trustFolder(on: boolean) {
+    if (!preset) return;
+    setTrusting((now) => ({ ...now, [preset.id]: on }));
+    const { trust: _, ...its } = remembered(preset.id);
+    try {
+      localStorage.setItem(memKey(preset.id), JSON.stringify(on ? its : { ...its, trust: false }));
+    } catch {
+      // private mode: it holds while this is open
+    }
+  }
   const activeMode = modes.find((m) => m.id === mode);
   const chosen = preset ? effectiveModel(preset, pick.model) : undefined;
   const levels = preset ? effortsFor(preset, chosen) : [];
@@ -513,7 +553,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const known = place?.host === where && place.cwd === path ? place.state : null;
   const supportsCheckouts = (state.features?.checkouts ?? 0) >= 1;
   const worktree = worktreeTouched ?? supportsCheckouts;
-  const canIsolate = !isShell && !resume && place?.host === where && place.cwd === path && !!place.git && place.hasHead !== false;
   // The main checkout is shared: say who's already writing in it before adding another.
   const here = trimmedPath(path);
   const writersHere = state.windows.filter((w) => w.agent && w.agent !== 'shell' && (w.runsOn?.id ?? '') === machine && trimmedPath(w.cwd) === here).length;
@@ -674,17 +713,18 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       }
       localStorage.setItem(`ah.lastCwd.${host}`, path);
       if (create) localStorage.setItem('ah.newGit', gitInit ? '1' : '0');
-      localStorage.setItem(memKey(preset.id), JSON.stringify({ mode, model: pick.model, effort: pick.effort }));
+      localStorage.setItem(memKey(preset.id), JSON.stringify({ mode, model: pick.model, effort: pick.effort, ...(trusts ? {} : { trust: false }) }));
       // Only send what differs from the harness's own defaults: fewer flags, same result.
       const model = pick.model && pick.model !== preset.defaultModel ? pick.model : undefined;
       const eff = pick.effort && (pick.effort !== preset.defaultEffort || model) ? pick.effort : undefined;
-      // Untouched on a Checkouts host: the host decides (a repository, a coding agent). Otherwise the switch.
+      // Untouched on a Checkouts host, or chosen in another folder and not offered in this one: the host
+      // decides (a repository, a coding agent). Otherwise the switch.
       const worktreeChoice =
         forceWorktree !== undefined
           ? forceWorktree
           : create || isShell || resume
             ? false
-            : supportsCheckouts && worktreeTouched === null
+            : supportsCheckouts && (worktreeTouched === null || (worktreeTouched && !offersTree))
               ? undefined
               : worktree;
       const explicitSpace = selectedSpace.trim() || undefined;
@@ -709,6 +749,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         ...(model ? { model } : {}),
         ...(eff ? { effort: eff } : {}),
         ...(extraArgs.trim() ? { extraArgs: extraArgs.trim() } : {}),
+        ...(asksTrust && trusts ? { trust: true } : {}),
         // A folder elsewhere is in no Space by itself: the one shown is said.
         ...(spaced && !machine
           ? (() => {
@@ -748,40 +789,41 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }
 
   const who = preset?.name ?? 'The agent';
+  const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you.`;
   // Beside a folder's name, the folder it's in.
   const parentOf = (p: string) => {
     const up = p.replace(/\/[^/]+\/?$/, '') || '/';
     return !machine && state.home && (up === state.home || up.startsWith(`${state.home}/`)) ? `~${up.slice(state.home.length)}` : up;
   };
-  // What More holds that isn't as it comes, said on its chip.
-  const changed = [
-    label,
-    worktree !== supportsCheckouts && (worktree ? 'Own worktree' : 'Main checkout'),
-    resume && 'Continues the last',
-    extraArgs.trim() && 'Own arguments',
-    !machine && session !== usualSession && (session === NEW_SESSION ? 'New tmux session' : session),
-  ].filter((v): v is string => !!v);
-  // How it runs: what you changed is under the box by its value; everything, with its value, behind the
-  // box's options button. Each opens its own page of one sheet, over the button it came from.
-  const done = () => setPage(listed.current ? 'settings' : null);
+  // The rare ones, in one page: what isn't as it comes is said, else what's in there.
+  const own = [label.trim(), extraArgs.trim(), !machine && session !== usualSession && (session === NEW_SESSION ? newSession.trim() || 'New tmux session' : session)].filter((v): v is string => !!v);
+  // How it runs, all of it in sight: each setting its name and what it's at, one press from its choices
+  // (or the press is the choice), which open where it is and close once one is made.
+  const done = () => setPage(null);
   const supervisor = supChoice === 'chief' ? 'Chief of Staff' : supChoice ? ((spaceContext?.chiefs ?? []).find((c) => c.uid === supChoice)?.title ?? 'Worker') : 'Independent';
   const ownMode = !isShell && !!activeMode && activeMode.id !== 'default';
-  const settings: { id: Page; icon: string; name: string; value: string; /** What it says under the box, when it isn't as it comes. */ said?: string | false; danger?: boolean }[] = preset
+  const settings: { id: Page; name: string; value: string; /** It isn't as it comes. */ own?: boolean; danger?: boolean }[] = preset
     ? [
-        ...(!isShell && (models.length > 0 || preset.modelArgs) ? [{ id: 'model' as const, icon: 'model', name: 'Model', value: pick.model ? (chosen?.name ?? pick.model) : (models.find((m) => m.isDefault)?.name ?? 'Default'), said: !!pick.model && (chosen?.name ?? pick.model) }] : []),
-        ...(!isShell && levels.length > 0 ? [{ id: 'effort' as const, icon: 'effort', name: 'Effort', value: pick.effort ? effortName(pick.effort) : preset.defaultEffort ? effortName(preset.defaultEffort) : 'Default', said: !!pick.effort && `${effortName(pick.effort)} effort` }] : []),
-        ...(modes.length > 1 ? [{ id: 'mode' as const, icon: 'shield', name: isShell ? 'Shell' : 'Permissions', value: activeMode?.name ?? 'Default', said: ownMode && activeMode.name, danger: activeMode?.dangerous }] : []),
-        ...(supportsSpaces2 && (virtualSpaces.length > 0 || selectedSpace) ? [{ id: 'space' as const, icon: 'stack', name: 'Space', value: selectedSpace || 'No Space', said: selectedSpace }] : []),
-        ...(!isShell && (spaceContext || initialSupervision || selectedSpace) ? [{ id: 'supervision' as const, icon: 'branch', name: 'Supervision', value: supervisor, said: !!supChoice && supervisor }] : []),
+        ...(!isShell && (models.length > 0 || preset.modelArgs) ? [{ id: 'model' as const, name: 'Model', value: pick.model ? (chosen?.name ?? pick.model) : (models.find((m) => m.isDefault)?.name ?? 'Default'), own: !!pick.model }] : []),
+        ...(!isShell && levels.length > 0 ? [{ id: 'effort' as const, name: 'Effort', value: pick.effort ? effortName(pick.effort) : preset.defaultEffort ? effortName(preset.defaultEffort) : 'Default', own: !!pick.effort }] : []),
+        ...(modes.length > 1 ? [{ id: 'mode' as const, name: isShell ? 'Shell' : 'Permissions', value: activeMode?.name ?? 'Default', own: ownMode, danger: activeMode?.dangerous }] : []),
+        ...(supportsSpaces2 && (virtualSpaces.length > 0 || selectedSpace) ? [{ id: 'space' as const, name: 'Space', value: selectedSpace || 'None', own: !!selectedSpace }] : []),
+        ...(!isShell && (spaceContext || initialSupervision || selectedSpace) ? [{ id: 'supervision' as const, name: 'Supervision', value: supervisor, own: !!supChoice }] : []),
+      ]
+    : [];
+  // A worktree is a repository's: a Checkouts host says which folders are one (the last answer, while the next is on its way).
+  const offersTree = !isNew && !resume && (supportsCheckouts ? !isShell && place?.host === where && !!place.git && place.hasHead !== false : true);
+  const switches: { name: string; value: string; own: boolean; title: string; flip: () => void }[] = preset
+    ? [
+        ...(offersTree ? [{ name: 'Worktree', value: worktree ? 'Own' : 'Shared', own: worktree !== supportsCheckouts, title: worktree ? 'Works on its own branch, in its own checkout' : 'Works in the main checkout', flip: () => setWorktree(!worktree) }] : []),
+        ...(preset.resume ? [{ name: 'Conversation', value: resume ? 'The last one here' : 'New', own: resume, title: on ? 'Start a new conversation, or continue the last one in this folder' : `Start a new conversation, or continue the last one in this folder (${preset.resume})`, flip: () => setResume(!resume) }] : []),
       ]
     : [];
   const openPage = (to: Page) => (e: React.MouseEvent<HTMLElement>) => {
-    listed.current = to === 'settings';
-    setAnchor(anchorFor(e.currentTarget, e.currentTarget.classList.contains('ns-said')));
+    setAnchor(anchorFor(e.currentTarget, true));
     setPage(to);
   };
-  const said = settings.filter((o) => o.said);
-  const pages: Record<Exclude<Page, 'settings'>, () => React.ReactNode> = {
+  const pages: Record<Exclude<Page, 'more'>, () => React.ReactNode> = {
     model: () => (
       <ModelPicker
         preset={preset}
@@ -883,30 +925,33 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       </div>
     ),
   };
-  const pageTitle = !page || page === 'settings' ? 'Session settings' : (settings.find((o) => o.id === page)?.name ?? '');
-  const optionsRow = (said.length > 0 || changed.length > 0) && (
-    <div className="ns-chips" role="group" aria-label="Changed settings">
-      {said.map((o) => (
-        <button key={o.id} type="button" className={`ns-said ${o.danger ? 'danger' : ''}`} aria-label={`${o.name}: ${o.value}`} aria-haspopup="dialog" aria-expanded={page === o.id} onClick={openPage(o.id)}>
-          {o.danger ? '⚠ ' : ''}{o.said}
+  const pageTitle = !page || page === 'more' ? 'More settings' : (settings.find((o) => o.id === page)?.name ?? '');
+  const settingsRow = preset && (
+    <div className="ns-settings" role="group" aria-label="Settings">
+      {settings.map((o) => (
+        <button key={o.id} type="button" className={`ns-set ${o.own ? 'own' : ''} ${o.danger ? 'danger' : ''}`} aria-haspopup="dialog" aria-expanded={page === o.id} onClick={openPage(o.id)}>
+          <span className="ns-set-name">{o.name}</span> <span className="ns-set-value">{o.danger ? '⚠ ' : ''}{o.value}</span>
         </button>
       ))}
-      {changed.map((what) => (
-        <button key={what} type="button" className="ns-said" aria-haspopup="dialog" onClick={openPage('settings')}>{what}</button>
+      {switches.map((o) => (
+        <button key={o.name} type="button" className={`ns-set ${o.own ? 'own' : ''}`} title={o.title} onClick={o.flip}>
+          <span className="ns-set-name">{o.name}</span> <span className="ns-set-value">{o.value}</span>
+        </button>
       ))}
+      <button type="button" className={`ns-set ${own.length ? 'own' : ''}`} aria-haspopup="dialog" aria-expanded={page === 'more'} onClick={openPage('more')}>
+        <span className="ns-set-name">{own.length ? 'More' : isShell ? 'Name, tmux' : 'Name, arguments'}</span>
+        {own.length > 0 && <> <span className="ns-set-value">{own.join(', ')}</span></>}
+      </button>
     </div>
   );
   const optionsSheet = page && createPortal(
-    <Sheet label="Session settings" title={pageTitle} className={`composer-options ns-more ${anchor && '--anchor-top' in anchor ? 'below' : ''}`} style={anchor} onClose={() => setPage(null)} onBack={page !== 'settings' && listed.current ? () => setPage('settings') : undefined} backLabel="Session settings">
+    <Sheet label={pageTitle} title={pageTitle} className={`composer-options ns-more ${anchor && '--anchor-top' in anchor ? 'below' : ''}`} style={anchor} onClose={() => setPage(null)}>
       <div className="composer-options-head">
-        {page !== 'settings' && listed.current && <button type="button" className="icon-btn" aria-label="Back to Session settings" onClick={() => setPage('settings')}><Icon name="back" /></button>}
         <h2>{pageTitle}</h2>
-        <button type="button" className="icon-btn" aria-label="Close session settings" onClick={() => setPage(null)}><Icon name="close" /></button>
+        <button type="button" className="icon-btn" aria-label={`Close ${pageTitle}`} onClick={() => setPage(null)}><Icon name="close" /></button>
       </div>
       <div className="composer-options-body">
-        {page !== 'settings' ? pages[page]() : (
-          <>
-            {settings.map((o) => <Setting key={o.id} icon={o.icon} label={o.name} value={`${o.danger ? '⚠ ' : ''}${o.value}`} onClick={() => setPage(o.id)} />)}
+        {page !== 'more' ? pages[page]() : (
             <div className="more">
               <div className="fields">
                 <label className="field">
@@ -933,22 +978,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                   <input value={newSession} onChange={(e) => setNewSession(e.target.value)} required autoCapitalize="off" />
                 </label>
               )}
-              {!isNew && !(supportsCheckouts && isShell) && (
-                <label className="check">
-                  <input type="checkbox" switch="" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} />
-                  <span>
-                    Isolated git worktree <span className="hint">— its own branch and checkout{supportsCheckouts ? '; off runs in the main checkout' : ''}</span>
-                  </span>
-                </label>
-              )}
-              {preset?.resume && (
-                <label className="check">
-                  <input type="checkbox" switch="" checked={resume} onChange={(e) => setResume(e.target.checked)} />
-                  <span>
-                    Continue the last conversation in this folder{on ? null : <span className="hint"> — {preset.resume}</span>}
-                  </span>
-                </label>
-              )}
               {!isShell && (
                 <label className="field">
                   <span>Additional arguments</span>
@@ -956,7 +985,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 </label>
               )}
             </div>
-          </>
         )}
       </div>
     </Sheet>,
@@ -1002,11 +1030,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
         </div>
         <div className="composer-actions">
-          {preset && (
-            <button type="button" className="icon-btn composer-options-btn" aria-label="Session settings" aria-haspopup="dialog" aria-expanded={page === 'settings'} title="Model, effort, permissions and more" onClick={openPage('settings')}>
-              <Icon name="sliders" size={18} />
-            </button>
-          )}
           <ComposerMic mic={mic} />
           {(
             <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset || settling} aria-label={`Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()}>
@@ -1081,7 +1104,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 <span className="chip xl">
                   <AgentLogo id={p.command ? p.id : 'shell'} size={28} />
                 </span>
-                <span className="ns-tile-name">{p.command ? p.name : 'Shell'}</span>
+                <span className="ns-tile-name" data-name={p.command ? p.name : 'Shell'}>{p.command ? p.name : 'Shell'}</span>
               </button>
             ))}
           </div>
@@ -1184,15 +1207,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             )}
           </Popover>
         )}
-        {!isNew && supportsCheckouts && canIsolate && (
-          <span className="ns-tree">
-            {worktree
-              ? 'Its own worktree and branch'
-              : writersHere > 0
-                ? `Main checkout, where ${writersHere === 1 ? '1 agent is' : `${writersHere} agents are`} already writing`
-                : 'Main checkout, shared with anything else working in it'}
-          </span>
-        )}
         </div>
         {(why || (machine && !on) || (on && cantStart(on))) && (
           <p className="hint" role="status">
@@ -1229,7 +1243,17 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             {lacks.agent} on {on?.name ?? hub?.name ?? host} doesn't have {lacks.what.join(' or ')}: its own default is used.
           </p>
         )}
+        {settingsRow}
+        {offersTree && supportsCheckouts && !worktree && (
+          <p className="hint">{writersHere > 0 ? `In the main checkout, where ${writersHere === 1 ? '1 agent is' : `${writersHere} agents are`} already writing.` : 'In the main checkout, shared with anything else working in it.'}</p>
+        )}
         {activeMode?.description && activeMode.id !== 'default' && <p className={activeMode.dangerous ? 'warn' : 'hint'}>{activeMode.description}</p>}
+        {asksTrust && (
+          <label className="check ns-trust" title={trustSays}>
+            <input type="checkbox" checked={trusts} aria-description={trustSays} onChange={(e) => trustFolder(e.target.checked)} />
+            <span>Trust the folder automatically</span>
+          </label>
+        )}
         {browsing && createPortal(
           <FolderBrowser client={there} home={machine ? null : state.home} machine={on?.name} start={path} onPick={(p) => (pickFolder(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
           document.body,
@@ -1256,7 +1280,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
 
         <div className={busy && !isNew ? 'ns-dock starting' : 'ns-dock'}>
         {promptField}
-        {optionsRow}
         </div>
       </form>
   );

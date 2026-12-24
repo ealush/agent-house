@@ -20,7 +20,7 @@ decides what a session is doing.
 
 - Every process lives in a tmux window. ah's per-window metadata lives in
   tmux user options (`@ah-harness`, `@ah-harness-id`, `@ah-state`,
-  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-model`, `@ah-seen`).
+  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`).
 - Each viewer is its own throwaway tmux session grouped with the target
   (`server/terminal.ts`), so devices look at different windows independently,
   and tmux reaps a viewer when its connection goes.
@@ -77,7 +77,10 @@ Sources, strongest first; each session records which it used (`statusSource`):
 
 1. **Hooks** (`hook`): `@ah-state` written by `bin/ah-hook.js` — `working`,
    `waiting`, `done`, `idle`, `ended`. A Claude question dialog counts as
-   waiting only while its dialog is on screen.
+   waiting only while its dialog is on screen. A permission request is what
+   its dialog says, never what the hook last heard of, and waits until Claude's
+   input box is back in the dialog's place: Claude reports neither a refusal nor
+   the end of a subagent's request, and a dialog ah can't read is still one.
    Codex's hook (its `notify` program) runs only as a turn ends, so its `done`
    holds until the screen shows a turn or a prompt, or ah types a message in: a
    turn is its "Working (12s • esc to interrupt)" row, a prompt is read as for

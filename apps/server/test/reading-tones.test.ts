@@ -21,7 +21,7 @@ const themes = [
   ...palettes.map((p) => ({ id: p.id, mode: p.mode, vars: omarchyVars(p) })),
 ];
 
-const floors = { desktop: { ask: 0, code: 1.06 }, phone: { ask: 1.19, code: 1.1 } };
+const floors = { desktop: { code: 1.06 }, phone: { code: 1.1 } };
 const light = (c: string) => contrast(c, '#000000');
 
 test('reading is on the surface, and in a light theme on the lighter of surface and background', () => {
@@ -37,12 +37,10 @@ test("nothing on a conversation is fainter than it was, on a phone or a desktop,
   assert.equal(themes.length, 17);
   for (const { id, mode, vars } of themes) {
     const t = readingTones(vars);
-    const [bg, surface, raised, sunken, ink, brand] = ['--bg', '--surface', '--raised', '--sunken', '--text', '--brand'].map((k) => vars[k]);
+    const [bg, surface, raised, sunken, ink] = ['--bg', '--surface', '--raised', '--sunken', '--text'].map((k) => vars[k]);
     for (const [place, prefix, ground, before] of [['desktop', '--read-', surface, [surface]], ['phone', '--phone-', t['--reading'], [bg]]] as const) {
       const now = (name: string) => t[prefix + name];
-      const { ask, code } = floors[place];
-      // A desktop paints a request's card from styles.css's --ask-ground, so code in it must be toned for that very colour.
-      if (place === 'desktop') assert.equal(now('ask'), mix(surface, brand, mode === 'light' ? 0.07 : 0.12), `${id}: a desktop's request is as it was`);
+      const { code } = floors[place];
       // What it is, what it is on, and the least it may be; then what it was, over what a conversation stood on there.
       const rows: Array<[string, string, string, number, (under: string) => [string, string]]> = [
         ['inline code', now('raised'), ground, code, (u) => [raised, u]],
@@ -50,11 +48,10 @@ test("nothing on a conversation is fainter than it was, on a phone or a desktop,
         ['the box you type in', now('box'), ground, 1.06, (u) => [mix(u, ink, 0.07), u]],
         ['the box, typed in', now('box-focus'), ground, 1.06, (u) => [mix(u, ink, 0.09), u]],
       ];
-      // Every box with a ground of its own, and code in it. A request's was a tint of the surface wherever it stood.
+      // Every box with a ground of its own, and code in it.
       const boxes: Array<[string, string, number, (under: string) => string]> = [
         ['your bubble', 'bubble', mode === 'light' ? 1.13 : 1.22, (u) => mix(u, ink, 0.08)],
         ["another session's card", 'card', 1.06, (u) => mix(u, raised, 0.45)],
-        ["a request's card", 'ask', ask, () => mix(surface, brand, mode === 'light' ? 0.07 : 0.12)],
         ['an opened step', 'step', 1.06, (u) => mix(u, ink, 0.06)],
       ];
       for (const [what, name, least, was] of boxes)
@@ -72,12 +69,31 @@ test("nothing on a conversation is fainter than it was, on a phone or a desktop,
   }
 });
 
+test("a request's card is neutral and seen on whatever it stands on, its band and its edges are seen on it, and its words read, in any theme", () => {
+  for (const { id, mode, vars } of themes) {
+    const t = readingTones(vars), card = t['--ask'], band = t['--ask-sunken'], ink = vars['--text'];
+    // Between a ground of the theme and the text's colour or white: no accent in it.
+    const under = [vars['--bg'], vars['--surface']].toSorted((a, b) => light(b) - light(a))[0];
+    assert.ok(Array.from({ length: 101 }, (_, i) => mix(under, mode === 'light' ? '#ffffff' : ink, i / 100)).includes(card), `${id}: ${card} is a step off ${under}`);
+    for (const ground of [vars['--bg'], vars['--surface'], t['--reading']]) {
+      const off = contrast(card, ground);
+      // In light no card is lighter than white: a line round it does the rest (styles.css, test/ui/request-card.test.ts).
+      assert.ok(mode === 'light' ? off >= 1.13 || card === '#ffffff' : off >= 1.21, `${id}: the card is ${off.toFixed(2)}:1 on ${ground}`);
+    }
+    assert.ok(contrast(band, card) >= 1.15, `${id}: its command's band is ${contrast(band, card).toFixed(2)}:1`);
+    assert.ok(contrast(t['--ask-edge'], card) >= 3, `${id}: an answer's edge is ${contrast(t['--ask-edge'], card).toFixed(2)}:1`);
+    for (const words of [ink, t['--ask-text-2'], t['--ask-muted'], t['--ask-faint']])
+      for (const on of [card, band]) assert.ok(contrast(words, on) >= 4.5, `${id}: ${words} on ${on} is ${contrast(words, on).toFixed(2)}:1`);
+  }
+});
+
 test("a link's words read at 4.5:1 on whatever they stand on, in any theme, and are the accent where that does", () => {
   const moved: string[] = [], ids = themes.map((t) => t.id);
   for (const { id, vars } of themes) {
     const t = readingTones(vars), accent = vars['--accent'];
     const grounds: Array<[string, string, string]> = [["a phone's list", '--bg-link', vars['--bg']], ["a fold in a pull request's words", '--raised-link', vars['--raised']], ['a page', '--read-link', vars['--surface']], ["a phone's conversation", '--phone-link', t['--reading']]];
-    for (const prefix of ['--read-', '--phone-']) for (const box of ['bubble', 'card', 'ask', 'step']) grounds.push([prefix + box, `${prefix}${box}-link`, t[prefix + box]]);
+    for (const prefix of ['--read-', '--phone-']) for (const box of ['bubble', 'card', 'step']) grounds.push([prefix + box, `${prefix}${box}-link`, t[prefix + box]]);
+    grounds.push(["a request's card", '--ask-link', t['--ask']]);
     for (const [where, name, ground] of grounds) {
       const link = t[name], reads = contrast(link, ground);
       assert.ok(reads >= 4.5, `${id}: a link on ${where} is ${link} on ${ground}, ${reads.toFixed(2)}:1`);
@@ -103,7 +119,8 @@ test("a chip's words read at 4.5:1 on whatever it stands on, with as much of its
     const t = readingTones(vars), accent = vars['--accent'], ink = vars['--text'], says: string[] = [];
     const grounds: Array<[string, string, string]> = [["a phone's list", '--bg-chip', vars['--bg']], ['a page', '--read-chip', vars['--surface']], ["a phone's conversation", '--phone-chip', t['--reading']]];
     for (const [place, prefix] of [['desktop', '--read-'], ['phone', '--phone-']] as const)
-      for (const [what, name] of [['the box', 'box'], ['the box, typed in', 'box-focus'], ['your bubble', 'bubble'], ["another session's card", 'card'], ['a request', 'ask'], ['a step', 'step']]) grounds.push([`${what} (${place})`, `${prefix}${name}-chip`, t[prefix + name]]);
+      for (const [what, name] of [['the box', 'box'], ['the box, typed in', 'box-focus'], ['your bubble', 'bubble'], ["another session's card", 'card'], ['a step', 'step']]) grounds.push([`${what} (${place})`, `${prefix}${name}-chip`, t[prefix + name]]);
+    grounds.push(['a request', '--ask-chip', t['--ask']]);
     for (const [where, name, ground] of grounds) {
       const fill = Number(t[name].replace('%', '')), words = t[`${name}-ink`];
       // As it's painted: any whole step of colour a tint can be off by, not only what it works out to.

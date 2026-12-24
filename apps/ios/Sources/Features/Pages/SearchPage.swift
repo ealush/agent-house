@@ -21,7 +21,7 @@ struct SearchPage: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(theme.page.ignoresSafeArea())
+        .background(theme.page(cards: scene.standsOnCards).ignoresSafeArea())
     }
 }
 
@@ -30,6 +30,8 @@ private struct SearchList: View {
     let hub: HubStore
     @Bindable var search: SearchModel
     let onScroll: () -> Void
+    /// How far the window's own buttons, on an iPad, reach into the page: no bar keeps them off it.
+    @State private var buttons: CGFloat = 0
 
     var body: some View {
         let project = scene.shownInboxProject
@@ -37,13 +39,18 @@ private struct SearchList: View {
         let phone = scene.narrow
         List {
             // Its title in the page, as the Inbox's and Review's are, with no bar over it.
-            Section { } header: {
+            AhSection { } header: {
                 AhLargeTitle(title: "Search", tagline: project.map { $0.isOutside ? "\($0.title)." : "In \($0.title)." } ?? "", tab: ("search", scene)).textCase(nil)
+                    .padding(.top, buttons)
             }
             SearchResults(scene: scene, model: search, project: project)
         }
         .modifier(FlatListStyle())
-        .listSectionSpacing(12)
+        .onGeometryChange(for: CGFloat.self) { page in
+            UIDevice.current.userInterfaceIdiom == .pad ? max(0, page.containerCornerInsets.topLeading.height - page.safeAreaInsets.top) : 0
+        } action: { buttons = $0 }
+        .listSectionSpacing(scene.standsOnCards ? 0 : 12)
+        .modifier(InboxCards(on: scene.standsOnCards))
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollPhaseChange { _, phase in if phase == .interacting { onScroll() } }
         .refreshable { await hub.resyncAndWait() }

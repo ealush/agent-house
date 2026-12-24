@@ -40,6 +40,30 @@ struct AhLargeTitle: View {
     }
 }
 
+/// A menu's red line (`role: .destructive`) in a menu with a tint of its own: the tint colors every icon,
+/// this one's too, and iOS has the icon red with its words. A Mac's menu keeps its icons as they are.
+struct RedMenuLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        #if targetEnvironment(macCatalyst)
+        Label(title, systemImage: systemImage)
+        #else
+        Label {
+            Text(title)
+        } icon: {
+            if let icon = UIImage(systemName: systemImage)?.withTintColor(.systemRed, renderingMode: .alwaysOriginal) { Image(uiImage: icon) }
+        }
+        #endif
+    }
+}
+
 /// A large title's word and its full stop, as every page's title draws them.
 struct AhTitleWord: View {
     let word: String
@@ -87,7 +111,8 @@ private struct TabTitleWord: ViewModifier {
 struct AhSectionHeader: View {
     let title: String
     var count: Int? = nil
-    @Environment(\.theme) private var theme
+    /// It stands over the card, though `ahRow` on a whole section reaches it too.
+    @Environment(\.theme.onPage) private var theme
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -408,6 +433,66 @@ extension View {
     func ahRow(_ on: Bool = true, air: CGFloat = 8) -> some View { modifier(AhRowGround(on: on, air: air)) }
 }
 
+/// A menu's section: the menu is the system's, and its headings' grey with it.
+typealias MenuSection = Section
+
+/// A list's or a form's section, as the system's, with its heading and its note in the theme's grey: the system's own
+/// is made for its own grounds, and on a light theme's page it's too pale to read. One that sets a color keeps it.
+struct AhSection<Header: View, Content: View, Footer: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let header: Header
+    @ViewBuilder let footer: Footer
+    /// They stand on the page, over and under the card.
+    @Environment(\.theme.onPage) private var theme
+
+    var body: some View {
+        // An empty one isn't handed on: it would keep its room.
+        if Header.self == EmptyView.self, Footer.self == EmptyView.self {
+            Section { content }
+        } else if Footer.self == EmptyView.self {
+            Section { content } header: { quiet(header) }
+        } else if Header.self == EmptyView.self {
+            Section { content } footer: { quiet(footer) }
+        } else {
+            Section { content } header: { quiet(header) } footer: { quiet(footer) }
+        }
+    }
+
+    /// A button among the words keeps the tint: the grey would be its color too.
+    private func quiet(_ words: some View) -> some View {
+        words.foregroundStyle(theme.muted).buttonStyle(SectionButton())
+    }
+}
+
+/// A button in a section's heading or note, in the tint as the system's is there.
+private struct SectionButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.theme.onPage) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(theme.faint))
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+extension AhSection where Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header) { self.init(content: content, header: header, footer: { EmptyView() }) }
+}
+
+extension AhSection where Header == EmptyView {
+    init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) { self.init(content: content, header: { EmptyView() }, footer: footer) }
+}
+
+extension AhSection where Header == EmptyView, Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content) { self.init(content: content, header: { EmptyView() }, footer: { EmptyView() }) }
+}
+
+extension AhSection where Header == Text, Footer == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) { self.init(content: content, header: { Text(title) }, footer: { EmptyView() }) }
+}
+
 /// A form in ah's layers: on the page's ground, its rows on the theme's card.
 struct AhForm<Content: View>: View {
     @ViewBuilder let content: Content
@@ -509,6 +594,7 @@ private struct AhRowGround: ViewModifier {
                 .listRowSeparatorTint(theme.line)
         } else if on {
             content
+                .environment(\.theme, theme.inRow)
                 #if targetEnvironment(macCatalyst)
                 // The Mac's own inset is 4 pt: two lines touched the card's edge.
                 .listRowInsets(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14))

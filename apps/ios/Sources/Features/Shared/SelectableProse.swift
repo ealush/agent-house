@@ -400,7 +400,8 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
             guard let url = value as? URL,
                   MentionChip.isChip(url.absoluteString),
                   let font = text.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont else { return }
-            let tint = text.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor ?? .tintColor
+            let fill = text.attribute(.chipFill, at: range.location, effectiveRange: nil) as? UIColor ?? .clear
+            let edge = text.attribute(.chipEdge, at: range.location, effectiveRange: nil) as? UIColor ?? .clear
             let bearing = MentionChip.bearing(font.pointSize)
             let lines = chipLines(range)
             if lines.isEmpty { measured = false }
@@ -421,7 +422,7 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
                 // Right to left, nothing inside the chip is kerned (`ProseText.text`): its rects on
                 // each line are its letters' own, whichever end it starts from.
                 for line in lines {
-                    let chip = MentionChip.view(MentionChip.box(baseline: MentionChip.baseline(line, font: font), left: line.minX + bearing, right: line.maxX - bearing, font: font), tint: tint)
+                    let chip = MentionChip.view(MentionChip.box(baseline: MentionChip.baseline(line, font: font), left: line.minX + bearing, right: line.maxX - bearing, font: font), fill: fill, edge: edge)
                     insertSubview(chip, at: 0)
                     chips.append(chip)
                 }
@@ -432,7 +433,7 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
                 if lines.count == 1, let start { left = max(left, start + bearing) }
                 var right = i == lines.count - 1 ? line.maxX - bearing : line.maxX
                 if i == lines.count - 1, let ink, ink > left { right = min(right, ink - bearing) }
-                let chip = MentionChip.view(MentionChip.box(baseline: MentionChip.baseline(line, font: font), left: left, right: right, font: font), tint: tint)
+                let chip = MentionChip.view(MentionChip.box(baseline: MentionChip.baseline(line, font: font), left: left, right: right, font: font), fill: fill, edge: edge)
                 insertSubview(chip, at: 0)
                 chips.append(chip)
             }
@@ -783,7 +784,8 @@ struct ProseText {
                     out.append(inline(children, style: style, weight: weight, color: color, face: face, rtl: rtl))
                     continue
                 }
-                let ink = MentionChip.isChip(url) ? theme.uiAccent : theme.uiLink
+                let chip = MentionChip.isChip(url) ? theme.mention : nil
+                let ink = chip?.words ?? theme.uiLink
                 let link = inline(children, style: style, weight: weight, color: ink, face: face, rtl: rtl)
                 // Where it goes, before its words: a pull request, a review, a session's agent, a
                 // file, GitHub, the web (`LinkMark`). Inside the link, so a chip takes it in.
@@ -794,7 +796,8 @@ struct ProseText {
                 link.addAttribute(.link, value: target, range: NSRange(location: 0, length: link.length))
                 // A chip reads by itself, in its own words' way: a path from the left in a Hebrew
                 // sentence, a Hebrew session's name from the right in an English one.
-                if MentionChip.isChip(url) {
+                if let chip {
+                    link.addAttributes([.chipFill: chip.fill, .chipEdge: chip.edge], range: NSRange(location: 0, length: link.length))
                     let own = Bidi.direction(children) ?? .leftToRight
                     if rtl || own == .rightToLeft {
                         link.removeAttribute(.writingDirection, range: NSRange(location: 0, length: link.length))

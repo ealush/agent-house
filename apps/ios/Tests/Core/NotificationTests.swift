@@ -69,6 +69,7 @@ private func payload(_ ah: [String: Any]) -> PushPayload? { PushPayload(["ah": a
     #expect(NotificationResponses.failure(answer, error: nil, hostname: "box") == nil, "it went through")
     #expect(NotificationResponses.failure(answer, error: .promptChanged("it is asking something else now"), hostname: "box")?.body == "It’s asking something else now. Open it to see what.")
     #expect(NotificationResponses.failure(answer, error: .conflict("it is no longer waiting"), hostname: "box")?.title == "Not approved")
+    #expect(NotificationResponses.failure(answer, error: .notWaiting("it is no longer waiting"), hostname: "box")?.body == "It’s no longer waiting on that: answered elsewhere, or it moved on.")
     let deny = NotificationPlan.answer(origin: box.origin, key: "u1", approve: false, prompt: nil)
     #expect(NotificationResponses.failure(deny, error: .notFound("session not found"), hostname: "box")?.title == "Not denied")
     let offline = NotificationResponses.failure(answer, error: .transport("The Internet connection appears to be offline."), hostname: "box")

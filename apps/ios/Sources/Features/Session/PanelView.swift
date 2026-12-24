@@ -45,7 +45,7 @@ private struct DiffPanel: View {
     @State var model: DiffModel
     let session: SessionModel
     let scene: SceneModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var commenting: (file: String, line: DiffLine)?
     /// Where the line being commented on sits, so it stays lit while you write.
     @State private var commentingAt: (file: Int, line: Int)?
@@ -84,7 +84,7 @@ private struct DiffPanel: View {
                         }
                     }
                     ForEach(Array(model.files.enumerated()), id: \.element.id) { fileIndex, file in
-                        Section {
+                        AhSection {
                             DiffLinesView(lines: file.lines, maxLines: Self.maxLines, onLineAt: { index, line in open(file.path, line, at: (fileIndex, index)) },
                                           selected: commentingAt?.file == fileIndex ? [commentingAt!.line] : [],
                                           cursor: cursor.current?.file == fileIndex ? cursor.current?.line : nil, idPrefix: "f\(fileIndex)")
@@ -99,7 +99,7 @@ private struct DiffPanel: View {
                         }
                     }
                     if !model.untracked.isEmpty {
-                        Section("New files") {
+                        AhSection("New files") {
                             ForEach(model.untracked, id: \.path) { Text($0.path).font(.ahMono(.caption)) }
                         }
                     }
@@ -414,7 +414,7 @@ private struct FilesPanel: View {
             Menu {
                 if let cwd { Button("Session Folder", systemImage: "house") { Task { await model.open(cwd) } } }
                 if let roots = model.listing?.roots, !roots.isEmpty {
-                    Section("Folders you can browse") {
+                    MenuSection("Folders you can browse") {
                         ForEach(roots, id: \.self) { root in Button(root, systemImage: "folder") { Task { await model.open(root) } } }
                     }
                 }
@@ -758,7 +758,7 @@ private struct ChatPanel: View {
 private struct PastChatsView: View {
     let api: APIClient
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var query = ""
     @State private var chats: [ChatSummary] = []
     @State private var error: String?
@@ -855,7 +855,7 @@ private struct PastChatView: View {
 
 private struct QueuePanel: View {
     let session: SessionModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var confirmRemoveAll = false
 
     var body: some View {
@@ -867,7 +867,7 @@ private struct QueuePanel: View {
             // What the composer's tray shows as not sent is here too, ahead of what's queued:
             // the tray said "Not sent · 1" while this said "Nothing Queued".
             if !session.queue.unsent.isEmpty {
-                Section {
+                AhSection {
                     ForEach(session.queue.unsent) { unsentRow($0) }
                 } header: {
                     Text("Not Sent")
@@ -1329,7 +1329,7 @@ private struct PreviewPanel: View {
                     .disabled(!browser.canGoForward)
                     .accessibilityLabel("Forward")
                 Menu {
-                    Section("Previewing localhost:\(preview.target) through ah") {
+                    MenuSection("Previewing localhost:\(preview.target) through ah") {
                         ForEach(others, id: \.self) { port in
                             Button("Switch to localhost:\(String(port))", systemImage: "arrow.left.arrow.right") { Task { await model.start(port) } }
                         }
@@ -1553,7 +1553,7 @@ private struct PreviewWebView: UIViewRepresentable {
 private struct StackPanel: View {
     let session: SessionModel
     let scene: SceneModel
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
     @State private var stack: SessionStack?
     @State private var error: String?
     @State private var starting = false
@@ -1616,7 +1616,7 @@ private struct StackPanel: View {
                     EmptyState(symbol: "square.stack.3d.up", title: "No Pull Request Yet", message: "Once \(session.row?.dto.branch ?? "this branch") has an open pull request or gh stack, you can start reviewing it right from here.")
                         .listRowBackground(Color.clear)
                 } else {
-                    Section("Bottom to top, onto \(stack.trunk)") {
+                    AhSection("Bottom to top, onto \(stack.trunk)") {
                         ForEach(stack.branches, id: \.branch) { branch in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {

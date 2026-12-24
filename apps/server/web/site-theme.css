@@ -648,13 +648,26 @@ button.pill {
   border-radius: var(--corner-card);
 }
 .app:not(.narrow) .requests .card-needs {
+  --card-start: 48px;
   margin: 0 -16px 0 -48px;
+  /* It stands on the ground a conversation does: a thin line says it's a card. */
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+/* The mark hangs before the text edge, under the agent's. */
+.app:not(.narrow) .requests :is(.ask-summary > .card-kind, .ask-summary > .ask-asked, .ask-question:first-of-type > legend) {
+  margin-inline-start: -28px;
+  padding-inline-start: 28px;
 }
 .app:not(.narrow) .requests .card-needs > :not(.card-head) {
   margin-inline-start: 32px;
 }
 .requests .need-open + .need-open {
   margin-top: 12px;
+}
+/* A row has the same air to a card over it and one under it, and its hairline is for another row. */
+.requests .need-open + .need-line,
+.requests .need-line + .need-open {
+  margin-top: 4px;
 }
 /* The mark sits on the title's own line, with no plate round it. */
 .requests .card-head .chip {
@@ -724,6 +737,23 @@ a.card-title {
 }
 .mission-inbox .card-needs .card-head:has(> .card-from) {
   align-items: flex-start;
+}
+/* Never what you're asked: it stands whole over the answers it takes. On a phone it has the card's
+   width, and who asks and when are on the line under it, as in the closed ones' rows. */
+.mission-inbox .card-decision .card-title {
+  display: block;
+  -webkit-line-clamp: none;
+}
+.narrow .requests .card-decision .card-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.narrow .requests .card-decision .card-title {
+  flex-basis: calc(100% - 34px);
+}
+.narrow .requests .card-decision .card-from {
+  max-width: 70%;
+  margin-inline-start: 24px;
 }
 /* The device it was last used on is a line as tall as the title's first, its small picture in the middle. */
 .mission-inbox .card-needs .card-head > .from-device {
@@ -873,6 +903,12 @@ a.card-title {
   position: absolute;
   inset: auto 10px -1px 42px;
   border-bottom: 1px solid var(--line);
+}
+.requests .need-line:has(+ .need-open) {
+  border-bottom-color: transparent;
+}
+.app:not(.narrow) .need-line:has(+ .need-open)::after {
+  content: none;
 }
 /* The marks hang before the headings' edge; the row's own ground reaches past them. */
 .app:not(.narrow) .mission-inbox :is(.inbox-lists .rows:not(.team-rows), .search-lists .rows) {

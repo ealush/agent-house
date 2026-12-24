@@ -20,7 +20,7 @@ enum SessionSnippet {
     static func showsDraft(_ dto: SessionDTO, open: Bool = false) -> Bool {
         guard !open, dto.draft?.text.isEmpty == false else { return false }
         // What it asks still leads: it's waiting on you, whatever you'd started to say.
-        return !(dto.status == .waiting && !AskParts.line(dto.ask).isEmpty)
+        return !(dto.status == .waiting && !AskParts.line(dto.ask, detail: dto.detail).isEmpty)
     }
 
     /// A line that stops on a colon ("Two findings worth fixing first:") goes on in the
@@ -57,7 +57,7 @@ enum SessionSnippet {
 
     private static func said(_ dto: SessionDTO, open: Bool) -> String? {
         if dto.status == .waiting {
-            let ask = AskParts.line(dto.ask)
+            let ask = AskParts.line(dto.ask, detail: dto.detail)
             if !ask.isEmpty { return ask }
         }
         if showsDraft(dto, open: open), let draft = dto.draft?.text { return "\(draftLabel) \(draft)" }
@@ -67,8 +67,8 @@ enum SessionSnippet {
             return reply.isYours ? "You: \(words)" : words
         }
         // A host without last messages, or an agent without a transcript: what it's doing,
-        // only while it's doing it.
-        guard dto.status == .busy || dto.status == .waiting, let detail = dto.detail, !detail.isEmpty else { return nil }
+        // only while it's doing it. What it last did isn't what it asks for now.
+        guard dto.status == .busy, let detail = dto.detail, !detail.isEmpty else { return nil }
         return detail
     }
 }

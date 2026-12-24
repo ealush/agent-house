@@ -119,6 +119,27 @@ function promptBoxBelow(lines: string[], at: number): boolean {
   return false;
 }
 
+/** The rule over an agent's input box: it may carry the session's name ("──── billing ──"). */
+const BOX_TOP = /^\s*[─━]{3,}(?:\s\S.*\s[─━]+)?\s*$/;
+/** How many lines Claude Code may set under its box: its mode, and a row for each agent it runs. */
+const UNDER_BOX = 14;
+
+/**
+ * Claude Code's input box is drawn at the bottom of its screen, and nothing that asks is under it:
+ * proof that no dialog is up, since a dialog takes the box's place. Only what is seen counts. A
+ * dialog that can't be parsed, a pane too short for the box, a screen not read: no proof.
+ */
+export function inputBoxUp(tail: string[]): boolean {
+  const lines = tail.filter((l) => l.trim());
+  const foot = lines.findLastIndex((l) => RULE.test(l));
+  if (foot < 2 || lines.length - 1 - foot > UNDER_BOX) return false;
+  // What you're typing in it may run to several lines.
+  const top = lines.slice(0, foot).findLastIndex((l) => BOX_TOP.test(l));
+  if (top < 0 || !/^\s*[❯!#](?:\s|$)/.test(lines[top + 1] ?? '') || top + 1 >= foot) return false;
+  const under = lines.slice(foot + 1);
+  return !under.some((l) => /\besc to cancel\b|^\s*[❯↑↓]?\s*\d{1,2}\.\s|^\s*(?:do|would) you (?:want|like) to\b|^\s*↑ \d+ more line/i.test(l));
+}
+
 /** A turn's own row, or its footer: "✻ Delegating… (171s · esc to interrupt)". A sign-in is cancelled, never interrupted. */
 const WORKING = /\besc(?:ape)? to interrupt\b/i;
 /**

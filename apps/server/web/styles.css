@@ -339,15 +339,11 @@ html {
   --read-card: var(--phone-card);
   --read-card-raised: var(--phone-card-raised);
   --read-card-sunken: var(--phone-card-sunken);
-  --read-ask: var(--phone-ask);
-  --read-ask-raised: var(--phone-ask-raised);
-  --read-ask-sunken: var(--phone-ask-sunken);
   --read-step: var(--phone-step);
   --read-step-raised: var(--phone-step-raised);
   --read-step-sunken: var(--phone-step-sunken);
   --read-bubble-link: var(--phone-bubble-link);
   --read-card-link: var(--phone-card-link);
-  --read-ask-link: var(--phone-ask-link);
   --read-step-link: var(--phone-step-link);
   --read-box-chip: var(--phone-box-chip);
   --read-box-chip-ink: var(--phone-box-chip-ink);
@@ -357,14 +353,8 @@ html {
   --read-bubble-chip-ink: var(--phone-bubble-chip-ink);
   --read-card-chip: var(--phone-card-chip);
   --read-card-chip-ink: var(--phone-card-chip-ink);
-  --read-ask-chip: var(--phone-ask-chip);
-  --read-ask-chip-ink: var(--phone-ask-chip-ink);
   --read-step-chip: var(--phone-step-chip);
   --read-step-chip-ink: var(--phone-step-chip-ink);
-}
-
-.narrow .main .session-main :is(.approval, .ask-banner) {
-  --ask-ground: var(--read-ask);
 }
 
 /* The box there keeps the edge it has on the ground, in every palette (readingTones.ts). */
@@ -1237,8 +1227,6 @@ button.pill {
   min-width: 0;
   padding: 16px 18px;
   border-radius: var(--corner-card);
-  border: 1px solid var(--accent-line);
-  background: var(--accent-bg);
 }
 
 .card-head {
@@ -1269,7 +1257,7 @@ button.pill {
 
 .card-kind {
   font-size: var(--type-13);
-  color: var(--accent);
+  color: var(--text);
 }
 
 .ask-box {
@@ -2225,42 +2213,60 @@ a.side-session {
 
 /* ---------- ask banner (in session) */
 
-/* What needs you sits on one quiet plum, the same in a session, over a terminal and in the Inbox:
-   the page's ground with a little of the brand in it, opaque, so what's behind can't change it. */
+/* What needs you sits on one neutral card, the same in a session, over a terminal and in the Inbox
+   (readingTones.ts), and what lies on it is toned for it. The accent is its mark's and its filled answer's. */
 :is(.ask-banner, .approval, .card-needs) {
-  --ask-ground: color-mix(in srgb, var(--brand) 12%, var(--surface));
-  --link: var(--read-ask-link);
-  --chip-fill: var(--read-ask-chip);
-  --chip-ink: var(--read-ask-chip-ink);
+  --ask-ground: var(--ask);
+  --raised: var(--ask-raised);
+  --sunken: var(--ask-sunken);
+  --text-2: var(--ask-text-2);
+  --muted: var(--ask-muted);
+  --faint: var(--ask-faint);
+  --link: var(--ask-link);
+  --chip-fill: var(--ask-chip);
+  --chip-ink: var(--ask-chip-ink);
+  /* From its edges to its words: a band across it goes back over them. */
+  --card-start: 16px;
+  --card-end: 16px;
 }
 
-:root[data-theme='light'] :is(.ask-banner, .approval, .card-needs) {
-  --ask-ground: color-mix(in srgb, var(--brand) 7%, var(--surface));
-}
-
-/* What you can answer with stands on that ground as a button does: a lighter one of its own and an edge
-   you can see (1.5:1 or more on the card, in every palette: test/answers.test.ts). An agent's choices in
+/* What you can answer with is a button: an edge you can see (3:1 on the card, in every palette:
+   test/answers.test.ts) and the card's own ground, darker or lighter under the pointer. An agent's choices in
    the conversation stand on the page. */
 :is(.ask-banner, .approval, .card-needs, .widget-choices) {
   --answer-on: var(--ask-ground, var(--surface));
-  --answer-ground: color-mix(in srgb, var(--text) 10%, var(--answer-on));
-  --answer-hover: color-mix(in srgb, var(--text) 15%, var(--answer-on));
-  /* Pressed, it sinks into the card: lighter still, its words would be hard to read. */
-  --answer-press: color-mix(in srgb, var(--text) 0%, var(--answer-on));
-  --answer-edge: color-mix(in srgb, var(--text) 28%, var(--answer-on));
+  --answer-ground: var(--answer-on);
+  --answer-hover: color-mix(in srgb, var(--text) 6%, var(--answer-on));
+  --answer-press: color-mix(in srgb, var(--text) 12%, var(--answer-on));
+  --answer-edge: var(--ask-edge);
   /* A description on it: the quiet greys are too quiet there. */
   --answer-quiet: color-mix(in srgb, var(--text) 30%, var(--text-2));
 }
 
-:root[data-theme='light'] :is(.ask-banner, .approval, .card-needs, .widget-choices) {
-  --answer-ground: var(--surface);
-  --answer-hover: color-mix(in srgb, var(--text) 6%, var(--surface));
-  --answer-press: color-mix(in srgb, var(--text) 12%, var(--surface));
+/* The mark before what it asks, one a card: the round "?" of a sidebar's row. */
+:is(.ask-banner, .approval, .card-needs) :is(.ask-summary > .card-kind:not(:has(~ .ask-asked)), .ask-summary > .ask-asked, .ask-question:first-of-type > legend) {
+  position: relative;
+  padding-inline-start: 24px;
+}
+
+:is(.ask-banner, .approval, .card-needs) :is(.ask-summary > .card-kind:not(:has(~ .ask-asked)), .ask-summary > .ask-asked, .ask-question:first-of-type > legend)::before {
+  content: '?';
+  content: '?' / '';
+  position: absolute;
+  inset-inline-start: 0;
+  /* In the middle of the heading's first line, 22 px tall. */
+  top: 3px;
+  width: 16px;
+  border-radius: 50%;
+  background: var(--link);
+  color: var(--ask-ground);
+  font: 700 var(--type-11)/16px var(--ui);
+  text-align: center;
 }
 
 @media (prefers-contrast: more) {
   :root :is(.ask-banner, .approval, .card-needs, .widget-choices) {
-    --answer-edge: color-mix(in srgb, var(--text) 70%, var(--answer-on));
+    --answer-edge: color-mix(in srgb, var(--text) 85%, var(--answer-on));
   }
 }
 
@@ -2310,7 +2316,7 @@ a.side-session {
   margin: 12px;
   padding: 16px;
   border-radius: var(--corner-card);
-  border: 1px solid transparent;
+  border: 1px solid var(--line-2);
   background: var(--ask-ground);
   display: flex;
   flex-direction: column;
@@ -2325,8 +2331,9 @@ a.side-session {
   justify-content: flex-start;
 }
 
-.narrow .ask-banner .actions .btn {
-  flex: 1;
+/* On a phone the answers share the card's width evenly; a way out beside one keeps its own. */
+.narrow :is(.ask-banner, .approval) .actions:not(:has(> .ask-more)) > .btn {
+  flex: 1 1 0;
   justify-content: center;
   padding: 10px;
 }
@@ -8947,8 +8954,7 @@ ul.queue-items {
 .ask-form .btn.ask-submit:disabled {
   opacity: 1;
   border-color: transparent;
-  /* Mixed with the page's ground, not the card's, so it's grey on the plum. */
-  background: color-mix(in srgb, var(--text) 14%, var(--surface));
+  background: color-mix(in srgb, var(--text) 10%, var(--answer-on));
   color: var(--muted);
 }
 
@@ -8972,7 +8978,7 @@ ul.queue-items {
   gap: 4px;
   min-width: 0;
 }
-/* What it wants is the card's heading; the filled answer and the ground carry the urgency. */
+/* What it wants is the card's heading; its mark and the filled answer carry the urgency. */
 .ask-summary > .card-kind {
   font-size: var(--type-16);
   font-weight: 600;
@@ -8985,21 +8991,35 @@ ul.queue-items {
   font-weight: 400;
   color: var(--muted);
 }
-.ask-command {
-  margin: 4px 0 0;
-  padding: 12px;
-  border-radius: var(--corner-code);
+/* What a yes approves, and the screen behind it: a band from edge to edge of the card, its words on the
+   card's own text edge. */
+.ask-band,
+.ask-context {
+  margin-inline: calc(-1 * var(--card-start)) calc(-1 * var(--card-end));
+  padding: 12px var(--card-end) 12px var(--card-start);
   background: var(--sunken);
+}
+.ask-band {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+.ask-box.ask-context {
+  border: 0;
+  border-radius: 0;
+}
+.ask-command {
+  margin: 0;
   font: var(--type-13)/20px var(--mono);
   font-variant-ligatures: none;
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  /* Eight lines and its padding; more is behind "Show all". */
-  max-height: calc(8lh + 24px);
+  /* Eight lines; more is behind "Show all". */
+  max-height: 8lh;
   overflow: hidden;
 }
-.ask-command.more {
+.ask-command.clipped {
   mask-image: linear-gradient(to top, transparent, #000 2lh);
 }
 .ask-command.open {
@@ -9059,7 +9079,8 @@ ul.queue-items {
 }
 /* Opened from the card's quiet button: on a line of its own under it. */
 .actions > .ask-context {
-  flex-basis: 100%;
+  flex: none;
+  width: calc(100% + var(--card-start) + var(--card-end));
 }
 .ask-raw summary {
   width: fit-content;
@@ -15239,37 +15260,12 @@ select.space-select {
   gap: 8px;
 }
 
-/* New session: who, where, how, then the box, down one left edge. The agents wrap where there's
-   room, and slide under a finger on a phone. */
+/* New session: who, where, how, then the box, down one left edge. The agents wrap, a mark and a
+   name each; the chosen one is told by its weight, and nothing moves as you choose. */
 .ns-agents {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-}
-/* Room for seven: columns as wide as their longest name, over the box's whole width. */
-@media (min-width: 1040px) {
-  .app:not(.narrow) .ns-agents {
-    display: grid;
-    grid-template-columns: repeat(7, auto);
-    justify-content: space-between;
-  }
-
-  .app:not(.narrow) .ns-tile {
-    min-width: 0;
-  }
-}
-.narrow .ns-agents {
-  flex: none;
-  flex-wrap: nowrap;
-  /* Above and under too: what slides is cut at its own edge, the keyboard's ring with it. */
-  margin: -4px -16px;
-  padding: 4px 16px;
-  overflow-x: auto;
-  scroll-padding-inline: 16px;
-  scrollbar-width: none;
-}
-.ns-agents::-webkit-scrollbar {
-  display: none;
 }
 .ns-tile {
   display: flex;
@@ -15286,19 +15282,18 @@ select.space-select {
   font-size: var(--type-14);
   cursor: pointer;
 }
-:root[data-touch] .ns-tile {
-  min-height: 44px;
-  border-radius: var(--corner-block);
+/* A finger's reach is the gap's too: 44 px a row, the pill itself 36. */
+:root[data-touch] .ns-agents {
+  gap: 8px 2px;
 }
-/* A phone's: its mark over its name, four and a bit in view, so the row says there are more. */
-.narrow .ns-tile {
-  flex-direction: column;
-  gap: 6px;
-  min-width: 72px;
-  height: auto;
-  padding: 10px 8px 8px;
-  border-radius: var(--corner-block);
-  font-size: var(--type-13);
+:root[data-touch] :is(.ns-tile, .ns-set, .ns-trust) {
+  position: relative;
+  height: 36px;
+}
+:root[data-touch] :is(.ns-tile, .ns-set, .ns-trust)::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 .ns-tile:focus-visible {
   outline: 2px solid var(--text);
@@ -15314,16 +15309,6 @@ select.space-select {
   width: 14px;
   height: 14px;
 }
-.narrow .ns-tile .chip.xl {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--corner-tile);
-}
-.narrow .ns-tile .chip.xl svg,
-.narrow .ns-tile .chip.xl img:not(.tile) {
-  width: 22px;
-  height: 22px;
-}
 :where(:root:not([data-touch])) .ns-tile:hover {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
@@ -15333,10 +15318,19 @@ select.space-select {
   font-weight: 600;
 }
 .ns-tile-name {
+  display: grid;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* As wide as when it's chosen, so choosing moves no other. */
+.ns-tile-name::after {
+  content: attr(data-name) / '';
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
 }
 .ns-place {
   display: inline-flex;
@@ -15362,11 +15356,6 @@ select.space-select {
   left: 0;
   transform-origin: top left;
 }
-.ns-tree {
-  padding-inline-start: 4px;
-  color: var(--muted);
-  font-size: var(--type-13);
-}
 .ns-prompt .icon-btn[aria-disabled='true'] {
   opacity: 0.4;
 }
@@ -15376,39 +15365,83 @@ select.space-select {
   color: var(--muted);
   font-size: var(--type-13);
 }
-/* The rarer choices, under the rows of the same sheet: no card in a card. */
+/* The rare ones, straight on their sheet: no card in a card. */
 .ns-more .more {
-  padding: 12px 8px 8px;
+  padding: 4px 8px 8px;
   border: 0;
-  border-top: 1px solid var(--line);
   border-radius: 0;
   background: none;
 }
-/* Under the box, what you changed, by its value; each opens its own page. */
-.ns-chips {
+/* How it runs, all in sight: a setting's name, quiet, and what it's at. What isn't as it comes is heavier. */
+.ns-settings {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 4px;
+  gap: 6px;
 }
-.ns-said {
+:root[data-touch] .ns-settings {
+  gap: 8px 6px;
+}
+.ns-set {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 0;
-  border-radius: var(--corner-block);
-  background: none;
-  color: var(--text-2);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  font: inherit;
   font-size: var(--type-13);
-  font-weight: 500;
+  white-space: nowrap;
 }
-.ns-said.danger {
+:root[data-touch] .ns-set {
+  padding: 0 12px;
+  font-size: var(--type-14);
+}
+.ns-set-name {
+  color: var(--muted);
+}
+.ns-set-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ns-set.own .ns-set-value {
+  font-weight: 600;
+}
+.ns-set.danger .ns-set-value {
   color: var(--danger);
 }
-:root[data-touch] .ns-said {
-  height: 44px;
+:where(:root:not([data-touch])) .ns-set:hover,
+.ns-set[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
 }
-:where(:root:not([data-touch])) .ns-said:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text);
+/* Its words are the box's target too, no wider than they are. */
+.ns-trust {
+  align-items: center;
+  align-self: flex-start;
+  min-height: 24px;
+  cursor: pointer;
+}
+.ns-trust input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+:root[data-touch] .ns-trust {
+  font-size: var(--type-14);
+}
+:root[data-touch] .ns-trust input {
+  width: 20px;
+  height: 20px;
+}
+/* One of the settings: nearer to them than to the box under it. */
+@media (min-width: 761px) {
+  .ns-screen .ns-trust {
+    margin-top: -12px;
+  }
 }
 .ns-place-menu .picker-name > span:first-child {
   flex: none;

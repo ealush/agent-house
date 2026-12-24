@@ -356,6 +356,8 @@ export type Preset = {
   settingsCommands?: { model?: string; effort?: string; mode?: string };
   /** Transcript adapter for the GUI view; absent for terminal-only presets. */
   feed?: string;
+  /** Present when it asks, at its start, whether to trust its folder, and ah can say yes (`trust` in `create`). */
+  trust?: { pattern: string; accept: string };
   available: boolean;
   /** Kept out of New session on this host (Settings → Agents). */
   hidden?: boolean;
@@ -758,7 +760,7 @@ export function hostApi(base: string, machine = '') {
     projects: () => r<string[]>('GET', '/api/projects'),
     /** Whether a path is a folder, a folder ah would create, or unusable; `root` is where new projects go. */
     dir: (path: string) => r<{ state: DirState; root: string; git?: boolean; hasHead?: boolean }>('GET', `/api/dir?path=${encodeURIComponent(path)}`),
-    create: (body: { preset: string; cwd: string; session: string; label: string; resume: boolean; worktree?: boolean; create?: boolean; git?: boolean; mode?: string; model?: string; effort?: string; extraArgs?: string; space?: string; supervision?: Supervision | null; /** On a joined host, named; `requestId` is one press, so asking again never starts a second. */ placement?: { hostId: string }; requestId?: string }) =>
+    create: (body: { preset: string; cwd: string; session: string; label: string; resume: boolean; worktree?: boolean; create?: boolean; git?: boolean; mode?: string; model?: string; effort?: string; extraArgs?: string; /** ah accepts the agent's folder-trust question, once. */ trust?: boolean; space?: string; supervision?: Supervision | null; /** On a joined host, named; `requestId` is one press, so asking again never starts a second. */ placement?: { hostId: string }; requestId?: string }) =>
       r<{ id: string; uid: string; checkoutId?: string; worktree?: string; branch?: string }>('POST', '/api/windows', body),
     setSupervision: (uid: string, patch: Record<string, unknown>) =>
       r<{ uid: string; supervision: Supervision | null }>('PUT', `/api/sessions/${enc(uid)}/supervision`, patch),

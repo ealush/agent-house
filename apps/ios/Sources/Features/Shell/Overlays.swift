@@ -723,7 +723,7 @@ struct ShortcutsView: View {
     let scene: SceneModel
     @State private var query = ""
     @FocusState private var searching: Bool
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     var body: some View {
         let bindings = scene.app.keyBindings
@@ -736,7 +736,7 @@ struct ShortcutsView: View {
                 ForEach([CommandGroup.navigate, .session, .workspace], id: \.self) { group in
                     let commands = found.filter { $0.group == group }
                     if !commands.isEmpty {
-                        Section {
+                        AhSection {
                             ForEach(commands) { c in
                                 HStack(spacing: 10) {
                                     if !MacCheck.on { Image(systemName: CommandCatalog.icon(c.id)).frame(width: 22).foregroundStyle(theme.muted) }
@@ -870,7 +870,8 @@ extension View {
 }
 
 /// Sessions you're not looking at that need you or just finished: a card each, with the
-/// way there. "Finished" leaves on its own; "needs you" stays until you go or it's answered.
+/// way there. "Finished" leaves on its own; "needs you" stays until you go or it's answered,
+/// or you've come to it in the Inbox.
 struct NudgeStack: View {
     let scene: SceneModel
     let targets: OverlayTargets
@@ -889,6 +890,7 @@ struct NudgeStack: View {
         .padding(.top, scene.narrow ? 54 : 72)
         .padding(.horizontal, 16)
         .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: scene.nudges.map(\.id))
+        .onChange(of: scene.nudgesRead) { scene.dismissNudgesRead() }
         .onChange(of: scene.nudges.last?.id) { _, id in
             guard let nudge = scene.nudges.last, nudge.id == id else { return }
             if nudge.kind == .needsYou { Haptics.warning() } else { Haptics.success() }
@@ -1009,7 +1011,7 @@ struct ToastStack: View {
         // As the nudges arrive (they bounced in while these slid in half a second's spring).
         .animation(reduceMotion ? .smooth(duration: 0.2) : .spring(duration: 0.35, bounce: 0.2), value: scene.toasts.map(\.id))
         .animation(reduceMotion ? .smooth(duration: 0.2) : .spring(duration: 0.35, bounce: 0.2), value: MessageReader.shared.reading)
-        .onChange(of: scene.toasts.last?.id) { _, _ in
+        .onChange(of: scene.toasts.last.map { [$0.id, $0.again] }) { _, _ in
             if let last = scene.toasts.last { UIAccessibility.post(notification: .announcement, argument: last.text) }
         }
     }
@@ -1126,8 +1128,9 @@ private struct ToastCard: View {
         .overlayTarget("toast-\(toast.id)", in: targets)
         // Clear of the screen's edges when its words fill the width (outside what takes its touches).
         .padding(.horizontal, 16)
-        .task(id: toast.id) {
-            try? await Task.sleep(for: .seconds(toast.duration))
+        .task(id: [toast.id, toast.again]) {
+            // Said again: that one's time counts.
+            guard (try? await Task.sleep(for: .seconds(toast.duration))) != nil else { return }
             scene.dismissToast(toast.id)
         }
         .accessibilityElement(children: toast.undoTitle == nil ? .combine : .contain)

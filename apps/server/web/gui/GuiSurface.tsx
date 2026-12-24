@@ -319,7 +319,7 @@ function AhView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq: 
     <>
       <span className="ah-mark"><AhMark size={16} /></span>
       <span className="from-label">{ahLabel(from)}</span>
-      {!question && <span className="from-what" dir="auto">{fromPeek(from, text)}</span>}
+      {!question && !answer && <span className="from-what" dir="auto">{fromPeek(from, text)}</span>}
       <span className="msg-time">{time(block.at)}</span>
       {more && <Icon name={open ? 'chevron-up' : 'chevron-down'} size={12} />}
     </>

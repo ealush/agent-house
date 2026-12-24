@@ -32,7 +32,7 @@ private struct MoveForm: View {
     @State private var choosingFolder = false
     /// How it ended was said.
     @State private var told = false
-    @Environment(\.theme) private var theme
+    @Environment(\.theme.inRow) private var theme
 
     /// Why it can't go right now: it's working, or waiting for an answer.
     private var wait: String? { MoveRules.wait(session.row?.dto.status) }
@@ -48,7 +48,7 @@ private struct MoveForm: View {
         NavigationStack {
             AhForm {
                 if model.moving {
-                    Section {
+                    AhSection {
                         HStack(spacing: 10) {
                             ProgressView()
                             Text("Moving to \(model.chosen?.name ?? "the other machine")…").font(.ah(.callout)).foregroundStyle(theme.text)
@@ -59,9 +59,9 @@ private struct MoveForm: View {
                 } else if let wait {
                     Section { Banner(text: wait, tone: .warning).formBanner() }
                 } else if let error = model.moveError {
-                    Section { Banner(text: error, tone: .error).formBanner() } header: { Text("It didn’t move") }
+                    AhSection { Banner(text: error, tone: .error).formBanner() } header: { Text("It didn’t move") }
                 }
-                Section("Move to") { destinations }
+                AhSection("Move to") { destinations }
                     .disabled(model.moving)
                 if !model.moving { plan }
             }
@@ -129,7 +129,7 @@ private struct MoveForm: View {
                 Section { HStack(spacing: 10) { ProgressView(); Text("Asking \(chosen.name)…").font(.ah(.callout)).foregroundStyle(theme.muted) } }
             }
             if let plan = model.plan {
-                Section {
+                AhSection {
                     HStack(spacing: 10) {
                         Image(systemName: "folder").foregroundStyle(theme.mark)
                         Text(plan.cwd ?? "No folder yet").font(plan.cwd == nil ? .ah(.body) : .ahMono(.body)).foregroundStyle(plan.cwd == nil ? theme.muted : theme.text).lineLimit(2).truncationMode(.head)
@@ -146,7 +146,7 @@ private struct MoveForm: View {
                     }
                 }
                 if !plan.requirements.isEmpty {
-                    Section("Know First") {
+                    AhSection("Know First") {
                         ForEach(plan.requirements, id: \.self) { need in
                             Label { Text(need.message).font(.ah(.callout)) } icon: {
                                 Image(systemName: need.blocking ? "xmark.octagon.fill" : "exclamationmark.triangle").foregroundStyle(need.blocking ? theme.danger : theme.muted)

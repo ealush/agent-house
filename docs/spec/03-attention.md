@@ -89,12 +89,17 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   a block that would be empty is not drawn.
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
-  the first is open as a card on a quiet plum, without an outline, as tall as what it asks;
+  the first is open as a neutral card, as tall as what it asks, with a thin line round it beside a sidebar;
   each next one is a plain line between hairlines (mark, title, question, time) that a click
   opens in place, the keyboard on its title and never on an answer. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
-  one meant for the last card doesn't answer this one. A card: agent mark, title (the
+  one meant for the last card doesn't answer this one. In the iPhone, iPad and Mac app a request is over as soon as the host
+  took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
+  "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
+  comes back if the host still shows the same request 10 s later; another request shows at once. While
+  an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
+  another device first, it goes with one quiet line, never as a failure. A card: agent mark, title (the
   link to the session), its place and agent quietly beside the time; the ask's summary
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from
@@ -124,7 +129,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 ### What agents raise themselves
 
 A question an agent asks you (`ask_user`, `ah ask`: [CND-4](13-conductor.md), *A session asks you*)
-is in **Needs you** at once, whoever supervises it: its options as buttons, a field for your own
+is in **Needs you** at once, whoever supervises it: the whole question, its options as buttons, a field for your own
 words, Dismiss to close it unanswered, who asks and until when. An alert opens the question; it never
 answers from a browser's notification, which can't ask who you are first. Your devices hear of it at once too, unless the
 session's alerts are muted; then the push waits for its supervisor as a prompt's does
