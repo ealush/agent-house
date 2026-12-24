@@ -373,6 +373,27 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
   await ctx.close();
 });
 
+test('phone: a layer keeps its place as its page fills: nothing moves from under your finger', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
+  const tabs = page.getByRole('tablist', { name: 'Layer' });
+  // Where its header, tabs and what it waits on are, and whether the page is longer than the screen.
+  const at = () => page.evaluate(() => {
+    const top = (s: string) => Math.round(document.querySelector(s)?.getBoundingClientRect().top ?? NaN);
+    const scroller = document.querySelector('.review-stack')!;
+    return { head: top('.layer-head'), tabs: top('.layer.phone > .view-tabs'), scrolled: scroller.scrollTop, long: scroller.scrollHeight > scroller.clientHeight + 1 };
+  });
+  const short = await at();
+  assert.equal(short.long, false, 'a one-line change fits the screen');
+  await tabs.getByRole('tab', { name: /^Overview/ }).tap();
+  await until(async () => (await at()).long, 10_000, 'Overview longer than the screen');
+  assert.deepEqual(await at(), { ...short, long: true }, 'everything over it stays where it was');
+  assert.ok(short.head >= 0, `the header is on the screen whole: ${short.head}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: what you press the moment a layer is drawn counts', { skip, timeout: 120_000 }, async () => {
   await deepFinding();
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'review');
