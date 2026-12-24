@@ -72,7 +72,7 @@ private struct MoveForm: View {
                     Button(role: model.moving ? .close : .cancel) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(model.moveError == nil ? "Move" : "Try Again") { go() }
+                    Button(model.moveError == nil || model.asksAgain ? "Move" : "Try Again") { go() }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!model.canMove || wait != nil)
                         .buttonStyle(.glassProminent)

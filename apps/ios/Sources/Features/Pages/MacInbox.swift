@@ -491,7 +491,7 @@ struct MacInboxRow: View {
                 Spacer(minLength: MacSpace.m)
                 if let from { DeviceMark(name: from) }
                 if row.dto.unsent > 0 {
-                    Text("\(row.dto.unsent) not sent").font(.ah(.caption).weight(.rests)).foregroundStyle(theme.danger).fixedSize()
+                    Text("\(row.dto.unsent) not confirmed").font(.ah(.caption).weight(.rests)).foregroundStyle(theme.danger).fixedSize()
                 } else if row.dto.queued > 0 {
                     Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
                 }

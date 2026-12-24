@@ -29,10 +29,17 @@ final class MoveModel {
     private(set) var moving = false
     /// Why the last try didn't go.
     private(set) var moveError: String?
+    /// Something to know turned up that wasn't on screen when Move was tapped: it's in the list
+    /// now, and Move asks for it anew.
+    private(set) var asksAgain = false
+    /// That list has just come: a tap meant for the one before doesn't accept it.
+    private(set) var settling = false
+    @ObservationIgnored private let settle: Duration
 
     /// `from`: the machine it's on (nil: the hub).
-    init(uid: String, agent: String?, from: String?, machines: Machines, api: APIClient) {
+    init(uid: String, agent: String?, from: String?, machines: Machines, api: APIClient, settle: Duration = .seconds(1)) {
         self.uid = uid
+        self.settle = settle
         self.api = api
         destinations = machines.all.filter { $0.id != (from ?? machines.hub.id) }
         let ready = destinations.filter(\.takesSessions)
@@ -50,6 +57,7 @@ final class MoveModel {
         plan = nil
         planError = nil
         moveError = nil
+        asksAgain = false
     }
 
     /// Asks what moving it there would do. An answer for a choice since changed is dropped.
@@ -76,7 +84,7 @@ final class MoveModel {
     /// Move can go: a plan for what's chosen, with nothing in the way.
     var canMove: Bool {
         guard let plan, plan.hostId == destination, plan.ok, plan.cwd != nil, !plan.requirements.contains(where: \.blocking) else { return false }
-        return !planning && !moving
+        return !planning && !moving && !settling
     }
 
     /// Moves it, having shown what the plan said. Nil when it didn't go: `moveError` says why,
@@ -85,8 +93,9 @@ final class MoveModel {
         guard canMove, let plan, let asked = choice else { return nil }
         moving = true
         moveError = nil
+        asksAgain = false
         do {
-            let moved = try await api.move(uid, to: asked.machine, cwd: asked.folder, acceptWarnings: !plan.requirements.isEmpty)
+            let moved = try await api.move(uid, to: asked.machine, cwd: asked.folder, accepting: plan.requirements)
             moving = false
             return moved
         } catch {
@@ -99,8 +108,18 @@ final class MoveModel {
             } else {
                 await refresh()
                 moveError = error.message
+                if case .needsConfirmation = error { askAgain() }
             }
             return nil
+        }
+    }
+
+    private func askAgain() {
+        asksAgain = true
+        settling = true
+        Task { [settle] in
+            try? await Task.sleep(for: settle)
+            settling = false
         }
     }
 }

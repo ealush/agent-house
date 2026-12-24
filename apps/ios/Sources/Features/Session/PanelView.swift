@@ -864,15 +864,15 @@ private struct QueuePanel: View {
                 EmptyState(symbol: "text.line.last.and.arrowtriangle.forward", title: "Nothing Queued", message: "Messages you send while the agent works wait here, in order. Drag to reorder, or send one now to stop the turn and go first.")
                     .listRowBackground(Color.clear)
             }
-            // What the composer's tray shows as not sent is here too, ahead of what's queued:
-            // the tray said "Not sent · 1" while this said "Nothing Queued".
+            // What the composer's tray shows as not confirmed is here too, ahead of what's queued:
+            // the tray counted one while this said "Nothing Queued".
             if !session.queue.unsent.isEmpty {
                 AhSection {
                     ForEach(session.queue.unsent) { unsentRow($0) }
                 } header: {
-                    Text("Not Sent")
+                    Text("Not Confirmed")
                 } footer: {
-                    Text("The agent didn’t take it. Send it again, or remove it.")
+                    Text(QueueUnconfirmed.line)
                 }
             }
             ForEach(session.queue.items) { item in

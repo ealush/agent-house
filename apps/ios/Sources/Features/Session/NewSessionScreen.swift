@@ -101,6 +101,8 @@ final class NewSessionDraft {
     var machines: Machines? { host == nil ? Machines(hub?.shownState, chosen: machine) : nil }
     /// The joined machine chosen, as it is now; nil on the host itself.
     var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
+    /// The machine it starts on leaves a new project's trust question to you, once.
+    var trustsOnce: Bool { hub?.trustsOnce(host: host, machine: machine) == true }
     /// The machine chosen can't take a session now.
     var machineProblem: String? {
         guard machine != nil else { return nil }
@@ -671,6 +673,7 @@ struct NewSessionScreen: View {
             } else { scene.toast("Drop a folder on this Mac to start there") }
         }
         .task { await draft.load() }
+        .task(id: draft.machine) { await scene.hub?.readMachines() }
         // With a keyboard attached the box takes it as the screen comes in, and whenever the
         // scene sends it here (⌘N asks for this screen's composer). Asked only on appearing, it
         // didn't get it after ⌘N: the sidebar's list kept the keyboard, and Return opened its
@@ -947,7 +950,7 @@ struct NewSessionScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             settingLine(preset)
             if preset.trust != nil {
-                TrustFolderToggle(agent: preset.name, on: $draft.trust)
+                TrustFolderToggle(agent: preset.name, once: draft.trustsOnce, on: $draft.trust)
                     // Its switch near its words on a wide page.
                     .frame(maxWidth: Self.isMac ? nil : 420, alignment: .leading)
                     .padding(.horizontal, Self.isMac ? 8 : 16)
@@ -1406,20 +1409,21 @@ struct MachineField: View {
 }
 
 /// Whether the host says yes when the agent asks to trust the folder it starts in: on until you turn it
-/// off, for that agent.
+/// off, for that agent. On, a project you haven't trusted there before still asks you, `once`.
 struct TrustFolderToggle: View {
     let agent: String
+    let once: Bool
     @Binding var on: Bool
     @Environment(\.theme) private var theme
 
     static let name = "Trust the folder automatically"
-    static func detail(_ agent: String) -> String { "Says yes when \(agent) asks." }
+    static func detail(_ agent: String, once: Bool) -> String { once ? "A new project asks you once." : "Says yes when \(agent) asks." }
 
     var body: some View {
         Toggle(isOn: $on) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(Self.name).font(.ah(.callout)).foregroundStyle(theme.text)
-                Text(Self.detail(agent)).font(.ah(.footnote)).foregroundStyle(theme.muted)
+                Text(Self.detail(agent, once: once)).font(.ah(.footnote)).foregroundStyle(theme.muted)
             }
             .fixedSize(horizontal: false, vertical: true)
         }

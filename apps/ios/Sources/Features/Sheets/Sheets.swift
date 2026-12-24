@@ -112,6 +112,8 @@ struct NewSessionSheet: View {
     @State private var editingFolder = false
 
     private var hub: HubStore? { scene.hub }
+    /// The machine it starts on leaves a new project's trust question to you, once.
+    private var trustsOnce: Bool { hub?.trustsOnce(host: host, machine: machine) == true }
     private var machines: Machines? { host == nil ? Machines(hub?.shownState, chosen: machine) : nil }
     private var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
     private var presets: [PresetDTO] {
@@ -261,7 +263,7 @@ struct NewSessionSheet: View {
                             Toggle(isOn: trust) {
                                 Label {
                                     Text(TrustFolderToggle.name)
-                                    Text(TrustFolderToggle.detail(preset.name))
+                                    Text(TrustFolderToggle.detail(preset.name, once: trustsOnce))
                                 } icon: {
                                     Image(systemName: "checkmark.shield")
                                 }
@@ -315,6 +317,7 @@ struct NewSessionSheet: View {
                 effort = LaunchState.effort(for: next, preset: preset, chosen: chosen, current: effort)
             }
             .onChange(of: effort) { _, next in picked["\(presetID)|\(model ?? "default")"] = next ?? "default" }
+            .task(id: machine) { await hub?.readMachines() }
             .task(id: "\(host ?? "")|\(machine ?? "")|\(placing)|\(cwd)") {
                 // Say what the folder is while it's typed (after a pause), not only on Start.
                 try? await Task.sleep(for: .milliseconds(cwd.isEmpty ? 0 : 300))

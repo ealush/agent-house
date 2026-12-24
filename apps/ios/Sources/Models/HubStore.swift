@@ -674,6 +674,23 @@ final class HubStore {
         return presets(host: row.isLocal ? nil : row.host).first { $0.id == agent }
     }
 
+    /// What each machine of the House announces, by id. The state leaves it out for those that joined.
+    private var announced: [String: [String: Int]] = [:]
+
+    /// Asks what the joined machines announce; nothing to ask with none.
+    func readMachines() async {
+        guard Machines(shownState) != nil, let house = try? await api.machines() else { return }
+        announced = Dictionary(house.hosts.map { ($0.id, $0.features ?? [:]) }, uniquingKeysWith: { $1 })
+    }
+
+    /// The ah a session starts on says yes to a folder-trust question only in a project you've trusted
+    /// there before, and leaves a new one's to you (`trustOnce`). Each machine answers its own agents'
+    /// question; one before this says yes in any folder. `machine`: a joined one's id.
+    func trustsOnce(host: String?, machine: String?) -> Bool {
+        guard let machine else { return state(host: host)?.supports("trustOnce") == true }
+        return (announced[machine]?["trustOnce"] ?? 0) >= 1
+    }
+
     func state(host: String?) -> HubStateDTO? {
         guard let host, host != hostname else { return hub.state }
         return peers[host]?.state

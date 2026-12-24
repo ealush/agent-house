@@ -105,3 +105,10 @@ private func models(_ host: UnsentHost, showsUnsent: Bool) -> (QueueModel, Compo
     let old = try JSONDecoder().decode(QueueItem.self, from: Data(#"{"id":"x","text":"t","enter":true,"at":1}"#.utf8))
     #expect(old.unsent == nil)
 }
+
+/// It may be in the conversation already: no words that say it isn't.
+@Test func aMessageThatMayHaveArrivedIsNeverSaidToBeUnsent() {
+    for words in [QueueUnconfirmed.title, QueueUnconfirmed.line, QueueUnconfirmed.short] {
+        #expect(!words.localizedCaseInsensitiveContains("not sent") && !words.localizedCaseInsensitiveContains("never"))
+    }
+}
