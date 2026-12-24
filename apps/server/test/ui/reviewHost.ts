@@ -127,7 +127,9 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
     },
     open: async (options, hash, theme = 'light') => {
       for (const previous of browser.contexts()) await previous.close();
-      const ctx = await browser.newContext(options);
+      // No service worker: a page it takes over as page.route is set up asks past the stand-in,
+      // for good (composer.test.ts has the same).
+      const ctx = await browser.newContext({ serviceWorkers: 'block', ...options });
       const errors: string[] = [];
       const page = await ctx.newPage();
       page.on('pageerror', (e) => errors.push(e.message));
