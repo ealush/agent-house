@@ -424,8 +424,9 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
 });
 
 test('phone: a layer keeps its place as its page fills: nothing moves from under your finger', { skip, timeout: 120_000 }, async () => {
-  await fetched(3);
-  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  // #1: the tests before this one leave comments on #3, which stand in its diff and make it longer than the screen.
+  await fetched(1);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/1`);
   await page.locator('.review-diff .dl').first().waitFor({ timeout: 20_000 });
   const tabs = page.getByRole('tablist', { name: 'Layer' });
   // Where its header, tabs and what it waits on are, and whether the page is longer than the screen.
@@ -434,8 +435,8 @@ test('phone: a layer keeps its place as its page fills: nothing moves from under
     const scroller = document.querySelector('.review-stack')!;
     return { head: top('.layer-head'), tabs: top('.layer.phone > .view-tabs'), scrolled: scroller.scrollTop, long: scroller.scrollHeight > scroller.clientHeight + 1 };
   });
-  // Read once its files are drawn: the frame it's added in, each counts as the 600px review.css guesses for it.
-  await until(async () => !(await at()).long, 10_000, 'the diff, its long file folded, fits the screen');
+  // Read once its file is drawn: the frame it's added in, it counts as the 600px review.css guesses for one.
+  await until(async () => !(await at()).long, 10_000, 'a one-line change fits the screen');
   const short = await at();
   await tabs.getByRole('tab', { name: /^Overview/ }).tap();
   await until(async () => (await at()).long, 10_000, 'Overview longer than the screen');
