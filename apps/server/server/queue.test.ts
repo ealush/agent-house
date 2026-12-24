@@ -823,6 +823,9 @@ async function talking(rt: Partial<QueueRuntime> = {}) {
   return { ...s, typed, says, ask, ticks, queued: () => ids(s.q.items('u1')), unsent: () => ids(s.q.unsent('u1')) };
 }
 
+/** Where its conversation ends now. */
+const talkingMark = (q: QueueManager, win: () => any) => q.markFor(win(), { id: 'x', text: 'Plan for the week', enter: true, at: 0 });
+
 test("a turn that says more than the message doesn't confirm it: shown as not confirmed, never typed again unasked", async () => {
   const { q, ask, ticks, says, typed, queued, unsent, restart } = await talking();
   ask('m', 'merge PR #801');
@@ -852,6 +855,45 @@ test('shown as not confirmed, it goes once its own turn is there', async () => {
   says('merge PR #801');
   await ticks();
   assert.deepEqual([unsent(), typed.length], [[], 1]);
+});
+
+// The owner's, 2026-12-25: shown by an ah that didn't know the rule for characters nobody sees, it
+// still stood over the box after its text had arrived twice.
+test('one shown before ah knew its turn when it saw it goes by itself: at the start, and while a turn runs', async () => {
+  for (const status of ['idle', 'waiting', 'busy']) {
+    const { q, registry: reg, says, typed, restart, win } = await talking();
+    // As that ah left it: typed a second time, its mark where the conversation was before that.
+    const mark = await talkingMark(q, win);
+    assert.ok(mark);
+    says('Plan for the week', 'something else since');
+    reg.setMeta('u1', 'ah.unsent', [{ item: { id: 'old', text: 'Plan for\u2060 the week', enter: true, at: 0, retyped: 1 }, mark }]);
+    const after = restart();
+    assert.deepEqual(after.unsent('u1').map((i) => i.id), ['old']);
+    const w = { ...win(), status } as any;
+    await after.confirmDeliveries([w]);
+    assert.deepEqual([after.unsent('u1'), w.unsent, after.items('u1'), typed], [[], 0, [], []], status);
+    assert.equal(reg.get('u1')?.meta?.['ah.unsent'], undefined, 'and off the record');
+  }
+});
+
+test('while a turn runs, what’s shown as not confirmed is looked for once a minute, not at every pass', async () => {
+  let looked = 0;
+  const { q, ask, ticks, says, win, unsent } = await talking();
+  ask('m', 'merge PR #801');
+  await ticks();
+  says('Do not merge PR #801');
+  await ticks(2);
+  assert.deepEqual(unsent(), ['m']);
+  const rt = (q as any).rt;
+  const landed = rt.landed;
+  rt.landed = (...a: unknown[]) => (looked++, landed(...a));
+  (q as any).lookedAgain.clear();
+  for (let i = 0; i < 5; i++) await q.confirmDeliveries([{ ...win(), status: 'busy' }]);
+  assert.equal(looked, 1);
+  says('merge PR #801');
+  (q as any).lookedAgain.set('u1', Date.now() - 61_000);
+  await q.confirmDeliveries([{ ...win(), status: 'busy' }]);
+  assert.deepEqual([looked, unsent()], [2, []]);
 });
 
 test('the same words sent twice: the turn of one is no proof of the other, before or after a restart', async () => {

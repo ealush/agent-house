@@ -196,13 +196,13 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           <span className="queue-body">
             <span className="queue-text" dir="auto" title={q.text}>{uploadSummary(q.text)}</span>
             <span className="queue-unsent">
-              <Icon name="alert" size={12} /> We couldn't confirm this was delivered. It may already be in the session.
+              <Icon name="alert" size={12} /> This may have arrived. Check the conversation before sending it again.
             </span>
           </span>
           {sending.current.has(q.id) ? (
             <span className="queue-state">Sending…</span>
           ) : (
-            <button type="button" className="queue-steer" title="Checks the session first: it's sent again only if it isn't there" aria-label="Send again" onClick={() => steer(q)}>
+            <button type="button" className="queue-steer" title="Sends it again, unless its own turn is in the conversation by now" aria-label="Send again" onClick={() => steer(q)}>
               <Icon name="send" size={14} /> <span className="queue-steer-label">Send again</span>
             </button>
           )}

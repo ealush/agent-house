@@ -112,7 +112,7 @@ export const FEATURES: Record<string, number> = {
   spaces: 4,
   /** /api/checkouts: concurrent agent workspaces with automatic worktree isolation, atomic exclusive writer ownership, runtime ports, overlap & merge-tree checks, and disk-pressure-aware GC (server/checkouts, docs/spec/18-checkouts.md). */
   checkouts: 1,
-  /** Every message ah types is watched until the agent's conversation shows it; one that never does is listed first in GET /api/sessions/:uid/queue?unsent=1 with `unsent: true` (send-now sends it again, DELETE lets it go), counted in windows' `unsent`. 2: until it shows there, it's the window's `delivering` (`{ id, text, at }`, else null), and Send again takes what's left of the first one out of the agent's box before typing it again. */
+  /** Every message ah types is watched until the agent's conversation shows it; one whose own turn isn't found is listed first in GET /api/sessions/:uid/queue?unsent=1 with `unsent: true` (it may have arrived, and clients say so; send-now sends it again, DELETE lets it go), counted in windows' `unsent`. 2: until it shows there, it's the window's `delivering` (`{ id, text, at }`, else null), and Send again takes what's left of the first one out of the agent's box before typing it again. */
   unsent: 2,
   /** Windows' `turnSince`: epoch seconds when the turn that runs (or asks you something) began, null between turns (server/turnClock.ts). Streams say `event: ping` with `{ every }` ms, so a connection gone silent is known for dead. */
   turnClock: 1,
