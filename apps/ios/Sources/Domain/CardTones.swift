@@ -7,6 +7,8 @@ struct CardTones: Hashable, Sendable {
     /// The page under the cards: the palette's own, a little deeper where white has nothing to stand on.
     let ground: String
     let card: String
+    /// Behind `code` in what you read on a card.
+    let code: String
     /// Between two rows of a card.
     let line: String
     /// Round a card and between its rows while the system asks for more contrast: 3:1 on both sides.
@@ -16,6 +18,7 @@ struct CardTones: Hashable, Sendable {
 
     /// How far a card stands from the page: darker themes need more to look the same.
     static let rise = (dark: 1.22, light: 1.13)
+    static let small = 1.1
     static let read = 6.0
     static let edges = 3.0
 
@@ -32,6 +35,8 @@ struct CardTones: Hashable, Sendable {
             card = "#ffffff"
             ground = Self.step(page, toward: "#000000", from: card, Self.rise.light) ?? page
         }
+        // Its hue is the raised tone's in dark, the page's in light.
+        code = Self.step(card, toward: palette.isDark ? palette.raised : ground, from: card, Self.small) ?? Self.step(card, toward: palette.text, from: card, Self.small) ?? card
         line = palette.isDark ? "#ffffff1f" : "#0000001f"
         edge = Self.step(card, toward: palette.text, from: palette.isDark ? card : ground, Self.edges) ?? palette.text
         said = Self.step(palette.muted, toward: palette.text, from: card, Self.read) ?? palette.text

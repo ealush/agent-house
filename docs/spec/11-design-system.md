@@ -424,10 +424,18 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   row of segments, and only where the stack's rail isn't beside it.
 
 - **Review's list is flat, like the Inbox**: a stack is a row between hairlines, its name semibold
-  while it needs you, then "orbit-api → main · 3 to review · next up #101", then its layers as one
-  4 pt rail beside what holds it up and its size. Checks that pass say nothing. The whole row opens
+  while it needs you, then what holds it up and where to go on: "1 failing, next up #101 · orbit-api".
+  How far it has come and its size are on its page. Checks that pass say nothing. The whole row opens
   it; merge, its session and remove are its swipes and its menu, and "Merge" stands in the row once
   it's ready. The title has no sentence under it unless something needs you.
+- **A pull request's parts stand on cards** (`ReviewBox`), the Inbox's own, each under its heading: what
+  you read, and the `code` in it, is never on a phone's grey ground. `code` there stands 1.10:1 off the
+  card (`CardTones.code`). On a wide iPad the page is the surface and they're tiles. No description is
+  not a line of its own.
+- **A phone's foot on a pull request is one row**: the decision, then one step that follows it (your
+  open findings, or the next layer once this one is read), then a menu with the rest, all of it on
+  screen: the ways to pass the pull request on are under one *Share*. The Reviewer is
+  in the bar at the top. The tabs make way, as they do for a session.
 
 ## DS-15 · The app's grounds: lists on the ground, reading on the surface — shipped
 
@@ -446,7 +454,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
   raised and sunken tones.
 - **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
-  message, another session's, a request's card, a list, a box on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
+  message, another session's, a request's card, a list, a box or a card on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
   doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a
   phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
   past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
@@ -467,6 +475,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 ## DS-16 · The app's New Job: what it does, then the rest — shipped
 
+- **A job's row** says its state only when that isn't "scheduled", and not while its question stands
+  over the list.
 - **The job's words come first**, the form's whole width. Agent, folder and time follow.
 - **Everything it runs well without is one row, "Options"**: name, model, effort, permissions,
   worktree, retries, limits, notices. Closed, it names what isn't as usual ("1 retry · 30 min at

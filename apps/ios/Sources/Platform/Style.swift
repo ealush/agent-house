@@ -184,6 +184,8 @@ struct Theme: Hashable, Sendable {
     private(set) var boxed = false
     private(set) var fielded = false
     private(set) var tabled = false
+    /// It's for words on a list's card (`CardTones`).
+    var carded = false
 
     static let system = Theme(palette: .dark, followsSystem: true)
 
@@ -259,8 +261,8 @@ struct Theme: Hashable, Sendable {
 
     var background: Color { pair(\.background) }
     var surface: Color { pair(\.surface) }
-    var raised: Color { inside.map(reading) ?? (stands == .anywhere ? pair(\.raised) : reading(\.raised)) }
-    var sunken: Color { inside.map(reading) ?? (stands == .anywhere ? pair(\.sunken) : reading(\.sunken)) }
+    var raised: Color { carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.raised) : reading(\.raised)) }
+    var sunken: Color { carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.sunken) : reading(\.sunken)) }
     /// `code` on what has a ground of its own.
     private var inside: KeyPath<ReadingTones, String>? {
         switch stands {
@@ -288,6 +290,15 @@ struct Theme: Hashable, Sendable {
         if UIDevice.current.userInterfaceIdiom == .phone { theme.stands = .reading }
         return theme
     }
+    /// This theme for what's read on a card of a list's page: its `code` stands off the card by measure.
+    var onCard: Theme {
+        var theme = self
+        theme.carded = true
+        theme.lies = .anywhere
+        theme.boxed = false
+        theme.fielded = false
+        return theme
+    }
     /// And for what's inside your own message there, another session's, or a request's card.
     var inBubble: Theme { inside(.bubble) }
     var inOther: Theme { inside(.other) }
@@ -296,6 +307,7 @@ struct Theme: Hashable, Sendable {
         var theme = self
         theme.lies = ground
         theme.boxed = false
+        theme.carded = false
         theme.fielded = false
         theme.tabled = false
         if stands == .reading { theme.stands = ground }
@@ -308,6 +320,8 @@ struct Theme: Hashable, Sendable {
     /// What a page of lists stands on: a phone's is the ground, with its cards on it; beside a
     /// sidebar, which has the ground, it's the surface.
     @MainActor var page: Color { UIDevice.current.userInterfaceIdiom == .phone ? background : surface }
+    /// The same where the page's groups stand on cards: a phone's layout, in an iPad's narrow window too.
+    @MainActor func page(cards: Bool) -> Color { cards ? self.cards(\.ground) : page }
     /// What you read or write on: a conversation, a note, New Session. The surface; on a phone, the
     /// background of a light theme whose surface is the darker one.
     @MainActor var readingPage: Color { UIDevice.current.userInterfaceIdiom == .phone ? pair(\.reading) : surface }
@@ -337,6 +351,7 @@ struct Theme: Hashable, Sendable {
             (.field, .field)
             #endif
         case _ where boxed: (.box, .box)
+        case _ where carded: (.card, .card)
         case .anywhere: (.surface, .lists)
         case .reading: (.surface, .reading)
         // A list's request on a phone has the wide one's ground, too.
@@ -427,7 +442,8 @@ struct Theme: Hashable, Sendable {
     var accentLine: Color { pair(\.accentLine) }
     var glassTint: Color { pair(\.glassTint) }
     var card: Color { pair(\.card) }
-    var tile: Color { pair(\.tile) }
+    /// On a list's card, whose tone it can be, it's as far off as `code` is there.
+    var tile: Color { carded ? cards(\.code) : pair(\.tile) }
     /// A tone of the Inbox's cards (`CardTones`).
     func cards(_ key: KeyPath<CardTones, String>) -> Color {
         if followsSystem { return Color(uiColor: .dynamic(dark: CardTones.dark[keyPath: key], light: CardTones.light[keyPath: key])) }

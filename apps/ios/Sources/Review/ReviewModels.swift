@@ -370,6 +370,12 @@ extension StackSummary {
         return parts.joined(separator: " · ")
     }
 
+    /// The one line its row says: where to go on, else how it stands.
+    var nextLine: String {
+        guard let up = nextUp, merged < layers else { return statusLine }
+        return "next up \(up.role.isEmpty ? "#\(String(up.pr))" : up.role)"
+    }
+
     /// The layer to go to: one that came back or has findings to send, else the first you haven't
     /// read (the stack is reviewed through before any of it merges), else the next to merge.
     var nextUp: Spine? {

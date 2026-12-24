@@ -215,25 +215,6 @@ struct ReviewHomeView: View {
     }
 }
 
-/// The stack as one bar, bottom layer first: a segment per layer in its status's color. Their
-/// numbers are on the stack's own page.
-struct SpineBar: View {
-    let spine: [StackSummary.Spine]
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(spine, id: \.pr) { layer in
-                Capsule()
-                    .fill(LayerColor.color(layer.status, theme))
-                    .frame(height: 4)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("#\(String(layer.pr)) \(layer.status.word)")
-            }
-        }
-    }
-}
-
 /// A stack's row before the list has loaded: its shape, breathing.
 private struct StackPlaceholder: View {
     @Environment(\.theme) private var theme
@@ -242,7 +223,6 @@ private struct StackPlaceholder: View {
         VStack(alignment: .leading, spacing: 10) {
             Capsule().fill(theme.text.opacity(0.1)).frame(width: 180, height: 12)
             Capsule().fill(theme.text.opacity(0.07)).frame(width: 120, height: 8)
-            Capsule().fill(theme.text.opacity(0.07)).frame(height: 6)
         }
         .padding(.vertical, 8)
         .breathing()
@@ -1023,8 +1003,9 @@ struct ReviewOverPage: View {
     var body: some View {
         LayerPage(scene: scene, model: model, route: route)
             .environment(\.reviewOverSession, true)
+            .environment(\.inboxCards, scene.standsOnCards)
             .scrollContentBackground(.hidden)
-            .background(theme.background.ignoresSafeArea())
+            .background(theme.page(cards: scene.standsOnCards).ignoresSafeArea())
     }
 }
 
@@ -1298,6 +1279,23 @@ struct LayerView: View {
             // The page's heading has the title; the bar keeps the layer's number.
             .navigationTitle(layer.name)
             .navigationBarTitleDisplayMode(.inline)
+            #if !targetEnvironment(macCatalyst)
+            .toolbar {
+                // Beside a stack's rail the bar above both has it.
+                if scene.narrow {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            Haptics.selection()
+                            showingReviewer = true
+                        } label: {
+                            Label("Open Reviewer Chat", systemImage: "sparkles")
+                        }
+                        .tint(.primary)
+                        .badge(model.attachments.count)
+                    }
+                }
+            }
+            #endif
             .sheet(isPresented: $addingFinding, onDismiss: { selectedLines = nil }) {
                 NewFindingSheet(model: model, path: selectedLines?.path, lines: selectedLines?.lines ?? [])
             }
@@ -1550,9 +1548,8 @@ struct LayerView: View {
                         Text("The model reads this layer’s diff and its stack. It shows here when it’s done.").font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
                 }
-                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .modifier(ReviewBox(elsewhere: .init()))
                 .transition(.opacity)
             } else if let blocked = model.briefingBlocked {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1573,6 +1570,7 @@ struct LayerView: View {
                         .environment(\.dropsDeadLinks, true)
                         .environment(\.hostFiles, HostFiles(place: "review|\(model.stack?.id ?? "")", load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
                 }
+                .modifier(ReviewBox())
             }
         }
         .animation(.smooth, value: model.summarizing)
@@ -1701,7 +1699,7 @@ struct LayerView: View {
                         #if targetEnvironment(macCatalyst)
                         .background { theme.surface.padding(.horizontal, -16) }
                         #else
-                        .background { theme.background.padding(.horizontal, -16) }
+                        .background { theme.page(cards: scene.standsOnCards).padding(.horizontal, -16) }
                         #endif
                 }
             }
@@ -1935,9 +1933,8 @@ struct LayerView: View {
                             .foregroundStyle(theme.faint)
                     }
                 }
-                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .modifier(ReviewBox(elsewhere: .init()))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1991,7 +1988,7 @@ struct LayerView: View {
                 }
             }
             .padding(.horizontal, MacCheck.on ? -12 : 0)
-            .background(MacCheck.on ? .clear : theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .modifier(ReviewBox(padding: 0))
             switch layer.needs {
             case "conflict":
                 Label("Conflicts with its base: needs a restack", systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited).font(.ah(.callout))
@@ -2031,8 +2028,8 @@ struct LayerView: View {
                     .buttonStyle(.bordered)
                     .disabled(model.loading.contains("accept"))
                 }
-                .padding(12)
-                .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(ReviewBox(elsewhere: .init()))
             }
             if confidence.agentWorking, let dispatch = layer.dispatch {
                 if dispatch.kind == "github" {
@@ -2172,25 +2169,45 @@ struct LayerView: View {
         #if targetEnvironment(macCatalyst)
         macDecisionBar(layer, confidence)
         #else
-        // One row while it fits; at the largest type sizes the decision takes a row of its own
-        // over the secondary actions and menu, rather than being cut to "I reviewe…".
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                primary(layer, confidence)
-                    .frame(maxWidth: .infinity)
-                secondary(layer, confidence)
-            }
-            VStack(spacing: 8) {
-                primary(layer, confidence)
-                    .frame(maxWidth: .infinity)
+        if scene.narrow {
+            phoneDecisionBar(layer, confidence)
+        } else {
+            // One row while it fits; at the largest type sizes the decision takes a row of its own
+            // over the secondary actions and menu, rather than being cut to "I reviewe…".
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    Spacer(minLength: 0)
+                    primary(layer, confidence)
+                        .frame(maxWidth: .infinity)
                     secondary(layer, confidence)
+                }
+                VStack(spacing: 8) {
+                    primary(layer, confidence)
+                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        secondary(layer, confidence)
+                    }
                 }
             }
         }
         #endif
     }
+
+    /// A phone's foot is one row: the decision, the one step that follows it when there is one, and
+    /// a menu with the rest. The Reviewer is in the bar at the top.
+    private func phoneDecisionBar(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
+        HStack(spacing: 8) {
+            primary(layer, confidence).frame(maxWidth: .infinity)
+            if layer.state == "open", openFindings(layer) > 0 {
+                feedback(layer)
+            } else if confidence.review == .current || confidence.review == .rebasedSamePatch || layer.state != "open" {
+                nextLayer
+            }
+            more(layer, confidence)
+        }
+    }
+
+    private func openFindings(_ layer: Layer) -> Int { model.findings(for: layer.pr).filter(\.isOpen).count }
 
     @ViewBuilder
     private func secondary(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
@@ -2215,28 +2232,35 @@ struct LayerView: View {
         .buttonBorderShape(.circle)
         .accessibilityLabel("Open Reviewer Chat")
 
-        if layer.state == "open" {
-            let openCount = model.findings(for: layer.pr).filter(\.isOpen).count
-            // Nobody here made it: your review goes to its author, on GitHub.
-            let author = toAuthor(layer)
-            Button {
-                Haptics.selection()
-                if author { reviewingOnGitHub = true } else { dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "") }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: author ? "arrow.triangle.pull" : "paperplane")
-                    if openCount > 0 {
-                        Text("\(openCount)").monospacedDigit()
-                    }
-                }
-                .font(.ah(.subheadline).weight(.semibold))
-                .padding(.vertical, 6)
-            }
-            .ahGlassButton()
-            .accessibilityIdentifier(author ? "review-on-github" : "send-to-session")
-            .accessibilityLabel(author ? (layer.open > 0 ? "Request Changes on GitHub, \(layer.open) open" : "Review on GitHub") : openCount > 0 ? "Send \(openCount) findings to session" : "Send feedback to session")
-        }
+        if layer.state == "open" { feedback(layer) }
+        nextLayer
+        more(layer, confidence)
+    }
 
+    /// Your findings, on their way: to the session that made it, or to its author on GitHub.
+    private func feedback(_ layer: Layer) -> some View {
+        let openCount = openFindings(layer)
+        // Nobody here made it: your review goes to its author, on GitHub.
+        let author = toAuthor(layer)
+        return Button {
+            Haptics.selection()
+            if author { reviewingOnGitHub = true } else { dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "") }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: author ? "arrow.triangle.pull" : "paperplane")
+                if openCount > 0 {
+                    Text("\(openCount)").monospacedDigit()
+                }
+            }
+            .font(.ah(.subheadline).weight(.semibold))
+            .padding(.vertical, 6)
+        }
+        .ahGlassButton()
+        .accessibilityIdentifier(author ? "review-on-github" : "send-to-session")
+        .accessibilityLabel(author ? (layer.open > 0 ? "Request Changes on GitHub, \(layer.open) open" : "Review on GitHub") : openCount > 0 ? "Send \(openCount) findings to session" : "Send feedback to session")
+    }
+
+    @ViewBuilder private var nextLayer: some View {
         if let next = model.neighbor(1) {
             Button { go(to: next) } label: {
                 HStack(spacing: 4) {
@@ -2249,7 +2273,6 @@ struct LayerView: View {
             .ahGlassButton()
             .accessibilityLabel("Next layer, \(next.name)")
         }
-        more(layer, confidence)
     }
 
     /// The one thing to do next: accept fixes, merge, approve & merge, mark reviewed, or what it's waiting on.
@@ -2343,6 +2366,10 @@ struct LayerView: View {
             if let previous = model.neighbor(-1) {
                 Button("Previous Layer: \(previous.name)", systemImage: "chevron.up") { go(to: previous) }
             }
+            // Beside the menu where there's room, or once this layer is read.
+            if scene.narrow, !MacCheck.on, let next = model.neighbor(1) {
+                Button("Next Layer: \(next.name)", systemImage: "chevron.down") { go(to: next) }
+            }
             if layer.state == "open" {
                 Section {
                     if confidence.onlyNeedsReview {
@@ -2350,6 +2377,10 @@ struct LayerView: View {
                             Haptics.selection()
                             mergeRequest = LayerMergeRequest(layer: layer, approveHead: true)
                         }
+                    }
+                    if scene.narrow, !MacCheck.on, toAuthor(layer) {
+                        Button("Review on GitHub…", systemImage: "arrow.triangle.pull") { reviewingOnGitHub = true }
+                            .accessibilityIdentifier("review-on-github")
                     }
                     let sessionTitle = model.linkedSession?.title ?? "Session"
                     Button("Send to \(sessionTitle)…", systemImage: "paperplane") {
@@ -2390,30 +2421,27 @@ struct LayerView: View {
             }
             Section {
                 if layer.approved && confidence.review != .changedSinceReview {
-                    Button("Withdraw My Review", systemImage: "arrow.uturn.backward", role: .destructive) {
+                    Button(role: .destructive) {
                         Haptics.tap()
                         Task {
                             await model.markReviewed(false)
                             if model.error == nil { scene.toast("Withdrew review") }
                         }
-                    }
+                    } label: { RedMenuLabel("Withdraw My Review", systemImage: "arrow.uturn.backward") }
                 }
                 if layer.state == "open" {
-                    Button("Reject #\(String(layer.pr))…", systemImage: "xmark.circle", role: .destructive) {
+                    Button(role: .destructive) {
                         Haptics.selection()
                         closingLayer = layer
-                    }
+                    } label: { RedMenuLabel("Reject #\(String(layer.pr))…", systemImage: "xmark.circle") }
                 }
             }
-            // A link to this layer's review, to paste in a session's box or open on another device.
-            if let id = model.stack?.id {
-                Section { LinkButtons(place: Place(.review(ReviewRoute(stack: id, pr: layer.pr))), scene: scene) }
-            }
-            if let url = URL(string: layer.url) {
-                Section {
+            // Its links are one line, so the menu fits a phone's screen without scrolling.
+            Section {
+                if let url = URL(string: layer.url) {
                     Button("Open on GitHub", systemImage: "safari") { openURL(url) }
-                    ShareLink(item: url) { Label("Share the PR", systemImage: "square.and.arrow.up") }
                 }
+                share(layer)
             }
         } label: {
             #if targetEnvironment(macCatalyst)
@@ -2433,7 +2461,21 @@ struct LayerView: View {
         .ahGlassButton(in: Circle())
         .buttonBorderShape(.circle)
         #endif
+        .tint(.primary)
         .accessibilityLabel("More for \(layer.name)")
+    }
+
+    /// Every way to hand this layer on: its page on GitHub, or a link to this review, to paste in a
+    /// session's box or open on another device.
+    private func share(_ layer: Layer) -> some View {
+        Menu("Share", systemImage: "square.and.arrow.up") {
+            if let url = URL(string: layer.url) {
+                ShareLink(item: url) { Label("Share the PR", systemImage: "arrow.triangle.pull") }
+            }
+            if let id = model.stack?.id {
+                LinkButtons(place: Place(.review(ReviewRoute(stack: id, pr: layer.pr))), scene: scene)
+            }
+        }
     }
 
     /// On a phone, puts the path at the layer shown, without the stack's animation, so a link
@@ -3109,8 +3151,7 @@ private struct FindingRow: View {
         }
         .opacity(busy ? 0.55 : 1)
         .contextMenu { actions }
-        .padding(10)
-        .background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .modifier(ReviewBox(elsewhere: .init(color: theme.raised.opacity(0.6), padding: 10, corner: 12)))
         .alert("Why Won’t It Be Fixed?", isPresented: $waiving) {
             TextField("Reason", text: $reason)
             Button("Won’t Fix") {

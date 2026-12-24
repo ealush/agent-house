@@ -35,7 +35,7 @@ struct ReviewContextCard: View {
                     .buttonStyle(.plain).foregroundStyle(theme.accent)
                 }
                 references(g.refs ?? [])
-                if !MacCheck.on || g.body?.isEmpty == false { ReviewDescription(bodyText: g.body ?? "") }
+                if g.body?.isEmpty == false { ReviewDescription(bodyText: g.body ?? "") }
             } else {
                 ReviewContextUnavailable(entry: entry, retry: retry)
             }
@@ -43,7 +43,7 @@ struct ReviewContextCard: View {
                 .font(.ahMono(.caption)).foregroundStyle(theme.faint).lineLimit(1).truncationMode(.middle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ReviewBox(padding: 14))
+        .modifier(ReviewBox())
         .accessibilityIdentifier("review-context")
     }
 
@@ -116,14 +116,41 @@ struct ReviewContextCard: View {
     }
 }
 
-/// A part of a layer's page: a box of its own on a phone and iPad, flat on a Mac's page, whose parts
-/// are told apart by their headings and the room between them.
+/// A part of a layer's page, on a card: the text and its `code` never lie on the page's ground. In a
+/// phone's layout it's the Inbox's card; beside a sidebar the page is the surface, and it's a tile. Flat
+/// on a Mac's page, whose parts are told apart by their headings and the room between them.
 struct ReviewBox: ViewModifier {
-    var padding: CGFloat = 12
+    /// What it lies on where the page has no cards; no color of its own: the theme's tile.
+    struct Tile {
+        var color: Color?
+        var padding: CGFloat = 12
+        var corner: CGFloat = 14
+    }
+
+    var padding: CGFloat = InboxView.cardSide
+    var elsewhere: Tile?
     @Environment(\.theme) private var theme
+    @Environment(\.inboxCards) private var cards
+    @Environment(\.colorSchemeContrast) private var contrast
+
     func body(content: Content) -> some View {
-        if MacCheck.on { content.environment(\.dropsDeadLinks, true) } else {
-            content.environment(\.dropsDeadLinks, true).environment(\.theme, theme.inBox).padding(padding).background(theme.tile, in: RoundedRectangle(cornerRadius: padding, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
+        let content = content.environment(\.dropsDeadLinks, true)
+        if cards {
+            content
+                .environment(\.theme, theme.onCard)
+                .padding(padding)
+                .background(theme.cards(\.card), in: shape)
+                .overlay { if contrast == .increased { shape.strokeBorder(theme.cards(\.edge), lineWidth: 1) } }
+        } else if let elsewhere {
+            content
+                .environment(\.theme, elsewhere.color == nil ? theme.inBox : theme)
+                .padding(elsewhere.padding)
+                .background(elsewhere.color ?? theme.tile, in: RoundedRectangle(cornerRadius: elsewhere.corner, style: .continuous))
+        } else if MacCheck.on {
+            content
+        } else {
+            content.environment(\.theme, theme.inBox).padding(padding).background(theme.tile, in: shape)
         }
     }
 }
@@ -522,34 +549,38 @@ struct ReviewWhatChanged: View {
                 Spacer()
                 Text("\(files.count) file\(files.count == 1 ? "" : "s") +\(add) −\(del)").font(.ahMono(.caption)).foregroundStyle(theme.muted)
             }
-            ForEach(shown) { folder in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(folder.id.isEmpty ? "(top)" : folder.id + "/")
-                        .font(.ahMono(.caption).weight(.semibold))
-                        .foregroundStyle(theme.text2)
-                        .lineLimit(1).truncationMode(.head)
-                    ForEach(folder.files, id: \.path) { file in
-                        Button {
-                            Haptics.selection()
-                            open(file.path)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: viewed.contains(file.path) ? "checkmark.circle.fill" : "doc.text")
-                                    .foregroundStyle(viewed.contains(file.path) ? theme.done : theme.faint)
-                                    .font(.ah(.caption))
-                                Text((file.path as NSString).lastPathComponent)
-                                    .font(.ah(.callout)).lineLimit(1).truncationMode(.middle)
-                                Spacer(minLength: 8)
-                                Text("+\(file.additions)").font(.ahMono(.caption)).foregroundStyle(theme.done)
-                                Text("−\(file.deletions)").font(.ahMono(.caption)).foregroundStyle(theme.danger)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(shown) { folder in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(folder.id.isEmpty ? "(top)" : folder.id + "/")
+                            .font(.ahMono(.caption).weight(.semibold))
+                            .foregroundStyle(theme.text2)
+                            .lineLimit(1).truncationMode(.head)
+                        ForEach(folder.files, id: \.path) { file in
+                            Button {
+                                Haptics.selection()
+                                open(file.path)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: viewed.contains(file.path) ? "checkmark.circle.fill" : "doc.text")
+                                        .foregroundStyle(viewed.contains(file.path) ? theme.done : theme.faint)
+                                        .font(.ah(.caption))
+                                    Text((file.path as NSString).lastPathComponent)
+                                        .font(.ah(.callout)).lineLimit(1).truncationMode(.middle)
+                                    Spacer(minLength: 8)
+                                    Text("+\(file.additions)").font(.ahMono(.caption)).foregroundStyle(theme.done)
+                                    Text("−\(file.deletions)").font(.ahMono(.caption)).foregroundStyle(theme.danger)
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens it in Changes")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens it in Changes")
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(ReviewBox())
             if folders.count > 4 {
                 Button(all ? "Fewer folders" : "All \(folders.count) folders") { withAnimation(.snappy) { all.toggle() } }
                     .font(.ah(.caption).weight(.semibold))
