@@ -39,9 +39,14 @@ test('the app carries the palettes the shared source has, in the same order, wit
 function appMapping(): Record<string, string[]> {
   const swift = readFileSync(new URL('apps/ios/Sources/Domain/Theme.swift', repo), 'utf8');
   const fn = swift.slice(swift.indexOf('static func omarchy(_ theme: OmarchyTheme) -> ThemePalette?'));
+  const head = fn.slice(0, fn.indexOf('return ThemePalette('));
   const call = fn.slice(fn.indexOf('return ThemePalette('), fn.indexOf('terminal:'));
+  const keys = (args: string) => [...args.matchAll(/"(\w+)"/g)].map((k) => k[1]);
+  // Picked in place, or before it and passed on by its name. A grey is its key's colour, made to read (`grey`).
+  const named = Object.fromEntries([...head.matchAll(/(\w+) = pick\(([^)]*)\)/g)].map((m) => [m[1], keys(m[2])]));
   const out: Record<string, string[]> = { background: ['background'], text2: ['foreground'], accentInk: ['background'] };
-  for (const m of call.matchAll(/(\w+): pick\(([^)]*)\)/g)) out[m[1]] = [...m[2].matchAll(/"(\w+)"/g)].map((k) => k[1]);
+  for (const m of call.matchAll(/(\w+): (?:grey\()?pick\(([^)]*)\)/g)) out[m[1]] = keys(m[2]);
+  for (const m of call.matchAll(/(\w+): (\w+),/g)) if (named[m[2]]) out[m[1]] = named[m[2]];
   for (const m of call.matchAll(/(\w+): accent\b/g)) out[m[1]] = ['accent'];
   return out;
 }
