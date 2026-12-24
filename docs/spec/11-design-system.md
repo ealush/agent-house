@@ -370,6 +370,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   card; with the card out of sight, the button at the foot says "Question" and goes there.
 - **Rhythm**: 8 from words to a step and back, 16 over a heading and 8 under it, 16 over what the
   agent is doing or asks, 24 where the speaker changes.
+- **What you unfold stays where you tapped it** and grows downwards: a thought, a step, a message from
+  another session. Done at the end of the conversation, folding it takes you back there; with the end
+  out of reach meanwhile, what comes is announced, not scrolled to. A conversation shorter than the
+  screen first uses the empty room over it.
 - **One time a turn**: when it finished. How long it took is for a pointer and VoiceOver.
 - **A delegated task opens its agent** with one tap; its details are in its menu.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
