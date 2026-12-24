@@ -107,7 +107,7 @@ test('New session trusts the folder by itself unless you turn that off, which is
   const { page, sent } = await device();
   await openNew(page);
   assert.equal(await box(page).isChecked(), true, 'on by default');
-  assert.equal(await form(page).locator('label', { hasText: 'Trust the folder automatically' }).getAttribute('title'), 'When Asker asks whether to trust this folder, ah says yes for you.');
+  assert.equal(await form(page).locator('label', { hasText: 'Trust the folder automatically' }).getAttribute('title'), 'Says yes when Asker asks.');
   if (SHOTS) for (const [kind, viewport] of [['desktop', { width: 1280, height: 860 }], ['phone', { width: 390, height: 844 }]] as const) {
     await page.setViewportSize(viewport);
     await page.screenshot({ path: join(SHOTS, `${kind}.png`) });
