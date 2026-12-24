@@ -290,27 +290,49 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
 }
 
 /**
- * What ah says itself (`from.by`, server/envelope.ts), under its own mark. Your answer to the
- * session's question reads as one: which question, on a line that unfolds, and what you said. The
- * rest (a question that expired, a note that it was interrupted) is a line that unfolds to the words.
+ * What ah says itself (`from.by`, server/envelope.ts), under its own mark. About a question, the
+ * question stands under the head as it was asked, and under your answer's what you said: the head is
+ * a control only when there's more, the rest of a long question or, for one that expired or was
+ * closed, ah's words. What isn't about one (a note that it was interrupted) is a line that unfolds.
  */
 function AhView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq: number }) {
   const [open, setOpen] = useState(false);
   const { from } = block;
   const text = blockText(block);
   const answer = from.kind === 'answer';
-  const line = answer ? from.question : fromPeek(from, text);
+  const question = from.question;
+  const asked = useRef<HTMLParagraphElement>(null);
+  // A question of more than five lines, at the width it has now, is cut to four: a tap never brings just one.
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = asked.current;
+    if (!el) return;
+    const measure = () => setCut(el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 5.5);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [question]);
+  const more = !answer || cut;
   const toggle = `${open ? 'Fold' : 'Show all of'} ${answer ? 'the question' : 'it'}`;
+  const head = (
+    <>
+      <span className="ah-mark"><AhMark size={16} /></span>
+      <span className="from-label">{ahLabel(from)}</span>
+      {!question && <span className="from-what" dir="auto">{fromPeek(from, text)}</span>}
+      <span className="msg-time">{time(block.at)}</span>
+      {more && <Icon name={open ? 'chevron-up' : 'chevron-down'} size={12} />}
+    </>
+  );
   return (
     <div className={`msg from ah ${from.kind}`} data-seq={seq} tabIndex={-1}>
       <div className={answer ? 'from-card' : 'from-line'}>
-        <button className={`from-head ${open ? 'open' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title={toggle}>
-          <span className="ah-mark"><AhMark size={16} /></span>
-          <span className="from-label">{ahLabel(from)}</span>
-          <span className="from-what" dir="auto">{line}</span>
-          <span className="msg-time">{time(block.at)}</span>
-          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={12} />
-        </button>
+        {more ? (
+          <button className={`from-head ${open ? 'open' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title={toggle}>{head}</button>
+        ) : (
+          <div className="from-head">{head}</div>
+        )}
+        {question && <p ref={asked} className={`from-question ${cut && !open ? 'cut' : ''}`} dir="auto">{question}</p>}
         {(answer || open) && (
           <div className="from-body">
             <UserParts parts={block.parts} />
