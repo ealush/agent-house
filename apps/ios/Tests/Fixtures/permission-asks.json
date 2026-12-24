@@ -1,0 +1,544 @@
+{
+ "command-80x24": {
+  "now": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  mkdir -p build/x && cp README.md build/x/\n  Create build/x directory and copy README.md into it\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/x and cp README.md build/x/ commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ mkdir -p build/x && cp README.md build/x/"
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Bash command\n Create build/x directory and copy README.md into it\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n mkdir -p build/x && cp README.md build/x/\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/x and cp README.md build/x/ commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ],
+    "cut": false
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "edit-49x37": {
+  "now": {
+   "ask": {
+    "kind": "tool",
+    "text": " Edit file\n README.md\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n 1 -# demo\n 1 +# demo project\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to README.md?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)"
+     },
+     {
+      "key": "3",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Edit file\n README.md\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n 1 -# demo\n 1 +# demo project\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to README.md?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)"
+     },
+     {
+      "key": "3",
+      "label": "No"
+     }
+    ],
+    "cut": false
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "long-49x18": {
+  "now": {
+   "ask": {
+    "kind": "tool",
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\n foxtrot golf hotel india juliet kilo lima;\n do cat \"build/$f/one/README.md\"\n \"build/$f/two/README.md\" >\n \"build/$f/both.md\"; done; echo finished\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n A variable in this command can't be checked\n before it runs\n Do you want to proceed?",
+    "cut": true,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "3",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " foxtrot golf hotel india juliet kilo lima;\n do cat \"build/$f/one/README.md\"\n \"build/$f/two/README.md\" >\n \"build/$f/both.md\"; done; echo finished\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n A variable in this command can't be checked\n before it runs\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "3",
+      "label": "No"
+     }
+    ],
+    "cut": true
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "long-80x24": {
+  "now": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  for f in alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo\n   lima; do mkdir -p \"build/$f/one\" \"build/$f/two\" \"build/$f/three\"; cp\n   README.md \"build/$f/one/README.md\"; cp README.md \"build/$f/two/README.md\";\n   cp README.md \"build/$f/three/README.md\"; done; sleep 5; for f in alpha\n   bravo charlie delta echo foxtrot golf hotel india juliet kilo lima; do cat\n   \"build/$f/one/README.md\" \"build/$f/two/README.md\" > \"build/$f/both.md\";\n   done; echo finished\n  Build directory tree, sleep, concatenate READMEs, echo finished\n  From the general-purpose agent\n A variable in this command can't be checked before it runs\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "3",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ for f in alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo\n lima; do mkdir -p \"build/$f/one\" \"build/$f/two\" \"build/$f/three\"; cp\n README.md \"build/$f/one/README.md\"; cp README.md \"build/$f/two/README.md\";\n cp README.md \"build/$f/three/README.md\"; done; sleep 5; for f in alpha\n bravo charlie delta echo foxtrot golf hotel india juliet kilo lima; do cat\n \"build/$f/one/README.md\" \"build/$f/two/README.md\" > \"build/$f/both.md\";\n done; echo finished"
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Bash command · from the general-purpose agent               ctrl+x r to report\n Build directory tree, sleep, concatenate READMEs, echo finished\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nfor f in alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo\n lima; do mkdir -p \"build/$f/one\" \"build/$f/two\" \"build/$f/three\"; cp\n README.md \"build/$f/one/README.md\"; cp README.md \"build/$f/two/README.md\";\n cp README.md \"build/$f/three/README.md\"; done; sleep 5; for f in alpha\n bravo charlie delta echo foxtrot golf hotel india juliet kilo lima; do cat\n \"build/$f/one/README.md\" \"build/$f/two/README.md\" > \"build/$f/both.md\";\n done; echo finished\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n A variable in this command can't be checked before it runs\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "3",
+      "label": "No"
+     }
+    ],
+    "cut": false
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-100x45": {
+  "now": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && rm -rf\n   scratch/old && echo cleaned\n  Run the specified sleep, copy, and cleanup command once\n  From the general-purpose agent\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/out, cp README.md build/out/, and rm -rf scratch/old commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && rm -rf\n scratch/old && echo cleaned"
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Bash command · from the general-purpose agent                   ctrl+x r to report unwanted prompt\n Run the specified sleep, copy, and cleanup command once\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nsleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && rm -rf\n scratch/old && echo cleaned\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/out, cp README.md build/out/, and rm -rf scratch/old commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ],
+    "cut": false
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-40x37": {
+  "now": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  echo demo > .git/info/note\n  Write demo note into git info\n  directory\n  From the general-purpose agent\nClaude requested permissions to edit\n/home/me/code/billing/.git/info/note\nwhich is a sensitive file.\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and always allow access to /home/me/code/billing/.git/infofrom this project"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ echo demo > .git/info/note"
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Bash       · from the general-purpose\n command    agent\n Write demo note into git info\n directory\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n echo demo > .git/info/note\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nClaude requested permissions to edit\n/home/me/code/billing/.git/info/note\nwhich is a sensitive file.\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and always allow access to /home/me/code/billing/.git/infofrom this project"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ],
+    "cut": false
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-49x10": {
+  "now": {
+   "ask": {
+    "kind": "tool",
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\n/home/me/code/billing/.git/info/note which is\na sensitive file.\n Do you want to proceed?",
+    "cut": true
+   },
+   "detail": null
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": "/home/me/code/billing/.git/info/note which is\na sensitive file.\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and always allow access to /home/me/code/billing/.git/info from this project"
+     }
+    ],
+    "cut": true
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-49x20": {
+  "now": {
+   "ask": {
+    "kind": "tool",
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\n Run the specified sleep, copy, and cleanup\n command once\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nsleep 12; cd /home/me/code/billing && mkdir\n -p build/out && cp README.md build/out/ &&\n rm -rf scratch/old && echo cleaned\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "cut": true,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/out, cp README.md build/out/, and rm -rf scratch/old commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Run the specified sleep, copy, and cleanup\n command once\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nsleep 12; cd /home/me/code/billing && mkdir\n -p build/out && cp README.md build/out/ &&\n rm -rf scratch/old && echo cleaned\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/out, cp README.md build/out/, and rm -rf scratch/old commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ],
+    "cut": true
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-49x37": {
+  "now": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sleep 12; cd /home/me/code/billing && mkdir\n   -p build/out && cp README.md build/out/ &&\n   rm -rf scratch/old && echo cleaned\n  Run the specified sleep, copy, and cleanup\n  command once\n  From the general-purpose agent\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/out, cp README.md build/out/, and rm -rf scratch/old commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ sleep 12; cd /home/me/code/billing && mkdir\n -p build/out && cp README.md build/out/ &&\n rm -rf scratch/old && echo cleaned"
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Bash command · from the general-purpose agent\n Run the specified sleep, copy, and cleanup\n command once\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nsleep 12; cd /home/me/code/billing && mkdir\n -p build/out && cp README.md build/out/ &&\n rm -rf scratch/old && echo cleaned\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for mkdir -p build/out, cp README.md build/out/, and rm -rf scratch/old commands in /home/me/code/billing"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ],
+    "cut": false
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-49x8": {
+  "now": {
+   "ask": {
+    "kind": "tool",
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\nClaude requested permissions to edit\n/home/me/code/billing/.git/info/note which is\na sensitive file.\n Do you want to proceed?",
+    "cut": true
+   },
+   "detail": null
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": "Claude requested permissions to edit\n/home/me/code/billing/.git/info/note which is\na sensitive file.\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     }
+    ],
+    "cut": true
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-80x18": {
+  "now": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  echo demo > .git/info/note\n  Write demo note into git info directory\n  From the general-purpose agent\nClaude requested permissions to edit /home/me/code/billing/.git/info/note\nwhich is a sensitive file.\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and always allow access to /home/me/code/billing/.git/info from this project"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ echo demo > .git/info/note"
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": " Bash command · from the general-purpose agent               ctrl+x r to report\n Write demo note into git info directory\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n echo demo > .git/info/note\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nClaude requested permissions to edit /home/me/code/billing/.git/info/note\nwhich is a sensitive file.\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and always allow access to /home/me/code/billing/.git/info from this project"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ],
+    "cut": false
+   },
+   "detail": "$ date; ls -la"
+  }
+ },
+ "subagent-moved-49x10": {
+  "now": {
+   "ask": {
+    "kind": "tool",
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\na sensitive file.\n Do you want to proceed?",
+    "cut": true
+   },
+   "detail": null
+  },
+  "before": {
+   "ask": {
+    "kind": "command",
+    "text": "a sensitive file.\n Do you want to proceed?",
+    "options": [
+     {
+      "key": "2",
+      "label": "Yes, and always allow access to /home/me/code/billing/.git/info from this project"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     }
+    ],
+    "cut": true
+   },
+   "detail": "$ date; ls -la"
+  }
+ }
+}

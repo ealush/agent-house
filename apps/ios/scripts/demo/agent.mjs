@@ -9,7 +9,7 @@
 //
 // Typing /delegate [seconds] hands a refactor to subagents the way Claude Code writes them (each one's transcript
 // and sidecar under <session>/subagents/, one nested, three in the background), working for about that long (60).
-// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered); /plan or /trust, its plan approval or
+// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered; /rotate cut, a prompt its screen shows only the end of); /plan or /trust, its plan approval or
 // folder-trust picker, for the app's answer-from-anywhere views. /stream [n] works for a minute and more, a step
 // about every second (the app's layout tests type and queue under it), /burst [n] 15 steps a second; /long [n]
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
@@ -195,6 +195,16 @@ if (deaf && !resumed) {
   say('Here is a plan in four phases. Shall I write it up as a spec first, or start on phase 1?', 20);
 }
 
+/** The end of a prompt taller than its pane, as Claude Code 2.1.358 draws it. */
+const cutLines = () => [
+  ' │  "keys/old/$host.pem"; done && ./keys/rotate.sh',
+  '╌'.repeat(49),
+  ' Do you want to proceed?',
+  ' ❯ 1. Yes',
+  '   2. No',
+  ' ↑ 9 more lines',
+  ' tab to amend · esc to cancel',
+];
 const promptLines = () => [
   '',
   ' Bash command',
@@ -1013,10 +1023,10 @@ function keys(chunk) {
     }
     // /rotate: the key rotation's permission prompt (orbit-infra's opening one), mid-conversation,
     // for walking Approve and Deny on a session you've just sent to.
-    if ((prompt === '/rotate' || prompt === '/rotate twice') && !busy) {
+    if (['/rotate', '/rotate twice', '/rotate cut'].includes(prompt) && !busy) {
       again = prompt === '/rotate twice';
       approve();
-      process.stdout.write('\x1b[2J\x1b[H' + promptLines().join('\n') + '\n');
+      process.stdout.write('\x1b[2J\x1b[H' + (prompt === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
       return;
     }
     queue.push(prompt);

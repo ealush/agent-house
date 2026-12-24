@@ -66,6 +66,26 @@ final class AnswerUITests: XCTestCase {
         try await answered("Yes, tapped on the Inbox's card", .once)
     }
 
+    /// A request its screen shows only the end of says so, and the terminal is one tap away.
+    func testARequestWithoutItsBeginningSaysSo() async throws {
+        try launch(touch: true)
+        try await ask("/rotate cut")
+        let said = app.staticTexts["Part of this may be missing. Read it in the terminal before you answer."]
+        if !said.waitForExistence(timeout: 5) { try tap(request) }
+        guard said.waitForExistence(timeout: 10) else { throw Failure("the card says nothing of what's missing") }
+        attach("1-inbox")
+        try tap(app.buttons["Open Terminal"].firstMatch)
+        try await Task.sleep(for: .seconds(3))
+        attach("2-terminal")
+    }
+
+    private func attach(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
     /// Two questions, one that takes one answer and one that takes several, then the check before they go.
     func testQuestionsInTheSession() async throws {
         try launch(touch: true)

@@ -6,6 +6,8 @@ import SwiftUI
 struct AskSummaryView: View {
     let parts: AskParts
     var showTerminalText = true
+    /// To the session's terminal, for a request that isn't whole here.
+    var terminal: (() -> Void)?
     @Environment(\.theme) private var theme
     @State private var showRaw = false
 
@@ -19,9 +21,12 @@ struct AskSummaryView: View {
             if let description = parts.description {
                 AskWords.text(description, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.text2)
             }
+            if parts.cut { CutNote(unread: parts.unread, terminal: terminal) }
             // Last, right above the answers: what "Yes" runs.
             if let command = parts.command {
                 CodeBlockView(code: "$ \(command)", tone: .command)
+            } else if let approves = parts.approves {
+                CodeBlockView(code: approves, tone: .command)
             }
             if !parts.review.isEmpty {
                 ReviewList(items: parts.review)
@@ -35,6 +40,29 @@ struct AskSummaryView: View {
                 }
                 .font(.ah(.caption))
                 .foregroundStyle(theme.muted)
+            }
+        }
+    }
+}
+
+/// Said over a request whose beginning isn't on its screen, with the way to where it is.
+private struct CutNote: View {
+    let unread: Bool
+    let terminal: (() -> Void)?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(unread ? "What it asks can’t be read from here. Read it in the terminal before you answer." : "Part of this may be missing. Read it in the terminal before you answer.")
+                .font(.ah(.callout)).foregroundStyle(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if let terminal {
+                Button(action: terminal) {
+                    Label("Open Terminal", systemImage: "apple.terminal").font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                        .frame(minHeight: MacCheck.on ? 28 : 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .ahHover()
             }
         }
     }
@@ -214,7 +242,7 @@ struct AskPanelView: View {
                     // A question speaks for itself: its form starts with it.
                     // With a command, nothing comes between it and the answers: the terminal's own text is
                     // in the terminal, under More ways to answer.
-                    if questions.isEmpty && dialog == nil { AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil) }
+                    if questions.isEmpty && dialog == nil { AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil, terminal: onUseTerminal) }
                 }
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })

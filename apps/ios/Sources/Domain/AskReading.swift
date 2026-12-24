@@ -11,6 +11,12 @@ struct AskParts: Equatable, Sendable {
     let question: String?
     /// The rest of what the screen shows, for "Show terminal text".
     let context: String?
+    /// What a yes approves when it isn't a command by itself: all the dialog says, as it's drawn.
+    var approves: String?
+    /// Its beginning isn't on the screen: only the terminal has all of it.
+    var cut = false
+    /// The host couldn't read it off the screen at all.
+    var unread = false
     /// The question dialog's last step: each question and the answer given, to check before submitting.
     var review: [Reviewed] = []
     /// A screen in front of the agent's prompt (a sign-in, its trust question), and its words
@@ -102,45 +108,44 @@ struct AskParts: Equatable, Sendable {
             return
         }
         switch ask.kind {
-        case .command:
-            let lines = ScreenText.clean(text).split(separator: "\n", omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty && !Self.isHeading($0) && $0 != question }
-            // A hook's detail ("$ pnpm test") is the command exactly; the screen's first line otherwise.
-            let hooked = detail.flatMap { $0.hasPrefix("$ ") ? String($0.dropFirst(2)).trimmingCharacters(in: .whitespaces) : nil }
-            let command = hooked ?? lines.first
-            let rest = hooked.map { h in lines.filter { !h.contains($0) } } ?? Array(lines.dropFirst())
-            self.init(
-                kind: kind,
-                command: command,
-                description: rest.count == 1 ? rest[0] : nil,
-                question: question.flatMap { Self.isGeneric($0) ? nil : $0 },
-                context: text.contains("\n") ? ScreenText.clean(text) : nil
-            )
+        case .command, .tool:
+            self.init(permission: ask, detail: detail, question: question)
         case .choice:
             let q = ask.dialog?.question ?? ask.questions?.first?.question ?? (text.isEmpty ? nil : text)
             self.init(kind: kind, question: q)
-        case .screen:
+        case .screen where ask.cut == true || PermissionDialog(text, question: question).runs:
             // Read off the screen, a permission prompt still names its command under a
             // "Bash command" heading: show what you'd be approving, not just the question.
-            let lines = ScreenText.clean(text).split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-            if let heading = lines.lastIndex(where: Self.isHeading), heading + 1 < lines.count, !lines[heading + 1].isEmpty, lines[heading + 1] != question {
-                let after = lines[(heading + 2)...].prefix { !$0.isEmpty && $0 != question }
-                self.init(
-                    kind: Self.kindLabel(.command),
-                    command: lines[heading + 1],
-                    description: after.count == 1 ? after.first : nil,
-                    question: question.flatMap { Self.isGeneric($0) ? nil : $0 },
-                    context: ScreenText.clean(text)
-                )
-            } else {
-                let context = ScreenText.clean(text, dropping: question)
-                self.init(kind: kind, question: question, context: context.isEmpty ? nil : context)
-            }
+            self.init(permission: ask, detail: nil, question: question)
         default:
             let context = ScreenText.clean(text, dropping: question)
             self.init(kind: kind, question: question, context: context.isEmpty ? nil : context)
         }
+    }
+
+    /// A request to approve something: what a yes does is what the dialog on the screen says, whole.
+    /// The hook's word for it (`detail`) may be another agent's, or one that finished long ago: it's
+    /// taken only for the command the dialog shows, for its line breaks, or where an older host left
+    /// off its end.
+    private init(permission ask: AskDTO, detail: String?, question: String?) {
+        let dialog = PermissionDialog(ask.text, question: question)
+        let asked = question.flatMap { Self.isGeneric($0) ? nil : $0 }
+        let context = ask.text.contains("\n") ? ScreenText.clean(ask.text) : nil
+        // Its beginning isn't on the screen: what's there is shown as that, never as a command.
+        if ask.cut == true {
+            self.init(kind: "Wants your permission", question: asked)
+            cut = true
+            approves = dialog.unread ? nil : dialog.whole
+            if dialog.unread { self.unread = true }
+            return
+        }
+        guard ask.kind != .tool || dialog.runs, !dialog.changes else {
+            self.init(kind: Self.kindLabel(.tool), question: asked)
+            approves = dialog.whole
+            return
+        }
+        let read = dialog.command(hooked: detail.flatMap { $0.hasPrefix("$ ") ? String($0.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines) : nil }, maybeCut: ask.cut == nil)
+        self.init(kind: Self.kindLabel(.command), command: read.command, description: read.about, question: asked, context: context)
     }
 
     /// The agent's question dialog, answered as a form: the form says the question itself.
@@ -160,9 +165,13 @@ struct AskParts: Equatable, Sendable {
     /// What's asked, in one line, where the request isn't open: the command, else the question,
     /// else what kind of thing it is.
     var line: String {
-        if let command { return "Wants to run \(command)" }
+        if let command { return "Wants to run \(ScreenText.oneLine(command))" }
+        if cut { return Self.cutLine }
         return question ?? kind
     }
+
+    /// A request that doesn't fit its screen, in one line.
+    static let cutLine = "Wants your permission: read it in the terminal"
 
     /// Whether an answer says go ahead, this once: the one a permission's card fills in. A "yes"
     /// that also grants what comes after ("don't ask again", "always", "auto-accept") isn't it:
@@ -290,7 +299,7 @@ struct AskParts: Equatable, Sendable {
     }
 
     /// One line for a lock screen or a list row (`server/push.ts askLine`).
-    static func line(_ ask: AskDTO?) -> String {
+    static func line(_ ask: AskDTO?, detail: String? = nil) -> String {
         guard let ask else { return "" }
         if let gate = ask.gate { return gateLabel(gate.kind) }
         func first(_ t: String) -> String {
@@ -298,21 +307,17 @@ struct AskParts: Equatable, Sendable {
         }
         func short(_ t: String) -> String { t.count > 120 ? String(t.prefix(119)) + "…" : t }
         switch ask.kind {
-        case .command:
-            let lines = ask.text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            let cmd = lines.first == "Bash command" ? (lines.count > 1 ? lines[1] : nil) : lines.first
-            return cmd.map { short("Wants to run \($0)") } ?? "Wants to run a command"
+        case .command, .tool, .screen:
+            let parts = AskParts(ask, detail: detail)
+            if parts.cut { return cutLine }
+            if let command = parts.command { return short("Wants to run \(ScreenText.oneLine(command))") }
+            switch ask.kind {
+            case .command: return "Wants to run a command"
+            case .tool: return short(first(ask.text))
+            default: return "Wants your answer"
+            }
         case .choice, .question: return short("Asks: \(first(ask.text))")
-        case .tool: return short(first(ask.text))
-        case .screen:
-            let lines = ask.text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            if let heading = lines.lastIndex(where: isHeading), heading + 1 < lines.count { return short("Wants to run \(lines[heading + 1])") }
-            return "Wants your answer"
         }
-    }
-
-    private static func isHeading(_ line: String) -> Bool {
-        ["bash command", "shell command", "run command"].contains(line.lowercased())
     }
 
     private static func isGeneric(_ question: String) -> Bool {
@@ -320,7 +325,139 @@ struct AskParts: Equatable, Sendable {
     }
 }
 
+/// A permission dialog, read off the screen it's drawn on (the host's `permission.ts` and the web's
+/// `askView.ts` read it the same way).
+private struct PermissionDialog {
+    /// It says itself that it's a command ("Bash command", Codex's "$ ").
+    let runs: Bool
+    /// It says it's something else: an edit, a page to fetch.
+    let changes: Bool
+    /// The host found nothing it could read.
+    let unread: Bool
+    /// All it says, as drawn, without its rules and its question.
+    let whole: String?
+    /// The command's rows, when the dialog draws rules round them; else nil.
+    private let ruled: [String]?
+    /// What it says besides, or, with no rules, everything under its heading.
+    private let rest: [String]
+
+    init(_ text: String, question: String?) {
+        // What the host says of a cut request in words, for apps that know no `cut`.
+        var lines = text.split(separator: "\n").map(String.init).filter { $0.range(of: #"^\(The beginning has scrolled off: .*\)$"#, options: .regularExpression) == nil }
+        unread = lines.count == 1 && lines[0].hasPrefix("Needs your permission, for something ah can't read")
+        // Under its question stand its answers, which are buttons here.
+        if let question, let at = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == question }) {
+            lines = lines[..<at] + lines[(at + 1)...].filter { $0.range(of: #"^\s*(❯\s*)?\d{1,2}[.)]\s"#, options: .regularExpression) == nil }
+        }
+        lines = lines.filter { !$0.allSatisfy(\.isWhitespace) }
+        let solid = { (line: String) in line.range(of: #"^\s*[─━═╴╶]{3,}\s*$"#, options: .regularExpression) != nil }
+        // The rules round what a yes does, drawn in dashes.
+        let dashes = { (line: String) in line.range(of: #"^\s*[╌╍┄┅┈┉]{3,}\s*$"#, options: .regularExpression) != nil }
+        var from: [String] = []
+        var runs = false
+        if let at = lines.firstIndex(where: { $0.prefix { $0 == " " }.count <= 2 && Self.heading($0) != nil }), let agent = Self.heading(lines[at]) {
+            runs = true
+            if !agent.isEmpty { from = [agent] }
+            lines = Array(lines[(at + 1)...])
+        } else if lines.count > 1, let left = Self.column(lines[0], #"^\s*bash\s+·\s+"#), let more = Self.column(lines[1], #"^\s*command\b\s*"#) {
+            // In two columns, in a narrow window.
+            runs = true
+            var agent = [left, more]
+            lines.removeFirst(2)
+            while let next = lines.first, next.hasPrefix("      ") { agent.append(next); lines.removeFirst() }
+            from = [agent.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")]
+        }
+        from = from.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        changes = !runs && lines.first.map { $0.range(of: #"^\s{0,2}((edit|create|write|overwrite|read) file|edit notebook|fetch|web search|tool use)\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil } == true
+        if let top = lines.firstIndex(where: dashes), let foot = lines.lastIndex(where: dashes), foot > top + 1 {
+            ruled = Self.leftmost(Array(lines[(top + 1)..<foot]))
+            rest = lines[..<top] + from + lines[(foot + 1)...]
+        } else if let at = lines.firstIndex(where: { $0.drop { $0 == " " }.hasPrefix("$ ") }), runs || lines.count > 1 {
+            // Codex marks its command, under the reason it gives.
+            runs = true
+            ruled = [String(lines[at].drop { $0 == " " }.dropFirst(2))] + lines[(at + 1)...]
+            rest = lines[..<at] + from
+        } else {
+            ruled = nil
+            rest = lines.filter { !solid($0) && !dashes($0) } + from
+        }
+        self.runs = runs
+        let drawn = Self.leftmost(lines.filter { !solid($0) && !dashes($0) })
+        whole = drawn.isEmpty ? nil : drawn.joined(separator: "\n")
+    }
+
+    /// The command a yes runs, and what's said about it. `maybeCut`: the host doesn't say whether it
+    /// sent all of it.
+    func command(hooked: String?, maybeCut: Bool) -> (command: String?, about: String?) {
+        let about = { (lines: [String]) -> String? in
+            let said = ScreenText.unwrap(lines).filter { !$0.isEmpty }.joined(separator: "\n")
+            return said.isEmpty ? nil : said
+        }
+        let hooked = hooked.flatMap { $0.isEmpty || $0.hasSuffix("…") ? nil : $0 }
+        if let ruled {
+            if let hooked, Self.drawn(ruled, as: hooked, whole: true) { return (hooked, about(rest)) }
+            return (ruled.joined(separator: "\n"), about(rest))
+        }
+        let rows = rest
+        if let hooked {
+            if let end = rows.indices.first(where: { Self.drawn(Array(rows[...$0]), as: hooked, whole: true) }) { return (hooked, about(Array(rows[(end + 1)...]))) }
+            if maybeCut, !rows.isEmpty, Self.drawn(rows, as: hooked, whole: false) { return (hooked, nil) }
+        }
+        // Hard-wrapped by the window, and perhaps a line about it. With more than that, nothing says
+        // where the command ends: all of it is what's approved.
+        let joined = ScreenText.unwrap(rows).filter { !$0.isEmpty }
+        if joined.count <= 2 { return (joined.first, joined.count == 2 ? joined[1] : nil) }
+        return (Self.leftmost(rows).joined(separator: "\n"), nil)
+    }
+
+    /// Whether `rows` are `said` as a window broke it: every row to the letter, and nothing but space
+    /// where one ends. `whole`: all of it; else a part of it, from anywhere.
+    private static func drawn(_ rows: [String], as said: String, whole: Bool) -> Bool {
+        let rows = rows.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = rows.first else { return false }
+        func reads(from start: String.Index) -> Bool {
+            var at = start
+            for row in rows {
+                while at < said.endIndex, said[at].isWhitespace { at = said.index(after: at) }
+                guard said[at...].hasPrefix(row) else { return false }
+                at = said.index(at, offsetBy: row.count)
+            }
+            return !whole || said[at...].allSatisfy(\.isWhitespace)
+        }
+        if reads(from: said.startIndex) { return true }
+        guard !whole else { return false }
+        var from = said.startIndex
+        while let found = said.range(of: first, range: from..<said.endIndex) {
+            if reads(from: found.lowerBound) { return true }
+            from = said.index(after: found.lowerBound)
+        }
+        return false
+    }
+
+    /// "Bash command · from the general-purpose agent", with the terminal's own hint at its end: the
+    /// agent it's from, empty when it says none. Nil for any other line.
+    private static func heading(_ line: String) -> String? {
+        let bare = line.replacingOccurrences(of: #"\s{2,}ctrl\+x r to report\b.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        guard let end = bare.range(of: #"^(bash|shell|run) command(\s+·\s+(?=\S)|$)"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        return String(bare[end.upperBound...])
+    }
+
+    private static func column(_ line: String, _ start: String) -> String? {
+        line.range(of: start, options: [.regularExpression, .caseInsensitive]).map { String(line[$0.upperBound...]) }
+    }
+
+    private static func leftmost(_ lines: [String]) -> [String] {
+        let indent = lines.map { $0.prefix { $0 == " " }.count }.min() ?? 0
+        return lines.map { String($0.dropFirst(indent)).trimmingTrailingWhitespace() }
+    }
+}
+
 enum ScreenText {
+    /// Several lines as one, where there's room for one.
+    static func oneLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+    }
+
     /// The prompt's own question: the last line ending with "?".
     static func questionLine(_ text: String) -> String? {
         text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.last { $0.hasSuffix("?") }

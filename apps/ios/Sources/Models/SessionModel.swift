@@ -399,7 +399,11 @@ final class SessionModel: Identifiable {
         for entry in feed.entries.reversed() {
             for case .toolCall(let found) in entry.parts where found.id == call {
                 switch ToolKind(name: found.name) {
-                case .shell: return AskParts(ask, detail: row?.dto.detail).command == nil ? nil : call
+                case .shell:
+                    // The newest call may be another agent's than the one that asks: only the card's own goes.
+                    func tight(_ words: String) -> String { words.filter { !$0.isWhitespace } }
+                    guard let shown = AskParts(ask, detail: row?.dto.detail).command, let run = found["command"]?.string, tight(shown) == tight(run) else { return nil }
+                    return call
                 case .question: return call
                 default: return nil
                 }

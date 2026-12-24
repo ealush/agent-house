@@ -914,7 +914,10 @@ struct AskCard: View {
                 if let ask = row.dto.ask {
                     // A question speaks for itself, in the form below.
                     if !AskParts.isForm(ask) {
-                        AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false).padding(.leading, MacCheck.on ? 32 : 0)
+                        AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false, terminal: {
+                            scene.open(row.key)
+                            scene.setSurface(.terminal, for: row.key)
+                        }).padding(.leading, MacCheck.on ? 32 : 0)
                     }
                 }
                 AskPanelView(target: AskTarget(row: row, hub: hub) { text, error in scene.toast(text, error: error) }, compact: true, onReply: {
