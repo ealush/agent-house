@@ -86,6 +86,38 @@ final class AnswerUITests: XCTestCase {
         add(picture)
     }
 
+    // The host reads that a request is over off its agent's screen, a while after the answer: the
+    // card goes when the host has taken it, not then, and the first tap is the only one that's needed.
+
+    func testTheInboxCardGoesWhileTheHostStillSaysItWaits() async throws {
+        try launch(touch: true)
+        try await ask("/rotate stale")
+        if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
+        try await goesAtOnce("the Inbox's card", app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'rotate.sh'")).firstMatch)
+    }
+
+    func testTheConversationsCardGoesWhileTheHostStillSaysItWaits() async throws {
+        try launch(touch: true)
+        try await ask("/rotate stale")
+        try open()
+        try await goesAtOnce("the conversation's card", answer("Yes"))
+    }
+
+    private func goesAtOnce(_ what: String, _ card: XCUIElement) async throws {
+        guard card.waitForExistence(timeout: 10) else { throw Failure("\(what) isn't there") }
+        try tap(answer("Yes"))
+        let gone = card.waitForNonExistence(timeout: 3)
+        guard try await host.isWaiting(Self.session) else { throw Failure("the host knew already: this showed nothing") }
+        guard gone else { throw Failure("\(what) is still there") }
+        // It stays away, and nobody is told that it was answered.
+        try await Task.sleep(for: .seconds(2))
+        guard try await host.isWaiting(Self.session) else { throw Failure("the host knew already: this showed nothing") }
+        guard !card.exists else { throw Failure("\(what) came back") }
+        let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Couldn’t' OR label CONTAINS 'no longer waiting'")).firstMatch
+        guard !told.exists else { throw Failure("told: \(told.label)") }
+        try await answered("Yes on \(what)", .once)
+    }
+
     /// Two questions, one that takes one answer and one that takes several, then the check before they go.
     func testQuestionsInTheSession() async throws {
         try launch(touch: true)

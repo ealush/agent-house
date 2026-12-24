@@ -201,14 +201,14 @@ struct SessionDTO: Codable, Equatable, Sendable {
     let space: String?
     let branch: String?
     let worktree: Bool
-    let status: Status
-    let detail: String?
+    var status: Status
+    var detail: String?
     let limit: String?
-    let ask: AskDTO?
-    let answerable: Bool
+    var ask: AskDTO?
+    var answerable: Bool
     /// The prompt it waits on, as the host's opaque fingerprint; nil when not waiting, or
     /// from a host that predates it. One-tap answers carry it so a changed prompt refuses them.
-    let askId: String?
+    var askId: String?
     let viewers: Int
     let devices: [String]
     let activity: Double
