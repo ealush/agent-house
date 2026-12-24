@@ -395,19 +395,19 @@ private struct PermissionDialog {
         }
         let hooked = hooked.flatMap { $0.isEmpty || $0.hasSuffix("…") ? nil : $0 }
         if let ruled {
-            if let hooked, Self.drawn(ruled, as: hooked, whole: true) { return (hooked, about(rest)) }
-            return (ruled.joined(separator: "\n"), about(rest))
+            if let hooked, Self.drawn(ruled, as: hooked, whole: true) { return (Self.linedUp(hooked), about(rest)) }
+            return (Self.linedUp(ruled.joined(separator: "\n")), about(rest))
         }
         let rows = rest
         if let hooked {
-            if let end = rows.indices.first(where: { Self.drawn(Array(rows[...$0]), as: hooked, whole: true) }) { return (hooked, about(Array(rows[(end + 1)...]))) }
+            if let end = rows.indices.first(where: { Self.drawn(Array(rows[...$0]), as: hooked, whole: true) }) { return (Self.linedUp(hooked), about(Array(rows[(end + 1)...]))) }
             if maybeCut, !rows.isEmpty, Self.drawn(rows, as: hooked, whole: false) { return (hooked, nil) }
         }
         // Hard-wrapped by the window, and perhaps a line about it. With more than that, nothing says
         // where the command ends: all of it is what's approved.
         let joined = ScreenText.unwrap(rows).filter { !$0.isEmpty }
         if joined.count <= 2 { return (joined.first, joined.count == 2 ? joined[1] : nil) }
-        return (Self.leftmost(rows).joined(separator: "\n"), nil)
+        return (Self.linedUp(Self.leftmost(rows).joined(separator: "\n")), nil)
     }
 
     /// Whether `rows` are `said` as a window broke it: every row to the letter, and nothing but space
@@ -444,6 +444,15 @@ private struct PermissionDialog {
 
     private static func column(_ line: String, _ start: String) -> String? {
         line.range(of: start, options: [.regularExpression, .caseInsensitive]).map { String(line[$0.upperBound...]) }
+    }
+
+    /// Claude Code hangs a command's rows after the first by one space, and the host's word for a
+    /// command it read off the screen keeps it. One that indents its own lines by more stays as it is.
+    private static func linedUp(_ command: String) -> String {
+        let lines = command.components(separatedBy: "\n")
+        let hang = lines.dropFirst().filter { !$0.isEmpty }.map { $0.prefix { $0 == " " }.count }.min()
+        guard hang == 1, lines[0].first != " " else { return command }
+        return ([lines[0]] + lines.dropFirst().map { $0.isEmpty ? $0 : String($0.dropFirst()) }).joined(separator: "\n")
     }
 
     private static func leftmost(_ lines: [String]) -> [String] {

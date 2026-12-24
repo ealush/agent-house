@@ -112,6 +112,23 @@ private func ask(_ text: String, kind: AskDTO.Kind = .command, cut: Bool? = fals
     #expect(AskParts(ask("Bash command\npnpm test\nDo you want to proceed?", cut: nil), detail: "$ date; ls -la").command == "pnpm test")
 }
 
+/// Claude Code draws the rows after the first one space in; on the card they start where it does.
+@Test func aCommandsRowsLineUp() throws {
+    var seen = 0
+    for (name, one) in try Captured.all().flatMap({ name, captured in [(name, captured.now), (name + ", an older host", captured.before)] }) {
+        guard let command = one.parts.command, command.contains("\n") else { continue }
+        seen += 1
+        let rows = command.split(separator: "\n").dropFirst()
+        #expect(rows.contains { !$0.hasPrefix(" ") }, "\(name): \(command)")
+    }
+    #expect(seen > 0)
+    // Its own indents stay, less the hang.
+    let drawn = "Bash command\n  Rotate\n╌╌╌╌╌╌\n │ for host in a b\n │  do\n │    ./rotate.sh $host\n │  done\n╌╌╌╌╌╌\n Do you want to proceed?"
+    #expect(AskParts(ask(drawn.replacingOccurrences(of: "│", with: " "))).command == "for host in a b\ndo\n  ./rotate.sh $host\ndone")
+    let own = "./rotate.sh \\\n  --host a \\\n  --host b"
+    #expect(AskParts(ask("Bash command\n  ./rotate.sh \\\n    --host a \\\n    --host b\n Do you want to proceed?"), detail: "$ " + own).command == own)
+}
+
 @Test func aRequestNobodyCouldReadSaysThat() {
     let parts = AskParts(ask("Needs your permission, for something ah can't read on its screen: look in the terminal before you answer.", kind: .tool, cut: true))
     #expect(parts.unread && parts.cut)
