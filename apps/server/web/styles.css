@@ -312,6 +312,12 @@ html {
   --canvas: var(--surface);
 }
 
+/* The box there keeps the edge it has on the ground, in every palette (readingTones.ts). */
+:is(.session-main, .ns-screen) {
+  --box: var(--read-box);
+  --box-focus: var(--read-box-focus);
+}
+
 /* Behind the status bar and the home indicator is the document (reading.ts says which it is).
    Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
@@ -6258,7 +6264,7 @@ ul.queue-items {
   border-radius: var(--corner-composer);
   border: 0;
   /* Opaque: the conversation goes on behind it. */
-  background: color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg)));
+  background: var(--box, color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg))));
 }
 
 /* By the device, not by what touched it last: the box keeps its height when an iPad's trackpad or
@@ -6285,7 +6291,7 @@ ul.queue-items {
 
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
 .composer:focus-within {
-  background: color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg)));
+  background: var(--box-focus, color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg))));
 }
 
 .composer.listening {

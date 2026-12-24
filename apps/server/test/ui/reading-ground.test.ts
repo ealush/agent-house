@@ -52,9 +52,9 @@ const said = (seq: number, role: 'user' | 'assistant', text: string, from?: obje
 const feed = {
   type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false,
   entries: [
-    said(1, 'user', 'After signing in I land on the home page. It should take me back where I was.'),
+    said(1, 'user', 'After signing in I land on `/home`. It should take me back where I was.'),
     said(2, 'assistant', 'The address is lost in `signIn()`: it always goes to `/`. I keep it now and go back to it.\n\n```ts\nconst next = safePath(query.next);\nredirect(next ?? "/");\n```\n\nAn address on another site is refused, so a link can\'t send you away.'),
-    said(3, 'user', 'All 24 tests pass, with two new ones for addresses on other sites.', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
+    said(3, 'user', 'All 24 pass with `pnpm test`, two of them new.', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
     said(4, 'assistant', 'Both cases are covered. It is ready for you to look at.'),
   ],
 };
@@ -145,14 +145,17 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
     await page.locator('.gui .msg.from').waitFor();
     await page.locator('.gui .code-snippet, .gui .md pre').first().waitFor();
     await standsOn(page, '--surface', 'conversation');
-    const surface = await tone(page, '--surface');
-    // Your words, code and another session's card, a point inside each clear of its text. In ah's own
-    // themes: a palette brings its own tones, some a hair apart.
-    if (theme === 'light' || theme === 'dark') for (const [what, selector] of [['your bubble', '.msg.user .bubble'], ['inline code', '.md p code'], ['a code block', '.md pre'], ["another session's card", '.msg.from .from-card, .msg.from']] as const) {
+    // Your words, code and another session's card, each against what it lies on (test/reading-tones.test.ts has the numbers).
+    const ground = async (selector: string, inset: number) => {
       const box = (await page.locator(`.gui ${selector}`).first().boundingBox())!;
-      const [ground] = await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + (what === 'inline code' ? 1.5 : 4) }]);
-      assert.ok(contrast(ground, surface) >= 1.07, `${what} stands out: ${ground} on ${surface}`);
-    }
+      return (await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + inset }]))[0];
+    };
+    const on = { page: await tone(page, '--surface'), bubble: await ground('.msg.user .bubble', 4), card: await ground('.from-card', 4) };
+    for (const [what, tone, under] of [
+      ['your bubble', on.bubble, on.page], ["another session's card", on.card, on.page],
+      ['inline code', await ground('.msg.agent .md p code', 1.5), on.page], ['a code block', await ground('.md pre', 4), on.page],
+      ['code in your bubble', await ground('.msg.user .bubble code', 1.5), on.bubble], ['code in a card', await ground('.from-card code', 1.5), on.card],
+    ] as const) assert.ok(contrast(tone, under) >= 1.055, `${what} stands out: ${tone} on ${under} (${contrast(tone, under).toFixed(3)})`);
 
     // Back on the list, the ground again; then New session over it, and closed.
     await page.locator('.session-head [data-back]').tap();

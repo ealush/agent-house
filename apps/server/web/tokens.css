@@ -24,6 +24,17 @@
   --surface: #202231; /* the main panel, side panel, dialogs, sheets */
   --raised: #2a2c3e; /* cards, tool rows, chips, hovered rows, the composer */
   --sunken: #15161f; /* code and command blocks, fields, the terminal */
+  /* what lies on a conversation: worked out from the four above (readingTones.ts), for a palette as it's applied */
+  --read-raised: #323441;
+  --read-sunken: #15161f;
+  --read-bubble: #323441;
+  --read-bubble-raised: #2a2c3e;
+  --read-bubble-sunken: #15161f;
+  --read-card: #292b39;
+  --read-card-raised: #343643;
+  --read-card-sunken: #15161f;
+  --read-box: #30313f;
+  --read-box-focus: #343644;
   --line: rgba(255, 255, 255, 0.08);
   --line-2: rgba(255, 255, 255, 0.16);
 
@@ -255,6 +266,17 @@
   --surface: #ffffff;
   --raised: #f5f6f9;
   --sunken: #eceef3;
+  /* what lies on a conversation: worked out from the four above (readingTones.ts), for a palette as it's applied */
+  --read-raised: #f5f6f9;
+  --read-sunken: #eceef3;
+  --read-bubble: #ededee;
+  --read-bubble-raised: #d6d6d8;
+  --read-bubble-sunken: #dcdcde;
+  --read-card: #f8f8f9;
+  --read-card-raised: #f1f1f3;
+  --read-card-sunken: #eceef3;
+  --read-box: #efeff0;
+  --read-box-focus: #ebebec;
   --line: rgba(0, 0, 0, 0.08);
   --line-2: rgba(0, 0, 0, 0.16);
 

@@ -3,6 +3,7 @@
 // flips at once; xterm palettes live here too so the terminal follows.
 // Pure logic (no React) so node --test can import this directly.
 
+import { readingTones } from './readingTones.ts';
 import { statusVars } from './statusColors.ts';
 
 export type ThemeMode = 'system' | 'dark' | 'light' | 'omarchy' | 'palette';
@@ -218,7 +219,7 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
     painted = [];
     const vars = mode === 'omarchy' && omarchy ? omarchyVars(omarchy) : mode === 'palette' && palette ? omarchyVars(palette) : null;
     if (vars) {
-      const colors = { ...vars, ...statusVars(vars) };
+      const colors = { ...vars, ...statusVars(vars), ...readingTones(vars) };
       for (const [k, v] of Object.entries(colors)) if (v) root.style.setProperty(k, v);
       painted = Object.keys(colors);
     }

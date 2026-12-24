@@ -2,6 +2,9 @@
 
 .gui {
   --gui-bar: #4f8fea; /* single-series bars; validated for the dark surface */
+  /* Tones that stand out on the surface, in every palette (readingTones.ts). */
+  --raised: var(--read-raised);
+  --sunken: var(--read-sunken);
   background: var(--canvas, var(--bg));
 }
 
@@ -199,7 +202,9 @@
   max-width: min(85%, 640px);
   padding: 8px 12px;
   border-radius: var(--corner-block);
-  background: color-mix(in srgb, var(--text) 8%, var(--canvas, var(--bg)));
+  background: var(--read-bubble);
+  --raised: var(--read-bubble-raised);
+  --sunken: var(--read-bubble-sunken);
   overflow-wrap: anywhere;
 }
 
@@ -212,7 +217,9 @@
   padding: 7px 11px 8px;
   border-radius: var(--corner-block);
   border: 1px dashed var(--line-2);
-  background: var(--raised);
+  background: var(--read-card);
+  --raised: var(--read-card-raised);
+  --sunken: var(--read-card-sunken);
   overflow-wrap: anywhere;
 }
 

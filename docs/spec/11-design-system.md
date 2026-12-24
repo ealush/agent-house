@@ -74,7 +74,8 @@ ground, pink cursor) use the same values.
   phone's web client lists stand on the ground colour, and what you read or write (a
   conversation, a note, New session) on the surface with its header, strip and box, one tone
   from the status bar to the home indicator: going in changes the ground. Sheets are the
-  surface too. Your bubble, code and another session's card have tones of their own on it. A
+  surface too. Your bubble, code and another session's card have tones of their own on it, worked out from
+  the theme so that none is fainter there than on the ground (`readingTones.ts`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
