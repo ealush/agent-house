@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError, readJson, send, str } from '../http.ts';
 
 import { KNOWN_PULLS_MAX } from './gh.ts';
-import { type AskContext, type ReviewService } from './service.ts';
+import { type AskContext, type MergePlan, type ReviewService } from './service.ts';
 
 type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
 
@@ -25,6 +25,14 @@ function opt<T>(v: unknown, fn: (v: unknown) => T): T | undefined {
 function headsOf(v: unknown): Record<number, string> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'invalid heads');
   return Object.fromEntries(Object.entries(v).map(([pr, head]) => [int(pr, 'heads'), str(head, 'heads', 64)]));
+}
+
+/** The merge as it was confirmed: each pull request that lands, in order, at the head it was shown at. */
+function planOf(v: unknown): MergePlan {
+  if (!Array.isArray(v) || !v.length || v.length > 200) throw new HttpError(400, 'plan must be a list of the pull requests to merge');
+  const plan = v.map((x) => ({ pr: int((x as Record<string, unknown> | null)?.pr, 'plan pr'), head: str((x as Record<string, unknown> | null)?.head, 'plan head', 64) }));
+  if (new Set(plan.map((x) => x.pr)).size !== plan.length) throw new HttpError(400, 'plan names a pull request twice');
+  return plan;
 }
 
 /** What a question attaches: up to 8 findings, diff lines or files. */
@@ -238,6 +246,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
       markReviewed: body.markReviewed === true,
       upTo: body.upTo === undefined || body.upTo === null ? undefined : int(body.upTo, 'upTo'),
       heads: opt(body.heads, headsOf),
+      plan: opt(body.plan, planOf),
     });
     audit(req, 'review.merge-stack', { stack: m[1], merged: out.merged, stopped: out.stopped?.pr ?? null, waiting: out.waiting });
     return send(res, 200, out);
@@ -249,6 +258,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
       outOfOrder: body.outOfOrder === true,
       expectedHead: opt(body.expectedHead, (x) => str(x, 'expectedHead', 64)),
       approveHead: body.approveHead === true,
+      plan: opt(body.plan, planOf),
     });
     audit(req, 'review.merge', { stack: m[1], pr: Number(m[2]), merged: out.merged, retargeted: out.retargeted, waiting: out.waiting });
     return send(res, 200, out);

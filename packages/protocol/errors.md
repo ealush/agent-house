@@ -68,12 +68,19 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `session_busy` | 409 | It's working, waiting for an answer, or has messages queued, so it can't be moved. | Say so; move it once it's idle. |
 | `session_moving` | 409 | It's being moved to another machine. Nothing was done. | Try again in a moment. |
 | `same_host` | 400 | It already runs there. | Refresh. |
-| `needs_confirmation` | 409 | Moving it has something to know first. | Show the preview's `requirements`; send `acceptWarnings`. |
+| `needs_confirmation` | 409 | Moving it has something to know first, or something new turned up on the way (`moveAccepted`): it runs where it was. | Show the answer's `requirements` (or the preview's); send `acceptWarnings`, with the `state` of each one shown in `accepted`. |
 | `move_failed` | 502, 504 | It wasn't moved; the message says whether it runs where it was. | Show the message. |
 | `prepare_failed` | 502 | With `prepare`: the other machine couldn't make the folder it proposed (a clone it couldn't reach, say). Nothing was moved, and nothing it made stays. | Show the message; name a folder instead. |
 | `nothing_to_prepare` | 409 | With `prepare`: what the plan proposed isn't needed any more (the folder is there now). | Ask for the preview again. |
 | `unsupported_on_host` | 501 | It can't be done yet for a session on another host. | Hide it, with the reason. |
 | `already_a_hub` | 409 | `ah join` on a machine whose state directory has an ah of its own. | Join from another state directory. |
+
+Merging in Review (`POST /api/review/stacks/:id/merge` and `…/layers/:pr/merge`, feature
+`reviewMergePlan`, `docs/spec/12-review.md`):
+
+| Code | Status | Means | A client should |
+|---|---|---|---|
+| `stack_changed` | 409 | What would land now isn't what was confirmed (`plan`): a pull request joined, left, moved or has a new commit. Nothing was marked or merged. | Read the stack again, show the new list and ask again; never resend by itself. |
 
 Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`,
 `server/update.ts`):

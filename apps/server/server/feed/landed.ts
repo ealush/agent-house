@@ -2,10 +2,10 @@
 // same adapters as the chat view, so every harness with a feed is confirmed the same way
 // (a JSONL transcript, a JSON document, a SQLite store), never from its screen.
 import { open, stat } from 'node:fs/promises';
-import { IMAGE_PATH } from '../imagePaths.ts';
-import { ADAPTERS, DOC_ADAPTERS } from './feed.ts';
+import { IMAGE_PATH, IMAGE_TYPES } from '../imagePaths.ts';
+import { ADAPTERS, DOC_ADAPTERS, type Adapter } from './feed.ts';
 import { isLinkHint } from '../sessionLinks.ts';
-import { isEnvelopeLine, readMessage } from '../envelope.ts';
+import { envelopeKey, isEnvelopeLine, readMessage } from '../envelope.ts';
 import type { Entry } from './schema.ts';
 
 /**
@@ -27,66 +27,149 @@ export async function markConversation(adapter: string, file: string | null): Pr
   return { adapter, file, size: 0, seq: entries?.at(-1)?.seq ?? 0, at };
 }
 
+/** A message ah typed, to look for in its conversation. */
+export type Sought = {
+  text: string;
+  mark: ConversationMark;
+  /** Times ah typed it (1): an agent that held it can put every copy into one turn. */
+  times?: number;
+  /** Turns (`Landing.turn`) that were another message of ah's: they say nothing of this one. */
+  taken?: number[];
+};
+
 /**
- * Whether the conversation, now in `file`, has a message from the user saying `text`
- * after `mark`. When it can't be told (the transcript was rewritten under the mark),
+ * - `yes`: a turn of yours is this message, or is made of messages ah typed, this one among them.
+ * - `unsure`: a turn could be it (`couldBe`: "Do not merge PR #801" has all of "merge PR #801"),
+ *   or the conversation can't be read from its mark. Never typed again unasked, and never said
+ *   to have arrived.
+ * - `no`: no turn could be it. Only then may it be typed again.
+ */
+export type Landing = { landed: 'yes' | 'unsure' | 'no'; /** The turn it's in, for `Sought.taken`. */ turn?: number };
+
+/**
+ * Which of `sought` the conversation in `file` has after their marks. Asked for all that's still
+ * owed together: one turn confirms one message (the same words sent twice need two), and only
+ * knowing them all tells several an agent joined into one turn from a turn that says something else.
+ */
+export async function findLanded(file: string, sought: Sought[]): Promise<Landing[]> {
+  return (await look(file, sought)).found;
+}
+
+/**
+ * Whether the agent answered the first of `sought`: anything of its own (words, a tool call) after
+ * the turn that is it. Not there, or a stop before its first word, is no. When it can't be told,
  * it says yes: what can't be confirmed is never typed twice.
  */
-export async function conversationHas(mark: ConversationMark, file: string, text: string): Promise<boolean> {
-  const lines = linesFor(text);
-  if (!lines) return true;
-  return said(await entriesAfter(mark, file), lines);
+export async function conversationAnswered(file: string, sought: Sought[]): Promise<boolean> {
+  const { turns, found } = await look(file, sought);
+  const { landed, turn } = found[0];
+  if (landed !== 'yes') return landed === 'unsure';
+  return turns.some((t) => t.key > turn! && (t.entry.role === 'assistant' || t.entry.role === 'tool'));
 }
 
-/**
- * Whether the agent answered the message saying `text` it was given after `mark`: anything
- * of its own after it (words, a tool call). Not there, or a stop before its first word, is
- * no. When it can't be told, it says yes: what can't be confirmed is never typed twice.
- */
-export async function conversationAnswered(mark: ConversationMark, file: string, text: string): Promise<boolean> {
-  const lines = linesFor(text);
-  if (!lines) return true;
-  const entries = await entriesAfter(mark, file);
-  if (!entries) return true;
-  const at = entries.findIndex((e) => said([e], lines));
-  return at >= 0 && entries.slice(at + 1).some((e) => e.role === 'assistant' || e.role === 'tool');
+/** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). */
+type Turn = { key: number; entry: Entry };
+
+async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; found: Landing[] }> {
+  const { turns, since } = await turnsAfter(file, sought.map((s) => s.mark));
+  const found: Array<Landing | null> = sought.map(() => null);
+  const messages = sought.map((s) => reading(s.text));
+  /** Turns that are none of them, and which each came after. */
+  const others: Array<{ turn: Turn; open: number[] }> = [];
+  for (const turn of turns) {
+    if (turn.entry.role !== 'user') continue;
+    const said = turnReading(turn.entry);
+    const open = sought.flatMap((s, i) => (!found[i] && since[i].came(turn) && !s.taken?.includes(turn.key) ? [i] : []));
+    const one = open.find((i) => messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]]));
+    const are = one !== undefined ? [one] : joined(said, open, messages, sought);
+    for (const i of are) found[i] = { landed: 'yes', turn: turn.key };
+    if (!are.length) others.push({ turn, open });
+  }
+  const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
+  return { turns, found: found.map((f, i) => f ?? { landed: !since[i].whole || held(i) ? 'unsure' : 'no' }) };
 }
 
-async function entriesAfter(mark: ConversationMark, file: string): Promise<Entry[] | null> {
-  const parse = ADAPTERS[mark.adapter];
-  if (parse) {
-    const known = mark.file === file;
-    const s = await stat(file).catch(() => null);
-    if (!s) return [];
-    if (known && s.size < mark.size) return null;
-    const from = known ? mark.size : 0;
-    if (s.size - from > LANDED_READ) return null;
-    if (s.size === from) return [];
-    const fh = await open(file, 'r');
-    try {
-      const buf = Buffer.alloc(s.size - from);
-      const { bytesRead } = await fh.read(buf, 0, buf.length, from);
-      const out: Entry[] = [];
-      for (const line of buf.subarray(0, bytesRead).toString('utf8').split('\n')) {
-        if (!line.trim()) continue;
+/** The messages of `open` a turn is made of, one after the other with nothing else in it; none when it isn't. */
+function joined(said: Reading, open: number[], messages: Reading[], sought: Sought[]): number[] {
+  const left = new Map(open.filter((i) => messages[i].words && said.words.includes(messages[i].words)).map((i) => [i, sought[i].times ?? 1]));
+  if (!left.size) return [];
+  const dead = new Set<string>();
+  const from = (at: number): number[] | null => {
+    if (at === said.words.length) return [];
+    const state = `${at} ${[...left.values()]}`;
+    if (dead.has(state)) return null;
+    for (const [i, n] of left) {
+      if (!n || !said.words.startsWith(messages[i].words, at)) continue;
+      left.set(i, n - 1);
+      const rest = from(at + messages[i].words.length);
+      left.set(i, n);
+      if (rest) return [i, ...rest];
+    }
+    dead.add(state);
+    return null;
+  };
+  const are = [...new Set(from(0) ?? [])];
+  return are.length && pictured(said, are.map((i) => messages[i])) ? are : [];
+}
+
+/** What came after a mark, by entry; `whole`: all of it could be read (else what isn't found may be there). */
+type Since = { came: (t: Turn) => boolean; whole: boolean };
+
+/** The conversation's entries since the earliest of `marks`, in order, and which came after each. */
+async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ turns: Turn[]; since: Since[] }> {
+  const { adapter } = marks[0];
+  const parse = ADAPTERS[adapter];
+  if (!parse) {
+    const entries = (await DOC_ADAPTERS[adapter]?.(file).catch(() => null)) ?? [];
+    // What's new is past the mark's seq, never past a count: a document's older entries can
+    // stop showing (agy blanks the replies it has compacted away), and counting would skip
+    // as many new ones. One that ends before the mark was rewritten, so its own clock says
+    // what came after.
+    const last = entries.at(-1)?.seq ?? 0;
+    const since = marks.map((mark): Since => ({ whole: true, came: mark.file === file && last >= mark.seq ? (t) => t.key > mark.seq : (t) => after(mark)(t.entry) }));
+    return { turns: entries.map((entry) => ({ key: entry.seq, entry })), since };
+  }
+  const size = (await stat(file).catch(() => null))?.size ?? 0;
+  const start = (mark: ConversationMark) => (mark.file === file ? mark.size : 0);
+  const turns = new Map<number, Entry>();
+  const ends = new Map<number, number>();
+  let read = 0;
+  for (const from of [...new Set(marks.map(start))].sort((a, b) => a - b)) {
+    // Shrunk below the mark: rewritten, and nobody can tell what came after it.
+    if (from > size) continue;
+    if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns);
+    ends.set(from, read);
+  }
+  const since = marks.map((mark): Since => {
+    const from = start(mark);
+    const whole = ends.get(from) === size;
+    return { whole, came: !ends.has(from) ? () => false : mark.file === file ? (t) => t.key >= from : (t) => after(mark)(t.entry) };
+  });
+  return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since };
+}
+
+/** The entries of a line transcript between two offsets, each by where its line starts. */
+async function readTurns(file: string, from: number, to: number, parse: Adapter, into: Map<number, Entry>): Promise<void> {
+  if (to <= from) return;
+  const fh = await open(file, 'r');
+  try {
+    const buf = Buffer.alloc(to - from);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, from);
+    for (let at = 0; at < bytesRead; ) {
+      const nl = buf.indexOf(0x0a, at);
+      const end = nl < 0 || nl > bytesRead ? bytesRead : nl;
+      const line = buf.toString('utf8', at, end);
+      if (line.trim() && !into.has(from + at)) {
         try {
-          const e = parse(JSON.parse(line), out.length + 1);
-          if (e) out.push(e);
+          const e = parse(JSON.parse(line), into.size + 1);
+          if (e) into.set(from + at, e);
         } catch {}
       }
-      return known ? out : out.filter(after(mark));
-    } finally {
-      await fh.close();
+      at = end + 1;
     }
+  } finally {
+    await fh.close();
   }
-  const entries = await DOC_ADAPTERS[mark.adapter]?.(file).catch(() => null);
-  if (!entries) return [];
-  // What's new is past the mark's seq, never past a count: a document's older entries can
-  // stop showing (agy blanks the replies it has compacted away), and counting would skip
-  // as many new ones. One that ends before the mark was rewritten, so its own clock says
-  // what came after.
-  const last = entries.at(-1)?.seq ?? 0;
-  return mark.file === file && last >= mark.seq ? entries.filter((e) => e.seq > mark.seq) : entries.filter(after(mark));
 }
 
 /**
@@ -96,10 +179,69 @@ async function entriesAfter(mark: ConversationMark, file: string): Promise<Entry
  */
 const after = (mark: ConversationMark) => (e: Entry) => !e.at || e.at >= mark.at - CLOCK_SLACK_MS;
 
-/** Null: unreadable, so taken as said (never typed twice). */
-function said(entries: Entry[] | null, lines: string[]): boolean {
-  if (!entries) return true;
-  return entries.some((e) => e.role === 'user' && holds([...(e.from?.run ? [e.from.run] : []), ...e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))].join(' '), lines));
+/** A message as words alone (`words`, no whitespace: agents re-wrap and trim) and the pictures taken out of them, by path or by an agent's token (null). */
+type Reading = { words: string; pictures: Array<string | null> };
+
+/**
+ * What's left of a message once what's put around it on the way is off: ah's line after a link,
+ * the tags around a paste, a picture (an agent swaps its path for its own token). A message ah
+ * typed for a session starts with who it's from: the same words from another aren't it.
+ */
+function reading(text: string): Reading {
+  const known = readMessage(text);
+  return known ? read(known.body, envelopeKey(known.from)) : read(text);
+}
+
+function turnReading(e: Entry): Reading {
+  const text = turnText(e, false);
+  const said = read(text, e.from ? envelopeKey(e.from) : '');
+  // A picture kept beside the words, with no token where it was.
+  const beside = e.parts.filter((p) => p.type === 'media').length;
+  return beside && !said.pictures.length ? { ...said, pictures: Array(beside).fill(null) } : said;
+}
+
+function read(text: string, key = ''): Reading {
+  const pictures: Array<string | null> = [];
+  const words = text
+    // One ah typed for a session, joined with others in one turn: read like one alone.
+    .replace(ENVELOPED, (tagged) => {
+      const known = readMessage(tagged);
+      return known ? `\n${envelopeKey(known.from)}\n${known.body}\n` : tagged;
+    })
+    .replace(TAGS, ' ')
+    .split('\n')
+    .filter((l) => !isLinkHint(l))
+    .join('\n')
+    .replace(PICTURE, (path) => {
+      const at = path.trim();
+      pictures.push(at.startsWith('[') ? null : at.replace(/^'|'$/g, ''));
+      return ' ';
+    });
+  return { words: key + squash(words), pictures };
+}
+
+/** The pictures a turn has could be those of the messages it would be: none for one sent without, never another file's. */
+function pictured(said: Reading, messages: Reading[]): boolean {
+  const sent = messages.flatMap((m) => m.pictures);
+  return !said.pictures.length || (sent.length > 0 && said.pictures.every((p) => p === null || sent.includes(p) || sent.includes(null)));
+}
+
+/** What a turn of yours says, in one piece; `run`: with the question it answers in front, as `linesFor` has it. */
+const turnText = (e: Entry, run = true) => [...(run && e.from?.run ? [e.from.run] : []), ...e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n');
+
+/**
+ * Whether a turn saying `said` could be the message `text`, though it isn't word for word: it has
+ * all of it and more, or the same letters and digits with other marks between them (an agent drops
+ * or swaps a character it doesn't care for), or most of it and nothing else (some was lost).
+ */
+export function couldBe(said: string, text: string): boolean {
+  const lines = linesFor(text);
+  if (!lines || holds(said.replace(TAGS, ' ').split(/\s+/).map(squash), lines)) return true;
+  const [turn, whole] = [letters(said), letters(lines.join('\n')).join('')];
+  if (!whole) return false;
+  if (holds(turn, lines.map((l) => letters(l).join('')).filter(Boolean))) return true;
+  const some = turn.join('');
+  return some.length * 2 >= whole.length && whole.includes(some);
 }
 
 /**
@@ -123,11 +265,10 @@ export function linesFor(text: string): string[] | null {
 }
 
 /**
- * Whether `message` has every one of `lines`, in order. The last must end where a word of the
- * message does: "review #80" isn't in "review #801".
+ * Whether a message's `words` have every one of `lines`, in order. The last must end where a word
+ * of the message does: "review #80" isn't in "review #801".
  */
-function holds(message: string, lines: string[]): boolean {
-  const words = message.replace(TAGS, ' ').split(/\s+/).map(squash).filter(Boolean);
+function holds(words: string[], lines: string[]): boolean {
   const all = words.join('');
   let at = 0;
   for (const line of lines.slice(0, -1)) {
@@ -145,12 +286,23 @@ function holds(message: string, lines: string[]): boolean {
   return false;
 }
 
-/** Tags the feed takes out of a message of yours (adapters/claude.ts, codex.ts), wherever they came from. */
-const TAGS = /<\/?(?:pasted_content|image)\b[^>]*>/g;
+/** Tags agents put around a message of yours or a part of it (adapters/claude.ts, codex.ts, grok.ts), wherever they came from. */
+const TAGS = /<\/?(?:pasted_content|image|user_query)\b[^>]*>/g;
+/** A message ah typed for a session, in its tag (server/envelope.ts). */
+const ENVELOPED = /<ah-message\b[^>]*>[ \t]*\n[\s\S]*?\n[ \t]*<\/ah-message>/g;
+/** A picture in a message: its path (quoted, when it has a space), or the token an agent put in its place. */
+const PICTURE = new RegExp(`\\[Image #\\d+\\]|(?<=^|\\s)'[^'\\n]*\\.${IMAGE_TYPES}'(?=\\s|$)|${IMAGE_PATH.source}`, 'gi');
 const WORD = /[\p{L}\p{N}]/u;
-const squash = (s: string) => s.replace(TAGS, '').replace(/\s+/g, '');
+/** Its words by their letters and digits alone. */
+const letters = (s: string) => s.replace(TAGS, ' ').normalize('NFKC').toLowerCase().replace(/\p{Cf}+/gu, '').match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+/**
+ * A message without what agents change on the way: whitespace (they re-wrap and trim), and what
+ * nobody sees (a word joiner, a zero-width space, a soft hyphen, from text copied out of a notes or
+ * chat app: Claude Code leaves them out) or that stands for something the paste left behind (U+FFFC).
+ */
+export const squash = (s: string) => s.replace(TAGS, '').normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\uFFFC]+/gu, '');
 
-/** More than this after the mark and the prompt is surely in there (it lands at the start). */
+/** The most of a conversation read after a mark: a message lands at the start of what came since. */
 const LANDED_READ = 64 << 20;
 /** An agent stamps its own entries; this much earlier than ah's mark still counts as after. */
 const CLOCK_SLACK_MS = 2000;

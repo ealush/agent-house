@@ -47,6 +47,8 @@ export const FEATURES: Record<string, number> = {
   reviewContext: 1,
   /** POST /api/review/stacks/:id/layers/:pr/github-review { event: COMMENT|APPROVE|REQUEST_CHANGES, body, findingIds }: a review straight to the PR's author (`{ github, stack }`); requested changes wait on the author as a `github` dispatch. The context's `viewer` says when it's your own PR (comment only). */
   reviewVerdict: 1,
+  /** POST /api/review/stacks/:id/merge and …/layers/:pr/merge take `plan` `[{ pr, head }]`: what was confirmed, each pull request that lands in order at the head it was shown at. What would land now is exactly that, or it's refused before anything is marked or merged (409 `stack_changed`). */
+  reviewMergePlan: 1,
   /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
   usage: 1,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */
@@ -134,6 +136,8 @@ export const FEATURES: Record<string, number> = {
   houseUpdate: 1,
   /** POST /api/sessions/:uid/move: the plan's `prepare` (what the other machine would make for it when it has no folder: its checkout, cloned from its remote; its worktree, on its branch at its commit; or a folder) and `prepare: true`, which makes it before the session stops and takes it back when the move doesn't happen (server/migrate/prepare.ts). */
   movePrepare: 1,
+  /** POST /api/sessions/:uid/move: each warning of a plan has a `state`, a mark of exactly what it's about, and `accepted` names the ones that were shown. One that isn't among them, whenever it turns up on the way, stops the move: 409 `needs_confirmation` with `requirements`, and the session runs where it was. */
+  moveAccepted: 1,
   /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. */
   messageFrom: 2,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */

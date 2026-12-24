@@ -2,6 +2,7 @@
 // session, with its conversation, Space and Chief, run on by its agent on the other machine.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { get } from 'node:http';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -164,6 +165,48 @@ test('a machine that’s away, or lost on the way, or without the agent: it runs
     const away = await move(house, s.uid, to);
     assert.deepEqual([away.status, away.json().code], [503, 'host_unavailable'], away.body);
     await here();
+  } finally {
+    await house.close();
+  }
+});
+
+test('what turns up there after you agreed stops the move: shown before it stops, or found once it has', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'Still here');
+    const to = { hostId: farId, cwd: farProject };
+    const plan = async () => (await move(house, s.uid, { ...to, preview: true })).json().requirements as any[];
+    const states = (list: any[]) => list.map((r) => r.state);
+    writeFileSync(join(farProject, 'one.txt'), '1');
+    const shown = await plan();
+    assert.ok(shown.some((r) => r.code === 'checkout_dirty') && states(shown).every((x) => typeof x === 'string'), JSON.stringify(shown));
+    // As many files changed there, and not the ones shown.
+    unlinkSync(join(farProject, 'one.txt'));
+    writeFileSync(join(farProject, 'two.txt'), '2');
+    const other = await move(house, s.uid, { ...to, acceptWarnings: true, accepted: states(shown) });
+    assert.deepEqual([other.status, other.json().code], [409, 'needs_confirmation'], other.body);
+    const now = other.json().requirements;
+    assert.deepEqual(states(now), states(await plan()), 'what there is to know now comes with the refusal');
+    assert.equal((await windowOf(hub, s.uid)).id, s.id, 'and it was never stopped');
+
+    // One more file, written the first time git looks there once the agent has stopped.
+    const pid = hub.tmux('display-message', '-p', '-t', s.id, '#{pane_pid}').trim();
+    const hook = join(house.far.dir, 'look');
+    writeFileSync(hook, `#!/bin/sh\nkill -0 ${pid} 2>/dev/null || echo 3 > '${join(farProject, 'three.txt')}'\nexit 1\n`);
+    chmodSync(hook, 0o755);
+    execFileSync('git', ['-C', farProject, 'config', 'core.fsmonitor', hook]);
+    const late = await move(house, s.uid, { ...to, acceptWarnings: true, accepted: states(now) });
+    assert.ok(existsSync(join(farProject, 'three.txt')), 'it was stopped first');
+    assert.deepEqual([late.status, late.json().code], [409, 'needs_confirmation'], late.body);
+    assert.match(late.json().error, /wasn't moved.*2 uncommitted changes.*runs where it was/);
+    await until(async () => { const w = await windowOf(hub, s.uid); return w?.harnessId === s.harnessId && !w.host && w; }, 20_000, 'runs here');
+    assert.equal((await state(house.far)).history.some((h: any) => h.ref === s.uid), false);
+    await say(hub, s.uid, 'Still here too');
+    // Shown that, and agreed to, it goes.
+    const out = await move(house, s.uid, { ...to, acceptWarnings: true, accepted: states(late.json().requirements) });
+    assert.equal(out.status, 200, out.body);
   } finally {
     await house.close();
   }

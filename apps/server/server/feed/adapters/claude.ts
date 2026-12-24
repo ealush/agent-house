@@ -156,6 +156,17 @@ function byHand(d: any): boolean {
   return typeof from !== 'string' || !NOT_SENT.has(from.replaceAll('-', '_'));
 }
 
+/** Your words and pictures in a message's content (text, or blocks of it). */
+function sentParts(content: unknown): Part[] {
+  const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+  return blocks.flatMap((c: any): Part[] => {
+    if (c?.type === 'text' && typeof c.text === 'string') return [userText(c.text)].filter((p) => p !== null);
+    if (c?.type !== 'image') return [];
+    const src = imageSrc(c.source?.media_type, c.source?.data);
+    return [src ? { type: 'media', kind: 'image', src } : { type: 'notice', kind: 'info', text: 'Image attached' }];
+  });
+}
+
 function parseClaudeEntry(d: any, seq: number): Entry | null {
   const at = ms(d.timestamp);
   const id = typeof d.uuid === 'string' ? d.uuid : String(seq);
@@ -169,9 +180,10 @@ function parseClaudeEntry(d: any, seq: number): Entry | null {
   // before Claude Code said), not a subagent's report or a task's notice.
   if (d.type === 'attachment') {
     const a = d.attachment;
-    if (a?.type !== 'queued_command' || a.commandMode !== 'prompt' || a.isMeta || (a.origin?.kind ?? 'human') !== 'human' || typeof a.prompt !== 'string') return null;
-    const p = userText(a.prompt);
-    return p ? { seq, id, role: 'user', step: 'message', at, parts: [p] } : null;
+    if (a?.type !== 'queued_command' || a.commandMode !== 'prompt' || a.isMeta || (a.origin?.kind ?? 'human') !== 'human') return null;
+    // With a picture it's blocks, as a message's are.
+    const parts = sentParts(a.prompt);
+    return parts.length ? { seq, id, role: 'user', step: 'message', at, parts } : null;
   }
   if (d.type !== 'user' && d.type !== 'assistant') return null;
   if (d.isMeta || d.isCompactSummary || (d.type === 'user' && !byHand(d))) return null;
@@ -191,18 +203,10 @@ function parseClaudeEntry(d: any, seq: number): Entry | null {
     return { seq, id, role: 'assistant', step, at, parts };
   }
 
-  if (typeof content === 'string') {
-    const p = userText(content);
-    if (p) parts.push(p);
-  }
+  if (typeof content === 'string') parts.push(...sentParts(content));
   for (const c of Array.isArray(content) ? content : []) {
-    if (c?.type === 'text' && typeof c.text === 'string') {
-      const p = userText(c.text);
-      if (p) parts.push(p);
-    } else if (c?.type === 'image') {
-      const src = imageSrc(c.source?.media_type, c.source?.data);
-      parts.push(src ? { type: 'media', kind: 'image', src } : { type: 'notice', kind: 'info', text: 'Image attached' });
-    } else if (c?.type === 'tool_result' && typeof c.tool_use_id === 'string') {
+    if (c?.type !== 'tool_result') parts.push(...sentParts([c]));
+    else if (typeof c.tool_use_id === 'string') {
       const { text, images } = resultText(c.content);
       // The file body and the pre-edit original are large and already in the args.
       const data = smallData(d.toolUseResult, ['originalFile', 'file', 'content']);

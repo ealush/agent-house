@@ -1,6 +1,6 @@
 // What merging the whole stack would do, worked out on the page from each
 // layer's gates; the host checks it all again (ReviewService.mergeStack).
-import type { Layer, Stack } from '../reviewApi.ts';
+import type { Layer, MergePlanItem, Stack } from '../reviewApi.ts';
 
 export type Method = Stack['mergeMethod'];
 /**
@@ -79,6 +79,9 @@ export function planStackMerge(stack: Stack, method: Method, opts: { markReviewe
 
 /** The head each of `layers` is shown at: what you agree to mark and merge, and nothing pushed since. */
 export const headsOf = (layers: Layer[]): Record<number, string> => Object.fromEntries(layers.map((l) => [l.pr, l.current?.headSha ?? l.headSha]));
+
+/** The merge as it's listed, for the host to hold itself to: what lands, in order, each at the head shown. */
+export const planOf = (layers: Layer[]): MergePlanItem[] => layers.map((l) => ({ pr: l.pr, head: l.current?.headSha ?? l.headSha }));
 
 /**
  * The same merge, stopping once `pr` lands: what's above it stays in review.

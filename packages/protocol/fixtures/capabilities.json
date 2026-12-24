@@ -20,6 +20,7 @@
     "reviewChecks": 1,
     "reviewContext": 1,
     "reviewVerdict": 1,
+    "reviewMergePlan": 1,
     "usage": 1,
     "activityPush": 1,
     "interruptions": 2,
@@ -50,6 +51,7 @@
     "serverUpdate": 2,
     "houseUpdate": 1,
     "movePrepare": 1,
+    "moveAccepted": 1,
     "messageFrom": 2,
     "replyUserAt": 1
   },

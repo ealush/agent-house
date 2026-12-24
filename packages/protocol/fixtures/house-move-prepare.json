@@ -7,7 +7,8 @@
     {
       "code": "will_prepare",
       "blocking": false,
-      "message": "host makes the folder /home/me/ah-host/files/notes first"
+      "message": "host makes the folder /home/me/ah-host/files/notes first",
+      "state": "will_prepare:734b96e7a8c4ffba"
     }
   ],
   "prepare": {
