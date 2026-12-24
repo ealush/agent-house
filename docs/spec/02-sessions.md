@@ -89,6 +89,17 @@ conversation once more and lets it go if it's there; else it goes first in line
 (a turn that runs, or a question, isn't stopped for it), and what's left of the first
 one in the agent's box is taken out before it's typed. Cancel lets it go, out of
 a box ah can read too, and it goes on its own once the conversation has it.
+**Shown means that very message.** A turn confirms a message when it is the message:
+all its words and no others, once what's put around it on the way is off (paste and
+picture tags, characters nobody sees, which Claude Code leaves out of a pasted note, a picture's token for its path, ah's line after a link, the tag of a
+session's message), or when it's made up of messages ah typed and nothing else (an agent
+that joins what waited into one turn). One turn confirms one message: the same words sent
+twice need two. A turn that has the words and more ("Do not merge PR #801" has "merge
+PR #801"), the same letters with other marks between them, or most of it and nothing
+else settles nothing, nor does a conversation ah can't read from where it was: that
+message is never typed again unasked, it's shown as not confirmed until its own turn is
+there or you send it again. Only one no turn could be is typed again. One about to be typed again is looked for once more first,
+from where it was first typed: agents write late.
 **One message, one place:** queued, on its way (the window's `delivering`, a
 bubble that says Sending…), in the conversation, or not confirmed. Each move is
 said as it happens, and every one of them survives a reload and ah restarting.
