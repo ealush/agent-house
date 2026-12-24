@@ -20,29 +20,28 @@ const themes = [
   ...palettes.map((p) => ({ id: p.id, mode: p.mode, vars: omarchyVars(p) })),
 ];
 
-test('nothing on a conversation is fainter on the surface than it was on the background, in any theme', () => {
+test("nothing on a conversation is fainter than it was, on a phone's background or a desktop's surface, in any theme", () => {
   assert.equal(themes.length, 17);
   for (const { id, mode, vars } of themes) {
     const t = readingTones(vars);
     const [bg, surface, raised, sunken, ink] = ['--bg', '--surface', '--raised', '--sunken', '--text'].map((k) => vars[k]);
-    const bubble = mix(bg, ink, 0.08), card = mix(bg, raised, 0.45);
-    // What it is, what it was on what, what it is on what now, and the least it may be.
-    const rows: Array<[string, string, string, string, string, number]> = [
-      ['your bubble', bubble, bg, t['--read-bubble'], surface, mode === 'light' ? 1.13 : 1.22],
-      ['inline code', raised, bg, t['--read-raised'], surface, 1.06],
-      ['a code block', sunken, bg, t['--read-sunken'], surface, 1.06],
-      ["another session's card", card, bg, t['--read-card'], surface, 1.06],
-      ['inline code in your bubble', raised, bubble, t['--read-bubble-raised'], t['--read-bubble'], 1.06],
-      ['a code block in your bubble', sunken, bubble, t['--read-bubble-sunken'], t['--read-bubble'], 1.06],
-      ['inline code in a card', raised, card, t['--read-card-raised'], t['--read-card'], 1.06],
-      ['a code block in a card', sunken, card, t['--read-card-sunken'], t['--read-card'], 1.06],
-      ['the box', mix(bg, ink, 0.07), bg, t['--read-box'], surface, 1.06],
-      ['the box, typed in', mix(bg, ink, 0.09), bg, t['--read-box-focus'], surface, 1.06],
+    // What it is, what it is on, and the least it may be; then what each was, over a phone's background and a desktop's surface.
+    const now: Array<[string, string, string, number, (under: string) => [string, string]]> = [
+      ['your bubble', t['--read-bubble'], surface, mode === 'light' ? 1.13 : 1.22, (u) => [mix(u, ink, 0.08), u]],
+      ['inline code', t['--read-raised'], surface, 1.06, (u) => [raised, u]],
+      ['a code block', t['--read-sunken'], surface, 1.06, (u) => [sunken, u]],
+      ["another session's card", t['--read-card'], surface, 1.06, (u) => [mix(u, raised, 0.45), u]],
+      ['inline code in your bubble', t['--read-bubble-raised'], t['--read-bubble'], 1.06, (u) => [raised, mix(u, ink, 0.08)]],
+      ['a code block in your bubble', t['--read-bubble-sunken'], t['--read-bubble'], 1.06, (u) => [sunken, mix(u, ink, 0.08)]],
+      ['inline code in a card', t['--read-card-raised'], t['--read-card'], 1.06, (u) => [raised, mix(u, raised, 0.45)]],
+      ['a code block in a card', t['--read-card-sunken'], t['--read-card'], 1.06, (u) => [sunken, mix(u, raised, 0.45)]],
+      ['the box', t['--read-box'], surface, 1.06, (u) => [mix(u, ink, 0.07), u]],
+      ['the box, typed in', t['--read-box-focus'], surface, 1.06, (u) => [mix(u, ink, 0.09), u]],
     ];
-    for (const [what, was, under, now, on, least] of rows) {
-      const before = contrast(was, under), after = contrast(now, on);
+    for (const [what, tone, on, least, was] of now) {
+      const before = Math.max(contrast(...was(bg)), contrast(...was(surface))), after = contrast(tone, on);
       assert.ok(after >= before && after >= least, `${id}: ${what} is ${after.toFixed(3)}:1 on ${on}, was ${before.toFixed(3)}:1, at least ${least}`);
-      assert.ok(contrast(ink, now) >= 4.5, `${id}: words on ${what} read (${contrast(ink, now).toFixed(2)}:1)`);
+      assert.ok(contrast(ink, tone) >= 4.5, `${id}: words on ${what} read (${contrast(ink, tone).toFixed(2)}:1)`);
     }
   }
 });
