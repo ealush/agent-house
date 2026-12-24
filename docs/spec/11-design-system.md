@@ -391,9 +391,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One time a turn**: when it finished. How long it took is for a pointer and VoiceOver.
 - **A delegated task opens its agent** with one tap; its details are in its menu.
 - **What ah types itself is ah's** ([gui.md](../gui.md)): on the left under ah's mark, never your bubble,
-  with no session to open. Your answer to a question is a card: "You answered", the question under it,
-  muted, up to five lines of it, and your words. A longer one shows its first four and unfolds; else there's no chevron. "Question
-  expired" has its question the same way, without a card, and unfolds to ah's words, as the rest does. The queue and search name it the same way. Its own words are muted, quieter than what anyone
+  with no session to open. Your answer to a question is a card: "You answered", the question under it as
+  it was asked, muted, then your words. A question of more than five lines shows four and unfolds; with
+  nothing hidden there is nothing to press. "Question expired" and "You closed a question" show the
+  question the same way, without a card, and unfold to ah's words; the rest is a line that unfolds. The
+  queue and search name it on one line. Its own words are muted, quieter than what anyone
   said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
@@ -448,7 +450,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a
   phone's page 21, in your message there 30). In a review's box it goes 52 percent at most:
   past that it looks like the words around it. Only Everforest ends short of 4.5 there (4.37), with the link's
-  mark (the globe, GitHub's) beside it to tell it by. @file and #session chips have a tint of their own and keep the accent.
+  mark (the globe, GitHub's) beside it to tell it by.
+- **A chip in the app** (@file, #session, a pull request) goes by the web's rule: filled with 12 percent of the
+  accent, or less, down to 2, as far as its words need to read at 4.5:1 on what it stands on, as painted (a step
+  of color off what the fill works out to); only where 2 is still too much do they move, as a link's do
+  (`ChipTones`). Its edge is 40 percent of the accent. The box you write in is the system's glass on a Mac, taken
+  for the color it's drawn in there.
 - **A link leads somewhere, or it's words.** In Review a link nothing would open is its words alone: a path in the
   repository, a place on the page, a file on the host. In a text from GitHub `/owner/repo/…` is on
   github.com. Before a link's words stands where it goes: GitHub's mark, a globe for the rest of the web, an

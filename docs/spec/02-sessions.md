@@ -17,25 +17,27 @@ space the session will occupy (never a modal); on a phone it is a sheet.
 
 One column, at most 720 px wide, on one left edge, in the order you decide:
 
-1. **Who**: every agent installed and not hidden on that host, the ones you use most first,
-   and Shell last. They wrap; on a phone they slide sideways, the next one showing at the edge.
+1. **Who**: every agent installed and not hidden on that host, a mark and a name each, the ones you
+   use most first, and Shell last. They wrap, on a phone too. The chosen one is heavier, not wider:
+   choosing moves nothing.
 2. **Where**: "in *app*", a menu of known projects, **Choose a folder…**, a path and
    **New folder**. A bare project name resolves to that project. A path that doesn't exist says
    what Start will create (one level, inside `files.roots`, optional `git init`). Once a host has
    joined this ah ([HSE-7](20-one-house.md#hse-7-clients)), "on *mac*" beside it: it opens on the
    one last used for the project. With peers alone, they're the buttons beside
-   the title. Then, in words, whether it gets its own worktree or shares the main checkout.
-3. **The box**, the same as a session's: + for files, the options, the microphone, Send. The
+   the title.
+3. **How**, every setting in sight as a capsule, its name and what it's at, one press from its
+   choices, which close once you've made one: **Model** (live catalog, or an exact custom id),
+   **Effort**, **Permissions** (Skip permissions in red), **Space** and **Supervision**; only the
+   ones this agent and host have. **Worktree** (own or shared, SES-14; in a repository) and
+   **Conversation** (new, or the last one in the folder) change where they stand. The last capsule
+   holds the rare ones: Name, tmux session, additional CLI arguments (quoted, never concatenated
+   into a shell string). One you changed has its value heavier. Under them, in words: who already
+   writes in a shared checkout, and what the chosen permissions mean.
+4. **The box**, the same as a session's: + for files, the microphone, Send. The
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
    couldn't start, everything is as you left it.
-4. **How**, behind the box's one options button, each with its value beside it: **Model** (live
-   catalog, or an exact custom id), **Effort**, **Permissions** (Skip permissions in red), Space
-   and Supervision when they apply; then Name, **Isolated git worktree** (SES-14), continue the
-   last conversation, additional CLI arguments (quoted, never concatenated into a shell string),
-   tmux session. Only what you changed is named, by its value, in a row under the box ("High
-   effort", "Plan"), and each opens its own choices there. What the chosen permissions mean is said
-   over the box.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
