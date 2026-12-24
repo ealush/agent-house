@@ -3739,6 +3739,26 @@ button.findings-label {
   color: var(--text-2);
 }
 
+/* A dot between two things on one line; where the second starts a line of its own, the dot is off the
+   edge, and cut there. */
+.ctx-meta:has(> .then) {
+  clip-path: inset(-8px -8px -8px 0);
+}
+.ctx-meta > :has(+ .then) {
+  margin-inline-end: 12px;
+}
+.ctx-meta > .then {
+  position: relative;
+}
+.ctx-meta > .then::before {
+  content: '·' / '';
+  position: absolute;
+  inset-inline-end: 100%;
+  width: 20px;
+  color: var(--faint);
+  text-align: center;
+}
+
 /* The author's initial: the page loads no images from other hosts. */
 .ctx-meta .avatar {
   width: 22px;
