@@ -219,6 +219,34 @@ test('desktop: a layer says who opened it, when and why, where it sits, what was
   await ctx.close();
 });
 
+test("desktop: one thing in a layer's history is one event, at the time as the rest of ah writes it; the reviewer's first questions wait till they're known to belong, clear of their title", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC' }, `review/${host.stackId}/1`);
+  await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, events: [{ ...CONTEXT.events[0], at: '2026-11-03T15:04:00Z' }] } }));
+  await page.reload();
+  await page.getByRole('tab', { name: /History/ }).click();
+  const history = page.locator('.history');
+  await history.locator('.history-day').waitFor({ timeout: 20_000 });
+  assert.match(await history.locator('.history-bar').innerText(), /^1 event(,|$)/);
+  assert.equal((await history.locator('.history-when').innerText()).replace(/\s/g, ' '), '3:04 PM');
+  // They wait for what decides them, a model and what was said before, instead of standing there to be swapped.
+  let known!: () => void;
+  const held = new Promise<void>((r) => (known = r));
+  await page.route('**/api/subscriptions', async (route) => {
+    await held;
+    await route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] });
+  });
+  await page.getByRole('button', { name: 'Reviewer', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Reviewer' }).getByRole('textbox').waitFor();
+  const title = page.locator('.sidechat-empty .title');
+  assert.equal(await title.count(), 0, 'nothing to be swapped while it isn’t known');
+  known();
+  await title.waitFor();
+  const gap = await page.locator('.sidechat-empty').evaluate((e) => e.querySelector('.sugg')!.getBoundingClientRect().top - e.querySelector('.title')!.getBoundingClientRect().bottom);
+  assert.ok(gap >= 8, `${gap} px between the title and the first question`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: a stack opens on what it is for, who started it, how big it is and where each layer stands', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}`);
   await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, github: { ...CONTEXT.github, author: { login: 'robin', avatar: null, bot: false } } } }));

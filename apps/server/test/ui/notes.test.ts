@@ -370,6 +370,26 @@ test("desktop: a note's preview shows its words while the markdown renderer can'
   await ctx.close();
 });
 
+test("a note's preview reads as a Markdown file does: a task's box in its bullet's place, code on its own ground", { skip, timeout: 60_000 }, async () => {
+  const id = randomUUID();
+  assert.equal((await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Tasks', markdown: '- [x] Cut the branch\n- [ ] Tell support\n\nSome `code`.\n\n```ts\nconst a = 1;\n```\n', project: null } })).status, 201);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#notes/${id}`, { waitUntil: 'networkidle' });
+  await page.getByRole('radio', { name: 'Preview' }).click();
+  await page.locator('.note-preview pre').waitFor();
+  const seen = await page.locator('.note-preview').evaluate((e) => {
+    const css = (q: string) => getComputedStyle(e.querySelector(q)!);
+    const words = document.createRange();
+    words.selectNodeContents(e.querySelector('p')!);
+    return { bullet: css('.task-list-item').listStyleType, box: e.querySelector('input')!.getBoundingClientRect().left - words.getBoundingClientRect().left, code: css('p code').backgroundColor, block: css('pre').backgroundColor };
+  });
+  assert.equal(seen.bullet, 'none');
+  assert.ok(seen.box >= -1 && seen.box <= 4, `the box starts ${seen.box} px in, at the text's edge`);
+  for (const at of ['code', 'block'] as const) assert.notEqual(seen[at], 'rgba(0, 0, 0, 0)', at);
+  await ctx.close();
+});
+
 /** A finger on a row, through CDP as iOS sends it: held, or dragged left by `dist`. */
 async function finger(page: Page, row: import('playwright-core').Locator, o: { hold?: boolean; dist?: number }) {
   const cdp = await page.context().newCDPSession(page);
