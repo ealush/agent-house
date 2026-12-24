@@ -143,9 +143,18 @@ final class AnswerUITests: XCTestCase {
     /// On the screen and tappable, after scrolling at most as a person would.
     private func reach(_ answer: XCUIElement, _ place: String) throws {
         guard answer.waitForExistence(timeout: 10) else { throw Failure("\(place): no \(answer)") }
-        for _ in 0..<8 where !answer.isHittable { app.swipeUp(velocity: .slow) }
-        for _ in 0..<8 where !answer.isHittable { app.swipeDown(velocity: .slow) }
-        guard answer.isHittable, app.frame.contains(CGPoint(x: answer.frame.midX, y: answer.frame.midY)) else { throw Failure("\(place): out of reach, \(answer.frame)") }
+        // One that isn't drawn any more can't be asked whether it's hittable.
+        func inReach() -> Bool { answer.exists && answer.isHittable && app.frame.contains(CGPoint(x: answer.frame.midX, y: answer.frame.midY)) }
+        // From the card's side: at this size the arrow to the latest stands where a swipe of the app
+        // starts, over the taller message box, and a drag on a button scrolls nothing.
+        for _ in 0..<8 where !inReach() {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.55))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.2)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        if !inReach() {
+            attach("out of reach \(place)")
+            throw Failure("\(place): out of reach, \(answer.exists ? "\(answer.frame)" : "not drawn")")
+        }
     }
 
     private func attach(_ name: String) {
