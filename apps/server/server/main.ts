@@ -54,7 +54,7 @@ import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
-import { MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { byPerson, MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -73,7 +73,6 @@ import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { NoticesStore } from './notices/store.ts';
 import { KnownProjects, projectsBefore } from './knownProjects.ts';
-import { notYourKeys } from './typedYes.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
 import { notesApi } from './notes/api.ts';
 import { MailboxStore } from './fleet/mailbox.ts';
@@ -1233,7 +1232,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   if (!caller) throw new HttpError(401, 'sign in required'); // belt and braces; handle() already denied
   knownActor(req);
   // From this host's hub (hosts/execute.ts): it decided who asks, and may.
-  const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'] }) : null;
+  const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'], person: req.headers['x-ah-hub-person'] === '1' }) : null;
   if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
   // Verify per-session launch secret whenever a request claims a launched session identity.
   // One on another host proved it to that host, which vouches for it (hosts/asks.ts, over loopback).
@@ -1245,7 +1244,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   notFromHere(req);
   if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn))) return;
   // A session on another host of this House: asked of that host.
-  if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn))) return;
+  if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn), byPerson(req, caller))) return;
   return await dispatch(req, res, url, path, caller);
 }
 
@@ -1610,8 +1609,6 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const rows = Number(url.searchParams.get('rows'));
     const device = (url.searchParams.get('device') ?? '').replace(/[^\w .-]/g, '').slice(0, 24) || 'browser';
     const client = clientId(url.searchParams.get('client'));
-    // A session's, on its own machine only (assertControl): what it types is no yes of yours.
-    if (wsActor) notYourKeys(ws, windowId);
     // A window on another host: never one of this machine's, whatever becomes of it.
     (isAlias(windowId) ? elsewhere.terminal(ws, windowId, { cols, rows, device, client }) : attach(ws, windowId, cols, rows, device, client)).catch((err) => {
       console.error(err);
@@ -1760,7 +1757,7 @@ const runner: Runner | null = joined
         launches,
         settleLaunch: settleHere,
         say: async (uid, text, o) => {
-          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said });
+          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, person: o.person });
           // One with an id can be asked again, and isn't said twice: the hub hears "queued" once it's kept.
           return o.id ? queuedForGood(core.registry, uid, out) : out;
         },

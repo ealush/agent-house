@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { brotliCompress, createGzip, gzip, constants } from 'node:zlib';
 import { pickEncoding } from './compress.ts';
 import { DomainError } from './errors.ts';
+import type { Caller } from './auth.ts';
+import { decision } from './hosts/decision.ts';
 
 /** The HTTP layer's own refusals (a malformed body, a missing route): a DomainError like any other. */
 export class HttpError extends DomainError {}
@@ -164,6 +166,17 @@ export function actorUid(req: { headers: Record<string, string | string[] | unde
   const raw = req.headers['x-ah-session'];
   const s = typeof raw === 'string' ? raw.trim() : '';
   return /^[\w-]{1,40}$/.test(s) ? s : null;
+}
+
+/**
+ * Whether a person signed in on a device of theirs (a passkey, a password, the app) asks this.
+ * Not a session that says it's one, and not this host's CLI token, an API token or sign-in turned
+ * off: any session here can ask that way without saying so. On a joined host its hub says.
+ */
+export function byPerson(req: { headers: Record<string, string | string[] | undefined> }, caller: Caller | null): boolean {
+  if (req.headers['x-ah-session'] !== undefined) return false;
+  const hub = decision.getStore();
+  return hub ? hub.person === true : caller?.kind === 'session';
 }
 
 /** Extracts the per-session launch secret from `X-AH-Session-Token` (when present). */

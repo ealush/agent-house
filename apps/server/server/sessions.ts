@@ -22,7 +22,6 @@ import { compileGates, inputBoxUp, mayHaveScrolled, pickerAtBottom, pickerLast, 
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
-import { typedYes } from './typedYes.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
@@ -854,7 +853,6 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A short window (a phone's keyboard up, the card under it) may have scrolled the
       // sign-in's link off the screen, leaving its footer: the scrollback has it.
       if (agent && !gate && mayHaveScrolled(tail)) gate = readGate(tail, gates, (await captureHistory(w.windowId, 40).catch(() => '')).split('\n'), { hooked });
-      typedYes.see({ windowId: w.windowId, uid: w.uid, pid: detected?.pid ?? null, cwd: w.path, asking: gate?.gate.kind === 'trust', hookAt: hooked ? w.hookAt : 0 }, now);
       // Any other picker drawn at the bottom of a hookless agent's screen is a question
       // too (an update offer, a first-run choice): its rules may not know it, and a
       // message typed into it would be lost the same way.
@@ -1054,7 +1052,6 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   screenAudit.sweep(waitingEpisodes);
   // Screens of dead windows never change again; drop their clocks.
   const liveIds = new Set(raw.map((w) => w.windowId));
-  typedYes.keep(liveIds);
   for (const id of contentClock.keys()) if (!liveIds.has(id)) contentClock.delete(id);
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);

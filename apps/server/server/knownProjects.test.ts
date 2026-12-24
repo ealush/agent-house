@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { ensureMigrated, getDb } from './db.ts';
 import { KnownProjects, projectOfFolder, projectsBefore } from './knownProjects.ts';
 import type { SessionRecord } from './registry.ts';
-import { TypedYes } from './typedYes.ts';
+import { byPerson } from './http.ts';
+import { decision } from './hosts/decision.ts';
+import type { Caller } from './auth.ts';
 
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'protocol.file.allow=always', ...args], { stdio: 'pipe', encoding: 'utf8' }).trim();
 const place = () => realpathSync(mkdtempSync(join(tmpdir(), 'ah-known-')));
@@ -153,49 +155,17 @@ test('they are read from the sessions once, and a yes is kept', async () => {
   assert.equal(next.has(app), false);
 });
 
-test('a yes typed in the terminal counts once the agent that asked speaks', () => {
-  const yes: string[] = [];
-  const typed = () => {
-    const t = new TypedYes();
-    t.onYes = (uid, cwd) => yes.push(`${uid} ${cwd}`);
-    yes.length = 0;
-    return t;
-  };
-  const w = { windowId: '@1', uid: 'u', pid: 10, cwd: '/p', asking: false, hookAt: 0 };
-  let t = typed();
-  t.see({ ...w, asking: true }, 100);
-  t.see({ ...w, cwd: '/q' }, 101);
-  t.see({ ...w, hookAt: 90 }, 102);
-  assert.deepEqual(yes, [], 'the question went, and nothing since says why');
-  t.see({ ...w, hookAt: 103 }, 103);
-  t.see({ ...w, hookAt: 104 }, 104);
-  assert.deepEqual(yes, ['u /p'], 'once, for the folder it asked about');
-
-  t = typed();
-  t.see({ ...w, asking: true }, 100);
-  t.see({ ...w, pid: null }, 101);
-  t.see({ ...w, pid: 11, hookAt: 103 }, 103);
-  assert.deepEqual(yes, [], 'a no ended it; another one started');
-  t.see({ ...w, asking: true }, 110);
-  t.see({ ...w, pid: 11, hookAt: 113 }, 113);
-  assert.deepEqual(yes, [], 'between two looks, too');
-
-  t = typed();
-  t.see({ ...w, asking: true }, 100);
-  t.answered('@1', 100);
-  t.see({ ...w, asking: true }, 101);
-  t.see({ ...w, hookAt: 103 }, 103);
-  assert.deepEqual(yes, [], 'ah gave that answer, and knows whose it was');
-  t.see({ ...w, pid: 12, asking: true }, 105);
-  t.see({ ...w, pid: 12, hookAt: 108 }, 108);
-  assert.deepEqual(yes, [], 'too soon after those keys to be sure');
-  t.see({ ...w, pid: 13, asking: true }, 120);
-  t.see({ ...w, pid: 13, hookAt: 123 }, 123);
-  assert.deepEqual(yes, ['u /p'], 'the next agent there is asked afresh');
-
-  t = typed();
-  t.answered('@1', 99);
-  t.see({ ...w, asking: true }, 100);
-  t.see({ ...w, hookAt: 103 }, 103);
-  assert.deepEqual(yes, [], "another session's keys, before a look had found the question");
+test('only a person signed in is you: not a session, a token any session can read, or a host without sign-in', () => {
+  const none = { headers: {} };
+  const you = { kind: 'session', session: {} } as Caller;
+  const token = { kind: 'token', token: {} } as Caller;
+  assert.equal(byPerson(none, you), true);
+  assert.equal(byPerson({ headers: { 'x-ah-session': 'abcd1234' } }, you), false);
+  assert.equal(byPerson({ headers: { 'x-ah-session': '?' } }, you), false, 'one it can’t read');
+  assert.equal(byPerson(none, token), false);
+  assert.equal(byPerson(none, { kind: 'open' }), false);
+  assert.equal(byPerson(none, null), false);
+  // On a joined host the hub's word decides, and one that says nothing isn't yes.
+  assert.equal(decision.run({ actor: null, mode: 'control', person: true }, () => byPerson(none, token)), true);
+  assert.equal(decision.run({ actor: null, mode: 'control' }, () => byPerson(none, you)), false);
 });

@@ -7,9 +7,9 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
-import { bedDir, fakePresets, launch, windows } from './fake-agents.ts';
-import { identityOf } from './hosts-bed.ts';
+import { cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
+import { bedDir, fakePresets } from './fake-agents.ts';
+import { identityOf, startHouse } from './hosts-bed.ts';
 import { WebSocket } from 'ws';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/move-picker.js', import.meta.url));
@@ -24,10 +24,29 @@ const asks = ['asker', 'other'].map((id) => {
   copyFileSync(FIXTURE, join(bed.bin, `${id}.js`));
   return { id, name: id, command: `${process.execPath} ${join(bed.bin, `${id}.js`)}`, match: `^${id}$`, trust: { pattern: 'Trust this folder\\? Codex can', accept: '^Trust and continue' }, approveKeys: ['Enter'], denyKeys: ['Escape'] };
 });
-const host = () => startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [...fakePresets(bed.bin), ...asks] }, bed.dir);
+const host = () => startAh({ idleAfter: 1, presets: [...fakePresets(bed.bin), ...asks] }, bed.dir);
+
+/** Your browser's sign-in. */
+let you: string;
+/** As you, signed in; with a session's `headers`, or a `token`, as what sends those. */
+const http = (on: Ah, method: string, path: string, o: { body?: unknown; headers?: Record<string, string>; token?: string; cookie?: string } = {}) =>
+  request(on, method, path, o.headers ? { token: on.localToken(), ...o } : o.token ? o : { cookie: you, ...o });
+const windows = async (on: Ah, cookie?: string) => (await http(on, 'GET', '/api/state', cookie ? { cookie } : {})).json().windows as any[];
+async function launch(preset: string, cwd: string): Promise<Session> {
+  const r = await http(ah, 'POST', '/api/windows', { body: { preset, cwd } });
+  assert.equal(r.status, 201, r.body);
+  return until(async () => (await windows(ah)).find((w) => w.uid === r.json().uid && w.harnessId && w.agent === preset), 15_000, `${preset} up`);
+}
+/** A Chief, and what it proves itself with. */
+async function chiefUp() {
+  const chief = await launch('claude', bed.project);
+  assert.equal((await http(ah, 'PUT', `/api/sessions/${chief.uid}/supervision`, { body: { role: 'chief' } })).status, 200);
+  return { chief, as: await identityOf(ah, chief.uid, you) };
+}
 
 before(async () => {
   first = ah = await host();
+  you = await signIn(ah);
 });
 after(() => cleanup(first));
 
@@ -114,9 +133,7 @@ test('with the checkbox off your yes counts too; a plain folder is only itself',
 
 test("a session's yes lets that one go on, and makes nothing known; a worker is started by the same rule", async () => {
   const app = repo('spawned');
-  const chief = await launch(ah, 'claude', bed.project, 'chief');
-  assert.equal((await http(ah, 'PUT', `/api/sessions/${chief.uid}/supervision`, { body: { role: 'chief' } })).status, 200);
-  const as = await identityOf(ah, chief.uid);
+  const { chief, as } = await chiefUp();
   const worker = () => start(app, { worktree: false, supervision: { role: 'worker', managedBy: chief.uid } }, as);
   const one = await worker();
   await leftToYou(one, 'a worker in a new project');
@@ -131,7 +148,7 @@ test("a session's yes lets that one go on, and makes nothing known; a worker is 
 
 /** Enter, in a session's terminal as ah gives it to the session `as`. */
 async function enterAs(id: string, as: Record<string, string>) {
-  const ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${id}?cols=100&rows=30&device=test`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, ...as } });
+  const ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${id}?cols=100&rows=30&device=test`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, authorization: `Bearer ${ah.localToken()}`, ...as } });
   await new Promise((ok, no) => ws.once('message', ok).once('error', no));
   ws.send(JSON.stringify({ t: 'i', d: '\r' }));
   return () => ws.close();
@@ -147,15 +164,13 @@ async function hookSpeaks(s: Session) {
 }
 
 test("plain Approve is never for a trust question, and nothing another session types passes for your yes", async () => {
-  const chief = await launch(ah, 'claude', bed.project, 'other chief');
-  assert.equal((await http(ah, 'PUT', `/api/sessions/${chief.uid}/supervision`, { body: { role: 'chief' } })).status, 200);
-  const as = await identityOf(ah, chief.uid);
+  const { chief, as } = await chiefUp();
   const worker = async (name: string) => {
     const s = await start(repo(name), { worktree: false, supervision: { role: 'worker', managedBy: chief.uid } }, as);
     await asking(s);
     return s;
   };
-  const [approved, texted, keyed] = [await worker('approved'), await worker('texted'), await worker('keyed')];
+  const [approved, texted, keyed, direct] = [await worker('approved'), await worker('texted'), await worker('keyed'), await worker('direct')];
 
   // A notification's, a Live Activity's, `ah approve`'s, an agent's: refused, nothing typed.
   assert.equal((await view(approved))?.answerable, false);
@@ -177,19 +192,91 @@ test("plain Approve is never for a trust question, and nothing another session t
   await trusted(keyed, "the Chief's Enter");
   close();
 
-  await Promise.all([hookSpeaks(texted), hookSpeaks(keyed)]);
-  await Promise.all(['texted', 'keyed'].map(async (name) => leftToYou(await start(join(files, name), { worktree: false }), name)));
+  // Keys put in with tmux itself, which ah can't see: an agent's look just like yours.
+  ah.tmux('send-keys', '-t', direct.id, 'Enter');
+  await trusted(direct, 'Enter by tmux');
+
+  // Each goes on, and Claude Code's hook says so; the project stays unknown.
+  await Promise.all([texted, keyed, direct].map(hookSpeaks));
+  await Promise.all(['texted', 'keyed', 'direct'].map(async (name) => leftToYou(await start(join(files, name), { worktree: false }), name)));
 });
 
-test('a yes typed in the terminal counts when the agent then speaks through its hooks', async () => {
-  const app = repo('typed');
+test("a job's \"1\" is never your yes, whoever made the job", async () => {
+  const { chief, as } = await chiefUp();
+  const run = async (action: object, headers?: Record<string, string>) => {
+    const made = await http(ah, 'POST', '/api/jobs', { body: { name: 'One', action, trigger: { kind: 'manual' } }, headers });
+    assert.equal(made.status, 201, made.body);
+    const ran = await http(ah, 'POST', `/api/jobs/${made.json().id}/run`, { body: {}, headers });
+    assert.ok(ran.status < 300, ran.body);
+    return made.json().id as string;
+  };
+  await Promise.all([['by-chief', as], ['by-you', undefined]].map(async ([name, headers]) => {
+    const app = repo(`job-${name}`);
+    const one = await start(app, { worktree: false, supervision: { role: 'worker', managedBy: chief.uid } }, as);
+    await asking(one);
+    await run({ kind: 'send', target: one.uid, text: '1' }, headers as Record<string, string> | undefined);
+    await trusted(one, `a job's 1, ${name}`);
+    await leftToYou(await start(app, { worktree: false }), `after a job's 1, ${name}`);
+  }));
+  // As the first message of a session it starts: it may pick the row, or wait behind the question.
+  const app = repo('job-first');
+  const job = await run({ kind: 'launch', preset: 'asker', cwd: app, prompt: '1' }, as);
+  const uid = await until(async () => (await http(ah, 'GET', `/api/jobs/${job}`)).json().runs[0]?.sessionUid, 15_000, 'its session');
+  await until(async () => {
+    const w = (await windows(ah)).find((x) => x.uid === uid);
+    return !!w && (screen(w).includes('TRUSTED') || (w.ask?.gate?.kind === 'trust' && w.queued > 0));
+  }, 20_000, 'its first message said');
+  await leftToYou(await start(app, { worktree: false }), 'after it');
+});
+
+test("a request that doesn't say who asks isn't you: this host's CLI token, an API token", async () => {
+  const made = (await request(ah, 'POST', '/api/auth/tokens', { token: ah.localToken(), body: { name: 'script' } })).json().token;
+  assert.ok(made);
+  await Promise.all(Object.entries({ choose: ah.localToken(), send: ah.localToken(), script: made }).map(async ([how, token]) => {
+    const app = repo(`token-${how}`);
+    const one = await start(app, { worktree: false });
+    await asking(one);
+    const r = await http(ah, 'POST', `/api/sessions/${one.uid}/${how === 'send' ? 'send' : 'choose'}`, { body: how === 'send' ? { text: '1' } : { key: '1' }, token });
+    assert.equal(r.status, 200, r.body);
+    await trusted(one, 'it goes on');
+    await leftToYou(await start(app, { worktree: false }), how);
+  }));
+  // The same "1", sent by you.
+  const app = repo('said');
   const one = await start(app, { worktree: false });
   await asking(one);
-  ah.tmux('send-keys', '-t', one.id, 'Enter');
-  await trusted(one, 'typed');
-  await leftToYou(await start(app, { worktree: false }), 'nothing says yet what was typed');
-  await hookSpeaks(one);
-  await trusted(await start(app, { worktree: false }), 'known since');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${one.uid}/send`, { body: { text: '1' } })).status, 200);
+  await trusted(await start(app, { worktree: false }), 'your 1');
+});
+
+test("on another machine of the House your yes counts there, and one its hub can't place doesn't", async () => {
+  const house = await startHouse({ agents: asks, auth: true });
+  try {
+    const { hub, far, farId, farProject } = house;
+    const cookie = await signIn(hub);
+    const there = async () => {
+      const r = await http(hub, 'POST', '/api/windows', { cookie, body: { preset: 'asker', cwd: farProject, trust: true, worktree: false, placement: { hostId: farId } } });
+      assert.equal(r.status, 201, r.body);
+      const find = async () => (await request(far, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === r.json().uid);
+      await until(async () => (await find())?.agent, 20_000, 'its agent there');
+      return { uid: r.json().uid as string, find, went: async () => far.tmux('capture-pane', '-p', '-J', '-t', (await find()).id).includes('TRUSTED') };
+    };
+    type There = Awaited<ReturnType<typeof there>>;
+    const pick = async (s: There, o: { cookie?: string; token?: string }) => {
+      await until(async () => (await windows(hub, cookie)).find((w) => w.uid === s.uid)?.ask?.gate?.kind === 'trust', 20_000, 'asking');
+      const r = await http(hub, 'POST', `/api/sessions/${s.uid}/choose`, { ...o, body: { key: '1' } });
+      assert.equal(r.status, 200, r.body);
+      await until(s.went, 20_000, 'it goes on');
+    };
+    await pick(await there(), { token: hub.localToken() });
+    const two = await there();
+    await sleep(2500);
+    assert.equal((await two.find()).ask?.gate?.kind, 'trust', "after the CLI token's yes");
+    await pick(two, { cookie });
+    await until((await there()).went, 20_000, 'after yours');
+  } finally {
+    await house.close();
+  }
 });
 
 test('what you trusted outlives a restart, and a host from before this knows where your agents have worked', async () => {
@@ -198,7 +285,7 @@ test('what you trusted outlives a restart, and a host from before this knows whe
   await asking(one);
   await yes(one);
   const used = repo('used');
-  await launch(ah, 'claude', used);
+  await launch('claude', used);
   const never = repo('never');
   const waiting = await start(never, { worktree: false });
   await asking(waiting);

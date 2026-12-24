@@ -51,16 +51,17 @@ most-used agent (or one running on the host) chosen and the keyboard on it. Star
 
 **A project is trusted once.** Your yes to an agent's trust question, checkbox on or off, makes the
 project known on that machine for every agent, and answers the sessions already waiting there with
-the checkbox on. A no doesn't, nor does another session's yes, message or keys: they let its worker go on, and no more.
-Plain Approve and Deny are never offered for a trust question.
+the checkbox on. A no doesn't. Plain Approve and Deny are never offered for a trust question.
 
 - A project is its repository: its folders and its worktrees, by git's common directory. A clone is
   another project, whatever its remote, and so is a folder whose `.git` points at a repository that
   doesn't list it. Outside git it's that folder alone, not what's in it or above it. A repository at
   your home folder or above it covers nothing: a folder in it counts by itself.
-- Given in the terminal, a yes counts once the agent that asked speaks through its hooks, which
-  Claude Code runs only in a folder it trusts. Other agents' can't be told from a no: the project
-  asks again.
+- Another session's answer never counts as yours. A yes is yours only when a person signed in (the
+  web page, the app) gives it on the question's card, or sends its row's key as a message. When ah
+  can't tell who said it, the session goes on and the project asks again: a yes typed in a terminal,
+  one from `ah` or an API token (any session on the machine can use those), any at all where
+  sign-in is off, and one a hub on an older ah passes on.
 - Known from the start are the projects where this machine's sessions say an agent has worked. A
   shell's folder isn't, nor where an agent that asks never got as far as a conversation.
 - Each machine keeps its own: a session moved to another brings no trust with it.
