@@ -38,6 +38,7 @@ after(async () => {
   if (dist && !process.env.AH_UI_DIST) rmSync(dist, { recursive: true, force: true });
 });
 
+const palettes: Array<{ id: string; mode: 'light' | 'dark'; colors: Record<string, string> }> = JSON.parse(readFileSync(join(root, '../../packages/design/palettes.json'), 'utf8')).palettes;
 const now = Math.floor(Date.now() / 1000);
 const state = fixture('state');
 const base = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'idle', cwd: '/home/me/code/orbit', project: 'orbit', projectPath: '/home/me/code/orbit', branch: 'login-redirect', worktree: false, activity: now - 60, createdAt: now - 4000, contentAt: now - 60 };
@@ -58,14 +59,17 @@ const feed = {
   ],
 };
 
-async function phone(theme: 'light' | 'dark') {
-  const ctx = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: theme, serviceWorkers: 'block' });
+async function phone(theme: string) {
+  const palette = palettes.find((p) => p.id === theme);
+  const mode: 'light' | 'dark' = palette?.mode ?? (theme as 'light' | 'dark');
+  const ctx = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: mode, serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript(({ state, feed, theme }) => {
+  await page.addInitScript(({ state, feed, theme, palette }) => {
     localStorage.setItem('ah.view', 'gui');
-    localStorage.setItem('ah.theme', theme);
+    localStorage.setItem('ah.theme', palette ? 'palette' : theme);
+    if (palette) localStorage.setItem('ah.palette', JSON.stringify(palette));
     class Events extends EventTarget {
       static CLOSED = 2;
       readyState = 1;
@@ -80,7 +84,7 @@ async function phone(theme: 'light' | 'dark') {
       close() { this.readyState = 2; }
     }
     window.EventSource = Events as unknown as typeof EventSource;
-  }, { state, feed, theme });
+  }, { state, feed, theme, palette });
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
@@ -131,7 +135,8 @@ async function standsOn(page: Page, name: '--bg' | '--surface', where: string) {
 const light = (c: number[]) => { const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-for (const theme of ['light', 'dark'] as const) {
+// ah's own two, and two built-in palettes: those paint the document before the page loads (theme-boot.js).
+for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
   test(`phone, ${theme}: lists stand on the ground; a conversation, a note and New session on the surface`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, errors } = await phone(theme);
     await standsOn(page, '--bg', 'inbox');
@@ -141,8 +146,9 @@ for (const theme of ['light', 'dark'] as const) {
     await page.locator('.gui .code-snippet, .gui .md pre').first().waitFor();
     await standsOn(page, '--surface', 'conversation');
     const surface = await tone(page, '--surface');
-    // Your words, code and another session's card, a point inside each clear of its text.
-    for (const [what, selector] of [['your bubble', '.msg.user .bubble'], ['inline code', '.md p code'], ['a code block', '.md pre'], ["another session's card", '.msg.from .from-card, .msg.from']] as const) {
+    // Your words, code and another session's card, a point inside each clear of its text. In ah's own
+    // themes: a palette brings its own tones, some a hair apart.
+    if (theme === 'light' || theme === 'dark') for (const [what, selector] of [['your bubble', '.msg.user .bubble'], ['inline code', '.md p code'], ['a code block', '.md pre'], ["another session's card", '.msg.from .from-card, .msg.from']] as const) {
       const box = (await page.locator(`.gui ${selector}`).first().boundingBox())!;
       const [ground] = await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + (what === 'inline code' ? 1.5 : 4) }]);
       assert.ok(contrast(ground, surface) >= 1.07, `${what} stands out: ${ground} on ${surface}`);

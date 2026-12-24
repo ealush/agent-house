@@ -312,10 +312,11 @@ html {
   --canvas: var(--surface);
 }
 
-/* Behind the status bar and the home indicator is the document (reading.ts says which it is). */
+/* Behind the status bar and the home indicator is the document (reading.ts says which it is).
+   Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
 :root[data-reading] :is(body, #root) {
-  background: var(--surface);
+  background: var(--surface) !important;
 }
 
 .page {
