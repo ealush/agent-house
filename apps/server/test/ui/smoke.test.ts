@@ -624,32 +624,81 @@ test('desktop: ↓ then a choice key answers a prompt from the inbox, and focus 
   await ctx.close();
 });
 
-test('desktop: New session\'s options are behind one button in the box, each with its value; only a changed one is named under it', { skip, timeout: 60_000 }, async () => {
+test('desktop: every setting of New session is in sight with its value, one press from its choices, and a changed one is told apart', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
   await page.keyboard.press('Control+Shift+Enter');
   const box = page.locator('.ns-prompt');
-  const options = box.getByRole('button', { name: 'Session settings' });
-  await options.waitFor();
-  assert.equal(await page.locator('.ns-said').count(), 0, 'nothing changed, nothing said');
+  const set = (name: string) => page.locator('.ns-set', { hasText: name });
+  await set('Permissions').waitFor();
+  assert.equal(await box.getByRole('button', { name: 'Session settings' }).count(), 0, 'nothing is behind a button in the box');
+  assert.equal(await page.locator('.ns-set.own').count(), 0, 'nothing changed yet');
   assert.ok((await box.boundingBox())!.height <= 48, 'the box is one line');
-  await options.click();
-  const sheet = page.getByRole('dialog', { name: 'Session settings' });
-  assert.match((await sheet.locator('.composer-option-row', { hasText: 'Permissions' }).textContent()) ?? '', /Permissions\s*\S+/, 'its value is beside it');
-  await sheet.locator('.composer-option-row', { hasText: 'Permissions' }).click();
-  await sheet.locator('.picker').getByRole('button', { name: /^Plan/ }).click();
-  await sheet.getByLabel('Name').waitFor();
-  await sheet.getByLabel('Additional arguments').waitFor();
+  assert.match((await set('Permissions').textContent()) ?? '', /^Permissions \S+/, 'its value is beside it');
+  // Choosing closes the choices, and the setting says what you chose.
+  await set('Permissions').click();
+  const modes = page.getByRole('dialog', { name: 'Permissions', exact: true });
+  await modes.getByRole('button', { name: /^Plan/ }).click();
+  await modes.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.locator('.ns-set.own').allTextContents(), ['Permissions Plan']);
+  // The rare ones share a page; what you typed there is said too.
+  await set('Name').click();
+  const more = page.getByRole('dialog', { name: 'More settings', exact: true });
+  await more.getByLabel('Name').fill('tidy');
+  await more.getByLabel('Additional arguments').waitFor();
   await page.keyboard.press('Escape');
-  await sheet.waitFor({ state: 'detached' });
+  await more.waitFor({ state: 'detached' });
   assert.equal(await page.locator('.ns-screen').count(), 1, 'New session stays open under it');
-  // The changed one, by its value; it opens its own choices, not the list.
-  await page.locator('.ns-said', { hasText: 'Plan' }).click();
-  await sheet.locator('.picker').getByRole('button', { name: /^Plan/ }).waitFor();
-  await page.keyboard.press('Escape');
-  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.locator('.ns-set.own').allTextContents(), ['Permissions Plan', 'More tidy']);
+  // One with two answers changes where it stands.
+  await set('Conversation').click();
+  await set('The last one here').click();
+  await set('Conversation New').waitFor();
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: New session offers a worktree in a repository, and one chosen there is not asked for in a folder that has none', { skip, timeout: 60_000 }, async () => {
+  const [repo, plain] = ['zz-repo', 'zz-plain'].map((name) => join(ah.dir, 'files', name));
+  execFileSync('mkdir', ['-p', repo, plain]);
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'first']);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.keyboard.press('Control+Shift+Enter');
+  const goTo = async (path: string) => {
+    await page.locator('.ns-place').click();
+    await page.getByLabel('Folder', { exact: true }).fill(path);
+    await page.getByLabel('Folder', { exact: true }).press('Enter');
+  };
+  // What Start asks for, each time stopped on its way.
+  const asked: Array<Record<string, unknown>> = [];
+  await page.route('**/api/windows', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    asked.push(route.request().postDataJSON());
+    await route.abort();
+  });
+  const start = async () => {
+    const before = asked.length;
+    await page.locator('.ns-dock button[type="submit"]').click();
+    await page.waitForFunction(() => !document.querySelector('.ns-stage'));
+    assert.equal(asked.length, before + 1);
+    return asked[before];
+  };
+  await goTo(repo);
+  const tree = page.locator('.ns-set', { hasText: 'Worktree' });
+  await tree.filter({ hasText: 'Own' }).waitFor();
+  await tree.click();
+  await tree.filter({ hasText: 'Shared' }).waitFor();
+  await page.getByText('In the main checkout, shared with anything else working in it.').waitFor();
+  assert.equal((await start()).worktree, false);
+  await tree.click();
+  assert.equal((await start()).worktree, true);
+  await goTo(plain);
+  await tree.waitFor({ state: 'detached' });
+  assert.equal('worktree' in (await start()), false, 'the host decides, as it does for one never touched');
+  assert.deepEqual(errors.filter((e) => !e.includes('net::ERR_FAILED')), [], 'nothing but the three starts stopped here');
   await ctx.close();
 });
 
