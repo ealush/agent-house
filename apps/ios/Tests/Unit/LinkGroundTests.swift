@@ -37,6 +37,10 @@ import UIKit
                 // Your message on a review's page isn't the box's.
                 (plain.inBox.inBubble, .pad, .wideBubble, plain.bubble),
             ]
+            // A tag or a box on a card is seen: the tile's own tone is the card's in some themes.
+            for idiom in [UIUserInterfaceIdiom.phone, .pad] {
+                #expect(hex(UIColor(plain.onCard.tile), palette, idiom) == parts(CardTones(palette).code) && CardTones(palette).code != CardTones(palette).card, "a tile on a card, \(palette.accent)")
+            }
             for (theme, idiom, ground, drawn) in places {
                 // In a table there: half the theme's set-in tone over it.
                 #expect(hex(theme.inTable.uiLink, palette, idiom) == parts(LinkTones.color(on: ground, in: palette, table: true)), "a table, \(ground), \(palette.accent)")

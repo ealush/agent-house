@@ -442,7 +442,8 @@ struct Theme: Hashable, Sendable {
     var accentLine: Color { pair(\.accentLine) }
     var glassTint: Color { pair(\.glassTint) }
     var card: Color { pair(\.card) }
-    var tile: Color { pair(\.tile) }
+    /// On a list's card, whose tone it can be, it's as far off as `code` is there.
+    var tile: Color { carded ? cards(\.code) : pair(\.tile) }
     /// A tone of the Inbox's cards (`CardTones`).
     func cards(_ key: KeyPath<CardTones, String>) -> Color {
         if followsSystem { return Color(uiColor: .dynamic(dark: CardTones.dark[keyPath: key], light: CardTones.light[keyPath: key])) }
