@@ -9,7 +9,7 @@
 //
 // Typing /delegate [seconds] hands a refactor to subagents the way Claude Code writes them (each one's transcript
 // and sidecar under <session>/subagents/, one nested, three in the background), working for about that long (60).
-// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered; /rotate cut, a prompt its screen shows only the end of); /plan or /trust, its plan approval or
+// Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered; /rotate cut, a prompt its screen shows only the end of; /rotate stale, whose prompt stays on screen 8 s after its answer, so ah goes on saying it waits); /plan or /trust, its plan approval or
 // folder-trust picker, for the app's answer-from-anywhere views. /stream [n] works for a minute and more, a step
 // about every second (the app's layout tests type and queue under it), /burst [n] 15 steps a second; /long [n]
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
@@ -683,6 +683,17 @@ function writtenReport() {
 
 /** The permission prompt's answer: run it (1 or Enter), run it and stop asking (2), or not (3 or Esc). */
 let again = false;
+/** After /rotate stale: null, then `true` while the prompt it was answered on stays up. */
+let stale = null;
+function answered(...how) {
+  if (stale === null) return answer(...how);
+  if (stale) return;
+  stale = true;
+  setTimeout(() => {
+    stale = null;
+    answer(...how);
+  }, 8000);
+}
 function answer(yes, always = false) {
   clock = Math.max(clock, Date.now());
   const call = pending;
@@ -994,9 +1005,9 @@ function keys(chunk) {
   }
   for (const char of chunk) {
     if (pending) {
-      if (char === '\r' || char === '\n' || char === '1') answer(true);
-      else if (char === '2') answer(true, true);
-      else if (char === '\x1b' || char === '3') answer(false);
+      if (char === '\r' || char === '\n' || char === '1') answered(true);
+      else if (char === '2') answered(true, true);
+      else if (char === '\x1b' || char === '3') answered(false);
       continue;
     }
     if (char === '\x1b') {
@@ -1023,8 +1034,9 @@ function keys(chunk) {
     }
     // /rotate: the key rotation's permission prompt (orbit-infra's opening one), mid-conversation,
     // for walking Approve and Deny on a session you've just sent to.
-    if (['/rotate', '/rotate twice', '/rotate cut'].includes(prompt) && !busy) {
+    if (['/rotate', '/rotate twice', '/rotate cut', '/rotate stale'].includes(prompt) && !busy) {
       again = prompt === '/rotate twice';
+      stale = prompt === '/rotate stale' ? false : null;
       approve();
       process.stdout.write('\x1b[2J\x1b[H' + (prompt === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
       return;

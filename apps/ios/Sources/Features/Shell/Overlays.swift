@@ -1009,7 +1009,7 @@ struct ToastStack: View {
         // As the nudges arrive (they bounced in while these slid in half a second's spring).
         .animation(reduceMotion ? .smooth(duration: 0.2) : .spring(duration: 0.35, bounce: 0.2), value: scene.toasts.map(\.id))
         .animation(reduceMotion ? .smooth(duration: 0.2) : .spring(duration: 0.35, bounce: 0.2), value: MessageReader.shared.reading)
-        .onChange(of: scene.toasts.last?.id) { _, _ in
+        .onChange(of: scene.toasts.last.map { [$0.id, $0.again] }) { _, _ in
             if let last = scene.toasts.last { UIAccessibility.post(notification: .announcement, argument: last.text) }
         }
     }
@@ -1126,8 +1126,9 @@ private struct ToastCard: View {
         .overlayTarget("toast-\(toast.id)", in: targets)
         // Clear of the screen's edges when its words fill the width (outside what takes its touches).
         .padding(.horizontal, 16)
-        .task(id: toast.id) {
-            try? await Task.sleep(for: .seconds(toast.duration))
+        .task(id: [toast.id, toast.again]) {
+            // Said again: that one's time counts.
+            guard (try? await Task.sleep(for: .seconds(toast.duration))) != nil else { return }
             scene.dismissToast(toast.id)
         }
         .accessibilityElement(children: toast.undoTitle == nil ? .combine : .contain)

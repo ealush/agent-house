@@ -282,7 +282,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         case .answer(let origin, let key, let approve, let prompt):
             guard let account = account(origin) else { return }
             do {
-                try await account.hub.client(forKey: key).answer(SessionKey(key)?.uid ?? key, approve: approve, prompt: prompt)
+                let outcome = await account.hub.answer(key, approve ? "approve" : "deny", prompt: prompt) {
+                    try await account.hub.client(forKey: key).answer(SessionKey(key)?.uid ?? key, approve: approve, prompt: prompt)
+                }
+                if let error = outcome.error { throw error }
                 alertLog.debug("answered from a notification")
             } catch {
                 let failure = NotificationResponses.failure(plan, error: APIError.wrap(error), hostname: account.hostname)

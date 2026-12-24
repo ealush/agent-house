@@ -1139,9 +1139,9 @@ private struct NoticeBanner: View {
         .floats(in: RoundedRectangle(cornerRadius: 20, style: .continuous), macLine: notice.tone == .error ? theme.danger.opacity(0.35) : nil)
         .ahShake(trigger: shakeTrigger, cornerRadius: 20)
         .padding(.horizontal, 16)
-        .task {
+        .task(id: notice.again) {
             if notice.tone == .error { shakeTrigger += 1 }
-            try? await Task.sleep(for: .seconds(notice.tone == .error ? 6 : 3))
+            guard (try? await Task.sleep(for: .seconds(notice.tone == .error ? 6 : 3))) != nil else { return }
             dismiss()
         }
         .onTapGesture { dismiss() }

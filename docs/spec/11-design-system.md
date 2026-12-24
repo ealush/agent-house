@@ -158,6 +158,8 @@ The parts every page is made of, one component each:
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
   pressed, until the pointer leaves it.
+- **The same words never stack** (in the app): a toast said again while it's up stays, and its time starts over; one
+  with an undo is its own.
 - **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
   wide in the bottom corner, above the composer or any page action there (`corner.ts`); on
   a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a

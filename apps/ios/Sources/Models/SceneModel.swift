@@ -433,6 +433,8 @@ final class SceneModel {
         let symbol: String?
         let duration: TimeInterval
         let undoTitle: String?
+        /// Said again while it was up: its time starts over.
+        var again = 0
 
         init(id: Int, text: String, isError: Bool = false, symbol: String? = nil, duration: TimeInterval? = nil, undoTitle: String? = nil) {
             self.id = id
@@ -764,6 +766,11 @@ final class SceneModel {
     }
 
     func toast(_ text: String, error: Bool = false, symbol: String? = nil, duration: TimeInterval? = nil, undoTitle: String? = nil, undo: (@MainActor () -> Void)? = nil) {
+        // The same words don't stack: the one that's up stays up. Each undo is its own.
+        if undo == nil, let up = toasts.firstIndex(where: { $0.text == text && $0.isError == error && $0.symbol == symbol && $0.undoTitle == nil }) {
+            toasts[up].again += 1
+            return
+        }
         toastID += 1
         let id = toastID
         let effectiveUndoTitle = undo != nil ? (undoTitle ?? "Undo") : nil
