@@ -44,6 +44,8 @@ private final class FileHouse: HTTPTransport, @unchecked Sendable {
     var draft: String?
     /// What its live stream says.
     var live: String?
+    /// What each of its machines announces, by id.
+    var announces: [String: [String: Int]] = [:]
 
     private func take(_ request: URLRequest) -> (path: String, query: [String: String]) {
         let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
@@ -62,6 +64,11 @@ private final class FileHouse: HTTPTransport, @unchecked Sendable {
             let machine = query["host"] ?? "box"
             if refused.contains(machine) { return answer(request, 503, #"{"error":"mac isn’t connected","code":"host_unavailable"}"#) }
             return answer(request, 201, #"{"path":"/\#(machine)/.cache/ah/uploads/\#(query["name"] ?? "")","bytes":3}"#)
+        case "/api/hosts":
+            let hosts = announces.keys.sorted().map { id in
+                ["id": id, "name": id, "kind": "runner", "online": true, "features": announces[id] ?? [:]] as [String: Any]
+            }
+            return answer(request, 200, String(decoding: try JSONSerialization.data(withJSONObject: ["hosts": hosts]), as: UTF8.self))
         case "/api/worktrees": return answer(request, 200, "[]")
         case "/api/prompts": return answer(request, 200, "[]")
         case let p where p.hasSuffix("/send"): return answer(request, 200, #"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"#)
@@ -544,4 +551,32 @@ private final class ForkHouse: HTTPTransport, @unchecked Sendable {
     let ids = house.asked.map { $0["requestId"] ?? "" }
     #expect(ids.allSatisfy { !$0.isEmpty } && ids[0] == ids[1] && ids[1] == ids[2])
     #expect(Set(ids).count == 4)
+}
+
+// MARK: Trust
+
+/// Each machine answers its own agents' folder-trust question: what the hub does says nothing of an
+/// older machine that joined it, nor the other way round.
+@MainActor
+@Test func whetherANewProjectAsksOnceGoesByTheMachineItStartsOn() async throws {
+    func hub(asksOnce: Bool, machines: [String: [String: Int]]) async throws -> HubStore {
+        var state = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(house(9))) as? [String: Any])
+        state["features"] = asksOnce ? ["multiHostExecution": 9, "trustOnce": 1] : ["multiHostExecution": 9]
+        let host = FileHouse()
+        host.live = String(decoding: try JSONSerialization.data(withJSONObject: state), as: UTF8.self)
+        host.announces = machines
+        let hub = HubStore(api: client(host))
+        hub.start()
+        try await settle { hub.hub.state != nil }
+        return hub
+    }
+    let newer = try await hub(asksOnce: true, machines: ["h-mac": [:]])
+    let older = try await hub(asksOnce: false, machines: ["h-mac": ["trustOnce": 1], "h-nas": [:]])
+    defer { newer.stop(); older.stop() }
+    #expect(newer.trustsOnce(host: nil, machine: nil) && !older.trustsOnce(host: nil, machine: nil))
+    #expect(!older.trustsOnce(host: nil, machine: "h-mac"), "not said before it's known")
+    await newer.readMachines()
+    await older.readMachines()
+    #expect(!newer.trustsOnce(host: nil, machine: "h-mac"), "an older machine of a newer hub")
+    #expect(older.trustsOnce(host: nil, machine: "h-mac") && !older.trustsOnce(host: nil, machine: "h-nas"))
 }

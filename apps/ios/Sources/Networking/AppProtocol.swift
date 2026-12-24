@@ -45,6 +45,7 @@ enum AppProtocol {
         "spaces": 4,
         "subagents": 1,
         "supervision": 1,
+        "trustOnce": 1,
         "unsent": 1,
         "usage": 1,
         "voice": 2,
