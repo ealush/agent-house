@@ -67,7 +67,7 @@ private func state(_ rows: [Row]) -> String {
         scene.narrow = true
         func team(_ status: String) -> [Row] { [Row(uid: "chief", status: status, queued: 2, leads: true)] + ["h", "e"].map { Row(uid: "worker \($0)", status: "idle", chief: "chief") } }
         func work(_ names: [String]) -> [Row] { names.map { Row(uid: $0) } }
-        let quiet = [Row(uid: "design", status: "idle")]
+        let quiet = [Row(uid: "quiet", status: "idle")]
         let cached = try JSONDecoder().decode(HubStateDTO.self, from: Data(state(team("idle") + work(["d", "f", "g"]) + quiet).utf8))
         hub.useCache(HubStore.StateCache(load: { cached }, store: { _ in }))
 
@@ -83,7 +83,7 @@ private func state(_ rows: [Row]) -> String {
         try await Task.sleep(for: .milliseconds(400))
         let steps: [(String, [Row])] = [
             ("live", team("idle") + work(["d", "f", "g"]) + quiet), ("the chief works", team("busy") + work(["d", "f", "g"]) + quiet),
-            ("more", team("idle") + work(["d", "f", "g", "vest"]) + quiet), ("asked", [Row(uid: "type", status: "waiting"), Row(uid: "review", status: "waiting")] + team("idle") + work(["d", "f"]) + quiet),
+            ("more", team("idle") + work(["d", "f", "g", "pine"]) + quiet), ("asked", [Row(uid: "type", status: "waiting"), Row(uid: "review", status: "waiting")] + team("idle") + work(["d", "f"]) + quiet),
             ("answered", team("idle") + work(["d", "f", "g", "type", "review"]) + quiet), ("fewer", work(["d"]) + quiet),
         ]
         for (name, rows) in steps {

@@ -72,7 +72,7 @@ final class CardGrounds: UIView {
     }
     /// When each of a card's animations is over, by its layer's clock: ours to say. They're copies of the
     /// list's, and on a phone some never ended: the card stood off its rows by where it had come from, for good.
-    private var ends: [ObjectIdentifier: [String: Double]] = [:]
+    private var ends: [ObjectIdentifier: [String: (begins: Double, ends: Double, atLast: Double)]] = [:]
     /// None of the list's own takes this long.
     static let longest = 1.5
 
@@ -390,13 +390,15 @@ final class CardGrounds: UIView {
         let layer = view.layer, now = layer.convertTime(CACurrentMediaTime(), from: nil)
         // `beginTime` is 0 for one just added: it begins now.
         let begins = spring.beginTime == 0 ? now : min(spring.beginTime, now)
-        ends[ObjectIdentifier(view), default: [:]][key] = begins + min(spring.duration, Self.longest) + 0.1
+        ends[ObjectIdentifier(view), default: [:]][key] = (now, begins + min(spring.duration, Self.longest) + 0.1, CACurrentMediaTime() + Self.longest + 0.1)
     }
 
     /// Takes a card's animations off once they're over: it stands where the layout has it.
     private func end(_ view: UIView) {
         let id = ObjectIdentifier(view), now = view.layer.convertTime(CACurrentMediaTime(), from: nil)
-        for key in view.layer.animationKeys() ?? [] where ends[id]?[key] ?? 0 <= now {
+        for key in view.layer.animationKeys() ?? [] {
+            // Its layer's clock can stand still, or go back: then its end never comes, and real time says when.
+            if let own = ends[id]?[key], own.ends > now, now > own.begins || own.atLast > CACurrentMediaTime() { continue }
             view.layer.removeAnimation(forKey: key)
             ends[id]?[key] = nil
         }
