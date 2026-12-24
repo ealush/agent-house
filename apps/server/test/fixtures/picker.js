@@ -9,7 +9,7 @@
 //              keys in its footer; → only moves the cursor, Enter on "Next" moves on
 //   rows       the same dialog; SIGUSR2 changes its first question's rows and nothing else
 //   multi2     2.1.346's one multi-select question (Toppings): "Submit" sends it, no review
-//   permission / push / plain   static screens (push: a forced push, which the guardrail leaves to you)
+//   permission / push / plain / words   static screens (push: a forced push, which the guardrail leaves to you)
 //   codex      Codex's permission prompt for a command of a few lines: its question is its heading
 //   trust   a folder-trust prompt; any key brings the permission prompt, as a session's start does
 //
@@ -21,6 +21,8 @@ const [mode, log] = process.argv.slice(2);
 const STATIC = {
   // No dialog: Claude Code's input box, where one would be.
   plain: ['READY', 'all done here', '─'.repeat(40), '❯ ', '─'.repeat(40), '  ? for shortcuts'],
+  // A question in words, for typed text: no rows, and no input box of the agent's.
+  words: ['READY', 'Which color do you want?'],
   permission: [
     ' Bash command',
     '   rm -rf build',

@@ -530,7 +530,7 @@ test('two devices answering the same question: the first is typed, the second is
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
-    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} plain ${log}`, match: '^node$', waitingPatterns: ['all done here'] }],
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} words ${log}`, match: '^node$', waitingPatterns: ['Which color do you want'] }],
   }, dir);
   try {
     const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } });
