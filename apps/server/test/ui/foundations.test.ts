@@ -45,6 +45,11 @@ before(async () => {
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), FAKE_CLAUDE);
   chmodSync(join(bin, 'claude'), 0o755);
+  // More agents to choose from, whatever this machine has: New session only offers them here.
+  for (const name of ['codex', 'opencode', 'copilot', 'grok']) {
+    writeFileSync(join(bin, name), '#!/bin/sh\nexit 1\n');
+    chmodSync(join(bin, name), 0o755);
+  }
   // Never the real GitHub from a test.
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n');
   chmodSync(join(bin, 'gh'), 0o755);
@@ -801,12 +806,13 @@ test('phone: New session shows every agent and every setting with nothing off th
   await page.locator('.rows .row:visible').first().waitFor();
   await page.getByRole('button', { name: /^New session/ }).first().tap();
   await page.locator('.ns-set').first().waitFor();
+  await page.locator('.ns-tile').nth(4).waitFor();
+  await still(page);
   const off = await page.locator('.ns-tile, .ns-set').evaluateAll((all) => all.filter((el) => { const r = el.getBoundingClientRect(); return r.left < 12 || r.right > innerWidth - 12; }).map((el) => el.textContent));
   assert.deepEqual(off, [], 'all of them within the page');
   const agents = page.locator('.ns-tile');
   const places = () => agents.evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)).join(' '); }));
   const before = await places();
-  assert.ok(before.length > 3);
   for (const i of [1, 2]) {
     await agents.nth(i).tap();
     await page.waitForFunction((n) => document.querySelectorAll('.ns-tile')[n]!.getAttribute('aria-checked') === 'true', i);
