@@ -106,6 +106,20 @@ private func models(_ host: UnsentHost, showsUnsent: Bool) -> (QueueModel, Compo
     #expect(old.unsent == nil)
 }
 
+/// The advice stands once: on the queue's line, or under the message where that line says what's next.
+@MainActor
+@Test func theQueuesLineSpeaksOfWhatMayHaveArrivedOnlyWhenNothingElseWaits() async throws {
+    let host = UnsentHost()
+    let (queue, _) = models(host, showsUnsent: true)
+    #expect(!queue.onlyUnsent)
+    await queue.load()
+    #expect(!queue.onlyUnsent)
+    for item in queue.items { await queue.cancel(item) }
+    #expect(queue.unsent.map(\.id) == ["lost"] && queue.onlyUnsent)
+    await queue.cancel(queue.unsent[0])
+    #expect(!queue.onlyUnsent)
+}
+
 /// It may be in the conversation already: no words that say it isn't.
 @Test func aMessageThatMayHaveArrivedIsNeverSaidToBeUnsent() {
     for words in [QueueUnconfirmed.title, QueueUnconfirmed.line, QueueUnconfirmed.short] {

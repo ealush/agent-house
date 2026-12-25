@@ -2428,7 +2428,7 @@ struct QueueTrayView: View {
     static let motion = Animation.snappy(duration: 0.25)
     private var expanded: Bool { queue.expanded }
     /// Nothing queued, only what never went in: the line says that instead of what's next.
-    private var onlyUnsent: Bool { queue.items.isEmpty && queue.pendingRows.isEmpty && !queue.unsent.isEmpty }
+    private var onlyUnsent: Bool { queue.onlyUnsent }
     /// Nothing of yours, only what other sessions sent: the line says that.
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
@@ -2690,8 +2690,11 @@ struct QueueTrayView: View {
                 .frame(width: 20, height: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(Uploads.summary(item.text)).font(.ah(.callout)).lineLimit(2)
-                Text(QueueUnconfirmed.short).font(.ah(.caption2)).foregroundStyle(theme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
+                // Alone in the tray, the line above has just said it.
+                if !onlyUnsent {
+                    Text(QueueUnconfirmed.short).font(.ah(.caption2)).foregroundStyle(theme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if queue.sending.contains(item.id) {

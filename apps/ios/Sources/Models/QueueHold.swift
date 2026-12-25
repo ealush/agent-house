@@ -33,6 +33,6 @@ enum QueueHold {
 enum QueueUnconfirmed {
     static let title = "Not confirmed"
     static let line = "This may have arrived. Check the conversation before sending it again."
-    /// Under the message itself, beside its buttons.
+    /// Under the message itself, where the queue's line speaks of what's up next.
     static let short = "May have arrived · Check before sending again"
 }

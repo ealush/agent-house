@@ -388,6 +388,8 @@ final class QueueModel {
     private var loadRevision = 0
 
     var isEmpty: Bool { items.isEmpty && pendingRows.isEmpty && unsent.isEmpty }
+    /// Nothing waits, only what wasn't seen to arrive: the queue's line speaks of that, and its rows needn't.
+    var onlyUnsent: Bool { items.isEmpty && pendingRows.isEmpty && !unsent.isEmpty }
 
     func load() async {
         loadRevision += 1
