@@ -626,7 +626,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
       <SheetBar onClose={dismiss} />
       <header className="keymap-head">
         <h2>Keyboard shortcuts</h2>
-        <button type="button" className="btn ghost small desk-close" onClick={onClose}>
+        <button type="button" className="btn ghost small desk-close" onClick={dismiss}>
           Close
         </button>
       </header>

@@ -62,12 +62,15 @@ let handling: number | null = null;
 /** When the keyboard lands somewhere: now, or, moved by a key being handled, at that key. */
 export const landing = (): number => handling ?? performance.now();
 
-/** When a dialog last gave the keyboard back that way. */
+/** When a dialog last gave the keyboard back. */
 let back = -Infinity;
 
+/** `mayAnswer` for a key that needn't be on the question to answer it (a shortcut, the message box): nor was the question on top while a dialog over it was going. */
+export const mayAnswerFromAfar = (shown: number): boolean => mayAnswer(shown, back);
+
 /**
- * A dialog left by a key gives the keyboard back at once, sooner than you can see where it went (letGo.ts).
- * What's pressed right after goes on with that key, which is older than where the keyboard lands: until a
+ * A dialog gives the keyboard back as it starts to go, sooner than you can see where it went (letGo.ts).
+ * What's pressed right after goes on with what closed it, which is older than where the keyboard lands: until a
  * pause it answers nothing there. Say it before the keyboard goes back.
  */
 export function left(): void {
@@ -157,7 +160,7 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win): 
  *  Escape may put the keyboard back on it (`left`). */
 export function useMayAnswer(w: Pick<Win, 'ask' | 'askId'> | undefined): () => boolean {
   const shown = useAskShown(w);
-  return () => mayAnswer(shown, back);
+  return () => mayAnswerFromAfar(shown);
 }
 
 /** Whether a message sent now would answer the question: one of its keys alone ("2", "y"), or any words

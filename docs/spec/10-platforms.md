@@ -144,12 +144,17 @@ sent, saved or gone and the host is there; after two seconds it says "ah was
 updated · What you've written may not be saved yet", with Reload anyway.
 Dictating goes on without its waves if they can't load.
 
-**Leaving a dialog by Escape.** Focus is back where it was at once and the
-dialog's motion goes on without it, so the letters typed right after Escape are
-all in the message. Another Escape before the motion's end does nothing: it was
-meant for the dialog, and in a terminal it would interrupt the agent. When focus
-goes back to an answer of what a session asks, a key pressed right after Escape
-doesn't give it: only one after a pause of 0.6 s does (SES-7's rule for keys).
+**Leaving a dialog.** On a computer it lets go of the page as it starts to go,
+whichever way it was closed (Escape, a click beside it, Cancel): focus is back
+where it was, a click reaches what's behind it, and its motion goes on without
+it. So the letters typed right after Escape are all in the message, and the
+palette's key pressed then opens it again. The press that closed it does nothing
+else, nor does the second of a double click. Another Escape before the motion's
+end does nothing: it was meant for the dialog, and in a terminal it would
+interrupt the agent. What a session asks behind it takes no key pressed right
+after, nor Approve's shortcut or an answer sent from the message box: only one
+after a pause of 0.6 s (SES-7's rule for keys). On a phone a sheet keeps the page
+out of reach until it's down, while a finger can still take it back.
 
 **Without the host.** The service worker keeps the page and the build's files
 (`/assets/`), never anything from `/api`: a launch with the host out of reach

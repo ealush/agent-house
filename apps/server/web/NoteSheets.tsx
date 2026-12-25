@@ -218,7 +218,7 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
           {unsure ? (
@@ -322,7 +322,7 @@ export function SaveAsFile({ note, state, client, book, onClose }: { note: Note;
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
           {error && exists !== null ? (
@@ -394,7 +394,7 @@ export function FileUnder({ note, state, client, book, onClose }: { note: Note; 
           </select>
         </label>
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
           <ConfirmButton type="submit" className="btn primary">
