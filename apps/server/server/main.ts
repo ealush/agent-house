@@ -72,7 +72,6 @@ import { MigrationService } from './migrate/service.ts';
 import { migrateApi } from './migrate/api.ts';
 import { Scheduler } from './jobs/scheduler.ts';
 import { HeldAlerts } from './heldAlerts.ts';
-import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { NoticesStore } from './notices/store.ts';
@@ -460,7 +459,7 @@ const scheduler = new Scheduler(getDb(), {
   },
   send: async (target, text, id, actor, by) => {
     // A run counts on it from here: queued for good, or asked again under the same id.
-    const out = await queuedForGood(core.registry, target, await sessions.sendAs(target, text, id, by, actor));
+    const out = await sessions.sendAs(target, text, id, by, actor);
     return { outcome: out.outcome, uid: target };
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
@@ -594,15 +593,10 @@ const spaces = new SpacesService({
 });
 const handoffs = new Handoffs(getDb(), {
   send: async (target, text, id, by) => {
-    const out = await core.send(target, text, true, undefined, { id, by });
-    if (out.outcome === 'queued') {
-      // "Queued" only once the queue is on disk: a restart before that would lose it while
-      // every retry answered "queued". Already taken from the queue (being typed) is fine.
-      const holder = core.registry.all().find((r) => core.queue(r.id).some((q) => q.id === id));
-      if (holder) await core.registry.written(holder.id).catch((err) => {
-        throw new MaybeArrived(`queued, but not yet saved: ${(err as Error).message}`);
-      });
-    }
+    // "Queued" only once the queue is on disk (Core.send): one that couldn't be saved may still arrive.
+    const out = await core.send(target, text, true, undefined, { id, by }).catch((err) => {
+      throw err?.code === 'launch_uncertain' ? new MaybeArrived((err as Error).message) : err;
+    });
     return { outcome: out.outcome, resumed: out.resumed, queueId: out.queueId };
   },
   resolve: async (ref) => sessions.uidOf(ref),
@@ -1830,11 +1824,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: async (uid, text, o) => {
-          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device });
-          // One with an id can be asked again, and isn't said twice: the hub hears "queued" once it's kept.
-          return o.id ? queuedForGood(core.registry, uid, out) : out;
-        },
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;

@@ -36,6 +36,7 @@ import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, list
 import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
+import { queuedForGood, queueSaved } from './queued.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
@@ -1628,7 +1629,7 @@ export class Core {
     // Asked again for a message it named: answered before anything else happens (no
     // resume, no picker row, not remembered twice) — wherever the conversation is now.
     const again = o.id ? this.namedAgain(ref, o.id) : null;
-    if (again) return again;
+    if (again) return queuedForGood(this.registry, resolvedTarget, again);
     const there = this.registry.get(resolvedTarget);
     // Left in an agent's box, they'd go in with your next message, as yours.
     const left = () => yoursOnly('leave words in an agent’s message box');
@@ -1651,7 +1652,7 @@ export class Core {
       }
       await this.choose(shown!.uid, row.key, actorUid, undefined, o.person === true && !from0, o.device, owner && !from0);
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
-      return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
+      return queuedForGood(this.registry, shown!.uid, { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 });
     }
     // An agent session whose agent isn't up yet (just launched, its window still a shell) is one
     // too: what's sent waits in its queue for the agent, and goes in as it was meant.
@@ -1663,7 +1664,7 @@ export class Core {
     if (toAgent) text = linkHints(text, (uid) => state.windows.some((x) => x.uid === uid) || !!this.registry.get(uid), this.ahCommand);
     const words = text;
     if (from) text = wrapMessage(from, text, this.senderHints(from));
-    return this.withInput<SendResult>(target.uid, async () => {
+    const out = await this.withInput<SendResult>(target.uid, async () => {
       const w = state.windows.find((w) => w.id === target.windowId);
       const queued = this.queues.items(target.uid);
       // A caller that names its message (a continuation, a scheduled run) can ask again
@@ -1772,6 +1773,8 @@ export class Core {
       const queuedCount = this.queues.enqueue(target.uid, item);
       return { outcome: 'queued', windowId: target.windowId, resumed: target.resumed, queued: queuedCount, queueId: item.id, ...(fresh ? { starting: true } : {}), ...(held ? { held } : {}), ...(held === 'trust' ? { trust: true } : {}) };
     });
+    // Out of the lock: a write under way holds up no key typed into the session.
+    return queuedForGood(this.registry, target.uid, out);
   }
 
   /**
@@ -2016,9 +2019,10 @@ export class Core {
   }
 
   /** Reorder: one queued item to position `to`. 404 once it was delivered or dropped. */
-  moveQueued(uid: string, itemId: string, to: number): QueueItem[] {
+  async moveQueued(uid: string, itemId: string, to: number): Promise<QueueItem[]> {
     const items = this.queues.move(uid, itemId, to);
     if (!items) throw new CoreError(404, 'that message is no longer queued', 'queue_item_gone');
+    await queueSaved(this.registry, uid);
     return items.map(shownItem);
   }
 
@@ -2047,6 +2051,7 @@ export class Core {
   async clearQueue(uid: string, itemId?: string, by?: string): Promise<number> {
     const stuck = this.queues.unsent(uid).filter((q) => itemId === undefined || q.id === itemId);
     const removed = this.queues.clear(uid, itemId, by).length;
+    await queueSaved(this.registry, uid);
     const w = stuck.length ? this.state?.windows.find((x) => x.uid === uid) : undefined;
     if (!w?.agent || (w.status !== 'idle' && w.status !== 'attention')) return removed;
     await this.withInput(uid, async () => {
@@ -2057,11 +2062,12 @@ export class Core {
   }
 
   /** Undo for one just taken out of the queue: the same message, where it stood. What you took back only you put back; what a session did, it may too. */
-  restoreQueued(uid: string, itemId: string, by: string, owner: boolean): QueueItem {
+  async restoreQueued(uid: string, itemId: string, by: string, owner: boolean): Promise<QueueItem> {
     const took = this.queues.removedBy(uid, itemId);
     if (took !== null && !owner && !(jobSession(took) && took === by)) throw new CoreError(403, yoursOnly('put back a message taken out of the queue'), PERSON_ONLY);
     const item = this.registry.get(uid) ? this.queues.restore(uid, itemId) : null;
     if (!item) throw new CoreError(404, "that message can't go back in the queue any more", 'queue_item_gone');
+    await queueSaved(this.registry, uid);
     return shownItem(item);
   }
 
@@ -3347,7 +3353,7 @@ export class Core {
     const state = await this.current();
     const w = state.windows.find((w) => w.uid === uid);
     if (!w) throw new CoreError(404, 'session is not running', 'not_running');
-    return this.withInput<SendResult>(uid, async () => {
+    const out = await this.withInput<SendResult>(uid, async () => {
       // One the agent never took goes back in line first, then out like any queued one; one
       // its conversation has by now isn't typed again. Inside the lock: a delivery can't take
       // it from the front of the line between the two and leave this call nothing to send.
@@ -3481,6 +3487,7 @@ export class Core {
       this.tick().catch(() => {});
       return { outcome: 'delivered', windowId: live.id, resumed: false, queued: this.queues.items(uid).length };
     });
+    return queuedForGood(this.registry, uid, out);
   }
 
   // ---------- per-turn snapshots (F39): turnSnapshots.ts captures; restoring stops the agent first

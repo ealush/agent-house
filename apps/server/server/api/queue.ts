@@ -21,9 +21,9 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
       audit(req, m[2] ? 'queue.remove' : 'queue.clear', { uid: m[1], ...(m[2] ? { item: m[2] } : {}) });
       return send(res, 200, { ok: true, removed });
     }),
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/restore$/, ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/restore$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'queue');
-      const item = core.restoreQueued(m[1], m[2], callerTag(req), ownerAsks(req));
+      const item = await core.restoreQueued(m[1], m[2], callerTag(req), ownerAsks(req));
       audit(req, 'queue.restore', { uid: m[1], item: m[2] });
       return send(res, 200, item);
     }),
@@ -31,7 +31,7 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
       core.assertControl(actorUid(req), m[1], 'queue');
       const to = (await readJson(req)).to;
       if (!Number.isInteger(to) || (to as number) < 0 || (to as number) > 1000) throw new HttpError(400, 'invalid position');
-      const order = core.moveQueued(m[1], m[2], to as number);
+      const order = await core.moveQueued(m[1], m[2], to as number);
       audit(req, 'queue.move', { uid: m[1], item: m[2], to });
       return send(res, 200, order);
     }),

@@ -397,3 +397,47 @@ test('a session that runs again, whoever started it, isn’t one that was stoppe
   assert.deepEqual(['theirs', 'resumed', 'window'].map(halted), [undefined, undefined, undefined]);
   await r.settled();
 });
+
+test('changes that come together share a write, and each is on disk by its own answer', async () => {
+  const path = db();
+  await ensureMigrated(path);
+  const r = await flaky(path, 0);
+  r.starting('u1', { harness: 'claude', cwd: '/p', title: 'one', tmux });
+  await r.written('u1');
+  let writes = 0;
+  const self = r as unknown as { persist: (rows: unknown[], removed: string[]) => Promise<void> };
+  const real = self.persist;
+  self.persist = (rows, removed) => (writes++, real(rows, removed));
+  const say = async (n: number) => {
+    r.setMeta('u1', 'ah.queue', [...((r.get('u1')!.meta['ah.queue'] as unknown[] | undefined) ?? []), n]);
+    await r.written('u1');
+    const disk = new Registry(path);
+    await disk.load();
+    assert.ok((disk.get('u1')?.meta['ah.queue'] as number[]).includes(n), `${n} is on disk`);
+  };
+  await say(0);
+  assert.equal(writes, 1, 'one send, one write');
+  await Promise.all(Array.from({ length: 20 }, (_, i) => say(i + 1)));
+  assert.equal(writes, 2, 'twenty at once, one more');
+});
+
+test('a write that keeps coming never holds up an answer, and one that fails is told to whoever waits for it', async () => {
+  const path = db();
+  await ensureMigrated(path);
+  const r = await flaky(path, 0);
+  r.starting('u1', { harness: 'claude', cwd: '/p', title: 'one', tmux });
+  await r.written('u1');
+  let busy = true;
+  const other = (async () => { for (let i = 0; busy && i < 5000; i++) { r.setMeta('u1', 'ah.order', i); await new Promise((f) => setImmediate(f)); } return busy; })();
+  r.setMeta('u1', 'ah.queue', ['mine']);
+  await r.written('u1');
+  busy = false;
+  assert.equal(await other, false, 'answered while others went on writing');
+  await r.settled();
+  const failing = await flaky(path, 1);
+  await quietly(async () => {
+    failing.setMeta('u1', 'ah.queue', ['lost']);
+    await assert.rejects(failing.written('u1'), /could not be saved/);
+  });
+  await failing.written('u1');
+});
