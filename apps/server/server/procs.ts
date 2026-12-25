@@ -1,6 +1,7 @@
 // Process-tree snapshot (Linux /proc; elsewhere `ps`), used to figure out what is actually
 // running inside a pane (node-based CLIs all show up as "node" in tmux).
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { connect, type Socket } from 'node:net';
 import { promisify } from 'node:util';
@@ -70,8 +71,21 @@ export async function snapshot(): Promise<Map<number, Proc[]>> {
 }
 
 /**
+ * A command line split at its spaces, with the program's own path whole again: "/Users/me/Library/Application
+ * Support/…/claude" is one program, "/usr/bin/vim docs/claude" is vim. The files that are there tell them apart.
+ */
+export function programWhole(words: string[], there: (path: string) => boolean = existsSync): string[] {
+  if (!words[0]?.startsWith('/') || !words.slice(1, 8).some((x) => x.includes('/')) || there(words[0])) return words;
+  for (let i = 2; i <= Math.min(words.length, 8); i++) {
+    const path = words.slice(0, i).join(' ');
+    if (there(path)) return [path, ...words.slice(i)];
+  }
+  return words;
+}
+
+/**
  * Without /proc (macOS): `ps`, whose command column is the argv joined by spaces, so an
- * argument with a space in it splits in two. Matching looks at the first two words only.
+ * argument with a space in it splits in two.
  */
 async function psSnapshot(): Promise<Map<number, Proc[]>> {
   const children = new Map<number, Proc[]>();
@@ -86,7 +100,7 @@ async function psSnapshot(): Promise<Map<number, Proc[]>> {
     if (!m) continue;
     const [pid, ppid, pgid, tpgid] = [m[1], m[2], m[3], m[4]].map(Number);
     const list = children.get(ppid) ?? [];
-    list.push({ pid, ppid, argv: m[5].split(' ').filter(Boolean), fg: tpgid > 0 && pgid === tpgid });
+    list.push({ pid, ppid, argv: programWhole(m[5].split(' ').filter(Boolean)), fg: tpgid > 0 && pgid === tpgid });
     children.set(ppid, list);
   }
   return children;
