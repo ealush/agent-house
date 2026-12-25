@@ -1276,7 +1276,7 @@ struct StartChiefSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AhForm {
                 if let error { Banner(text: error, tone: .error).formBanner() }
                 if let machines {
                     AhSection {

@@ -82,50 +82,54 @@ struct NoteSendSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let outcome {
-                    Section {
-                        OutcomeRow(outcome: outcome)
-                        if case .uncertain = outcome, hostKeepsNotes {
-                            Button("Send It Again…", role: .destructive) { askResend = true }
-                                .accessibilityIdentifier("note-send-again")
-                        }
-                    }
-                }
-                AhSection {
-                    let all = destinations
-                    if all.isEmpty {
-                        Text(insert ? "No sessions running. Start one from the note instead." : "No sessions to send to. Start one from the note instead.")
-                            .foregroundStyle(theme.muted)
-                    }
-                    ForEach(all, id: \.key) { d in
-                        Button { target = d.key; outcome = nil; record = nil } label: {
-                            HStack(spacing: 10) {
-                                AgentMark(agent: scene.hub?.row(d.key)?.dto.agent ?? scene.hub?.history.first { $0.id == d.key }?.dto.harness, size: 22)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(d.title).font(.ah(.body)).foregroundStyle(theme.text).lineLimit(1)
-                                    Text(detail(d)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
-                                }
-                                Spacer()
-                                if target == d.key { Image(systemName: "checkmark").foregroundStyle(theme.mark) }
+                Group {
+                    if let outcome {
+                        Section {
+                            OutcomeRow(outcome: outcome)
+                            if case .uncertain = outcome, hostKeepsNotes {
+                                Button("Send It Again…", role: .destructive) { askResend = true }
+                                    .accessibilityIdentifier("note-send-again")
                             }
                         }
-                        .accessibilityAddTraits(target == d.key ? .isSelected : [])
-                        // At rest its line says nothing of how it stands: said aloud, as in the palettes.
-                        .accessibilityValue(scene.hub?.row(d.key).map { $0.word.said == nil ? "Idle" : "" } ?? "")
                     }
-                } header: {
-                    Text(insert ? "Which Session’s Box" : "Send To")
-                } footer: {
-                    Text(insert ? "The whole note goes into the box for you to edit and send. The note stays as it is." : "Sent as a message: in now if the agent is idle, queued if it’s working, resumed first if it ended. The note stays as it is.")
-                }
-                if !insert {
                     AhSection {
-                        Toggle("Send as a Markdown File", isOn: $asFile)
+                        let all = destinations
+                        if all.isEmpty {
+                            Text(insert ? "No sessions running. Start one from the note instead." : "No sessions to send to. Start one from the note instead.")
+                                .foregroundStyle(theme.muted)
+                        }
+                        ForEach(all, id: \.key) { d in
+                            Button { target = d.key; outcome = nil; record = nil } label: {
+                                HStack(spacing: 10) {
+                                    AgentMark(agent: scene.hub?.row(d.key)?.dto.agent ?? scene.hub?.history.first { $0.id == d.key }?.dto.harness, size: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(d.title).font(.ah(.body)).foregroundStyle(theme.text).lineLimit(1)
+                                        Text(detail(d)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if target == d.key { Image(systemName: "checkmark").foregroundStyle(theme.mark) }
+                                }
+                            }
+                            .accessibilityAddTraits(target == d.key ? .isSelected : [])
+                            // At rest its line says nothing of how it stands: said aloud, as in the palettes.
+                            .accessibilityValue(scene.hub?.row(d.key).map { $0.word.said == nil ? "Idle" : "" } ?? "")
+                        }
+                    } header: {
+                        Text(insert ? "Which Session’s Box" : "Send To")
                     } footer: {
-                        Text("The agent gets the note as an attached .md file instead of a message.")
+                        Text(insert ? "The whole note goes into the box for you to edit and send. The note stays as it is." : "Sent as a message: in now if the agent is idle, queued if it’s working, resumed first if it ended. The note stays as it is.")
+                    }
+                    if !insert {
+                        AhSection {
+                            Toggle("Send as a Markdown File", isOn: $asFile)
+                        } footer: {
+                            Text("The agent gets the note as an attached .md file instead of a message.")
+                        }
                     }
                 }
+                .ahRow()
             }
+            .ahFormGround()
             .navigationTitle(insert ? "Put in a Box" : "Send Note")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -305,7 +309,7 @@ struct NoteSaveFileSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AhForm {
                 AhSection("Where") {
                     let hosts = NoteProjects.hosts(scene)
                     if hosts.count > 1 {
@@ -458,37 +462,41 @@ struct NoteProjectSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                AhSection {
-                    row(title: "None", detail: "Listed with your other notes", chosen: current == nil) { choose(nil) }
-                } footer: {
-                    Text("A note filed under a Space shows with its sessions and starts new sessions there. Nothing is written into the folder.")
-                }
-                ForEach(NoteProjects.hosts(scene), id: \.self) { host in
-                    let isHub = host == scene.hub?.hostname
-                    let known = NoteProjects.known(scene, host: isHub ? nil : host)
-                    if !known.isEmpty {
-                        AhSection(host) {
-                            ForEach(known, id: \.self) { path in
-                                let project = NoteProject(origin: scene.accountOrigin, host: host, path: path)
-                                row(title: project.name, detail: path, chosen: current?.host == host && current?.path == path) { choose(project) }
+                Group {
+                    AhSection {
+                        row(title: "None", detail: "Listed with your other notes", chosen: current == nil) { choose(nil) }
+                    } footer: {
+                        Text("A note filed under a Space shows with its sessions and starts new sessions there. Nothing is written into the folder.")
+                    }
+                    ForEach(NoteProjects.hosts(scene), id: \.self) { host in
+                        let isHub = host == scene.hub?.hostname
+                        let known = NoteProjects.known(scene, host: isHub ? nil : host)
+                        if !known.isEmpty {
+                            AhSection(host) {
+                                ForEach(known, id: \.self) { path in
+                                    let project = NoteProject(origin: scene.accountOrigin, host: host, path: path)
+                                    row(title: project.name, detail: path, chosen: current?.host == host && current?.path == path) { choose(project) }
+                                }
                             }
                         }
                     }
-                }
-                if let current, !NoteProjects.known(scene, host: current.host == scene.hub?.hostname ? nil : current.host).contains(current.path) {
-                    AhSection("Now") {
-                        row(title: current.name, detail: "\(current.host) · \(current.path)", chosen: true) {}
+                    if let current, !NoteProjects.known(scene, host: current.host == scene.hub?.hostname ? nil : current.host).contains(current.path) {
+                        AhSection("Now") {
+                            row(title: current.name, detail: "\(current.host) · \(current.path)", chosen: true) {}
+                        }
+                    }
+                    AhSection("Another Folder") {
+                        TextField("/path/to/project", text: $custom)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.ah(.body).monospaced())
+                            .onSubmit(useCustom)
+                        Button("Use This Folder", action: useCustom).disabled(!custom.hasPrefix("/") && !custom.hasPrefix("~"))
                     }
                 }
-                AhSection("Another Folder") {
-                    TextField("/path/to/project", text: $custom)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.ah(.body).monospaced())
-                        .onSubmit(useCustom)
-                    Button("Use This Folder", action: useCustom).disabled(!custom.hasPrefix("/") && !custom.hasPrefix("~"))
-                }
+                .ahRow()
             }
+            .ahFormGround()
             .navigationTitle("Space")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { closeButton(scene) }

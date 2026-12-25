@@ -15,14 +15,18 @@ struct LineageSheet: View {
             Group {
                 if let lineage {
                     List {
-                        AhSection {
-                            ForEach(Self.ordered(lineage)) { node in
-                                row(node, in: lineage)
+                        Group {
+                            AhSection {
+                                ForEach(Self.ordered(lineage)) { node in
+                                    row(node, in: lineage)
+                                }
+                            } footer: {
+                                Text("Each conversation stays its own agent’s: a record handed over is a reconstruction, never the other agent’s memory.")
                             }
-                        } footer: {
-                            Text("Each conversation stays its own agent’s: a record handed over is a reconstruction, never the other agent’s memory.")
                         }
+                        .ahRow()
                     }
+                    .ahFormGround()
                 } else if let error {
                     EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t Read Its Lineage", message: error)
                 } else {
