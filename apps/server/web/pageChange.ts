@@ -125,8 +125,14 @@ export function aimedAt(target: Element): Element | null {
   return !given ? target : given.to === 'nobody' ? null : given.to;
 }
 
-/** A key that writes: not a shortcut, nor one a list or a button takes (arrows, Enter, Space). */
-export const writes = (e: KeyboardEvent) => ((e.key.length === 1 && e.key !== ' ') || e.key === 'Dead' || e.key === 'Process') && !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState('AltGraph'));
+/** What Space presses. On a link (a row in the list) it presses nothing. */
+const PRESSED_BY_SPACE = 'button, summary, select, input:is([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role^="menuitem"]';
+/** A key that writes: not a shortcut, nor one a list or a button takes (arrows, Enter, Space on a button). */
+export const writes = (e: KeyboardEvent) => ((e.key.length === 1 && (e.key !== ' ' || !document.activeElement?.matches(PRESSED_BY_SPACE))) || e.key === 'Dead' || e.key === 'Process') && !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState('AltGraph'));
+
+const HELD = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+/** Shift, Control and the like by itself: the start of a capital or a shortcut, nothing done yet. */
+export const onlyHeld = (e: KeyboardEvent) => HELD.has(e.key);
 
 let taker: (() => void) | null = null;
 /** A session opening puts its box in focus for the letter being typed, until it calls what's returned. */
@@ -143,7 +149,7 @@ export const steered = () => !!change?.steered;
 /** After every other listener: a letter something else took (a two-key shortcut's second) isn't writing. */
 function letter(e: KeyboardEvent) {
   if (!writes(e)) {
-    if (change?.end && !['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'].includes(e.key)) change.steered = true;
+    if (change?.end && !onlyHeld(e)) change.steered = true;
     return;
   }
   if (e.defaultPrevented) return;
