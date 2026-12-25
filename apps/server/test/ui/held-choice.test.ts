@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, startBed, windows } from '../fake-agents.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -32,7 +33,7 @@ before(async () => {
   }
   ah = await startBed({}, { AH_DIST: dist });
   for (const b of ['orbit-one', 'orbit-two', 'atlas-one', 'atlas-two']) execFileSync('git', ['-C', ah.project, 'branch', b]);
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
 });
 
 /** Each test starts with all four running and none pinned, whatever the one before it did. */
@@ -286,4 +287,37 @@ test('the branch picker: a row that comes under a still pointer as you type isnâ
   await until(async () => !(await under()).includes('atlas-one'), 3000, 'another row under it');
   await page.waitForTimeout(600);
   assert.equal(await on.textContent(), await branches.first().textContent(), 'the first that matches');
+});
+
+test('Start Chief: an agent of the most used is chosen once the host has said which there are, and then stays', { skip, timeout: 90_000 }, async () => {
+  await http(ah, 'POST', '/api/spaces', { body: { name: 'Harbour' } });
+  const page = await open();
+  // Five agents, three of them running; not one is there yet as the dialog opens.
+  let there = false;
+  let running = ['dune', 'claude', 'codex', 'codex'];
+  const now = async () => {
+    const s = (await http(ah, 'GET', '/api/state')).json();
+    const stand = s.presets.find((p: { id: string }) => p.id === 'claude');
+    const agents = ['able', 'baker', 'dune'].map((id) => ({ ...stand, id, name: id }));
+    s.presets = [...agents, ...s.presets].map((p) => (p.command ? { ...p, available: there } : p));
+    s.windows.filter((w: { agent: string | null }) => w.agent).forEach((w: { agent: string }, i: number) => (w.agent = running[i] ?? w.agent));
+    return s;
+  };
+  await page.route('**/api/state', async (r) => r.fulfill({ json: await now() }));
+  await page.route('**/api/events*', async (r) => r.fulfill({ contentType: 'text/event-stream', body: `retry: 300\nevent: state\ndata: ${JSON.stringify(await now())}\n\n` }));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Harbour', exact: true }).click();
+  await page.getByRole('button', { name: 'Harbour Space' }).click();
+  await page.getByRole('menuitem', { name: 'Start Chief of Staffâ€¦' }).click();
+  const agent = page.locator('dialog.space-dialog[open]').getByRole('combobox', { name: 'Agent' });
+  await agent.waitFor();
+  assert.equal(await agent.inputValue(), '');
+  there = true;
+  await until(async () => (await agent.inputValue()) !== '', 8000, 'the agents came');
+  assert.equal(await agent.inputValue(), 'dune', 'the first of the three running, not the first of all');
+  // The other two are the ones running now.
+  running = ['able', 'baker', 'claude', 'claude'];
+  await page.waitForTimeout(2500);
+  assert.equal(await agent.inputValue(), 'dune');
 });

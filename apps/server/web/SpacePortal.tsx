@@ -1184,10 +1184,11 @@ function StartChiefDialog({
   const [machine, setMachine] = useState('');
   const on = machines.find((m) => m.id === machine && m.kind !== 'local');
   const listed = catalogOf(state, on).filter((p) => p.available && !p.hidden && p.command);
-  // The most used as this opened: not another one as sessions come and go.
-  const [picked, setPresetId] = useState(() => frontAgents(listed, state.windows.map((w) => w.agent), {}, 3)[0]?.id ?? '');
+  // Of the most used here, once the machine has said what it can start: not another one as sessions come and go.
+  const [picked, setPresetId] = useState('');
   const presets = useKeepChosen(listed, picked, machine);
-  const presetId = presets.some((p) => p.id === picked) ? picked : (presets[0]?.id ?? '');
+  const presetId = presets.some((p) => p.id === picked) ? picked : (frontAgents(presets, state.windows.map((w) => w.agent), {}, 3)[0]?.id ?? '');
+  if (presetId && presetId !== picked) setPresetId(presetId);
   const here = spacePath ?? state.home;
   // Its folder on another machine: the project's there, by the same rules as New session.
   const [there, setThere] = useState<{ machine: string; cwd: string; create: boolean } | null>(null);
