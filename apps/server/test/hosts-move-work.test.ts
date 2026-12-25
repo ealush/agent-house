@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -274,6 +274,52 @@ test('ah here is killed once its work is packed: when it’s back nothing packed
     await until(async () => (await http(h.hub, 'GET', '/api/state')).json().executionHosts.find((x: any) => x.id === h.farId)?.online, 25_000, 'the other one is back');
     await asBefore(b, before, 'killed here');
     assert.ok(!existsSync(join(b.kept[0], 'kept')), 'it hasn’t moved: nothing to keep');
+  } finally {
+    await h.close();
+  }
+});
+
+test('the other machine can’t write any more, as it arrives or as it’s put in place: as if nobody had asked', { timeout: 200_000, skip: process.platform !== 'linux' }, async () => {
+  const b = await bed();
+  const { h, s, cwd } = b;
+  try {
+    // No file there gets larger than this from here on, for ah and the git it runs: as a disk that's full.
+    const most = (n: string) => execFileSync('prlimit', [`--pid=${h.far.proc.pid}`, `--fsize=${n}`]);
+    // Random bytes are as large packed; zeros are next to nothing until they're a file again.
+    for (const [what, bytes] of [['as it arrives', randomBytes(24_000_000)], ['as it’s put in place', Buffer.alloc(24_000_000)]] as const) {
+      writeFileSync(join(cwd, 'new', 'large.bin'), bytes);
+      const before = b.source();
+      most('16000000:unlimited');
+      const out = await until(async () => { const r = await move(h, s.uid, { acceptWarnings: true }); return r.json().code !== 'session_busy' && r; }, 60_000, 'at rest');
+      most('unlimited:unlimited');
+      assert.ok(out.status >= 400, `${what}: ${out.body}`);
+      assert.match(out.json().error, /^It wasn't moved: .*(ran out of room|no room left).* It runs where it was\.$/, `${what}: ${out.body}`);
+      assert.ok(!/large\.bin/.test(out.json().error), 'no file is named in what’s logged');
+      await asBefore(b, before, what);
+    }
+  } finally {
+    await h.close();
+  }
+});
+
+test('the connection is lost while its work is on the way: it runs on here, and what had arrived goes once it’s back', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd } = b;
+  try {
+    writeFileSync(join(cwd, 'new', 'large.bin'), randomBytes(200_000_000));
+    const before = b.source();
+    const staged = join(b.kept[1], 'migrations');
+    const asked = move(h, s.uid, { acceptWarnings: true });
+    const some = () => existsSync(staged) && readdirSync(staged).some((d) => readdirSync(join(staged, d)).some((f) => /work-files/.test(f) && (lstatSync(join(staged, d, f), { throwIfNoEntry: false })?.size ?? 0) > 1_000_000));
+    const end = Date.now() + 60_000;
+    while (!some() && Date.now() < end) await new Promise((r) => setTimeout(r, 1));
+    assert.ok(some(), 'part of it is there');
+    h.wire.cut();
+    const out = await asked;
+    assert.ok(out.status >= 500, out.body);
+    assert.match(out.json().error, /wasn't moved.*runs where it was/, out.body);
+    h.wire.mend();
+    await asBefore(b, before, 'cut off on the way');
   } finally {
     await h.close();
   }

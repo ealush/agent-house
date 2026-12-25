@@ -70,7 +70,7 @@ export function run(o: Run, ...args: string[]): Promise<Buffer> {
       p.kill('SIGKILL');
     });
     p.on('error', () => end(failed("didn't start")));
-    p.on('close', (code, signal) => end(enough || code === 0 || (code !== null && o.ok?.includes(code)) ? null : failed(signal ? `was stopped (${signal})` : `failed (${code})`)));
+    p.on('close', (code, signal) => end(enough || code === 0 || (code !== null && o.ok?.includes(code)) ? null : signal === 'SIGXFSZ' ? Object.assign(failed('had no room to write'), { code: 'EFBIG' }) : failed(signal ? `was stopped (${signal})` : `failed (${code})`)));
     p.stdin!.on('error', () => {});
     if (o.input !== undefined && typeof o.input === 'object' && 'file' in o.input) {
       createReadStream(o.input.file)
