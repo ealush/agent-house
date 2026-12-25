@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { http } from '../helpers.ts';
+import { asOlderHost } from './olderHost.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
@@ -107,16 +108,21 @@ test('the keyboard: Undo has the focus, waits while it does, and Enter puts it b
   await ctx.close();
 });
 
-test('a deleted task comes back by Undo, the same one in the same place', { skip, timeout: 60_000 }, async () => {
-  for (const title of ['One', 'Two', 'Three']) assert.ok((await http(host.ah, 'POST', '/api/fleet/tasks', { body: { title, space: 'Harbour', description: `About ${title}` } })).status < 300);
-  const was = await tasks();
-  const { ctx, page, errors } = await host.open(WIDE, 'inbox');
+/** Harbour's tasks, open. */
+async function atTasks(page: Page) {
   page.setDefaultTimeout(10_000);
   await page.locator('.title-pick').click();
   await page.getByRole('menuitemradio', { name: 'Harbour' }).click();
   await page.getByRole('button', { name: 'Harbour Space' }).click();
   await page.getByRole('menuitem', { name: 'Tasks' }).click();
-  const sheet = page.locator('dialog.space-tool-sheet[open]');
+  return page.locator('dialog.space-tool-sheet[open]');
+}
+
+test('a deleted task comes back by Undo, the same one in the same place', { skip, timeout: 60_000 }, async () => {
+  for (const title of ['One', 'Two', 'Three']) assert.ok((await http(host.ah, 'POST', '/api/fleet/tasks', { body: { title, space: 'Harbour', description: `About ${title}` } })).status < 300);
+  const was = await tasks();
+  const { ctx, page, errors } = await host.open(WIDE, 'inbox');
+  const sheet = await atTasks(page);
   const names = () => sheet.locator('.space-task-row .name').allInnerTexts();
   await sheet.locator('.space-task-row', { hasText: 'Two' }).waitFor();
   const order = await names();
@@ -130,6 +136,34 @@ test('a deleted task comes back by Undo, the same one in the same place', { skip
   await sheet.locator('.space-task-row', { hasText: 'Two' }).waitFor();
   assert.deepEqual(await names(), order);
   assert.deepEqual(await tasks(), was, 'every field, its id and times included');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('an older host, which cannot put it back: deleted as ever, and nothing offers Undo', { skip, timeout: 60_000 }, async () => {
+  await three();
+  await http(host.ah, 'POST', '/api/fleet/tasks', { body: { title: 'Older', space: 'Harbour' } });
+  const { ctx, page, errors } = await host.open(WIDE, 'inbox');
+  await asOlderHost(page, 'undoDelete');
+  const said: string[] = [];
+  await page.exposeFunction('heard', (text: string) => void said.push(text));
+  await page.addInitScript(() => new MutationObserver(() => document.querySelectorAll('.toast, [data-announce]').forEach((e) => e.textContent && (window as any).heard(e.textContent))).observe(document, { subtree: true, childList: true, characterData: true }));
+  await page.reload();
+  const sheet = await atTasks(page);
+  await sheet.getByRole('button', { name: 'Older: To do' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await sheet.locator('.space-task-row', { hasText: 'Older' }).waitFor({ state: 'detached' });
+  await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}/2`);
+  await page.reload();
+  await page.getByRole('button', { name: /open finding/ }).click();
+  const row = page.locator('.finding', { hasText: 'Second' });
+  await row.locator('.finding-title').click();
+  await row.getByRole('button', { name: 'Remove', exact: true }).click();
+  await row.waitFor({ state: 'detached' });
+  await page.waitForTimeout(500);
+  assert.deepEqual(said.filter((t) => /undo|deleted|removed/i.test(t)), []);
+  assert.deepEqual((await findings()).map((f) => f.title), ['First', 'Third']);
+  assert.ok(!(await tasks()).some((t) => t.title === 'Older'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });

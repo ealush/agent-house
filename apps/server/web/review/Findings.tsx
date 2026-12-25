@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Finding, Layer, ReviewApi, Verdict } from '../reviewApi.ts';
 import { askText, offerUndo, showError } from '../ask.tsx';
 import { age } from '../agents.ts';
@@ -30,6 +30,9 @@ function standing(f: Finding, verdict?: Verdict['items'][number]): { word: strin
   return null;
 }
 
+/** Whether the host Review reads from can put a deleted finding back: ReviewPage says. */
+export const FindingUndo = createContext(false);
+
 /** One finding as a card: severity, where it stands, what, where; tap the title for the why and what you can do. */
 export function FindingRow({
   f,
@@ -58,6 +61,7 @@ export function FindingRow({
   /** Open the diff at its line. */
   onShowLocation?: (f: Finding) => void;
 }) {
+  const undoes = useContext(FindingUndo);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   // Editing its words: the first line is the title, the rest the body, as when you add one.
@@ -82,7 +86,7 @@ export function FindingRow({
     try {
       await api.deleteFinding(stackId, f.id);
       onChanged();
-      offerUndo('Finding removed', () => api.restoreFinding(stackId, f.id).then(onChanged));
+      if (undoes) offerUndo('Finding removed', () => api.restoreFinding(stackId, f.id).then(onChanged));
     } catch (e) {
       showError(e, "Couldn't remove the finding");
     } finally {

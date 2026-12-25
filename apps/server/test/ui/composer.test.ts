@@ -10,6 +10,7 @@ import { chromium, webkit, devices, type Browser, type BrowserContextOptions, ty
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { asOlderHost } from './olderHost.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -257,32 +258,6 @@ const received = async (said: string) => {
 // Counted between the two, it can read one short for a moment (taken off the queue, not yet typed): wait for a count.
 const hostHas = async (said: string) => (await received(said)) + ((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>).filter((q) => q.text === said).length;
 
-/** The page as an older host (or a peer through one) has it: no `sendId` among its features. */
-async function asOlderHost(page: import('playwright-core').Page) {
-  await page.addInitScript(() => {
-    const strip = (data: string) => {
-      try {
-        const state = JSON.parse(data);
-        if (state?.features) delete state.features.sendId;
-        return JSON.stringify(state);
-      } catch {
-        return data;
-      }
-    };
-    const add = EventSource.prototype.addEventListener;
-    EventSource.prototype.addEventListener = function (type: string, listener: any, options?: any) {
-      if (type !== 'state' && type !== 'patch') return add.call(this, type, listener, options);
-      return add.call(this, type, (e: MessageEvent) => listener(new MessageEvent(e.type, { data: strip(e.data) })), options);
-    } as typeof add;
-  });
-  await page.route('**/api/state', async (route) => {
-    const res = await route.fetch();
-    const state = await res.json();
-    if (state?.features) delete state.features.sendId;
-    await route.fulfill({ response: res, json: state });
-  });
-}
-
 /** Sends `said` from the box; the first request (only) meets `first`, the rest go through. Returns each request's body. */
 async function sendWithFirst(page: import('playwright-core').Page, composer: import('playwright-core').Locator, input: import('playwright-core').Locator, said: string, first: (route: import('playwright-core').Route) => Promise<void>) {
   const bodies: Array<{ id?: string; text: string }> = [];
@@ -362,7 +337,7 @@ test('desktop: the same words said a moment ago are no proof a lost send arrived
 });
 
 test('desktop, an older host (no sendId): a lost answer is read off its conversation, a turn after the send', { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', asOlderHost);
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', (p) => asOlderHost(p, 'sendId'));
   const said = `Older host, answer lost ${Date.now()}`;
   const bodies = await sendWithFirst(page, composer, input, said, lostAnswer);
   await until(async () => (await hostHas(said)) > 0, 20_000, 'the host has it');
@@ -378,7 +353,7 @@ test('desktop, an older host (no sendId): a lost answer is read off its conversa
 });
 
 test('desktop, an older host: the same words said a moment ago are no proof; the send comes back to the box', { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', asOlderHost);
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', (p) => asOlderHost(p, 'sendId'));
   const said = `Older host, yes ${Date.now()}`;
   await input.fill(said);
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
@@ -1350,7 +1325,7 @@ test("desktop: New session's first message that couldn't go waits in the new ses
 test('desktop, an older host: a queued send whose answer was lost is found in its queue, and queued once', { skip, timeout: 60_000 }, async () => {
   // After the queue test above, the fixture works for good: what's sent now is queued.
   const queue = async () => (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>;
-  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', asOlderHost);
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', (p) => asOlderHost(p, 'sendId'));
   const said = `Older host, queued ${Date.now()}`;
   const bodies = await sendWithFirst(page, composer, input, said, lostAnswer);
   await until(async () => (await queue()).some((q) => q.text === said), 20_000, 'queued on the host');
