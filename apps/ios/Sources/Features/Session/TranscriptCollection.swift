@@ -97,11 +97,24 @@ struct TranscriptContent: Equatable {
 /// and how it asks for one.
 @MainActor @Observable
 final class TranscriptScroll {
-    var atBottom = true
-    var unseen = false
+    private(set) var atBottom = true
+    private(set) var unseen = false
     /// A pending Ask exists at the end of the transcript and is currently scrolled out of view.
-    var askOffscreen = false
-    var loadingOlder = false
+    private(set) var askOffscreen = false
+    private(set) var loadingOlder = false
+    /// These four as last told, for the transcript itself: it tells them from its layout, where nothing observed
+    /// is read. UIKit lays a view out again when what its layout read changes, so it did that to itself.
+    @ObservationIgnored private(set) var told = Told()
+    struct Told { var atBottom = true, unseen = false, askOffscreen = false, loadingOlder = false }
+
+    func tell(_ change: (inout Told) -> Void) {
+        let was = told
+        change(&told)
+        if told.atBottom != was.atBottom { atBottom = told.atBottom }
+        if told.unseen != was.unseen { unseen = told.unseen }
+        if told.askOffscreen != was.askOffscreen { askOffscreen = told.askOffscreen }
+        if told.loadingOlder != was.loadingOlder { loadingOlder = told.loadingOlder }
+    }
     /// Reading message by message from the keyboard: the transcript holds its focus.
     var browsing = false
     /// The message a link, search hit, or rail jump opened, marked for a moment.
@@ -351,6 +364,8 @@ private final class TranscriptCollectionView: UICollectionView {
     override var isTracking: Bool { finger.map { $0 != .gone } ?? super.isTracking }
     override var isDragging: Bool { finger.map { $0 != .resting } ?? super.isDragging }
     override var isDecelerating: Bool { finger.map { $0 == .gone } ?? super.isDecelerating }
+    /// How often it has laid out.
+    private(set) var passes = 0
     #endif
 
     override func layoutSubviews() {
@@ -375,6 +390,9 @@ private final class TranscriptCollectionView: UICollectionView {
     }
 
     private func lay() {
+        #if DEBUG
+        passes += 1
+        #endif
         laying = true
         super.layoutSubviews()
         laying = false
@@ -816,7 +834,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         }
         applying = false
         // Scrolled back, more at the end is news (the transcript first arriving isn't).
-        if anchor != .end, more, !old.blocks.isEmpty { scroll.unseen = true }
+        if anchor != .end, more, !old.blocks.isEmpty { scroll.tell { $0.unseen = true } }
         // What you send is what you look at next.
         if new.outgoing.count > old.outgoing.count {
             returning = nil
@@ -1044,10 +1062,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// is saved only then: what watches the place (the rail) needn't draw again at every step.
     private func publish(resting: Bool = false) {
         let atEnd = atEnd
-        if scroll.atBottom != atEnd { scroll.atBottom = atEnd }
-        if atEnd, scroll.unseen { scroll.unseen = false }
         let offscreen = isAskOffscreen()
-        if scroll.askOffscreen != offscreen { scroll.askOffscreen = offscreen }
+        scroll.tell {
+            $0.atBottom = atEnd
+            if atEnd { $0.unseen = false }
+            $0.askOffscreen = offscreen
+        }
         // The restoration anchor: the block at the top of the screen, or none at the newest. Not
         // before the last one is back: the end, where the view waits for it, isn't where you were.
         guard returning == nil else { return }
@@ -1055,9 +1075,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         if !openedAtEnd, case .row(.block(let id), let fromTop) = anchor, let seq = blocksByID[id]?.block.seq {
             saved = .init(seq: seq, offset: fromTop.rounded())
         }
-        let was = scene.scrollAnchors[session.key]
-        if !resting, was?.seq == saved.seq, collectionView.isTracking || collectionView.isDecelerating { return }
-        if was != saved { scene.scrollAnchors[session.key] = saved }
+        scene.keepScroll(saved, for: session.key, resting: resting || !(collectionView.isTracking || collectionView.isDecelerating))
     }
 
     /// Back to where you were, once its message is in: read from the host page by page when it's
@@ -1099,8 +1117,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     func toEnd(animated: Bool) {
         returning = nil
         anchor = .end
-        scroll.unseen = false
-        scroll.askOffscreen = false
+        scroll.tell { $0.unseen = false; $0.askOffscreen = false }
         go(animated: animated)
     }
 
@@ -1116,7 +1133,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     /// Jumps directly to the active Ask row; safely no-ops if the Ask was resolved right before tap.
     func toAsk(animated: Bool) {
-        scroll.askOffscreen = false
+        scroll.tell { $0.askOffscreen = false }
         guard content.ask else { return }
         returning = nil
         if let frame = frame(of: .ask), frame.height > placement.room - Self.slack {
@@ -1222,11 +1239,11 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     // MARK: Older pages
 
     private func loadOlder(run: Int = 0) {
-        guard content.hasOlder, !scroll.loadingOlder else { return }
-        scroll.loadingOlder = true
+        guard content.hasOlder, !scroll.told.loadingOlder else { return }
+        scroll.tell { $0.loadingOlder = true }
         Task {
             let more = await session.loadOlder()
-            scroll.loadingOlder = false
+            scroll.tell { $0.loadingOlder = false }
             // Still near the top: a long turn's steps fold into a line, so a page may not take
             // you away from it. A few, so a page that didn't lay out can't read in everything.
             if more, nearTop, run < 3 { loadOlder(run: run + 1) }
@@ -2279,6 +2296,9 @@ extension TranscriptController {
     /// A finger on the transcript, for tests: at rest, moving it, or let go with the fling still running.
     enum Finger { case resting, dragging, gone }
     func hold(_ finger: Finger?) { collectionView.finger = finger }
+
+    /// How often the list has laid out, for tests.
+    var layouts: Int { collectionView.passes }
 
     /// What a tap on a row's fold does, for tests: it says it will, then draws at another height.
     func resize(row: Int, to height: CGFloat) {

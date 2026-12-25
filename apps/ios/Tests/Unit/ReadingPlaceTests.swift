@@ -25,7 +25,13 @@ private func said(_ seq: Int, paragraphs: Int) -> FeedBlock {
 struct Reader {
     let session: SessionModel
     let scene: SceneModel
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    /// In the app's own scene where it's there, so UIKit lays it out by itself, once a frame.
+    let window: UIWindow = {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+        return window
+    }()
     let blocks: [FeedBlock]
 
     init(_ blocks: [FeedBlock]) throws {
@@ -234,6 +240,46 @@ func aPageGoingInAboveMovesNothing(_ moment: PageIn, _ seam: Seam) async throws 
         #expect(abs(laid - was) < 1 && jumps.isEmpty, "seam \(Int(up)) down, held \(held): was at \(Int(was)), \(Int(laid)) with the page in, then jumps \(jumps); \(controller.diagnostics.map { "\($0)" } ?? "")")
         #expect(!controller.scroll.unseen, "seam \(Int(up)) down: an older page isn't news")
     }
+}
+
+/// Where you are is told from the list's own layout, to the views around it (the rail, the way down), and nothing
+/// is read there that is told: UIKit lays a view out again when something its layout read changes, so the list
+/// laid itself out once more for every place it told.
+@MainActor
+@Test func tellingWhereYouAreLaysNothingOut() async throws {
+    let reader = try Reader((1...30).map { said($0, paragraphs: 3) })
+    let controller = try await reader.open(), list = try reader.view(controller)
+    // Up a few messages and let go. Each step in a turn of its own, as frames are: past several messages in one,
+    // UIKit called it a loop and stopped following what the layout read.
+    func step(_ by: CGFloat) async throws {
+        list.contentOffset.y -= by
+        list.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    controller.hold(.gone)
+    for _ in 0..<20 { try await step(80) }
+    // And a little on, past no message: on the way, that isn't told.
+    var rail = reader.scene.scrollAnchors["s"]
+    repeat {
+        rail = reader.scene.scrollAnchors["s"]
+        try await step(5)
+    } while reader.scene.scrollAnchors["s"] != rail
+    try await reader.settle()
+    let laid = controller.layouts
+    #expect(rail?.seq != nil && !controller.scroll.atBottom)
+    // At rest: how far into the message you are is told, and nothing moved.
+    controller.hold(nil)
+    controller.scrollViewDidEndDecelerating(list)
+    #expect(reader.scene.scrollAnchors["s"] != rail)
+    list.layoutIfNeeded()
+    #expect(controller.layouts == laid, "coming to rest laid it out again")
+    // The list beside this one tells its own place.
+    reader.scene.scrollAnchors["another"] = .init(seq: 1, offset: 0)
+    list.layoutIfNeeded()
+    #expect(controller.layouts == laid, "another session's place laid it out again")
+    controller.scroll.tell { $0.unseen = true }
+    list.layoutIfNeeded()
+    #expect(controller.scroll.unseen && controller.layouts == laid, "news below laid it out again")
 }
 
 /// A turn with a thought that folds, long once it's open.
