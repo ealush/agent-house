@@ -59,7 +59,7 @@ const words = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and 
 
 export function StackMergeDialog({
   api,
-  stack,
+  stack: now,
   onClose,
   onMerged,
   onRefused,
@@ -76,8 +76,12 @@ export function StackMergeDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
+  // While it merges, the stack you said yes to: the merge marks and lands its layers one after another,
+  // and the list under *Merging…* isn't to turn into another question.
+  const [confirmed, setConfirmed] = useState<Stack | null>(null);
+  const stack = confirmed ?? now;
+  const busy = !!confirmed;
   const [method, setMethod] = useState<Method>(stack.mergeMethod);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** What was confirmed when the host said the stack had changed: what's new since is marked in the list. */
   const [refused, setRefused] = useState<number[] | null>(null);
@@ -120,7 +124,7 @@ export function StackMergeDialog({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!plan.upTo) return;
-    setBusy(true);
+    setConfirmed(stack);
     setError(null);
     setPartly(null);
     try {
@@ -131,7 +135,7 @@ export function StackMergeDialog({
         // The list under it is what's left, which can be asked for again from here.
         await onRefused().catch(() => {});
         setRefused(null);
-        setBusy(false);
+        setConfirmed(null);
         return;
       }
       const landed = out.merged.length === 1 ? name(out.merged[0]) : `${out.merged.length} layers`;
@@ -149,7 +153,7 @@ export function StackMergeDialog({
       await onRefused().catch(() => {});
       setRefused(changed ? plan.lands.map((l) => l.pr) : null);
       setError(changed ? `Nothing merged: ${why}. This is the stack as it is now. Check it, then merge again.` : why);
-      setBusy(false);
+      setConfirmed(null);
     }
   }
 
