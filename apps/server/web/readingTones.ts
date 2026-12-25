@@ -9,6 +9,9 @@ const DESKTOP = { code: PLAIN, hint: (vars: Record<string, string>) => vars['--f
 /** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge. */
 const ASK = { light: 1.13, dark: 1.21, band: 1.15, edge: 3 };
 
+/** The queue's card: so much of the text's colour and then of the accent over the conversation's ground, and of the accent again under its marks and Send now, at rest and pointed at. */
+const QUEUE = { off: 0.02, light: 0.06, dark: 0.04, tint: 0.12, over: 0.18 };
+
 /** The least a link's words, and grey ones, differ from what they lie on. */
 const LINK = 4.5;
 /** On the raised tone a link goes at most this far toward the text's colour, in percent: further, it no longer looks like a link (the app's cap too). */
@@ -154,6 +157,26 @@ function request(vars: Record<string, string>, dark: boolean): Record<string, st
   };
 }
 
+/**
+ * The queue's card (`--queue`) on what a conversation stands on: warmed with the accent, more of it in light, where a
+ * tint of it is fainter. Its marks, numbers and Send now are the accent on a tint of itself (`-tint`, pointed at
+ * `-tint-over`), and those (`-ink`), its grey words and its red ones read on it.
+ */
+function queue(vars: Record<string, string>, ground: string, dark: boolean): Record<string, string> {
+  const { '--text': ink, '--accent': accent } = vars;
+  const warmed = mix(mix(ground, ink, QUEUE.off), accent, QUEUE[dark ? 'dark' : 'light']);
+  const card = reach(warmed, ground, accent, PLAIN);
+  const [tint, over] = [mix(card, accent, QUEUE.tint), mix(card, accent, QUEUE.over)];
+  return {
+    '--queue': card,
+    '--queue-tint': tint,
+    '--queue-tint-over': over,
+    '--queue-ink': linkTone(vars, over),
+    '--queue-muted': greyTone(vars, '--muted', [card]),
+    '--queue-danger': reach(vars['--danger'], card, dark ? '#ffffff' : '#000000', LINK, vars['--danger']),
+  };
+}
+
 const named = (prefix: string, set: Record<string, string>) => Object.fromEntries(Object.entries(set).map(([name, tone]) => [`--${prefix}-${name}`, tone]));
 
 /**
@@ -190,6 +213,7 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
     ...named('read', tones(vars, surface, [bg, surface], DESKTOP, dark)),
     ...named('phone', tones(vars, ground, [bg, ground], PHONE, dark)),
     ...asks,
+    ...queue(vars, ground, dark),
     ...signTones(vars, '--done', asks['--ask'], dark),
     ...signTones(vars, '--danger', asks['--ask'], dark),
   };
