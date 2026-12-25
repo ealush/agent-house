@@ -1172,6 +1172,15 @@ export function cleanTitle(raw: string): string {
   return raw.trim();
 }
 
+/** Put away while a scan ran, which may have found it still there. */
+const putAway = new Set<string>();
+
+/** That file was put away or deleted by ah: listed no more, without waiting for the next scan. */
+export function forgetTranscript(file: string): void {
+  if (last) last = { ...last, value: last.value.filter((t) => t.file !== file) };
+  if (running) putAway.add(file);
+}
+
 /** All discoverable transcripts, newest first. Rescans at most every `maxAgeMs`. */
 export async function discover(maxAgeMs = 15_000): Promise<Transcript[]> {
   if (last && Date.now() - last.at < maxAgeMs) return last.value;
@@ -1179,11 +1188,12 @@ export async function discover(maxAgeMs = 15_000): Promise<Transcript[]> {
     .then((lists) => {
       const value = lists
         .flat()
+        .filter((t) => !putAway.has(t.file))
         .map((t) => ({ ...t, title: cleanTitle(t.title) }))
         .sort((a, b) => b.updatedAt - a.updatedAt);
       last = { at: Date.now(), value };
       return value;
     })
-    .finally(() => (running = null));
+    .finally(() => ((running = null), putAway.clear()));
   return running;
 }

@@ -115,7 +115,7 @@ import { Conformance } from './conformance.ts';
 import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
 import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
-import { discover } from './discovery.ts';
+import { discover, forgetTranscript } from './discovery.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
 import { holdState } from './stateLock.ts';
 
@@ -805,6 +805,7 @@ const migrations = new MigrationService(getDb(), {
   isLive: (uid) => !!core.registry.get(uid) && (core.registry.get(uid)!.lifecycle === 'live' || core.registry.get(uid)!.lifecycle === 'starting'),
   rules: () => config.migration.pathMap,
   copied: (file) => void usage.copied(file).catch(() => {}),
+  gone: forgetTranscript,
   roots: () => [...new Set((joined ? joined.roots : [...config.projectRoots, ...config.files.roots]).map(expandHome))],
   changed: () => sessions.changed(),
 });
@@ -1006,6 +1007,8 @@ const joinedEnd: End = {
     await moveEnd.leave(uid, harness, harnessId, copy);
     core.registry.remove(uid);
     core.moved(uid);
+    // It starts on the other machine on this answer: by then, no page here still lists it.
+    await core.tick().catch((err) => console.warn(`${uid} left, and the lists here haven't caught up yet:`, (err as Error).message));
   },
 };
 const launchMeta = (l: { mode?: string; model?: string; effort?: string }) => Object.fromEntries((['mode', 'model', 'effort'] as const).flatMap((k) => (l[k] ? [[`ah.launch.${k}`, l[k]]] : [])));
