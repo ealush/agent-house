@@ -82,7 +82,8 @@ struct APIClient: Sendable {
         return String(header.dropFirst("Bearer ".count))
     }
 
-    func send(_ request: URLRequest, fromFile file: URL? = nil, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Data {
+    /// `tellsNeverSent`: one that never left throws `NeverSent`, not the plain error.
+    func send(_ request: URLRequest, fromFile file: URL? = nil, tellsNeverSent: Bool = false, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Data {
         let started = ContinuousClock.now
         var status: Int?
         do {
@@ -104,8 +105,10 @@ struct APIClient: Sendable {
             ClientLog.shared.request(request, status: status, started: started, error: nil)
             return data
         } catch {
+            let never = tellsNeverSent ? NeverSent(error) : nil
             let error = APIError.wrap(error)
             ClientLog.shared.request(request, status: status, started: started, error: error)
+            if let never { throw never }
             throw error
         }
     }
@@ -240,9 +243,14 @@ struct APIClient: Sendable {
     func restoreSession(_ uid: String) async throws { let _: JSONValue = try await call("POST", "\(s(uid))/restore") }
     func forkInfo(_ ref: String) async throws -> ForkInfo { try await call("GET", "\(s(ref))/fork-info") }
     func fork(_ ref: String, _ body: ForkRequest) async throws -> ForkResult { try await call("POST", "\(s(ref))/fork", json: body) }
-    func send(_ ref: String, text: String, enter: Bool = true) async throws -> SendResult {
+    /// `id`: this message's name. Asked again with it, a host with `sendId` answers and types nothing twice; an older one
+    /// doesn't read it. Every message has one: who may ask again keeps it (`MessageID`, `UnsentWords.id`).
+    func send(_ ref: String, text: String, enter: Bool = true, id: String = MessageID.new()) async throws -> SendResult {
         do {
-            let result: SendResult = try await call("POST", "\(s(ref))/send", json: SendBody(text: text, enter: enter))
+            let request = await request("POST", "\(s(ref))/send", body: try JSONEncoder().encode(SendBody(text: text, enter: enter, id: id)))
+            let data = try await send(request, tellsNeverSent: true)
+            let result: SendResult
+            do { result = try JSONDecoder().decode(SendResult.self, from: data) } catch { throw APIError.decoding(String(describing: error)) }
             ClientLog.shared.sent(ref: ref, text: text, enter: enter, outcome: result.outcome.rawValue, extra: ["host": .string(scope ?? "local"), "queued": .number(Double(result.queued))])
             return result
         } catch {
@@ -732,7 +740,7 @@ struct PreviewCookie: Codable, Equatable, Sendable {
 
 // MARK: - Request bodies
 
-private struct SendBody: Encodable { let text: String; let enter: Bool }
+private struct SendBody: Encodable { let text: String; let enter: Bool; let id: String }
 private struct AllQuestions: Encodable { let answers: [QuestionAnswer]; let prompt: String? }
 private struct CurrentQuestion: Encodable {
     struct Current: Encodable { let question: String; let answer: QuestionAnswer }
@@ -767,4 +775,22 @@ struct AnyEncodable: Encodable {
     private let encodeValue: (any Encoder) throws -> Void
     init(_ value: any Encodable) { encodeValue = { try value.encode(to: $0) } }
     func encode(to encoder: any Encoder) throws { try encodeValue(encoder) }
+}
+
+/// The id of a message written in a field that keeps it until it's gone (a sheet's, a comment's): the same words to the
+/// same session, sent again, are the same message.
+struct MessageID: Sendable {
+    private var last: (ref: String, text: String, id: String)?
+
+    static func new() -> String { UUID().uuidString.lowercased() }
+
+    mutating func of(_ text: String, to ref: String) -> String {
+        if let last, last.ref == ref, last.text == text { return last.id }
+        let id = Self.new()
+        last = (ref, text, id)
+        return id
+    }
+
+    /// It went: the same words again are another message.
+    mutating func gone() { last = nil }
 }

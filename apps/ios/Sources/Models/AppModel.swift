@@ -266,7 +266,7 @@ struct AppServices: Sendable {
 final class AppModel {
     let services: AppServices
     private(set) var accounts: [AccountSession] = []
-    let outbox = Outbox()
+    let outbox: Outbox
     /// Every scratchpad on this device, for every window (`NotesModel`).
     let notes: NotesModel
     var preferences: DevicePreferences {
@@ -327,6 +327,7 @@ final class AppModel {
         keyBindings = services.preferences.keyBindings()
         let saved = (try? services.accounts.all()) ?? []
         accounts = saved.map { AccountSession(account: $0, credential: try? services.vault.credential(origin: $0.origin), services: services) }
+        outbox = Outbox(unsent: UnsentStore(UnsentRepository(database: services.database)))
         notes = NotesModel(repository: NoteRepository(database: services.database), outbox: outbox)
         notes.host = { [weak self] origin in
             guard let account = self?.account(origin: origin), account.origin == origin, account.status == .signedIn else { return nil }

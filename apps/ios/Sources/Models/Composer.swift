@@ -36,7 +36,14 @@ final class Outbox {
         /// Held by the host (its queue item's id) only until a just-started agent is up: it's
         /// sent as far as you're concerned, and goes in on its own.
         var heldAs: String?
+        /// The id it's sent under (`UnsentWords.id`).
+        var message: String?
     }
+
+    /// The words this device's boxes have that their hosts don't, messages that couldn't go among them.
+    let unsent: UnsentStore
+
+    init(unsent: UnsentStore? = nil) { self.unsent = unsent ?? UnsentStore() }
 
     private(set) var items: [Item] = []
     private var nextID = 0
@@ -56,9 +63,9 @@ final class Outbox {
     /// switched away from mid-upload was suspended, failed, and its tile went.
     var keepUploading: (@MainActor (String) -> (@MainActor () -> Void))?
 
-    func add(key: String, text: String, state: Item.State, waitingOn: [Int] = []) -> Int {
+    func add(key: String, text: String, state: Item.State, waitingOn: [Int] = [], message: String? = nil, at: Double? = nil) -> Int {
         nextID += 1
-        items.append(Item(id: nextID, key: key, text: text, at: now(), state: state, waitingOn: waitingOn))
+        items.append(Item(id: nextID, key: key, text: text, at: at ?? now(), state: state, waitingOn: waitingOn, message: message))
         return nextID
     }
 
@@ -83,20 +90,6 @@ final class Outbox {
 
     func endUpload(_ upload: Int) { uploads[upload] = nil }
 
-    /// A message that couldn't go after its box was gone: back into the session's next box.
-    private var returned: [String: (text: String, reason: String)] = [:]
-
-    func returnToBox(key: String, text: String, reason: String) {
-        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty else { return }
-        returned[key] = (text, reason)
-    }
-
-    func takeReturned(_ key: String) -> (text: String, reason: String)? {
-        defer { returned[key] = nil }
-        return returned[key]
-    }
-
     /// How far a message's uploads have got together, or nil when it waits on none.
     func progress(_ item: Item) -> Double? {
         guard !item.waitingOn.isEmpty else { return nil }
@@ -110,6 +103,52 @@ final class Outbox {
         items[i].confirmedAt = confirmedAt
         items[i].heldAs = heldAs
         items[i].queueID = queueID
+    }
+
+    /// The host says it has it. Kept until it's seen there: one that ends just after saying so may not have written it down.
+    func took(_ message: UnsentWords, _ result: SendResult, shell: Bool, api: APIClient, uid: String) {
+        // What no conversation shows as it was sent (a command, a picture's path, a shell's line): typed in, it's there.
+        let shows = !shell && message.files.isEmpty && !message.text.hasPrefix("/")
+        guard result.outcome == .queued || shows else {
+            unsent.remove([message.id])
+            return
+        }
+        var message = message
+        message.answered = true
+        unsent.put(message, owner: self)
+        Task { [unsent, seenAfter] in
+            try? await Task.sleep(for: seenAfter)
+            guard await ComposerModel.landed(message.text, id: message.id, since: message.at, api: api, uid: uid) != nil else { return }
+            unsent.remove([message.id])
+        }
+    }
+
+    /// How long after its answer a message is looked for: past what a host needs to write it down.
+    @ObservationIgnored var seenAfter: Duration = .seconds(1)
+
+    /// Sends a message written outside a box (an alert's reply, a shortcut, a new session's first). Kept as a box's is, and
+    /// over its session's box if it doesn't go. `keeps` false: an answer to what's asked now, and to nothing else.
+    func send(_ text: String, key: String, uid: String, api: APIClient, keeps: Bool = true) async throws -> SendResult {
+        guard keeps else { return try await api.send(uid, text: text) }
+        var message = UnsentWords(id: MessageID.new(), origin: api.origin.absoluteString, key: key, kind: .sending)
+        message.words = text
+        message.text = text
+        message.place = api.scope
+        message.asked = true
+        unsent.put(message, owner: self)
+        await unsent.written()
+        do {
+            let result = try await api.send(uid, text: text, id: message.id)
+            took(message, result, shell: false, api: api, uid: uid)
+            return result
+        } catch {
+            message.kind = .failed
+            message.asked = ComposerModel.mayHaveArrived(error, before: false)
+            message.reason = APIError.wrap(error).message
+            unsent.put(message)
+            await unsent.written()
+            throw error
+        }
     }
 
     func remove(_ ids: [Int]) {
@@ -156,6 +195,8 @@ final class Outbox {
     /// paste wrapped and kept whole, a picture as a placeholder), and the bubble stayed beside
     /// its own turn, the message drawn twice, for the half minute. Oldest bubble first.
     func retireSent(key: String, userTurns: [(at: Double, text: String)]) {
+        var shown: [String] = []
+        defer { if !shown.isEmpty { unsent.remove(shown) } }
         let t = now()
         let mine = items.filter { $0.key == key && ($0.state == .sent || $0.state == .sending) }.sorted { $0.at < $1.at }
         var done = Set<Int>()
@@ -168,6 +209,7 @@ final class Outbox {
             if let i = userTurns.indices.first(where: { !answered.contains($0) && (userTurns[$0].at == 0 || userTurns[$0].at >= item.at - 10) && Outbox.sameText(userTurns[$0].text, item.text) }) {
                 answered.insert(i)
                 done.insert(item.id)
+                if let message = item.message, unsent[message]?.answered == true { shown.append(message) }
             }
         }
         // By order, only for a turn after it was sent (a couple of seconds' clock between the
@@ -201,7 +243,8 @@ final class Outbox {
 
 /// Keeps a composer's unsent text on the host (`apps/server/web/useDraftSync.ts`), so a message
 /// started on one device is on the next. The host's copy only fills a box nobody typed in
-/// since the last sync: what's typed here always wins.
+/// since the last sync: what's typed here wins. When both have words the other hasn't seen, the
+/// newer is in the box and the other is set aside, never lost.
 @MainActor
 @Observable
 final class DraftSync {
@@ -209,9 +252,22 @@ final class DraftSync {
     let uid: String
     private let debounce: Duration
     /// The text last saved to or loaded from the host.
-    private var synced = ""
+    private(set) var synced = ""
+    /// The last text a save set out with, until the host says it has it: it may, and is then this box's own, older.
+    private(set) var tried: String?
     /// Typed and not on the host yet, a save that failed included.
     private var pending: String?
+    /// When it was typed.
+    private var editedAt = Date().timeIntervalSince1970
+    /// The host wasn't there for a while (a save failed, the app was ended): another device may have written meanwhile, so
+    /// what it has is read before it's written over.
+    private var unsure = false
+    /// What it has of the box changed (`synced`, `tried`): the box writes that down.
+    @ObservationIgnored var changed: @MainActor () -> Void = {}
+    /// Another device's draft gives way to this box's words, or (nil) this box's words to it: keep it, on disk when this returns.
+    @ObservationIgnored var setAside: @MainActor (Draft?) async -> Void = { _ in }
+    /// The caret is in the box: nothing in it is swapped under it, and newer words from elsewhere are set aside instead.
+    @ObservationIgnored var hasCaret = false
     /// The chips that go with it (`draftParts`).
     private var pendingParts: [DraftPart]?
     /// The chips of the draft last taken from the host, for the box to put back over its words.
@@ -231,14 +287,72 @@ final class DraftSync {
         self.debounce = debounce
     }
 
+    /// As the box was when it was last written down.
+    func resume(_ text: String, parts: [DraftPart]?, synced: String, tried: String?, at: Double) {
+        self.synced = synced
+        self.tried = tried
+        guard text != synced else { return }
+        pending = text
+        pendingParts = parts
+        editedAt = at
+        unsure = true
+    }
+
+    /// The host has `text` as this box's draft.
+    func has(_ text: String) -> Bool { pending == nil && text == synced }
+
     /// On open and on returning to the foreground. Returns the text to show, or nil to keep the box as is.
     func pull(current here: String) async -> String? {
-        // What didn't save goes first: the host's copy is older than what's in the box.
-        if pending != nil { await flush() }
+        if pending != nil { return await meet(here: here) }
         // A failed read changes nothing; no draft at all (sent or cleared elsewhere) is adopted as "".
-        let result: Result<Draft?, any Error> = await { do { return .success(try await api.draft(uid)) } catch { return .failure(error) } }()
-        guard case .success(let draft) = result else { return nil }
+        guard case .success(let draft) = await read() else { return nil }
+        if hasCaret, pending == nil, !here.isEmpty {
+            guard let draft, draft.client != api.device.client, draft.text != here, draft.text != synced else { return nil }
+            if !here.hasPrefix(draft.text) { await setAside(draft) }
+            // Seen. The box's words go to the host with the next one typed.
+            synced = draft.text
+            changed()
+            return nil
+        }
         return adopt(draft, current: here)
+    }
+
+    private func read() async -> Result<Draft?, any Error> {
+        do { return .success(try await api.draft(uid)) } catch { return .failure(error) }
+    }
+
+    /// Words here the host hasn't got, and maybe words there this box hasn't seen. Its own older draft just gives way.
+    /// Another's: the newer of the two is in the box, and the other is set aside first. `here`: what's in a box being opened,
+    /// which may be given the host's (returned then); nil while it's typed in.
+    private func meet(here: String?) async -> String? {
+        timer?.cancel()
+        timer = nil
+        _ = await saving?.value
+        let asked = editedAt
+        guard case .success(let draft) = await read() else { return nil }
+        guard let mine = pending else { return here.flatMap { adopt(draft, current: $0) } }
+        let theirs = draft?.text ?? ""
+        if let draft, !theirs.isEmpty, theirs != synced, theirs != tried, !mine.hasPrefix(theirs) {
+            let blank = mine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if here != nil, blank || (!hasCaret && editedAt == asked && draft.at / 1000 > editedAt) {
+                if !blank { await setAside(nil) }
+                // Typed in while that was written: this box's are the newer after all.
+                if editedAt == asked {
+                    pending = nil
+                    pendingParts = nil
+                    unsure = false
+                    synced = theirs
+                    tried = nil
+                    pulledParts = draft.parts
+                    from = draft.device != api.device.name ? draft.device : nil
+                    return theirs
+                }
+            }
+            await setAside(draft)
+        }
+        unsure = false
+        await save()
+        return nil
     }
 
     /// Applies a fetched draft (testable without the network).
@@ -251,6 +365,7 @@ final class DraftSync {
         let there: String? = draft == nil ? "" : (draft!.client == api.device.client && !fresh ? nil : draft!.text)
         guard let there, there != here else { return nil }
         synced = there
+        tried = nil
         pulledParts = draft?.parts
         from = draft.flatMap { $0.device != api.device.name ? $0.device : nil }
         return there
@@ -263,6 +378,7 @@ final class DraftSync {
         if text != synced { from = nil }
         pending = text
         pendingParts = parts
+        editedAt = Date().timeIntervalSince1970
         timer?.cancel()
         timer = Task { [weak self, debounce] in
             try? await Task.sleep(for: debounce)
@@ -277,6 +393,7 @@ final class DraftSync {
     func saveNow(_ text: String) async {
         pending = text
         pendingParts = nil
+        editedAt = Date().timeIntervalSince1970
         await flush()
     }
 
@@ -288,22 +405,33 @@ final class DraftSync {
     }
 
     private func save() async {
+        if unsure, pending != nil {
+            _ = await meet(here: nil)
+            return
+        }
         guard let text = pending else { return }
         let parts = sendsParts() ? pendingParts : nil
         pending = nil
+        tried = text
+        changed()
         let previous = saving
         let put = Task { [api, uid] in
             _ = await previous?.value
-            return (try? await api.saveDraft(uid, text: text, parts: parts)) != nil
+            // An empty one saved answers with no draft: that's no failure.
+            do { _ = try await api.saveDraft(uid, text: text, parts: parts) } catch { return false }
+            return true
         }
         saving = put
         if await put.value {
             synced = text
-        } else if pending == nil {
+            if tried == text { tried = nil }
+        } else {
+            unsure = true
             // Not on the host: still typed here, so the host's older copy (or none) isn't taken
             // for its echo and put over it, and the next save tries again.
-            pending = text
+            if pending == nil { pending = text }
         }
+        changed()
     }
 }
 
@@ -539,6 +667,10 @@ final class ComposerModel {
         /// It came as a path in words (a draft's, an earlier message's), which don't say whose:
         /// looked for before it's copied anywhere (`locate`).
         var unplaced = false
+        /// This device's copy of it, until it's up (`UnsentStore.keep`).
+        var copy: String? = nil
+        /// Where it's being copied from, while it goes to another machine.
+        var was: String? = nil
     }
 
     /// A compact pillbox chip held above the composer's text box so quoted messages, reused
@@ -643,7 +775,7 @@ final class ComposerModel {
         case notice(String)
     }
 
-    private let api: APIClient
+    let api: APIClient
     /// The joined machine its session is on, by id: where what's attached goes; nil: the host itself.
     private(set) var machine: String?
     /// It has been told which (`place`): until then `machine` is only what it starts as.
@@ -711,15 +843,234 @@ final class ComposerModel {
     }
 
     private func saveDraft() {
+        guard !restoring else { return }
         // A box with no session yet (New session's) has no draft on the host to keep.
-        if !uid.isEmpty, !restoring { drafts.edited(draftText, parts: snippets.isEmpty ? nil : snippets.map(\.draftPart)) }
+        if !uid.isEmpty { drafts.edited(draftText, parts: parts) }
+        keep()
+    }
+
+    private var parts: [DraftPart]? { snippets.isEmpty ? nil : snippets.map(\.draftPart) }
+
+    // MARK: Kept on this device
+
+    /// What it's written down as (`UnsentStore`).
+    private var kept = UUID().uuidString.lowercased()
+    private var origin: String { api.origin.absoluteString }
+    /// A session's box, and New session's. A note's words are the note's (`NotesModel`), and a review's box is its sheet's.
+    private var keeps: Bool { uid.isEmpty ? key == SceneModel.newSessionKey : !NoteKey.isNote(key) }
+    /// Its words are on their way into a session (New session starting one): written down as they were until they're there.
+    private var leaving = false
+
+    /// Writes down what's in the box, or lets that go once its host has it all.
+    private func keep() {
+        guard keeps, !leaving else { return }
+        defer { sayIfNotKept() }
+        let there = uid.isEmpty ? isEmpty : drafts.has(draftText) && attachments.allSatisfy { $0.path != nil }
+        guard !there else {
+            outbox.unsent.remove([kept])
+            return
+        }
+        var box = written(.box, id: kept)
+        // As old as its words: a save that failed isn't typing.
+        if let was = outbox.unsent[kept], was.words == box.words, was.snippets == box.snippets { box.at = was.at }
+        outbox.unsent.put(box, owner: self)
+    }
+
+    private func written(_ kind: UnsentWords.Kind, id: String) -> UnsentWords {
+        var out = UnsentWords(id: id, origin: origin, key: key, kind: kind)
+        out.words = text
+        out.snippets = snippets.map(\.draftPart)
+        out.files = attachments.map(Self.file)
+        out.text = draftText
+        out.before = requeueBefore
+        out.place = api.scope
+        if kind == .box {
+            out.synced = drafts.synced
+            out.tried = drafts.tried
+        }
+        return out
+    }
+
+    private static func file(_ a: Attachment) -> UnsentWords.File {
+        UnsentWords.File(name: a.name, image: a.image, path: a.path ?? a.was, token: a.token, copy: a.path == nil ? a.copy : nil)
+    }
+
+    /// Written words in the box, as they were: the files that are up as tiles, the others' copies to go up again.
+    private func fill(_ from: UnsentWords) {
+        // Files up on another host can't be read on this one.
+        let files = from.files.filter { $0.copy != nil || ($0.path != nil && from.place == api.scope) }
+        attachments = files.map { file in
+            nextAttachment += 1
+            return Attachment(id: nextAttachment, name: file.name, image: file.image, path: file.path, token: file.token, unplaced: file.path != nil, copy: file.copy)
+        }
+        snippets = from.snippets.map(snippet)
+        requeueBefore = from.before
+        text = from.words
+        let lost = from.files.filter { !files.contains($0) }.map(\.name)
+        if !lost.isEmpty { events.append(.notice("Attach again: \(lost.joined(separator: ", "))")) }
+        for file in attachments where file.path == nil && file.image {
+            guard let url = file.copy.flatMap(outbox.unsent.copy) else { continue }
+            Task { [weak self] in
+                guard let data = await Task.detached(operation: { try? Data(contentsOf: url) }).value else { return }
+                self?.setThumbnail(await Self.tile(data), file.id)
+            }
+        }
+    }
+
+    private func snippet(_ part: DraftPart) -> Snippet {
+        nextSnippet += 1
+        return Snippet(id: nextSnippet, kind: Snippet.Kind(rawValue: part.kind) ?? .paste, source: part.source, body: part.body)
+    }
+
+    /// What an app that ended (or a box since closed) left of this session: its words in the box, what was on its way sent
+    /// or back here.
+    private func takeUp() {
+        let unsent = outbox.unsent
+        let boxes = unsent.left(.box, origin: origin, key: key)
+        if let last = boxes.first {
+            kept = last.id
+            restoring = true
+            fill(last)
+            restoring = false
+            if !uid.isEmpty { drafts.resume(draftText, parts: parts, synced: last.synced ?? "", tried: last.tried, at: last.at) }
+            unsent.put(last, owner: self)
+        }
+        // Two windows had one each: New session's next box takes the other, a session has it over its box.
+        if !uid.isEmpty { for other in boxes.dropFirst() { putAside(other) } }
+        for message in unsent.left(.sending, origin: origin, key: key).reversed() {
+            if message.asked { ask(after: message) } else { failed(message, "The app was closed before it went") }
+        }
+        if isEmpty, let back = failures.first { putBack(back) }
+    }
+
+    /// The messages that couldn't go, oldest first, until each does or is dismissed.
+    var failures: [UnsentWords] { outbox.unsent.shown(.failed, origin: origin, key: key) }
+    /// Other words written for this session, here or on another device, that aren't in the box.
+    var aside: [UnsentWords] { outbox.unsent.shown(.aside, origin: origin, key: key) }
+
+    /// The message is what's in the box, to be sent from there.
+    func isInBox(_ message: UnsentWords) -> Bool {
+        draftText == message.text || (text == message.words && snippets.map(\.draftPart) == message.snippets && attachments.map(\.token) == message.files.map(\.token) && !isEmpty)
+    }
+
+    /// Those the host was asked to take when it couldn't say whether it had: there after all, they've gone.
+    private func lookAgain() async {
+        for message in outbox.unsent.answered(origin: origin, key: key) {
+            if await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid, tries: 1) != nil { outbox.unsent.remove([message.id]) }
+        }
+        for message in failures where message.asked {
+            guard await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid, tries: 1) != nil else { continue }
+            // Unless it's been sent again, or let go, meanwhile.
+            guard failures.contains(where: { $0.id == message.id }) else { continue }
+            outbox.unsent.asOne {
+                if isInBox(message) { empty() }
+                letGo(message)
+            }
+        }
+    }
+
+    /// Back into an empty box, as a unit.
+    private func putBack(_ message: UnsentWords) {
+        fill(message)
+        events.append(.failed("Couldn’t send: \(message.reason ?? "")"))
+    }
+
+    private func failed(_ message: UnsentWords, _ reason: String) {
+        var message = message
+        message.kind = .failed
+        message.reason = reason
+        outbox.unsent.put(message)
+    }
+
+    private func putAside(_ words: UnsentWords) {
+        guard !words.isEmpty, !aside.contains(where: { $0.words == words.words && $0.snippets == words.snippets && $0.files == words.files }) else {
+            outbox.unsent.remove([words.id])
+            return
+        }
+        var words = words
+        words.kind = .aside
+        words.synced = nil
+        words.tried = nil
+        outbox.unsent.put(words)
+    }
+
+    private func putAside(_ draft: Draft?) async {
+        if let draft {
+            var words = UnsentWords(id: UUID().uuidString.lowercased(), origin: origin, key: key, kind: .aside)
+            let (placed, rest) = Uploads.place(draft.text, taken: [])
+            (words.snippets, words.words) = Self.chips(draft.parts, in: rest)
+            words.files = placed.map { UnsentWords.File(name: $0.upload.name, image: $0.upload.image, path: $0.upload.path, token: $0.token) }
+            words.text = draft.text
+            words.place = api.scope
+            words.device = draft.device != api.device.name ? draft.device : nil
+            words.at = draft.at / 1000
+            putAside(words)
+        } else {
+            putAside(written(.aside, id: UUID().uuidString.lowercased()))
+        }
+        await outbox.unsent.written()
+    }
+
+    /// Takes up words set aside; what's in the box is set aside for them.
+    func swap(_ words: UnsentWords) {
+        outbox.unsent.asOne {
+            if !isEmpty { putAside(written(.aside, id: UUID().uuidString.lowercased())) }
+            outbox.unsent.remove([words.id])
+            fill(words)
+        }
+        resumeUploads()
+    }
+
+    func letGo(_ words: UnsentWords) { outbox.unsent.remove([words.id]) }
+
+    /// A message that didn't go, back in the box to be changed; what's there is set aside for it. One that may have been
+    /// sent stays over the box as well, saying so.
+    func edit(_ message: UnsentWords) {
+        outbox.unsent.asOne {
+            if !isEmpty { putAside(written(.aside, id: UUID().uuidString.lowercased())) }
+            if !message.asked { letGo(message) }
+            fill(message)
+        }
+        resumeUploads()
+    }
+
+    /// Emptied from the list of what's unsent.
+    func empty() {
+        text = ""
+        attachments = []
+        snippets = []
+    }
+
+    /// Once: what's typed from now on is gone if the app is ended.
+    @ObservationIgnored private var saidNotKept = false
+    private func sayIfNotKept() {
+        let trouble = !outbox.unsent.isKept
+        guard trouble != saidNotKept else { return }
+        saidNotKept = trouble
+        if trouble { events.append(.notice("No room left on this device: words you haven’t sent are lost if the app closes")) }
+    }
+
+    /// Its words are in the session it started, on their way or in its box.
+    func movedOut() {
+        leaving = true
+        outbox.unsent.remove([kept])
+    }
+
+    /// New session is starting one with what's in the box: until that's done (`movedOut`) or isn't (false), it's written
+    /// down as it was, though the box shows it gone.
+    func hold(_ on: Bool) {
+        leaving = on
+        if !on { keep() }
     }
 
     /// A draft from the host in the box: its files as tiles again, and as chips where they
     /// were in the words. Files still uploading here stay.
     private func restore(_ draft: String) {
         restoring = true
-        defer { restoring = false }
+        defer {
+            restoring = false
+            keep()
+        }
         let kept = attachments.filter { $0.path == nil }
         let (placed, rest) = Uploads.place(draft, taken: Set(kept.compactMap(\.token)))
         attachments = kept + placed.map { p in
@@ -755,8 +1106,18 @@ final class ComposerModel {
     private var beforeRecall = ""
     private(set) var justSent = false
     private(set) var events: [Event] = []
-    private(set) var failedMessage: String?
-    func dismissFailure() { failedMessage = nil }
+    var failedMessage: String? { failures.first?.text }
+    func dismissFailure(_ message: UnsentWords? = nil) { if let gone = message ?? failures.first { letGo(gone) } }
+    /// The caret is in this box.
+    var hasCaret: Bool {
+        get { drafts.hasCaret }
+        set { drafts.hasCaret = newValue }
+    }
+    /// What its session asks now, and how often that has changed.
+    @ObservationIgnored var asking: @MainActor () -> String? = { nil }
+    /// Whether these words pick a row of what its agent asks now ("2"): an answer to that question and to no other, so
+    /// it's never written down, nor kept to send again.
+    @ObservationIgnored var choosing: @MainActor (String) -> Bool = { _ in false }
     private var chain: Task<Void, Never>?
     private var nextAttachment = 0
     private var nextSnippet = 0
@@ -776,18 +1137,16 @@ final class ComposerModel {
     private var commands: [SlashCommand]?
     private var suggestTask: Task<Void, Never>?
 
-    init(api: APIClient, outbox: Outbox, key: String, uid: String, isShell: Bool, draftDebounce: Duration = .milliseconds(700)) {
+    init(api: APIClient, outbox: Outbox, key: String, uid: String, isShell: Bool, draftDebounce: Duration = .milliseconds(700), takesUp: Bool = true) {
         self.api = api
         self.outbox = outbox
         self.key = key
         self.uid = uid
         self.isShell = isShell
         drafts = DraftSync(api: api, uid: uid, debounce: draftDebounce)
-        if let back = outbox.takeReturned(key) {
-            text = back.text
-            failedMessage = back.text
-            events.append(.failed(back.reason))
-        }
+        drafts.changed = { [weak self] in self?.keep() }
+        drafts.setAside = { [weak self] draft in await self?.putAside(draft) }
+        if keeps, takesUp { self.takeUp() }
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty && snippets.isEmpty }
@@ -844,6 +1203,8 @@ final class ComposerModel {
     // MARK: Open, foreground, background
 
     func open() async {
+        await lookAgain()
+        resumeUploads()
         // Both at once: the history ↑ walks needn't wait for the draft's round trip.
         let current = draftText
         let api = api
@@ -853,10 +1214,15 @@ final class ComposerModel {
     }
 
     func foreground() async {
+        await lookAgain()
+        resumeUploads()
         if let pulled = await drafts.pull(current: draftText) { restore(pulled) }
     }
 
-    func background() async { await drafts.flush() }
+    func background() async {
+        outbox.unsent.flush()
+        await drafts.flush()
+    }
 
     // MARK: Sending
 
@@ -869,45 +1235,86 @@ final class ComposerModel {
     /// was. Should it fail, it comes back into the box, if the box is empty, to send again.
     @discardableResult
     func submit(working: Bool, steer: Bool = false, aside: (snippets: [Snippet], words: String)? = nil) -> Bool {
-        let typed = aside?.words ?? text
-        let sentFiles = aside == nil ? attachments : []
-        let sentSnippets = aside?.snippets ?? snippets
         if let aside {
             guard !aside.snippets.isEmpty || !aside.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        } else {
-            guard !isEmpty else { return false }
+            var message = UnsentWords(id: UUID().uuidString.lowercased(), origin: origin, key: key, kind: .sending)
+            message.words = aside.words
+            message.snippets = aside.snippets.map(\.draftPart)
+            go(message, tasks: [], working: working, steer: steer)
+            return true
         }
-        let requeueBefore = aside == nil ? requeueBefore : nil
-        if aside == nil { self.requeueBefore = nil }
-        let words = Self.combining(sentSnippets, with: typed)
-        // Each file's path where its chip is; one without a chip in the words goes in front.
-        func compose(_ paths: [Int: String]) -> String { Uploads.placing(sentFiles.compactMap { file in paths[file.id].map { (file.token, $0) } }, in: words) }
+        guard !isEmpty else { return false }
+        resumeUploads()
         // Sent now, whatever's still uploading: it waits for that (in the outbox, which
         // outlives this box), then goes. Each attachment in its place, as it was attached.
-        let waits = sentFiles.filter { $0.path == nil }.compactMap { file in uploads[file.id].map { (file.id, $0) } }
-        let tasks = Dictionary(waits, uniquingKeysWith: { first, _ in first })
-        let message = compose(Dictionary(uniqueKeysWithValues: sentFiles.compactMap { file in file.path.map { (file.id, $0) } }))
-        // The server decides; this only picks where it shows until the server says.
-        if failedMessage == message { failedMessage = nil }
-        let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
-        let id = outbox.add(key: key, text: message, state: state, waitingOn: sentFiles.filter { tasks[$0.id] != nil }.compactMap(\.upload))
-        if aside == nil {
-            recent = [message] + recent.filter { $0 != message }
+        let sentFiles = attachments, tasks = sentFiles.map { file in file.path == nil ? uploads[file.id] : nil }
+        var message = written(.sending, id: UUID().uuidString.lowercased())
+        // One that couldn't go, from the box it's back in: the same message, under the id the host may know it by.
+        let again = failures.first(where: isInBox)
+        if let again, again.text == message.text {
+            message.id = again.id
+            // Asked before, it may be there since then.
+            message.asked = again.asked
+            if again.asked { message.at = again.at }
+        }
+        outbox.unsent.asOne {
+            if let again { letGo(again) }
+            go(message, tasks: tasks, uploads: sentFiles.map(\.upload), working: working, steer: steer)
+            recent = [message.text] + recent.filter { $0 != message.text }
             cursor = -1
+            requeueBefore = nil
             text = ""
             attachments = []
             snippets = []
-            justSent = true
-            Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(700))
-                self?.justSent = false
-            }
-            // The host's draft is cleared now, not after the sends before this one: what's typed
-            // meanwhile (a resume can take seconds) was saved and then wiped by that late clear.
-            Task { [drafts] in await drafts.saveNow("") }
         }
-        let previous = chain
-        chain = Task { [weak self, api, uid, outbox, key] in
+        justSent = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            self?.justSent = false
+        }
+        // The host's draft is cleared now, not after the sends before this one: what's typed
+        // meanwhile (a resume can take seconds) was saved and then wiped by that late clear.
+        if !uid.isEmpty { Task { [drafts] in await drafts.saveNow("") } }
+        return true
+    }
+
+    /// Sends one that couldn't go, from its line over the box, whatever's in the box now.
+    func retry(_ failure: UnsentWords, working: Bool) {
+        if isInBox(failure) {
+            submit(working: working)
+            return
+        }
+        var message = failure
+        message.kind = .sending
+        message.reason = nil
+        if !message.asked { message.at = Date().timeIntervalSince1970 }
+        // What never got up goes up now.
+        let tasks = failure.files.map { file -> Task<String, any Error>? in
+            guard file.path == nil, let url = file.copy.flatMap(outbox.unsent.copy) else { return nil }
+            return Task { [api = api.on(machine)] in try await api.upload(name: file.name, file: url, progress: { _ in }) }
+        }
+        go(message, tasks: tasks, working: working)
+    }
+
+    /// The text it goes as: the chips' words and the typed ones, each file's path where its chip is (one without a chip in
+    /// the words goes in front).
+    private static func composed(_ message: UnsentWords) -> String {
+        let chips = message.snippets.enumerated().map { i, part in Snippet(id: i, kind: Snippet.Kind(rawValue: part.kind) ?? .paste, source: part.source, body: part.body) }
+        return Uploads.placing(message.files.compactMap { file in file.path.map { (file.token, $0) } }, in: combining(chips, with: message.words))
+    }
+
+    /// `tasks`: each of its files' upload, while one's under way.
+    private func go(_ sent: UnsentWords, tasks: [Task<String, any Error>?], uploads: [Int?] = [], working: Bool, steer: Bool = false) {
+        var sent = sent
+        sent.text = Self.composed(sent)
+        let choice = sent.files.isEmpty && choosing(sent.text)
+        if choice { outbox.unsent.remove([sent.id]) } else { outbox.unsent.put(sent, owner: outbox) }
+        // The server decides; this only picks where it shows until the server says.
+        let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
+        let waits = zip(tasks, uploads).compactMap { task, upload in task == nil ? nil : upload }
+        let id = outbox.add(key: key, text: sent.text, state: state, waitingOn: waits, message: sent.id)
+        let previous = chain, asking = asking, asked = asking()
+        chain = Task { [weak self, api, uid, outbox, isShell] in
             // The bubble is the outbox's, not this box's: its state is set through the outbox
             // whether or not the box is still here. A session's box goes with its screen (left
             // for another before the host answered: a new session's first message, sent while
@@ -917,19 +1324,31 @@ final class ComposerModel {
             let release = outbox.keepAlive?(id)
             defer { release?() }
             await previous?.value
-            var asked = false
+            var message = sent
+            // One that may have been sent: there by now, it isn't sent again. The host answers for the last ids it was
+            // given only, and an older one doesn't at all.
+            if message.asked, let state = await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid, tries: 1) {
+                outbox.unsent.remove([message.id])
+                outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
+                return
+            }
             do {
-                var message = message
-                if !tasks.isEmpty {
-                    var paths: [Int: String] = [:]
-                    for file in sentFiles {
-                        if let path = file.path { paths[file.id] = path } else if let task = tasks[file.id] { paths[file.id] = try await task.value }
-                    }
-                    message = compose(paths)
-                    outbox.ready(id, text: message)
+                for (i, task) in tasks.enumerated() where message.files[i].path == nil {
+                    guard let task else { throw APIError.transport("\(message.files[i].name) isn’t on this device any more") }
+                    message.files[i].path = try await task.value
                 }
-                asked = true
-                let result = try await api.send(uid, text: message)
+                // Written before what it asks now: not the answer to that.
+                if tasks.contains(where: { $0 != nil }), asking() != asked { throw APIError.device("the session asked something while your files went up") }
+                message.text = Self.composed(message)
+                if !waits.isEmpty { outbox.ready(id, text: message.text) }
+                // Written down before it's asked: the app may end before the answer, and the host have it.
+                message.asked = true
+                if !choice {
+                    outbox.unsent.put(message, owner: outbox)
+                    await outbox.unsent.written()
+                }
+                let result = try await api.send(uid, text: message.text, id: message.id)
+                if !choice { outbox.took(message, result, shell: isShell, api: api, uid: uid) }
                 if steer, result.outcome == .queued, let queued = result.queueId {
                     // Queued behind the turn: send it now instead. If that fails it's still
                     // queued (the host keeps it), so it stays in the queue rather than coming
@@ -950,59 +1369,94 @@ final class ComposerModel {
                 outbox.update(id, state: result.outcome == .queued && !held ? .queued : .sent, confirmedAt: Date().timeIntervalSince1970, heldAs: held ? result.queueId : nil, queueID: result.queueId)
                 self?.events.append(.sent(result))
                 // Edited out of the queue and queued again: back in its place.
-                if let requeueBefore, result.outcome == .queued, !held, let queued = result.queueId {
-                    self?.events.append(.requeue(queued, before: requeueBefore))
+                if let before = message.before, result.outcome == .queued, !held, let queued = result.queueId {
+                    self?.events.append(.requeue(queued, before: before))
                 }
             } catch {
                 // No answer isn't no: the connection can drop after the host has typed it in (a
                 // handover from Wi-Fi to cellular), and the text back in the box was sent twice
                 // when you sent it again. As the host has it: a row in its queue, or your turn in the
                 // conversation (shown as sent while also queued, it was there twice).
-                if asked, case .transport = APIError.wrap(error), let item = outbox.items.first(where: { $0.id == id }),
-                   let state = await Self.landed(item.text, since: item.at, api: api, uid: uid) {
+                message.asked = message.asked && Self.mayHaveArrived(error, before: sent.asked)
+                if message.asked, let state = await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid) {
+                    outbox.unsent.remove([message.id])
                     outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
                     return
                 }
-                let failedText = outbox.items.first(where: { $0.id == id })?.text ?? message
                 outbox.remove([id])
-                let reason = "Couldn’t send: \(APIError.wrap(error).message)"
-                // The box it came from is gone (you'd left the session): back into the next
-                // one, when you come back to it, rather than lost.
-                guard let self else {
-                    outbox.returnToBox(key: key, text: typed, reason: reason)
-                    return
-                }
-                // Back into the box, unless something new was typed or attached meanwhile
-                // (what never got up isn't: it would wait there for an upload that's over).
-                // Restore a failed draft as a unit. Keep a newer draft and its files separate.
-                if self.isEmpty {
-                    self.text = typed
-                    self.attachments = sentFiles.filter { $0.path != nil }
-                    self.snippets = sentSnippets
-                    self.requeueBefore = requeueBefore
-                    self.failedMessage = self.draftText.isEmpty ? nil : self.draftText
+                if choice {
+                    self?.events.append(.failed("Your answer didn’t go: \(APIError.wrap(error).message)"))
                 } else {
-                    self.failedMessage = failedText
+                    Self.failed(message, error, box: self, outbox: outbox)
                 }
-                self.events.append(.failed(reason))
             }
         }
-        return true
+    }
+
+    /// Whether the host may have a message whose send failed so: no answer isn't no, unless it never left this device, and
+    /// a gateway's error says nothing of the host behind it. `before`: it may have it since an earlier try, whatever came of this one.
+    static func mayHaveArrived(_ error: any Error, before: Bool) -> Bool {
+        if error is NeverSent { return before }
+        switch APIError.wrap(error) {
+        case .transport, .decoding, .cancelled, .server(status: 502..., _): return true
+        default: return before
+        }
+    }
+
+    /// It didn't go: over its session's box from now on, and in it when nothing new was typed or attached there meanwhile.
+    /// The box it came from may be gone (you'd left the session): the next one there has it.
+    private static func failed(_ message: UnsentWords, _ error: any Error, box: ComposerModel?, outbox: Outbox) {
+        var message = message
+        message.kind = .failed
+        message.reason = APIError.wrap(error).message
+        outbox.unsent.put(message)
+        guard let box else { return }
+        if box.isEmpty { box.putBack(message) } else { box.events.append(.failed("Couldn’t send: \(message.reason ?? "")")) }
+    }
+
+    /// One the host was asked to take as the app ended: there, it's sent; if not, it's one that couldn't go.
+    private func ask(after message: UnsentWords) {
+        outbox.unsent.put(message, owner: outbox)
+        let id = outbox.add(key: key, text: message.text, state: .sending, message: message.id, at: message.at)
+        chain = Task { [weak self, api, uid, outbox] in
+            let state = await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid)
+            outbox.remove([id])
+            if state == nil {
+                Self.failed(message, APIError.transport("The app was closed before it was answered"), box: self, outbox: outbox)
+            } else {
+                outbox.unsent.remove([message.id])
+            }
+        }
     }
 
     /// Where the host has `text`, sent at `since`: `.queued` in its queue, `.sent` a turn of yours
     /// in its transcript; nil when it has neither. Asked a few times, as a turn takes a moment
     /// to be written.
-    static func landed(_ text: String, since: Double, api: APIClient, uid: String, tries: Int = 3, apart: Duration = .seconds(2)) async -> Outbox.Item.State? {
+    static func landed(_ text: String, id: String, since: Double, api: APIClient, uid: String, tries: Int = 3, apart: Duration = .seconds(2)) async -> Outbox.Item.State? {
         for attempt in 0..<tries {
             if attempt > 0 { try? await Task.sleep(for: apart) }
-            if let queued = try? await api.queue(uid), queued.contains(where: { $0.at >= since - 10 && Outbox.sameText($0.text, text) }) { return .queued }
-            if let page = try? await api.feedPage(uid, before: nil, limit: 20) {
-                let turns = FeedProjection.project(page.entries).filter { if case .user = $0 { return true } else { return false } }
-                if turns.contains(where: { ($0.at == 0 || $0.at / 1000 >= since - 10) && Outbox.sameText($0.text, text) }) { return .sent }
+            if let queued = try? await api.queue(uid), queued.contains(where: { $0.id == id || ($0.at >= since - 10 && Outbox.sameText($0.text, text)) }) { return .queued }
+            // Back to when it was sent, however much has been said since (within reason).
+            var before: Int?
+            for page in 0..<10 {
+                guard let read = try? await api.feedPage(uid, before: before, limit: page == 0 ? 20 : 200) else { break }
+                let turns = FeedProjection.project(read.entries).filter { if case .user = $0 { return true } else { return false } }
+                // A turn without a time (grok's) can be from any day: only among the last few.
+                if turns.contains(where: { (($0.at == 0 && page == 0) || $0.at / 1000 >= since - 10) && Outbox.sameText($0.text, text) }) { return .sent }
+                guard read.hasOlder, let first = read.entries.first, first.at == 0 || first.at / 1000 >= since - 10 else { break }
+                before = first.seq
             }
         }
         return nil
+    }
+
+    /// The files with only this device's copy go up (again): their app ended, or their host was away.
+    private func resumeUploads() {
+        guard !isShell else { return }
+        for file in attachments where file.path == nil && uploads[file.id] == nil {
+            guard let url = file.copy.flatMap(outbox.unsent.copy) else { continue }
+            begin(file.id, name: file.name) { [api = api.on(machine)] progress in try await api.upload(name: file.name, file: url, progress: progress) }
+        }
     }
 
     /// Waits for every send so far (tests, and before leaving a session).
@@ -1176,8 +1630,10 @@ final class ComposerModel {
         nextAttachment += 1
         let id = nextAttachment
         // The tile shows (and holds Send) at once; its picture follows.
-        attachments.append(Attachment(id: id, name: name, image: image, path: nil))
+        let copy = newCopy
+        attachments.append(Attachment(id: id, name: name, image: image, path: nil, copy: copy))
         placeToken(id)
+        if let copy { Task { [unsent = outbox.unsent] in await unsent.keep(.data(data), as: copy) } }
         await upload(id, name: name, data: data, thumbnail: thumbnail)
     }
 
@@ -1191,15 +1647,20 @@ final class ComposerModel {
         }
         nextAttachment += 1
         let id = nextAttachment
-        attachments.append(Attachment(id: id, name: name, image: image, path: nil))
+        let copy = newCopy
+        attachments.append(Attachment(id: id, name: name, image: image, path: nil, copy: copy))
         placeToken(id)
-        begin(id, name: name) { [weak self, api = api.on(machine)] progress in
+        begin(id, name: name) { [weak self, unsent = outbox.unsent, api = api.on(machine)] progress in
             let data = try await load()
+            if let copy { await unsent.keep(.data(data), as: copy) }
             if image { await self?.setThumbnail(Self.tile(data), id) }
             return try await api.upload(name: name, data: data, progress: progress)
         }
         _ = try? await uploads[id]?.value
     }
+
+    /// The name of a new copy on this device, for a box that's written down (a shell's file is typed in once it's up).
+    private var newCopy: String? { keeps && !isShell ? UUID().uuidString.lowercased() : nil }
 
     private func upload(_ id: Int, name: String, data: Data, thumbnail: Data?) async {
         guard attachments.contains(where: { $0.id == id }) else { return }
@@ -1237,12 +1698,22 @@ final class ComposerModel {
                 }
                 return path
             } catch {
-                if !Task.isCancelled, let self, self.attachments.contains(where: { $0.id == id && $0.upload == upload }) {
-                    self.attachments.removeAll { $0.id == id }
-                    self.events.append(.failed("Couldn’t attach \(name): \(APIError.wrap(error).message)"))
-                }
+                if !Task.isCancelled { self?.didNotGoUp(id, upload: upload, error) }
                 throw error
             }
+        }
+    }
+
+    /// The host's away: the file is on this device, and goes up when you send, or come back. Anything else, it's let go.
+    private func didNotGoUp(_ id: Int, upload: Int?, _ error: any Error) {
+        guard let i = attachments.firstIndex(where: { $0.id == id && $0.upload == upload }) else { return }
+        let name = attachments[i].name
+        if case .transport = APIError.wrap(error), attachments[i].copy != nil {
+            attachments[i].upload = nil
+            events.append(.notice("\(name) is kept here, and goes up with your message"))
+        } else {
+            attachments.remove(at: i)
+            events.append(.failed("Couldn’t attach \(name): \(APIError.wrap(error).message)"))
         }
     }
 
@@ -1266,7 +1737,14 @@ final class ComposerModel {
             for file in moving { removeAttachment(file.id) }
             return true
         }
-        for file in moving where !file.unplaced { copy(file, from: from) }
+        for file in moving where !file.unplaced {
+            if file.path == nil, let here = file.copy.flatMap(outbox.unsent.copy), FileManager.default.fileExists(atPath: here.path) {
+                uploads.removeValue(forKey: file.id)?.cancel()
+            } else {
+                copy(file, from: from)
+            }
+        }
+        resumeUploads()
         return false
     }
 
@@ -1297,7 +1775,10 @@ final class ComposerModel {
 
     private func copy(_ file: Attachment, from: APIClient) {
         let known = file.path, running = uploads[file.id]
-        if let i = attachments.firstIndex(where: { $0.id == file.id }) { attachments[i].path = nil }
+        if let i = attachments.firstIndex(where: { $0.id == file.id }) {
+            attachments[i].was = known
+            attachments[i].path = nil
+        }
         begin(file.id, name: file.name) { [to = api.on(machine)] progress in
             var path = known
             if path == nil { path = try await running?.value }
@@ -1312,11 +1793,13 @@ final class ComposerModel {
         nextAttachment += 1
         let id = nextAttachment
         // A shell's tile too while it comes (it's typed in as a path once it's up).
-        attachments.append(Attachment(id: id, name: name, image: false, path: nil))
+        let copy = newCopy
+        attachments.append(Attachment(id: id, name: name, image: false, path: nil, copy: copy))
         placeToken(id)
-        begin(id, name: name) { [weak self, api = api.on(machine)] progress in
+        begin(id, name: name) { [weak self, unsent = outbox.unsent, api = api.on(machine)] progress in
             let loaded = try await load()
             defer { try? FileManager.default.removeItem(at: loaded.file) }
+            if let copy { await unsent.keep(.file(loaded.file), as: copy) }
             await self?.setThumbnail(loaded.thumbnail, id)
             return try await api.upload(name: name, file: loaded.file, progress: progress)
         }
@@ -1369,7 +1852,7 @@ final class ComposerModel {
         for file in other.attachments {
             nextAttachment += 1
             let id = nextAttachment
-            attachments.append(Attachment(id: id, name: file.name, image: file.image, path: file.path, thumbnail: file.thumbnail, upload: file.upload, token: file.token, unplaced: file.unplaced))
+            attachments.append(Attachment(id: id, name: file.name, image: file.image, path: file.path, thumbnail: file.thumbnail, upload: file.upload, token: file.token, unplaced: file.unplaced, copy: file.copy, was: file.was))
             guard file.path == nil, let running = other.uploads[file.id] else { continue }
             uploads[id] = Task { [weak self] in
                 defer { if let self, self.attachments.first(where: { $0.id == id })?.upload ?? file.upload == file.upload { self.uploads[id] = nil } }
@@ -1378,10 +1861,7 @@ final class ComposerModel {
                     if let self, let i = self.attachments.firstIndex(where: { $0.id == id && $0.upload == file.upload }) { self.attachments[i].path = path }
                     return path
                 } catch {
-                    if !Task.isCancelled, let self, self.attachments.contains(where: { $0.id == id && $0.upload == file.upload }) {
-                        self.attachments.removeAll { $0.id == id }
-                        self.events.append(.failed("Couldn’t attach \(file.name): \(APIError.wrap(error).message)"))
-                    }
+                    if !Task.isCancelled { self?.didNotGoUp(id, upload: file.upload, error) }
                     throw error
                 }
             }
