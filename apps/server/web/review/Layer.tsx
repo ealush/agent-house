@@ -80,6 +80,8 @@ function Seg<T extends string>({ value, options, onChange, label, flat = false }
 
 const SCOPES: [Mode, string][] = [['since', 'Since review'], ['this', 'This PR'], ['cumulative', 'From trunk']];
 /** What the diff can show; the push you asked to see is one of them until you leave the layer. */
+/** Why nothing can be marked or merged while the page shows a commit that isn't the newest. */
+const NEW_PUSH_FIRST = 'A new push came after the code you see. Show it first.';
 const scopesOf = (pushed: boolean): [Mode, string][] => (pushed ? [['push', 'New push'], ...SCOPES] : SCOPES);
 
 /**
@@ -755,6 +757,9 @@ export function LayerView({
     onDiscuss({ ctx, label: f.title, key: attachKey(ctx) });
   };
 
+  // With a newer push known, these would only be refused: off, in place, and they say why. Show is the way on.
+  const behind = newer ? { disabled: true, title: NEW_PUSH_FIRST, 'aria-describedby': 'new-push-first' } : null;
+
   // The one button that moves the layer forward (⌘↵).
   const agent = sessionDisplay || (stack.owner?.agent ? look(stack.owner.agent).name : 'session');
   // On a button: the agent's name, short; its session's title (which can be a sentence) is the tooltip.
@@ -802,17 +807,17 @@ export function LayerView({
         </button>
       )}
       {rev && layer.state === 'open' && !reviewedNow && main?.text !== 'Mark reviewed' && (
-        <button role="menuitem" disabled={busy} onClick={() => (close(), void approve(true))}>
+        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void approve(true))}>
           Mark reviewed (without merging)
         </button>
       )}
       {onlyNeedsReview && main?.text === 'Mark reviewed' && (
-        <button role="menuitem" disabled={busy} onClick={() => (close(), void merge(false, true))}>
+        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void merge(false, true))}>
           Approve & merge to {stack.trunk}…
         </button>
       )}
       {onlyOrder && (
-        <button role="menuitem" disabled={busy} onClick={() => (close(), void merge(true, false))}>
+        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void merge(true, false))}>
           {under.length ? `Merge with ${names(under)}` : 'Merge out of order'}
         </button>
       )}
@@ -988,11 +993,11 @@ export function LayerView({
       </Popover>
       {main &&
         (send ? (
-          <button className="btn primary" disabled={busy} onClick={main.act}>
+          <button className="btn primary" disabled={busy} {...behind} onClick={main.act}>
             {busyLabel ?? main.text}
           </button>
         ) : (
-          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`}>
+          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`} {...behind}>
             {busyLabel ?? main.text}
           </ConfirmButton>
         ))}
@@ -1026,9 +1031,14 @@ export function LayerView({
     show();
   };
   const newPush = newer && (
-    <button type="button" className="glance-pill clickable came-back new-push" onClick={showPush} title="The page stays on the commit you opened until you ask for this one">
-      New push{ahead?.id === newer.current?.id ? `: ${ahead?.text}` : ''} · Show
-    </button>
+    <>
+      <button type="button" className="glance-pill clickable came-back new-push" onClick={showPush} title="The page stays on the commit you opened until you ask for this one">
+        New push{ahead?.id === newer.current?.id ? `: ${ahead?.text}` : ''} · Show
+      </button>
+      <span id="new-push-first" className="sr-only">
+        {NEW_PUSH_FIRST}
+      </span>
+    </>
   );
   const says = [
     narrow && newPush,
@@ -1445,6 +1455,8 @@ export function LayerView({
       findings={findings.filter((f) => openIds.has(f.id))}
       picked={onGitHub.ids}
       own={own}
+      behind={newer ? NEW_PUSH_FIRST : null}
+      onRefused={() => onStack()}
       start={onGitHub.start}
       onClose={() => setOnGitHub(null)}
       onPosted={(s, url, verdict) => {
@@ -1517,7 +1529,7 @@ export function LayerView({
         <footer className="merge-bar layer-bar">
           {nav(prev, 'prev')}
           {send ?? main ? (
-            <button className={`btn primary ${(send ?? main)!.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={(send ?? main)!.act}>
+            <button className={`btn primary ${(send ?? main)!.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} {...(send ? null : behind)} onClick={(send ?? main)!.act}>
               {busyLabel ?? (send ?? main)!.text}
             </button>
           ) : (

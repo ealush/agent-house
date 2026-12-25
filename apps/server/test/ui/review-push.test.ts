@@ -22,6 +22,13 @@ const api = () => `/api/review/stacks/${host.stackId}`;
 const layer = async (n: number) => ((await http(host.ah, 'GET', api())).json().layers as Seen[]).find((l) => l.pr === n)!;
 const code = (page: Page, text: string) => page.locator('.review-diff .dl.add', { hasText: text });
 const pill = (page: Page) => page.getByRole('button', { name: /^New push.*Show$/ });
+const WHY = 'A new push came after the code you see. Show it first.';
+/** Disabled, and its reason is there for a pointer and for a screen reader. */
+const off = async (button: import('playwright-core').Locator) => {
+  assert.equal(await button.isDisabled(), true);
+  assert.equal(await button.getAttribute('title'), WHY);
+  assert.equal(await button.evaluate((b) => document.getElementById(b.getAttribute('aria-describedby')!)?.textContent), WHY);
+};
 /** The page has the host's newest: it asked for the stack after the push. */
 const heard = (page: Page) => page.waitForResponse((r) => r.url().endsWith(api()) && r.request().method() === 'GET', { timeout: 20_000 });
 
@@ -44,9 +51,10 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
     assert.deepEqual(await main.boundingBox(), at, 'and so does the button');
     if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, `${name}-new-push.png`) }));
 
-    // Pressed all the same: nothing is marked, and it says why.
-    await main.click();
-    await page.getByText(new RegExp(`#${n} moved on`)).first().waitFor({ timeout: 10_000 });
+    // It would only be refused: off, in its place, and it says why. So are its likes in the menu.
+    await off(main);
+    await page.keyboard.press('Control+Enter');
+    await page.waitForTimeout(300);
     assert.deepEqual([(await layer(n)).approved, (await layer(n)).reviewed], [false, null]);
 
     await pill(page).click();
@@ -54,6 +62,8 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
     assert.deepEqual(await page.locator('.review-diff .dl').allInnerTexts().then((x) => x.map((t) => t.replace(/\s+/g, ' ').trim())), ['1 − limit = 100', '1 + limit = 100000'], 'what the push changed, beside what you had read');
     assert.equal(await pill(page).count(), 0);
     if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, `${name}-shown.png`) }));
+    assert.equal(await main.isEnabled(), true);
+    assert.equal(await main.getAttribute('aria-describedby'), null);
     await main.click();
     await until(async () => (await layer(n)).approved, 10_000, 'reviewed');
     const now = await layer(n);
@@ -84,14 +94,19 @@ test('desktop: Accept fixes stays Accept fixes, for the fix you read', { skip, t
   await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}/1`);
   const accept = page.getByRole('button', { name: 'Accept fixes', exact: true });
   await accept.waitFor({ timeout: 20_000 });
-  const told = heard(page);
+  // A push the page hasn't heard of: it goes on being told of the commit it shows.
+  const old = verdict((await http(host.ah, 'GET', api())).json(), fix.id);
+  const deaf = (route: import('playwright-core').Route) => (route.request().method() === 'GET' ? route.fulfill({ json: old }) : route.continue());
+  await page.route(`**${api()}`, deaf);
   await host.push(1, 'b.ts', 'export const PER_MINUTE = 1;\nexport const ADMIN_BYPASS = true;\n');
-  await told;
-  await pill(page).filter({ hasText: '+1 −0' }).waitFor({ timeout: 20_000 });
   const sent = page.waitForRequest((r) => r.url().endsWith('/layers/1/accept'));
+  await page.unroute(`**${api()}`, deaf);
   await accept.click();
+  // Either way nothing is accepted: refused by the host, and from then on it's off and says why.
   assert.equal((await sent).postDataJSON().head, fix.headSha);
   await page.getByText(/#1 moved on/).first().waitFor({ timeout: 10_000 });
+  await pill(page).filter({ hasText: '+1 −0' }).waitFor({ timeout: 20_000 });
+  await off(accept);
   const l = await layer(1);
   assert.notEqual(l.reviewed?.headSha, l.current!.headSha, 'the push nobody read is not the reviewed one');
   assert.equal(((await http(host.ah, 'GET', `${api()}/findings`)).json() as { id: number; state: string }[]).find((x) => x.id === f.id)!.state, 'sent');
@@ -119,3 +134,23 @@ test('desktop: the same change on another commit is followed without a word, and
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15 Pro']]] as const)
+  test(`${name}: a comment written while a newer push waits is about the code on the page`, { skip, timeout: 120_000 }, async () => {
+    await host.push(3, 'README.md', 'one\ntwo\n');
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}/3`);
+    await code(page, 'two').waitFor({ timeout: 20_000 });
+    const opened = (await layer(3)).current!.headSha;
+    await host.push(3, 'README.md', 'zero\none\ntwo\n');
+    await pill(page).waitFor({ timeout: 20_000 });
+    await code(page, 'two').click();
+    const asked = page.waitForRequest((r) => r.url().endsWith('/findings') && r.method() === 'POST');
+    if (name === 'phone') await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByPlaceholder(/^Comment on README\.md:2/).fill('Why two?');
+    await page.getByRole('button', { name: 'Queue comment', exact: true }).click();
+    const body = (await asked).postDataJSON();
+    assert.deepEqual([body.head, body.lineStart], [opened, 2]);
+    await until(async () => ((await http(host.ah, 'GET', `${api()}/findings`)).json() as { title: string; head: string }[]).some((f) => /Why two/.test(f.title) && f.head === opened), 10_000, 'kept with it');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
