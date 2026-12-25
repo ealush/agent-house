@@ -59,6 +59,13 @@ phone) its name and keys.
 This device: enable Web Push, then choose **Needs you** and **Finished**;
 what's needed when it can't (HTTPS, the home-screen app on iOS).
 
+In the iPhone and iPad app, on a host that alerts through a relay (`pushRelay`): **Alerts while the
+app is closed**, a switch of its own, off until you turn it on (being notified already isn't a yes to
+it), with what the relay sees and doesn't under it. While it's on: **Send a Test Alert**, which says
+how it went, and in its place what stops alerts and what to do (the app needs an update, Apple no
+longer takes this device's address). A build signed for development says it can't have them. Nothing
+of it shows where the host has an Apple key of its own or no relay, or in the Mac app.
+
 ## SET-5 · Agents — shipped
 
 Every agent this host knows: mark, name, command, installed version and what

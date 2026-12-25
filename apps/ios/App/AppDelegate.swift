@@ -269,7 +269,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     private func respond(_ payload: PushPayload, action: String, reply: String?) async {
         guard let app else { return }
         let signedIn = app.accounts.filter { $0.status == .signedIn }
-        let plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, sealed: SealedAlerts.areSealed)
+        let plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, relayed: SealedAlerts.relayed)
         let account = { (origin: String) in signedIn.first { $0.origin == origin } }
         // An answer from the Lock Screen outlives the moment iOS gives a background app.
         let task = UIApplication.shared.beginBackgroundTask(withName: "Answering from a notification")
@@ -282,7 +282,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             if let draft = payload.draft, let key = origin.flatMap(account).flatMap({ link.sessionKey(localHost: $0.hostname) }) {
                 SceneDelegate.draft(draft, into: key)
             }
-        case .openInstead(let link, let origin):
+        case .openInstead(let link, let origin, _):
             // An action doesn't bring the app to the front: a note says why, and opens it.
             if UIApplication.shared.applicationState == .active { SceneDelegate.open(link, origin: origin) }
             if let note = NotificationResponses.failure(plan, error: nil, hostname: account(origin)?.hostname) { NotificationNotes.post(note, about: payload, draft: reply) }

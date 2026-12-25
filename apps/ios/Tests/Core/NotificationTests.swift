@@ -101,6 +101,7 @@ private func payload(_ ah: [String: Any]) -> PushPayload? { PushPayload(["ah": a
     let prefs = try JSONDecoder().decode(DevicePreferences.Notifications.self, from: old)
     #expect(prefs.enabled && !prefs.needsYou && prefs.finished && prefs.privatePreview, "nothing reset by a new field")
     #expect(prefs.mutedHosts.isEmpty)
+    #expect(!prefs.whileClosed, "no relay without a yes")
     var muted = prefs
     muted.mutedHosts = [box.origin]
     #expect(try JSONDecoder().decode(DevicePreferences.Notifications.self, from: JSONEncoder().encode(muted)) == muted)

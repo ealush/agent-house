@@ -46,10 +46,11 @@ struct RelayAlerts {
             try signIns.set(nil, origin: origin)
             return nil
         }
-        guard preferences.enabled, environment == "production" else {
+        let wanted = preferences.enabled && preferences.whileClosed
+        guard wanted, environment == "production" else {
             if status.registration != nil { try await api.unregisterRelay() }
             try signIns.set(nil, origin: origin)
-            return preferences.enabled ? .developmentBuild : .off
+            return wanted ? .developmentBuild : .off
         }
 
         // From here to the request nothing waits, so two of these at once keep one secret.

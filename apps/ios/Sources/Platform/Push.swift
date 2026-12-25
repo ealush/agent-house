@@ -187,18 +187,11 @@ enum SealedAlerts {
         PushPayload(request.content.userInfo, pushed: request.trigger is UNPushNotificationTrigger) { signIns }
     }
 
-    static var signIns: [String: PushSignIn] { (try? read()) ?? [:] }
+    static var signIns: [String: PushSignIn] { (try? kept?.all()) ?? [:] }
 
-    /// This account's alerts come through the relay. Not to be told means yes: then nothing is answered unproven.
-    static func areSealed(_ origin: String) -> Bool {
-        guard let all = try? read() else { return true }
-        return all[origin]?.sealed != nil
-    }
+    static var relayed: RelayedHosts { kept?.relayed() ?? .none }
 
-    private static func read() throws -> [String: PushSignIn] {
-        guard let store = secrets.withLock({ $0 }) else { return [:] }
-        return try PushSignIns(store: store).all()
-    }
+    private static var kept: PushSignIns? { secrets.withLock { $0 }.map(PushSignIns.init) }
 }
 
 let alertLog = Logger(subsystem: "dev.ealush.ah.native", category: "alerts")

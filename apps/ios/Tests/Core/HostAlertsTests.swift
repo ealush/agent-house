@@ -77,6 +77,8 @@ private final class FakeHost: HTTPTransport, @unchecked Sendable {
                 }
                 let relay = _kind == .relay
                 answer = ["configured": relay, "sender": relay ? _sender as Any : NSNull(), "registration": relay ? _registration as Any? ?? NSNull() : NSNull()]
+            case "POST /api/push/relay/test":
+                answer = ["outcome": _registration?["stopped"] as? String ?? "sent"]
             case "DELETE /api/push/relay":
                 _registration = nil
                 answer = ["ok": true]
@@ -104,6 +106,7 @@ private let start = Date(timeIntervalSince1970: 1_800_000_000)
 private func wants(_ change: (inout DevicePreferences.Notifications) -> Void = { _ in }) -> DevicePreferences.Notifications {
     var wants = DevicePreferences.Notifications()
     wants.enabled = true
+    wants.whileClosed = true
     change(&wants)
     return wants
 }
@@ -266,6 +269,22 @@ private struct Device {
 }
 
 @MainActor
+@Test func nothingGoesToTheRelayBeforeYouSayYes() async throws {
+    // Notified already when the update came, and never asked about a relay.
+    let phone = Device(host: FakeHost(.relay))
+    #expect(await phone.register(wants { $0.whileClosed = false }) == .init(delivers: false, relay: .off), "the app goes on telling you itself")
+    #expect(phone.host.asked() == ["GET /api/push/relay"])
+    #expect(try phone.signIn == nil)
+    _ = await phone.register()
+    #expect(phone.host.relayIsOn)
+    #expect(await phone.register(wants { $0.whileClosed = false }).relay == .off)
+    #expect(!phone.host.relayIsOn, "and no longer once you say no")
+    // It's about the relay alone.
+    let own = Device(host: FakeHost(.appleKey))
+    #expect(await own.register(wants { $0.whileClosed = false }) == .init(delivers: true))
+}
+
+@MainActor
 @Test func aHostOutOfReachGoesOnAlertingAndIsTriedAgain() async throws {
     let phone = Device(host: FakeHost(.relay))
     _ = await phone.register()
@@ -315,4 +334,42 @@ private func profile(_ entitlements: String) -> Data {
     #expect(PushSigning.environment(profile: profile("<key>com.apple.developer.aps-environment</key><string>production</string>")) == "production", "a Mac's")
     #expect(PushSigning.environment(profile: profile("")) == "sandbox")
     #expect(PushSigning.environment(profile: Data("nonsense".utf8)) == "sandbox", "never taken for the App Store's")
+}
+
+// MARK: Settings
+
+@Test func theRelayIsOfferedOnlyWhereItCanWork() {
+    let keys = RelayPair().keys
+    let there = RelayStatus(configured: true, sender: "s", registration: nil), none = RelayStatus(configured: false, sender: nil, registration: nil)
+    #expect(RelayOffer(there, keys: keys, environment: "production") == .offered)
+    #expect(RelayOffer(there, keys: keys, environment: "sandbox") == .developmentBuild)
+    #expect(RelayOffer(none, keys: keys, environment: "production") == .none, "no relay, or an Apple key of its own")
+    #expect(RelayOffer(nil, keys: keys, environment: "production") == .none)
+    #expect(RelayOffer(there, environment: "production") == .none, "a build without keys, as today's")
+}
+
+@MainActor
+@Test func aTestAlertSaysHowItWentAndPutsRightWhatItCan() async throws {
+    let phone = Device(host: FakeHost(.relay))
+    _ = await phone.register()
+    let settings = NotificationSettings(api: APIClient(origin: URL(string: phone.origin)!, transport: phone.host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c")))
+    await settings.test(host: "box") { Issue.record("nothing to put right") }
+    #expect(settings.tested == RelayWords.test("sent", host: "box") && !settings.testing)
+    phone.host.stop("ticket")
+    await settings.test(host: "box") { _ = await phone.register() }
+    #expect(settings.tested == RelayWords.test("ticket", host: "box"))
+    #expect(phone.host.puts.count == 2, "a new ticket, for the next try")
+    await settings.test(host: "box") {}
+    #expect(settings.tested == RelayWords.test("sent", host: "box"))
+    phone.host.offline = true
+    await settings.test(host: "box") {}
+    #expect(settings.tested?.isEmpty == false && settings.tested != RelayWords.test("sent", host: "box"))
+}
+
+@Test func everyStateAndOutcomeHasItsOwnWords() {
+    let troubles = [RelayAlerts.State.developmentBuild, .needsUpdate, .tokenGone].map { RelayWords.trouble($0) }
+    #expect(troubles.allSatisfy { $0 != nil } && Set(troubles).count == 3)
+    #expect(RelayWords.trouble(.on) == nil && RelayWords.trouble(.off) == nil && RelayWords.trouble(nil) == nil)
+    let outcomes = ["sent", "ticket", "gone", "slow_down", "relay_unavailable", "something newer"].map { RelayWords.test($0, host: "box") }
+    #expect(Set(outcomes).count == 6)
 }

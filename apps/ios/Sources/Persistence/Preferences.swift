@@ -98,6 +98,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         var finished = false
         /// Keep titles and questions off the lock screen.
         var privatePreview = false
+        /// Alerts through a relay while the app is closed: only once you've said yes to what it sees.
+        var whileClosed = false
         /// Hosts (account origins) this device hears nothing from: the host is told to stop
         /// alerting it, and the app posts nothing for it either.
         var mutedHosts: [String] = []
@@ -113,6 +115,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
             needsYou = try c.decodeIfPresent(Bool.self, forKey: .needsYou) ?? true
             finished = try c.decodeIfPresent(Bool.self, forKey: .finished) ?? false
             privatePreview = try c.decodeIfPresent(Bool.self, forKey: .privatePreview) ?? false
+            whileClosed = try c.decodeIfPresent(Bool.self, forKey: .whileClosed) ?? false
             mutedHosts = try c.decodeIfPresent([String].self, forKey: .mutedHosts) ?? []
             liveActivities = try c.decodeIfPresent(Bool.self, forKey: .liveActivities) ?? true
         }
