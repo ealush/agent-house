@@ -850,6 +850,7 @@ House POST /api/jobs: object
 House POST /api/sessions/:uid/move (preview).cwd: string
 House POST /api/sessions/:uid/move (preview).host: string
 House POST /api/sessions/:uid/move (preview).hostId: string
+House POST /api/sessions/:uid/move (preview).notes: array
 House POST /api/sessions/:uid/move (preview).ok: boolean
 House POST /api/sessions/:uid/move (preview).prepare: null
 House POST /api/sessions/:uid/move (preview).requirements: array
@@ -862,6 +863,7 @@ House POST /api/sessions/:uid/move (preview): object
 House POST /api/sessions/:uid/move (preview, prepare).cwd: string
 House POST /api/sessions/:uid/move (preview, prepare).host: string
 House POST /api/sessions/:uid/move (preview, prepare).hostId: string
+House POST /api/sessions/:uid/move (preview, prepare).notes: array
 House POST /api/sessions/:uid/move (preview, prepare).ok: boolean
 House POST /api/sessions/:uid/move (preview, prepare).prepare.cwd: string
 House POST /api/sessions/:uid/move (preview, prepare).prepare.kind: string

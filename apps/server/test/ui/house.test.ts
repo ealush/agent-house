@@ -325,7 +325,7 @@ test('a session moves to another machine: where it would work, what to know, the
     asks.push(body);
     const cwd = body.cwd ?? '~/code/proj';
     if (body.preview)
-      return r.fulfill({ json: { ok: true, hostId: body.hostId, host: 'far', cwd, requirements: cwd === '~/nowhere' ? [{ code: 'no_folder', blocking: true, message: 'There is no folder ~/nowhere on far.' }] : [{ code: 'uncommitted', blocking: false, message: '2 uncommitted files stay on desk.' }] } });
+      return r.fulfill({ json: { ok: true, hostId: body.hostId, host: 'far', cwd, requirements: cwd === '~/nowhere' ? [{ code: 'no_folder', blocking: true, message: 'There is no folder ~/nowhere on far.' }] : [{ code: 'uncommitted', blocking: false, message: '2 uncommitted files stay on desk.' }], notes: ['Ignored by git, so it stays on desk: node_modules/.'] } });
     if (!body.acceptWarnings && !warned) {
       warned = true;
       return r.fulfill({ status: 409, json: { error: 'Confirm what stays behind first', code: 'needs_confirmation' } });
@@ -342,6 +342,7 @@ test('a session moves to another machine: where it would work, what to know, the
   const dialog = page.locator('dialog[open]');
   await dialog.getByText('“Ship the parser” stops on desk and goes on in the same conversation on far.').waitFor();
   await dialog.getByText('2 uncommitted files stay on desk.').waitFor();
+  await dialog.getByText('Ignored by git, so it stays on desk: node_modules/.').waitFor();
   const at = dialog.getByLabel('Folder on far');
   assert.equal(await at.inputValue(), '~/code/proj');
   const go = dialog.getByRole('button', { name: 'Move to far' });

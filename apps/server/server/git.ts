@@ -26,8 +26,8 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout;
 }
 
-/** git with extra environment (temp index, snapshot identity). */
-async function gitEnv(cwd: string, env: Record<string, string>, args: string[]): Promise<string> {
+/** git with extra environment (temp index, snapshot identity), and a minute to answer. */
+export async function gitEnv(cwd: string, env: Record<string, string>, args: string[]): Promise<string> {
   const { stdout } = await exec('git', ['-C', cwd, ...args], {
     maxBuffer: 32 * 1024 * 1024,
     timeout: 60_000,

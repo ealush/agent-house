@@ -268,6 +268,7 @@ the rest need `acceptWarnings: true`):
 | `checkout_dirty` | no | the destination's checkout has uncommitted changes of its own |
 | `not_a_repository` | no | the folder isn't a git checkout |
 | `uncommitted_changes` | no | they stay on the source |
+| `files_stay`, `settings_stay`, `stashes_stay`, `nested_stay`, `submodules_stay`, `branches_stay`, `hidden_changes`, `halfway_stays`, `work_unread` | no | what else stays on the source, said by the source itself ([HSE-8](20-one-house.md)) |
 | `env_missing` | no | session variables set on the source but not here (values never travel) |
 
 **State machine.** Durable on both ends (table `Migration`, `role` outgoing/incoming).

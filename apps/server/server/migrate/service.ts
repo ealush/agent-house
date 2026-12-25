@@ -28,6 +28,7 @@ import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
 import { MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
+import { staying, survey } from './stays.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
 import { applyCommits, branchHead, described, hasBranch, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
@@ -213,6 +214,7 @@ export class MigrationService {
     const rec = r.uid ? this.deps.record(r.uid) : undefined;
     const root = await toplevel(r.cwd).catch(() => null);
     const head = root ? await headInfo(root).catch(() => null) : null;
+    const unfinished = await survey(r.cwd, root, head?.branch ?? null);
     const manifest: Manifest = {
       version: MANIFEST_VERSION,
       id,
@@ -234,11 +236,12 @@ export class MigrationService {
         branch: head?.branch ?? null,
         head: head?.head || null,
         remote: root ? await remoteUrl(root) : null,
-        dirty: head?.dirty ?? 0,
+        dirty: unfinished.dirty,
         worktree: !!rec?.meta['ah.worktree'],
         pushed: root && head?.head ? await onRemote(root, head.head) : null,
         bundles: true,
-        ...(head?.dirty ? { changes: stateOf('files', head.changes) } : {}),
+        ...(unfinished.changes ? { changes: unfinished.changes } : {}),
+        ...(Object.keys(unfinished.stays).length ? { stays: unfinished.stays } : {}),
       },
       transcriptName: basename(r.file),
       files,
@@ -350,11 +353,18 @@ export class MigrationService {
     this.deps.changed();
   }
 
+  /** The other host's verdict, with what stays on this one, which it needn't know to say (it can be older). */
+  private async verdict(peer: Peer, manifest: Manifest, cwd: string | null): Promise<Preflight> {
+    const pre = await this.call<Preflight>(peer, '/api/migrations/incoming/preflight', { manifest, cwd });
+    const { warnings, notes } = staying(manifest);
+    return { ...pre, requirements: [...pre.requirements, ...warnings], notes };
+  }
+
   /** What moving `ref` to `to` would need: the destination's verdict, nothing moved. */
   async preview(ref: string, to: string, cwd: string | null): Promise<{ manifest: Omit<Manifest, 'files'> & { files: Array<Omit<ManifestFile, 'sourcePath'>> }; preflight: Preflight }> {
     const peer = this.peerOr(to);
     const { manifest } = await this.manifest(ref, `mg-${randomUUID().replace(/-/g, '').slice(0, 8)}`);
-    const preflight = await this.call<Preflight>(peer, '/api/migrations/incoming/preflight', { manifest, cwd });
+    const preflight = await this.verdict(peer, manifest, cwd);
     return { manifest: { ...manifest, files: manifest.files.map(({ sourcePath: _s, ...f }) => f) }, preflight };
   }
 
@@ -367,7 +377,7 @@ export class MigrationService {
     const peer = this.peerOr(o.to);
     const id = `mg-${randomUUID().replace(/-/g, '').slice(0, 8)}`;
     const { manifest, r } = await this.manifest(ref, id);
-    const preflight = await this.call<Preflight>(peer, '/api/migrations/incoming/preflight', { manifest, cwd: o.cwd ?? null });
+    const preflight = await this.verdict(peer, manifest, o.cwd ?? null);
     const blocking = preflight.requirements.filter((q) => q.blocking);
     if (!preflight.ok || blocking.length) throw new MigrateError(409, blocking[0]?.code ?? 'destination_refused', blocking.map((q) => q.message).join(' ') || `${o.to} can't take it`);
     const warnings = preflight.requirements.filter((q) => !q.blocking);

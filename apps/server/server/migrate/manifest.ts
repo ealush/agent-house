@@ -38,6 +38,37 @@ export type ManifestLink = {
   createdAt: number;
 };
 
+/** How many of a list are named, and how long a name may be. */
+export const NAMES_SOME = 5;
+export const NAME_LONG = 120;
+
+/** Some of a list, for saying it: how many there are, the first few, and a mark of them all. */
+export type Names = { n: number; some: string[]; mark: string };
+
+/** What a move leaves on the machine it's from, beside its uncommitted files (stays.ts). */
+export type Stays = {
+  /** Its folder isn't a repository, and has files in it. */
+  folder?: boolean;
+  /** What's unfinished here couldn't be read, by git or at all. */
+  unread?: boolean;
+  /** Ignored files somebody wrote (`.env` and the like): the agent may miss them there. */
+  settings?: Names;
+  /** Everything else git ignores: what's built or fetched again, mostly. */
+  ignored?: Names;
+  /** Stashes made on the session's branch. */
+  stashes?: Names;
+  /** Repositories inside the folder that aren't its submodules. */
+  nested?: Names;
+  /** Submodules with changes, or commits their origin doesn't have. */
+  submodules?: Names;
+  /** Changed files git was told not to look at (assume-unchanged, skip-worktree). */
+  hidden?: Names;
+  /** Other branches with commits on top of the session's own unpushed ones. */
+  branches?: Names;
+  /** A merge, rebase, cherry-pick, revert or bisect half done. */
+  halfway?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect';
+};
+
 export type Manifest = {
   version: typeof MANIFEST_VERSION;
   id: string;
@@ -55,8 +86,8 @@ export type Manifest = {
     /** Between hosts of one House: what it knows of its messages, so one asked for again after the move isn't typed twice, and one it never took still shows. */
     kept?: { delivered?: string[]; unsent?: unknown[]; recover?: boolean };
   };
-  /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). `bundles`: the source sends the commits that aren't, for a folder the move makes. `changes`: a mark of which files are uncommitted. */
-  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null; bundles?: boolean; changes?: string };
+  /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). `bundles`: the source sends the commits that aren't, for a folder the move makes. `changes`: a mark of which files are uncommitted. `stays`: what else a move leaves there (stays.ts). */
+  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null; bundles?: boolean; changes?: string; stays?: Stays };
   /** The source transcript's file name (Codex names rollouts by time). */
   transcriptName: string;
   files: ManifestFile[];
@@ -91,12 +122,28 @@ export type Preflight = {
   /** How the destination folder was found. */
   resolvedBy: 'explicit' | 'path_map' | 'same_path' | 'home_relative' | 'git_remote' | 'prepared' | null;
   requirements: Requirement[];
+  /** What's only said, with nothing to agree to: added by whoever drives the move. */
+  notes?: string[];
   /** `identical`: already here, byte for byte (a retry); `conflict`: something else holds the id. */
   existing: 'none' | 'identical' | 'conflict';
   host: string;
   /** What this host would make for it, with no folder named (#780): its checkout, its worktree, or a folder. Absent from hosts before that. */
   prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null;
 };
+
+const LISTS = ['settings', 'ignored', 'stashes', 'nested', 'submodules', 'hidden', 'branches'] as const;
+const HALFWAY = ['merge', 'rebase', 'cherry-pick', 'revert', 'bisect'] as const;
+
+/** Whether what a host said of it is that: names it says, in a list as short as this one keeps. */
+export function validStays(v: unknown): v is Stays {
+  if (!v || typeof v !== 'object') return false;
+  const s = v as Record<string, unknown>;
+  const names = (x: unknown) => {
+    const l = x as Names;
+    return !!l && Number.isSafeInteger(l.n) && l.n > 0 && Array.isArray(l.some) && l.some.length <= NAMES_SOME && l.some.every((n) => typeof n === 'string' && n.length <= NAME_LONG + 1) && typeof l.mark === 'string' && l.mark.length <= 100;
+  };
+  return LISTS.every((k) => s[k] === undefined || names(s[k])) && ['folder', 'unread'].every((k) => s[k] === undefined || typeof s[k] === 'boolean') && (s.halfway === undefined || HALFWAY.includes(s.halfway as never));
+}
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const FILE_NAME = /^(transcript|doc|commits|att-\d{1,3}|ldoc-lk-[0-9a-f]{8})$/;
@@ -130,6 +177,7 @@ export function validManifest(m: unknown, maxBytes: number): Manifest {
   if (v.project?.pushed !== undefined && v.project.pushed !== null && typeof v.project.pushed !== 'boolean') fail('project.pushed');
   if (v.project?.bundles !== undefined && typeof v.project.bundles !== 'boolean') fail('project.bundles');
   if (v.project?.changes !== undefined && (typeof v.project.changes !== 'string' || v.project.changes.length > 100)) fail('project.changes');
+  if (v.project?.stays !== undefined && !validStays(v.project.stays)) fail('project.stays');
   if (!Array.isArray(v.files) || v.files.length > 200) fail('files');
   const names = new Set<string>();
   for (const f of v.files) {
