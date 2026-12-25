@@ -682,6 +682,32 @@ struct APNsStatus: Codable, Equatable, Sendable {
     let registration: Registration?
 }
 
+/// Alerts through the relay (`features.pushRelay`), for this sign-in.
+struct RelayStatus: Codable, Equatable, Sendable {
+    struct Registration: Codable, Equatable, Sendable {
+        let events: RelayRegistration.Events
+        /// `full` or `private`.
+        let preview: String
+        let at: Double
+        /// Why nothing is sent any more: `ticket` (the relay refused it) or `gone` (Apple no longer takes
+        /// the device token). Nil while it's on.
+        let stopped: String?
+    }
+    /// This host has a relay, and no Apple key of its own.
+    let configured: Bool
+    /// What a ticket names, so that only this host can use it.
+    let sender: String?
+    let registration: Registration?
+}
+
+struct RelayRegistration: Codable, Equatable, Sendable {
+    struct Events: Codable, Equatable, Sendable { let waiting: Bool; let done: Bool }
+    let ticket: String
+    let secret: String
+    let events: Events
+    let preview: String
+}
+
 struct ActivityRegistration: Codable, Equatable, Sendable {
     let uid: String
     let token: String

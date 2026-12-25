@@ -14,19 +14,28 @@ final class PushRegistrar {
     /// alerts. A host without an APNs key refuses it (409), and the app alerts for that one
     /// itself (`LocalAlerts`), so each host alerts once.
     private(set) var registered: Set<String> = []
+    /// How each host that alerts through the relay stands, by account origin.
+    private(set) var relays: [String: RelayAlerts.State] = [:]
+    /// The hosts Apple refused this device's token for, since iOS was asked for it again.
+    private var askedAgain: Set<String> = []
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
     private(set) var lastError: String?
 
-    /// Debug builds are signed with the development `aps-environment`; App Store and
-    /// TestFlight builds with production. The host sends to the matching APNs gateway, which
-    /// it calls "sandbox" and "production" (`server/apns.ts`): "development" was refused.
-    nonisolated static var environment: String {
-        #if DEBUG
+    /// Which of Apple's services this build's token is for: the host calls them "sandbox" and
+    /// "production" (`server/apns.ts`), and "development" was refused. By how the build is signed.
+    nonisolated static let environment: String = {
+        #if targetEnvironment(simulator)
         return "sandbox"
         #else
-        return "production"
+        #if targetEnvironment(macCatalyst)
+        let file = Bundle.main.bundleURL.appendingPathComponent("Contents/embedded.provisionprofile")
+        #else
+        let file = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
         #endif
-    }
+        guard FileManager.default.fileExists(atPath: file.path) else { return PushSigning.environment(profile: nil) }
+        return PushSigning.environment(profile: (try? Data(contentsOf: file)) ?? Data())
+        #endif
+    }()
 
     /// The approval category: Approve and Deny straight from the notification. Approve asks
     /// for the device to be unlocked (`.authenticationRequired`); neither opens the app.
@@ -107,21 +116,31 @@ final class PushRegistrar {
         // Every host at once: one slow or unreachable host doesn't hold up the others.
         let registering = app.accounts.filter { $0.status == .signedIn }.map { account in
             Task { @MainActor in
-                let settings = NotificationSettings(api: account.api)
                 var host = preferences
                 if preferences.mutedHosts.contains(account.origin) { host.enabled = false }
-                await settings.register(token: token, environment: environment, preferences: host)
-                return (account.origin, settings.status?.registration != nil, settings.unreachable)
+                let alerts = HostAlerts(relay: RelayAlerts(api: account.api, origin: account.origin, signIns: app.services.pushSignIns))
+                let outcome = await alerts.register(token: token, environment: environment, preferences: host, announced: account.hub.supportsPushRelay, askedAgain: self.askedAgain.contains(account.origin))
+                return (account.origin, outcome)
             }
         }
         var registered: Set<String> = []
+        var relays: [String: RelayAlerts.State] = [:]
         var unreachable = false
         for registration in registering {
-            let (origin, took, missed) = await registration.value
-            if took { registered.insert(origin) }
-            unreachable = unreachable || missed
+            let (origin, outcome) = await registration.value
+            if outcome.delivers { registered.insert(origin) }
+            relays[origin] = outcome.relay
+            unreachable = unreachable || outcome.unreachable
         }
         self.registered = registered
+        self.relays = relays
+        // Asked once each time; what iOS answers comes back here (`didRegister`).
+        askedAgain.subtract(relays.filter { $0.value == .on }.keys)
+        let gone = Set(relays.filter { $0.value == .tokenGone }.keys)
+        if !gone.isEmpty {
+            askedAgain.formUnion(gone)
+            UIApplication.shared.registerForRemoteNotifications()
+        }
         retry?.cancel()
         retry = nil
         if unreachable {
@@ -132,6 +151,21 @@ final class PushRegistrar {
             }
         }
     }
+
+    /// A host's state says whether it can alert through a relay, and comes in after the launch's own
+    /// round: registered again then. Nothing to watch for in a build without the relay's keys.
+    func watchRelays(_ app: AppModel) {
+        guard !PushTicket.RelayKey.builtIn.isEmpty else { return }
+        let can = { Set(app.accounts.filter { $0.status == .signedIn && $0.hub.supportsPushRelay }.map(\.origin)) }
+        let before = withObservationTracking { can() } onChange: {
+            Task { @MainActor in PushRegistrar.shared.watchRelays(app) }
+        }
+        let new = !before.subtracting(announced).isEmpty
+        announced = before
+        if new { Task { await sync(app) } }
+    }
+
+    private var announced: Set<String> = []
 
     /// The host at `origin` pushes this device's alerts, so the app doesn't post them too.
     func delivers(for origin: String) -> Bool { token != nil && registered.contains(origin) }

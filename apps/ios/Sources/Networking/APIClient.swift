@@ -645,6 +645,17 @@ struct APIClient: Sendable {
     }
     func unregisterAPNs() async throws { try await perform("DELETE", "/api/push/apns") }
 
+    // MARK: Alerts through the relay (`features.pushRelay`)
+
+    func relayStatus() async throws -> RelayStatus { try await call("GET", "/api/push/relay") }
+    func registerRelay(_ registration: RelayRegistration) async throws -> RelayStatus { try await call("PUT", "/api/push/relay", json: registration) }
+    func unregisterRelay() async throws { try await perform("DELETE", "/api/push/relay") }
+    /// An alert to this device now: `sent`, `ticket`, `gone`, `slow_down` or `relay_unavailable`.
+    func testRelay() async throws -> String {
+        struct R: Decodable { let outcome: String }
+        return (try await call("POST", "/api/push/relay/test", as: R.self)).outcome
+    }
+
     // MARK: Portable conversations (`features.portable`)
 
     func portableCapabilities() async throws -> PortableCapabilities { try await call("GET", "/api/portable/capabilities") }

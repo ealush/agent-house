@@ -116,6 +116,7 @@ final class AccountSession: Identifiable {
         hub.stop()
         cacheKey = nil
         try? services.vault.save(nil, origin: origin)
+        try? services.pushSignIns.set(nil, origin: origin)
         status = .needsSignIn("Your sign-in ended (expired or revoked). Sign in again to continue.")
     }
 
@@ -151,6 +152,7 @@ final class AccountSession: Identifiable {
         await endOnHost()
         await credentials.set(nil)
         try? services.vault.save(nil, origin: origin)
+        try? services.pushSignIns.set(nil, origin: origin)
         hub.stop()
         cacheKey = nil
         status = .needsSignIn(nil)
@@ -169,6 +171,7 @@ final class AccountSession: Identifiable {
         await credentials.set(nil)
         hub.stop()
         try? services.vault.save(nil, origin: origin)
+        try? services.pushSignIns.set(nil, origin: origin)
         try? services.keys.delete(origin: origin)
         try? services.accounts.remove(origin: origin)
         try? services.cache.clear(origin: origin)
@@ -245,11 +248,14 @@ struct AppServices: Sendable {
     var device: DeviceDescriptor
     /// Debug builds and tests may enroll with a loopback host.
     let allowLoopback: Bool
+    /// What alerts through the relay are opened with, apart from the sign-ins.
+    var alertSecrets: any SecretStore = MemorySecretStore()
 
     var accounts: AccountRepository { AccountRepository(database: database) }
     var preferences: PreferenceRepository { PreferenceRepository(database: database) }
     var scenes: SceneRepository { SceneRepository(database: database) }
     var cache: SealedCache { SealedCache(database: database) }
+    var pushSignIns: PushSignIns { PushSignIns(store: alertSecrets) }
 }
 
 /// The app's shared model: accounts, device preferences, shortcuts, the outbox, and the

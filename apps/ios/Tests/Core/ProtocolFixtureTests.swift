@@ -42,6 +42,17 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(AppProtocol.missing(from: try JSONDecoder().decode(Versions.self, from: fixture("versions.json")).features) == [])
 }
 
+/// What no host has to have: served here all the same, and missed by nobody.
+@Test func aHostWithoutAnOptionalFeatureIsntBehind() throws {
+    struct Versions: Decodable { let features: [String: Int] }
+    var features = try JSONDecoder().decode(Versions.self, from: fixture("versions.json")).features
+    for (name, version) in AppProtocol.optional {
+        #expect(AppProtocol.requires[name] == nil)
+        #expect((features.removeValue(forKey: name) ?? 0) >= version)
+    }
+    #expect(AppProtocol.missing(from: features) == [])
+}
+
 @Test func aHostBehindThisAppIsToldWhatItLacks() throws {
     let state = try decode(HubStateDTO.self, "state.json")
     var older = try #require(state.features)

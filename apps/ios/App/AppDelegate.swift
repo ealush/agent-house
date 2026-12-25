@@ -31,7 +31,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
                 keys: ephemeral ? MemoryDeviceKeyStore() : SecureEnclaveKeyStore(),
                 transport: URLSessionTransport(),
                 device: DeviceDescriptor(name: Self.deviceName, client: DeviceDescriptor.newClientID()),
-                allowLoopback: Self.allowLoopback)
+                allowLoopback: Self.allowLoopback,
+                alertSecrets: ephemeral ? MemorySecretStore() : KeychainSecretStore(service: "dev.ealush.ah.native.alerts"))
             app = AppModel(services: services)
             let model: AppModel = app
             DictationModel.wordsAsYouSpeak = { [weak model] in model?.preferences.wordsAsYouSpeak ?? true }
@@ -47,6 +48,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         UNUserNotificationCenter.current().delegate = self
         push.installCategories()
         Task { await push.registerIfAuthorized() }
+        push.watchRelays(app)
         observeBadge()
         #if targetEnvironment(macCatalyst)
         observeTextSize()
