@@ -128,7 +128,8 @@ struct AhSectionHeader: View {
 
 extension View {
     /// The one filled answer on a card. The system's prominent button; drawn here on the Mac, whose
-    /// own is grey (and, tinted, showed its grey corners round the accent).
+    /// own is grey (and, tinted, showed its grey corners round the accent). Goes before `disabled`,
+    /// which it has to know of.
     @ViewBuilder func ahFilled() -> some View {
         #if targetEnvironment(macCatalyst)
         buttonStyle(MacFilledStyle())
@@ -208,7 +209,14 @@ private struct MacFilledStyle: ButtonStyle {
 #else
 private struct AhFilledTint: ViewModifier {
     @Environment(\.theme) private var theme
-    func body(content: Content) -> some View { content.buttonStyle(.borderedProminent).tint(theme.accentStrong) }
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.borderedProminent).tint(theme.answer(\.filled))
+            // Its own ink: without one the words take that of the card around them. Where it can't be
+            // pressed the system dims them itself, and a grey dimmed again is too faint to read.
+            .foregroundStyle(enabled ? theme.accentInk : theme.text)
+    }
 }
 #endif
 

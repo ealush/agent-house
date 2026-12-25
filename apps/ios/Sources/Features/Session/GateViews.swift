@@ -106,8 +106,7 @@ struct GateActionsView: View {
                         .buttonStyle(.bordered)
                 } else {
                     Link(destination: url) { Label(openTitle(first), systemImage: "safari") }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accentStrong)
+                        .ahFilled()
                 }
             }
             if gate.local == true, let callback = gate.callback {
@@ -175,8 +174,7 @@ private struct CallbackPasteView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.line, lineWidth: 0.5))
                 Button(sending ? "Finishing…" : "Finish", action: send)
                     .accessibilityIdentifier("gateFinish")
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentStrong)
+                    .ahFilled()
                     .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || sending)
             }
             if sent { Text("Sent: \(target.row.host) is finishing it.").font(.ah(.footnote)).foregroundStyle(theme.muted) }
@@ -232,8 +230,7 @@ private struct GateInputView: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.line, lineWidth: 0.5))
             Button(sending ? "Sending…" : "Send", action: send)
                 .accessibilityIdentifier("gateSend")
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accentStrong)
+                .ahFilled()
                 .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || sending)
         }
         if sent { Text("Sent.").font(.ah(.footnote)).foregroundStyle(theme.muted) }

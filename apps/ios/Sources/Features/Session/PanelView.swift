@@ -235,8 +235,7 @@ private struct DiffPanel: View {
                 Spacer()
                 Button("Cancel", action: cancel).buttonStyle(.bordered)
                 Button("Send to agent", action: send)
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentStrong)
+                    .ahFilled()
                     .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .controlSize(.small)
@@ -1602,8 +1601,7 @@ private struct StackPanel: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accentStrong)
+                        .ahFilled()
                         .disabled(starting)
                         Text("Links this session so comments and fixes come straight back here.")
                             .font(.ah(.caption))
