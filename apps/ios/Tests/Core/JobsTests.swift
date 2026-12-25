@@ -302,3 +302,13 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     draft.kind = .send
     #expect(draft.changedOptions(nil) == ["1 retry", "30 min at most", "Tells your devices"], "a message starts nothing, so it has no worktree")
 }
+
+/// Due again, its row still says that its last run went wrong, as the web's does.
+@Test func aJobThatRunsOnSaysItsLastRunFailed() throws {
+    let job = { (state: String, last: String) in
+        try decode(JobDTO.self, #"{"id":"jb-1","name":"x","state":"\#(state)","action":{"kind":"webhook","url":"x"},"trigger":{"kind":"file","path":"/x"},"policy":{},"nextRunAt":1794990000,"runCount":1,"createdAt":1,"updatedAt":1,"lastRun":{"id":"jr-1","jobId":"jb-1","seq":1,"state":"\#(last)","triggeredBy":"schedule","scheduledFor":1,"attempt":1,"delivery":{},"outcome":{},"createdAt":1}}"#)
+    }
+    #expect(try job("scheduled", "failed").lastRunFailed)
+    #expect(try !job("scheduled", "succeeded").lastRunFailed)
+    #expect(try !job("failed", "failed").lastRunFailed, "its state says so already")
+}

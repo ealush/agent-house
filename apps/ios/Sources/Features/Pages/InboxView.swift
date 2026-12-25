@@ -849,7 +849,7 @@ private struct NeedsYouSection: View {
 }
 
 /// A request that isn't the open one: who asks, what, and since when.
-private struct NeedsYouRow<Mark: View>: View {
+struct NeedsYouRow<Mark: View>: View {
     let title: String
     let line: String
     var since: Double? = nil
@@ -866,11 +866,11 @@ private struct NeedsYouRow<Mark: View>: View {
                 VStack(alignment: .leading, spacing: 3) {
                     AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     AskWords.text(line, theme, style: .footnote, oneLine: true).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    // Under the words there, as every row's: beside them it broke the name inside a word.
+                    if typeSize.isAccessibilitySize { time }
                 }
                 Spacer(minLength: 4)
-                if let since {
-                    Elapsed(seconds: since, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.said).fixedSize()
-                }
+                if !typeSize.isAccessibilitySize { time }
                 Image(systemName: "chevron.forward").font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.said).accessibilityHidden(true)
             }
             // At the largest text sizes the words fill the row: they keep clear of its lines.
@@ -882,6 +882,12 @@ private struct NeedsYouRow<Mark: View>: View {
         .ahHover()
         .accessibilityElement(children: .combine)
         .accessibilityHint(hint)
+    }
+
+    @ViewBuilder private var time: some View {
+        if let since {
+            Elapsed(seconds: since, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.said).fixedSize()
+        }
     }
 }
 
@@ -1040,7 +1046,8 @@ struct SessionRowView: View, Equatable {
                     titleLine(onAccent: onAccent)
                     if !dense { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2) }
                     if let openOn { OpenElsewhere(device: openOn) }
-                    mark(onAccent)
+                    // An idle row's mark is nothing to see: its time starts where the words do.
+                    mark(onAccent).padding(.leading, row.word == .idle && !row.unavailable ? -7 : 0)
                     QueueCount(count: row.dto.queued, onAccent: onAccent)
                 }
                 Spacer(minLength: 0)
