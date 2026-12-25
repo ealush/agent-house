@@ -15,6 +15,7 @@ final class EarlierMessagesUITests: XCTestCase {
     private var host: DemoHost!
     private static let session = "Users latency"
 
+    // No async `tearDown`: a test on the main actor that stops at its first failure waits there for it, for good.
     override func setUp() async throws {
         guard environment["AH_SLOW_ORIGIN"] != nil, let control = environment["AH_SLOW_CONTROL"].flatMap(URL.init(string:)),
               let demo = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)), let token = environment["AH_DEMO_TOKEN"] else {
@@ -41,16 +42,12 @@ final class EarlierMessagesUITests: XCTestCase {
         app.textFields["setupCode"].tap()
         app.textFields["setupCode"].typeText(try await ask("code"))
         app.buttons["connectHost"].tap()
-        XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing over the slow road")
+        XCTAssertTrue(address.waitForNonExistence(timeout: 20), "not paired over the slow road")
         let row = app.descendants(matching: .any).matching(identifier: "session:\(Self.session)").firstMatch
         app.reach(row, unfolding: true)
         row.tap()
         XCTAssertTrue(transcript.waitForExistence(timeout: 15), "no transcript")
         try await Task.sleep(for: .seconds(2))
-    }
-
-    override func tearDown() async throws {
-        if control != nil { _ = try? await ask("set", ["older": "0", "away": "0"]) }
     }
 
     /// Every page fails: one request a drag, the words under the finger all the way, and a button that says so.
@@ -139,7 +136,7 @@ final class EarlierMessagesUITests: XCTestCase {
     private func ask(_ path: String, _ query: [String: String] = [:]) async throws -> String {
         var parts = try XCTUnwrap(URLComponents(url: control.appendingPathComponent(path), resolvingAgainstBaseURL: false))
         parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-        return String(decoding: try await URLSession.shared.data(from: try XCTUnwrap(parts.url)).0, as: UTF8.self)
+        return String(decoding: try await URLSession.shared.data(for: URLRequest(url: try XCTUnwrap(parts.url), timeoutInterval: 10)).0, as: UTF8.self)
     }
 
     private func toTheTop() {

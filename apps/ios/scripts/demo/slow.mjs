@@ -22,9 +22,9 @@ let away = false;
 let asked = 0;
 const sockets = new Set();
 
-const headers = (h) => ({ ...h, host: `127.0.0.1:${host}`, ...(h.origin ? { origin: `http://127.0.0.1:${host}` } : {}) });
+// As they came, `Host` too: what a device signs to pair names the address it was given.
 const pass = (req, res) => {
-  const there = http.request({ host: '127.0.0.1', port: host, method: req.method, path: req.url, headers: headers(req.headers) }, (answer) => {
+  const there = http.request({ host: '127.0.0.1', port: host, method: req.method, path: req.url, headers: req.headers }, (answer) => {
     res.writeHead(answer.statusCode, answer.headers);
     answer.pipe(res);
   });
@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
 });
 server.on('upgrade', (req, socket, head) => {
   const there = net.connect(host, '127.0.0.1', () => {
-    const lines = Object.entries(headers(req.headers)).map(([k, v]) => `${k}: ${v}`);
+    const lines = Object.entries(req.headers).map(([k, v]) => `${k}: ${v}`);
     there.write(`${req.method} ${req.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`);
     there.write(head);
     there.pipe(socket).pipe(there);
