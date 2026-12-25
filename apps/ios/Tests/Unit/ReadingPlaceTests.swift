@@ -391,11 +391,22 @@ func whatComesInPastAnEdgeMovesNothing(_ past: Past, _ finger: TranscriptControl
     let reader = try Reader((1...(short ? 1 : 12)).map { said($0, paragraphs: 2) })
     let controller = try await reader.open(), list = try reader.view(controller)
     controller.hold(finger)
+    // Up there as a finger goes, not in one leap: the rows on the way are measured as they come into view.
+    while !up, list.contentOffset.y > -list.contentInset.top {
+        list.contentOffset.y = max(-list.contentInset.top, list.contentOffset.y - 120)
+        list.layoutIfNeeded()
+    }
+    // The message at that edge, on the screen.
+    func words() throws -> CGFloat {
+        let row = IndexPath(item: up ? reader.blocks.count - 1 : 0, section: 0)
+        return try #require(list.layoutAttributesForItem(at: row)).frame.minY - list.contentOffset.y
+    }
     let top = -list.contentInset.top, end = max(top, list.contentSize.height + list.contentInset.bottom - list.bounds.height)
     for edge in stride(from: CGFloat(4), through: 160, by: 12) {
         let at = up ? end + edge : top - edge
         list.contentOffset.y = at
         list.layoutIfNeeded()
+        let was = try words()
         for n in 0..<4 {
             var content = TranscriptContent(blocks: reader.blocks)
             content.live = n % 2 == 0
@@ -405,6 +416,8 @@ func whatComesInPastAnEdgeMovesNothing(_ past: Past, _ finger: TranscriptControl
             try await Task.sleep(for: .milliseconds(20))
             list.layoutIfNeeded()
             #expect(abs(list.contentOffset.y - at) <= 0.5, "\(Int(edge)) past: update \(n) moved it by \(list.contentOffset.y - at)")
+            let now = try words()
+            #expect(abs(now - was) <= 0.5, "\(Int(edge)) past: update \(n) moved the words by \(now - was)")
         }
         controller.update(TranscriptContent(blocks: reader.blocks))
         list.layoutIfNeeded()
