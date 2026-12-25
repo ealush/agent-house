@@ -337,7 +337,7 @@ for (const asks of ['rows', 'questions'])
     });
     const title = await high(card.locator('a.card-title'));
     assert.ok(title >= 43, `the card's title: ${title}`);
-    // At the top of its page, where it stays: 18 px down, the screen's edge leaves it 41 (seen once, on GitHub).
+    // At the top of its page, where it stays: scrolled, the screen's edge would cut it.
     const down = await page.evaluate(async () => {
       for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0;
       const inbox = document.querySelector('.page.mission-inbox')!;
