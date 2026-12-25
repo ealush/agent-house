@@ -9,7 +9,7 @@ iPhone and iPad, iOS/iPadOS 26+, Swift 6 with complete strict concurrency. The `
 | Layer | Directory | Compiles on | Owns |
 | --- | --- | --- | --- |
 | Domain | `Sources/Domain` | Linux + Apple | Host endpoint validation, session identity/status words, ask reading and question forms, theme palettes, deep links |
-| Push | `Sources/Push` | Linux + Apple | Alerts through the relay: the sealed device token, the sealed words (`packages/protocol/README.md`). Uses nothing else of the app, so a notification extension can compile it by itself |
+| Push | `Sources/Push` | Linux + Apple | Alerts through the relay: the sealed device token, the sealed words (`packages/protocol/README.md`), the secret of each sign-in, the relay's public keys. Uses nothing else of the app but `SecretStore.swift`, so a notification extension can compile it by itself |
 | Networking | `Sources/Networking` | Linux + Apple | `APIClient` for every `web/api.ts` route, `URLSessionTransport` (no cookies, cache or redirects; delegate-streamed SSE), wire DTOs, SSE parser, snapshot/patch reducer |
 | Auth | `Sources/Auth` | Linux + Apple | `NativeAuth` enroll/sign-in signing, device keys (`DeviceKey`), credential types |
 | Connection | `Sources/Connection` | Linux + Apple | `StateStream` (per-connection reducer, backoff, polling while down, foreground resync), `FeedStream` |
@@ -63,3 +63,5 @@ Each scene's journal row (`SceneSnapshot`, versioned) records route, workspaces/
 ## Notifications
 
 `PushRegistrar` asks for permission once, registers for APNs, and sends the token plus per-device opt-ins (needs you, finished, private preview) to every signed-in host (`PUT /api/push/apns`). The host's `server/apns.ts` sends ES256-JWT-authenticated HTTP/2 pushes; payloads carry `ah: {host, route, event}` and, for plain permission prompts only, the `AH_APPROVAL` category with Approve/Deny actions that require an unlocked device. Taps route through `DeepLink` to the right account and window. The icon badge counts sessions waiting on you across hosts.
+
+A host without an Apple key can alert through a relay (`HostAlerts`, `RelayAlerts`; feature `pushRelay`, optional): the app seals its token for the relay, and keeps a secret for that sign-in which the words are sealed with. Each host is used the one way it has. A ticket is made again after a week and when the choices, the token or the sign-in change; one the relay refused goes to its other key, and with both refused the app needs an update. A build signed for development seals none (`PushSigning`): the relay speaks to Apple's production service only. **Not on yet:** `RelayKeys.swift` holds no key, and without one no host is asked.

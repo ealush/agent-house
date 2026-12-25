@@ -1,7 +1,8 @@
 import Foundation
 
 /// What this build of the app needs of a host, beyond API `HubStateDTO.supportedAPIVersion`:
-/// every feature it gates on (`supports(name, version:)`) at the highest version it asks for.
+/// every feature it gates on (`supports(name, version:)`) at the highest version it asks for,
+/// but those in `optional`.
 /// A host that announces less still works (each gate falls back), but it's behind this app:
 /// the app says so and offers to update it (`POST /api/system/update`, which sends these so
 /// the host only moves to a server that announces them).
@@ -50,6 +51,15 @@ enum AppProtocol {
         "usage": 1,
         "voice": 2,
         // END requires
+    ]
+
+    /// What the app gates on and no host has to have: one without it offers nothing for it, and isn't
+    /// called behind. By hand; `check-app.mjs` holds each to a gate, and keeps it out of `requires`.
+    static let optional: [String: Int] = [
+        // BEGIN optional
+        // Alerts through the relay: it joins `requires` once a build has the relay's keys.
+        "pushRelay": 1,
+        // END optional
     ]
 
     /// What `features` (a host's announced versions; nil from one that predates them) lacks

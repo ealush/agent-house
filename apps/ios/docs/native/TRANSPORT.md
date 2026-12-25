@@ -31,4 +31,6 @@ A machine joined to the host is asked through the host too, but not under a path
 
 ## Push
 
+`GET`/`PUT`/`DELETE /api/push/relay` and `POST /api/push/relay/test` do the same through a relay, for a host without an Apple key: [`packages/protocol`](../../../../packages/protocol/README.md#alerts-through-the-relay).
+
 `PUT /api/push/apns` registers `{token, environment, events: {waiting, done}, preview}` for the current native sign-in; `DELETE` withdraws it; `GET` reports provider configuration. The host signs ES256 JWTs with `config.apns` (`teamId`, `keyId`, `keyFile`, `topic`) and talks HTTP/2 to Apple; `AH_APNS_ORIGIN` points it at a loopback gateway in tests. Payload: `aps` (title/body or title only, badge, thread, `time-sensitive` for needs-you, `AH_APPROVAL` category for plain permission prompts) plus `ah: {v: 1, host, route, event}`.
