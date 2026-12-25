@@ -606,6 +606,30 @@ test("desktop: a session's mark says its status in words, and it's working that 
   await ctx.close();
 });
 
+test('desktop: Worktrees opens at its height, and its list comes into it', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const { page, errors } = await open(ctx, '#inbox');
+  let come = () => {};
+  const held = new Promise<void>((done) => { come = done; });
+  await page.route('**/api/checkouts**', async (route) => { await held; await route.continue(); });
+  await page.locator('.side-foot').getByRole('button', { name: 'Worktrees' }).click();
+  const dialog = page.locator('.worktrees-dialog[open]');
+  await dialog.waitFor();
+  const height = () => dialog.evaluate(async (e) => {
+    await Promise.allSettled(e.getAnimations().map((a) => a.finished));
+    return (e as HTMLElement).offsetHeight;
+  });
+  const before = await height();
+  const came = page.waitForResponse((r) => r.url().includes('/api/checkouts'));
+  come();
+  await (await came).finished();
+  await dialog.locator('.wt-body section, .wt-body .empty-state').first().waitFor();
+  assert.equal(await height(), before);
+  assert.ok(before > 600, `${before} high`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: something loading shows nothing for a beat, then its shape, not a word', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
