@@ -7804,6 +7804,13 @@ ul.queue-items {
   background: linear-gradient(to top, var(--canvas, var(--bg)) max(8px, var(--safe-bottom)), transparent);
   pointer-events: none;
 }
+/* With a queue over the box, two cards and the space between them: the conversation ends over the first,
+   and none of it runs on between the two or at their corners. */
+.mobile-composer-dock.floating:has(> .queue-tray)::before {
+  inset: 8px 0 0;
+  height: auto;
+  background: var(--canvas, var(--bg));
+}
 .mobile-composer-dock > * {
   pointer-events: auto;
 }
