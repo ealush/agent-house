@@ -29,6 +29,17 @@ type Save = { client: HostApi; target: string; text: string; parts?: DraftPart[]
  * any other, the host's is read before it's written over: another device may have left words there.
  */
 const looked = new Set<string>();
+/** When the host's draft was written, by its own clock: the last one this page read or saved, and the one the state has (`WindowView.draft`). */
+const seenAt = new Map<string, number>();
+const stateAt = new Map<string, number>();
+/** Another device wrote one since. */
+const newer = (target: string) => (stateAt.get(target) ?? 0) > (seenAt.get(target) ?? 0);
+/** Asks the host for it. Seen then is what the state had when it was asked: one written while the answer was on its way is still to be read. */
+async function read(client: HostApi, target: string): Promise<{ d: Draft | null; saw: () => void }> {
+  const asked = stateAt.get(target) ?? 0;
+  const d = await client.draft(target);
+  return { d, saw: () => void seenAt.set(target, Math.max(d?.at ?? 0, asked)) };
+}
 /** The windows whose drafts are this one's: itself, and those that closed and left it theirs. */
 const ours = new Set([CLIENT_ID]);
 /** Words a closed window left, not in their box yet. */
@@ -95,9 +106,10 @@ function save(next: Save) {
     try {
       for (let s = unsaved.get(next.target); s; s = unsaved.get(next.target)) {
         try {
-          if (!looked.has(s.target)) {
-            const d = await s.client.draft(s.target);
+          if (!looked.has(s.target) || newer(s.target)) {
+            const { d, saw } = await read(s.client, s.target);
             looked.add(s.target);
+            saw();
             // Typed on meanwhile: the newest is what meets it.
             const now = unsaved.get(s.target) ?? s;
             const sent = !d && now.again && !!now.text.trim() && !!(await landed(s.client, s.target, now, 1));
@@ -112,9 +124,10 @@ function save(next: Save) {
               if (unsaved.get(s.target) === now) unsaved.delete(s.target);
               continue;
             }
-            if (now !== s) continue;
+            if (now !== s || newer(s.target)) continue;
           }
-          await s.client.saveDraft(s.target, s.text, s.parts);
+          const kept = (await s.client.saveDraft(s.target, s.text, s.parts)).draft;
+          if (kept) seenAt.set(s.target, kept.at);
         } catch (e) {
           looked.delete(s.target);
           s.again = true;
@@ -170,6 +183,8 @@ onCleared(() => {
   unsaved.clear();
   synced.clear();
   looked.clear();
+  seenAt.clear();
+  stateAt.clear();
   left.clear();
   typed.clear();
   theirs.clear();
@@ -242,9 +257,9 @@ export async function settleDrafts(ms = 5000): Promise<boolean> {
  *
  * Every change is on this device first, in the step that made it (words.ts), and until the host has it.
  * `lost`: the files named in the text that aren't uploaded: gone with the page, so said when it comes back.
- * `on`: the machine the session runs on.
+ * `on`: the machine the session runs on. `there`: when the draft the state shows for it was written.
  */
-export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[], lost?: string[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>, lost?: string[], on?: string) {
+export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[], lost?: string[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>, lost?: string[], on?: string, there?: number) {
   const [from, setFrom] = useState<string | null>(null);
   // Each key, tap, word or selection in the box: a pull asked for before one of them doesn't land.
   const acts = useRef(0);
@@ -276,6 +291,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
   // A box's chips go with its text (they're in it too, first), for a host that keeps them.
   const partsRef = useRef(parts);
   partsRef.current = parts;
+  useEffect(() => void (there && stateAt.set(target, there)), [target, there]);
   const put = useRef(setText);
   put.current = setText;
   /** Words from a closed window put in the box: until they're drawn, and whose time they keep. */
@@ -339,11 +355,11 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
       const since = acts.current;
       // Until it's answered, a save reads for itself: what this page knew may be from an earlier visit.
       looked.delete(target);
-      return client
-        .draft(target)
-        .then((d) => {
+      return read(client, target)
+        .then(({ d, saw }) => {
           // A save under way looks for itself.
           if (!live || brought.current || isLeft(client.base, target) || theirs.has(target) || saving.has(target)) return;
+          saw();
           const here = textRef.current;
           if (pending.current || unsaved.has(target) || here !== (synced.get(target) ?? '')) {
             looked.add(target);

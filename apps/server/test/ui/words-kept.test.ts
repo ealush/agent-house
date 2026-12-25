@@ -359,6 +359,50 @@ for (const visit2 of [false, true])
       assert.equal(await box(page).inputValue(), 'typed at once');
     });
 
+// The other device writes again while a read is on its way: the state says so before the old answer lands.
+for (const whose of ['the opening', 'the save'] as const)
+  test(`a draft written while ${whose}'s read is on its way isn't taken for read`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await fresh();
+    const second = await http(ah, 'POST', '/api/windows', { body: { preset: 'starter', cwd: `${ah.dir}/files`, label: 'Tide table' } });
+    assert.equal(second.status, 201, second.body);
+    const page = await visit(ctx, second.json().uid);
+    await leave('Check the tides');
+    let reads = 0;
+    let letIn = () => {};
+    const held = new Promise<void>((ok) => (letIn = ok));
+    let asked = false;
+    await ctx.route(`**/api/sessions/${uid}/draft`, async (r) => {
+      if (r.request().method() !== 'GET') return r.continue();
+      const n = ++reads;
+      if (whose === 'the save' && n === 1) return r.abort('internetdisconnected');
+      if (n !== (whose === 'the save' ? 2 : 1)) return r.continue();
+      const response = await r.fetch();
+      asked = true;
+      await held;
+      await r.fulfill({ response });
+    });
+    await page.evaluate((u) => void (location.hash = '#' + u), uid);
+    if (whose === 'the save') {
+      await page.waitForTimeout(300);
+      await box(page).click();
+      await page.keyboard.type('typed at once');
+    }
+    await until(async () => asked, 8000, 'the read under way');
+    await leave('Pack the lamps');
+    await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid)?.draft?.text === 'Pack the lamps', 10_000, 'the state has the newer one');
+    await page.waitForTimeout(1500);
+    letIn();
+    if (whose === 'the opening') {
+      await inBox(page, 'Check the tides', 'the answer that was on its way');
+      await box(page).press('End');
+      await page.keyboard.type(' at noon');
+    }
+    const mine = whose === 'the opening' ? 'Check the tides at noon' : 'typed at once';
+    await until(async () => (await draft()) === mine, 12_000, 'yours saved');
+    await other(page).getByText('Pack the lamps', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await box(page).inputValue(), mine);
+  });
+
 test("a box left open while another device writes a draft: typed in later, theirs stands over it", { skip, timeout: 60_000 }, async () => {
   const ctx = await fresh();
   const page = await visit(ctx);
