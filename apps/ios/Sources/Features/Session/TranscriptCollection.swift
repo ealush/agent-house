@@ -1409,7 +1409,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             dismissed = true
         }
         // Words selected in a reply let go, as a page's do when you tap away from them. A row's selection is told
-        // itself: on an iPad, what's sent to the first responder didn't reach it, though it was the first.
+        // itself: what's sent to nil goes to the focused item first, on an iPad a row of the list beside it.
         if let selection = WideSelection.current, selection.isActive {
             selection.clear()
             dismissed = true
