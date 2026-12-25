@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom';
+import { changing } from './pageChange.ts';
 
 /**
  * Which way a navigation goes, so the new view arrives from there: down or up
@@ -12,7 +13,7 @@ export type Heading = 'down' | 'up' | 'push' | 'pop' | 'next' | 'prev';
  * Run a navigation as a quick move of the main area (View Transitions, where
  * the browser has them): a cross-fade, or a slide when `heading` says which
  * way. Skipped for reduced motion, a hidden tab, or another transition still
- * running, so rapid switching never queues animations.
+ * running, so rapid switching never queues animations. A press meanwhile: pageChange.ts.
  */
 let running = false;
 /** A navigation the browser hasn't applied yet: it takes the old view's picture first. */
@@ -23,9 +24,13 @@ let owed: (() => void) | null = null;
  */
 export const landOwed = () => owed?.();
 export function transition(fn: () => void, heading?: Heading | null) {
-  const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+  const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void>; skipTransition?: () => void } };
   landOwed();
-  if (!d.startViewTransition || running || document.hidden || calm()) return fn();
+  if (running) return fn();
+  if (!d.startViewTransition || document.hidden || calm()) {
+    changing(landOwed, null);
+    return fn();
+  }
   running = true;
   const land = (owed = () => {
     if (owed !== land) return;
@@ -36,13 +41,22 @@ export function transition(fn: () => void, heading?: Heading | null) {
   if (heading) root.dataset.vt = heading;
   // Names the main area for this transition even where it's otherwise unnamed (styles.css).
   root.dataset.vtRun = '';
+  let over = false;
   const done = () => {
+    if (over) return;
+    over = true;
     running = false;
+    ended();
     delete root.dataset.vt;
     delete root.dataset.vtRun;
   };
+  let t: ReturnType<NonNullable<typeof d.startViewTransition>> | undefined;
+  const ended = changing(landOwed, () => {
+    t?.skipTransition?.();
+    done();
+  });
   try {
-    const t = d.startViewTransition(() => flushSync(land));
+    t = d.startViewTransition(() => flushSync(land));
     // One the browser gives up on (its DOM update ran past the browser's limit, as on a busy
     // machine) still lands the update, without the animation: `ready` rejects, and that's fine.
     t.ready.catch(() => {});
