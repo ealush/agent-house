@@ -496,6 +496,8 @@ export class Core {
       agentGone: (w) => this.agentGone(w),
       midTurn: (w) => !!w.agent && !!this.config.presets.find((p) => p.id === w.agent)?.midTurnInput,
       maxWait: () => this.config.queue?.maxWait ?? 0,
+      asks: (windowId) => requestUp(windowId),
+      stopping: () => this.stopped,
       // Said as it happens, not on the next pass: between the two a message would be in no place.
       moved: (uid) => {
         const w = this.state?.windows.find((x) => x.uid === uid);
@@ -524,6 +526,15 @@ export class Core {
   /** Stop scheduling ticks (shutdown). An in-flight tick finishes on its own. */
   stop() {
     this.stopped = true;
+  }
+
+  /**
+   * Nothing is being typed into a session any more, or `ms` have passed (shutdown): a message
+   * already in an agent's box gets its Enter, and whoever sent it an answer.
+   */
+  async typingDone(ms: number): Promise<void> {
+    const until = Date.now() + ms;
+    while (this.inputs.size && Date.now() < until) await Promise.race([Promise.allSettled([...this.inputs.values()]), sleep(until - Date.now())]);
   }
 
   /** Current state, recomputed if nothing has been computed yet. */
@@ -1617,9 +1628,16 @@ export class Core {
           if (enter) await this.snapshots.turnStart(target.uid, words);
         }
         let exited = false;
+        // Watched from before it's typed, as one from the queue is: ah stopping halfway still owes it.
+        if (mark) {
+          this.queues.join(target.uid, sent, mark);
+          await this.queues.kept(target.uid);
+        }
         try {
           await this.typeInto(w, text, enter, sent.id);
         } catch (err) {
+          // Its sender is told that it failed.
+          if (mark) this.queues.leave(target.uid, sent);
           const typedNothing = err instanceof t.PasteError && !err.typed;
           // Some of it landed: it counts as typed (never twice), and still fails here.
           if (o.id && !typedNothing) this.queues.noteDelivered(target.uid, o.id);
@@ -3226,8 +3244,9 @@ export class Core {
       const going = text === next.text ? next : { ...next, text };
       const mark = live.agent ? await this.queues.markFor(live, going) : null;
       // Only now out of the queue. Gone already: removed meanwhile (another device).
-      if (!this.queues.take(uid, itemId)) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
+      if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
       try {
+        await this.queues.kept(uid);
         await this.typeInto(live, text, next.enter, next.id);
         this.queues.delivered(uid, going, mark);
         if (cutOff) {
@@ -3240,6 +3259,7 @@ export class Core {
         // (never twice).
         if (err instanceof t.PasteError && !err.typed) this.queues.requeue(uid, going);
         else if (next.named) this.queues.noteDelivered(uid, next.id);
+        if (mark) this.queues.leave(uid, going);
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
         if (err instanceof t.PromptUp) throw new CoreError(409, 'answer the prompt on screen first; the message stays queued', 'answer_first');

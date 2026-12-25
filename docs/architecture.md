@@ -107,8 +107,11 @@ Locks (all in-process, per session): the **input lock** (`Core.withInput`) seria
 everything typed into a session; snapshots have their own (`TurnSnapshots.exclusive`).
 Nothing holding the input lock may wait on a pass (`tick()`): a pass delivers queued
 follow-ups through the same lock, so the two would wait on each other forever.
-Neither lock survives a restart: what must survive is on disk first (the queue, the
-delivered-id ledger, the dispatch row).
+Neither lock survives a restart: what must survive is on disk first (the queue, the message
+being typed, the delivered-id ledger, the dispatch row). ah told to stop finishes what it's typing
+(`Core.typingDone`, 6 s at most) and takes nothing more out of a queue; killed between a message
+and its Enter, the next ah presses it or types it again. A slash command is in no conversation to
+be looked for: only the first of the two covers it.
 
 Reading tmux into windows (`buildWindows`) is one read at a time: a read registers what
 it finds (a new window gets its uid), so two overlapping reads could register one

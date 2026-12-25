@@ -1892,6 +1892,9 @@ async function shutdown(sig: string) {
   hostLinks.close();
   server.close();
   core.stop();
+  // A message halfway into an agent's box is finished first: a paste and its Enter, pressed again
+  // when it didn't take, need less than this.
+  await core.typingDone(6000);
   checkouts.stop();
   review.stop();
   await drafts.save();
