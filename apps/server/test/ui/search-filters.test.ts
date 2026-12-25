@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, windows } from '../fake-agents.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -41,7 +42,7 @@ before(async () => {
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
   ah = await startBed({}, { AH_DIST: dist });
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   // One past conversation, two live sessions, and a note whose words aren't in its title.
   const ended = await launch(ah, 'claude', ah.project, 'Ship the parser');
@@ -257,7 +258,7 @@ test("desktop: When's Custom range… asks for From and To; the range narrows th
 test('a side chat found by its words opens as Past chat: its name, its messages, and nothing else', { skip, timeout: 60_000 }, async () => {
   const state = await http(ah, 'GET', '/api/state');
   for (const [kind, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15 Pro']]] as const) {
-    const ctx = await browser.newContext({ ...opts, serviceWorkers: 'block' });
+    const ctx = await browser.newContext({ ...opts });
     const page = await ctx.newPage();
     // The chat of a session that's gone: only its answers are needed.
     const excerpts = [{ seq: null, msgId: 1, role: 'user', at: 1, snippet: 'Which tide table is it?' }];
