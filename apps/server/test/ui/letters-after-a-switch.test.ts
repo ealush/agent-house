@@ -188,6 +188,34 @@ test('with a draft in the box you go to, letters (a space first) go on after it,
   assert.deepEqual(wrong, []);
 });
 
+test('a paste right behind a click is in that message, and a copy or Escape there takes no later letter', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('pasted words'));
+  const wrong: string[] = [];
+  let at = 0;
+  for (const hold of [0, 150])
+    for (const [key, then, wanted] of [['Control+v', '', 'pasted words'], ['Control+c', 'hello', 'hello'], ['Escape', 'hello', 'hello']]) {
+      if (key === 'Escape' && !hold) continue; // once the page is in place, Escape is the page's own
+      await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
+      const from = at;
+      at = (at + 1) % 2;
+      await box(page).click();
+      await row(page, at).click();
+      await page.keyboard.press(key);
+      await page.waitForTimeout(1000);
+      await page.keyboard.type(then, { delay: 15 });
+      await page.waitForTimeout(300);
+      const there = await box(page).inputValue();
+      await box(page).fill('');
+      await page.waitForTimeout(900);
+      const left = await draft(from);
+      if (there !== wanted || left) wrong.push(`held ${hold}, ${key}: "${there}" there, "${left}" left behind`);
+    }
+  await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open();
   await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 150));

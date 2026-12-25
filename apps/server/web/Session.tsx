@@ -1,5 +1,5 @@
 import { workingSince } from './activity.ts';
-import { onlyHeld, steered, typedGoesTo, writes } from './pageChange.ts';
+import { copies, onlyHeld, pastes, steered, typedGoesTo, writes } from './pageChange.ts';
 import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -467,14 +467,16 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const chosen = (a = document.activeElement) => !!a && a !== document.body && a.isConnected && !!(a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
     // Letters typed before it has landed are for the session: they bring the keyboard along, to its
     // message rather than to a question, which no letter meant for a message may answer.
-    const untake = typedGoesTo(() => {
+    const untake = typedGoesTo((paste) => {
+      // Pasted into a terminal it could run: only what's typed goes there.
+      if (paste && live.current.view !== 'gui') return;
       if (acted || landed() || chosen() || document.querySelector('[data-focus-owner]')) return;
       if (live.current.view === 'gui') composer.current?.write();
       else focusSurface();
       acted = landed();
     });
     const act = (e: Event) => {
-      if (e instanceof KeyboardEvent && (onlyHeld(e) || (writes(e) && !landed()))) return;
+      if (e instanceof KeyboardEvent && (onlyHeld(e) || ((writes(e) || pastes(e) || copies(e)) && !landed()))) return;
       acted = true;
       tabbed = e instanceof KeyboardEvent && e.key === 'Tab';
     };
