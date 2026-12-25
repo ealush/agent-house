@@ -46,6 +46,7 @@ private struct SearchList: View {
             SearchResults(scene: scene, model: search, project: project)
         }
         .modifier(FlatListStyle())
+        .modifier(AsksAgain(scene: scene, model: search))
         .onGeometryChange(for: CGFloat.self) { page in
             UIDevice.current.userInterfaceIdiom == .pad ? max(0, page.containerCornerInsets.topLeading.height - page.safeAreaInsets.top) : 0
         } action: { buttons = $0 }
