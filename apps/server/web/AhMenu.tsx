@@ -290,8 +290,8 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
       className={`menu ah-menu ah-menu-plain ${sheet ? 'sheet' : ''} ${className}`}
       style={
         sheet
-          ? { position: 'fixed', left: 8, right: 8, bottom: 'calc(8px + var(--safe-bottom))', zIndex: 90 }
-          : { position: 'fixed', top: at?.top ?? 0, right: at?.right ?? 8, left: 'auto', zIndex: 90, visibility: at ? undefined : 'hidden' }
+          ? { position: 'fixed', left: 8, right: 8, bottom: 'calc(8px + var(--safe-bottom))', zIndex: 'var(--layer-sheet)' }
+          : { position: 'fixed', top: at?.top ?? 0, right: at?.right ?? 8, left: 'auto', zIndex: 'var(--layer-sheet)', visibility: at ? undefined : 'hidden' }
       }
       onKeyDown={onKeyDown}
     >

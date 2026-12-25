@@ -290,7 +290,7 @@ export function installBackSwipe(deps: Deps) {
       if (v) v.style.overflowY = 'hidden';
       el.style.willChange = 'transform';
       el.style.zIndex = '2';
-      el.style.boxShadow = '-12px 0 32px rgb(0 0 0 / 0.35)';
+      el.style.boxShadow = 'var(--page-edge)';
     }
     // From the edge the moves are ours alone (watched from elsewhere, they can't be held).
     if (fromEdge && e.cancelable) e.preventDefault();
