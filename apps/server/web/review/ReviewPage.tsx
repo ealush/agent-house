@@ -236,15 +236,19 @@ function UpNext({ next, onOpen, onMerge, onMergeAll }: { next: Next; onOpen: (pr
         <h2>{next.title}</h2>
         {next.body && <p>{next.body}</p>}
       </div>
-      {next.action && (next.pr !== null || next.merge) && (
-        <ConfirmButton className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
-          {next.action}
-        </ConfirmButton>
-      )}
-      {onMergeAll && (
-        <button type="button" className="btn ghost merge-all" onClick={onMergeAll}>
-          Merge the stack…
-        </button>
+      {((next.action && (next.pr !== null || next.merge)) || onMergeAll) && (
+        <div className="up-next-do">
+          {next.action && (next.pr !== null || next.merge) && (
+            <ConfirmButton className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
+              {next.action}
+            </ConfirmButton>
+          )}
+          {onMergeAll && (
+            <button type="button" className="btn ghost merge-all" onClick={onMergeAll}>
+              Merge the stack…
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

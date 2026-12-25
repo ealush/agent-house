@@ -180,7 +180,7 @@ The parts every page is made of, one component each:
   text box then has its caret, and is ringed only when Tab brought the keyboard. In an open
   menu and a list you type into, the lit row is where the keyboard is.
 - **List row** (`ListRow`): one line and actions on hover or focus for a pointer; two
-  lines and a ··· for a finger. Selected is a neutral tint.
+  lines and a ··· for a finger. A note's title and a job's name have two lines there. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
   pressed, until the pointer leaves it.
@@ -472,8 +472,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
-  width. In the app each but the row's heading stands after its column's name, which is quieter than it; VoiceOver
-  reads the same. Only a table
+  width. Each but the row's heading stands after its column's name, which is quieter than it; a screen reader
+  says the same. Only a table
   of pictures, and code, scroll sideways. What an answer approves doesn't: a request's command wraps, inside a
   long word if it must, eight lines of it in sight; past that it fades out at the foot over **Show all**.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says

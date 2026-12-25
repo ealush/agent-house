@@ -1,10 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Children, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 
 /** Under this, a table whose columns don't fit is stacked: a phone, or a pane as narrow as one. */
 const NARROW = 560;
-
-/** A cell that says nothing without its column's name: a number (with a short unit), yes or no, a mark. */
-const BARE = /^[^\p{L}\p{N}]*(\p{N}[\p{N}.,:]*\s?\p{L}{0,3}|yes|no|true|false)?[^\p{L}\p{N}]*$/iu;
 
 /** The role each part keeps while it's drawn as blocks (a browser drops a table's own then). */
 const ROLES: [string, string][] = [
@@ -30,10 +27,7 @@ function stack(el: HTMLElement) {
   el.style.height = '';
   if (natural <= width) return;
   const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '');
-  for (const row of table.querySelectorAll('tbody tr')) [...row.children].forEach((cell, i) => {
-    cell.setAttribute('data-label', heads[i] ?? '');
-    cell.classList.toggle('bare', !!heads[i] && BARE.test(cell.textContent ?? ''));
-  });
+  for (const row of table.querySelectorAll('tbody tr')) [...row.children].forEach((cell, i) => cell.setAttribute('data-label', heads[i] ?? ''));
   for (const [parts, role] of ROLES) for (const part of parts === 'table' ? [table] : table.querySelectorAll(parts)) part.setAttribute('role', role);
   el.classList.add('stacked');
 }
@@ -41,7 +35,7 @@ function stack(el: HTMLElement) {
 /**
  * A table's box. Its cells wrap, and one still too wide scrolls inside it. On a phone, one whose
  * columns don't fit side by side becomes a list: each row its own block, its first two cells the line
- * it opens with, so the column that matters most is never the one cut off.
+ * it opens with, every cell but the first after its column's name.
  */
 export function TableBox({ dir, children }: { dir?: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -66,4 +60,10 @@ export function TableBox({ dir, children }: { dir?: string; children: ReactNode 
       {children}
     </div>
   );
+}
+
+/** A cell. Its content is one piece, so a stacked one's name stands beside all of it or over it. */
+export function Cell({ children, ...rest }: ComponentProps<'td'>) {
+  const empty = Children.toArray(children).every((c) => c === '');
+  return <td {...rest}>{!empty && <span className="cell">{children}</span>}</td>;
 }
