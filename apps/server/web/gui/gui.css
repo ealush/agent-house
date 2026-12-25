@@ -2213,12 +2213,13 @@
   }
 }
 
-/* A request drawn before the messages have come stands at the end from the start, where they leave it. */
-.gui .gui-feed:has(> .gui-empty.loading ~ .approval) {
+/* A request stands at the end, over the box, however little is said above it: it's often drawn before the
+   conversation has come, and stays there whether that is long, short or none at all. */
+.gui .gui-feed:has(> .approval) {
   min-height: 100%;
 }
 
-.gui .gui-empty.loading ~ .approval {
+.gui .gui-feed > .approval {
   margin-top: auto;
 }
 

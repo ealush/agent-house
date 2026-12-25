@@ -52,17 +52,18 @@ const ASKS = {
 type Kind = keyof typeof ASKS;
 
 /** The page with one session that waits with `kind`, in its Inbox, its conversation or its terminal. */
-async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind, slow = 0) {
+async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind, slow = 0, talk: 'long' | 'short' | 'none' = slow ? 'long' : 'short') {
   const state = fixture('state');
   const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'waiting', answerable: true, askId: 'q1', ...ASKS[kind], uid: 'a1b2c3d4', harnessId: 'a1b2c3d4', id: '@1', name: 'keys', title: 'Rotate API keys', cwd: '/home/me/code/orbit-infra', project: 'orbit-infra', projectPath: '/home/me/code/orbit-infra', branch: 'main', worktree: false, activity: now - 660, createdAt: now - 4000, contentAt: now - 660 };
   Object.assign(state, { windows: [session], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
   const said = (seq: number, role: string, text: string) => ({ seq, id: String(seq), role, step: 'message', at: now - 700 + seq * 10, parts: [{ type: 'text', text }] });
-  const long = slow ? Array.from({ length: 24 }, (_, i) => said(i - 30, i % 2 ? 'assistant' : 'user', 'Enough words here to take a line or two, on a phone at least. '.repeat(3))) : [];
+  const long = talk === 'long' ? Array.from({ length: 24 }, (_, i) => said(i - 30, i % 2 ? 'assistant' : 'user', 'Enough words here to take a line or two, on a phone at least. '.repeat(3))) : [];
   const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [...long, said(1, 'user', 'The signing keys are a year old. Please rotate them.'), said(2, 'assistant', 'The script makes a new pair and keeps the old one for a day, so nothing signed today breaks.')] };
   const palette = palettes.find((p) => p.id === theme);
   const ctx = await browser.newContext({ viewport: desktop ? { width: 1200, height: 760 } : { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: palette?.mode ?? (theme as 'light' | 'dark') });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
+  const first = talk === 'none' ? { type: 'unavailable', reason: 'no-transcript' } : feed;
   await page.addInitScript(({ state, feed, theme, palette, view, slow }) => {
     localStorage.setItem('ah.view', view);
     localStorage.setItem('ah.theme', palette ? 'palette' : theme);
@@ -75,13 +76,13 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
         const transcript = url.includes('/feed/');
         setTimeout(() => {
           this.dispatchEvent(new Event('open'));
-          this.dispatchEvent(new MessageEvent(transcript ? 'snapshot' : 'state', { data: JSON.stringify(transcript ? feed : state) }));
+          this.dispatchEvent(new MessageEvent(transcript ? feed.type : 'state', { data: JSON.stringify(transcript ? feed : state) }));
         }, transcript && slow ? slow : 30);
       }
       close() { this.readyState = 2; }
     }
     window.EventSource = Events as unknown as typeof EventSource;
-  }, { state, feed, theme, palette, view: where === 'terminal' ? 'terminal' : 'gui', slow });
+  }, { state, feed: first, theme, palette, view: where === 'terminal' ? 'terminal' : 'gui', slow });
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
@@ -207,15 +208,30 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-for (const desktop of [false, true]) {
-  test(`${desktop ? 'desktop' : 'phone'}: a request drawn before its conversation has come stays where it is as the messages do`, { skip, timeout: 60_000 }, async () => {
-    const { ctx, page, card } = await open('dark', desktop, 'gui', 'picker', 1500);
-    assert.equal(await page.locator('.gui .gui-feed .msg').count(), 0, 'the messages are still on their way');
-    const early = await size(card);
-    await page.locator('.gui .gui-feed .msg.agent').first().waitFor();
-    await page.waitForTimeout(400);
-    const settled = await size(card);
-    assert.ok(Math.abs(settled.y - early.y) <= 1 && Math.abs(settled.height - early.height) <= 1, `it was at ${early.y}, ${early.height} high, and is at ${settled.y}, ${settled.height} high`);
+for (const desktop of [false, true]) for (const talk of ['long', 'short', 'none'] as const) {
+  const comes = { long: 'as its messages come', short: 'as its few messages come', none: "as it's said there are none yet" }[talk];
+  test(`${desktop ? 'desktop' : 'phone'}: a request drawn before its conversation has come stays where it is ${comes}`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, card } = await open('dark', desktop, 'gui', 'picker', 1500, talk);
+    await card.waitFor();
+    assert.equal(await page.locator('.gui .gui-empty', { hasText: 'Connecting' }).count(), 1, 'the conversation is still on its way');
+    // Where it is in every frame from here on.
+    await card.evaluate((el) => {
+      const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+      const look = () => {
+        const r = el.getBoundingClientRect();
+        const now = `${Math.round(r.top)}, ${Math.round(r.height)} high`;
+        if (el.isConnected && seen.at(-1) !== now) seen.push(now);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.locator('.gui .gui-empty', { hasText: 'Connecting' }).waitFor({ state: 'detached' });
+    if (talk === 'none') await page.locator('.gui .gui-empty').waitFor();
+    else await page.locator('.gui .gui-feed .msg.agent').first().waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await card.evaluate((el) => el.isConnected), true);
+    const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    assert.equal(seen.length, 1, `it stood at ${seen.join(', then at ')}`);
     await ctx.close();
   });
 }
