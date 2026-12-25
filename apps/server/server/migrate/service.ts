@@ -68,6 +68,8 @@ export type MigrateDeps = {
   rules: () => PathRule[];
   roots: () => string[];
   changed: () => void;
+  /** A conversation's file is no longer where its agent keeps them. */
+  gone?: (file: string) => void;
   /** A transcript restored here from another host: its history's usage was counted there. */
   copied?: (file: string) => void;
 };
@@ -452,6 +454,7 @@ export class MigrationService {
       await rm(t.file);
     });
     await chmod(to, 0o600);
+    this.deps.gone?.(t.file);
     this.deps.changed();
   }
 
@@ -1069,6 +1072,7 @@ export class MigrationService {
       const s = await stat(done.file).catch(() => null);
       if (s && !untouched(row, done.file, s.size)) throw new MigrateError(409, 'diverged', `it has been resumed on ${this.deps.host()} since; remove it there yourself if you mean to`);
       await rm(done.file, { force: true });
+      this.deps.gone?.(done.file);
     }
     for (const p of done.moved ?? []) await rm(p, { force: true });
     if (row.destUid && !done.house) this.deps.removeRecord(row.destUid);
