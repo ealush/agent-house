@@ -474,3 +474,43 @@ test('unfinished work is nothing to an ah it isn’t switched on for: the same a
     f.close();
   }
 });
+
+test('unfinished work that can’t go there is refused before anything is stopped, and only then', async () => {
+  const f = forge();
+  const was = process.env.AH_MOVE_WORK;
+  process.env.AH_MOVE_WORK = '1';
+  try {
+    const k = await kinds(f);
+    let max = 10_000_000;
+    const s = new MigrationService({ migration: { findUnique: async () => null, findMany: async () => [] } } as any, { limits: () => ({ maxBytes: max }), presets: () => [{ id: 'claude' }], available: () => true, home: () => '/x', roots: () => [f.root], rules: () => [], findTranscript: async () => null, host: () => 'mac', envNames: async () => [], stateDir: join(f.dir, 'state') } as any) as any;
+    const work = { n: 2, bytes: 5_000_000, mark: '0123456789abcdef', largest: [], secrets: [], committed: [], clash: ['Read.me', 'read.me'] };
+    const m = { ...k.m, version: 1, id: 'mg-00000001', session: { uid: 's', harness: 'claude', harnessId: 'c', cwd: '/home/me/code/.worktrees/demo/fix-1a2b', title: '' }, files: [{ name: 'transcript', role: 'transcript', sha256: 'a'.repeat(64), bytes: 1 }], lineage: [], env: [], transcriptName: 't' };
+    const refused = async (more: object | null = {}) => (await s.preflight({ ...m, project: { ...m.project, ...(more ? { work: { ...work, ...more } } : {}) } }, null, [], { prepare: true })).requirements.filter((r: any) => r.blocking).map((r: any) => [r.code, r.message]);
+    let free = 1024 ** 3 + 15_000_000;
+    s.freeAt = async () => free;
+    s.foldsNames = () => false;
+    assert.deepEqual(await refused(), [], 'just enough of everything');
+    s.foldsNames = () => true;
+    assert.deepEqual((await refused()).map(([c]: string[]) => c), ['work_names_clash']);
+    assert.deepEqual(await refused({ clash: undefined }), []);
+    s.foldsNames = () => false;
+    free -= 1;
+    assert.deepEqual(await refused(), [['work_no_room', 'mac has 1.1 GB free: too little to take 5 MB of unfinished work']]);
+    free = Infinity;
+    max = 4_999_999;
+    assert.deepEqual((await refused()).map(([c]: string[]) => c), ['work_too_large']);
+    assert.deepEqual(await refused(null), [], 'without it the session can go');
+    assert.deepEqual(await refused({ cant: { code: 'work_git', message: 'x' } }), [], 'and so it can when its work can’t');
+    // It filled up all the same: git only says that it failed, and the disk says why.
+    const git = new Error('git fetch failed (128)');
+    free = 49_999_999;
+    assert.deepEqual([(await s.full(git, '/x')).code, (await s.full(git, '/x')).status], ['disk_full', 507]);
+    free = 50_000_000;
+    assert.equal(await s.full(git, '/x'), git);
+    assert.equal((await s.full(Object.assign(new Error('write'), { code: 'ENOSPC' }), '/x')).code, 'disk_full');
+  } finally {
+    if (was === undefined) delete process.env.AH_MOVE_WORK;
+    else process.env.AH_MOVE_WORK = was;
+    f.close();
+  }
+});

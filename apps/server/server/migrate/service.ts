@@ -22,7 +22,7 @@ import { peerFetch } from '../peers.ts';
 import { REHOME, nativeFile, writeNative, realFolder } from '../fork.ts';
 import { bundleUnpushed, commitsBetween, hasCommit, headInfo, onRemote, remoteUrl, toplevel } from '../git.ts';
 import { resumeSelection } from '../launch.ts';
-import { streamToFile, type UploadLimits } from '../uploads.ts';
+import { outOfRoom, streamToFile, type UploadLimits } from '../uploads.ts';
 import { conversationId } from '../portable/extract.ts';
 import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
@@ -318,8 +318,9 @@ export class MigrationService {
       await writeFile(join(dir, ABOUT), JSON.stringify(about), { mode: 0o600 });
       return packed;
     } catch (err) {
+      const why = await this.full(err, this.deps.stateDir);
       await rm(dir, { recursive: true, force: true });
-      throw err;
+      throw why;
     }
   }
 
@@ -784,6 +785,12 @@ export class MigrationService {
     return process.platform === 'darwin';
   }
 
+  /** `err`, or that the disk is full when that's what it comes to: git only says that it failed. */
+  private async full(err: unknown, path: string): Promise<unknown> {
+    const free = outOfRoom(err) ? 0 : await this.freeAt(path);
+    return free !== null && free < 50_000_000 ? new MigrateError(507, 'disk_full', `${this.deps.host()} has no room left for its unfinished work`) : err;
+  }
+
   /** What's free on the disk `path` is on, or would be; null when it can't be told. */
   private async freeAt(path: string): Promise<number | null> {
     let at = path;
@@ -896,7 +903,7 @@ export class MigrationService {
         await this.noteMade(of, made);
       }
     }
-    if (m.project.packed) await this.placed(id, m, cwd);
+    if (m.project.packed) await this.placed(id, m, cwd).catch(async (err) => { throw await this.full(err, cwd); });
     // Attachments the conversation names by their source path land in this host's uploads.
     const moved: string[] = [];
     let text = await readFile(join(this.staging(id), 'transcript'), 'utf8');

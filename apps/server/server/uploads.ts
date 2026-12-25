@@ -57,6 +57,9 @@ async function folderBytes(dir: string): Promise<number> {
   return sizes.reduce((a, b) => a + b, 0);
 }
 
+/** A write the disk had no more room for. */
+export const outOfRoom = (err: unknown): boolean => ['ENOSPC', 'EDQUOT', 'EFBIG'].includes((err as NodeJS.ErrnoException)?.code ?? '');
+
 async function freeBytes(dir: string): Promise<number> {
   const s = await statfs(dir);
   return Number(s.bavail) * Number(s.bsize);
@@ -118,7 +121,8 @@ export async function streamToFile(body: Readable, target: string | ((n: number)
         if (size > limits.maxBytes) throw new UploadError(413, 'upload_too_large', `That file is over ${gb(limits.maxBytes)}, the most this host takes ("uploads.maxBytes" in the config).`);
         throw new UploadError(507, size > quota ? 'upload_quota' : 'disk_full', size > quota ? "ah's upload folder is full; clear it in Settings → System." : 'The host ran out of room for that upload.');
       }
-      await fh.write(chunk as Buffer);
+      // All of it: a plain write can take only a part, on a disk that's nearly full.
+      await fh.writeFile(chunk as Buffer);
     }
     // An HTTP body that ended early (the client hung up between chunks) is not an upload.
     if (req.complete === false || (opts.declared != null && size !== opts.declared)) {
@@ -130,6 +134,7 @@ export async function streamToFile(body: Readable, target: string | ((n: number)
     await rm(part, { force: true });
     if (err instanceof UploadError) throw err;
     if (stalled) throw new UploadError(408, 'upload_stalled', 'the upload stopped sending');
+    if (outOfRoom(err)) throw new UploadError(507, 'disk_full', 'The host ran out of room for that upload.');
     // A client that hung up: nobody is left to read the answer, but say what happened.
     throw new UploadError(400, 'upload_incomplete', 'the upload ended before the whole file arrived');
   } finally {
