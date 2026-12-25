@@ -1371,7 +1371,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
     /// way to the other view.
     private func updateBar() {
         // Set only when they change: the bar lays itself out again for each one.
-        if navigationItem.title != session.title { navigationItem.title = session.title }
+        if navigationItem.title != session.shownTitle { navigationItem.title = session.shownTitle }
         let subtitle = attributedSubtitle
         if navigationItem.attributedSubtitle != subtitle { navigationItem.attributedSubtitle = subtitle }
         let current = theme.theme(scene.app.preferences.appearance)
@@ -1417,7 +1417,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         }
         guard let row = session.row else {
             if let onItsWay = session.onItsWay { return AttributedString(onItsWay) }
-            return AttributedString(session.isLive ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
+            return AttributedString(!session.hasEnded ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
         }
         // What it asks is on its card, and the button at the foot says so when that's out of sight.
         let onCard = row.word == .needsYou && session.surface == .gui && session.hasGUI && AskRow.shows(session)

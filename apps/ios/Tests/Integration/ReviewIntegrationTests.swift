@@ -195,6 +195,32 @@ struct ReviewIntegrationTests {
         guard case .refused = refusedMerge else { Issue.record("an unreviewed layer should be refused, got \(refusedMerge)"); return }
         #expect(try Self.ghState(102)?["state"] as? String == "OPEN")
     }
+
+    /// The review's owner as the host names it: a uid, and beside it its conversation's key, which is no
+    /// session's. An agent with no conversation of its own has the same for both, and hid the difference.
+    @Test func theAgentAReviewNamesIsTheOneThatRuns() async throws {
+        let services = AppServices(
+            database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: LinuxTestTransport(),
+            device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true)
+        let app = AppModel(services: services)
+        let account = try await app.enroll(address: LiveHost.origin.absoluteString, code: try await LiveHost.setupCode(), label: "Owner IT")
+        defer { account.deactivate() }
+        let agent = try await poll("an agent with a conversation", timeout: 30) { account.hub.rows.first { $0.title == "Payments review" && $0.dto.harnessId != nil } }
+        let review = ReviewAPI(api: account.api)
+        let stack = try await poll("the orbit-api stack", timeout: 60) { try await review.stacks().first { $0.repo == "orbit/orbit-api" } }
+        _ = try await review.dispatch(stack.id, pr: 103, findings: [], text: "Name the limit", targetUid: agent.uid, newSessionPreset: nil)
+        let owner = try await poll("its owner", timeout: 20) { try await review.stack(stack.id).owner }
+        try #require(owner.uid == agent.uid && owner.key != owner.uid, "the stand-in has a conversation of its own: \(owner.key)")
+
+        let scene = SceneModel(sceneID: "owner", app: app)
+        scene.restore()
+        scene.sheet = nil
+        scene.open(owner)
+        #expect(scene.route == .session(agent.key))
+        let page = try #require(scene.session(agent.key))
+        #expect(page.isLive && !page.hasEnded && page.shownTitle == "Payments review")
+    }
 }
 
 /// `until`, on the main actor (the review model lives there).
