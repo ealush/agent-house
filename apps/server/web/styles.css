@@ -6884,6 +6884,11 @@ ul.queue-items {
   color: var(--text);
 }
 
+/* Two lines of one message keep clear of the next message's; a row of one line is as tall as before. */
+.queue-row > .queue-text {
+  margin-block: 4px;
+}
+
 .queue-row.pending .queue-text {
   opacity: 0.6;
 }
