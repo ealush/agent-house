@@ -616,3 +616,58 @@ test('phone: New note gets the keyboard on a slow phone too, and what you type g
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: a Space name of 64 letters without a break is read whole wherever you choose or see it', { skip, timeout: 90_000 }, async () => {
+  const long = 'Benachrichtigungseinstellungssynchronisationsdienstkonfiguration';
+  assert.equal(long.length, 64, 'the longest name a Space can have');
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: long } })).status, 201);
+  const { uid } = await launch(ah, 'claude', ah.project, 'Somewhere to move');
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  /** The name in `box`: no letter past the edge of what it's on, and nothing over its row's check mark. */
+  const whole = async (what: string, box: string) => {
+    const row = page.locator(box, { hasText: long }).first();
+    await row.waitFor();
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || Number(a.effect?.getComputedTiming().endTime) === Infinity), null, { timeout: 5000 });
+    const at = await row.evaluate((el, name) => {
+      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node = texts.nextNode();
+      while (node && !node.textContent!.includes(name)) node = texts.nextNode();
+      const range = document.createRange();
+      range.selectNodeContents(node!);
+      const words = range.getBoundingClientRect();
+      const row = el.getBoundingClientRect();
+      const cut = [];
+      for (let up = node!.parentElement; up && up !== el; up = up.parentElement) if (getComputedStyle(up).overflowX !== 'visible' && up.scrollWidth > up.clientWidth + 1) cut.push(up.className);
+      return { left: Math.round(words.left - row.left), past: Math.round(words.right - Math.min(row.right, innerWidth)), lines: Math.round(words.height), cut };
+    }, long);
+    assert.ok(at.past <= 0 && at.left >= 0 && !at.cut.length, `${what}: ${JSON.stringify(at)}`);
+    await shot(page, `spaces-long-${what.replace(/\W+/g, '-')}.png`);
+  };
+
+  /** A new page each time: with only its # changed, the menu opened before would still lie over it. */
+  const go = async (hash: string) => {
+    await page.goto('about:blank');
+    await page.goto(`http://localhost:${ah.port}/${hash}`, { waitUntil: 'networkidle' });
+  };
+  await go('#settings/spaces');
+  await whole('Settings', '.worktrees li');
+
+  await go('');
+  await page.locator('button.title-pick').click();
+  await whole('the Inbox menu', '[role="menuitemradio"]');
+
+  await go('#new');
+  await page.locator('.ns-set', { hasText: 'Space' }).first().click();
+  await whole('New session', '.picker-row');
+
+  await go(`#${uid}`);
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Move to Space/ }).click();
+  await whole('Move to Space', '.space-move-option');
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
