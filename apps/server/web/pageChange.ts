@@ -21,7 +21,7 @@ type Change = {
   land: () => void;
   /** Ends what's shown of it; null when nothing is. */
   end: (() => void) | null;
-  /** A key meant for the list it started from (an arrow, Tab, Enter) came meanwhile. */
+  /** A key of the list it started from (an arrow, Tab, Enter) came meanwhile. */
   steered?: boolean;
 };
 
@@ -134,9 +134,16 @@ const HELD = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']
 /** Shift, Control and the like by itself: the start of a capital or a shortcut, nothing done yet. */
 export const onlyHeld = (e: KeyboardEvent) => HELD.has(e.key);
 
-let taker: (() => void) | null = null;
-/** A session opening puts its box in focus for the letter being typed, until it calls what's returned. */
-export function typedGoesTo(take: () => void): () => void {
+const LISTS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Tab', 'Enter', ' ']);
+const chord = (e: KeyboardEvent) => e.metaKey || e.ctrlKey || e.altKey;
+/** Ctrl or Command with C or X: takes a copy, and moves nothing. */
+export const copies = (e: KeyboardEvent) => e.ctrlKey !== e.metaKey && !e.altKey && /^[cx]$/i.test(e.key);
+/** Ctrl or Command with V: the words come in a moment, wherever focus is then. */
+export const pastes = (e: KeyboardEvent) => e.ctrlKey !== e.metaKey && !e.altKey && /^v$/i.test(e.key);
+
+let taker: ((paste: boolean) => void) | null = null;
+/** A session opening puts its box in focus for the letter being typed, or the paste, until it calls what's returned. */
+export function typedGoesTo(take: (paste: boolean) => void): () => void {
   taker = take;
   return () => {
     if (taker === take) taker = null;
@@ -148,14 +155,14 @@ export const steered = () => !!change?.steered;
 
 /** After every other listener: a letter something else took (a two-key shortcut's second) isn't writing. */
 function letter(e: KeyboardEvent) {
-  if (!writes(e)) {
-    if (change?.end && !onlyHeld(e)) change.steered = true;
+  if (!writes(e) && !pastes(e)) {
+    if (change?.end && LISTS.has(e.key) && !chord(e)) change.steered = true;
     return;
   }
   if (e.defaultPrevented) return;
   change?.land();
   // The browser writes it wherever focus is once this returns.
-  taker?.();
+  taker?.(!writes(e));
 }
 
 const drop = () => void (given = null);
