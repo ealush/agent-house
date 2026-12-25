@@ -2694,6 +2694,20 @@ a.side-session {
   white-space: nowrap;
 }
 
+/* A button whose word changes for a moment (Copy, Copied) is as wide as the longer one all along. */
+.btn[data-room] {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+.btn[data-room]::before {
+  content: attr(data-room);
+  content: attr(data-room) / '';
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 :where(:root:not([data-touch])) .btn:hover {
   border-color: var(--faint);
 }

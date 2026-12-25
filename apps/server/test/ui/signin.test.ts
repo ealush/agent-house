@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { copies, saysCopied } from './copies.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -60,6 +61,7 @@ test('the page shows the sign-in, holds the message, and signs in through the ca
 
   const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
   await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await ctx.addInitScript(copies);
   const page = await ctx.newPage();
   await page.goto(`http://127.0.0.1:${ah.port}/#${uid}`);
   const card = page.locator('.gui .ask-panel');
@@ -77,6 +79,9 @@ test('the page shows the sign-in, holds the message, and signs in through the ca
   await card.locator('.ask-option', { hasText: 'Sign in with Device Code' }).click();
   await card.locator('.gate-code code').filter({ hasText: 'JUC6-GKWC4' }).waitFor();
   assert.equal(await card.getByRole('link', { name: 'Open the sign-in page' }).getAttribute('href'), 'https://auth.openai.com/codex/device');
+
+  // Its Copy says so for its whole time after the last tap, and stands as wide.
+  await saysCopied(card.locator('.gate-code button'), 1500);
 
   // Back, then the key, through the card's own box.
   await card.getByRole('button', { name: 'Back' }).click();
