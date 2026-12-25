@@ -220,6 +220,8 @@ function making() {
   let stays: string[] = [];
   let n = 0;
   const written: string[] = [];
+  const told: number[] = [];
+  const o = { taken: false };
   const end = (host: string) => ({
     name: host,
     atRest: async () => {},
@@ -230,16 +232,18 @@ function making() {
     undo: async (id: string) => (at('undo'), void (made.delete(id) || (() => { throw new HostError(404, 'no such incoming migration', 'not_found'); })())),
     receive: async () => at('receive'),
     commit: async () => ({ cwd: '/made' }), verify: async () => true, arrive: async () => {}, leave: async () => {},
+    cutOff: async (_u: string, at0: number) => (at('cutOff'), void told.push(at0)),
   }) as unknown as End;
   const moves = new Moves({
     self: () => 'hub', end, record: () => rec, queued: () => 0, told: [], folder: async () => null, freshId: () => 'm', written: async () => {}, leaving: () => [rec],
     window: async () => (rec.lifecycle === 'live' ? { uid: 's', status: 'idle', queued: 0 } : undefined),
     stop: async () => void (rec.lifecycle = 'ended'),
-    resume: async () => ((rec.lifecycle = 'live'), { id: '@1' }),
+    resume: async () => (at('resume'), (rec.lifecycle = 'live'), { id: '@1' }),
+    taken: () => o.taken,
     place: async (_u: string, hostId: string, cwd: string, _m: unknown, meta: Record<string, unknown>) => void Object.assign(rec, { hostId, cwd, meta }),
     setMeta: (_u: string, k: string, v: unknown) => void (v === undefined ? delete rec.meta[k] : (rec.meta[k] = v)),
   } as unknown as MoveDeps);
-  return { rec, made, down, moves, written, stays: (s: string[]) => (stays = s), go: () => moves.move('s', 'mac', { cwd: null, prepare: true, acceptWarnings: true }) };
+  return { rec, made, down, moves, written, told, o, stays: (s: string[]) => (stays = s), go: () => moves.move('s', 'mac', { cwd: null, prepare: true, acceptWarnings: true }) };
 }
 
 test('a folder asked for is written down first, and taken back once its machine can be asked', async () => {
@@ -273,4 +277,74 @@ test('a folder that stays, for what somebody put in it, is said in the answer', 
   w.down.add('receive');
   await assert.rejects(w.go(), { code: 'host_lost', message: /It runs where it was\. On mac, \/made stays: it may hold somebody's work\./ });
   assert.equal(w.rec.meta['ah.moving'], undefined, 'and it isn’t asked for again');
+});
+
+const ago = (s: number) => ({ 'ah.halted': { at: Math.floor(Date.now() / 1000) - s } });
+
+test('one that was stopped for a move that was cut off is started again where it was, once', async () => {
+  // This ah was stopped after it had ended it: that's what's written down.
+  const w = making();
+  Object.assign(w.rec, { lifecycle: 'ended', meta: { ...ago(3500), 'ah.moving': [{ hostId: 'mac', id: 'm1' }] } });
+  await w.moves.settle('mac');
+  assert.equal(w.rec.lifecycle, 'ended', 'the machine it was going to is back: that’s not where it runs');
+  await w.moves.settle('hub');
+  assert.deepEqual([w.rec.lifecycle, w.rec.meta['ah.halted'], w.told], ['live', undefined, []]);
+  w.rec.lifecycle = 'ended';
+  await w.moves.settle('hub');
+  assert.equal(w.rec.lifecycle, 'ended', 'ended since: it stays ended');
+
+  // Its own machine went away in the middle of it: started when that's back.
+  const x = making();
+  x.down.add('receive').add('resume');
+  await assert.rejects(x.go(), { message: /couldn't be started again yet: mac stopped answering/ });
+  assert.equal(x.rec.lifecycle, 'ended');
+  assert.ok(Math.abs(x.rec.meta['ah.halted'].at - Date.now() / 1000) < 60);
+  await x.moves.settle('hub');
+  assert.ok(x.rec.meta['ah.halted'], 'gone again at once: still to be started');
+  x.down.clear();
+  await x.moves.settle('hub');
+  assert.deepEqual([x.rec.lifecycle, x.rec.meta['ah.halted']], ['live', undefined]);
+
+  const y = making();
+  await y.go();
+  assert.equal(y.rec.meta['ah.halted'], undefined, 'it moved: nothing is left to start');
+});
+
+test('stopped for a move more than an hour ago, it isn’t started unasked: its person is told, once', async () => {
+  const w = making();
+  Object.assign(w.rec, { lifecycle: 'ended', meta: ago(3700) });
+  const { at } = w.rec.meta['ah.halted'];
+  w.down.add('cutOff');
+  await w.moves.settle('hub');
+  assert.ok(w.rec.meta['ah.halted'], 'couldn’t be told: told when that machine is back');
+  w.down.clear();
+  await w.moves.settle('hub');
+  await w.moves.settle('hub');
+  assert.deepEqual([w.rec.lifecycle, w.told, w.rec.meta['ah.halted']], ['ended', [at], undefined]);
+});
+
+test('what its person has done with it since is what counts: it’s neither started nor said', async () => {
+  for (const s of [60, 3 * 86_400]) {
+    const w = making();
+    Object.assign(w.rec, { lifecycle: 'ended', meta: ago(s) });
+    w.o.taken = true;
+    await w.moves.settle('hub');
+    assert.deepEqual([w.rec.lifecycle, w.told, w.rec.meta['ah.halted']], ['ended', [], undefined]);
+  }
+  // Asked to move, as one that has ended, and refused there: that was their answer all the same.
+  const x = making();
+  Object.assign(x.rec, { lifecycle: 'ended', meta: ago(60) });
+  x.down.add('receive');
+  await assert.rejects(x.go(), { code: 'host_lost' });
+  await x.moves.settle('hub');
+  assert.deepEqual([x.rec.lifecycle, x.rec.meta['ah.halted']], ['ended', undefined]);
+});
+
+test('while it’s being started again it can’t be moved as one that had ended', async () => {
+  const w = making();
+  Object.assign(w.rec, { lifecycle: 'ended', meta: ago(1) });
+  const settling = w.moves.settle('hub');
+  await assert.rejects(w.go(), { code: 'session_moving' });
+  await settling;
+  assert.equal((await w.go()).hostId, 'mac');
 });

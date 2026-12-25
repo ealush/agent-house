@@ -3,7 +3,8 @@
 // - its tmux server went away (stopped, killed, or replaced by a new one): every
 //   session in it, working or not, since they were all still open;
 // - the host restarted under it (found when ah next starts);
-// - its window closed while the agent was working or waiting.
+// - its window closed while the agent was working or waiting;
+// - ah stopped it for a move that was cut off, and was back too late to start it again.
 // A window that closes while its agent is idle is someone closing it: an end, as before.
 // What ended it, when, and whether it was mid-turn stay on the session (registry meta
 // `ah.interrupted`) until it runs again, by any path, or you dismiss it.
@@ -245,6 +246,18 @@ export class Interruptions {
     const i: Interrupted = { cause, at: t, lastSeenAt, incident: this.group.id, lastStatus, midTurn: mid(lastStatus) };
     r.meta[INTERRUPTED] = i; // the sweep persists the record
     this.fresh.push({ uid: r.id, i });
+  }
+
+  /** ah stopped it itself, at `at`, for a move that was cut off, and is back too late to start it unasked (server/hosts/move.ts): yours to restore. */
+  cutOff(uid: string, at: number) {
+    const r = this.deps.record(uid);
+    if (!r || r.lifecycle !== 'ended' || interruptedOf(r)) return;
+    const t = now();
+    const i: Interrupted = { cause: 'window', at: t, lastSeenAt: Math.min(at || t, t), incident: `move-${uid}-${t}`, lastStatus: 'idle', midTurn: false };
+    // It wasn't you who ended it.
+    this.deps.setMeta(uid, 'ah.endedBy', undefined);
+    this.deps.setMeta(uid, INTERRUPTED, i);
+    this.fresh.push({ uid, i });
   }
 
   /** After each tick: remember the server, tell you about what was interrupted. */

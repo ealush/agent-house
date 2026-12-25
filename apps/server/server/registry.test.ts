@@ -374,3 +374,26 @@ test('a session given to another host is there once that’s written down, and w
   await r.place('m1', { hostId: 'far', host: 'far', cwd: '/q', meta: { 'ah.leaving': leaving } });
   assert.deepEqual(await where(), ['far', leaving], 'both in one write');
 });
+
+test('a session that runs again, whoever started it, isn’t one that was stopped for a move any more', async () => {
+  const r = await freshRegistry();
+  await r.ready();
+  const halted = (id: string) => r.get(id)?.meta['ah.halted'];
+  const there = { host: 'far', harness: 'muse', cwd: '/p', title: 't', status: 'idle', lastActivityAt: 1 };
+  const w = { harness: 'muse', cwd: '/p', title: 't', status: 'idle', tmux, activity: 1 };
+  r.elsewhere('far', 'theirs', { ...there, lifecycle: 'live' });
+  for (const id of ['resumed', 'window']) r.live(id, w);
+  for (const id of ['theirs', 'resumed', 'window']) r.setMeta(id, 'ah.halted', { at: 1 });
+  // Not stopped yet: looked at while it still runs.
+  r.elsewhere('far', 'theirs', { ...there, lifecycle: 'live' });
+  r.live('window', w);
+  assert.deepEqual([halted('theirs'), halted('window')], [{ at: 1 }, { at: 1 }]);
+  r.reconcile(new Set());
+  r.elsewhere('far', 'theirs', { ...there, lifecycle: 'unavailable' });
+  assert.deepEqual(['theirs', 'resumed', 'window'].map(halted), [{ at: 1 }, { at: 1 }, { at: 1 }]);
+  r.elsewhere('far', 'theirs', { ...there, lifecycle: 'live' });
+  r.starting('resumed', { harness: 'muse', cwd: '/p', title: 't', tmux });
+  r.live('window', w);
+  assert.deepEqual(['theirs', 'resumed', 'window'].map(halted), [undefined, undefined, undefined]);
+  await r.settled();
+});

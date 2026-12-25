@@ -291,9 +291,10 @@ export class Registry {
       meta: prev?.meta ?? {},
     };
     // Running again by itself (its tmux server answered again): no longer interrupted.
-    if (prev && prev.lifecycle !== 'live' && 'ah.interrupted' in next.meta) {
+    if (prev && prev.lifecycle !== 'live' && ('ah.interrupted' in next.meta || 'ah.halted' in next.meta)) {
       next.meta = { ...next.meta };
       delete next.meta['ah.interrupted'];
+      delete next.meta['ah.halted'];
     }
     this.records.set(id, next);
     // status/activity change constantly: persist them only alongside a real change, or once a minute,
@@ -341,6 +342,8 @@ export class Registry {
       tmux: f.tmux ?? prev?.tmux,
       meta: { ...prev?.meta, ...f.meta },
     };
+    // It runs there again, whoever started it: a move of it that was cut off (hosts/move.ts) is over.
+    if (prev && prev.lifecycle !== 'live' && next.lifecycle === 'live') delete next.meta['ah.halted'];
     this.records.set(id, next);
     if (!prev || prev.lifecycle !== next.lifecycle || key(prev) !== key(next) || next.lastActivityAt - prev.lastActivityAt > 60) this.dirty = true;
     return true;
@@ -383,10 +386,11 @@ export class Registry {
     // no longer says anything about this run.
     delete this.records.get(id)!.meta['ah.endedBy'];
     delete this.records.get(id)!.meta['ah.interrupted'];
+    delete this.records.get(id)!.meta['ah.halted'];
     this.dirty = true;
     const moved = this.inheritQueue(id);
     this.flush();
-    return { id, before: prev && { ...prev, meta: { ...prev.meta } }, wrote: [...Object.keys(f.meta ?? {}), 'ah.endedBy', 'ah.interrupted'], moved };
+    return { id, before: prev && { ...prev, meta: { ...prev.meta } }, wrote: [...Object.keys(f.meta ?? {}), 'ah.endedBy', 'ah.interrupted', 'ah.halted'], moved };
   }
 
   /**

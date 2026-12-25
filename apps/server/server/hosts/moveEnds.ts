@@ -17,7 +17,7 @@ const STEP_MS = 120_000;
 /** A clone of a large repository over a slow link. */
 const PREPARE_MS = 15 * 60_000;
 
-export function localEnd(name: string, s: MigrationService, arrive: End['arrive'], atRest: End['atRest']): End {
+export function localEnd(name: string, s: MigrationService, arrive: End['arrive'], atRest: End['atRest'], cutOff?: End['cutOff']): End {
   return {
     name,
     atRest,
@@ -32,6 +32,7 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     verify: async (id) => (await s.verify(id)).resumable,
     arrive,
     undo: (id) => s.undo(id),
+    ...(cutOff ? { cutOff } : {}),
     leave: async (uid, harness, harnessId, copy) => {
       await s.dropBundle(uid);
       await s.putAway(harness, harnessId, copy);
@@ -83,6 +84,7 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
     verify: async (id) => (await ask<{ ok: boolean }>('verify', { id })).ok,
     arrive: async (id) => void (await ask('arrive', { id })),
     undo: async (id) => void (await ask('undo', { id })),
+    cutOff: async (uid, at) => void (await ask('cutOff', { uid, at })),
     leave: async (uid, harness, harnessId, copy) => void (await ask('leave', { uid, harness, harnessId, copy })),
   };
 }
@@ -117,6 +119,7 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
       case 'commit': return ok(await end.commit(text(a.id), text(a.uid)));
       case 'verify': return ok({ ok: await end.verify(text(a.id)) });
       case 'arrive': return ok(await end.arrive(text(a.id)));
+      case 'cutOff': return ok(await end.cutOff?.(text(a.uid), typeof a.at === 'number' && a.at > 0 ? a.at : 0));
       case 'undo': return ok(await end.undo(text(a.id)));
       case 'leave': return ok(await end.leave(text(a.uid), text(a.harness), text(a.harnessId), typeof a.copy === 'string' ? a.copy : null));
       default: throw new HostError(400, 'that host got a request it can’t read');
