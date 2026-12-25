@@ -1281,7 +1281,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
               <Blank
                 recent={onResume ? recent : []}
                 onResume={(h) => onResume?.(h)}
-                onStart={w.agent ? (text) => window.dispatchEvent(new CustomEvent('ah:compose', { detail: { uid: w.uid, text } })) : undefined}
+                // Not while a first message waits for its agent: they'd be a second one.
+                onStart={w.agent && !w.queued && !delivering ? (text) => window.dispatchEvent(new CustomEvent('ah:compose', { detail: { uid: w.uid, text } })) : undefined}
               />
             ) : state.status === 'unavailable' ? (
               <div className="gui-empty">

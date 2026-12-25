@@ -356,6 +356,8 @@ export class Core {
   private resuming = new Map<string, Promise<{ uid: string; windowId: string; resumed: boolean }>>();
   private inputs = new Map<string, Promise<unknown>>();
   private sentAt = new Map<string, number>();
+  /** When something was last typed into a session (epoch seconds). */
+  private askedAt = new Map<string, number>();
   /** When Stop was last pressed in a session. */
   private stoppedAt = new Map<string, number>();
   /** Sessions whose trust prompt ah is answering right now. */
@@ -496,6 +498,12 @@ export class Core {
       clearInput: (windowId) => t.clearInput(windowId, 1000, this.boxReader(windowId)),
       press: (windowId) => t.sendKeys(windowId, 'Enter'),
       agentGone: (w) => this.agentGone(w),
+      // Typed into in its terminal, by hand: its conversation has begun since.
+      comingUp: async (w) => {
+        if (!this.comingUp(w)) return false;
+        const file = await this.transcriptFile(w.uid, w.harnessId);
+        return !file || (await stat(file).then((s) => s.mtimeMs, () => 0)) < w.createdAt * 1000;
+      },
       midTurn: (w) => !!w.agent && !!this.config.presets.find((p) => p.id === w.agent)?.midTurnInput,
       maxWait: () => this.config.queue?.maxWait ?? 0,
       asks: (windowId) => requestUp(windowId),
@@ -504,6 +512,9 @@ export class Core {
       moved: (uid) => {
         const w = this.state?.windows.find((x) => x.uid === uid);
         if (!w || !this.placeMessages(w)) return;
+        // Why it waits is the next pass's to say, but for a start: until then a client says "when this turn ends".
+        const since = this.queues.oldest(uid);
+        if (since !== null && w.status !== 'waiting' && this.comingUp(w)) w.queueHeld ??= { reason: 'starting', since };
         // Working from the same word that says it went in, or the box would wait for a turn the row doesn't show.
         this.holdBusy(w);
         this.republish();
@@ -678,6 +689,7 @@ export class Core {
       const alive = new Set(windows.map((w) => w.uid));
       this.clocks.keep(alive);
       for (const uid of this.sentAt.keys()) if (!alive.has(uid)) this.sentAt.delete(uid);
+      for (const uid of this.askedAt.keys()) if (!alive.has(uid)) this.askedAt.delete(uid);
       for (const uid of this.stoppedAt.keys()) if (!alive.has(uid)) this.stoppedAt.delete(uid);
       for (const uid of this.cutAt.keys()) if (!alive.has(uid)) this.cutAt.delete(uid);
       // Turn boundaries for snapshots (F39). The send path captures too (it knows the
@@ -2249,7 +2261,23 @@ export class Core {
       throw new t.PromptUp();
     }
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
-    await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid) });
+    try {
+      await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid) });
+    } catch (err) {
+      if ((err as { typed?: boolean }).typed !== false) this.askedAt.set(w.uid, now());
+      throw err;
+    }
+    this.askedAt.set(w.uid, now());
+  }
+
+  /**
+   * Its agent is coming up: ah started it a moment ago (as long as a slow start may take), nothing
+   * has been typed into it since, and it hasn't said a turn runs. Its screen moves as it draws
+   * itself, which reads as working; what's queued goes in once it's at its prompt.
+   */
+  private comingUp(w: WindowView): boolean {
+    if (now() - (w.createdAt || 0) >= SLOW_START || !(w.agent || this.launchedAgent(w.uid))) return false;
+    return (this.askedAt.get(w.uid) ?? 0) < w.createdAt && !(w.status === 'busy' && w.statusSource === 'hook');
   }
 
   /**

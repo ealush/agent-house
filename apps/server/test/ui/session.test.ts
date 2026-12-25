@@ -52,6 +52,8 @@ before(async () => {
         },
         // A conversation that hasn't begun: nothing behind it yet.
         { id: 'fresh', name: 'Fresh', command: `FAKE_TURNS=0 exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
+        // Slow to be at its prompt, its screen moving meanwhile.
+        { id: 'slow-start', name: 'Slow', command: `FAKE_TURNS=0 FAKE_START=8000 exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
         // The one New session's tests start.
         { id: 'starter', name: 'Starter', command: `${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
       ],
@@ -1265,6 +1267,37 @@ test('desktop: New session is who and where, then the box; the first message is 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// Slow, its screen moves till it's at its prompt; quick, it stands there idle for the moment ah still gives it.
+for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const) {
+  for (const [start, preset] of [['slow', 'slow-start'], ['quick', 'fresh']] as const) {
+    test(`${name}: a first message sent at a ${start} start waits for the agent, not for a turn, and no other is offered`, { skip, timeout: 60_000 }, async () => {
+      const uid = await quiet();
+      const { ctx, page, errors } = await open(options, uid);
+      // What the queue's line said, and whether starters stood there with it, at every change from here on.
+      await page.evaluate(() => {
+        const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+        new MutationObserver(() => {
+          const line = document.querySelector('.queue-tray .queue-line')?.textContent;
+          const now = line && line + (document.querySelector('.gui-starters') ? ' + starters' : '');
+          if (now && seen.at(-1) !== now) seen.push(now);
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      const cwd = `${ah.dir}/files/start-${start}-${name}`;
+      mkdirSync(cwd, { recursive: true });
+      const created = await http(ah, 'POST', '/api/windows', { body: { preset, cwd, label: `Start ${start} ${name}` } });
+      assert.equal(created.status, 201, created.body);
+      const fresh = created.json().uid;
+      await say(fresh, 'Say what this project does');
+      await page.evaluate((id) => (location.hash = id), fresh);
+      await page.locator('.queue-tray .queue-line').waitFor({ timeout: 5000 });
+      await page.locator('.gui-feed .msg.user', { hasText: 'Say what this project does' }).waitFor({ timeout: 30_000 });
+      assert.deepEqual(await page.evaluate(() => (window as unknown as { seen: string[] }).seen), ['Sent once its agent has started']);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+  }
+}
 
 test("New session's words sit inside their box, clear of its edge and level with Send, on a phone and a desktop", { skip, timeout: 90_000 }, async () => {
   const uid = await quiet();
