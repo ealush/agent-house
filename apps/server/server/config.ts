@@ -57,7 +57,7 @@ export type Preset = {
    * conversation the agent makes; without it ah copies the transcript (server/fork.ts).
    */
   fork?: string;
-  /** Regex tested against the basenames of running processes' argv[0]/argv[1]. */
+  /** Regex tested against the names of the processes in a window: a program's, and the script or the program it runs (`processNames`). */
   match?: string;
   /**
    * Terminal rules for agents without hooks: regexes (multiline) tested against the last
@@ -406,7 +406,9 @@ export const DEFAULT_PRESETS: Preset[] = [
     // "Working directory · fork" picker (the session's folder or this one) with this one,
     // the fork's worktree.
     fork: `codex fork {id} -c 'tui.resume_cwd="current"'`,
-    match: '^codex',
+    // Its release's program is named for its platform (codex-x86_64-unknown-linux-musl). Its helpers
+    // (codex-exec-server, codex-code-mode-host) run beside a session, and are none.
+    match: '^codex(-(x86_64|aarch64)-[\\w-]+)?$',
     // In a git folder: "› 1. Trust and continue" / "2. Back to Agent Command Center". Its
     // sign-in (a picker of ways in, a browser link, a device code, an API key box) is
     // read as any agent's.

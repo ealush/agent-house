@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathInUse, worksIn } from './checkouts/git.ts';
-import { afresh, descendants, dial, listeners, listenersOf, listeningSockets, lsof, lsofSockets } from './procs.ts';
+import { afresh, descendants, dial, listeners, listenersOf, listeningSockets, lsof, lsofSockets, programWhole } from './procs.ts';
 
 test('exec-replaced pane roots are included for agent detection', () => {
   const root = { pid: 10, ppid: 1, argv: ['python', '/p/hermes'] };
@@ -144,4 +144,12 @@ test('a folder is kept when lsof couldn’t look; not when it looked and found n
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a program whose path has spaces is one program where ps joins its words; another's argument isn't part of its path", () => {
+  const files = new Set(['/Users/me/Library/Application Support/Claude/code/claude', '/Applications/My Great Tool/bin/codex', '/usr/bin/vim', '/bin/bash']);
+  const whole = (line: string) => programWhole(line.split(' '), (f) => files.has(f));
+  assert.deepEqual(whole('/Users/me/Library/Application Support/Claude/code/claude --resume 1'), ['/Users/me/Library/Application Support/Claude/code/claude', '--resume', '1']);
+  assert.deepEqual(whole('/Applications/My Great Tool/bin/codex'), ['/Applications/My Great Tool/bin/codex']);
+  for (const line of ['/usr/bin/vim docs/claude', '/bin/bash /Users/me/bin/claude', 'claude --add-dir /x/y', '/gone/tool docs/claude', '-zsh']) assert.deepEqual(whole(line), line.split(' '), line);
 });
