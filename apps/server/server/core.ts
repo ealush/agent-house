@@ -25,7 +25,7 @@ import { PromptStore } from './prompts.ts';
 import { claudeTranscriptOf, discover } from './discovery.ts';
 import { joinPaths, shellPath } from './shellPath.ts';
 import { expandHome, isExecutableOnPath, type Config, type Preset } from './config.ts';
-import { buildLaunch, customModel, modelSwitch, resolvePermissionMode, resumesConversation, resumeSelection, LaunchError } from './launch.ts';
+import { buildLaunch, customModel, loosens, modelSwitch, resolvePermissionMode, resumesConversation, resumeSelection, LaunchError } from './launch.ts';
 import { withCatalog } from './catalog.ts';
 import { Harnesses, adjust, suggestions } from './harnesses.ts';
 import { boxHolds } from './imagePaths.ts';
@@ -42,8 +42,8 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
-import { decision, namedByHub } from './hosts/decision.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, lastingYes, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
@@ -54,6 +54,7 @@ import { fileURLToPath } from 'node:url';
 import { renderRolePlaybook, type McpRole } from './mcp.ts';
 import { ensureMcpConfigFile } from './mcpConfig.ts';
 import {
+  PERSON_ONLY,
   checkApprovalGuardrail,
   checkSessionControl,
   checkSupervisionMutation,
@@ -1324,9 +1325,12 @@ export class Core {
    * A working parent is waited out (its transcript is mid-write); the copy,
    * the worktree and the launch roll back as one if anything fails midway.
    */
-  async fork(ref: string, o: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string } & ReturnType<typeof namedByHub> = {}): Promise<ForkResult> {
+  async fork(ref: string, o: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<ForkResult> {
     this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
+    const of = o.mode && !o.owner ? this.config.presets.find((p) => p.id === parent.harness) : undefined;
+    const mode = of && resolvePermissionMode(of, o.mode);
+    if (of && mode && loosens(of, parent.rec?.meta['ah.launch.mode'] as string | undefined, mode.id)) throw new CoreError(403, yoursOnly('let a session do more without asking'), PERSON_ONLY);
     const native = !!this.config.presets.find((p) => p.id === parent.harness)?.fork;
     const reason = forkUnavailableReason(parent.harness, parent.harnessId, native);
     if (reason) throw new CoreError(422, reason);
@@ -1540,7 +1544,7 @@ export class Core {
    * Delivers a prompt to a session wherever it is: typed in now if the agent is idle,
    * queued until its next idle moment if busy, and resumed first if it isn't running.
    */
-  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null; /** A person signed in said it, on `device` (`choose`). */ person?: boolean; device?: string | null } = {}): Promise<SendResult> {
+  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null; /** A person signed in said it, on `device` (`choose`). */ person?: boolean; /** The owner says it (`ownerAsks`, http.ts): a yes in it is theirs. */ owner?: boolean; device?: string | null } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
     const resolvedTarget = this.registry.uidOf(ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
@@ -1577,7 +1581,7 @@ export class Core {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, o.actorUid, undefined, o.person === true && !(o.said ?? o.from), o.device);
+      await this.choose(shown!.uid, row.key, o.actorUid, undefined, o.person === true && !(o.said ?? o.from), o.device, o.owner === true && !(o.said ?? o.from));
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
     }
@@ -1634,12 +1638,10 @@ export class Core {
       if (controlMode === 'upward_communicate' && w?.status === 'waiting') {
         throw new CoreError(403, 'unidirectional control: cannot send directly while supervisor is waiting on a prompt; leave a message with `ah mail send`', 'upward_control_denied');
       }
-      if (o.actorUid && w?.status === 'waiting') {
-        if (o.actorUid === target.uid) {
-          throw new CoreError(403, 'a session cannot answer its own waiting prompt', 'self_control_denied');
-        }
-        const blocked = checkApprovalGuardrail(w.ask);
-        if (blocked) throw new CoreError(403, blocked.reason, 'guardrail_blocked');
+      if (w?.status === 'waiting') {
+        if (o.actorUid === target.uid) throw new CoreError(403, 'a session cannot answer its own waiting prompt', 'self_control_denied');
+        // Yours from the command line waits in line behind a picker, as ah's own does: only what would answer it now is refused.
+        if (o.actorUid || (asking && (o.said ?? o.from)?.by !== 'ah')) this.guard(w.ask, o.actorUid, o.owner);
       }
       if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now())) throw new CoreError(409, 'that question was just answered', 'already_answered');
       const answering = asking;
@@ -1868,10 +1870,10 @@ export class Core {
    * A message for a session on another host: who it's from is said here, where that's known, and
    * its host types it, queues it or answers the picker with it, as it would one of its own.
    */
-  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; person?: boolean; device?: string | null }): Promise<SendResult> {
+  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; person?: boolean; owner?: boolean; device?: string | null }): Promise<SendResult> {
     const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.published()) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode, ...(o.person && !o.actorUid && !from ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : {}) });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode, ...(o.actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : o.owner ? { open: true as const } : {}) });
     if (o.remember !== false && !from) this.remember(text);
     return out;
   }
@@ -1893,6 +1895,7 @@ export class Core {
     const ah = this.ahCommand;
     if (from.by === 'ah') {
       if (from.kind === 'answer') return { means: "your user's own answer to the question you asked, passed on by Agent House: it is their word" };
+      if (from.event === 'answered') return { means: "what you asked was answered in Agent House, but who answered isn't known" };
       if (from.event === 'decided') return { means: 'your user made the decision you asked for; these are the words you set to follow it' };
       return from.mail ? { read: `${ah} mail show ${from.mail}` } : {};
     }
@@ -2285,7 +2288,7 @@ export class Core {
    * Activity's): when given, it must still be the prompt on screen, so an old alert never
    * approves a newer command nobody read. Checked again inside the input lock.
    */
-  async answer(uid: string, answer: 'approve' | 'deny', prompt?: string, actorUid?: string | null) {
+  async answer(uid: string, answer: 'approve' | 'deny', prompt?: string, actorUid?: string | null, owner = false) {
     this.assertControl(actorUid, uid, 'answer');
     const check = (w: WindowView | undefined): WindowView => {
       if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
@@ -2293,10 +2296,7 @@ export class Core {
       if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
       if (!w.answerable || !w.agent) throw new CoreError(400, 'this prompt needs a reply, not approve/deny');
       if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
-      if (actorUid && answer === 'approve') {
-        const blocked = checkApprovalGuardrail(w.ask);
-        if (blocked) throw new CoreError(403, blocked.reason, 'guardrail_blocked');
-      }
+      if (answer === 'approve') this.guard(w.ask, actorUid, owner);
       return w;
     };
     const w = check((await this.tick()).windows.find((w) => w.uid === uid));
@@ -2315,10 +2315,28 @@ export class Core {
       if (answer === 'approve' && keys.includes('Enter')) {
         const on = picker?.cursor === undefined || picker.cursor < 0 ? null : picker.options[picker.cursor];
         if (on && !readsAsYes(on.label)) throw new CoreError(409, `approving would pick "${on.label.slice(0, 60)}", the highlighted row: pick the one you mean`, 'not_a_yes');
+        if (on) this.lasting(w.ask, on.label, owner);
       }
       await this.answerOnce(uid, w.askId, () => t.sendKeys(w.id, ...keys));
     });
     this.tick().catch(() => {});
+  }
+
+  /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
+  private guard(ask: WindowView['ask'] | undefined, actorUid: string | null | undefined, owner = false): void {
+    if (ask?.kind === 'choice') this.toYou(actorUid, owner);
+    const blocked = owner ? null : checkApprovalGuardrail(ask);
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+  }
+
+  /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
+  private toYou(actorUid: string | null | undefined, owner: boolean): void {
+    if (!owner && !actorUid) throw new CoreError(403, yoursOnly('answer its question'), PERSON_ONLY);
+  }
+
+  /** Nor is what will never be asked again. An option of an agent's own question only reads like one. */
+  private lasting(ask: WindowView['ask'] | undefined, label: string, owner: boolean): void {
+    if (!owner && ask?.kind !== 'choice' && lastingYes(label)) throw new CoreError(403, yoursOnly(`answer "${label.trim().slice(0, 60)}", which says more than yes`), PERSON_ONLY);
   }
 
   /**
@@ -2351,8 +2369,9 @@ export class Core {
    * `askId` the caller saw, as in `answer`: most prompts offer a "1", so the key alone can't
    * tell the request it was meant for from the one that replaced it. `person`: a person signed in
    * said it (`byPerson`, http.ts), on `device`. Not known to be one, a yes to a trust question isn't yours.
+   * `owner` (`ownerAsks`): not so, it approves nothing dangerous and nothing that lasts.
    */
-  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false, device: string | null = null) {
+  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false, device: string | null = null, owner = person) {
     this.assertControl(actorUid, uid, 'choose');
     const state = await this.tick();
     const w = state.windows.find((w) => w.uid === uid);
@@ -2362,10 +2381,8 @@ export class Core {
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-    if (actorUid && !/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) {
-      const blocked = checkApprovalGuardrail(w.ask);
-      if (blocked) throw new CoreError(403, blocked.reason, 'guardrail_blocked');
-    }
+    if (!/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) this.guard(w.ask, actorUid, owner);
+    this.lasting(w.ask, opt.label, owner);
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
@@ -2378,6 +2395,7 @@ export class Core {
       if (requestGone(w.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       const found = picker?.options.find((o) => o.key === key);
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
+      this.lasting(w.ask, found.label, owner);
       const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
       const folder = this.registry.get(uid)?.cwd;
       // The folder of its Space, as it was when you said yes to it.
@@ -2412,7 +2430,7 @@ export class Core {
    * hands back to this host (127.0.0.1, where the agent listens). ah opens it here, as
    * a browser on this host would have, once it matches that sign-in exactly.
    */
-  async answerGate(uid: string, o: { text: string } | { back: true } | { callback: string }, actorUid?: string | null): Promise<{ status?: number }> {
+  async answerGate(uid: string, o: { text: string } | { back: true } | { callback: string }, actorUid?: string | null, owner = false): Promise<{ status?: number }> {
     this.assertControl(actorUid, uid, 'gate');
     const state = await this.tick();
     const w = state.windows.find((w) => w.uid === uid);
@@ -2424,10 +2442,7 @@ export class Core {
     if (w.status !== 'waiting' || !fits(w.ask?.gate)) {
       throw new CoreError(409, back ? 'this screen has no way back' : relay ? 'this screen has no sign-in to finish' : 'this screen takes nothing typed');
     }
-    if (actorUid && !back) {
-      const blocked = checkApprovalGuardrail(w.ask);
-      if (blocked) throw new CoreError(403, blocked.reason, 'guardrail_blocked');
-    }
+    if (!back) this.guard(w.ask, actorUid, owner);
     const preset = this.config.presets.find((p) => p.id === w.agent);
     let status: number | undefined;
     await this.withInput(uid, async () => {
@@ -2560,8 +2575,9 @@ export class Core {
    * input from elsewhere mid-way stops the answer instead of misplacing it. The answers are
    * row numbers: `prompt`, the `askId` the caller saw, says which questions they are for.
    */
-  async answerQuestions(uid: string, answers: Answer[], actorUid?: string | null, prompt?: string) {
+  async answerQuestions(uid: string, answers: Answer[], actorUid?: string | null, prompt?: string, owner = false) {
     this.assertControl(actorUid, uid, 'questions');
+    this.toYou(actorUid, owner);
     const w = await this.askingWindow(uid, prompt);
     const questions = w.ask?.questions;
     if (!questions) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
@@ -2591,8 +2607,9 @@ export class Core {
    * caller saw; a different question on screen means its answer is stale. So does `prompt`,
    * the `askId` the caller saw, when it's given.
    */
-  async answerDialogQuestion(uid: string, question: string, answer: Answer, actorUid?: string | null, prompt?: string) {
+  async answerDialogQuestion(uid: string, question: string, answer: Answer, actorUid?: string | null, prompt?: string, owner = false) {
     this.assertControl(actorUid, uid, 'questions');
+    this.toYou(actorUid, owner);
     const w = await this.askingWindow(uid, prompt);
     const agy = this.preset(w.agent!).questions === 'agy';
     // What names agy's question when a short pane has cut off its header.
@@ -2632,8 +2649,9 @@ export class Core {
    * talk the choice over with the agent. `question`, when given, is the question the caller saw;
    * a different one on screen means the request is stale; `prompt`, its `askId`, likewise.
    */
-  async chatAboutQuestions(uid: string, question?: string, actorUid?: string | null, prompt?: string) {
+  async chatAboutQuestions(uid: string, question?: string, actorUid?: string | null, prompt?: string, owner = false) {
     this.assertControl(actorUid, uid, 'questions');
+    this.toYou(actorUid, owner);
     const w = await this.askingWindow(uid, prompt);
     const agy = this.preset(w.agent!).questions === 'agy';
     // What names agy's question when a short pane has cut off its header.
@@ -2762,13 +2780,14 @@ export class Core {
    * there live (Claude cycles to bypass only when launched with it, and some agents
    * have no cycle): a relaunch with the mode is the way. Nothing is left changed then.
    */
-  async switchMode(uid: string, requestedMode: string, actorUid?: string | null): Promise<{ switched: boolean }> {
+  async switchMode(uid: string, requestedMode: string, actorUid?: string | null, owner = false): Promise<{ switched: boolean }> {
     const w = (await this.current()).windows.find((w) => w.uid === uid);
     if (!w?.agent) throw new CoreError(404, 'no agent session', 'no_agent');
     const preset = this.preset(w.agent);
     const resolved = resolvePermissionMode(preset, requestedMode);
     if (!resolved) throw new CoreError(400, `unknown mode: ${requestedMode}`);
     this.assertControl(actorUid, uid, resolved.dangerous ? 'mode_dangerous' : 'mode');
+    if (!owner && loosens(preset, w.launchMode, resolved.id)) throw new CoreError(403, yoursOnly('let a session do more without asking'), PERSON_ONLY);
     const mode = resolved.id;
     const cycle = preset.modeCycle;
     if (!cycle) return { switched: false };
@@ -2832,7 +2851,7 @@ export class Core {
    * launch flag, and it's wanted most with a prompt on screen): the turn is stopped, the
    * session restarts with the change, and the agent is asked to carry on, first in line.
    */
-  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
+  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
     // No change is a plain restart: same flags, a fresh process (new environment).
     if (Number(change.model !== undefined) + Number(change.effort !== undefined) + Number(change.mode !== undefined) > 1) throw new CoreError(400, 'choose one setting to relaunch with');
     const state = await this.current();
@@ -2841,6 +2860,7 @@ export class Core {
     const checkPreset = this.preset(w.agent);
     const resolvedMode = change.mode !== undefined ? resolvePermissionMode(checkPreset, change.mode) : undefined;
     this.assertControl(actorUid, uid, resolvedMode?.dangerous ? 'mode_dangerous' : 'relaunch');
+    if (resolvedMode && !opts.owner && loosens(checkPreset, w.launchMode, resolvedMode.id)) throw new CoreError(403, yoursOnly('let a session do more without asking'), PERSON_ONLY);
     // A screen in front of the prompt has no turn to stop, and the interrupt key would answer it.
     const gate = w.status === 'waiting' ? w.ask?.gate : undefined;
     if (opts.interrupt && gate) throw new CoreError(409, GATE_FIRST[gate.kind], 'gate_first');

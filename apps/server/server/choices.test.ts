@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { AGY_COMMAND_NARROW, AGY_RSYNC_NARROW } from '../test/agy.ts';
-import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
+import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, lastingYes, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
 
 // Screens captured from Claude Code 2.1.288 and Codex.
 const CLAUDE_PERMISSION = `
@@ -504,4 +505,52 @@ test('a heading inside the command is not the beginning of the prompt', () => {
     ['in a box', ...[' Bash command', '   ls'].map(boxed)],
   ])
     assert.equal(parsePicker([...above, ...(what === 'in a box' ? yes.map(boxed) : yes)])!.cut, false, `${what}, whole`);
+});
+
+test('a yes that lasts is told from a yes to this one, on every permission screen kept here', () => {
+  const lasts = lastingYes;
+  for (const label of [
+    "Yes, and don't ask again for mkdir commands in /home/me/code/billing",
+    'Yes, and don’t ask again this session',
+    'Yes, and switch to auto mode · auto mode handles these prompts for you',
+    'Yes, allow all edits during this session (shift+tab)',
+    'Yes, and auto-accept edits',
+    'Yes, and bypass permissions',
+    'Always allow',
+    'Allow for this session',
+    "Yes, and don't ask again for commands that start with `git add`",
+    'Yes, and approve `ls` for the rest of the running session',
+    'Add to allowlist',
+    'Full Access',
+    'Yes, and remember this folder for future sessions',
+    // Codex's own, and wordings no list of ours had: a yes is plain only when it says nothing else.
+    'Yes, and allow this host in the future',
+    'Yes to all',
+    'Allow everything',
+    'Allow permanently',
+    'Yes, and don’t prompt me again',
+    'Yes, whitelist it',
+    'Yes, no more questions',
+    'Yes, allow reading from garden/ from this project',
+    'Trust parent folder (code)',
+    'Yes, switch',
+    'Trust folder (and everything under it)',
+    'Grant permanent access',
+    'Whitelist this host',
+    'Add host to allow rules',
+    'Turn off prompts',
+    'Yep, everything',
+    'Let it run freely',
+  ]) assert.equal(lasts(label), true, label);
+  for (const label of ['Yes', 'Yes, proceed', 'Allow once', 'Approve', 'No', "No, and don't ask again", 'Yes, manually approve edits', 'Allow this command', 'Trust and continue', 'Yes, proceed (y)', 'Yes, just this once', 'Yes, run command', 'Run (once)', 'Yes, I trust this folder', 'Trust folder (garden)', 'Yes, add it', 'Yes.', 'Skip until next version', 'Permit', 'Sure', 'Confirm', 'Go ahead', 'Tell Claude what to do differently', 'Add feedback', 'Edit command', 'Let me type it']) assert.equal(lasts(label), false, label);
+  const dir = new URL('./fixtures/permission/', import.meta.url);
+  let seen = 0;
+  for (const f of readdirSync(dir)) {
+    const p = parsePicker(readFileSync(new URL(f, dir), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40));
+    for (const o of p?.options ?? []) {
+      assert.equal(lasts(o.label), /ask again|switch to|always allow/.test(o.label), `${f}: ${o.label}`);
+      seen++;
+    }
+  }
+  assert.ok(seen > 10, `${seen} rows read`);
 });

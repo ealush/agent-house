@@ -13,6 +13,9 @@ import type { Preset } from '../config.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { Transcript } from '../discovery.ts';
 import { FORK_OPENS_ANEW } from '../fork.ts';
+import { yoursOnly } from '../hosts/decision.ts';
+import { loosens, resolvePermissionMode } from '../launch.ts';
+import { PERSON_ONLY } from '../supervision.ts';
 import { buildHandoff, DEFAULT_BUDGET, type Segment } from './handoff.ts';
 import { conversationId, extract, prefixSha, PortableError } from './extract.ts';
 import { PortableStore, type Link } from './store.ts';
@@ -66,7 +69,7 @@ export type PortableDeps = {
   removeCopy: (file: string) => Promise<void>;
   worktree: (cwd: string, name: string, fromRef?: string) => Promise<{ path: string; branch: string }>;
   /** Same-harness forks go through the existing fork (worktree, wait for the turn to end). */
-  fork: (ref: string, o: { name?: string; uid?: string; house?: HouseRole } & LaunchChoice) => Promise<{ uid: string; harnessId: string }>;
+  fork: (ref: string, o: { name?: string; uid?: string; house?: HouseRole; owner?: boolean } & LaunchChoice) => Promise<{ uid: string; harnessId: string }>;
   isDir: (p: string) => Promise<boolean>;
   /** Read-only fallback when the source conversation's folder is gone (e.g. a reclaimed/removed worktree). */
   fallbackCwd?: (cwd: string, uid: string | null) => Promise<MissingCwdFallback | null>;
@@ -91,6 +94,8 @@ export type ContinueOptions = LaunchChoice & {
   /** Named by this host's hub, with what it says the new session is (server/hosts/decision.ts). */
   uid?: string;
   house?: HouseRole;
+  /** The owner asks (`ownerAsks`, http.ts): only then may it go on in a looser mode. */
+  owner?: boolean;
 };
 
 export type Plan = {
@@ -402,6 +407,8 @@ export class PortableService {
     }
     const r = await this.resolveOr404(ref);
     const dest = this.preset(o.to);
+    const mode = dest && o.mode && !o.owner ? resolvePermissionMode(dest, o.mode)?.id : undefined;
+    if (dest && mode && loosens(dest, (r.uid && (this.deps.record(r.uid)?.meta['ah.launch.mode'] as string)) || null, mode, this.preset(r.harness) ?? dest)) throw new PortableError(403, PERSON_ONLY, yoursOnly('let a session do more without asking'));
     if (dest?.id === r.harness) return this.nativeSameHarness(ref, r, o);
 
     const draft = await this.plan(ref, { ...o }, true);
@@ -481,7 +488,7 @@ export class PortableService {
     if ((o.intent ?? 'continue') === 'continue') throw new PortableError(409, 'use_resume', `it's already a ${this.name(r.harness)} conversation: resume it instead (POST /api/sessions/${ref}/resume)`);
     if (!r.harnessId) throw new PortableError(422, 'no_conversation', 'this session has no conversation id yet');
     const parentId = conversationId(r.harness, r.harnessId);
-    const out = await this.deps.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, uid: o.uid, house: o.house });
+    const out = await this.deps.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house });
     // A fork whose agent makes a conversation of its own (Muse) has none to name yet: linked by
     // the tick once it has (nothing to hand over, so it counts as delivered).
     const pending = !out.harnessId;

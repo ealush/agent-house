@@ -51,6 +51,30 @@ export function permissionLevelOf(preset: Pick<Preset, 'id' | 'modes'>, modeId: 
   return null;
 }
 
+type Modes = Pick<Preset, 'id' | 'modes'>;
+/** How much a mode lets the agent do unasked, for telling a looser one. Null: ah has no level for it. */
+function looseness(preset: Modes, modeId: string): number | null {
+  const level = permissionLevelOf(preset, modeId);
+  if (level) return PERMISSION_LEVELS.indexOf(level);
+  const choice = (preset.modes ?? []).find((m) => m.id === modeId);
+  // It runs nothing it wasn't allowed before ("Don't ask"), or only reads.
+  if (choice?.args?.includes('dontAsk') || /^read-only\b/i.test(choice?.description ?? '')) return PERMISSION_LEVELS.indexOf('ask');
+  return null;
+}
+
+/**
+ * Whether `to` lets a session do more unasked than the mode it has (`from`; its agent's own default,
+ * when that isn't known). One ah has no level for is taken for looser: it can't say it isn't.
+ * `of`: the agent it has it from, when it goes on in another.
+ */
+export function loosens(preset: Modes, from: string | null | undefined, to: string, of: Modes = preset): boolean {
+  if (preset.id === 'shell') return false;
+  const has = from && of.modes?.some((m) => m.id === from) ? from : 'default';
+  if (of.id === preset.id && has === to) return false;
+  const [now, next] = [looseness(of, has) ?? PERMISSION_LEVELS.indexOf('ask'), looseness(preset, to)];
+  return next === null || next > now;
+}
+
 /**
  * Resolves a requested mode id OR canonical permission level (plan/ask/edits/auto/bypass)
  * against `preset.modes`. Exact harness mode ids always win; canonical levels map to the

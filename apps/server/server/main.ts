@@ -7,6 +7,7 @@
 //   3. Writes and WebSockets need a same-site Origin and, for writes, the X-AH header.
 //   4. Default deny: every route needs a signed-in device or machine token, except the
 //      short PUBLIC list below (sign-in itself).
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { readFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -55,7 +56,7 @@ import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
-import { byPerson, personDevice, MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { askerOf, byPerson, calledBy, personDevice, MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -349,7 +350,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   worktree: (cwd, name, fromRef) => createWorktree(cwd, name, fromRef),
   checkLaunch: async (id, sel) => void (await sessions.checkLaunch(id, sel)),
   fork: async (ref, o) => {
-    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, uid: o.uid, house: o.house });
+    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house });
     return { uid: out.uid, harnessId: out.harnessId };
   },
   isDir: (p) => sessions.isDir(p),
@@ -1140,8 +1141,18 @@ setArtifactRoots((config.files.artifacts ?? []).map(expandHome));
 function audit(req: IncomingMessage, event: string, detail: Record<string, unknown> = {}) {
   const rawActor = req.headers['x-ah-session'];
   const actor = typeof rawActor === 'string' && /^[\w-]{1,40}$/.test(rawActor.trim()) ? rawActor.trim() : undefined;
-  auth.audit(event, { ...detail, ...(actor ? { actorUid: actor } : {}), from: String(req.headers['tailscale-user-login'] ?? 'local') });
+  // `from` is the network's name for it, and a browser here is as `local` as a shell: `asker` says which it was.
+  auth.audit(event, { ...detail, ...(actor ? { actorUid: actor } : {}), asker: namedAsker(req), from: String(req.headers['tailscale-user-login'] ?? 'local') });
 }
+
+/** Who asks, as the log keeps it: a session by its name then. */
+function namedAsker(req: IncomingMessage) {
+  const asker = askerOf(req);
+  return asker.kind === 'session' ? { ...asker, title: core.registry.get(asker.uid)?.title || undefined } : asker;
+}
+/** The request being answered, for what auth.ts writes in the log itself (a code, a sign-in, a token). */
+const answering = new AsyncLocalStorage<ReturnType<typeof namedAsker>>();
+auth.askedBy = () => answering.getStore();
 
 
 
@@ -1253,6 +1264,13 @@ async function artifactToHub(req: IncomingMessage, res: ServerResponse, url: URL
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
+  calledBy(req, caller);
+  // Signed out, there's no one to name: its entries say where it came from.
+  if (caller) return await answering.run(namedAsker(req), () => answerApi(req, res, url, path, caller));
+  return await answerApi(req, res, url, path, caller);
+}
+
+async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
   const method = req.method ?? 'GET';
   if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
   // Signing in answers signed out; managing sign-ins needs a caller.
@@ -1269,7 +1287,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   if (!caller) throw new HttpError(401, 'sign in required'); // belt and braces; handle() already denied
   knownActor(req);
   // From this host's hub (hosts/execute.ts): it decided who asks, and may.
-  const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'], person: req.headers['x-ah-hub-person'] === '1', device: fromHeader(req.headers['x-ah-hub-device']) }) : null;
+  const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'], person: req.headers['x-ah-hub-person'] === '1', open: req.headers['x-ah-hub-open'] === '1', device: fromHeader(req.headers['x-ah-hub-device']) }) : null;
   if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
   // Verify per-session launch secret whenever a request claims a launched session identity.
   // One on another host proved it to that host, which vouches for it (hosts/asks.ts, over loopback).
@@ -1797,7 +1815,7 @@ const runner: Runner | null = joined
         launches,
         settleLaunch: settleHere,
         say: async (uid, text, o) => {
-          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, person: o.person, device: o.device });
+          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, person: o.person, owner: o.person || o.open, device: o.device });
           // One with an id can be asked again, and isn't said twice: the hub hears "queued" once it's kept.
           return o.id ? queuedForGood(core.registry, uid, out) : out;
         },

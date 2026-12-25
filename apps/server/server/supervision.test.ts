@@ -73,6 +73,16 @@ test('mergeSupervision validates, merges, clears, and refuses self-supervision a
   assert.throws(() => mergeSupervision(g.get('cos')!, { managedBy: 'w1' }, 'cos', g), (e: unknown) => e instanceof SupervisionError && e.code === 'supervision_cycle');
 });
 
+test('what lands on the trunk is only yours to approve, however gh, git or an MCP tool spells it', () => {
+  const blocked = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
+  for (const text of ['gh pr merge 12 --squash', 'gh pr -R me/orbit merge 12', 'gh stack merge', 'glab mr merge 4', 'gh api -X PUT repos/me/orbit/pulls/12/merge', 'curl -X PUT https://api.github.com/repos/me/orbit/pulls/12/merge', 'mcp__github__merge_pull_request', "gh api graphql -f query='mutation { mergePullRequest(input: {}) }'", 'enablePullRequestAutoMerge'])
+    assert.equal(blocked(text), 'merge', text);
+  for (const text of ['git push origin main', 'git push origin HEAD:main', 'git -C ../orbit push origin master', 'git push origin HEAD:refs/heads/main', 'git push "origin" "main"', 'pnpm test && git push origin main'])
+    assert.equal(blocked(text), 'push_trunk', text);
+  for (const text of ['git push', 'git push -u origin fix/main-menu', 'git push origin main-menu', 'git push origin fix/main', 'git merge main', 'gh pr view 12', 'gh pr create --title "Merge the lists"', 'git push origin feat && git log main', 'pnpm run merge'])
+    assert.equal(blocked(text), undefined, text);
+});
+
 test('checkApprovalGuardrail blocks destructive commands and signin/setup gates, allows benign commands', () => {
   assert.equal(checkApprovalGuardrail(null), null);
   assert.equal(checkApprovalGuardrail({ kind: 'command', text: 'pnpm test --filter auth' }), null);

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
-import { cleanup, http, until } from '../helpers.ts';
+import { cleanup, http, signIn, until } from '../helpers.ts';
 import { launch, say, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
 import { chrome, shotsDir } from './reviewHost.ts';
@@ -47,7 +47,9 @@ before(async () => {
     dist = join(scratch, 'dist');
     execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   }
-  ah = await startBed({}, { AH_DIST: dist, AH_HOSTNAME: 'studio' });
+  ah = await startBed({ auth: {} }, { AH_DIST: dist, AH_HOSTNAME: 'studio' });
+  // Its answers are yours only when you're signed in.
+  ah.you = await signIn(ah);
   ({ uid } = await launch(ah, 'claude', ah.project, 'Release notes'));
   await say(ah, uid, 'Draft the release notes');
   await asked('Which version is this?', ['2.0', '1.9.1'], { choice: '2.0' });
@@ -70,6 +72,8 @@ for (const [name, options] of [
   for (const theme of ['light', 'dark']) {
     test(`${name} ${theme}: your answer is an answer, ah's notes are lines, and neither is your bubble`, { skip, timeout: 120_000 }, async () => {
       const ctx = await browser.newContext(options);
+      const [cookie, ...value] = ah.you!.split('=');
+      await ctx.addCookies([{ name: cookie, value: value.join('='), url: `http://localhost:${ah.port}` }]);
       const page = await ctx.newPage();
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));

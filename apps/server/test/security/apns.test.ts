@@ -6,7 +6,7 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startAh, cleanup, http, signIn, until, type Ah } from '../helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, until, type Ah } from '../helpers.ts';
 
 let ah: Ah;
 const keyDir = mkdtempSync(join(tmpdir(), 'ah-apns-it-'));
@@ -59,7 +59,7 @@ test('only a native sign-in registers; the registration is reported back and sto
 test('signing out, revocation and device removal forget the device token', async () => {
   const a = await nativeSignIn('revoke me');
   await http(ah, 'PUT', '/api/push/apns', { token: a.token, origin: null, body: { token: '1'.repeat(64), environment: 'production' } });
-  await http(ah, 'DELETE', `/api/auth/sessions/${a.sessionId}`, { token: ah.localToken() });
+  await http(ah, 'DELETE', `/api/auth/sessions/${a.sessionId}`, { ...(await asOwner(ah)) });
   await until(() => has('1'.repeat(64)) === false, 4000, 'revoked token dropped');
 
   const b = await nativeSignIn('sign me out');
@@ -69,7 +69,7 @@ test('signing out, revocation and device removal forget the device token', async
 
   const c = await nativeSignIn('remove me');
   await http(ah, 'PUT', '/api/push/apns', { token: c.token, origin: null, body: { token: '3'.repeat(64), environment: 'production' } });
-  await http(ah, 'DELETE', `/api/auth/devices/${c.deviceId}`, { token: ah.localToken() });
+  await http(ah, 'DELETE', `/api/auth/devices/${c.deviceId}`, { ...(await asOwner(ah)) });
   await until(() => has('3'.repeat(64)) === false, 4000, 'removed device token dropped');
 });
 
@@ -94,7 +94,7 @@ test('only a native sign-in registers a Live Activity; ending the sign-in forget
   assert.equal(res.json().activities, 1);
   await until(() => activities()?.some((x) => x.token === ACT) ?? null, 4000, 'apns-activities.json');
   assert.equal(statSync(file).mode & 0o777, 0o600);
-  await http(ah, 'DELETE', `/api/auth/sessions/${a.sessionId}`, { token: ah.localToken() });
+  await http(ah, 'DELETE', `/api/auth/sessions/${a.sessionId}`, { ...(await asOwner(ah)) });
   await until(() => {
     const now = activities();
     return now === null ? null : !now.some((x) => x.token === ACT);

@@ -1,11 +1,13 @@
 // Identity & access over HTTP, under /api/auth: signing in (passkeys, the master
 // password, the native app's device keys), and managing who's signed in. Thin: every
 // rule is in auth.ts. Only the sign-in routes are public (admission.ts PUBLIC_ROUTES).
-import type { ServerResponse } from 'node:http';
-import { clearCookies, type Auth } from '../auth.ts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { clearCookies, type Auth, type Caller } from '../auth.ts';
 import type { HostLinks } from '../hosts/hub.ts';
 import type { HostStore } from '../hosts/store.ts';
-import { HttpError, readJson, send, str } from '../http.ts';
+import { askerOf, assertOwner, HttpError, ownerAsks, readJson, send, str } from '../http.ts';
+import { PERSON_ONLY } from '../supervision.ts';
+import { yoursOnly } from '../hosts/decision.ts';
 import { publicRoute, route, type Route } from './router.ts';
 
 export type AuthRouteDeps = {
@@ -20,17 +22,27 @@ export type AuthRouteDeps = {
 
 const label = (b: Record<string, unknown>) => String(b.label ?? '').replace(/[^\w .·()-]/g, '').slice(0, 60);
 
+/**
+ * What lets someone in: a person's, or the owner's at this machine (`ah auth code`), which is how you
+ * get in when no device is signed in. Never a session that names itself, an API token or a preview.
+ */
+export function personOrHere(req: IncomingMessage, what: string): void {
+  if (!ownerAsks(req) && askerOf(req).kind !== 'terminal') throw new HttpError(403, yoursOnly(what), PERSON_ONLY);
+}
+
 function signedIn(res: ServerResponse, cookie: { cookie: string } | null) {
   if (cookie) res.setHeader('set-cookie', cookie.cookie);
   return send(res, 200, { ok: true });
 }
 
 export function authRoutes({ auth, address, hosts, hostLinks, joinedElsewhere }: AuthRouteDeps): Route[] {
+  /** Who adds a passkey or a device without a code: you, signed in, and nobody who only comes with your cookie. */
+  const asked = (req: IncomingMessage, caller: Caller | null) => (askerOf(req).kind === 'person' ? caller : null);
   return [
     publicRoute('GET', /^\/api\/auth\/status$/, ({ res, caller }) => send(res, 200, { enabled: auth.enabled, enrolled: auth.enrolled, authenticated: !!caller, password: auth.hasPassword })),
     publicRoute('POST', /^\/api\/auth\/register\/options$/, async ({ req, res, caller }) => {
       const body = await readJson(req);
-      return send(res, 200, await auth.registrationOptions(req, caller, typeof body.code === 'string' ? body.code : undefined));
+      return send(res, 200, await auth.registrationOptions(req, asked(req, caller), typeof body.code === 'string' ? body.code : undefined));
     }),
     publicRoute('POST', /^\/api\/auth\/register\/verify$/, async ({ req, res }) => {
       const body = await readJson(req);
@@ -47,7 +59,7 @@ export function authRoutes({ auth, address, hosts, hostLinks, joinedElsewhere }:
     }),
     publicRoute('POST', /^\/api\/auth\/native\/enroll\/options$/, async ({ req, res, caller }) => {
       const body = await readJson(req);
-      return send(res, 200, auth.nativeEnrollOptions(req, caller, typeof body.code === 'string' ? body.code : undefined));
+      return send(res, 200, auth.nativeEnrollOptions(req, asked(req, caller), typeof body.code === 'string' ? body.code : undefined));
     }),
     publicRoute('POST', /^\/api\/auth\/native\/enroll\/verify$/, async ({ req, res }) => {
       const body = await readJson(req);
@@ -78,40 +90,59 @@ export function authRoutes({ auth, address, hosts, hostLinks, joinedElsewhere }:
       return send(res, 200, { ok: true });
     }),
 
-    // Management: signed-in devices and the host's own CLI only.
+    // Management: a person's, signed in. What lists, makes or ends a sign-in, a device, a passkey or a
+    // token is never a session's or a token's to use: with a sign-in of its own it would be you.
     route('POST', /^\/api\/auth\/cache-key$/, ({ res, caller }) => {
       const key = auth.cacheKey(caller);
       if (!key) throw new HttpError(404, 'no cache for this caller');
       res.setHeader('cache-control', 'no-store');
       return send(res, 200, { key });
     }),
-    route('GET', /^\/api\/auth\/overview$/, async ({ res, caller }) => send(res, 200, { ...auth.overview(caller), audit: auth.recentAudit(50), address: await address() })),
-    route('POST', /^\/api\/auth\/code$/, ({ res, caller }) => send(res, 200, { code: auth.issueCode(caller.kind === 'session' ? `device ${caller.session.label}` : 'host CLI'), ttlMinutes: 10 })),
-    route('DELETE', /^\/api\/auth\/sessions\/(\w{1,20})$/, ({ res, m }) => {
+    route('GET', /^\/api\/auth\/overview$/, async ({ req, res, caller }) => {
+      assertOwner(req, 'see who is signed in');
+      return send(res, 200, { ...auth.overview(caller), audit: auth.recentAudit(50), address: await address() });
+    }),
+    route('POST', /^\/api\/auth\/code$/, ({ req, res, caller }) => {
+      personOrHere(req, 'let a new device in');
+      return send(res, 200, { code: auth.issueCode(caller.kind === 'session' ? `device ${caller.session.label}` : 'host CLI'), ttlMinutes: 10 });
+    }),
+    route('DELETE', /^\/api\/auth\/sessions\/(\w{1,20})$/, ({ req, res, m }) => {
+      assertOwner(req, 'end a sign-in');
       auth.endSession(m[1], 'revoked');
       return send(res, 200, { ok: true });
     }),
-    route('POST', /^\/api\/auth\/signout-all$/, ({ res, caller }) => {
+    route('POST', /^\/api\/auth\/signout-all$/, ({ req, res, caller }) => {
+      assertOwner(req, 'sign devices out');
       auth.signOutEverywhere(caller.kind === 'session' ? caller.session.id : undefined);
       return send(res, 200, { ok: true });
     }),
-    route('DELETE', /^\/api\/auth\/passkeys\/([\w-]{1,512})$/, ({ res, m }) => {
+    route('DELETE', /^\/api\/auth\/passkeys\/([\w-]{1,512})$/, ({ req, res, m }) => {
+      assertOwner(req, 'remove a passkey');
       auth.removePasskey(m[1]);
       return send(res, 200, { ok: true });
     }),
-    route('POST', /^\/api\/auth\/native\/preview-session$/, ({ res, caller }) => send(res, 200, auth.nativePreviewSession(caller))),
-    route('DELETE', /^\/api\/auth\/devices\/(\w{1,20})$/, ({ res, m }) => {
+    route('POST', /^\/api\/auth\/native\/preview-session$/, ({ req, res, caller }) => {
+      assertOwner(req, 'open a preview in the app');
+      return send(res, 200, auth.nativePreviewSession(caller));
+    }),
+    route('DELETE', /^\/api\/auth\/devices\/(\w{1,20})$/, ({ req, res, m }) => {
+      assertOwner(req, 'remove a device');
       auth.removeDevice(m[1]);
       return send(res, 200, { ok: true });
     }),
-    route('POST', /^\/api\/auth\/tokens$/, async ({ req, res }) => send(res, 200, { token: auth.createToken(str((await readJson(req)).name, 'name', 60)) })),
-    route('DELETE', /^\/api\/auth\/tokens\/(\w{1,20})$/, ({ res, m }) => {
+    route('POST', /^\/api\/auth\/tokens$/, async ({ req, res }) => {
+      assertOwner(req, 'make an API token');
+      return send(res, 200, { token: auth.createToken(str((await readJson(req)).name, 'name', 60)) });
+    }),
+    route('DELETE', /^\/api\/auth\/tokens\/(\w{1,20})$/, ({ req, res, m }) => {
+      assertOwner(req, 'end an API token');
       auth.removeToken(m[1]);
       return send(res, 200, { ok: true });
     }),
-    // The master password can only be set from the host itself.
+    // The master password can only be set from the host itself: by you there, as a code is made there.
     route('POST', /^\/api\/auth\/password$/, async ({ req, res, caller }) => {
       if (!(caller.kind === 'token' && caller.token.id === 'local')) throw new HttpError(403, 'set the master password on the host: node bin/ah.js auth password');
+      if (askerOf(req).kind !== 'terminal') throw new HttpError(403, 'only you set the master password, in a terminal of your own on the host: node bin/ah.js auth password', PERSON_ONLY);
       const body = await readJson(req);
       await auth.setPassword(body.password === null ? null : str(body.password, 'password', 512));
       return send(res, 200, { ok: true });

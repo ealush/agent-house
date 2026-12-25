@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
+import { asOwner, cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
 import { bedDir, fakePresets } from './fake-agents.ts';
 import { identityOf } from './hosts-bed.ts';
 import { DEFAULT_PRESETS } from '../server/config.ts';
@@ -129,7 +129,7 @@ const send = (s: Session, o: object) => http('POST', `/api/sessions/${s.uid}/sen
 
 // (No Chief here: its wake-ups are jobs too, and with many workers waiting they'd hold up this one.)
 test("a yes that doesn't say it's yours makes nothing known: the CLI's, an API token's, a job's, keys put in with tmux, plain Approve", async () => {
-  const token = (await request(ah, 'POST', '/api/auth/tokens', { token: ah.localToken(), body: { name: 'script' } })).json().token as string;
+  const token = (await request(ah, 'POST', '/api/auth/tokens', { ...(await asOwner(ah)), body: { name: 'script' } })).json().token as string;
   assert.ok(token);
   await makesNothingKnown({
     cli: (s) => choose(s, 'Yes, add it', { token: ah.localToken() }),

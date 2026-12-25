@@ -185,7 +185,7 @@ const UID = /^[\w-]{1,40}$/;
 export type OpArgs = { uid: string; parts: string[]; query: string; body: string | null } & Decided;
 
 /** What the hub decided about who asks (supervision.ts): the runner doesn't know its sessions. */
-export type Decided = { actor: string | null; mode: 'control' | 'upward_communicate'; /** A person signed in to the hub asks (`byPerson`, http.ts). An older hub doesn't say: then it isn't known. */ person?: true; /** On which device of theirs, by its name (`personDevice`). */ device?: string };
+export type Decided = { actor: string | null; mode: 'control' | 'upward_communicate'; /** A person signed in to the hub asks (`byPerson`, http.ts). An older hub doesn't say: then it isn't known. */ person?: true; /** Nobody signs in to the hub: it can't say who asks, and whoever does decides (`Asker`, http.ts). */ open?: true; /** On which device of theirs, by its name (`personDevice`). */ device?: string };
 
 /** Words in a header, which takes no letters outside its own few; and back, null when it isn't that. */
 export const headerText = (s: string): string => encodeURIComponent(s.replace(/[\ud800-\udfff]/g, ''));
@@ -201,7 +201,7 @@ export function fromHeader(v: unknown): string | null {
 export function decidedBy(v: Record<string, unknown>): Decided | null {
   if (!(v.actor === null || (typeof v.actor === 'string' && UID.test(v.actor)))) return null;
   if (v.mode !== 'control' && v.mode !== 'upward_communicate') return null;
-  return { actor: v.actor as string | null, mode: v.mode, ...(v.person === true && v.actor === null ? { person: true, ...(typeof v.device === 'string' && v.device ? { device: v.device.slice(0, 60) } : {}) } : {}) };
+  return { actor: v.actor as string | null, mode: v.mode, ...(v.person === true && v.actor === null ? { person: true, ...(typeof v.device === 'string' && v.device ? { device: v.device.slice(0, 60) } : {}) } : v.open === true && v.actor === null ? { open: true } : {}) };
 }
 
 /** An operation's arguments as they arrive, checked; null when they aren't that. */

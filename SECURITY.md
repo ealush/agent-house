@@ -36,14 +36,37 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 - **Sign-ins end** after 24 hours unused, and after 30 days in any case
   ([change it](docs/configuration.md#sign-in)). On https they are HttpOnly, `SameSite=Strict`, `__Host-`
   cookies.
-- **The `ah` command** uses a token only your user can read. Other hosts get tokens of their own, which
-  you can revoke.
+- **The `ah` command** uses a token only your user can read.
+- **An API token is a full shell on this machine.** Whoever holds one, on whatever computer they keep it,
+  can start sessions here, type into them and open a terminal. Make one only for a machine you trust as
+  much as this one, and revoke it in Settings → Security when you're done with it.
+
+**Some things only you decide.** These take a person signed in, in your browser or the app:
+
+- answering a question put to you, and a job's go-ahead;
+- a yes that says more than yes ("don't ask again", "allow this host in the future");
+- a dangerous command, and what lands on the trunk: a merge, or a push to `main`;
+- putting a session in a mode that lets it do more without asking than the one it has;
+- merging and marking a layer reviewed in Review;
+- seeing who is signed in, and making or ending a sign-in, a device, a passkey or an API token.
+
+A session is refused, and so are an agent's own page previewed in the app, an API token, and any call
+nobody can name: the `ah` command in your own terminal looks the same as an agent's shell that lost its
+identity. That terminal keeps two things, because they're how you get in when no device is signed in:
+`ah auth code` and `ah auth password`. A supervisor that names itself still approves its workers' plain
+prompts. Settings → Security says of each decision whether it was you, on which device, which session,
+the command line or an API token.
+
+This raises the bar; it isn't a wall. A program running as you can type into a session's terminal, read
+ah's files, or make itself a sign-in with `ah auth code`. Anything it signs in shows in Settings → Security.
+Commands are told by how they're written: a merge inside a script, behind an alias, or a plain `git push`
+while on `main` isn't recognized.
 
 Approve and Deny check that the session is still asking the same thing before they type anything.
 
 > [!WARNING]
-> `"auth": { "mode": "off" }` removes the second lock. Anyone who gets past the first has a shell. The
-> server warns you each time it starts.
+> `"auth": { "mode": "off" }` removes the second lock. Anyone who gets past the first has a shell, and
+> what only you decide is decided by whoever asks: ah can't tell you from an agent. The server warns you each time it starts.
 
 ## If you lose a device
 
@@ -105,6 +128,7 @@ Test paths are inside [`apps/server`](apps/server).
 | Invariant | Test |
 |---|---|
 | Listens on loopback only; no flag overrides it | `test/security/authz.test.ts` |
+| What only a person decides is decided by one signed in, on any device; not by a session, an API token or a call that names nobody. The log says which it was | `test/security/person.test.ts`, `test/security/doors.test.ts` |
 | Default deny: every route but the sign-in surface needs a session or token | `authz.test.ts` (route matrix) |
 | Writes need X-AH + ah's exact Origin (scheme, host and port: another port on the same name is another site) | `authz.test.ts`, `websocket.test.ts` |
 | Host allowlist; Serve requests need the owner's identity; loopback ignores the header | `authz.test.ts`, `websocket.test.ts` |

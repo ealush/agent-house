@@ -8,7 +8,7 @@ import type { Duplex, Readable } from 'node:stream';
 import { createWebSocketStream, type WebSocket } from 'ws';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
-import { actorUid, HttpError, MESSAGE_BODY, readBody, send } from '../http.ts';
+import { askerOf, actorUid, HttpError, MESSAGE_BODY, readBody, send } from '../http.ts';
 import { type Registry, type SessionRecord } from '../registry.ts';
 import type { HistoryItem, WindowView } from '../sessions.ts';
 import type { ControlAction } from '../supervision.ts';
@@ -676,7 +676,7 @@ export class Elsewhere {
     const actor = this.actor(req);
     const mode = op.action ? this.d.assertControl(actor, rec.id, op.action) : 'control';
     const body = as!.method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
-    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, ...(person ? { person: true, ...(device ? { device } : {}) } : {}), house: this.house(rec.id) };
+    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, ...(person ? { person: true, ...(device ? { device } : {}) } : askerOf(req).kind === 'open' ? { open: true } : {}), house: this.house(rec.id) };
     this.reachable(rec);
     this.able(host, op.needs);
     if (op.stream) {
@@ -839,7 +839,7 @@ export class Elsewhere {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
     if (m.from && (this.d.hosts.get(rec.hostId!)?.info?.features.messageFrom ?? 0) < 2) m = { ...m, ...forOlderHost(m.from, m.text) };
-    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode, ...(m.person ? { person: true, ...(m.device ? { device: m.device } : {}) } : {}) }, 60_000);
+    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode, ...(m.person ? { person: true, ...(m.device ? { device: m.device } : {}) } : m.open ? { open: true } : {}) }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
   }

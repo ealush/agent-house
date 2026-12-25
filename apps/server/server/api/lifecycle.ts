@@ -12,16 +12,16 @@ import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
-import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
-import { buildLaunch, resolvePermissionMode } from '../launch.ts';
+import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, ownerAsks, readJson, send, str } from '../http.ts';
+import { buildLaunch, loosens, resolvePermissionMode } from '../launch.ts';
 import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
-import { houseRole, resolveSpawnSupervision } from '../supervision.ts';
+import { houseRole, resolveSpawnSupervision, PERSON_ONLY } from '../supervision.ts';
 import { spaceName } from '../spaces/model.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
 import type { Config, Preset } from '../config.ts';
 import type { Core } from '../core.ts';
 import type { SpacesService } from '../spaces/service.ts';
-import { decision, namedByHub } from '../hosts/decision.ts';
+import { decision, namedByHub, yoursOnly } from '../hosts/decision.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { Moves } from '../hosts/move.ts';
 import type { Places } from '../hosts/places.ts';
@@ -306,6 +306,11 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     }),
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
+      // Going on with a conversation from here in a looser mode than its agent's own.
+      if (body.resume && typeof body.mode === 'string' && !ownerAsks(req)) {
+        const preset = config.presets.find((p) => p.id === body.preset);
+        if (loosens(preset ?? { id: String(body.preset), modes: [] }, null, (preset && resolvePermissionMode(preset, body.mode)?.id) ?? body.mode)) throw new HttpError(403, yoursOnly('let a session do more without asking'), PERSON_ONLY);
+      }
       let hostId = placementOf(body);
       // A session that names no host means its own machine, wherever this is answered.
       const by = hostId ? undefined : core.registry.get(actorUid(req) ?? '');
@@ -354,7 +359,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const requestId = requestIdOf(body);
       const uid = namedByHub(body).uid ?? core.registry.freshId();
       const fork = async () => {
-        const out = await core.fork(m[1], { name: opt('name', 80), prompt: opt('prompt', MESSAGE_MAX), model: opt('model', 80), effort: opt('effort', 20), mode, ...namedByHub(body), uid });
+        const out = await core.fork(m[1], { name: opt('name', 80), prompt: opt('prompt', MESSAGE_MAX), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
         audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
         return out;
       };

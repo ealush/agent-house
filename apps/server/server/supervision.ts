@@ -238,6 +238,11 @@ export function claimedBy(prev: Supervision | null, chief: string): Supervision 
   return { ...(prev ?? {}), role: prev?.role ?? 'worker', managedBy: chief };
 }
 
+/** The code of a refusal of what only a signed-in person decides (`ownerAsks`, http.ts). */
+export const PERSON_ONLY = 'person_only';
+/** Its one line, on the command line too: what, and where it's done. `on`: the machine to be signed in to. */
+export const onlyYou = (what: string, on: string | null = null): string => `only you can ${what}, signed in${on ? ` to ${on}` : ''}: do it in ah in your browser or the app`;
+
 /** High-risk command/action patterns that another session may never silently auto-approve. */
 const DANGEROUS_APPROVAL_RULES: Array<{ rule: string; re: RegExp }> = [
   // Catch rm with recursive + force in any flag order (-rf, -fr, -r -f, --recursive --force) against /, /home/..., ~, .., $HOME, "$HOME", *, or .
@@ -247,6 +252,11 @@ const DANGEROUS_APPROVAL_RULES: Array<{ rule: string; re: RegExp }> = [
   },
   // Catch --force, --force-with-lease, -f, --delete, --mirror, AND refspec force push (`git push origin +main`, `+HEAD:main`)
   { rule: 'force_push', re: /\bgit\s+push\b[^\n]*(?:--force(?:-with-lease)?|--delete|--mirror|-f(?:\s|$)|\s\+[A-Za-z0-9_./:-]+)/i },
+  // What lands on the trunk is the owner's: a push to it (`git push origin main`, `HEAD:master`) and a
+  // merge, by gh, glab, GitHub's API or an MCP tool. Other spellings get by (a script, an alias, a plain
+  // `git push` on main): what's asked is only read, never run.
+  { rule: 'push_trunk', re: /\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*[\s:+"'](?:refs\/heads\/)?(?:main|master|trunk)(?![\w./-])/i },
+  { rule: 'merge', re: /\b(?:gh|glab)\s+(?:pr|mr|stack)\s+(?:[^\n;&|]*\s)?merge\b|\/(?:pulls|merge_requests)\/[^\s"'/]+\/merge\b|\/repos\/[^\s"']+\/merges\b|(?<![a-z])(?:merge_?pull_?request|enqueue_?pull_?request|enable_?pull_?request_?auto_?merge|merge_?merge_?request)\b/i },
   { rule: 'hard_reset', re: /\bgit\s+reset\s+--hard\b/i },
   { rule: 'git_clean_force', re: /\bgit\s+clean\b[^\n]*-[^\n]*f/i },
   { rule: 'destructive_find', re: /\bfind\s+\/(?:\s|$)[^\n]*-delete\b/i },

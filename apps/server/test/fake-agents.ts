@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, startAh, http, until, type Ah } from './helpers.ts';
+import { asOwner, cleanup, startAh, http, until, type Ah } from './helpers.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fake-harness.js', import.meta.url));
 
@@ -123,7 +123,7 @@ export async function hostPair(o: { bPresets?: (bin: string) => unknown[]; bConf
   // A pair that doesn't come up leaves nothing running: what's left would keep the test from ever ending.
   let a: Ah | null = null;
   try {
-    const token = (await http(b, 'POST', '/api/auth/tokens', { token: b.localToken(), body: { name: 'omarchy-a' } })).json().token;
+    const token = (await http(b, 'POST', '/api/auth/tokens', { ...(await asOwner(b)), body: { name: 'omarchy-a' } })).json().token;
     a = await withHost('omarchy-a', () => startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(aBed.bin), peers: [{ name: 'mac-b', url: `http://127.0.0.1:${b.port}`, token }] }, aBed.dir));
     await until(async () => (await http(a, 'GET', '/api/state')).json().hosts.some((h: any) => h.name === 'mac-b' && h.online), 15000, 'a sees b');
     return { a, b, aBed, bBed, bCheckout, token };

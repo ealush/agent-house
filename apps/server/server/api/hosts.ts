@@ -11,6 +11,7 @@ import type { Places } from '../hosts/places.ts';
 import type { HostStore } from '../hosts/store.ts';
 import { actorUid, HttpError, readJson, send, str } from '../http.ts';
 import type { IncomingMessage } from 'node:http';
+import { personOrHere } from './auth.ts';
 import { route, type Audit, type Route } from './router.ts';
 
 export type HostsRouteDeps = {
@@ -64,6 +65,7 @@ export function hostsRoutes({ audit, auth, hosts, hostLinks, elsewhere, places, 
     }),
     route('POST', /^\/api\/hosts\/pair$/, ({ req, res, caller }) => {
       yours(req);
+      personOrHere(req, 'let a computer join');
       if (joinedElsewhere) throw new HttpError(409, 'this machine is a host of another House: pair with its hub', 'host_not_hub');
       const code = auth.issueHostCode(caller.kind === 'session' ? `device ${caller.session.label}` : 'host CLI');
       audit(req, 'host.pair');

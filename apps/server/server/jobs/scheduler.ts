@@ -258,7 +258,7 @@ const runView = (r: RunRow): RunView => ({
   attempt: r.attempt,
   sessionUid: r.sessionUid,
   delivery: (({ asked: _, decide: _d, ...d }: Kept) => d)(parse<Kept>(r.deliveryJson, {})),
-  outcome: parse(r.outcomeJson, {}),
+  outcome: (({ person: _, ...o }: RunView['outcome'] & { person?: true }) => o)(parse(r.outcomeJson, {})),
   error: r.error,
   startedAt: r.startedAt,
   endedAt: r.endedAt,
@@ -792,8 +792,8 @@ export class Scheduler {
   private async tell(run: RunRow, job: JobRow, asker: string, windows: WindowView[]): Promise<void> {
     // Typed into a prompt it would answer that instead: it goes in once the prompt is gone.
     if (windows.find((w) => w.uid === asker)?.status === 'waiting') return this.later(run, 'the session that asked is waiting on a prompt');
-    const { decision, choice, answer, note } = parse<Partial<Answered>>(run.outcomeJson, {});
-    const { text, from } = tellAsker(asker, run.id, putTo(run, actionOf(job.actionJson))!.title, { decision, choice, answer, note });
+    const { decision, choice, answer, note, person } = parse<Partial<Answered>>(run.outcomeJson, {});
+    const { text, from } = tellAsker(asker, run.id, putTo(run, actionOf(job.actionJson))!.title, { decision, choice, answer, note, person });
     const asked: Asked = { name: job.name, createdBy: job.createdBy, action: { kind: 'send', target: asker, text }, from };
     try {
       await this.act(await this.setRun(run.id, { deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), asked }) }), job, undefined, windows);
@@ -1018,7 +1018,7 @@ export class Scheduler {
   private ownWords(run: RunRow, job: JobRow, target: string): Sender | null {
     if (jobSession(job.createdBy) !== target) return null;
     const put = decided(run) ? putTo(run, actionOf(job.actionJson)) : null;
-    return ahSays(target, put ? { kind: 'event', event: 'decided', question: put.title, run: run.id } : { kind: 'event', event: 'scheduled' });
+    return ahSays(target, put ? { kind: 'event', event: parse<Partial<Answered>>(run.outcomeJson, {}).person ? 'decided' : 'answered', question: put.title, run: run.id } : { kind: 'event', event: 'scheduled' });
   }
 
   /** Asks for what the run is to do: `action`, or what it already asked for, when it did. */
@@ -1177,16 +1177,17 @@ export class Scheduler {
   }
 
   /** Your answer to a decision run, once: go ahead or an answer (and run its follow-up), or stop. */
-  async decide(runId: string, said: AnswerInput): Promise<RunView> {
+  /** `person`: one signed in decides it. Without, it isn't said to be yours. */
+  async decide(runId: string, said: AnswerInput, person = false): Promise<RunView> {
     try {
-      return await this.settleDecision(runId, said);
+      return await this.settleDecision(runId, said, person);
     } finally {
       // Off every screen with the next pass, not the one after it.
       await this.refreshSummary();
     }
   }
 
-  private async settleDecision(runId: string, said: AnswerInput): Promise<RunView> {
+  private async settleDecision(runId: string, said: AnswerInput, person: boolean): Promise<RunView> {
     const run = await this.db.jobRun.findUnique({ where: { id: runId } });
     if (!run) throw new JobError(404, 'not_found', 'no such run');
     if (run.state !== 'waiting') throw new JobError(409, 'not_waiting', `it is ${run.state}`);
@@ -1196,7 +1197,7 @@ export class Scheduler {
       await this.close(run, { decision: 'expired' });
       throw new JobError(409, 'not_waiting', 'it expired');
     }
-    const answered = answerTo(put ?? {}, said);
+    const answered: Answered = { ...answerTo(put ?? {}, said), ...(person ? { person: true as const } : {}) };
     if (this.askerOf(job, put)) {
       if (!(await this.close(run, answered))) throw new JobError(409, 'not_waiting', 'someone else decided first');
       this.kick();

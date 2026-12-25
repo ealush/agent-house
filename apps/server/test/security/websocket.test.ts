@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
-import { startAh, cleanup, http, signIn, until, OWNER, TAILNET_DNS, type Ah } from '../helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, until, OWNER, TAILNET_DNS, type Ah } from '../helpers.ts';
 
 let ah: Ah;
 let cookie: string;
@@ -102,8 +102,8 @@ test('revoking the session cuts its open terminals (4401)', async () => {
   const victim = await signIn(ah, 'victim');
   const { ws, result } = await connect({ cookie: victim });
   await until(() => ws.readyState === WebSocket.OPEN, 5000, 'open');
-  const sessions = (await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() })).json().sessions;
+  const sessions = (await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) })).json().sessions;
   const id = sessions.find((s: any) => s.label === 'victim').id;
-  await http(ah, 'DELETE', `/api/auth/sessions/${id}`, { token: ah.localToken() });
+  await http(ah, 'DELETE', `/api/auth/sessions/${id}`, { ...(await asOwner(ah)) });
   assert.equal((await result).close, 4401);
 });

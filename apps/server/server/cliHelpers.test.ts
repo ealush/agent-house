@@ -153,6 +153,7 @@ test('the command that answers a decision runs nothing an option says', () => {
   assert.deepEqual(pasted, options.map((o) => ['job', 'decide', 'jr-1', '--choice', o]));
   assert.deepEqual(lines.slice(options.length), ['ah job decide jr-1 --text "…"', 'ah job decide jr-1 no']);
   assert.equal(howToDecide({ runId: 'jr-1' }), 'ah job decide jr-1 yes|no');
+  assert.equal(howToDecide({ runId: 'jr-1', options: ['SQLite', 'Postgres'], signIn: true }), 'answer it in ah, in your browser or the app\n  · SQLite\n  · Postgres');
 });
 
 test('answer yes on a list picked with the arrows names its one row that says yes, or none', () => {
