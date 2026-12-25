@@ -14,7 +14,7 @@ const SAYS = [
   '| Severity | File | Finding |',
   '| --- | --- | --- |',
   '| High | ledger.ts:88 | Refund is recorded before the provider confirms it |',
-  '| Low | payments.ts:12 | Unused import of Currency |',
+  '| Low | payments.ts:12 | Unused import of `Currency` |',
   '',
   'And the count:',
   '',
@@ -73,6 +73,9 @@ test('desktop: the words and the box share both edges; a message’s actions and
   assert.deepEqual(edges.words, edges.box, 'one column');
   assert.ok(edges.words[1] - edges.words[0] <= 760, 'a line of prose wide');
   assert.doesNotMatch(edges.table, /stacked/);
+  // Code in a table's smaller words is still 12 px: nothing you read is under that.
+  const code = await answer.locator('.md-table code').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  assert.ok(code >= 12, `code in a table: ${code}px`);
   const layout = () => page.evaluate(() => [...document.querySelectorAll('.gui-feed > *')].map((e) => Math.round(e.getBoundingClientRect().top)));
   const yours = page.locator('.gui-feed > .msg.user').first();
   await page.mouse.move(5, 5);

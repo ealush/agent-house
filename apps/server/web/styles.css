@@ -5601,7 +5601,7 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .sidechat-bubble .md code {
-  font: 0.86em var(--mono);
+  font: max(var(--type-12), 0.86em) var(--mono);
   font-variant-ligatures: none;
   padding: 0.12em 0.36em;
   border-radius: var(--corner-mark);
