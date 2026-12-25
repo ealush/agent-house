@@ -375,7 +375,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       // `bring`: with its unfinished work, and of what looks like a secret only the files `secrets`
       // names, and only when a person ticked them (moveWork).
       const asked = carriesWork() && body.bring && typeof body.bring === 'object' ? { secrets: bringOf(body.bring)!.secrets ?? [] } : undefined;
-      if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd, prepare, asked));
+      if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd, prepare, asked, byPerson(req, caller)));
       const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true, accepted: acceptedOf(body.accepted), prepare, bring: asked, person: byPerson(req, caller) });
       audit(req, 'session.move', { uid: m[1], host: hostId, cwd: out.cwd, resumed: out.resumed, ...(out.brought ? { brought: out.brought } : {}) });
       return send(res, 200, out);

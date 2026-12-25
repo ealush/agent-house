@@ -165,17 +165,17 @@ export const hostNamed = async (hub: Ah, name: string) => (await executionHosts(
  * `farTmux: false`: the far host has no tmux server until a session starts there, nor after its last one, as a real machine.
  * `auth`: the hub's clients sign in.
  */
-export async function startHouse({ agents = [], farPresets = fakePresets, pingMs, farTmux, auth = false, config = {}, env = {} }: { agents?: unknown[]; /** The far host's own, where they aren't the hub's: given its folder of CLIs. */ farPresets?: (bin: string) => unknown[]; /** Added to both hosts' config. */ config?: Record<string, unknown>; pingMs?: number; farTmux?: boolean; auth?: boolean; /** Each one's own environment, as its unit gives it. */ env?: { hub?: Record<string, string>; far?: Record<string, string> } } = {}): Promise<House> {
+export async function startHouse({ agents = [], farPresets = fakePresets, pingMs, farTmux, auth = false, config = {}, env = {}, farName = 'far' }: { agents?: unknown[]; /** What the far one is called in the House. */ farName?: string; /** The far host's own, where they aren't the hub's: given its folder of CLIs. */ farPresets?: (bin: string) => unknown[]; /** Added to both hosts' config. */ config?: Record<string, unknown>; pingMs?: number; farTmux?: boolean; auth?: boolean; /** Each one's own environment, as its unit gives it. */ env?: { hub?: Record<string, string>; far?: Record<string, string> } } = {}): Promise<House> {
   const a = bedDir();
   const b = bedDir();
   const common = { idleAfter: 1, ...config };
   const start = (d: { dir: string; bin: string }, port?: number, more: Record<string, unknown> = {}) => withEnv({ ...(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}), ...((d === a ? env.hub : env.far) ?? {}) }, () => startAh({ ...common, ...more, ...(auth && d === a ? {} : { auth: { mode: 'off' } }), presets: [...(d === b ? farPresets : fakePresets)(d.bin), ...agents] }, d.dir, { ...(d === b ? { tmux: farTmux } : {}), port }));
   const house = { hub: await start(a), wire: null as unknown as Relay } as House;
   house.wire = await relay(house.hub.port);
-  const joined = await joinCli(b.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(house.hub), '--name', 'far', '--root', join(b.dir, 'files')]);
+  const joined = await joinCli(b.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(house.hub), '--name', farName, '--root', join(b.dir, 'files')]);
   if (!joined.ok) throw new Error(`join: ${joined.out}`);
   house.far = await start(b);
-  house.farId = (await until(async () => (await hostNamed(house.hub, 'far'))?.online && hostNamed(house.hub, 'far'), 10_000, 'the far host connected')).id;
+  house.farId = (await until(async () => (await hostNamed(house.hub, farName))?.online && hostNamed(house.hub, farName), 10_000, 'the far host connected')).id;
   return Object.assign(house, {
     project: a.project,
     farProject: b.project,

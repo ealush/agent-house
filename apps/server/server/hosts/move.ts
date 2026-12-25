@@ -4,7 +4,7 @@
 // its Space, Chief, tasks and mail stay its own. Until the destination has it whole and can
 // resume it, nothing about where it runs changes; a move that fails leaves it where it was.
 import type { Readable } from 'node:stream';
-import { confirmFirst, hasWork, sized, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement, type WorkSaid } from '../migrate/manifest.ts';
+import { confirmFirst, hasWork, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement, type WorkSaid } from '../migrate/manifest.ts';
 import type { KeptSaid, KeptShown } from '../migrate/kept.ts';
 import { staying } from '../migrate/stays.ts';
 import type { Bring } from '../migrate/pack.ts';
@@ -12,6 +12,7 @@ import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { DomainError } from '../errors.ts';
 import { leftSaid } from '../migrate/prepare.ts';
+import { bringing, inShort, told } from './moveSays.ts';
 import { HostError } from './store.ts';
 
 /** One host's part in a move: this machine's own, or a joined host's asked over its connection. */
@@ -93,7 +94,7 @@ export type MoveDeps = {
 };
 
 /** `prepare`: what the other machine would make for it, with no folder named (#780); asked for with `prepare: true`. `notes`: what's only said, with nothing to agree to. */
-export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null; /** Asked to bring its unfinished work: what would go, to tick; null when none can. */ work?: Omit<WorkSaid, 'mark' | 'clash' | 'cant'> | null };
+export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null; /** Asked to bring its unfinished work: what would go; null when none can. `goes`, `stays`: that in plain words, absent when there's nothing unfinished. `tick`: whether who asked may tick what looks like a secret. */ work?: (Omit<WorkSaid, 'mark' | 'clash' | 'cant'> & { goes?: string; stays?: string; tick: boolean }) | null };
 export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string; /** Its unfinished work went with it: how many files, and how many of them look like a secret. */ brought?: { files: number; secrets: number } };
 
 /** A copy a session left behind on a host. */
@@ -120,46 +121,11 @@ const OF_A_FOLDER = new Set(['not_a_repository', 'commit_missing', 'commit_diffe
 const FOUND_MS = 30 * 60_000;
 
 const said = ({ mark: _m, clash: _c, cant: _x, ...w }: WorkSaid) => w;
-const few = (l: string[], n = l.length) => (n > 3 ? `${l.slice(0, 3).join(', ')} and ${n - 3} more` : l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
-/** From here on its size is said by itself. */
-const LARGE = 200_000_000;
-const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
-
-/** What to know of bringing its unfinished work before agreeing to it: each a warning of its own, with a mark of what it names. */
-function bringing(m: Manifest, pre: Preflight, bring: Bring, to: string, sharing: string[] = []): Requirement[] {
-  const w = m.project.work;
-  const on = m.from.host;
-  const out: Requirement[] = [];
-  const warn = (code: string, message: string, ...facts: unknown[]) => void out.push({ code, blocking: false, message, state: stateOf(code, ...facts) });
-  // Nothing to bring: it moves as one always did.
-  if (w && !w.cant && !hasWork(m.project)) return out;
-  const why = !w ? `ah there doesn’t send it: it’s an older one, or that’s turned off` : w.cant ? w.cant.message : !pre.takesWork ? `${to} puts it only in a new checkout of its repository, and can’t make one, as in a folder you name or with an older ah` : null;
-  if (why) {
-    warn('work_stays', `Its unfinished work stays on ${on}, in ${m.session.cwd}: ${why}`, w?.mark ?? null, why);
-    return out;
-  }
-  const going = w!;
-  const ticked = new Set(bring.secrets);
-  const stay = going.secrets.filter((x) => !ticked.has(x.path)).map((x) => x.path);
-  const n = going.n - stay.length;
-  if (n > 0) warn('work_travels', `${files(n)} of unfinished work ${n === 1 ? 'goes' : 'go'} with it. The folder on ${on} stays as it is, and so does a copy for 30 days`, going.mark);
-  if (going.bytes > LARGE) warn('work_large', `It’s ${sized(going.bytes)}: it takes a while over a slow connection, and the session is stopped until it’s there`);
-  if (sharing.length) warn('work_shared', `${few(sharing)} ${sharing.length === 1 ? 'works' : 'work'} in the same folder: what ${sharing.length === 1 ? 'it' : 'they'} changed there goes too, and stays there as well`, sharing);
-  const go = going.secrets.filter((x) => ticked.has(x.path)).map((x) => x.path);
-  if (stay.length) warn('secrets_stay', `${few(stay)} ${stay.length === 1 ? 'looks like a secret, and stays' : 'look like secrets, and stay'} on ${on}`, stay);
-  if (go.length) warn('secrets_travel', `${few(go)} ${go.length === 1 ? 'looks like a secret, and goes' : 'look like secrets, and go'} to ${to}: you ticked ${go.length === 1 ? 'it' : 'them'}`, go);
-  if (going.committed.length) warn('secrets_committed', `Commits that aren’t pushed have what looks like a secret in ${few(going.committed)}. It goes with them, as it can’t be left out, and it’s in the copy ${on} keeps for 30 days`, going.committed);
-  if (going.branches?.length) warn('branches_travel', `The local ${going.branches.length === 1 ? 'branch' : 'branches'} ${few(going.branches)}, on the same unpushed commits, ${going.branches.length === 1 ? 'goes' : 'go'} with it, where ${to} has none by that name`, going.branches);
-  if (going.branchesStay) warn('branches_stay', `The local ${going.branchesStay.n === 1 ? 'branch' : 'branches'} ${few(going.branchesStay.some, going.branchesStay.n)} ${going.branchesStay.n === 1 ? 'stays' : 'stay'} on ${on}: ${going.branchesStay.n === 1 ? 'it has' : 'they have'} what looks like a secret, or can’t be sent`, going.branchesStay.mark);
-  if (going.partly) warn('work_partly_read', `${files(going.partly.n)} ${going.partly.n === 1 ? 'was' : 'were'} too long to be looked through for secrets to the end: ${few(going.partly.some)}`, going.partly.mark);
-  return out;
-}
-
 /** What may go, of what was on the plan: secrets only when a person ticked them, or agreed to the commits they're in. Anything that turns up later is in none of these, and stops the packing. */
 function agreedTo(w: WorkSaid | undefined, pre: Preflight, ticked: string[], person: boolean): Bring | undefined {
   if (!w || w.cant || !pre.takesWork) return undefined;
   const secrets = w.secrets.map((x) => x.path).filter((p) => ticked.includes(p));
-  if (!person && (ticked.length || w.committed.length)) throw new HostError(403, 'only you, signed in on a device of yours, can send what looks like a secret to another machine. It can be moved from here without its unfinished work', 'owner_only');
+  if (!person && (ticked.length || w.committed.length)) throw new HostError(403, 'Only you, signed in on a device of yours, can send what looks like a secret to another machine. It can be moved from here without its unfinished work', 'owner_only');
   return { secrets, leave: w.secrets.map((x) => x.path).filter((p) => !ticked.includes(p)), committed: w.committed, branches: w.branches ?? [] };
 }
 
@@ -216,13 +182,15 @@ export class Moves {
   }
 
   /** `prepare`: as it will be once what the other machine proposes is made. */
-  async preview(uid: string, hostId: string, cwd: string | null, prepare = false, bring?: Bring): Promise<MovePlan> {
+  async preview(uid: string, hostId: string, cwd: string | null, prepare = false, bring?: Bring, person = false): Promise<MovePlan> {
     if (this.active.has(uid)) throw new HostError(409, 'it’s already being moved', 'session_moving');
     if (this.already(uid, hostId)) throw new HostError(400, 'that session already runs there', 'same_host');
     const { to, pre, m, cwd: at } = await this.looked(uid, hostId, cwd, true, prepare, false, bring);
     // A folder known from before is used as it is: nothing is made then.
     const offer = at ? null : (pre.prepare ?? null);
-    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements, notes: pre.notes ?? [], prepare: offer, ...(bring ? { work: m.project.work && !m.project.work.cant && (pre.takesWork || !hasWork(m.project)) ? said(m.project.work) : null } : {}) };
+    const short = bring ? inShort(m, pre, bring, to.name) : null;
+    const work = bring && m.project.work && !m.project.work.cant && (pre.takesWork || !hasWork(m.project)) ? { ...said(m.project.work), ...short, tick: person } : null;
+    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: short ? told(pre.requirements) : pre.requirements, notes: pre.notes ?? [], prepare: offer, ...(bring ? { work } : {}) };
   }
 
   /**

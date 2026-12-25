@@ -188,7 +188,7 @@ export function described(p: Prepare, host: string): string {
   if (p.kind === 'clone') return `${host} clones ${p.remote} into ${p.into}${p.worktree ? ` and makes ${wt(p.worktree)}` : ''} first, with its own access to it`;
   if (p.kind === 'worktree' && p.beside) return `${host} makes it a new worktree first: ${p.worktree.path}, on ${p.worktree.branch}. ${p.repo} there stays as it is`;
   if (p.kind === 'worktree') return `${host} makes ${wt(p.worktree)} in ${p.repo} first`;
-  return existsSync(p.path) ? `it works in ${p.path} on ${host}` : `${host} makes the folder ${p.path} first`;
+  return existsSync(p.path) ? `It works in ${p.path} on ${host}` : `${host} makes the folder ${p.path} first`;
 }
 
 /** Whether `repo` has the branch `name` of its own. */

@@ -12814,6 +12814,32 @@ label:has(> input[type='checkbox'][switch]) {
   }
 }
 
+/* Moving with its unfinished work (MoveDialog): what goes, what stays, then what looks like a secret. */
+.move-work {
+  display: grid;
+  gap: 8px;
+  color: var(--text-2);
+}
+.move-work p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.move-work fieldset {
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.move-work legend {
+  padding: 0 0 8px;
+}
+.move-work code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 /* Continue in (ContinueDialog): what carries over, then what doesn't. */
 .continue-list {
   margin: 0;

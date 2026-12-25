@@ -364,7 +364,7 @@ test('a session moves to another machine: where it would work, what to know, the
   await dialog.getByText('Moving it to far…').waitFor();
   await shot(page, 'moving-desktop');
   await page.locator('.toast', { hasText: 'Moved to far' }).waitFor();
-  assert.deepEqual(asks.at(-1), { hostId: farId, cwd: '~/code/other', acceptWarnings: true });
+  assert.deepEqual(asks.at(-1), { hostId: farId, cwd: '~/code/other', bring: { secrets: [] }, acceptWarnings: true });
   assert.equal(await page.evaluate(() => location.hash.slice(1)), uid, 'the same session, still open');
   await page.locator('.session-pills .pill', { hasText: 'far' }).waitFor();
 

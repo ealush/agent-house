@@ -231,6 +231,9 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
     const ask = (more: Record<string, unknown>, headers: Record<string, string>) => http(h.hub, 'POST', `/api/sessions/${s.uid}/move`, { body: { ...body, ...more }, headers, timeout: 120_000 } as any);
     const plan = await ask({ preview: true }, { cookie });
     assert.deepEqual(codes(plan), ['will_prepare', 'commits_travel', 'work_travels', 'secrets_travel'], plan.body);
+    // Whoever asks is told whether they may tick one.
+    const byToken = await ask({ preview: true }, { authorization: `Bearer ${h.hub.localToken()}` });
+    assert.deepEqual([plan.json().work.tick, byToken.json().work.tick], [true, false]);
     const accepted = plan.json().requirements.map((r: any) => r.state);
     const token = h.hub.localToken();
     const as = async (uid: string) => ({ 'x-ah-session': uid, 'x-ah-session-token': await secretOf(h, uid) });
@@ -358,7 +361,7 @@ test('a machine it’s switched off on answers as one from before it, asked or a
     writeFileSync(join(h.farProject, 'theirs.txt'), 'x');
     const hubId = (await http(h.hub, 'GET', '/api/state')).json().executionHosts.find((x: any) => x.kind === 'local').id;
     const back = await until(async () => { const p = await move(h, r.json().uid, { preview: true, hostId: hubId }); return p.status === 200 && p; }, 25_000, 'a plan');
-    assert.deepEqual(await why(back), [['work_stays', 'it’s an older one, or that’s turned off']], back.body);
+    assert.deepEqual(await why(back), [['work_stays', 'ah there is an older one, or has that turned off']], back.body);
     // And the session goes without it.
     const out = await until(async () => { const x = await move(h, s.uid, { acceptWarnings: true }); return x.json().code !== 'session_busy' && x; }, 25_000, 'moved');
     assert.equal(out.status, 200, out.body);
@@ -632,7 +635,7 @@ test('ah move --bring: said first and only then done, and never with what looks 
     git(cwd, 'add', 'deploy.pem');
     git(cwd, 'commit', '-qm', 'oh', '--', 'deploy.pem');
     const no = await run('--yes');
-    assert.ok(!no.ok && /only you, signed in/.test(no.out), no.out);
+    assert.ok(!no.ok && /Only you, signed in/.test(no.out), no.out);
     assert.ok(!existsSync(there) && !(await windowOf(h, s.uid)).host, 'it’s where it was');
     git(cwd, 'reset', '-q', '--mixed', 'HEAD~1');
 

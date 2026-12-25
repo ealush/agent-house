@@ -92,6 +92,11 @@ export type WorkSaid = {
   /** Why it can't be packed as it is. */
   cant?: { code: string; message: string };
 };
+/** As it's said: a name with a line break or a control character in it can't pass for something else. */
+export const sayable = (s: string) => {
+  const one = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s) ? JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?') : s;
+  return one.length > NAME_LONG ? `…${one.slice(-NAME_LONG)}` : one;
+};
 export const sized = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.ceil(n / 1e3)} KB`);
 /** Whether it has work a move would bring: files, or commits its origin doesn't have. */
 export const hasWork = (p: Manifest['project']): boolean => !!p.work && !p.work.cant && (p.work.n > 0 || p.pushed === false);
@@ -126,7 +131,7 @@ export type Manifest = {
 };
 
 /** `state`: on what isn't blocking, exactly what it's about, for whoever accepts it to name (`accepted`). Opaque; absent from hosts before it. */
-export type Requirement = { code: string; message: string; blocking: boolean; state?: string };
+export type Requirement = { code: string; message: string; blocking: boolean; state?: string; /** The plan's `work.goes` and `work.stays` say it too, or its list of secrets: nothing to agree to by itself (hosts/moveSays.ts). */ told?: true };
 
 /** What a warning is about, as a mark that changes when that does: which files, which commit, not only how many. */
 export const stateOf = (code: string, ...facts: unknown[]): string => `${code}:${createHash('sha256').update(JSON.stringify(facts)).digest('hex').slice(0, 16)}`;
