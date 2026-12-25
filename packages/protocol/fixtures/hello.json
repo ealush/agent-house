@@ -49,7 +49,7 @@
     "supervision": 1,
     "spaceChief": 1,
     "fleet": 2,
-    "undoDelete": 1,
+    "undoDelete": 2,
     "sourceControl": 1,
     "serverUpdate": 2,
     "houseUpdate": 1,

@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
-import { offerResume, showError } from './ask.tsx';
+import { offerResume, removeQueued, showError, takeQueued } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { pendingQueue, misplaced, removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
 import { shortcutTitle } from './shortcuts.tsx';
@@ -30,8 +30,9 @@ export type QueueTrayHandle = {
 /** `queued`: how many wait, by the session list; `notSent`: how many were typed in and not seen in the conversation. */
 /** `before`: the message it came out from in front of, to go back before (none for the last). */
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
+/** `undoes`: the host puts a removed message back (its `undoDelete` 2). */
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
-type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
 
 /** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
 const OPENING_MS = 300;
@@ -40,7 +41,7 @@ const OPENING_MS = 300;
 const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, onEdit, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, onEdit, onChange }, ref) {
   const queued = waitingThere + notSent;
   // Only while it's still as many: another count is another queue.
   const [listed, setItems] = useState<QueueItem[]>(() => {
@@ -113,6 +114,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     await load();
     onChange();
   };
+
+  const remove = (q: QueueItem) => act(() => removeQueued(client, undoes, uid, q.id, () => load().then(onChange)), 'remove it');
 
   // Messages on their way out. A steer can take seconds (the server stops the turn
   // and waits for it to settle) while the list still shows them, so a second Enter
@@ -267,7 +270,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
                 <Icon name="reply" size={14} /> Steer
               </button>
             )}
-            <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => act(() => client.clearQueue(uid, q.id), 'remove it')}>
+            <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => remove(q)}>
               <Icon name="trash" size={15} />
             </button>
           </span>
@@ -335,14 +338,13 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
               onClick={() =>
                 act(async () => {
                   const before = placeOf(items, q.id);
-                  await client.clearQueue(uid, q.id);
-                  onEdit(q.text, before);
+                  if (await takeQueued(client, uid, q.id)) onEdit(q.text, before);
                 }, 'edit it')
               }
             >
               <Icon name="edit" size={15} />
             </button>
-            <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => act(() => client.clearQueue(uid, q.id), 'remove it')}>
+            <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => remove(q)}>
               <Icon name="trash" size={15} />
             </button>
           </span>

@@ -1923,16 +1923,25 @@ export class Core {
   /**
    * Drop one queued item or the whole queue. One never confirmed may still sit in the agent's
    * box, where it'd go in with the next message: it's taken out of there too, when it can be.
+   * How many were still waiting: none when the agent has the message already.
    */
-  async clearQueue(uid: string, itemId?: string): Promise<void> {
+  async clearQueue(uid: string, itemId?: string): Promise<number> {
     const stuck = this.queues.unsent(uid).filter((q) => itemId === undefined || q.id === itemId);
-    this.queues.clear(uid, itemId);
+    const removed = this.queues.clear(uid, itemId).length;
     const w = stuck.length ? this.state?.windows.find((x) => x.uid === uid) : undefined;
-    if (!w?.agent || (w.status !== 'idle' && w.status !== 'attention')) return;
+    if (!w?.agent || (w.status !== 'idle' && w.status !== 'attention')) return removed;
     await this.withInput(uid, async () => {
       // A box ah can't read may hold your own typing by now: left alone.
       for (const q of stuck) if (await this.inputBox(w.id)) await this.emptyOf(w, q.text);
     }).catch((err) => console.warn(`queue: ${uid}'s unsent message may still be in its box:`, (err as Error).message));
+    return removed;
+  }
+
+  /** Undo for one just taken out of the queue: the same message, where it stood. */
+  restoreQueued(uid: string, itemId: string): QueueItem {
+    const item = this.registry.get(uid) ? this.queues.restore(uid, itemId) : null;
+    if (!item) throw new CoreError(404, "that message can't go back in the queue any more", 'queue_item_gone');
+    return shownItem(item);
   }
 
   /**

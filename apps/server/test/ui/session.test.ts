@@ -744,10 +744,18 @@ test('desktop: Return with nothing to send shakes the box, goes red and says why
     const box = page.locator('form.composer');
     const input = page.getByRole('textbox', { name: 'Message', exact: true });
     await input.focus();
+    // Red for less than half a second: noted in the page as it happens, not looked for from here afterwards.
+    await box.evaluate((el) => {
+      const seen: boolean[] = ((window as unknown as { red: boolean[] }).red = []);
+      new MutationObserver(() => {
+        if (el.classList.contains('refused')) seen.push(el.getAnimations().some((a) => a instanceof Animation && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)));
+      }).observe(el, { attributes: true, attributeFilter: ['class'] });
+    });
     await input.press('Enter');
-    const seen = await box.evaluate((el) => ({ refused: el.classList.contains('refused'), moving: el.getAnimations().some((a) => a instanceof Animation && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) }));
-    assert.ok(seen.refused, 'red for a moment');
-    assert.equal(seen.moving, motion === 'no-preference', motion === 'reduce' ? 'no shake under Reduce Motion' : 'a shake');
+    const red = () => page.evaluate(() => (window as unknown as { red: boolean[] }).red);
+    await page.waitForFunction(() => (window as unknown as { red: boolean[] }).red.length > 0, undefined, { timeout: 10_000 });
+    assert.deepEqual(await red(), [motion === 'no-preference'], motion === 'reduce' ? 'red for a moment, no shake under Reduce Motion' : 'red for a moment, with a shake');
+    await page.waitForFunction(() => !document.querySelector('form.composer')!.classList.contains('refused'));
     await page.locator('.toast.error', { hasText: 'Nothing to send yet' }).waitFor();
     assert.equal(sends, 0);
     assert.deepEqual(errors, []);

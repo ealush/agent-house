@@ -89,6 +89,13 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
   return { ctx, page, errors, push, /** The answers the host was sent. */ sent };
 }
 
+/** The page's own clock stands still from here, but for the time let pass: a pause of 600 ms can't run out between two looks from out here. */
+async function still(page: Page) {
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 50);
+  return (ms: number) => page.clock.runFor(ms);
+}
+
 /** What the page lists, in order: its headings, cards and rows. */
 const lists = (page: Page) => page.locator('main .inbox-lists').evaluate((box) =>
   [...box.querySelectorAll<HTMLElement>('.section-name, .quiet-toggle, .card-title, .need-title, .rows .name')].map((el) => el.textContent!.trim()));
@@ -455,15 +462,19 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     for (const [what, before] of [['nothing', {}], ['rows', { A: 'busy', B: 'idle', C: 'idle' }]] as Array<[string, Record<string, Status>]>) await t.test(`the first request comes over ${what}`, async () => {
       const { ctx, page, sent, errors } = await open(browser, dist, { width: 393, height: 852 }, before);
       await page.locator(what === 'rows' ? 'main .row' : '.empty-state').first().waitFor();
+      const pass = await still(page);
       await push(page, stateOf({ ...before, A: 'waiting' }));
+      await pass(100);
       const card = page.locator('.need-open');
       await card.waitFor();
       const box = (await card.locator('.ask-option').first().boundingBox())!;
       assert.equal(await card.evaluate((e) => e.hasAttribute('inert')), true, 'takes no press at first');
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await pass(PAUSE_MS + 100);
       await page.locator('.need-open:not([inert])').waitFor();
       await page.waitForTimeout(100);
       assert.equal(sent.length, 0, 'the tap answered nothing');
+      await page.clock.resume();
       await card.locator('.ask-option').first().tap();
       await until(() => sent.length === 1, 'a tap on what stands answers');
       assert.deepEqual(errors, []);
@@ -479,10 +490,13 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       const back = page.locator('.session-head').getByRole('button', { name: 'Back' });
       await back.waitFor();
       await page.waitForTimeout(500);
+      const pass = await still(page);
       await back.tap();
+      await pass(100);
       await page.locator('.need-open').waitFor();
       assert.equal(await page.locator('.need-open').evaluate((e) => e.hasAttribute('inert')), true, 'back from a session: takes no press at first');
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await pass(PAUSE_MS + 100);
       await page.locator('.need-open:not([inert])').waitFor();
       await page.waitForTimeout(100);
       assert.equal(sent.length, 0, 'the second press of Back answered nothing');

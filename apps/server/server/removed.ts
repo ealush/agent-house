@@ -17,7 +17,7 @@ export class Removed<T> {
   }
 
   keep(id: string, row: T): void {
-    this.drop();
+    this.age();
     this.rows.delete(id);
     this.rows.set(id, { row, at: this.clock() });
     while (this.rows.size > MOST) this.rows.delete(this.rows.keys().next().value!);
@@ -25,13 +25,13 @@ export class Removed<T> {
 
   /** What was deleted as `id`, still kept for whoever restores it. */
   peek(id: string): T | null {
-    this.drop();
+    this.age();
     return this.rows.get(id)?.row ?? null;
   }
 
   /** Puts it back with `put`, once however many ask; one that fails can be asked for again. */
   async back<R>(id: string, put: (row: T) => Promise<R>): Promise<R | null> {
-    this.drop();
+    this.age();
     const kept = this.rows.get(id);
     if (!kept) return null;
     this.rows.delete(id);
@@ -43,7 +43,12 @@ export class Removed<T> {
     }
   }
 
-  private drop(): void {
+  /** Kept no more: it was put back, or can't be. */
+  drop(id: string): void {
+    this.rows.delete(id);
+  }
+
+  private age(): void {
     for (const [id, r] of this.rows) if (this.clock() - r.at > KEEP_MS) this.rows.delete(id);
   }
 }

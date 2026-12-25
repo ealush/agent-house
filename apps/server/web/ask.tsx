@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
+import type { HostApi } from './api.ts';
 import { errorText } from './errors.ts';
 import { useAhDialog } from './dialog.tsx';
 import { toast, toastsShown } from './toast.tsx';
@@ -78,8 +79,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', () => (byKey = false), true);
 }
 
-/** Whether a host can put back what it just deleted. */
-export const canUndoDelete = (features: Record<string, number> | undefined) => (features?.undoDelete ?? 0) >= 1;
+/** Whether a host can put back what it just deleted; a queued message from version 2. */
+export const canUndoDelete = (features: Record<string, number> | undefined, version = 1) => (features?.undoDelete ?? 0) >= version;
 
 /**
  * Says what was just deleted, with six seconds to undo it. The host has deleted it already: a page
@@ -88,6 +89,29 @@ export const canUndoDelete = (features: Record<string, number> | undefined) => (
  */
 export function offerUndo(text: string, restore: () => Promise<unknown>): number {
   return toast({ text, focusUndo: byKey, undo: () => void restore().catch((e) => showError(e, "Couldn't put it back")) });
+}
+
+const leftQueue = () => toast({ text: 'It had already left the queue, so the agent may have it' });
+
+/** Takes a queued message out to edit it. False, and said, when it had left the queue: back in your box, it would go twice. */
+export async function takeQueued(client: HostApi, uid: string, id: string): Promise<boolean> {
+  const { removed } = await client.clearQueue(uid, id);
+  if (removed === 0) leftQueue();
+  return removed !== 0;
+}
+
+/**
+ * Takes one message out of the queue, with the same Undo. Whether anything was said: an older host
+ * says nothing of what it did, and can't put it back. One that had left the queue by then isn't
+ * called removed. `after`: the list as it is once it's back.
+ */
+export async function removeQueued(client: HostApi, undoes: boolean, uid: string, id: string, after: () => unknown): Promise<boolean> {
+  const { removed } = await client.clearQueue(uid, id);
+  // The session's own machine can be older than the host that passes it on.
+  if (!undoes || removed === undefined) return false;
+  if (removed) offerUndo('Message removed', () => client.restoreQueued(uid, id).then(after));
+  else leftQueue();
+  return true;
 }
 
 export function askConfirm(opts: { title: string; body?: string; confirm?: string; cancel?: string; danger?: boolean }) {
