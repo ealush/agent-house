@@ -205,6 +205,10 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
     Chief, are never taken. Its alerts stay as they were (muting is asked for, per session).
     Against an older host the clients still offer *Adopt N* and adoption when starting a
     Chief.
+  - **A Chief's workers are counted one way** (web): all its live ones, whatever their Space and
+    wherever each is listed. The line under its row in the Inbox ("6 workers · 2 working"), its card
+    on the Space's page and the bar over its conversation say the same number. The line opens to all
+    of them; one that's working, asks or has a queue keeps its own row above as well.
   - **Both clients** keep the Space's sessions first, right under the search: a **Sessions ·
     Notes** switch (each with its count) is all that stands between them, so a Space's notes
     are a tap away instead of after every session (the app's whole Inbox has the same switch
