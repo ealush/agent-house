@@ -22,7 +22,7 @@ import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
 import { ReadFailed, failed } from './ReadFailed.tsx';
 import { LayerPicker } from './Spine.tsx';
 import { FileInventory, FilesMenu, useViewed } from './Files.tsx';
-import { everyFile, type FileDiff } from '../patch.ts';
+import { askedFile, everyFile, type AskedFiles, type FileDiff } from '../patch.ts';
 import { ArchitectureSection } from './Architecture.tsx';
 import type { Evidence } from './architecture.ts';
 import { planOf } from './stackMerge.ts';
@@ -507,10 +507,10 @@ export function LayerView({
   const diffError = loaded?.key === diffKey && 'error' in loaded ? loaded.error : null;
   const image = useCallback((src: string) => api.imageUrl(stack.id, src), [api, stack.id]);
   // Files whose lines didn't come with the diff, asked for since: kept with the diff they're of.
-  const [asked, setAsked] = useState<{ key: string; got: Map<string, FileDiff | NonNullable<FileDiff['missing']>> }>({ key: '', got: new Map() });
+  const [asked, setAsked] = useState<AskedFiles>({ key: '', got: new Map() });
   const got = asked.key === diffKey ? asked.got : null;
   const files = useMemo(() => (diff?.kind === 'patch' ? everyFile(diff.text, diff.files, got ?? undefined) : []), [diff, got]);
-  const have = (path: string, what: FileDiff | FileDiff['missing']) => setAsked((a) => ({ key: diffKey, got: new Map([...(a.key === diffKey ? a.got : []), [path, what ?? 'unread']]) }));
+  const have = (path: string, what: FileDiff | FileDiff['missing']) => setAsked((a) => askedFile(a, diffKey, path, what ?? 'unread'));
   const loadFile = async (path: string) => {
     have(path, 'busy');
     try {
@@ -525,6 +525,8 @@ export function LayerView({
   const unloaded = files.filter((f) => f.missing && f.missing !== 'elsewhere');
   const cutRange = diff?.kind === 'range' && diff.truncated;
   const whole = !!diff && !unloaded.length && !cutRange;
+  // An older host cuts its answer and names no files: nothing here can bring the rest, so it's only said.
+  const cutOlder = diff?.kind === 'patch' && diff.truncated && !diff.files;
   // Files you've marked viewed, for this layer at this head.
   const [viewed, setViewed] = useViewed(`${stack.id}:${layer.pr}:${rev?.headSha ?? layer.headSha}`);
   useEffect(() => {
@@ -1479,7 +1481,7 @@ export function LayerView({
       )}
     </>
   );
-  const notLoaded = cutRange ? 'First 400 KB' : unloaded.length ? `${unloaded.length} of ${files.length} files not loaded` : null;
+  const notLoaded = cutRange || cutOlder ? 'First 400 KB' : unloaded.length ? `${unloaded.length} of ${files.length} files not loaded` : null;
   const phoneDiff = narrow && (
     <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${wrapLines === 'off' ? ' no-wrap' : ''}`}>
       {((mode !== 'this' && !(cameBack && mode === 'since')) || notLoaded) && (

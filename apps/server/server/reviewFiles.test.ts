@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { layer } from '../test/reviewLayer.ts';
 import { withGh, world } from '../test/reviewWorld.ts';
 import { patchFiles } from './review/git.ts';
+import { askedFile, everyFile, type FileDiff } from '../web/patch.ts';
 
 const rows = (n: number) => Array.from({ length: n }, (_, i) => `export const row${i} = { id: ${i}, name: 'made-up name number ${i}' };`).join('\n') + '\n';
 
@@ -81,4 +82,24 @@ test('review: the list is git’s own: renamed, emptied, binary, made a link, ru
     assert.ok(d.patch.includes(one.patch) && one.patch, f.path);
   }
   assert.equal(await patchFiles(w.work, base, head, 'old name.ts'), null);
+});
+
+test('review: a line with a bare carriage return or a line separator in it is one line, and its file one file', async () => {
+  const w = await world();
+  const base = w.g('rev-parse', 'HEAD');
+  const head = await w.commit('odd.ts', 'a\rdiff --git a/zz b/zz\nb\u2028diff --git a/yy b/yy\nlast\n', 'Add it');
+  const d = (await patchFiles(w.work, base, head))!;
+  assert.deepEqual([d.truncated, d.files], [false, [{ path: 'odd.ts', additions: 3, deletions: 0, binary: false, shown: true }]]);
+  assert.deepEqual(everyFile(d.patch, d.files).map((f) => [f.path, f.missing, f.lines.filter((l) => l.kind === 'add').length]), [['odd.ts', undefined, 3]]);
+});
+
+test('review: the answer to a file of the diff you left drops nothing of the one you are on', () => {
+  const file = (path: string): FileDiff => ({ path, add: 1, del: 0, lines: [] });
+  let a = askedFile({ key: '', got: new Map() }, 'this', 'slow.ts', 'busy');
+  a = askedFile(a, 'since', 'b.ts', 'busy');
+  a = askedFile(a, 'since', 'b.ts', file('b.ts'));
+  const on = a;
+  a = askedFile(a, 'this', 'slow.ts', file('slow.ts'));
+  assert.equal(a, on);
+  assert.deepEqual([a.key, [...a.got.keys()]], ['since', ['b.ts']]);
 });

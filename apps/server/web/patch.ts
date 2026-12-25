@@ -62,3 +62,11 @@ export function parsePatch(patch: string): FileDiff[] {
   }
   return files;
 }
+
+/** Files asked for since the diff came, by path: their lines, or why not. Kept with the diff they're of. */
+export type AskedFiles = { key: string; got: Map<string, FileDiff | NonNullable<FileDiff['missing']>> };
+/** What became of a file asked for. Asking for one starts over for another diff; the answer to one for a diff you left changes nothing. */
+export function askedFile(a: AskedFiles, key: string, path: string, what: FileDiff | NonNullable<FileDiff['missing']>): AskedFiles {
+  if (a.key !== key && what !== 'busy') return a;
+  return { key, got: new Map([...(a.key === key ? a.got : []), [path, what]]) };
+}

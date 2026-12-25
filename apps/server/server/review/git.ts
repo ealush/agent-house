@@ -146,7 +146,8 @@ export async function patchFiles(root: string, from: string, to: string, only?: 
   const cap = only === undefined ? PATCH_CAP : FILE_CAP;
   // One piece a file, in the list's order. A file that became a link comes as two pieces under one name.
   const pieces: string[] = [];
-  for (const piece of out.split(/^(?=diff --git )/m)) {
+  // After a real newline only: /^/m also starts a line after a bare \r or U+2028 inside one.
+  for (const piece of out.split(/(?<![^\n])(?=diff --git )/)) {
     if (!piece) continue;
     const name = piece.slice(0, piece.indexOf('\n'));
     if (pieces.at(-1)?.startsWith(`${name}\n`)) pieces[pieces.length - 1] += piece;
