@@ -440,10 +440,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     #if DEBUG
     /// After every placing and scroll: the layout probe reads where the transcript is.
     var placed: (() -> Void)?
-    /// The last touch as it was drawn, frame by frame, for the layout probe.
-    private var pull: Pull?
-    private var pullWatch: CADisplayLink?
-    private var pullLast: (item: TranscriptItem, y: CGFloat, finger: CGFloat)?
+    /// The words as they were drawn, frame by frame, for the layout probe: under the last touch, and at rest since.
+    private(set) var pull: Watched?
+    private(set) var rest: Watched?
+    private var wordsWatch: (frames: CADisplayLink, drawn: CFRunLoopObserver)?
+    private var wordsDue = false
+    private var wordsLast: (words: String, y: CGFloat, finger: CGFloat?)?
     #endif
 
     init(session: SessionModel, scene: SceneModel, scroll: TranscriptScroll) {
@@ -466,7 +468,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         #if DEBUG
-        watchPull()
+        watchWords()
         #endif
         guard let coordinator = transitionCoordinator, edgeKeeper == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(keepEdges))
@@ -482,8 +484,11 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         #if DEBUG
-        pullWatch?.invalidate()
-        pullWatch = nil
+        if let wordsWatch {
+            wordsWatch.frames.invalidate()
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), wordsWatch.drawn, .commonModes)
+        }
+        wordsWatch = nil
         #endif
         reactions?.dismiss(animated: false)
         // Left while it was still moving: here is where you were.
@@ -2320,45 +2325,80 @@ extension TranscriptController {
         var visibleRows: Int
         /// The last swipe to quote or reuse a message (`TranscriptCell.SwipeTrace`).
         var swipe: TranscriptCell.SwipeTrace?
-        var pull: Pull?
+        var pull: Watched?
+        var rest: Watched?
     }
 
-    /// The words under a finger that drags them, or rests on them.
-    struct Pull: Equatable, Encodable {
+    /// A piece of text on the screen, followed.
+    struct Watched: Equatable, Encodable {
         var frames = 0
-        /// How often they went against the finger, by more than a point, and the most they did.
+        /// How often it moved with no finger on it, or against the finger, by more than a point, and the most it did.
         var back = 0
         var most: CGFloat = 0
+        /// How often it wasn't there to be seen: nothing is known of those frames.
+        var lost = 0
     }
 
-    private func watchPull() {
-        guard LayoutProbe.enabled, pullWatch == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(seePull))
+    private func watchWords() {
+        guard LayoutProbe.enabled, wordsWatch == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(wordsAreDue))
         link.add(to: .main, forMode: .common)
-        pullWatch = link
+        // Once a frame, right after what it shows is handed to the screen (Core Animation does that at 2,000,000).
+        // As the frame begins, a page can be in and not laid out yet: the words aren't there then, and nobody sees it.
+        let drawn = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, self.wordsDue else { return }
+                self.wordsDue = false
+                self.seeWords()
+            }
+        }
+        guard let drawn else { return link.invalidate() }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), drawn, .commonModes)
+        wordsWatch = (link, drawn)
     }
 
-    @objc private func seePull() {
-        guard collectionView.isTracking else {
-            // Told once it lifts: a finger that rests moves nothing that would tell it.
-            if pullLast != nil { placed?() }
-            return pullLast = nil
+    @objc private func wordsAreDue() { wordsDue = true }
+
+    /// Follows the text itself, never its row: a page going in above grows the row at its top, and a line under the
+    /// text moves it in a row that holds still.
+    func seeWords() {
+        // A fling and the spring back move it, as they should.
+        guard collectionView.isTracking || !collectionView.isDecelerating else { return wordsLast = nil }
+        let finger = collectionView.isTracking ? collectionView.panGestureRecognizer.location(in: view).y : nil
+        if wordsLast == nil || (wordsLast?.finger == nil) != (finger == nil) {
+            wordsLast = nil
+            if finger == nil { rest = Watched() } else { pull = Watched() }
         }
-        if pullLast == nil { pull = Pull() }
-        let finger = collectionView.panGestureRecognizer.location(in: view).y
-        // The row it was on, or, that one gone, the first in view.
-        let rows = collectionView.indexPathsForVisibleItems.sorted().compactMap { dataSource.itemIdentifier(for: $0) }.filter { $0 != .older }
-        guard let item = pullLast.map(\.item).flatMap({ rows.contains($0) ? $0 : nil }) ?? rows.first, let frame = frame(of: item) else { return }
-        let y = frame.minY - collectionView.contentOffset.y
-        defer { pullLast = (item, y, finger) }
-        guard let last = pullLast, last.item == item, var seen = pull else { return }
-        seen.frames += 1
-        let moved = y - last.y, by = finger - last.finger
-        if abs(moved) > 1, moved * by <= 0 {
-            seen.back += 1
-            seen.most = max(seen.most, abs(moved))
+        let shown = prose(in: collectionView).map { (words: $0.text ?? "", y: $0.convert(CGPoint.zero, to: view).y) }
+        var seen = (finger == nil ? rest : pull) ?? Watched()
+        if let last = wordsLast {
+            if let now = shown.filter({ $0.words == last.words }).min(by: { abs($0.y - last.y) < abs($1.y - last.y) }) {
+                seen.frames += 1
+                let moved = now.y - last.y, by = (finger ?? 0) - (last.finger ?? 0)
+                if abs(moved) > 1, moved * by <= 0 {
+                    seen.back += 1
+                    seen.most = max(seen.most, abs(moved))
+                }
+                wordsLast = (last.words, now.y, finger)
+            } else {
+                seen.lost += 1
+            }
+        } else {
+            // In the upper half: a pull at the top takes it down, not off the screen.
+            let line = view.bounds.height * 0.4
+            wordsLast = shown.filter { !$0.words.isEmpty }.min { abs($0.y - line) < abs($1.y - line) }.map { ($0.words, $0.y, finger) }
         }
-        pull = seen
+        if finger == nil { rest = seen } else { pull = seen }
+        // Told now and then: at rest nothing else tells it.
+        if (seen.frames + seen.lost) % 20 == 1 { placed?() }
+    }
+
+    private func prose(in view: UIView) -> [ProseTextView] {
+        view.subviews.flatMap { sub -> [ProseTextView] in
+            if sub.isHidden { return [] }
+            if let prose = sub as? ProseTextView { return [prose] }
+            return prose(in: sub)
+        }
     }
 
     /// A finger on the transcript, for tests: at rest, moving it, or let go with the fling still running.
@@ -2392,7 +2432,8 @@ extension TranscriptController {
             rows: dataSource.snapshot().numberOfItems,
             visibleRows: collectionView.indexPathsForVisibleItems.count,
             swipe: TranscriptCell.lastSwipe,
-            pull: pull)
+            pull: pull,
+            rest: rest)
     }
 }
 #endif
