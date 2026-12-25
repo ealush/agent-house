@@ -129,9 +129,8 @@ final class MoveModel {
         moveError = nil
         asksAgain = false
         do {
-            let moved = try await api.move(uid, to: asked.machine, cwd: asked.folder, secrets: asked.secrets, accepting: plan.requirements)
-            moving = false
-            return moved
+            // Still `moving`: the sheet closes on it, with nothing more to ask.
+            return try await api.move(uid, to: asked.machine, cwd: asked.folder, secrets: asked.secrets, accepting: plan.requirements)
         } catch {
             let error = APIError.wrap(error)
             moving = false

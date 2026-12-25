@@ -442,6 +442,25 @@ private func client(_ host: MovingHost) -> APIClient {
     #expect(!move.asksAgain && move.moveError == nil)
 }
 
+/// Once it's gone the sheet only has to close: it doesn't show its form again meanwhile, nor that
+/// the session, at work on the other machine by then, can't be moved.
+@MainActor
+@Test func aMoveThatWentIsOverWithoutAskingAgain() async throws {
+    let host = MovingHost()
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    await move.refresh()
+    #expect(await move.move() != nil)
+    #expect(move.moving && !move.canMove, "still what's on screen as it closes")
+    await move.refresh()
+    #expect(await move.move() == nil && host.bodies.count == 2, "and nothing more is asked")
+
+    // One that didn't go can be tried again.
+    host.refuse = (409, "It’s working.")
+    let again = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    await again.refresh()
+    #expect(await again.move() == nil && !again.moving && again.canMove)
+}
+
 private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [String: Any])?["secrets"] as? [String] }
 
 /// Its unfinished work goes unless you say not, and of what looks like a secret in it only what you
