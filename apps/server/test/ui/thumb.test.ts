@@ -32,7 +32,12 @@ const SMALLER: { is: string; at: number; why: string }[] = [
 async function small(page: Page) {
   return page.evaluate(async (smaller) => {
     const moving = () => document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
-    while (moving().length) await Promise.allSettled(moving().map((a) => a.finished));
+    // While one page takes another's place the browser answers no press inside it: a point is the document's own.
+    const changing = () => document.elementFromPoint(innerWidth / 2, innerHeight / 2) === document.documentElement;
+    while (moving().length || changing()) {
+      await Promise.allSettled(moving().map((a) => a.finished));
+      await new Promise(requestAnimationFrame);
+    }
     const pressable = 'button, a[href], [role=button], [role=tab], [role=option], [role=switch], [role=radio], [role=checkbox], input:not([type=hidden]), select, textarea, summary, label:has(input)';
     const wrong: string[] = [];
     let seen = 0;
