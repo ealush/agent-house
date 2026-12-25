@@ -1718,6 +1718,11 @@ a.side-session {
   white-space: nowrap;
 }
 
+/* Cut at its sides only: over and under it is where a finger lands. */
+.session-title button.name {
+  overflow: clip visible;
+}
+
 :where(:root:not([data-touch])) .session-title button.name:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
@@ -12518,8 +12523,7 @@ a:active {
     min-height: 44px;
   }
 
-  /* Small chips and segments keep their look; the target reaches past them to 44. */
-  .seg button,
+  /* Small chips keep their look; the target reaches past them to 44. */
   .sugg {
     position: relative;
   }
@@ -12530,7 +12534,6 @@ a:active {
     font-size: var(--type-13);
   }
 
-  .seg button::after,
   .sugg::after {
     content: '';
     position: absolute;
@@ -14054,14 +14057,101 @@ label:has(> input[type='checkbox'][switch]) {
   gap: 8px;
   margin: 8px -12px 24px;
 }
-/* On touch Usage's and Notes' small buttons and a shortcut's keys answer across --hit, around them (.hit). */
-:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn:not(.note-mic), .keymap-bind, .keymap-actions .btn) {
+/* On touch, what's drawn smaller than a finger answers across --hit, around it, and nothing visible
+   moves (test/ui/thumb.test.ts counts it). Of no weight, so a control's own rules win. */
+:where(:root[data-touch]) :where(
+  .icon-btn:not(.round),
+  .btn,
+  .linkish:not(p *),
+  .pill,
+  .seg button,
+  .view-toggle button,
+  .view-tabs button,
+  .session-line .name,
+  .code-copy,
+  .code-run,
+  .notices-clear,
+  .quiet-toggle,
+  .ask-raw > summary,
+  .tool-head,
+  .tool-fold,
+  .reasoning-head,
+  .queue-fold,
+  .queue-now,
+  .queue-steer,
+  .keymap-bind,
+  .diff-file,
+  .ctx-line,
+  .layer-picker,
+  .viewed-box,
+  .layer-sub a,
+  .layer-sub button,
+  .layer-verdict-bar a,
+  .layer-verdict-bar button
+) {
   position: relative;
 }
-:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn, .keymap-bind, .keymap-actions .btn)::after {
+:where(:root[data-touch]) :where(
+  .icon-btn:not(.round),
+  .btn,
+  .linkish:not(p *),
+  .pill,
+  .seg button,
+  .view-toggle button,
+  .view-tabs button,
+  .session-line .name,
+  .code-copy,
+  .code-run,
+  .notices-clear,
+  .quiet-toggle,
+  .ask-raw > summary,
+  .tool-head,
+  .tool-fold,
+  .reasoning-head,
+  .queue-fold,
+  .queue-now,
+  .queue-steer,
+  .keymap-bind,
+  .diff-file,
+  .ctx-line,
+  .layer-picker,
+  .viewed-box,
+  .layer-sub a,
+  .layer-sub button,
+  .layer-verdict-bar a,
+  .layer-verdict-bar button
+)::after {
   content: '';
   position: absolute;
-  inset: min(0px, calc((100% - var(--hit)) / 2)) min(0px, calc((100% - 42px) / 2));
+  inset: min(0px, calc((100% - var(--hit)) / 2));
+}
+/* Where two stand back to back, each grows on its free side only. */
+:root[data-touch] :is(.tool:has(+ .tool) > .tool-head, .app:not(.narrow) .session-line .name)::after {
+  inset-block-end: 0;
+}
+:root[data-touch] :is(.tool + .tool > .tool-head, .session-meta .pill, .queue-more > .btn, .ctx-line)::after {
+  inset-block-start: 0;
+}
+:root[data-touch] :is(.session-meta .pill, .queue-more > .btn)::after {
+  inset-block-end: min(0px, calc(100% - var(--hit)));
+}
+:root[data-touch] .app:not(.narrow) .queue-steer::after {
+  inset-block: -3px;
+}
+/* A queued message's buttons share the 6 px between them. */
+:root[data-touch] .queue-acts > .icon-btn::after {
+  inset-inline-start: -3px;
+}
+:root[data-touch] .queue-acts > .icon-btn:not(:last-child)::after {
+  inset-inline-end: -3px;
+}
+/* The rows under it reach up over its foot. */
+:root[data-touch] .quiet-toggle {
+  z-index: 2;
+}
+/* The last button of a row that clips: the room is at its start. */
+:root[data-touch] :is(.list-row-more, .job-acts > :last-child .icon-btn, .job-acts > .icon-btn:last-child)::after {
+  inset-inline-start: -12px;
 }
 /* One conversation's usage (web/SessionUsage.tsx). */
 .dialog.session-usage .sheet-body {
