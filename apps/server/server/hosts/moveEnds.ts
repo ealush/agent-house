@@ -100,7 +100,7 @@ export function bringOf(v: unknown): Bring | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const b = v as Record<string, unknown>;
   const paths = (x: unknown) => (Array.isArray(x) ? x.filter((p): p is string => typeof p === 'string' && p.length > 0 && p.length <= 4096).slice(0, 500) : []);
-  return { leave: paths(b.leave), secrets: paths(b.secrets), committed: paths(b.committed) };
+  return { leave: paths(b.leave), secrets: paths(b.secrets), committed: paths(b.committed), branches: paths(b.branches) };
 }
 
 /** A joined host's side: the same steps on its own stores, inside the folders it was given. */

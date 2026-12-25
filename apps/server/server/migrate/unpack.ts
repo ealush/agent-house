@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { link, lstat, mkdir, open, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { beside, blobs, FILES_REF, hash, HEAD_REF, listWork, STAGED_REF, treesOf, type Packed } from './pack.ts';
+import { beside, blobs, branchRef, FILES_REF, hash, HEAD_REF, listWork, STAGED_REF, treesOf, type Packed } from './pack.ts';
 import { validPacked } from './manifest.ts';
 import { badPath } from './names.ts';
 import { at, entriesOf, line, list, run, sha256, shown, text, WorkError, type Entry, type Run } from './workGit.ts';
@@ -40,7 +40,7 @@ export async function openWork(root: string, dir: string, packed: Packed, commit
     // git's own look at every object, on top of the one below.
     const take = (from: string, refs: string[]) => run({ ...git, ms: 15 * 60_000 }, '-c', 'fetch.fsckObjects=true', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', from, ...refs.map((r) => `+${r}:${r}`));
     const head = await hasCommit(git, packed.head);
-    const refs = [...(head ? [] : [HEAD_REF]), ...(packed.staged === packed.head ? [] : [STAGED_REF])];
+    const refs = [...(head ? [] : [HEAD_REF]), ...(packed.staged === packed.head ? [] : [STAGED_REF]), ...(packed.branches ?? []).map((_, i) => branchRef(i))];
     if (refs.length) {
       if (!commits) throw refused('its commits aren’t with it');
       await take(commits, refs).catch(() => {
@@ -59,6 +59,7 @@ export async function openWork(root: string, dir: string, packed: Packed, commit
       if (t !== tree || (parent !== null && parents.join(' ') !== parent)) throw refused('it isn’t what it’s said to be');
     };
     if (!(await hasCommit(git, packed.head))) throw refused('the commit it’s on isn’t with it');
+    for (const [i, b] of (packed.branches ?? []).entries()) if ((await line({ ...git, ok: [1, 128] }, 'rev-parse', '--verify', '-q', `${branchRef(i)}^{commit}`)) !== b.id) throw refused('a branch in it isn’t where it’s said to be');
     await is(packed.staged, packed.trees.staged, packed.staged === packed.head ? null : packed.head);
     await is(packed.files, packed.trees.files, packed.files === packed.staged ? null : packed.staged);
     const files = await entriesOf(git, packed.trees.files);

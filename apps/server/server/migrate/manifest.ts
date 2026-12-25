@@ -4,6 +4,7 @@
 // session's environment travels as variable names only, and credential stores,
 // keys and provider tokens are never part of it.
 import { createHash } from 'node:crypto';
+import { badBranch } from './branchNames.ts';
 
 export const MANIFEST_VERSION = 1;
 
@@ -82,13 +83,17 @@ export type WorkSaid = {
   committed: string[];
   /** Files too long to be read to the end for it. */
   partly?: Names;
+  /** Other local branches on the same unpushed commits, which go along by name. */
+  branches?: string[];
+  /** Those that don't: what's on them can't be sent unasked. */
+  branchesStay?: Names;
   /** Two names that are one on a Mac's disk. */
   clash?: [string, string];
   /** Why it can't be packed as it is. */
   cant?: { code: string; message: string };
 };
 /** What was packed: the commits and trees both machines have to come to. */
-export type PackedSaid = { v: 1; format: string; branch: string | null; head: string; staged: string; files: string; trees: { staged: string; files: string }; count: number; bytes: number };
+export type PackedSaid = { v: 1; format: string; branch: string | null; head: string; staged: string; files: string; trees: { staged: string; files: string }; count: number; bytes: number; /** Other branches that go along, each at its commit. */ branches?: Array<{ name: string; id: string }> };
 
 export type Manifest = {
   version: typeof MANIFEST_VERSION;
@@ -178,7 +183,8 @@ const GIT_ID = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 export function validPacked(v: unknown): v is PackedSaid {
   const p = v as PackedSaid;
   const ids = [p?.head, p?.staged, p?.files, p?.trees?.staged, p?.trees?.files];
-  return p?.v === 1 && (p.format === 'sha1' || p.format === 'sha256') && ids.every((i) => typeof i === 'string' && GIT_ID.test(i) && i.length === p.head.length) && Number.isSafeInteger(p.count) && Number.isSafeInteger(p.bytes) && p.bytes >= 0;
+  return p?.v === 1 && (p.format === 'sha1' || p.format === 'sha256') && ids.every((i) => typeof i === 'string' && GIT_ID.test(i) && i.length === p.head.length) && Number.isSafeInteger(p.count) && Number.isSafeInteger(p.bytes) && p.bytes >= 0 &&
+    (p.branches === undefined || (Array.isArray(p.branches) && p.branches.length <= MOST_NAMED && new Set(p.branches.map((b) => b?.name)).size === p.branches.length && p.branches.every((b) => typeof b?.name === 'string' && !badBranch(b.name) && typeof b.id === 'string' && GIT_ID.test(b.id) && b.id.length === p.head.length)));
 }
 
 const MOST_NAMED = 200;
@@ -192,6 +198,8 @@ export function validWork(v: unknown): v is WorkSaid {
     few(w.secrets) && w.secrets.every((x) => path(x?.path) && ['file', 'staged', 'both'].includes(x.in)) &&
     few(w.committed) && w.committed.every(path) &&
     (w.partly === undefined || validStays({ settings: w.partly })) &&
+    (w.branches === undefined || (few(w.branches) && w.branches.every((b) => typeof b === 'string' && !badBranch(b)))) &&
+    (w.branchesStay === undefined || validStays({ branches: w.branchesStay })) &&
     (w.clash === undefined || (Array.isArray(w.clash) && w.clash.length === 2 && w.clash.every(path))) &&
     (w.cant === undefined || (typeof w.cant?.code === 'string' && typeof w.cant.message === 'string' && w.cant.message.length <= 300))
   );

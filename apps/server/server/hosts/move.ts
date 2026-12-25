@@ -108,12 +108,12 @@ const blocking = (p: Preflight) => p.requirements.filter((r) => r.blocking);
 const WORDS = '~words';
 const byWords = (r: Requirement) => r.state === stateOf(r.code, WORDS, r.message);
 /** Warnings about the folder itself, which nobody can give before a move has made it. */
-const OF_A_FOLDER = new Set(['not_a_repository', 'commit_missing', 'commit_differs', 'branch_differs', 'checkout_dirty']);
+const OF_A_FOLDER = new Set(['not_a_repository', 'commit_missing', 'commit_differs', 'branch_differs', 'checkout_dirty', 'branches_there']);
 /** As long as what a move found in the folder it made is told by the plan of the next. */
 const FOUND_MS = 30 * 60_000;
 
 const said = ({ mark: _m, clash: _c, cant: _x, ...w }: WorkSaid) => w;
-const few = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
+const few = (l: string[], n = l.length) => (n > 3 ? `${l.slice(0, 3).join(', ')} and ${n - 3} more` : l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
 
 /** What to know of bringing its unfinished work before agreeing to it: each a warning of its own, with a mark of what it names. */
@@ -135,6 +135,8 @@ function bringing(m: Manifest, pre: Preflight, bring: Bring, to: string): Requir
   if (stay.length) warn('secrets_stay', `${few(stay)} ${stay.length === 1 ? 'looks like a secret, and stays' : 'look like secrets, and stay'} on ${on}`, stay);
   if (go.length) warn('secrets_travel', `${few(go)} ${go.length === 1 ? 'looks like a secret, and goes' : 'look like secrets, and go'} to ${to}: you ticked ${go.length === 1 ? 'it' : 'them'}`, go);
   if (going.committed.length) warn('secrets_committed', `Commits that aren’t pushed have what looks like a secret in ${few(going.committed)}. It goes with them: it can’t be left out`, going.committed);
+  if (going.branches?.length) warn('branches_travel', `The local ${going.branches.length === 1 ? 'branch' : 'branches'} ${few(going.branches)}, on the same unpushed commits, ${going.branches.length === 1 ? 'goes' : 'go'} with it, where ${to} has none by that name`, going.branches);
+  if (going.branchesStay) warn('branches_stay', `The local ${going.branchesStay.n === 1 ? 'branch' : 'branches'} ${few(going.branchesStay.some, going.branchesStay.n)} ${going.branchesStay.n === 1 ? 'stays' : 'stay'} on ${on}: ${going.branchesStay.n === 1 ? 'it has' : 'they have'} what looks like a secret, or can’t be sent`, going.branchesStay.mark);
   if (going.partly) warn('work_partly_read', `${files(going.partly.n)} ${going.partly.n === 1 ? 'was' : 'were'} too long to be looked through for secrets to the end: ${few(going.partly.some)}`, going.partly.mark);
   return out;
 }
@@ -144,7 +146,7 @@ function agreedTo(w: WorkSaid | undefined, pre: Preflight, ticked: string[], per
   if (!w || w.cant || !pre.takesWork) return undefined;
   const secrets = w.secrets.map((x) => x.path).filter((p) => ticked.includes(p));
   if (!person && (ticked.length || w.committed.length)) throw new HostError(403, 'only you can send what looks like a secret to another machine: move it from the app or the web page', 'owner_only');
-  return { secrets, leave: w.secrets.map((x) => x.path).filter((p) => !ticked.includes(p)), committed: w.committed };
+  return { secrets, leave: w.secrets.map((x) => x.path).filter((p) => !ticked.includes(p)), committed: w.committed, branches: w.branches ?? [] };
 }
 
 export class Moves {
@@ -189,7 +191,7 @@ export class Moves {
     if (found?.hostId === hostId && pre.resolvedBy === 'prepared' && found.at > Date.now() - FOUND_MS) requirements.push(...found.warnings.filter((f) => !requirements.some((r) => r.code === f.code)));
     // What stays where it is, said here: the machine it goes to can be on an ah from before that.
     const { warnings, notes } = staying(m);
-    requirements.push(...warnings.filter((r) => !(bring && pre.takesWork && m.project.work && !m.project.work.cant && r.code === 'hidden_changes')));
+    requirements.push(...warnings.filter((r) => !(bring && pre.takesWork && m.project.work && !m.project.work.cant && (r.code === 'hidden_changes' || r.code === 'branches_stay'))));
     if (bring) requirements.push(...bringing(m, pre, bring, to.name));
     pre = { ...pre, requirements, notes };
     return { from, to, m, pre, cwd };

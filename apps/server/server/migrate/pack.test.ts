@@ -9,8 +9,9 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listWork, packWork, secretsAmong, secretsInCommits, type Agreed, type Packed } from './pack.ts';
+import { listWork, packWork, sayWork, secretsAmong, secretsInCommits, stackedOn, type Agreed, type Packed } from './pack.ts';
 import { secretIn, secretName } from './secrets.ts';
+import { badBranch, branchesTaken } from './branchNames.ts';
 import { badPath, clashes } from './names.ts';
 import { openWork, placeWork } from './unpack.ts';
 import type { WorkError } from './workGit.ts';
@@ -486,4 +487,57 @@ test('names that can’t be, that clash on a Mac, and that look like secrets', (
   for (const p of ['.env.example', 'id_rsa.pub', 'environment.ts', 'key.ts', 'monkey', 'README.md']) assert.ok(!secretName(p), p);
   for (const t of [`AKIA${'A1B2'.repeat(4)}`, `sk-ant-${'a1b2'.repeat(10)}`, `npm_${'a1B2'.repeat(9)}`]) assert.ok(secretIn(`x = "${t}"`), t.slice(0, 8));
   for (const t of ['sk-learn', 'BEGIN PUBLIC KEY', 'ghp_short', 'const xoxo = 1']) assert.ok(!secretIn(t), t);
+});
+
+test('branches stacked on its unpushed commits go along by name, but not one with a secret, or in LFS, or a name git wouldn’t take', async () => {
+  const b = bed();
+  const on = (name: string, files: Record<string, string>) => {
+    g(b.src, 'checkout', '-q', '-b', name, 'HEAD');
+    write(b.src, files);
+    g(b.src, 'add', '-f', '-A');
+    g(b.src, 'commit', '-qm', name);
+    g(b.src, 'checkout', '-q', '-');
+  };
+  on('pushed-only', { p: 'p' });
+  assert.deepEqual(await stackedOn(b.src, 'main'), { go: [], stay: [] }, 'nothing of its own is unpushed');
+  write(b.src, { a: 'one\n' });
+  g(b.src, 'commit', '-qam', 'one');
+  g(b.src, 'branch', 'below');
+  write(b.src, { a: 'two\n' });
+  g(b.src, 'commit', '-qam', 'two');
+  g(b.src, 'branch', 'same');
+  on('above/one', { x: 'x' });
+  on('has-secret', { 'deploy.pem': 'not one really' });
+  on('in-lfs', { '.gitattributes': '*.bin -text filter=lfs\n', 'big.bin': 'version https://git-lfs.github.com/spec/v1\n' });
+  g(b.src, 'branch', 'odd\u200bname', 'above/one');
+  const { go, stay } = await stackedOn(b.src, 'main');
+  assert.deepEqual(go, ['above/one', 'below', 'same'].map((name) => ({ name, id: g(b.src, 'rev-parse', name) })));
+  assert.deepEqual(stay.sort(), ['has-secret', 'in-lfs', 'odd\u200bname']);
+  const said = await sayWork(b.src);
+  assert.deepEqual([said.branches, said.branchesStay?.n], [['above/one', 'below', 'same'], 3]);
+  assert.ok(!said.branchesStay!.some.join().includes('\u200b'), 'what isn’t seen in a name is');
+  const before = print(b.src);
+  const packed = await move(b, { branches: ['above/one', 'below'] });
+  assert.deepEqual(packed.branches?.map((x) => x.name), ['above/one', 'below']);
+  assert.equal(print(b.src), before);
+  // A secret turns up on one that was agreed to, or it's gone: nothing is packed.
+  g(b.src, 'checkout', '-q', 'above/one');
+  write(b.src, { 'id_rsa': 'k' });
+  g(b.src, 'add', '-f', 'id_rsa');
+  g(b.src, 'commit', '-qm', 'oh');
+  g(b.src, 'checkout', '-q', 'main');
+  for (const branches of [['above/one'], ['never-was']]) await assert.rejects(packWork(b.src, join(b.dir, `p-${branches[0].slice(0, 5)}`), { branches }), { code: 'work_branches' });
+  // One that isn't where it's said to be, and one with a name that would be something else to git.
+  for (const branches of [[{ ...packed.branches![0], id: packed.head }, packed.branches![1]], [{ ...packed.branches![0], name: '../../HEAD' }], [{ ...packed.branches![0], name: '-D' }]])
+    await assert.rejects(openWork(b.dst, join(b.dir, 'forged'), { ...packed, branches }, packed.commits!.path, packed.work?.path ?? null), { code: 'work_refused' });
+});
+
+test('names of branches: git’s own rules, and one that’s there or in the way of another', () => {
+  for (const n of ['', '-x', 'a..b', 'a b', 'a//b', '/a', 'a/', '.a', 'a/.b', 'a.lock', 'a.lock/b', 'a.', 'a@{1}', 'HEAD', '@', 'a~1', 'a^', 'a:b', 'a?', 'a*', 'a[b', 'a\\b', 'a\nb', 'x'.repeat(201)]) assert.ok(badBranch(n), JSON.stringify(n));
+  for (const n of ['a', 'ah/fix-1', 'a@b', 'ünder', 'a.b', 'x'.repeat(200)]) {
+    assert.ok(!badBranch(n), n);
+    execFileSync('git', ['check-ref-format', '--branch', n]);
+  }
+  assert.deepEqual(branchesTaken(['a', 'a/b', 'c/d', 'e', 'Main', 'x/y'], ['main', 'c', 'x/y/z'], false), ['a/b', 'c/d', 'x/y']);
+  assert.deepEqual(branchesTaken(['Main', 'New', 'new'], ['main'], true), ['Main', 'new']);
 });

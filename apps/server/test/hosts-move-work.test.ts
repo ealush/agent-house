@@ -72,7 +72,7 @@ async function bed(auth = false, far = true) {
   const files = realpathSync(join(h.far.dir, 'files'));
   const clean = () => assert.deepEqual([existsSync(join(files, 'demo')), existsSync(join(files, '.worktrees'))], [false, false], 'nothing of it is left there');
   const kept = [h.hub, h.far].map((x) => join(x.dir, 'state', 'ah'));
-  return { h, s, cwd, files, clean, kept, there: join(files, '.worktrees', 'demo', cwd.split('/').pop()!), source: () => print(cwd, join(h.project, '.git')) };
+  return { h, s, cwd, files, clean, kept, bare, there: join(files, '.worktrees', 'demo', cwd.split('/').pop()!), source: () => print(cwd, join(h.project, '.git')) };
 }
 const status = (d: string) => git(d, 'status', '--porcelain=v2', '--untracked-files=all');
 const codes = (r: { body: string; json: () => any }) => (assert.ok(r.json().requirements, r.body), r.json().requirements.map((x: any) => x.code));
@@ -345,6 +345,110 @@ test('a machine it isn’t switched on for answers as one from before it, asked 
     const out = await until(async () => { const x = await move(h, s.uid, { acceptWarnings: true }); return x.json().code !== 'session_busy' && x; }, 25_000, 'moved');
     assert.equal(out.status, 200, out.body);
     assert.deepEqual([existsSync(join(cwd, 'new')), existsSync(join(there, 'new')), existsSync(join(b.kept[0], 'outgoing')) ? readdirSync(join(b.kept[0], 'outgoing')) : []], [true, false, []]);
+  } finally {
+    await h.close();
+  }
+});
+
+test('branches stacked on its unpushed commits come by name: never over one that’s there, and gone again if it doesn’t move', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd, files, kept, bare } = b;
+  try {
+    // The project is there, with a branch of its own by one of the names.
+    const repo = join(files, 'demo');
+    execFileSync('git', ['clone', '-q', bare, repo]);
+    git(repo, 'remote', 'set-url', 'origin', REMOTE);
+    // Read as what it says, though this machine is sent elsewhere for it.
+    git(repo, 'config', `url.${REMOTE}.insteadOf`, `${REMOTE}`);
+    git(repo, 'branch', 'below');
+    git(cwd, 'branch', 'below');
+    git(cwd, 'branch', 'layer/two', git(cwd, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'on top'));
+    mkdirSync(join(cwd, 'new', 'x'));
+    writeFileSync(join(cwd, 'new', 'x', 'deploy.pem'), 'not one really');
+    const refs = () => git(repo, 'for-each-ref') + git(repo, 'worktree', 'list');
+    const [before, there] = [b.source(), refs()];
+    const plan = await move(h, s.uid, { preview: true });
+    assert.deepEqual(codes(plan), ['will_prepare', 'commits_travel', 'branches_there', 'work_travels', 'secrets_stay', 'branches_travel'], plan.body);
+    const accepted = plan.json().requirements.map((r: any) => r.state);
+    const heal = trigger(h.far, "CREATE TRIGGER cut BEFORE UPDATE ON Migration WHEN NEW.state = 'committed' BEGIN SELECT RAISE(ABORT, 'cut off'); END");
+    const cut = await until(async () => { const r = await move(h, s.uid, { acceptWarnings: true, accepted }); return r.json().code !== 'session_busy' && r; }, 25_000, 'at rest');
+    heal();
+    assert.match(cut.json().error, /wasn't moved.*runs where it was/, cut.body);
+    await until(() => refs() === there, 20_000, 'no branch of it is left there');
+    const out = await until(async () => { const r = await move(h, s.uid, { acceptWarnings: true, accepted }); return r.json().code !== 'session_busy' && r; }, 25_000, 'at rest again');
+    assert.equal(out.status, 200, out.body);
+    assert.equal(git(repo, 'rev-parse', 'layer/two'), git(cwd, 'rev-parse', 'layer/two'));
+    assert.equal(git(repo, 'rev-parse', 'below'), git(repo, 'rev-parse', 'main'), 'theirs stays where it was');
+    assert.equal(b.source(), before);
+    assert.deepEqual((await keptOf(kept[0], cwd)).about.packed.branches?.map((x) => x.name), ['below', 'layer/two']);
+  } finally {
+    await h.close();
+  }
+});
+
+test('a branch the clone turns out to have too is asked about once, and it moves with that agreed to', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd, files } = b;
+  try {
+    git(cwd, 'update-ref', 'refs/heads/main', 'HEAD');
+    const before = b.source();
+    const ask = async (more: object) => until(async () => { const r = await move(h, s.uid, more as Record<string, unknown>); return r.json().code !== 'session_busy' && r; }, 25_000, 'at rest');
+    const agree = async () => (await ask({ preview: true })).json().requirements;
+    const first = await agree();
+    assert.ok(!first.some((r: any) => r.code === 'branches_there'), 'nobody can know yet');
+    const asked = await ask({ acceptWarnings: true, accepted: first.map((r: any) => r.state) });
+    assert.deepEqual([asked.status, asked.json().code], [409, 'needs_confirmation'], asked.body);
+    assert.ok(codes(asked).includes('branches_there'), asked.body);
+    await asBefore(b, before, 'asked');
+    const second = await agree();
+    assert.ok(second.some((r: any) => r.code === 'branches_there'), 'the next plan says it');
+    const out = await ask({ acceptWarnings: true, accepted: second.map((r: any) => r.state) });
+    assert.equal(out.status, 200, out.body);
+    assert.equal(git(join(files, 'demo'), 'rev-parse', 'main'), git(join(files, 'demo'), 'rev-parse', 'origin/main'));
+    assert.equal(b.source(), before);
+  } finally {
+    await h.close();
+  }
+});
+
+test('it goes the other way too: from a joined machine to this one, with what was agreed to there and nothing else', { timeout: 200_000 }, async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ah-forge-')));
+  const bare = join(dir, 'demo.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const on = { AH_MOVE_WORK: '1' };
+  const h = await startHouse({ env: { far: on, hub: { ...on, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
+  try {
+    git(h.farProject, 'remote', 'add', 'origin', REMOTE);
+    git(h.farProject, 'config', `url.${bare}.pushInsteadOf`, REMOTE);
+    git(h.farProject, 'push', '-q', 'origin', 'main');
+    const r = await http(h.hub, 'POST', '/api/windows', { body: { placement: { hostId: h.farId }, preset: 'claude', worktree: true, cwd: h.farProject, label: 'fixer' } });
+    assert.equal(r.status, 201, r.body);
+    const uid = r.json().uid as string;
+    await until(async () => (await windowOf(h, uid))?.harnessId, 20_000, 'up');
+    const cwd = realpathSync(git(h.farProject, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).at(-1)!.slice(9));
+    writeFileSync(join(cwd, 'fix.txt'), 'fixed\n');
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '-qm', 'not pushed');
+    git(cwd, 'branch', 'below');
+    writeFileSync(join(cwd, 'fix.txt'), 'fixed\nand not\n');
+    writeFileSync(join(cwd, '.env.local'), 'A=1\n');
+    assert.equal((await http(h.hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'The number is forty one' } })).status, 200);
+    await sleep(6000);
+    await until(async () => ['idle', 'attention'].includes((await windowOf(h, uid))?.status), 20_000, 'answered');
+    // After its turn: ah takes a snapshot to roll back to as one starts.
+    const source = print(cwd, join(h.farProject, '.git'));
+    const hubId = (await http(h.hub, 'GET', '/api/hosts')).json().hosts.find((x: any) => x.kind === 'local').id;
+    const ask = (more: object) => until(async () => { const x = await http(h.hub, 'POST', `/api/sessions/${uid}/move`, { body: { hostId: hubId, prepare: true, bring: {}, ...more }, timeout: 120_000 } as any); return x.json().code !== 'session_busy' && x; }, 25_000, 'at rest');
+    const plan = await ask({ preview: true });
+    assert.deepEqual(codes(plan), ['will_prepare', 'commits_travel', 'work_travels', 'secrets_stay', 'branches_travel'], plan.body);
+    const out = await ask({ acceptWarnings: true, accepted: plan.json().requirements.map((x: any) => x.state) });
+    assert.equal(out.status, 200, out.body);
+    const there = out.json().cwd;
+    assert.deepEqual([status(there), readFileSync(join(there, 'fix.txt'), 'utf8'), existsSync(join(there, '.env.local'))], [status(cwd).split('\n').filter((l) => !l.includes('.env.local')).join('\n'), 'fixed\nand not\n', false]);
+    assert.equal(git(there, 'rev-parse', 'below'), git(cwd, 'rev-parse', 'below'));
+    assert.equal(print(cwd, join(h.farProject, '.git')), source);
+    await until(() => existsSync(join(h.far.dir, 'state', 'ah', 'kept')), 20_000, 'kept there');
+    assert.deepEqual((await keptOf(join(h.far.dir, 'state', 'ah'), cwd)).about.packed.branches?.map((x) => x.name), ['below']);
   } finally {
     await h.close();
   }
