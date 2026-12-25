@@ -225,7 +225,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   (Messages or Terminal) and a word (Start a Review, Cancel) have a shape.
   - A page says its name. A session says its agent, title and state, with its
     project and branch in one quiet line; idle says nothing. A note says where
-    it's kept, and how it syncs only when that's news.
+    it's kept, and how it syncs only when that's news. It has all the room the
+    buttons leave, and is cut in the middle past that; no button gives way to it.
   - Inbox: what it shows and how it's grouped. Review: Start a Review. Session:
     Messages or Terminal, a red shield while its permissions are dangerous,
     Review, the side panel, and ··· for the rest (its Space, its Chief of Staff,
