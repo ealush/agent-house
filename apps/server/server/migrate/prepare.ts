@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import { pathInUse } from '../checkouts/git.ts';
 import { repositoryOf, worktreeRoot } from '../git.ts';
 import type { Manifest } from './manifest.ts';
+import { notPlaced, type Placing } from './unpack.ts';
 
 const run = promisify(execFile);
 
@@ -47,6 +48,8 @@ export type Made = {
   owns?: string | null;
   /** The commits the move itself put a branch at: any other its origin doesn't have is somebody's. */
   at?: string[];
+  /** The unfinished work it was putting in the checkout it `owns` (unpack.ts): those files as they are there are the move's, any other somebody's. */
+  work?: Placing;
 };
 /** Writes `made` down as it is now. */
 export type Note = (made: Made) => Promise<void>;
@@ -333,7 +336,7 @@ async function nothingNew(dir: string, tips: string[], at: string[], elsewhere: 
 }
 
 /** Whether the checkout at `path` has no file changed, new or ignored. One that's missing is nobody's work: a checkout cut off as it was made lacks some. */
-async function noFiles(path: string): Promise<boolean> {
+async function noFiles(path: string, work?: Placing): Promise<boolean> {
   // Its own git folder gone, git would answer for whatever repository is around it.
   if (!existsSync(join(path, '.git'))) return isEmpty(path);
   const dir = await mkdtemp(join(tmpdir(), 'ah-made-'));
@@ -341,8 +344,12 @@ async function noFiles(path: string): Promise<boolean> {
     // Against an index of its own: a checkout that was cut off has none, and its files aren't new.
     const index = { GIT_INDEX_FILE: join(dir, 'index') };
     await git(path, ['read-tree', (await born(path)) ? 'HEAD' : '--empty'], GIT_MS, index);
-    const status = await git(path, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignored=matching'], GIT_MS, index);
-    return status.split('\0').every((l) => !l || /^ ?D /.test(l));
+    // Names as their bytes (latin1): one needn't be UTF-8. Each file by itself, those git ignores too.
+    const { stdout } = await run('git', ['-c', 'core.precomposeunicode=false', 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', `--ignored=${work ? 'traditional' : 'matching'}`], { cwd: path, timeout: GIT_MS, env: { ...process.env, ...index }, maxBuffer: 64 * 1024 * 1024, encoding: 'latin1' });
+    const changed = stdout.split('\0').filter((l) => l && !/^( D|D ) /.test(l)).map((l) => l.slice(3));
+    // A file the move was still writing is in a folder of its own.
+    const theirs = changed.filter((p) => !(work && p.startsWith(`${work.part}/`)));
+    return !theirs.length || (!!work && !(await notPlaced(path, work, theirs)).length);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -362,14 +369,14 @@ type Own = { clone: boolean; tree: string | null; branch: boolean };
 async function untouched(made: Made, own: Own): Promise<boolean> {
   const { worktree: w, clone: c, at = [] } = made;
   if (w && own.tree) {
-    if (!(await noFiles(w.path)) || (await pathInUse(w.path))) return false;
+    if (!(await noFiles(w.path, made.owns === w.path ? made.work : undefined)) || (await pathInUse(w.path))) return false;
     // On a branch that was here, its commits stay with that.
     if (existsSync(join(w.path, '.git')) && !(await nothingNew(w.path, ['HEAD'], at, w.branch ? ['--remotes'] : ['--remotes', '--branches']))) return false;
   }
   // Its branch goes too, whatever became of the folder.
   if (w?.branch && own.branch && !(await nothingNew(w.repo, [`refs/heads/${w.branch}`], at, ['--remotes']))) return false;
   if (c && own.clone) {
-    if (!(await noFiles(c.path)) || (await pathInUse(c.path))) return false;
+    if (!(await noFiles(c.path, made.owns === c.path ? made.work : undefined)) || (await pathInUse(c.path))) return false;
     if (await gitOk(c.path, ['rev-parse', '--verify', '--quiet', 'refs/stash'])) return false;
     if ((await born(c.path)) && !(await nothingNew(c.path, ['HEAD', '--branches'], at, ['--remotes']))) return false;
     // Someone else's worktree of it lives on its git folder.
