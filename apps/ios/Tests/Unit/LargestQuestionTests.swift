@@ -107,4 +107,16 @@ private func answered(described: String?) throws -> some View {
     // At the usual size the time stays at the line's end, and the row as tall as it was.
     #expect(drawn(row("Rotate"), "waiting-row-usual", size: .large, width: 338).height == InboxView.waitingRow)
 }
+
+/// A list first offers a card little height, and an answer took it: "Stop Here" hung out of its button.
+@MainActor
+@Test func anAnswerIsAsTallAsItsWordsHoweverLittleItsOffered() {
+    let button = Button("Stop Here") {}.buttonStyle(AnswerStyle(centered: true)).environment(\.theme, Theme(palette: .light, followsSystem: false))
+    let offered = { (type: DynamicTypeSize, height: CGFloat) in
+        UIHostingController(rootView: button.environment(\.dynamicTypeSize, type)).sizeThatFits(in: CGSize(width: 338, height: height)).height
+    }
+    #expect(offered(.accessibility5, AnswerLayout.height) == offered(.accessibility5, 1000))
+    #expect(offered(.accessibility5, AnswerLayout.height) > AnswerLayout.height + 20)
+    #expect(offered(.large, AnswerLayout.height) == AnswerLayout.height)
+}
 #endif
