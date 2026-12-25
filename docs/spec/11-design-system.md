@@ -441,6 +441,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   have a line of their own over the row, as wide as the box.
   Under a request, an empty box of that size is its line of words alone, so the answers have the room; + and the
   microphone are back as it takes the keyboard.
+- **A notice over a list never stands between you and a request.** At the accessibility text sizes it's one line, its
+  short form and its button (up to the first of those sizes, so both fit); a tap opens the rest at your size.
 
 ## DS-14 · The app's stack page: one rail — shipped
 

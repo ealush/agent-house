@@ -34,22 +34,23 @@ struct HostBehindBanner: View {
         let canFix = hub.state(host: nil)?.supports("serverUpdate") ?? false
         switch updater.phase {
         case .updating:
-            Banner(text: "Updating your host from GitHub… it restarts when the build finishes.", symbol: "arrow.triangle.2.circlepath")
+            Banner(text: "Updating your host from GitHub… it restarts when the build finishes.", symbol: "arrow.triangle.2.circlepath", short: "Updating host…")
         case .restarting:
-            Banner(text: "Updated. Your host is restarting; this reconnects in a moment.", symbol: "arrow.triangle.2.circlepath")
+            Banner(text: "Updated. Your host is restarting; this reconnects in a moment.", symbol: "arrow.triangle.2.circlepath", short: "Host restarting")
         case .followingHouse:
-            Banner(text: "Updated. The other machines of your House are updating to the same version.", symbol: "arrow.triangle.2.circlepath")
+            Banner(text: "Updated. The other machines of your House are updating to the same version.", symbol: "arrow.triangle.2.circlepath", short: "House updating")
         case .idle, .checking:
             if updater.buildLog != nil {
-                Banner(text: "Your host’s update didn’t build, so it kept running what it had. Settings → System has the build’s output.", tone: .error, action: ("Try Again", { confirming = true }))
+                Banner(text: "Your host’s update didn’t build, so it kept running what it had. Settings → System has the build’s output.", tone: .error, action: ("Try Again", { confirming = true }), short: "Not updated")
             } else if let error = updater.error {
-                Banner(text: error, tone: .error, action: ("Try Again", { confirming = true }))
+                Banner(text: error, tone: .error, action: ("Try Again", { confirming = true }), short: "Not updated")
             } else {
                 Banner(
                     text: "Your host is behind this app. It doesn’t have \(missing.joined(separator: ", ")) yet, so those parts stay off until it’s updated.",
                     tone: .warning,
                     action: canFix ? ("Fix", { confirming = true }) : ("How", { explaining = true }),
-                    symbol: "arrow.up.circle"
+                    symbol: "arrow.up.circle",
+                    short: "Host is behind"
                 )
             }
         }
