@@ -327,6 +327,31 @@ private func aMoment() async { try? await Task.sleep(for: .milliseconds(120)) }
     #expect(again.isEmpty && again.failedMessage == nil)
 }
 
+// New Session's box has no session yet, so no draft on any host: only this device ever had its words.
+@MainActor
+@Test func newSessionsWordsOutliveTheApp() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("new", on: host)
+    box.text = "Rewrite the importer to stream rows"
+    box.addSnippet(kind: .quote, body: "p95 is 412 ms")
+    await aMoment()
+
+    try device.launch()
+    let again = device.box("new", on: host)
+    #expect(again.text == "Rewrite the importer to stream rows" && again.snippets.map(\.body) == ["p95 is 412 ms"])
+    // While it starts a session the box shows them gone; ended then, they're back.
+    again.hold(true)
+    again.text = ""
+    await aMoment()
+    try device.launch()
+    let third = device.box("new", on: host)
+    #expect(third.text == "Rewrite the importer to stream rows")
+    third.movedOut()
+    await aMoment()
+    try device.launch()
+    #expect(device.box("new", on: host).isEmpty, "they're the session's now")
+}
+
 @MainActor
 @Test func aNotesBoxAndAReviewsAreNotWrittenDown() async throws {
     let host = WordsHost(), device = try WordsDevice()
