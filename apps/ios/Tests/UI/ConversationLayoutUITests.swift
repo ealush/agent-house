@@ -1049,7 +1049,9 @@ final class ConversationLayoutUITests: XCTestCase {
         keyboardDown()
         // The middle of "invalidation": nearer its start, the tap picked the word before it.
         let words = try XCTUnwrap(shownWords("Blocking: "), "no reply with paragraphs on screen to select")
-        words.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.04)).doubleTap()
+        // So far from the left whatever the width: an iPad's first line goes on past it.
+        let word = words.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 222, dy: 10))
+        word.doubleTap()
         let handle = app.descendants(matching: .any)["selection-end"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5), "a double tap on a word showed no handles")
         let target = words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
@@ -1062,7 +1064,7 @@ final class ConversationLayoutUITests: XCTestCase {
         words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         XCTAssertTrue(handle.waitForNonExistence(timeout: 5), "a tap away left the words selected")
         // Again, and quoted: the words reach into the second paragraph.
-        words.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.04)).doubleTap()
+        word.doubleTap()
         XCTAssertTrue(handle.waitForExistence(timeout: 5), "a second double tap showed no handles")
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
         settle(1)
