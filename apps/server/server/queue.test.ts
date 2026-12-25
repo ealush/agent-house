@@ -245,6 +245,25 @@ test('one whose typing failed halfway is watched: there, it’s done; never ther
   }
 });
 
+test("only a message typed in whole, which its conversation doesn't show yet, is on its way", async () => {
+  const conversation = { transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }) as any };
+  const after = async (paste: () => Promise<void>, rt: object = conversation) => {
+    const made = await setup(paste, rt);
+    assert.equal(made.q.onItsWay('u1'), false, 'queued');
+    await made.q.deliverDue([made.win()]);
+    return made;
+  };
+  let there = false;
+  const { q, win } = await after(async () => {}, { ...conversation, landed: each(() => there) });
+  assert.equal(q.onItsWay('u1'), true, 'typed');
+  there = true;
+  await q.confirmDeliveries([win()]);
+  assert.equal(q.onItsWay('u1'), false, 'in its conversation');
+  for (const typed of [false, true])
+    assert.equal((await after(async () => { throw new PasteError('tmux went away', typed); })).q.onItsWay('u1'), false, typed ? 'half of it in' : 'none of it in');
+  assert.equal((await after(async () => {}, { transcriptMark: async () => ({ adapter: 'claude', file: null, size: 0, seq: 0, at: 0 }) })).q.onItsWay('u1'), false, "a conversation ah can't read");
+});
+
 test('the next delivery takes whatever was moved to the front', async () => {
   const typed: string[] = [];
   const { q, win } = await setup(async (...args: unknown[]) => {

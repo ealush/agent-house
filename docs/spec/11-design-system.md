@@ -308,8 +308,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   a session in the palette.
 - **The sidebar's rows are one line**, the name and the mark; what was last said is in the Inbox.
   Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
-- **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count. Over the
-  Inbox's cards they're 15 pt in the text's own color (DS-12).
+- **Section headings** on a page are 13 pt, semibold, quiet and in sentence case, with a faint count.
+  Over the Inbox's cards they're 15 pt in the text's own color (DS-12). In a form or a sheet's list on
+  iPhone and iPad they're the system's own, in the theme's grey.
 - **The line by the Inbox's title** says only what the sections under it don't: "Nothing needs
   you.", and hosts that are offline.
 
@@ -471,7 +472,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
-  width. In the app each but the row's heading stands after its column's name; VoiceOver reads the same. Only a table
+  width. In the app each but the row's heading stands after its column's name, which is quieter than it; VoiceOver
+  reads the same. Only a table
   of pictures, and code, scroll sideways. What an answer approves doesn't: a request's command wraps, inside a
   long word if it must, eight lines of it in sight; past that it fades out at the foot over **Show all**.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says

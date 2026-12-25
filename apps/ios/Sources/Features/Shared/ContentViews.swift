@@ -691,7 +691,7 @@ private struct TableBlock: View {
                 if rows[row].indices.contains(column) {
                     cell(rows[row][column], row: row + 1, column: column, style: column == 1 ? .footnote : .callout)
                         .font(.ah(column == 1 ? .footnote : .callout))
-                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : ink ?? theme.text2)
+                        .foregroundStyle(column == 0 ? theme.text : ink ?? theme.text2)
                 }
             } else {
                 words(header[column], style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.muted)

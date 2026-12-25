@@ -12127,14 +12127,14 @@ a:active {
 
 /* ---------- phone: modals are sheets (web/sheet.tsx) — they cover the screen, rise from
    the bottom, scroll inside, and go back down by the grabber, a drag, or the close button.
-   Confirmations (.ask) stay small and centered, as an iPhone's alerts do. */
+   Confirmations (.ask) and Creating review stay small and centered, as an iPhone's alerts do. */
 
 .sheet-bar {
   display: none;
 }
 
 @media (max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px)) {
-  .dialog:not(.ask) {
+  .dialog:not(.ask, .creating-review) {
     inset: 0;
     width: 100%;
     max-width: none;
@@ -12150,13 +12150,13 @@ a:active {
     padding-bottom: var(--safe-bottom);
   }
 
-  .dialog:not(.ask)[open],
+  .dialog:not(.ask, .creating-review)[open],
   .ns-screen {
     animation: sheet-rise var(--dur-rise) var(--ease-sheet);
   }
 
   /* Dragging the sheet down uncovers what it was over. */
-  .dialog:not(.ask)::backdrop {
+  .dialog:not(.ask, .creating-review)::backdrop {
     opacity: calc(1 - var(--drag, 0));
   }
 
@@ -12273,7 +12273,7 @@ a:active {
     resize: none;
   }
   /* The bar took it from here: still the dialog's heading to a screen reader. */
-  .dialog:not(.ask) [data-in-bar] {
+  .dialog:not(.ask, .creating-review) [data-in-bar] {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -12375,7 +12375,7 @@ a:active {
   }
 
   /* A form's top padding sits under the bar instead. */
-  .dialog:not(.ask) .sheet-bar + form {
+  .dialog:not(.ask, .creating-review) .sheet-bar + form {
     padding-top: 4px;
   }
 
@@ -12433,7 +12433,7 @@ a:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dialog:not(.ask)[open],
+  .dialog:not(.ask, .creating-review)[open],
   .ns-screen {
     animation: none;
   }
