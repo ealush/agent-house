@@ -80,6 +80,8 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     private var overlay: UIHostingController<Themed<OverlayLayer>>?
     private var shownModal: Modal?
     private weak var modalController: UIViewController?
+    /// The modal on its way out: nothing can be presented until it's gone.
+    private weak var closingModal: UIViewController?
     private var whichKeyTask: Task<Void, Never>?
     private var advertised: Handoff?
     /// The theme last put on the window, and the window it went on.
@@ -359,34 +361,40 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         let quick = Self.atOnce(shownModal)
         shownModal = wanted
         if wanted != nil { scene.modalWillPresent() }
-        let present = { [weak self] in
-            guard let self else { return }
-            guard let wanted, self.shownModal == wanted else {
-                if self.shownModal == nil {
-                    self.scene.modalDidDismiss()
-                    // Read again once it's gone: a toast a palette command raised came while it
-                    // was still going, took the sheet to be up, and sat on the composer.
-                    self.placeToasts()
-                }
-                return
-            }
-            let controller = self.makeModal(wanted)
-            // An alert reports from its buttons (it can't be swiped away), and its presentation
-            // controller is its own.
-            if !(controller is UIAlertController) { controller.presentationController?.delegate = self }
-            (controller as? any ModalReporting)?.dismissed = { [weak self, weak controller] in
-                guard let self, let controller else { return }
-                self.modalGone(controller)
-            }
-            self.modalController = controller
-            self.topPresenter().present(controller, animated: !Self.atOnce(wanted))
-        }
+        // One is still going: what's wanted once it's gone comes up then. Closed before it had arrived,
+        // it got the next one put on top of it, and neither went away any more.
+        if let closingModal, closingModal.presentingViewController != nil { return }
         if let current = modalController, current.presentingViewController != nil {
             modalController = nil
-            current.dismiss(animated: !quick) { present() }
+            closingModal = current
+            current.dismiss(animated: !quick) { [weak self] in
+                self?.closingModal = nil
+                self?.presentShownModal()
+            }
         } else {
-            present()
+            presentShownModal()
         }
+    }
+
+    /// Nothing is in the way any more: up with what's wanted now, or the window is told that all are gone.
+    private func presentShownModal() {
+        guard let wanted = shownModal else {
+            scene.modalDidDismiss()
+            // Read again once it's gone: a toast a palette command raised came while it
+            // was still going, took the sheet to be up, and sat on the composer.
+            placeToasts()
+            return
+        }
+        let controller = makeModal(wanted)
+        // An alert reports from its buttons (it can't be swiped away), and its presentation
+        // controller is its own.
+        if !(controller is UIAlertController) { controller.presentationController?.delegate = self }
+        (controller as? any ModalReporting)?.dismissed = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.modalGone(controller)
+        }
+        modalController = controller
+        topPresenter().present(controller, animated: !Self.atOnce(wanted))
     }
 
     private func makeModal(_ modal: Modal) -> UIViewController {
