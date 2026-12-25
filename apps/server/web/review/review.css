@@ -1815,6 +1815,7 @@
 /* Which changes, when it isn't the pull request's own. */
 .phone-scope {
   margin: 0 0 8px;
+  padding: 0 16px;
 }
 
 .layer.phone .diff-file,

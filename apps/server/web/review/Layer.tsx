@@ -22,7 +22,7 @@ import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
 import { ReadFailed, failed } from './ReadFailed.tsx';
 import { LayerPicker } from './Spine.tsx';
 import { FileInventory, FilesMenu, useViewed } from './Files.tsx';
-import { parsePatch } from '../patch.ts';
+import { everyFile, type FileDiff } from '../patch.ts';
 import { ArchitectureSection } from './Architecture.tsx';
 import type { Evidence } from './architecture.ts';
 import { planOf } from './stackMerge.ts';
@@ -415,9 +415,8 @@ export function LayerView({
     let live = true;
     api.diff(stack.id, layer.pr, 'push', newer.current, rev.id).then(
       (d) => {
-        const lines = d.text.split('\n');
-        const n = (sign: string) => lines.filter((x) => x.startsWith(sign) && !/^(\+\+\+|---) /.test(x)).length;
-        if (live) setAhead({ id, text: d.kind === 'range' ? 'rebased, with changes' : `+${n('+')} −${n('-')}` });
+        const all = everyFile(d.text, d.files);
+        if (live) setAhead({ id, text: d.kind === 'range' ? 'rebased, with changes' : `+${all.reduce((n, f) => n + f.add, 0)} −${all.reduce((n, f) => n + f.del, 0)}` });
       },
       () => {},
     );
@@ -507,7 +506,25 @@ export function LayerView({
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
   const diffError = loaded?.key === diffKey && 'error' in loaded ? loaded.error : null;
   const image = useCallback((src: string) => api.imageUrl(stack.id, src), [api, stack.id]);
-  const files = useMemo(() => (diff?.kind === 'patch' ? parsePatch(diff.text) : []), [diff]);
+  // Files whose lines didn't come with the diff, asked for since: kept with the diff they're of.
+  const [asked, setAsked] = useState<{ key: string; got: Map<string, FileDiff | NonNullable<FileDiff['missing']>> }>({ key: '', got: new Map() });
+  const got = asked.key === diffKey ? asked.got : null;
+  const files = useMemo(() => (diff?.kind === 'patch' ? everyFile(diff.text, diff.files, got ?? undefined) : []), [diff, got]);
+  const have = (path: string, what: FileDiff | FileDiff['missing']) => setAsked((a) => ({ key: diffKey, got: new Map([...(a.key === diffKey ? a.got : []), [path, what ?? 'unread']]) }));
+  const loadFile = async (path: string) => {
+    have(path, 'busy');
+    try {
+      const d = await api.diff(stack.id, layer.pr, diffMode, rev, diffMode === 'push' && from ? from : undefined, path);
+      have(path, everyFile(d.text, d.files)[0]?.missing ? 'long' : everyFile(d.text, d.files)[0]);
+    } catch (e) {
+      have(path, 'unread');
+      showError(e, `Couldn't read ${path}`);
+    }
+  };
+  // Nothing is reviewed that couldn't be read here: every file's lines, or the whole comparison.
+  const unloaded = files.filter((f) => f.missing && f.missing !== 'elsewhere');
+  const cutRange = diff?.kind === 'range' && diff.truncated;
+  const whole = !!diff && !unloaded.length && !cutRange;
   // Files you've marked viewed, for this layer at this head.
   const [viewed, setViewed] = useViewed(`${stack.id}:${layer.pr}:${rev?.headSha ?? layer.headSha}`);
   useEffect(() => {
@@ -521,8 +538,8 @@ export function LayerView({
         setDiff({ key: diffKey, diff: d });
         setDiffLoading(false);
         if (m === 'since' && d.kind === 'patch') {
-          const lines = d.text.split('\n');
-          setSince({ pr: layer.pr, files: lines.filter((x) => x.startsWith('diff --git ')).length, lines: lines.filter((x) => /^[+-](?![+-]{2} )/.test(x)).length });
+          const all = everyFile(d.text, d.files);
+          setSince({ pr: layer.pr, files: all.length, lines: all.reduce((n, f) => n + f.add + f.del, 0) });
         }
       },
       (e) => {
@@ -789,7 +806,7 @@ export function LayerView({
         ? { text: own ? `Comment ${chosen.length} on GitHub` : `Request changes (${chosen.length}) on GitHub`, act: () => reviewOnGitHub(chosen) }
         : { text: `Send ${chosen.length} to ${agentShort}`, act: () => setSending({ ids: chosen, extra: '' }) }
       : null;
-  let main: { text: string; act: () => void } | null = null;
+  let main: { text: string; act: () => void; /** Not yet: the diff isn't all here. */ wait?: boolean; /** Brings more of the diff: nothing a newer push would refuse. */ load?: true } | null = null;
   if (layer.state === 'open') {
     if (sentWithVerdict) main = { text: 'Accept fixes', act: accept };
     else if (gatesOk) main = { text: `Merge to ${stack.trunk}`, act: () => void merge(false, false) };
@@ -797,6 +814,13 @@ export function LayerView({
     // step was the main action on a layer nobody had read yet. It's one below in the menu.
     else if (!reviewedNow && rev) main = { text: 'Mark reviewed', act: () => void approve(true) };
     else if (onlyNeedsReview) main = { text: `Approve & merge to ${stack.trunk}`, act: () => void merge(false, true) };
+    // What would review it waits until all of it can be read: the button brings the rest first.
+    if (main && !(gatesOk && !sentWithVerdict)) {
+      const next = unloaded.filter((f) => f.missing === 'unread');
+      if (next.length) main = { text: `Load ${next.length} more file${next.length === 1 ? '' : 's'}`, act: () => void next.reduce((p, f) => p.then(() => loadFile(f.path)), Promise.resolve()), load: true };
+      else if (cutRange) main = { text: 'Show the whole diff', act: () => setMode('this'), load: true };
+      else if (!whole) main = { ...main, wait: true };
+    }
   }
 
   const order = stack.layers.filter((l) => l.state !== 'skipped' && l.state !== 'closed');
@@ -825,12 +849,12 @@ export function LayerView({
         </button>
       )}
       {rev && layer.state === 'open' && !reviewedNow && main?.text !== 'Mark reviewed' && (
-        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void approve(true))}>
+        <button role="menuitem" disabled={busy || !whole} {...behind} onClick={() => (close(), void approve(true))}>
           Mark reviewed (without merging)
         </button>
       )}
       {onlyNeedsReview && main?.text === 'Mark reviewed' && (
-        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void merge(false, true))}>
+        <button role="menuitem" disabled={busy || !whole} {...behind} onClick={() => (close(), void merge(false, true))}>
           Approve & merge to {stack.trunk}…
         </button>
       )}
@@ -1009,11 +1033,11 @@ export function LayerView({
       </Popover>
       {main &&
         (send ? (
-          <button className="btn primary" disabled={busy} {...behind} onClick={main.act}>
+          <button className="btn primary" disabled={busy || main.wait} {...(main.load ? null : behind)} onClick={main.act}>
             {busyLabel ?? main.text}
           </button>
         ) : (
-          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`} {...behind}>
+          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' || main.load ? 'calm' : ''}`} disabled={busy || main.wait} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`} {...(main.load ? null : behind)}>
             {busyLabel ?? main.text}
           </ConfirmButton>
         ))}
@@ -1433,6 +1457,8 @@ export function LayerView({
           files={files}
           viewed={viewed}
           onViewed={setViewed}
+          onLoad={(path) => void loadFile(path)}
+          gitHub={{ href: `${layer.url}/files`, onOpen: (path) => have(path, 'elsewhere') }}
           findings={layerFindings}
           onFile={mode === 'cumulative' ? undefined : addFinding}
           onSendLine={mode === 'cumulative' || layer.state !== 'open' ? undefined : sendLine}
@@ -1453,10 +1479,11 @@ export function LayerView({
       )}
     </>
   );
+  const notLoaded = cutRange ? 'First 400 KB' : unloaded.length ? `${unloaded.length} of ${files.length} files not loaded` : null;
   const phoneDiff = narrow && (
     <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${wrapLines === 'off' ? ' no-wrap' : ''}`}>
-      {((mode !== 'this' && !(cameBack && mode === 'since')) || diff?.truncated) && (
-        <p className="hint phone-scope">{[mode !== 'this' && !(cameBack && mode === 'since') && scopesOf(true).find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
+      {((mode !== 'this' && !(cameBack && mode === 'since')) || notLoaded) && (
+        <p className="hint phone-scope">{[mode !== 'this' && !(cameBack && mode === 'since') && scopesOf(true).find(([m]) => m === mode)![1], notLoaded].filter(Boolean).join(' · ')}</p>
       )}
       {patch}
     </div>
@@ -1473,6 +1500,7 @@ export function LayerView({
       own={own}
       behind={newer ? NEW_PUSH_FIRST : null}
       onRefused={() => onStack()}
+      whole={whole}
       start={onGitHub.start}
       onClose={() => setOnGitHub(null)}
       onPosted={(s, url, verdict) => {
@@ -1545,7 +1573,7 @@ export function LayerView({
         <footer className="merge-bar layer-bar">
           {nav(prev, 'prev')}
           {send ?? main ? (
-            <button className={`btn primary ${(send ?? main)!.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} {...(send ? null : behind)} onClick={(send ?? main)!.act}>
+            <button className={`btn primary ${!send && (main!.text === 'Mark reviewed' || main!.load) ? 'calm' : ''}`} disabled={busy || (!send && main?.wait)} {...(send || main?.load ? null : behind)} onClick={(send ?? main)!.act}>
               {busyLabel ?? (send ?? main)!.text}
             </button>
           ) : (
@@ -1588,7 +1616,7 @@ export function LayerView({
           {newPush}
           {view === 'changes' && (
             <>
-              {diff?.truncated && <span className="hint">First 400 KB</span>}
+              {notLoaded && <span className="hint">{notLoaded}</span>}
               {scopes}
               <FilesMenu files={files} viewed={viewed} onOpen={openFile} />
             </>

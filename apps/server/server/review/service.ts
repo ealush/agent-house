@@ -50,7 +50,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, lineAt, mergeBase, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, lineAt, mergeBase, patchFiles, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha, type PatchFile } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -1638,9 +1638,11 @@ export class ReviewService {
 
   /**
    * `shown`: the revision to read, for a page that stays on the one it opened; without it, the
-   * current one. "push": what came after the revision `from` (its id).
+   * current one. "push": what came after the revision `from` (its id). `files` is every file it
+   * changes, by git's own list; the ones not `shown` weren't in the text's 400 KB, and each comes on
+   * its own when asked for by `path`.
    */
-  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', shown: Shown = {}, from?: number): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string }> {
+  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', shown: Shown = {}, from?: number, path?: string): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[]; from: string; to: string }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
     const newest = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
@@ -1648,28 +1650,24 @@ export class ReviewService {
     const opened = shown.head ? await this.revisionShown(id, pr, shown) : null;
     if (shown.head && !opened) throw new ReviewError(404, `#${pr} has no ${shown.head.slice(0, 7)} here`, 'revision_not_found');
     const cur = opened ?? newest;
-    if (mode === 'push') {
-      const was = from ? await this.db.reviewRevision.findFirst({ where: { id: from, stackId: id, pr } }) : null;
-      if (!was) throw new ReviewError(404, `#${pr} has no such revision here`, 'revision_not_found');
-      const d = await sinceReview(s.repoRoot, { base: was.baseSha, head: was.headSha }, { base: cur.baseSha, head: cur.headSha });
-      return { ...d, from: was.headSha, to: cur.headSha };
-    }
-    if (mode === 'this') {
-      const d = await diff(s.repoRoot, cur.baseSha, cur.headSha);
-      return { kind: 'patch', text: d.patch, truncated: d.truncated, from: cur.baseSha, to: cur.headSha };
-    }
+    const patch = async (a: string, b: string) => {
+      const d = await patchFiles(s.repoRoot, a, b, path);
+      if (!d) throw new ReviewError(404, `${path} isn't in this diff`, 'file_not_in_diff');
+      return { kind: 'patch' as const, text: d.patch, truncated: d.truncated, files: d.files, from: a, to: b };
+    };
+    if (mode === 'this') return patch(cur.baseSha, cur.headSha);
     if (mode === 'cumulative') {
       const tip = await resolve(s.repoRoot, branchRef(id, s.trunk));
-      const from = tip ? await mergeBase(s.repoRoot, tip, cur.headSha) : null;
-      if (!from) throw new ReviewError(409, `${s.trunk} is not available locally`);
-      const d = await diff(s.repoRoot, from, cur.headSha);
-      return { kind: 'patch', text: d.patch, truncated: d.truncated, from, to: cur.headSha };
+      const start = tip ? await mergeBase(s.repoRoot, tip, cur.headSha) : null;
+      if (!start) throw new ReviewError(409, `${s.trunk} is not available locally`);
+      return patch(start, cur.headSha);
     }
-    const rev = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
-    if (!rev) throw new ReviewError(409, 'not reviewed yet');
-    if (rev.headSha === cur.headSha && rev.baseSha === cur.baseSha) return { kind: 'patch', text: '', truncated: false, from: rev.headSha, to: cur.headSha };
-    const d = await sinceReview(s.repoRoot, { base: rev.baseSha, head: rev.headSha }, { base: cur.baseSha, head: cur.headSha });
-    return { ...d, from: rev.headSha, to: cur.headSha };
+    const was = mode === 'push' ? (from ? await this.db.reviewRevision.findFirst({ where: { id: from, stackId: id, pr } }) : null) : l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
+    if (!was) throw mode === 'push' ? new ReviewError(404, `#${pr} has no such revision here`, 'revision_not_found') : new ReviewError(409, 'not reviewed yet');
+    if (was.headSha === cur.headSha && was.baseSha === cur.baseSha) return { kind: 'patch', text: '', truncated: false, files: [], from: was.headSha, to: cur.headSha };
+    const d = await sinceReview(s.repoRoot, { base: was.baseSha, head: was.headSha }, { base: cur.baseSha, head: cur.headSha }, path);
+    if (!d) throw new ReviewError(404, `${path} isn't in this diff`, 'file_not_in_diff');
+    return { ...d, from: was.headSha, to: cur.headSha };
   }
 
   /** Detailed check runs for a layer's head, with failure excerpts, flake detection, and whether a layer above passed CI. */

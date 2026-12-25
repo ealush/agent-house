@@ -234,6 +234,10 @@ A comment on a line belongs to the commit it was written on, and keeps it. Poste
 its line only where that line can be told at the pushed head: the file is the same there, or the change
 is and the line is followed to its place. Otherwise it's in the review's text, with the file, the line and
 the commit. The words to the agent name the commit of lines that aren't the newest's.
+A diff names every file it changes, by git's own list and with its true size. One answer carries 400 KB
+of them, whole files only; the others say *Not loaded · Show its 9,000 changed lines* and load when
+asked. Until all of them have, the page's button is *Load 2 more files*, not *Mark reviewed*, and
+nothing else there approves the layer. A file past 8 MB is read on GitHub, from a link in its place.
 
 *Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
 tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean

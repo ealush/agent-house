@@ -13,6 +13,8 @@ const GIT_TIMEOUT_MS = 60_000;
 export const REVIEW_REFS = 'refs/ah-review';
 /** Cap on any patch handed to the page or the model. */
 export const PATCH_CAP = 400 * 1024;
+/** Cap on one file's patch, asked for on its own: past it nobody reads it here. */
+export const FILE_CAP = 8 * 1024 * 1024;
 
 async function git(root: string, args: string[], timeout = GIT_TIMEOUT_MS, env: NodeJS.ProcessEnv = {}): Promise<string> {
   const { stdout } = await exec('git', ['-C', root, ...args], { maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...env } });
@@ -109,6 +111,70 @@ export async function mergeBase(root: string, a: string, b: string): Promise<str
 const PLAIN = ['--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/'];
 const cut = (out: string) => (out.length > PATCH_CAP ? { patch: out.slice(0, PATCH_CAP), truncated: true } : { patch: out, truncated: false });
 
+/**
+ * A file a diff changes, by git's own list and with its true size. `shown`: its patch is in the text
+ * beside the list; without it, it's one to ask for on its own. `from`: the name it had.
+ */
+export type PatchFile = { path: string; from?: string; additions: number; deletions: number; binary: boolean; shown: boolean };
+export type Patch = { patch: string; truncated: boolean; files: PatchFile[] };
+
+/**
+ * The patch between two trees or commits, file by file: whole files up to `cap`, and every file there
+ * is in the list whether it fit or not. `only`: that file's alone; null when the diff doesn't change it.
+ * Where not one file fits, the text is the start of the first, as it always was, and none is `shown`.
+ */
+export async function patchFiles(root: string, from: string, to: string, only?: string): Promise<Patch | null> {
+  const args = ['-c', 'core.quotepath=false', 'diff', ...PLAIN];
+  const stat = async (paths: string[]) => numstat(await git(root, [...args, '--numstat', '-z', from, to, ...(paths.length ? ['--', ...paths] : [])]));
+  let files = await stat([]);
+  let paths: string[] = [];
+  if (only !== undefined) {
+    const f = files.find((x) => x.path === only);
+    if (!f) return null;
+    // Its old name with it: without that, git reads a renamed file as a new one.
+    files = [f];
+    paths = [f.from, f.path].flatMap((p) => (p === undefined ? [] : [`:(literal)${p}`]));
+  }
+  let out: string;
+  try {
+    out = await git(root, [...args, from, to, ...(paths.length ? ['--', ...paths] : [])]);
+  } catch (err) {
+    // More than git may answer with here: every file is still named, and none of them shown.
+    if ((err as { code?: unknown }).code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw err;
+    return { patch: '', truncated: true, files };
+  }
+  const cap = only === undefined ? PATCH_CAP : FILE_CAP;
+  // One piece a file, in the list's order. A file that became a link comes as two pieces under one name.
+  const pieces: string[] = [];
+  for (const piece of out.split(/^(?=diff --git )/m)) {
+    if (!piece) continue;
+    const name = piece.slice(0, piece.indexOf('\n'));
+    if (pieces.at(-1)?.startsWith(`${name}\n`)) pieces[pieces.length - 1] += piece;
+    else pieces.push(piece);
+  }
+  // Not the list's files one for one: nothing says which piece is whose, so none is called shown.
+  if (pieces.length !== files.length) return { ...cut(out), files };
+  let size = 0;
+  const fits = pieces.map((p) => size + p.length <= cap && ((size += p.length), true));
+  return {
+    patch: fits.includes(true) || !out ? pieces.filter((_, i) => fits[i]).join('') : only === undefined ? out.slice(0, cap) : '',
+    truncated: fits.includes(false),
+    files: files.map((f, i) => ({ ...f, shown: fits[i] })),
+  };
+}
+
+/** `git diff --numstat -z`: "added\tdeleted\tpath\0", or "added\tdeleted\t\0old\0new\0" for a renamed file; "-" for a binary one. */
+function numstat(out: string): PatchFile[] {
+  const files: PatchFile[] = [];
+  const parts = out.split('\0');
+  for (let i = 0; i < parts.length - 1; i++) {
+    const [add, del, path] = parts[i].split(/\t([^]*?)\t([^]*)/);
+    const renamed = path ? null : [parts[++i], parts[++i]];
+    files.push({ path: renamed ? renamed[1] : path, ...(renamed ? { from: renamed[0] } : {}), additions: Number(add) || 0, deletions: Number(del) || 0, binary: add === '-', shown: false });
+  }
+  return files;
+}
+
 /** The layer's own patch: what GitHub shows for the PR, base...head with canonical prefixes. */
 export async function diff(root: string, base: string, head: string, paths?: string[]): Promise<{ patch: string; truncated: boolean }> {
   if (!validSha(base) || !validSha(head)) throw new Error('invalid revision');
@@ -195,6 +261,8 @@ export async function sameChange(root: string, from: Range, to: Range): Promise<
 /** Whether git can be asked anything here: a checkout that's gone (or on a drive that is) answers nothing. */
 export const readable = (root: string): Promise<boolean> => git(root, ['rev-parse', '--git-dir']).then(() => true, () => false);
 
+const asPatch = (d: Patch | null) => d && { kind: 'patch' as const, text: d.patch, truncated: d.truncated, files: d.files };
+
 /**
  * Where lines `start` to `end` of a file at one commit are at another. `same`: the file is the same at
  * both. Null when they aren't there any more, or something was put between them.
@@ -227,18 +295,19 @@ export async function sinceReview(
   root: string,
   from: Range,
   to: Range,
-): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean }> {
+): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[] }>;
+/** `only`: that file's part of it; null when it changes no such file. */
+export async function sinceReview(root: string, from: Range, to: Range, only?: string): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[] } | null>;
+export async function sinceReview(root: string, from: Range, to: Range, only?: string): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[] } | null> {
   for (const s of [from.base, from.head, to.base, to.head]) if (!validSha(s)) throw new Error('invalid revision');
-  if (from.base === to.base) {
-    const d = await diff(root, from.head, to.head);
-    return { kind: 'patch', text: d.patch, truncated: d.truncated };
-  }
+  if (from.base === to.base) return asPatch(await patchFiles(root, from.head, to.head, only));
   const out = await git(root, ['range-diff', '--no-color', `${from.base}..${from.head}`, `${to.base}..${to.head}`]);
   // Each commit's own line begins at the margin ("1:  abc = 1:  def Subject"); "=" in the mark's place is one it finds the same.
   if (out.split('\n').every((line) => !/^\s*(?:\d+|-):/.test(line) || /^\s*\d+:\s+[0-9a-f]+ = /.test(line))) {
     const tree = await carried(root, from, to.base);
-    const moved = tree ? cut(await git(root, ['diff', ...PLAIN, tree, to.head])) : null;
-    if (moved?.patch) return { kind: 'patch', text: moved.patch, truncated: moved.truncated };
+    const moved = tree ? await patchFiles(root, tree, to.head, only) : null;
+    if (moved?.files.length) return asPatch(moved);
+    if (only !== undefined) return null;
   }
   return out.length > PATCH_CAP ? { kind: 'range', text: out.slice(0, PATCH_CAP), truncated: true } : { kind: 'range', text: out, truncated: false };
 }

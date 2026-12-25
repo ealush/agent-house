@@ -108,6 +108,7 @@
         "reviewVerdict": 1,
         "reviewMergePlan": 1,
         "reviewShownCommit": 1,
+        "reviewDiffFiles": 1,
         "usage": 1,
         "activityPush": 1,
         "interruptions": 2,
