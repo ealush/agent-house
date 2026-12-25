@@ -112,9 +112,24 @@ topic a file, never a secret) and by the person.
 A session in the Space reads them wherever it works: its harness gets `--add-dir` to the
 Space's folder and the Space's pointer (SPC-7), so nothing is written into a project.
 Claude Code asks about that folder as a session starts, unless it was trusted there before: "Adding
-a new directory", with *No, start without it* and *Yes, add it*. It's a question of its own, not the
-folder-trust one (SES-2): ah never answers it, a yes makes no project known and holds for that
-session, and the request says which folder.
+a new directory", with *No, start without it* and *Yes, add it*. The request says which folder.
+
+**A Space's folder is trusted once.** Claude Code's yes holds for one session, so it asks at every
+start. Once you've said yes to it in a Space, ah gives that yes itself in the Space's later sessions,
+a worker's and a resumed one's too. It's a question of its own, not the folder-trust one (SES-2):
+neither makes the other known.
+
+- Only your yes counts, by SES-2's rule: a person signed in gives it on the request or by its row's
+  number. Another session's, the CLI's, an API token's, a job's, or one typed in a terminal lets that
+  session go on, and the Space asks again. A no is never remembered as a yes, nor given by ah.
+- Only the Space's own folder: the path in the question, its links followed, is that folder. One that
+  goes over two lines, is cut, or is any other folder is asked about, and so is a Space whose folder
+  is a link or a repository.
+- Only in a session ah started in that Space and gave that folder, by ah's record of both, and only
+  while the whole question is on the screen in Claude Code's own words, with nothing under it.
+- With "Trust the folder automatically" off, a session asks here too.
+- Per machine. A rename keeps it. Forgotten when the Space is deleted, restored or not, and when
+  another folder is in its place, even at the same path.
 
 ## SPC-5 Removing and restoring
 

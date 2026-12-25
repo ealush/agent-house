@@ -85,6 +85,8 @@ export type SpacesDeps = {
   refsIn: (name: string) => Promise<string[]>;
   /** Optional provider of Space-scoped notes for context snapshots. */
   notesIn?: (spacePath: string | null, spaceName?: string, roots?: string[]) => Promise<SpaceContextNote[]> | SpaceContextNote[];
+  /** The Space with this id is deleted, or made anew: a yes to its folder no longer holds (server/knownSpaces.ts). */
+  forgetTrust?: (id: string) => Promise<void>;
   now?: () => number;
 };
 
@@ -187,6 +189,14 @@ export class SpacesService {
     const name = this.nameOfFolder(folder);
     if (this.removed.some((r) => r.name === name)) return null;
     return this.d.fs.exists(join(this.d.root, folder)) && !this.d.isRepo(join(this.d.root, folder)) ? name : null;
+  }
+
+  /** A Space's id and its own folder, for trust in it (server/knownSpaces.ts). Null for one that's removed or gone, or whose folder is a repository: a project. */
+  ownFolder(name: string): { id: string; dir: string } | null {
+    const entry = this.catalog.get(this.nameNow(name));
+    if (!entry) return null;
+    const dir = this.dirOf(entry.name);
+    return this.ownSpace(this.d.shortPath(dir)) === entry.name ? { id: entry.id, dir } : null;
   }
 
   /** The Space a session started in `dir` (absolute) is in when it chooses none: its project's. */
@@ -404,6 +414,8 @@ export class SpacesService {
     await this.d.fs.makeDir(join(dir, 'artifacts'));
     this.forget(name);
     const entry = this.ensureCatalog(name, 'space', this.d.shortPath(dir));
+    // One whose folder went by hand left its id behind: this is a new Space all the same.
+    await this.d.forgetTrust?.(entry.id);
     if (folder !== name) entry.folder = folder;
     else delete entry.folder;
     this.changed();
@@ -567,6 +579,8 @@ export class SpacesService {
     pointer: string;
     shouldAddDir: boolean;
     shouldInjectPrompt: boolean;
+    /** The Space whose folder that is, by id, when it's added. */
+    added: string | null;
   } | null> {
     try {
       const ctx = await this.context(spaceNameIn, { sync: true, initIfMissing: explicit });
@@ -579,12 +593,14 @@ export class SpacesService {
         AH_SPACE_ARTIFACTS_DIR: ctx.artifactsDir,
         AH_SPACE_CONTEXT_FILE: ctx.contextFile,
       };
+      const shouldAddDir = dirExists && !sameDir && (explicit || ctx.hasCustomContext);
       return {
         env,
         contextDir: ctx.contextPath,
         contextFile: ctx.contextFile,
         pointer: ctx.pointer,
-        shouldAddDir: dirExists && !sameDir && (explicit || ctx.hasCustomContext),
+        shouldAddDir,
+        added: shouldAddDir ? (this.ownFolder(ctx.space)?.id ?? null) : null,
         shouldInjectPrompt: explicit || ctx.hasCustomContext,
       };
     } catch {
@@ -707,6 +723,8 @@ export class SpacesService {
     if (inside > 0) throw new SpaceError(409, 'space_busy', `${name} has ${inside === 1 ? 'a session' : `${inside} sessions`} running in its folder: end ${inside === 1 ? 'it' : 'them'} first`);
     // Its conversations, counted while its folder still places the ones that ran there.
     const refs = await this.d.refsIn(name);
+    const id = this.catalog.get(name)?.id;
+    if (id) await this.d.forgetTrust?.(id);
     let archive: string | null = null;
     if (s.kind === 'space') {
       const from = this.dirOf(name);

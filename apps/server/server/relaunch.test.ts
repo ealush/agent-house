@@ -157,6 +157,15 @@ test('relaunch back to the default mode leaves the old one behind (agy: YOLO →
   assert.equal(launched.meta['ah.launch.trust'], true, 'not a launch choice');
 });
 
+test("a fork keeps its parent's choice for the Space's folder, and leaves its own project's question as it was", () => {
+  const forked = (trust: unknown) => {
+    const c = core([idle({ agent: 'claude' })]);
+    c.registry.starting('u1', { harness: 'claude', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' }, meta: trust === undefined ? {} : { 'ah.launch.trust': trust } });
+    return c.madeFrom(c.registry.get('u1'), 'fork')['ah.launch.trust'];
+  };
+  assert.deepEqual([true, 'used', undefined].map(forked), ['used', 'used', undefined]);
+});
+
 test('relaunch with interrupt takes a working, waiting or queued session, but not one behind a sign-in', async () => {
   const launching = (w: FakeWin) => {
     const c = core([w]);

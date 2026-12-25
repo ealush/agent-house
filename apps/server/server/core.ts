@@ -72,6 +72,8 @@ import { fingerprint } from './env.ts';
 import { features } from './features.ts';
 import type { NoticesState } from './notices/store.ts';
 import type { KnownProjects } from './knownProjects.ts';
+import { addedFolder, ADDS_FOLDER } from './wholeQuestion.ts';
+import { isSpaceFolder, seenFolder, type KnownSpaces, type SeenFolder, type SpaceFolder } from './knownSpaces.ts';
 import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
@@ -154,6 +156,8 @@ export type CoreViews = {
   spaceNameNow?: (name: string) => string;
   /** The Space whose own folder this is (short path), if any: the folder keeps its first name through a rename. */
   ownSpace?: (projectPath: string) => string | null;
+  /** A Space's id and its own folder (absolute), when it's one listed now. */
+  spaceFolder?: (name: string) => SpaceFolder | null;
   interruptions: () => InterruptionsState | null;
   /** A session's recovery, if any (server/recovery). */
   recoveryOf: (s: { uid: string; agent?: string | null; harness?: string; harnessId: string | null }) => RecoveryView | null;
@@ -177,6 +181,8 @@ export type CoreConnections = {
   views: CoreViews;
   /** The projects you've trusted on this machine (server/knownProjects.ts). */
   projects: Pick<KnownProjects, 'has' | 'add'>;
+  /** The Spaces whose own folder you've trusted on this machine (server/knownSpaces.ts). */
+  trustedSpaces: Pick<KnownSpaces, 'has' | 'add'>;
   checkouts?: CoreCheckoutPort;
   /** A transcript ah copied for a fork: usage counts it from here on. */
   copied: (file: string) => void;
@@ -196,6 +202,7 @@ export type CoreConnections = {
     pointer: string;
     shouldAddDir: boolean;
     shouldInjectPrompt: boolean;
+    added: string | null;
   } | null>;
   /** Actual listening loopback port (when started on an ephemeral/override port). */
   port?: () => number;
@@ -306,6 +313,9 @@ const now = () => Math.floor(Date.now() / 1000);
 /** Who a message is from, as its sender names it: the rest (title, agent, role, Space) is looked up. */
 export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail' | 'by' | 'question' | 'run'>;
 
+/** "Trust the folder automatically" was on as it started: `true`, or `used` once its project's question was answered with it. */
+const answersTrust = (meta: Record<string, unknown> | undefined) => meta?.['ah.launch.trust'] === true || meta?.['ah.launch.trust'] === 'used';
+
 /** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
 function shownItem(q: QueueItem): QueueItem {
   const { since: _since, ...item } = q;
@@ -359,6 +369,7 @@ export class Core {
   private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null };
   private checkoutPort: CoreCheckoutPort | null = null;
   private projects: CoreConnections['projects'] = { has: () => false, add: () => {} };
+  private trustedSpaces: CoreConnections['trustedSpaces'] = { has: () => false, add: () => {} };
   /** A transcript ah just made as a copy (a fork): usage counts only what's written to it from now. */
   private copied: (file: string) => void = () => {};
   private onRekey: ((oldUid: string, newUid: string) => Promise<void> | void) | null = null;
@@ -386,6 +397,7 @@ export class Core {
     this.launchEnv = c.launchEnv;
     this.views = c.views;
     this.projects = c.projects;
+    this.trustedSpaces = c.trustedSpaces;
     this.checkoutPort = c.checkouts ?? null;
     this.copied = c.copied;
     this.onRekey = c.onRekey ?? null;
@@ -648,6 +660,7 @@ export class Core {
       }
       this.answers.observe(windows);
       this.acceptTrust(windows);
+      this.acceptSpace(windows);
       await this.queues.confirmDeliveries(windows);
       await this.queues.deliverDue(windows);
       for (const w of windows) this.placeMessages(w);
@@ -856,6 +869,8 @@ export class Core {
     meta?: Record<string, unknown>;
     /** Extra per-session environment variables (e.g., Checkout ports/temp dir), merged over Settings → Environment. */
     env?: Record<string, string>;
+    /** The Space whose folder the command gives the agent beside its own, by id (prepareSpaceContext). */
+    addedSpace?: string | null;
     /** Runs once the window exists and is registered, just before the command is typed. */
     beforeCommand?: () => Promise<void>;
   }) {
@@ -943,7 +958,8 @@ export class Core {
         title: o.name,
         tmux: { session: o.session, windowId },
         pendingResume: o.pendingResume,
-        meta: { ...meta, 'ah.launchedAs': o.preset.id },
+        // Of this start alone: a session resumed keeps the rest of its record.
+        meta: { ...meta, 'ah.launchedAs': o.preset.id, 'ah.launch.space': o.addedSpace ?? undefined },
       });
       await o.beforeCommand?.();
       if (o.command) {
@@ -1170,6 +1186,7 @@ export class Core {
         newConversation,
         pendingResume: true,
         env: { ...(acquired?.env ?? {}), ...(preparedSpace?.env ?? {}) },
+        addedSpace: preparedSpace ? preparedSpace.added : null,
         meta: {
           ...launchMeta,
           // With the ones an earlier resume let go of: resumed again before its new conversation
@@ -1383,6 +1400,7 @@ export class Core {
         ...(anew ? { newConversation: true } : { harnessId: given }),
         pendingResume: true,
         env: { ...(checkoutEnv ?? {}), ...(preparedSpace?.env ?? {}) },
+        addedSpace: preparedSpace ? preparedSpace.added : null,
         meta: {
           ...launchMeta,
           'ah.worktree': wt,
@@ -1426,6 +1444,8 @@ export class Core {
     return {
       ...(inherited ? { 'ah.supervision': inherited } : {}),
       ...(chosen !== undefined ? { 'ah.space': chosen ?? '' } : {}),
+      // Its choice, for the Space's folder; the fork's own is its project's to ask about.
+      ...(answersTrust(parent.rec?.meta) ? { 'ah.launch.trust': 'used' } : {}),
       'ah.order': this.nextOrder(),
       'ah.fork': fork,
     };
@@ -2242,6 +2262,7 @@ export class Core {
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
+    let added: SeenFolder | null = null;
     const option = await this.withInput(uid, async () => {
       // Another session's yes is for the request its guardrail read, named or not.
       await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
@@ -2252,12 +2273,19 @@ export class Core {
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
       const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
       const folder = this.registry.get(uid)?.cwd;
+      // The folder of its Space, as it was when you said yes to it.
+      const space = this.askedSpace(uid, lines);
+      const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
       await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
+      // Answered, by anyone: ah's own yes doesn't follow it in.
+      if (space) this.registry.setMeta(uid, 'ah.launch.space', undefined);
+      if (person && !actorUid) added = seen;
       // Yours makes the project known here; anyone else's only lets this one go on.
       if (trusting && person && !actorUid && folder && readsAsYes(found.label)) trusted = folder;
       return found;
     });
     if (trusted) this.projects.add(trusted);
+    if (added) this.trustedSpaces.add(added);
     // The agent records that it asked, not which row: what you picked stays in its
     // conversation (server/feed/picked.ts).
     const at = Date.now();
@@ -2358,13 +2386,61 @@ export class Core {
         const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
         const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
         if (!picker?.options.some((o) => o.key === accept)) return;
-        this.registry.setMeta(w.uid, 'ah.launch.trust', undefined);
+        this.registry.setMeta(w.uid, 'ah.launch.trust', 'used');
         await this.pick(w.id, picker, accept, true);
       })
         .catch((err) => console.error(`trusting the folder for ${w.id} failed:`, err))
         .finally(() => {
           this.trusting.delete(w.uid);
           this.tick().catch(() => {});
+        });
+    }
+  }
+
+  /** The Space whose folder ah gave this start of a session, when that's the Space it's in: by ah's own record of both, never by its screen. */
+  private givenSpace(uid: string): SpaceFolder | null {
+    const given = this.registry.get(uid)?.meta['ah.launch.space'];
+    const name = typeof given === 'string' ? this.spaceOf(uid) : null;
+    const space = name ? this.views.spaceFolder?.(name) : null;
+    return space && space.id === given ? space : null;
+  }
+
+  /** That Space, when the screen asks about exactly its folder ("Adding a new directory"). */
+  private askedSpace(uid: string, lines: string[]): SpaceFolder | null {
+    const space = this.givenSpace(uid);
+    if (!space) return null;
+    const folder = addedFolder(lines);
+    return folder && isSpaceFolder(folder, space) ? space : null;
+  }
+
+  /**
+   * Claude Code asks about its Space's folder at every start (`--add-dir`): once you've said yes to
+   * it for a Space, ah says it in the Space's later sessions, where "Trust the folder automatically"
+   * is on, once a start. Anything else about a folder is yours. Runs from the tick, as acceptTrust.
+   */
+  private acceptSpace(windows: WindowView[]) {
+    for (const w of windows) {
+      if (w.status !== 'waiting' || !w.ask?.options?.some((o) => o.label === ADDS_FOLDER) || this.trusting.has(w.uid)) continue;
+      if (!answersTrust(this.registry.get(w.uid)?.meta)) continue;
+      const given = this.givenSpace(w.uid);
+      if (!given || !this.trustedSpaces.has(given)) continue;
+      this.trusting.add(w.uid);
+      let picked = false;
+      void this.withInput(w.uid, async () => {
+        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+        const space = this.askedSpace(w.uid, lines);
+        if (!space || !this.trustedSpaces.has(space)) return;
+        const picker = parsePicker(lines);
+        const yes = picker?.options.find((o) => o.label === ADDS_FOLDER);
+        if (!picker || !yes) return;
+        this.registry.setMeta(w.uid, 'ah.launch.space', undefined);
+        picked = true;
+        await this.pick(w.id, picker, yes.key, false);
+      })
+        .catch((err) => console.error(`trusting the Space's folder for ${w.id} failed:`, err))
+        .finally(() => {
+          this.trusting.delete(w.uid);
+          if (picked) this.tick().catch(() => {});
         });
     }
   }
@@ -2764,6 +2840,7 @@ export class Core {
         pendingResume: true,
         ...(opts.uid ? { uid: opts.uid } : {}),
         env: preparedSpace?.env,
+        addedSpace: preparedSpace ? preparedSpace.added : null,
         meta: { ...kept, ...plan.meta },
         // The old agent must be gone before the new one resumes the conversation:
         // if it won't stop, the relaunch fails (launch removes the new window)

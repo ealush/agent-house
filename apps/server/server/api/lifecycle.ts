@@ -202,7 +202,8 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         name,
         command,
         env: { ...acquired.env, ...spaceContextEnv },
-        // "Trust the folder automatically": ah accepts the agent's folder-trust prompt, in a project you've trusted (Core.acceptTrust).
+        addedSpace: preparedSpace?.added,
+        // "Trust the folder automatically": ah accepts the agent's folder-trust prompt, in a project you've trusted, and Claude Code's about the Space's folder in a Space you have (Core.acceptTrust, acceptSpace).
         meta: {
           ...launchMeta,
           ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),
