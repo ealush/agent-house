@@ -337,6 +337,8 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     setFrom(null);
     const pull = () => {
       const since = acts.current;
+      // Until it's answered, a save reads for itself: what this page knew may be from an earlier visit.
+      looked.delete(target);
       return client
         .draft(target)
         .then((d) => {

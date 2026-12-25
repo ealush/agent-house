@@ -323,6 +323,55 @@ test("another device's draft that arrives while you type isn't written over unse
   await until(async () => (await draft()) === 'typed at once', 8000, 'yours saved');
 });
 
+// The host's draft is newer than what this page last knew, and you type before it's read.
+for (const visit2 of [false, true])
+  for (const how of ['slower than a save', 'failed'] as const)
+    test(`another device's draft, its read ${how}, ${visit2 ? 'on coming back to a session' : 'on a first visit'}: typed over, it stands over the box`, { skip, timeout: 60_000 }, async () => {
+      const ctx = await fresh();
+      const second = await http(ah, 'POST', '/api/windows', { body: { preset: 'starter', cwd: `${ah.dir}/files`, label: 'Tide table' } });
+      assert.equal(second.status, 201, second.body);
+      const page = await visit(ctx, visit2 ? uid : second.json().uid);
+      if (visit2) {
+        await page.evaluate((u) => void (location.hash = '#' + u), second.json().uid);
+        await page.waitForTimeout(600);
+      }
+      await leave('Check the tides');
+      let reads = 0;
+      let read = false;
+      const unread: string[] = [];
+      await ctx.route(`**/api/sessions/${uid}/draft`, async (r) => {
+        if (r.request().method() !== 'GET') {
+          if (!read) unread.push(r.request().postDataJSON().text);
+          return r.continue();
+        }
+        if (how === 'failed' && ++reads === 1) return r.abort('internetdisconnected');
+        if (how !== 'failed') await new Promise((ok) => setTimeout(ok, 2500));
+        await r.continue();
+        read = true;
+      });
+      await page.evaluate((u) => void (location.hash = '#' + u), uid);
+      await page.waitForTimeout(300);
+      await box(page).click();
+      await page.keyboard.type('typed at once');
+      await until(async () => (await draft()) === 'typed at once', 12_000, 'yours saved');
+      assert.deepEqual(unread, [], 'nothing saved over a draft not read yet');
+      await other(page).getByText('Check the tides', { exact: true }).waitFor({ timeout: 5000 });
+      assert.equal(await box(page).inputValue(), 'typed at once');
+    });
+
+test("a box left open while another device writes a draft: typed in later, theirs stands over it", { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  const page = await visit(ctx);
+  await leave('Check the tides');
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid)?.draft?.text === 'Check the tides', 10_000, 'the state has it');
+  await page.waitForTimeout(1500);
+  await box(page).click();
+  await page.keyboard.type('typed later');
+  await until(async () => (await draft()) === 'typed later', 8000, 'yours saved');
+  await other(page).getByText('Check the tides', { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await box(page).inputValue(), 'typed later');
+});
+
 test('two tabs: one never takes what the other is writing, nor brings back what it sent; a closed one leaves its words', { skip, timeout: 90_000 }, async () => {
   const ctx = await fresh();
   const back = await away(ctx);
