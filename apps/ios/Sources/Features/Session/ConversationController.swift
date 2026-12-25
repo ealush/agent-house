@@ -27,6 +27,8 @@ final class ConversationRoom {
     /// the safe area: what the transcript and the dock share. Set only from the keyboard's guide
     /// and the safe area, never from the dock's size, so the queue sized from it can't feed back.
     var available: CGFloat = 0
+    /// What of it lies over the dock, for what opens there. The dock never sizes itself from this.
+    var overDock: CGFloat = .infinity
     var theme = Theme.system
     /// The session screen's pane has the keys (iPad), or it's a phone's: toasts sit above its box.
     var paneFocused = true
@@ -85,6 +87,7 @@ final class ConversationController: UIViewController {
     private var dockHeight: NSLayoutConstraint!
     private var floatHeight: NSLayoutConstraint!
     private var availableWritten: CGFloat = -1
+    private var overDockWritten: CGFloat = -1
     /// How tall the dock's content is, as SwiftUI last measured it. The dock's frame catches up
     /// once SwiftUI has moved what's in it (`dockMeasured`); the transcript goes by this.
     private var dockContent: CGFloat = 0
@@ -251,6 +254,11 @@ final class ConversationController: UIViewController {
         if abs(availableWritten - available) > 0.5 {
             availableWritten = available
             room.available = available
+        }
+        let overDock = contentTop - view.safeAreaInsets.top
+        if abs(overDockWritten - overDock) > 0.5 {
+            overDockWritten = overDock
+            room.overDock = overDock
         }
         #if DEBUG
         if probe != nil {

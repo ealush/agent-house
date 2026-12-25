@@ -715,7 +715,9 @@ struct ComposerFloat: View {
         }()
         VStack(alignment: .leading, spacing: 0) {
             if !composer.suggestions.isEmpty {
-                SuggestionList(items: composer.suggestions, index: composer.suggestionIndex) { composer.accept($0) }
+                // Up to the bars at most, with the gap it has to the box: it covered the session's name on an
+                // iPad on its side, the keyboard up.
+                SuggestionList(items: composer.suggestions, index: composer.suggestionIndex, pick: { composer.accept($0) }, room: room.overDock - 16)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             } else if DictationCard.shows(session.dictation) {
                 DictationCard(dictation: session.dictation, composer: composer)
@@ -1290,6 +1292,8 @@ struct SuggestionList: View {
     let pick: (CompletionTrigger.Item) -> Void
     /// The most rows it shows before it scrolls.
     var rows = 7
+    /// The height there is for it; never less than a row and the start of the next.
+    var room: CGFloat = .infinity
     @Environment(\.theme) private var theme
     // A finger's worth on a phone (34 was a pointer's), still seven rows before it scrolls;
     // taller with the text in it.
@@ -1330,7 +1334,7 @@ struct SuggestionList: View {
                 .padding(6)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(shown.count) * (rowHeight + 1) + 12, CGFloat(rows) * (rowHeight + 1) + 12))
+            .frame(height: min(CGFloat(min(shown.count, rows)) * (rowHeight + 1) + 12, max(room, rowHeight * 1.5 + 12)))
             .onChange(of: index) { _, i in proxy.scrollTo(i) }
         }
         // The composer's glass and its corners, so the list reads as the box opening upward.
