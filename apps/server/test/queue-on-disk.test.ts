@@ -87,3 +87,18 @@ test('the host killed right after it said a message is in knows it when its devi
     await cleanup(ah);
   }
 });
+
+test("a message taken out is out of the agent's box too, when the disk refuses to say so", async () => {
+  const { Core } = await import('../server/core.ts');
+  const did: string[] = [];
+  const core = {
+    queues: { unsent: () => [{ id: 'a', text: 'left in the box' }], clear: () => [] },
+    registry: { get: () => ({ id: 'u1' }), isLocal: () => true, written: async () => { throw new Error('disk full'); } },
+    state: { windows: [{ uid: 'u1', id: '@1', agent: 'claude', status: 'idle' }] },
+    withInput: (_uid: string, fn: () => Promise<void>) => fn(),
+    inputBox: async () => 'left in the box',
+    emptyOf: async (_w: unknown, text: string) => void did.push(text),
+  };
+  await assert.rejects(Core.prototype.clearQueue.call(core as never, 'u1', 'a'), /couldn't be saved/);
+  assert.deepEqual(did, ['left in the box']);
+});
