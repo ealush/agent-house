@@ -529,3 +529,108 @@ test('a conversation nobody has indexed yet is added without going through the o
   }
   assert.equal((await ix.search({ q: 'walnut' })).total, 5);
 });
+
+test('search answers while a long conversation starts over, says something is missing, and is whole after', async () => {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-meanwhile-'));
+  const at = '2026-10-01T10:00:00Z';
+  const long = await writeTranscript(dir, 'long.jsonl', Array.from({ length: 4000 }, (_, i) => userLine(`walnut ${i} ${'and so on '.repeat(30)}`, at)));
+  const other = await writeTranscript(dir, 'other.jsonl', [userLine('a walnut of another', at)]);
+  const source = (file: string, id: string, title: string): TranscriptSource => ({ file, harness: 'claude', adapter: 'claude', harnessId: id, ref: `claude:${id}`, uid: null, title, cwd: '/x' });
+  let sources = [source(long, 'long', 'Before'), source(other, 'other', 'Other')];
+  const ix = new SearchIndexer(db, async () => sources);
+  const first = ix.refresh();
+  await ix.search({ q: 'walnut' }); // the tables may not be there yet: an answer all the same
+  await first;
+  const whole = await ix.search({ q: 'walnut' });
+  assert.deepEqual([whole.total, whole.building], [2, false]);
+
+  sources = [source(long, 'long', 'After'), sources[1]!];
+  let over = false;
+  const pass = ix.refresh().then(() => (over = true));
+  let during = 0;
+  while (!over) {
+    const got = await ix.search({ q: 'walnut' });
+    if (over) break;
+    during++;
+    const refs = got.results.map((r) => r.ref);
+    assert.ok(refs.includes('claude:other'), 'the others as always');
+    const hit = got.results.find((r) => r.ref === 'claude:long');
+    if (!hit || hit.matches < 4000) assert.equal(got.building, true, `${hit?.matches ?? 0} of 4000, and it says so`);
+    assert.ok((hit?.matches ?? 0) <= 4000, 'none twice');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  await pass;
+  assert.ok(during >= 3, `answered ${during} times meanwhile`);
+  const after = await ix.search({ q: 'walnut' });
+  assert.deepEqual([after.building, after.results.find((r) => r.ref === 'claude:long')?.matches, after.results.find((r) => r.ref === 'claude:long')?.title], [false, 4000, 'After']);
+
+  // A pass that only adds to a conversation isn't worth a word.
+  await appendFile(other, userLine('one more walnut', at) + '\n');
+  const adding = ix.refresh();
+  const said: boolean[] = [];
+  let added = false;
+  void adding.then(() => (added = true));
+  while (!added) {
+    said.push((await ix.search({ q: 'walnut' })).building);
+    await new Promise((r) => setTimeout(r, 1)); // as requests come: the pass has its turn between
+  }
+  assert.ok(!said.includes(true));
+});
+
+test('turning search off while searches run: each is answered, and the last says it is off', async () => {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-off-'));
+  const file = await writeTranscript(dir, 'a.jsonl', [userLine('walnut', '2026-10-01T10:00:00Z')]);
+  const ix = new SearchIndexer(db, async () => [{ file, harness: 'claude', adapter: 'claude', harnessId: 'a', ref: 'claude:a', uid: null, title: 'A', cwd: '/x' }]);
+  assert.deepEqual((await ix.search({ q: 'walnut' })).results, [], 'before the first pass');
+  await ix.refresh();
+  const off = ix.setEnabled(false);
+  const answers = await Promise.all(Array.from({ length: 12 }, () => ix.search({ q: 'walnut' })));
+  await off;
+  for (const a of answers) assert.ok(!a.enabled || a.total <= 1);
+  assert.equal((await ix.search({ q: 'walnut' })).enabled, false);
+  const on = ix.setEnabled(true);
+  let ready = false;
+  void on.then(() => (ready = true));
+  while (!ready) {
+    const got = await ix.search({ q: 'walnut' });
+    if (got.enabled && !got.total) assert.ok(got.building || ready, 'nothing found yet, and it says why');
+    await new Promise((r) => setTimeout(r, 1));
+  }
+  assert.equal((await ix.search({ q: 'walnut' })).total, 1);
+});
+
+test('search answers while the index is looked through after a start', async () => {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-look-'));
+  const at = '2026-10-01T10:00:00Z';
+  const sources: TranscriptSource[] = [];
+  const add = async (id: string, lines: string[]) =>
+    sources.push({ file: await writeTranscript(dir, `${id}.jsonl`, lines), harness: 'claude', adapter: 'claude', harnessId: id, ref: `claude:${id}`, uid: null, title: id, cwd: '/x' });
+  await add('long', Array.from({ length: 6000 }, (_, i) => userLine(`walnut ${i}`, at)));
+  await new SearchIndexer(db, async () => sources).refresh();
+
+  // Back after a restart, with a new conversation: the first write looks through all the rows, in pieces.
+  await add('new', [userLine('a new walnut', at)]);
+  let looking = 0;
+  const seen = new Proxy(db, {
+    get(target, name) {
+      const real = Reflect.get(target, name);
+      if (typeof real !== 'function') return real;
+      if (name !== '$queryRaw') return real.bind(target);
+      return (q: TemplateStringsArray, ...values: unknown[]) => {
+        if (/MIN\(rowid\)/.test(q.join('')) && ++looking === 2) during = ix.search({ q: 'walnut' }).then((r) => ({ ...r, pieces: looking }));
+        return (real as Function).call(target, q, ...values);
+      };
+    },
+  });
+  let during: Promise<{ total: number; pieces: number }> | undefined;
+  const ix = new SearchIndexer(seen, async () => sources);
+  await ix.refresh();
+  assert.ok(looking > 3, `looked in ${looking} pieces`);
+  const got = await during!;
+  assert.equal(got.total, 1, 'what was there before the start');
+  assert.ok(got.pieces < looking, 'answered before the look was over');
+  assert.equal((await ix.search({ q: 'walnut' })).total, 2);
+});
