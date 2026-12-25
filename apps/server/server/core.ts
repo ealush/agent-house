@@ -545,9 +545,11 @@ export class Core {
   private everywhere(state: State): State {
     const there = this.views.elsewhere?.();
     if (!there || (!there.windows.length && !there.history.length)) return state;
-    const history = there.history.length ? [...state.history, ...there.history].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at).slice(0, 150) : state.history;
+    // One handed to another host since the pass that found it here is there, and only there.
+    const left = new Set([...there.windows.map((w) => w.uid), ...there.history.map((h) => h.ref)]);
+    const history = [...state.history.filter((h) => !left.has(h.ref)), ...there.history].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at).slice(0, 150);
     const interruptions = state.interruptions && there.interruptions.count ? withInterruptions(state.interruptions, there.interruptions) : state.interruptions;
-    return { ...state, windows: [...state.windows, ...there.windows], history, interruptions };
+    return { ...state, windows: [...state.windows.filter((w) => !left.has(w.uid)), ...there.windows], history, interruptions };
   }
 
   /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */

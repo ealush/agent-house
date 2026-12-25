@@ -87,16 +87,20 @@ async function mash(page: Page, press: () => Promise<void>, focus: () => Promise
   let last = from;
   let longest = 0;
   for (let there = 0; there < 10; ) {
+    const began = Date.now();
     const up = await focus();
-    await press();
-    longest = Math.max(longest, Date.now() - last);
-    last = Date.now();
-    if (up && (await next())) there++;
+    // Asked while it presses, and the wait is what's left of `every`: a slow machine's round trips mustn't
+    // add up to a pause, after which a press is a new one and may answer.
+    const [is] = await Promise.all([up && next(), press().then(() => {
+      longest = Math.max(longest, Date.now() - last);
+      last = Date.now();
+    })]);
+    if (is) there++;
     if (Date.now() - from > 25_000) {
       if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, 'ask-keys-gone.png') });
       assert.fail('the next prompt never came up');
     }
-    await page.waitForTimeout(every);
+    await page.waitForTimeout(Math.max(0, every - (Date.now() - began)));
   }
   return `longest pause ${longest} ms`;
 }
@@ -154,11 +158,18 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
     await asks(1);
     await approve.waitFor({ timeout: 30_000 });
     await page.waitForTimeout(700);
+    // Over the terminal a card doesn't say which prompt it's for: its button is a new one each time.
+    await approve.evaluate((el: HTMLElement) => void (el.dataset.first = 'yes'));
+    // As its card goes, the Inbox hands the keyboard to the next row, and an Enter on its way would leave the page.
+    if (view === 'gui') await page.evaluate(() => addEventListener('click', (e) => (e.target as Element).closest('.session-entry-link') && (e.preventDefault(), e.stopPropagation()), true));
     await approve.focus();
     await page.keyboard.press('Enter');
-    // While it's gone the keyboard is nowhere: the Inbox hands it to the next row, which Enter would open.
+    // While it's gone the keyboard is nowhere.
     const focus = () => approve.evaluateAll((all) => (all.length ? (all[0] as HTMLElement).focus() : (document.activeElement as HTMLElement | null)?.blur(), all.length > 0));
-    const paced = await mash(page, () => page.keyboard.press('Enter'), focus, () => !ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes('build-1\n'), 150);
+    // The next prompt is up once the page shows it. The agent's screen has it sooner, on a busy machine by
+    // seconds, and until then every press is on the first one's card, which the host refuses.
+    const next = () => (view === 'gui' ? card.filter({ hasText: 'build-2' }).isVisible() : approve.evaluateAll((all) => all.some((el) => !(el as HTMLElement).dataset.first)));
+    const paced = await mash(page, () => page.keyboard.press('Enter'), focus, next, 150);
     await page.waitForTimeout(700);
     assert.equal(answers().length, 1, `only the first: ${answers().join(' ')} (${paced})`);
     // Read, then answered.
@@ -451,3 +462,35 @@ for (const [how, mode, questions] of [
     }
   });
 }
+
+test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboard is handed to; a click there does, and so does Enter after a pause', { skip, timeout: 60_000 }, async () => {
+  for (const w of ah.tmux('list-windows', '-t', 'it', '-F', '#{window_id} #{window_name}').split('\n')) if (w.includes(' zz-') && !w.endsWith(' zz-idle')) ah.tmux('kill-window', '-t', w.split(' ')[0]);
+  const { page, answers } = await asking('zz-handed', { plain: true });
+  const inbox = page.locator('.nav-item', { hasText: 'Inbox' }).first();
+  const approve = page.locator('.card-needs', { hasText: 'zz-handed' }).getByRole('button', { name: 'Approve', exact: true });
+  /** Approve, and Enter again and again until the keyboard has been elsewhere in the list for a while. */
+  const mashed = async (n: number) => {
+    await inbox.click();
+    await approve.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(PAUSE_MS + 200);
+    await approve.focus();
+    const from = Date.now();
+    for (let there = 0; there < n; ) {
+      await page.keyboard.press('Enter');
+      if (await page.evaluate(() => !!document.activeElement?.closest('.inbox-lists') && !document.activeElement.closest('.card-foot'))) there++;
+      assert.equal(new URL(page.url()).hash, '', 'still the Inbox');
+      assert.ok(Date.now() - from < 20_000, 'the keyboard was never handed on');
+      await page.waitForTimeout(80);
+    }
+  };
+  const opened = () => page.waitForFunction(() => location.hash !== '', null, { timeout: 5000 });
+  await mashed(6);
+  await page.locator('.inbox-lists :focus').click();
+  await opened();
+  await mashed(1);
+  await page.waitForTimeout(PAUSE_MS + 200);
+  await page.keyboard.press('Enter');
+  await opened();
+  assert.deepEqual(answers(), ['1:', '2:'], 'each prompt answered once');
+  await page.context().close();
+});

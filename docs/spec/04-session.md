@@ -218,7 +218,9 @@ edit, a question) marks the call it is about.
 - **A step** is a row: what the agent did in words ("Running a command", "Edited"),
   what it was for (its own description, else the command or the file), and how it
   stands: a shape (a grey ✓, a red ×, a dot while it runs, a ring when it never finished), with a
-  word where the shape needs one ("Failed", "Waiting for you"). A tap shows the command,
+  word where the shape needs one ("Failed", "Waiting for you"). One that was refused, by you or by
+  the agent's own rules, never ran: "Run a command · Refused", with the ring, where the agent's record
+  says so (Claude Code's does; the others' tell it no differently from a failure). A tap shows the command,
   its output and how long it took. It's a flat line, quieter than the answer.
   Finished steps in a row fold into one line that says what they came to ("Ran 3
   commands, read 2 files"); one that failed, is running, waits for you, or that you
@@ -286,7 +288,8 @@ line is 36 px high (48 under a finger), 8 apart, "Something else…" too; presse
 Answer beside it once there are words in it. What an agent sets in `backticks` is drawn as code, never
 with the ticks. The digit that picks one shows at its end only while the keyboard is in the
 card, and the answer the keyboard is on has a 2 px ring in the text's colour: the ring is never around
-the card. A waiting
+the card. On the web the keyboard stays with the card from one question to the next, on none of its
+answers, and goes to the box (the terminal, under a terminal) once the request is gone. A waiting
 command has no row of its own in the conversation, since the card shows it. The ways out that aren't an
 answer are behind one quiet "More ways to answer": "Chat about this" declines the questions and goes on
 in words, and "Answer in terminal" switches view.

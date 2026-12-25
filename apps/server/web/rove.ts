@@ -3,6 +3,8 @@
 // the item selector); Tab still moves in and out of it as usual. Runs after
 // component handlers, so a list with its own keys (the question form) wins.
 
+import { mayAnswer } from './askGuard.ts';
+
 const ITEMS = 'button, a[href], [tabindex="0"]';
 
 /** The container's item selector; a bare `data-rove` (React renders it "true") means the default. */
@@ -122,10 +124,24 @@ export function focusFirst(box: HTMLElement | null) {
   });
 }
 
+/** What the page itself last moved the keyboard to, and when, while it's still there. */
+let given: { el: HTMLElement; at: number } | null = null;
+
+/**
+ * The keyboard goes to `el` because what it was on has gone or moved. Nobody chose it, so Enter or Space
+ * pressed on and on doesn't open it: a press counts there after a pause, as on a request that has just
+ * come (askGuard.ts). A click counts at once.
+ */
+export function handTo(el: HTMLElement, options?: FocusOptions) {
+  // Now, not the key that did it: that one is older than this too.
+  given = { el, at: performance.now() };
+  el.focus(options);
+}
+
 /**
  * When the focused item of a list goes away (an answered card, a hidden conversation),
  * focus moves to the item that took its place, as in a native list, instead of falling
- * to the page where the next key does nothing. Returns the uninstaller.
+ * to the page where the next key does nothing (handTo). Returns the uninstaller.
  */
 export function keepListFocus(): () => void {
   // The last list item focused. Removing a focused element fires no focusout in every
@@ -133,6 +149,7 @@ export function keepListFocus(): () => void {
   let last: { el: HTMLElement; box: HTMLElement; index: number } | null = null;
   const onIn = (e: FocusEvent) => {
     const el = e.target as HTMLElement;
+    if (el !== given?.el) given = null;
     const box = el.closest<HTMLElement>('[data-rove]');
     if (!box) return void (last = null);
     // Its place in the list: the item it is, or the nearest one before it (a card's
@@ -165,13 +182,20 @@ export function keepListFocus(): () => void {
     const usable = (x: HTMLElement) => !x.hasAttribute('disabled') && x.getClientRects().length > 0 && x.closest('[data-rove]') === box;
     const at = Math.min(index, list.length - 1);
     const next = list.slice(at).find(usable) ?? list.slice(0, at).reverse().find(usable);
-    next?.focus();
+    if (next) handTo(next);
   });
+  const onClick = (e: MouseEvent) => {
+    if (!given?.el.contains(e.target as Node) || mayAnswer(given.at)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   mo.observe(document.body, { childList: true, subtree: true });
   document.addEventListener('focusin', onIn);
+  window.addEventListener('click', onClick, true);
   return () => {
     mo.disconnect();
     document.removeEventListener('focusin', onIn);
+    window.removeEventListener('click', onClick, true);
   };
 }
 

@@ -5,68 +5,10 @@ import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';
 import { copyText } from './selection.ts';
 import { SettingRow } from './SettingRow.tsx';
-import { inARow, whose } from './auditRuns.ts';
+import { eventText, inARow, whose } from './auditRuns.ts';
 import type { TrustedView } from '../server/trusted.ts';
 
 const sec = (ms: number) => Math.floor(ms / 1000);
-
-const EVENT_TEXT: Record<string, string> = {
-  'auth.signin': 'Signed in',
-  'auth.signout': 'Signed out',
-  'auth.failed': 'Failed sign-in',
-  'auth.passkey_added': 'Passkey added',
-  'auth.passkey_removed': 'Passkey removed',
-  'auth.code_issued': 'Setup code issued',
-  'auth.password_set': 'Master password set',
-  'auth.password_removed': 'Master password removed',
-  'auth.host_code_issued': 'Code issued for another machine to join',
-  'auth.token_created': 'API token created',
-  'auth.token_removed': 'API token revoked',
-  'session.create': 'Started a session',
-  'session.resume': 'Resumed a session',
-  'session.kill': 'Terminated a session',
-  'session.send': 'Sent a message',
-  'session.approve': 'Approved a prompt',
-  'session.deny': 'Denied a prompt',
-  'session.choose': 'Answered a prompt',
-  'session.questions': "Answered an agent's questions",
-  'session.interrupt': 'Stopped a turn',
-  'session.fork': 'Forked a session',
-  'session.relaunch': 'Relaunched a session',
-  'session.settings': 'Changed model or effort',
-  'session.switch': 'Switched branch',
-  'session.branch': 'Created a branch',
-  'file.upload': 'Uploaded a file',
-  'snapshot.restore': 'Restored a snapshot',
-  'snapshot.toggle': 'Turned snapshots on or off',
-  'preview.start': 'Started a preview',
-  'preview.stop': 'Stopped a preview',
-  'prompts.clear': 'Cleared prompt history',
-  'search.rebuild': 'Rebuilt the search index',
-  'subscription.save': 'Saved a chat subscription',
-  'subscription.remove': 'Removed a chat subscription',
-  'subscription.default': 'Changed the default subscription',
-  'env.save': 'Saved a session variable',
-  'env.remove': 'Removed a session variable',
-  'system.restart': 'Restarted the server',
-  'system.rebuild': 'Rebuilt and restarted',
-  'system.uploads.clear': 'Cleared the uploads folder',
-  'system.hooks.install': 'Installed agent hooks',
-  'system.hooks.uninstall': 'Removed agent hooks',
-  'system.desktop.install': 'Added ah to the app launcher',
-  'system.desktop.uninstall': 'Removed ah from the app launcher',
-  'trust.forget': 'Stopped trusting a folder',
-  'worktree.remove': 'Removed a worktree',
-  'host.pair': 'Asked for a code to add a machine',
-  'host.joined': 'A machine joined',
-  'host.change': 'Renamed or paused a machine',
-  'host.test': 'Tested a machine',
-  'host.revoke': 'Removed a machine',
-};
-
-const PAST: Record<string, string> = { add: 'added', cancel: 'cancelled', create: 'created', delete: 'deleted', dismiss: 'dismissed', edit: 'edited', export: 'exported', forget: 'forgotten', merge: 'merged', move: 'moved', pause: 'paused', remove: 'removed', rename: 'renamed', restore: 'restored', resume: 'resumed', save: 'saved', send: 'sent', start: 'started', update: 'updated' };
-/** Anything not named above still reads as words: "job.create" → "Job created", "worktree.remove-bulk" → "Worktree remove bulk". */
-const eventText = (e: string) => EVENT_TEXT[e] ?? (e.charAt(0).toUpperCase() + e.slice(1)).replace(/\.(\w+)$/, (_, v: string) => ` ${PAST[v] ?? v}`).replace(/[._-]+/g, ' ');
 
 /** Who can get in, from where, and what happened lately. */
 export function Security({ onLocked }: { onLocked: () => void }) {

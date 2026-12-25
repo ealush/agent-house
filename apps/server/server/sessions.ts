@@ -1204,6 +1204,9 @@ export async function buildHistory(
   const byHarnessId = new Map<string, Transcript>(transcripts.map((t) => [t.harnessId, t]));
   // ah's copy of a conversation a fork's agent opened as one of its own (Muse): the fork's.
   const claimed = new Set<string>(registry.all().flatMap((r) => forkCopyOf(r.meta)));
+  // One that moved to another machine of the House is listed there, by its session: its file here,
+  // until that's put away, isn't a second conversation.
+  for (const r of registry.everywhere()) if (r.harnessId && !registry.isLocal(r)) claimed.add(r.harnessId);
   const items: HistoryItem[] = [];
 
   for (const r of registry.all()) {

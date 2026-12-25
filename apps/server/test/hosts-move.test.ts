@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { get } from 'node:http';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { http, sleep, until } from './helpers.ts';
+import { http, sleep, until, type Ah } from './helpers.ts';
 import { say, transcriptFile } from './fake-agents.ts';
 import { identityOf, startHouse, state, windowOf, type House } from './hosts-bed.ts';
 
@@ -30,6 +31,50 @@ async function begin(house: House, body: Record<string, unknown> = {}) {
   assert.equal(r.status, 201, r.body);
   return until(async () => { const w = await windowOf(house.hub, r.json().uid); return w?.harnessId && w; }, 20_000, 'up');
 }
+
+/** Every way a machine's own page lists it, and its conversation: `running`, `ended`, or `saved` (its file, as a conversation of its own). */
+const listed = async (ah: Ah, s: { uid: string; harnessId: string }) => {
+  const st = await state(ah);
+  return [...st.windows.filter((w: any) => w.uid === s.uid || w.harnessId === s.harnessId).map(() => 'running'), ...st.history.filter((h: any) => h.ref === s.uid || h.harnessId === s.harnessId).map((h: any) => h.kind)] as string[];
+};
+
+test('a session that moves is never listed twice, however slow a machine is to look', async () => {
+  // The far one takes a second to read its tmux, once it's told to, as a busy one can.
+  const slow = join(mkdtempSync(join(tmpdir(), 'ah-slow-')), 'on');
+  const bin = dirname(slow);
+  const tmux = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'tmux'), `#!/bin/sh\ncase "$*" in *list-windows*) [ -e '${slow}' ] && sleep 1;; esac\nexec '${tmux}' "$@"\n`, { mode: 0o755 });
+  const house = await startHouse({ env: { far: { PATH: `${bin}:${process.env.PATH}` } } });
+  let over = false;
+  try {
+    const { hub, far, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'The number is forty one');
+    const twice = new Set<string>();
+    const watching = (async () => {
+      for (; !over; await sleep(20)) {
+        const at = await listed(hub, s);
+        if (at.length > 1) twice.add(at.join(' + '));
+      }
+    })();
+    const out = await move(house, s.uid, { hostId: farId, cwd: house.farProject, acceptWarnings: true });
+    assert.equal(out.status, 200, out.body);
+    await until(async () => { const w = await windowOf(hub, s.uid); return w?.host?.id === farId && w.harnessId === s.harnessId && w.status !== 'busy'; }, 20_000, 'up there');
+    writeFileSync(slow, '');
+    const home = await hubId(house);
+    const back = await until(async () => { const r = await move(house, s.uid, { hostId: home, acceptWarnings: true }); return r.json().code !== 'session_busy' && r; }, 30_000, 'back');
+    assert.equal(back.status, 200, back.body);
+    assert.deepEqual(await listed(far, s), [], 'home again, the far one lists nothing of it');
+    await until(async () => { const w = await windowOf(hub, s.uid); return w && !w.host && w.harnessId === s.harnessId; }, 20_000, 'up here');
+    over = true;
+    await watching;
+    assert.deepEqual([...twice], [], 'the hub never lists it twice');
+  } finally {
+    over = true;
+    await house.close();
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
 
 for (const preset of ['claude', 'codex']) {
   test(`a running ${preset} session moves to the other machine and back, itself throughout`, async () => {

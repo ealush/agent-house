@@ -167,6 +167,10 @@ function sentParts(content: unknown): Part[] {
   });
 }
 
+/** Why Claude Code didn't run a call, in its own record, where that is a no: yours, or its rules' or auto mode's.
+ *  One cut short ("interrupted", "cancelled") may have begun, so it isn't here. */
+const REFUSED = new Set(['user-rejected', 'permission-rule', 'automode-blocked']);
+
 function parseClaudeEntry(d: any, seq: number): Entry | null {
   const at = ms(d.timestamp);
   const id = typeof d.uuid === 'string' ? d.uuid : String(seq);
@@ -210,7 +214,7 @@ function parseClaudeEntry(d: any, seq: number): Entry | null {
       const { text, images } = resultText(c.content);
       // The file body and the pre-edit original are large and already in the args.
       const data = smallData(d.toolUseResult, ['originalFile', 'file', 'content']);
-      parts.push(toolResult(c.tool_use_id, text, c.is_error === true, { ...(data ? { data } : {}), ...(images.length ? { images } : {}) }));
+      parts.push(toolResult(c.tool_use_id, text, c.is_error === true, { ...(c.is_error === true && REFUSED.has(d.toolDenialKind) ? { refused: true as const } : {}), ...(data ? { data } : {}), ...(images.length ? { images } : {}) }));
     }
   }
   if (!parts.length) return null;

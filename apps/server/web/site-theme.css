@@ -719,6 +719,20 @@ a.card-title {
   color: inherit;
   text-decoration: none;
 }
+/* It opens the session: on touch its target is the card's whole first line, 44 high. */
+.requests .card-head:has(> a.card-title) {
+  position: relative;
+}
+a.card-title::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2)) 0;
+  /* Over the words right under it; the answers start further down. */
+  z-index: 1;
+}
+:root:not([data-touch]) a.card-title::after {
+  content: none;
+}
 :where(:root:not([data-touch])) a.card-title:hover {
   text-decoration: underline;
   text-decoration-thickness: 1px;
