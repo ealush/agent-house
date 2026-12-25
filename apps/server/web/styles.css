@@ -6700,16 +6700,17 @@ ul.queue-items {
   background: color-mix(in srgb, var(--text) 3%, var(--canvas, var(--bg)));
 }
 
-/* No row to drag: no room for a handle, and the words start where the title does. */
-.queue-tray:not(:has(.queue-grip)) .queue-grip-slot {
+/* One alone can't be dragged: no room for a handle, and the words start where the title does. From two on
+   there's room for them (`grips`), one still on its way included: the words don't move once it's in. */
+.queue-tray:not(.grips) .queue-grip-slot {
   display: none;
 }
 
-.queue-tray:not(:has(.queue-grip)) .queue-row {
+.queue-tray:not(.grips) .queue-row {
   padding-inline-start: 8px;
 }
 
-.queue-tray:not(:has(.queue-grip)) .queue-row > :is(.queue-text, .queue-body) {
+.queue-tray:not(.grips) .queue-row > :is(.queue-text, .queue-body) {
   max-width: 100%;
 }
 
