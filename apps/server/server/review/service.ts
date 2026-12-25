@@ -278,6 +278,10 @@ export type StackView = {
 };
 /** What a merge did: the PRs that landed, those GitHub retargeted onto the trunk, and whether GitHub is still at it. */
 export type MergeOutcome = { next: number | null; retargeted: number[]; restack: number[]; merged: number[]; waiting: 'github' | 'queue' | null };
+/** An approval from an app that doesn't say of which commit (before #834): nobody can tell it was this one. */
+const notNamed = (pr: number) => new ReviewError(409, `This app is too old to say which commit of #${pr} you read. Update it, or do it on the web`, 'commit_not_named');
+/** The commit a page showed when you acted on it, and the base it was compared with. */
+export type Shown = { head?: string; base?: string };
 /** What you confirmed a merge of: each pull request that lands, in order, at the head you were shown. */
 export type MergePlan = { pr: number; head: string }[];
 /** What merging the stack did: the PRs that landed, those left to restack, whether GitHub is still at it, and where it stopped and why. */
@@ -1611,11 +1615,24 @@ export class ReviewService {
 
   // ---------- one layer
 
-  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative'): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string }> {
+  /**
+   * `shown`: the revision to read, for a page that stays on the one it opened; without it, the
+   * current one. "push": what came after the revision `from` (its id).
+   */
+  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', shown: Shown = {}, from?: number): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
-    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
-    if (!cur) throw new ReviewError(409, `#${pr} has not been fetched yet`);
+    const newest = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
+    if (!newest) throw new ReviewError(409, `#${pr} has not been fetched yet`);
+    const opened = shown.head ? await this.revisionShown(id, pr, shown) : null;
+    if (shown.head && !opened) throw new ReviewError(404, `#${pr} has no ${shown.head.slice(0, 7)} here`, 'revision_not_found');
+    const cur = opened ?? newest;
+    if (mode === 'push') {
+      const was = from ? await this.db.reviewRevision.findFirst({ where: { id: from, stackId: id, pr } }) : null;
+      if (!was) throw new ReviewError(404, `#${pr} has no such revision here`, 'revision_not_found');
+      const d = await sinceReview(s.repoRoot, { base: was.baseSha, head: was.headSha }, { base: cur.baseSha, head: cur.headSha });
+      return { ...d, from: was.headSha, to: cur.headSha };
+    }
     if (mode === 'this') {
       const d = await diff(s.repoRoot, cur.baseSha, cur.headSha);
       return { kind: 'patch', text: d.patch, truncated: d.truncated, from: cur.baseSha, to: cur.headSha };
@@ -1686,19 +1703,46 @@ export class ReviewService {
     return { rerun: runIds };
   }
 
-  /** Mark the current revision reviewed: the checkpoint "since review" diffs from, and a merge gate. */
-  async approve(id: string, pr: number, approved = true, head?: string): Promise<StackView> {
+  /** A layer's revision at the commit a client says it showed (on that base, where it says which; else the latest read of it). */
+  private revisionShown(stackId: string, pr: number, shown: Shown): Promise<ReviewRevision | null> {
+    return this.db.reviewRevision.findFirst({ where: { stackId, pr, headSha: shown.head, ...(shown.base ? { baseSha: shown.base } : {}) }, orderBy: { id: 'desc' } });
+  }
+
+  /** Refuses what was said of another revision than the layer's current one: nobody saw this one. */
+  private async holdToShown(l: ReviewLayer, shown: Shown): Promise<void> {
+    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
+    if (!cur) throw new ReviewError(409, `#${l.pr} has not been fetched yet`);
+    if (cur.headSha !== shown.head || (shown.base && cur.baseSha !== shown.base))
+      throw new ReviewError(409, `#${l.pr} moved on (${cur.headSha.slice(0, 7)}) — refresh and review it first`, 'layer_moved_on', { head: cur.headSha });
+  }
+
+  /**
+   * Mark the current revision reviewed: the checkpoint "since review" diffs from, and a merge gate.
+   * It names the commit you read, and only that one is marked: without a name nobody can say it was.
+   */
+  async approve(id: string, pr: number, approved = true, head?: string, base?: string): Promise<StackView> {
     const l = await this.layer(id, pr);
     if (!l.currentRevId) throw new ReviewError(409, `#${pr} has not been fetched yet`);
-    if (approved && head) {
-      const cur = await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } });
-      if (cur && cur.headSha !== head) {
-        throw new ReviewError(409, `#${pr} moved on (${cur.headSha.slice(0, 7)}) — refresh and review it first`);
-      }
+    if (approved) {
+      if (!head) throw notNamed(pr);
+      await this.holdToShown(l, { head, base });
     }
     await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: approved ? { approved: true, reviewedRevId: l.currentRevId } : { approved: false } });
     await this.refreshState();
     return this.view(id);
+  }
+
+  /**
+   * What you sent words about is the checkpoint a fix is compared with: the revision you were shown,
+   * or the current one for a client that doesn't say. Moving it reviews nothing: a layer marked
+   * reviewed at another change loses the mark.
+   */
+  private async checkpoint(l: ReviewLayer, shown: Shown = {}): Promise<void> {
+    const rev = (shown.head ? await this.revisionShown(l.stackId, l.pr, shown) : null) ?? (l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null);
+    if (!rev) return;
+    const was = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
+    const same = !!was && sameChangeAs(was, rev);
+    await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: l.stackId, pr: l.pr } }, data: { reviewedRevId: rev.id, ...(same ? {} : { approved: false }) } });
   }
 
   /** Marks each layer reviewed at the head named for it, all of them or none: one that has moved on refuses the rest. */
@@ -1707,7 +1751,7 @@ export class ReviewService {
       for (const [pr, head] of heads) {
         const l = await tx.reviewLayer.findUnique({ where: { stackId_pr: { stackId: id, pr } } });
         const cur = l?.currentRevId ? await tx.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
-        if (cur?.headSha !== head) throw new ReviewError(409, `#${pr} moved on${cur ? ` (${cur.headSha.slice(0, 7)})` : ''} — refresh and review it first`);
+        if (cur?.headSha !== head) throw new ReviewError(409, `#${pr} moved on${cur ? ` (${cur.headSha.slice(0, 7)})` : ''} — refresh and review it first`, 'layer_moved_on', cur ? { head: cur.headSha } : undefined);
         await tx.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { approved: true, reviewedRevId: cur.id } });
       }
     });
@@ -1999,6 +2043,8 @@ export class ReviewService {
       postToGitHub?: boolean;
       /** Files uploaded to this host to go with the message (their paths): the agent gets them, GitHub doesn't. */
       attachments?: string[];
+      /** The commit the page showed: what comes back is compared with it. */
+      shown?: Shown;
     },
   ): Promise<{ dispatch: DispatchView; outcome: string; finding?: FindingView; github?: GitHubPost }> {
     const s = await this.stack(id);
@@ -2067,7 +2113,7 @@ export class ReviewService {
     }
     if (sent.queueId) d = await this.db.reviewDispatch.update({ where: { id: d.id }, data: { queueId: sent.queueId } });
     // The revision the findings were written against is the checkpoint the fix is compared with.
-    if (input.kind !== 'merge') await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId ?? l.reviewedRevId } });
+    if (input.kind !== 'merge') await this.checkpoint(l, input.shown);
     if (findingIds.length) {
       // Sent to this layer, they're its to fix: a follow-up from a merged layer moves here.
       await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: findingIds } }, data: { state: 'sent', ownerPr: pr, dispatchId: d.id, stateBy: 'you', stateRevId: l.currentRevId, updatedAt: now() } });
@@ -2094,10 +2140,11 @@ export class ReviewService {
     if (l.state !== 'open') throw new ReviewError(409, `#${pr} is ${l.state}`);
     if (!l.currentRevId || !validSha(l.headSha)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
     // Your verdict is on the head you were shown (`head`), never on one pushed since.
-    if (input.head && input.event !== 'COMMENT' && input.head !== l.headSha) throw new ReviewError(409, `#${pr} moved on (${l.headSha.slice(0, 7)}) — refresh and review it first`);
+    if (input.head && input.event !== 'COMMENT' && input.head !== l.headSha) throw new ReviewError(409, `#${pr} moved on (${l.headSha.slice(0, 7)}) — refresh and review it first`, 'layer_moved_on', { head: l.headSha });
     const viewer = input.event === 'COMMENT' ? null : await ghViewer(s.repoRoot);
     if (viewer && l.author && viewer.toLowerCase() === l.author.toLowerCase())
       throw new ReviewError(409, `GitHub doesn't let you ${input.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request: post it as a comment`);
+    if (input.event === 'APPROVE' && !input.head) throw notNamed(pr);
     if (input.event === 'REQUEST_CHANGES' && !input.findingIds.length && !input.body.trim()) throw new ReviewError(400, 'Say what to change: pick findings or write it');
     const ids = input.findingIds.length ? (await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: input.findingIds } }, select: { id: true } })).map((f) => f.id) : [];
     const github = await this.postFindings(s, l, ids, input.body, input.event);
@@ -2109,7 +2156,7 @@ export class ReviewService {
       const d = await this.db.reviewDispatch.create({ data: { stackId: id, pr, targetUid: '', targetKey: '', kind: 'github', text: input.body.slice(0, 20_000), fromRevId: l.currentRevId, fromHead: l.headSha, state: 'sent', sentAt: now() } });
       dispatchId = d.id;
     }
-    await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
+    await this.checkpoint(l, { head: input.head });
     if (ids.length) await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: ids } }, data: { state: 'sent', ownerPr: pr, dispatchId, stateBy: 'you', stateRevId: l.currentRevId, updatedAt: now() } });
     await this.refreshState();
     return { github, stack: await this.view(id) };
@@ -3012,9 +3059,16 @@ export class ReviewService {
     }
   }
 
-  /** Apply a re-check's verdicts: addressed findings close; the rest go back to open. */
-  async acceptVerdict(id: string, pr: number, overrides: Record<number, 'addressed' | 'open'> = {}): Promise<StackView> {
-    const cur = await this.currentRev(id, pr);
+  /**
+   * Apply a re-check's verdicts: addressed findings close; the rest go back to open. It reviews the
+   * revision they're about too, when you say that's the one you were shown (`shown.head`); any other is
+   * refused. An app that names none (every one before `reviewShownCommit`) settles the findings, and
+   * leaves the revision to be marked reviewed on its own.
+   */
+  async acceptVerdict(id: string, pr: number, overrides: Record<number, 'addressed' | 'open'> = {}, shown: Shown = {}): Promise<StackView> {
+    const l = await this.layer(id, pr);
+    if (shown.head) await this.holdToShown(l, shown);
+    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
     const verdict = verdictOf(cur);
     // A verdict that's there but unreadable decides nothing: every finding would reopen.
     if (cur?.verdictJson && !verdict) throw new ReviewError(409, "the re-check's verdict can't be read; run the re-check again");
@@ -3024,9 +3078,8 @@ export class ReviewService {
       const state = overrides[f.id] ?? (v?.verdict === 'addressed' ? 'addressed' : 'open');
       await this.db.reviewFinding.update({ where: { id: f.id }, data: { state, note: v?.evidence || f.note, stateBy: overrides[f.id] ? 'you' : 'reviewer', stateRevId: cur?.id ?? null, updatedAt: now() } });
     }
-    // Accepting the fixes reviews the new revision.
-    const l = await this.layer(id, pr);
-    await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
+    // Accepting the fixes reviews the new revision, the one named: a sync meanwhile may have read a newer.
+    if (shown.head) await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
     await this.refreshState();
     return this.view(id);
   }

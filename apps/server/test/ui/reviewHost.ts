@@ -147,6 +147,12 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
   };
 }
 
+/** Marks a layer reviewed at the head it's at, as its page does. */
+export async function markReviewed(ah: Ah, stackId: string, pr: number): Promise<number> {
+  const layers = (await http(ah, 'GET', `/api/review/stacks/${stackId}`)).json().layers as { pr: number; current: { headSha: string } | null }[];
+  return (await http(ah, 'POST', `/api/review/stacks/${stackId}/layers/${pr}/approve`, { body: { head: layers.find((l) => l.pr === pr)?.current?.headSha } })).status;
+}
+
 export const shotsDir = (name: string) => {
   const dir = process.env[name];
   if (dir) mkdirSync(dir, { recursive: true });

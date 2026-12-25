@@ -202,6 +202,14 @@ carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no In
 
 A layer merges only at its reviewed head, through GitHub.
 
+What you say of a layer is about the commit you were shown. The page stays on the one you opened,
+its code and its button both; when something is pushed it says so (*New push: +1 −1 · Show*), and *Show*
+goes to it, starting on what the push changed. *Mark reviewed*, *Accept fixes* and an approval posted to
+GitHub name that commit, and the host refuses them for any other. A client that names none can't approve;
+its *Accept fixes* settles the findings and leaves the layer to be marked reviewed. Words sent to the
+agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. On a clean
+rebase, the same change, the page goes along by itself.
+
 *Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
 tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
 rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must

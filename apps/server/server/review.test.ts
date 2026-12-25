@@ -16,6 +16,9 @@ import { GithubLimit, githubLimit, refusalOf, refusedForLimit } from './githubLi
 import { SourceControl } from './scm.ts';
 import { pr, putState, withGh, world } from '../test/reviewWorld.ts';
 
+/** Marks a layer reviewed at the head its page shows, as the page does. */
+const read = async (svc: ReviewService, id: string, pr: number) => svc.approve(id, pr, true, (await svc.view(id, { autoSync: false })).layers.find((l) => l.pr === pr)!.current?.headSha);
+
 async function withFetch(reply: (body: { messages: { role: string; content: string }[]; tools?: unknown[] }) => unknown, fn: () => Promise<void>) {
   const real = globalThis.fetch;
   globalThis.fetch = (async (_url: unknown, init: { body: string }) => {
@@ -191,7 +194,7 @@ test('review: stack from a PR tree, fix loop through the owner, re-review, merge
 
     // Merge in order: #1 first. Merging #2 now is refused.
     await assert.rejects(t.svc.merge(v.id, 2), /Reviewed revision is current|Next in merge order/);
-    v = await t.svc.approve(v.id, 1);
+    v = await read(t.svc, v.id, 1);
     const gates = v.layers.find((l) => l.pr === 1)!.gates;
     assert.ok(gates.every((g) => g.ok), JSON.stringify(gates));
     assert.ok(t.svc.state().alerts.some((a) => a.kind === 'ready' && a.pr === 1));
@@ -203,7 +206,7 @@ test('review: stack from a PR tree, fix loop through the owner, re-review, merge
     assert.match(log, new RegExp(`pr merge 1 --merge --match-head-commit ${t.heads.h1}`));
 
     // A push after the review blocks the merge at GitHub.
-    v = await t.svc.approve(v.id, 4);
+    v = await read(t.svc, v.id, 4);
     await t.setState((s) => {
       s.prs.find((p) => p.number === 4)!.headRefOid = 'f'.repeat(40);
     });
@@ -272,7 +275,7 @@ const changes: { name: string; upTo: number; why: RegExp; change: (t: Awaited<Re
     await t.svc.addLayers(id, [5]);
     await t.svc.update(id, { order: [1, 5, 2, 3] });
     await t.svc.sync(id, true);
-    await t.svc.approve(id, 5);
+    await read(t.svc, id, 5);
   } },
   { name: 'reordered', upTo: 3, why: /its order is #1, #2, #4, #3 now$/, change: (t, id) => t.svc.update(id, { order: [1, 2, 4, 3] }) },
   { name: 'merged meanwhile', upTo: 4, why: /#1 is merged now$/, change: (t) => t.setState((s) => void (s.prs.find((p) => p.number === 1)!.state = 'MERGED')) },
@@ -287,7 +290,7 @@ for (const c of changes) for (const markReviewed of [true, false])
       assert.deepEqual(v.layers.map((l) => l.pr), [1, 4, 2, 3]);
       const plan = listed(v, c.upTo);
       // What wasn't in the list is reviewed either way, as when another client reviewed it: no gate holds it back.
-      for (const l of v.layers) if (!markReviewed || !plan.some((x) => x.pr === l.pr)) await t.svc.approve(id, l.pr);
+      for (const l of v.layers) if (!markReviewed || !plan.some((x) => x.pr === l.pr)) await read(t.svc, id, l.pr);
       await c.change(t, id);
       const marked = async () => (await t.svc.view(id, { autoSync: false })).layers.map((l) => [l.pr, l.approved]);
       const before = await marked();
@@ -310,7 +313,7 @@ test('review: a merge that names only heads never lands a layer it did not name;
     await t.svc.sync(id);
     const v = await t.svc.view(id);
     const heads = Object.fromEntries(listed(v, 4).map((x) => [x.pr, x.head]));
-    await t.svc.approve(id, 2);
+    await read(t.svc, id, 2);
     await t.svc.update(id, { order: [1, 2, 4, 3] });
     for (const markReviewed of [true, false]) await assert.rejects(t.svc.mergeStack(id, { markReviewed, upTo: 4, heads }), changed(/#2 would land too, and wasn't in what you confirmed$/));
     assert.deepEqual((await t.svc.view(id)).layers.filter((l) => l.approved).map((l) => l.pr), [2]);
@@ -328,7 +331,7 @@ async function stackedMerge(at: (t: Awaited<ReturnType<typeof setup>>, id: strin
     await t.svc.sync(id, true);
     const v = await t.svc.view(id);
     assert.deepEqual(v.layers.map((l) => [l.pr, l.ghStack]), [[1, 7], [4, null], [2, 7], [3, 7]]);
-    for (const l of v.layers) await t.svc.approve(id, l.pr);
+    for (const l of v.layers) await read(t.svc, id, l.pr);
     const [merge, view] = [t.svc.merge.bind(t.svc), t.svc.view.bind(t.svc)];
     t.svc.merge = async (i, n, opts) => {
       if (n !== 3) return merge(i, n, opts);
@@ -358,7 +361,7 @@ const slipIn = async (t: Awaited<ReturnType<typeof setup>>, id: string | null) =
   if (!id) return;
   await t.svc.sync(id, true);
   if (!(await t.svc.view(id)).layers.some((l) => l.pr === 5)) await t.svc.addLayers(id, [5]);
-  await t.svc.approve(id, 5);
+  await read(t.svc, id, 5);
 };
 
 test('review: a layer put under the next step while the stack merges stops it there, with what landed said', async () => {
@@ -385,7 +388,7 @@ test("review: one layer's merge lands only what its confirmation named, the ones
     const { id } = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(id, true);
     const v = await t.svc.view(id);
-    for (const l of v.layers) await t.svc.approve(id, l.pr);
+    for (const l of v.layers) await read(t.svc, id, l.pr);
     const head = (n: number) => ({ pr: n, head: v.layers.find((l) => l.pr === n)!.current!.headSha });
     await assert.rejects(t.svc.merge(id, 3, { outOfOrder: true, plan: [head(1), head(3)] }), changed(/#2 would land too$/));
     assert.deepEqual(landed(await readFile(`${t.w.stateFile}.log`, 'utf8')), []);
@@ -763,7 +766,7 @@ test('review: a PR no agent here is fixing gets its review on GitHub: changes re
     assert.equal(back.status, 'rereview');
 
     // An approval, on someone else's PR: posted as APPROVE and reviewed here too.
-    const ok = await t.svc.reviewOnGitHub(v.id, 2, { event: 'APPROVE', body: '', findingIds: [] });
+    const ok = await t.svc.reviewOnGitHub(v.id, 2, { event: 'APPROVE', body: '', findingIds: [], head: h });
     assert.equal(ok.github.posted, true);
     assert.equal(JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews.at(-1).event, 'APPROVE');
     assert.equal(ok.stack.layers.find((l) => l.pr === 2)!.status, 'approved');
@@ -1072,8 +1075,8 @@ test('review: a GitHub stack merges through GitHub, with the layers under it, an
     assert.equal(v.layers.find((l) => l.pr === 3)!.needs, '', 'restacked');
 
     // Merge #2 ahead of #4: GitHub lands #1 with it, one request, at #2's reviewed head.
-    await t.svc.approve(v.id, 1);
-    v = await t.svc.approve(v.id, 2);
+    await read(t.svc, v.id, 1);
+    v = await read(t.svc, v.id, 2);
     const l2 = v.layers.find((l) => l.pr === 2)!;
     assert.ok(l2.gates.find((g) => g.key === 'below')!.ok, JSON.stringify(l2.gates));
     assert.deepEqual(l2.gates.filter((g) => !g.ok).map((g) => g.key), ['order']);
@@ -1096,8 +1099,8 @@ test('review: a GitHub stack merges through GitHub, with the layers under it, an
     await t.setState((s) => {
       (s as Record<string, unknown>).mergeMode = 'enqueue';
     });
-    await t.svc.approve(v.id, 4);
-    v = await t.svc.approve(v.id, 3);
+    await read(t.svc, v.id, 4);
+    v = await read(t.svc, v.id, 3);
     const q = await t.svc.merge(v.id, 3, { outOfOrder: true });
     assert.equal(q.waiting, 'queue');
     v = await t.svc.view(v.id);
@@ -1143,7 +1146,7 @@ test('review: a repo without GitHub stacks merges the classic way', async () => 
   await withGh(t.w, async () => {
     let v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id, true);
-    v = await t.svc.approve(v.id, 1);
+    v = await read(t.svc, v.id, 1);
     assert.ok(v.layers.every((l) => l.ghStack === null));
     const r = await t.svc.merge(v.id, 1);
     assert.deepEqual(r.merged, [1]);
@@ -1162,7 +1165,7 @@ test('review: a stack merge GitHub is still running is watched until it lands or
     svc.mergeWait = 0;
     let v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id, true);
-    await t.svc.approve(v.id, 1);
+    await read(t.svc, v.id, 1);
     const r = await t.svc.merge(v.id, 1);
     assert.equal(r.waiting, 'github');
     v = await t.svc.view(v.id);
@@ -1183,9 +1186,9 @@ test('review: a stack merge GitHub is still running is watched until it lands or
     await t.setState((s) => {
       Object.assign(s, { slow: true });
     });
-    await t.svc.approve(v.id, 4);
+    await read(t.svc, v.id, 4);
     await t.svc.merge(v.id, 4).catch(() => {});
-    v = await t.svc.approve(v.id, 2);
+    v = await read(t.svc, v.id, 2);
     assert.equal((await t.svc.merge(v.id, 2, { outOfOrder: true })).waiting, 'github');
     await t.setState((s) => {
       Object.assign(s, { slow: false, mergeMode: 'fail' });
@@ -1212,7 +1215,7 @@ test("review: a stack merge that runs is never called failed because its status 
     const says = async (pr = 1) => (await one(pr)).gates.find((g) => g.key === 'mergeable')?.detail;
     const failures = () => t.alerts.filter((a) => /didn't merge/.test(a));
     const set = (x: object) => t.setState((s) => void Object.assign(s, x));
-    await t.svc.approve(id, 1);
+    await read(t.svc, id, 1);
     assert.equal((await t.svc.merge(id, 1)).waiting, 'github');
 
     // One read fails, then two in a row: nothing is said, it is asked again.
@@ -1248,7 +1251,7 @@ test("review: a stack merge that runs is never called failed because its status 
 
     // Landed, and only the pull request itself says so: that's read too, and the watch is over.
     await set({ slow: true });
-    await t.svc.approve(id, 2);
+    await read(t.svc, id, 2);
     assert.equal((await t.svc.merge(id, 2, { outOfOrder: true })).waiting, 'github');
     await t.setState((s) => {
       Object.assign(s, { statusDown: 1000 });
@@ -1270,12 +1273,12 @@ test("review: a stack merge whose status can't be read while you wait is still r
     const svc = t.svc as unknown as { mergeWait: number; watch(): Promise<void> };
     const id = (await t.svc.create(t.w.local, { pr: 1 })).id;
     await t.svc.sync(id, true);
-    await t.svc.approve(id, 1);
+    await read(t.svc, id, 1);
     // One failed read on the way: it lands all the same.
     assert.deepEqual((await t.svc.merge(id, 1)).merged, [1]);
     // GitHub doesn't answer at all: you aren't kept waiting, nor told it failed.
     await t.setState((s) => void Object.assign(s, { statusDown: 1000 }));
-    await t.svc.approve(id, 2);
+    await read(t.svc, id, 2);
     const r = await t.svc.merge(id, 2, { outOfOrder: true });
     assert.deepEqual([r.merged, r.waiting], [[], 'github']);
     const l = async () => (await t.svc.view(id, { autoSync: false })).layers.find((x) => x.pr === 2)!;
@@ -1446,7 +1449,7 @@ test("review: a session sees the stack it's building, from gh stack or its PRs, 
     // Started from the panel: the session made it.
     const v = await t.svc.create(t.w.local, s.start as { prs: number[] }, undefined, 'u-agent');
     assert.equal(v.origin?.uid, 'u-agent');
-    await t.svc.approve(v.id, 1).catch(() => {});
+    await read(t.svc, v.id, 1).catch(() => {});
     s = await t.svc.sessionStack('u-agent');
     assert.deepEqual(s.review, { id: v.id, title: 'PR 1' });
     assert.equal(s.start, null);
@@ -2297,7 +2300,7 @@ test('review: refused for GitHub\'s rate limit, nothing reads GitHub again until
       await t.setState((s) => {
         (s as Record<string, unknown>).limited = false;
       });
-      await t.svc.approve(v.id, 1);
+      await read(t.svc, v.id, 1);
       const merged = await t.svc.merge(v.id, 1);
       assert.deepEqual(merged.merged, [1]);
       assert.match(calls().slice(asked).join('\n'), new RegExp(`pr merge 1 --merge --match-head-commit ${t.heads.h1}`));

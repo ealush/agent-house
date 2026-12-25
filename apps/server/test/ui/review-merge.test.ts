@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { pr, world } from '../reviewWorld.ts';
+import { markReviewed } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -205,7 +206,7 @@ for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', 
     await dialog.getByRole('button', { name: 'Merging…' }).waitFor();
     // The page has the marked stack once it asked for it and got it.
     const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(api) && r.ok());
-    assert.equal((await http(ah, 'POST', `${api}/layers/2/approve`, { body: {} })).status, 200);
+    assert.equal(await markReviewed(ah, stackId, 2), 200);
     await (await reread).finished();
     await page.waitForTimeout(500);
     try {
@@ -292,7 +293,7 @@ test('another client puts a pull request into the stack while the merge dialog i
   const api = `/api/review/stacks/${stackId}`;
   assert.equal((await http(ah, 'POST', `${api}/sync`, { body: {} })).status, 200);
   assert.equal((await http(ah, 'PATCH', api, { body: { order: [1, 2, 5, 3] } })).status, 200);
-  assert.equal((await http(ah, 'POST', `${api}/layers/5/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(ah, stackId, 5), 200);
   const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`${api}/merge`));
   await dialog.getByRole('button', { name: /^Mark reviewed & merge all 2/ }).click();
   assert.deepEqual((await sent).postDataJSON().plan.map((x: { pr: number; head: string }) => [x.pr, x.head.length]), [[2, 40], [3, 40]], 'it sends what it listed');
@@ -331,7 +332,7 @@ test('the tick names what it marks, also once the next layer is reviewed and the
   assert.equal(await words(), 'Mark #2 reviewed at the version shown, and merge it');
   // The merge marks #2, then GitHub refuses it: #2 is reviewed, #3 isn't, and "Just #2" was the choice.
   await page.route(`**${api}/merge`, async (r) => {
-    assert.equal((await http(ah, 'POST', `${api}/layers/2/approve`, { body: {} })).status, 200);
+    assert.equal(await markReviewed(ah, stackId, 2), 200);
     await r.fulfill({ json: { merged: [], restack: [], waiting: null, stopped: { pr: 2, why: 'GitHub says a check is required.' }, next: 2 } });
   });
   await press(/^Mark reviewed & merge #2/);

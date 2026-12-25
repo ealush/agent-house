@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
-import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { attachKey, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
@@ -29,7 +29,7 @@ import { toast } from '../toast.tsx';
 import { MOD } from '../shortcuts.tsx';
 import { returnKey } from '../shortcuts.ts';
 
-type Mode = 'this' | 'since' | 'cumulative';
+type Mode = 'this' | 'since' | 'cumulative' | 'push';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
 /** Under a layer's context on a desktop: what it changes, what was said on it, what happened to it. */
 type View = 'changes' | 'talk' | 'history' | 'architecture';
@@ -79,14 +79,32 @@ function Seg<T extends string>({ value, options, onChange, label, flat = false }
 }
 
 const SCOPES: [Mode, string][] = [['since', 'Since review'], ['this', 'This PR'], ['cumulative', 'From trunk']];
+/** What the diff can show; the push you asked to see is one of them until you leave the layer. */
+const scopesOf = (pushed: boolean): [Mode, string][] => (pushed ? [['push', 'New push'], ...SCOPES] : SCOPES);
 
-/** What the diff is against: one button that says it, and the three to pick from. */
-function ScopePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
+/**
+ * The layer as it was at the commit you opened. A push while you read changes none of it, neither the
+ * code nor what the button does, until you ask for it (`show`): `newer` is the layer as it is now. A
+ * clean rebase is the same change to the character (the host's word: one patch id), so it's followed.
+ */
+function useOpened(now: Layer): { layer: Layer; newer: Layer | null; show: () => void } {
+  const [opened, setOpened] = useState(now);
+  const follows = opened.pr !== now.pr || opened.state !== now.state || !opened.current || !now.current || opened.current.id === now.current.id || opened.current.patchId === now.current.patchId;
+  if (follows && opened !== now) setOpened(now);
+  if (follows) return { layer: now, newer: null, show: () => {} };
+  const { current, reviewed, status, gates, checks, samePatch, rebased, headSha } = opened;
+  // What you do yourself still shows: a review taken back, words sent since.
+  const mine = { approved: opened.approved && now.approved, dispatch: opened.dispatch?.id === now.dispatch?.id ? opened.dispatch : now.dispatch };
+  return { layer: { ...now, current, reviewed, status, gates, checks, samePatch, rebased, headSha, ...mine }, newer: now, show: () => setOpened(now) };
+}
+
+/** What the diff is against: one button that says it, and the others to pick from. */
+function ScopePicker({ value, scopes, onChange }: { value: Mode; scopes: [Mode, string][]; onChange: (m: Mode) => void }) {
   return (
     <Popover
       label={
         <>
-          {SCOPES.find(([m]) => m === value)?.[1]} <Icon name="chevron-down" size={12} />
+          {scopes.find(([m]) => m === value)?.[1]} <Icon name="chevron-down" size={12} />
         </>
       }
       className="btn small scope-btn"
@@ -97,7 +115,7 @@ function ScopePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => 
     >
       {(close) => (
         <div className="review-menu">
-          {SCOPES.map(([m, text]) => (
+          {scopes.map(([m, text]) => (
             <button key={m} role="menuitemradio" aria-checked={m === value} onClick={() => (close(), onChange(m))}>
               {text}
               {m === value && <Icon name="check" size={14} />}
@@ -264,7 +282,7 @@ export function LayerView({
   client,
   api,
   stack,
-  layer,
+  layer: now,
   findings,
   findingsRead,
   onRetryFindings,
@@ -312,6 +330,7 @@ export function LayerView({
   /** Bring something to the reviewer's conversation, with the start of a question. */
   onDiscuss: (a: Attachment, note?: string) => void;
 }) {
+  const { layer, newer, show } = useOpened(now);
   const [mode, setMode] = useState<Mode>(layer.status === 'rereview' && layer.reviewed ? 'since' : 'this');
   // Kept with what it's the diff of: moving to another layer (or mode, or revision) shows it
   // loading, never the last one's diff under the new one's name and line actions.
@@ -376,6 +395,26 @@ export function LayerView({
   const [since, setSince] = useState<{ pr: number; lines: number; files: number } | null>(null);
   const label = layer.role || `#${layer.pr}`;
   const rev = layer.current;
+  // What was pushed since, counted for the line that says so; and the revision you came from when you asked to see it.
+  const [ahead, setAhead] = useState<{ id: number; text: string } | null>(null);
+  const [cameFrom, setCameFrom] = useState<{ pr: number; id: number } | null>(null);
+  const from = cameFrom?.pr === layer.pr ? cameFrom.id : null;
+  useEffect(() => {
+    if (!newer?.current || !rev) return;
+    const id = newer.current.id;
+    let live = true;
+    api.diff(stack.id, layer.pr, 'push', newer.current, rev.id).then(
+      (d) => {
+        const lines = d.text.split('\n');
+        const n = (sign: string) => lines.filter((x) => x.startsWith(sign) && !/^(\+\+\+|---) /.test(x)).length;
+        if (live) setAhead({ id, text: d.kind === 'range' ? 'rebased, with changes' : `+${n('+')} −${n('-')}` });
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [newer?.current?.id, rev?.id]);
   const linkedSession = stack.owner ?? stack.origin;
   const sessionDisplay = linkedSession?.title ?? (linkedSession?.agent ? look(linkedSession.agent).name : null);
 
@@ -449,8 +488,8 @@ export function LayerView({
 
   // A phone's code scrolls sideways in its file: wrapped, six lines take eight and lose their indentation.
   const [wrapLines, setWrapLines] = stored<'on' | 'off'>(narrow ? 'ah.review.wrap.phone' : 'ah.review.wrap', narrow ? 'off' : 'on');
-  const diffMode = mode === 'since' && !layer.reviewed ? 'this' : mode;
-  const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
+  const diffMode = (mode === 'since' && !layer.reviewed) || (mode === 'push' && !from) ? 'this' : mode;
+  const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}:${diffMode === 'push' ? from : ''}`;
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
   const diffError = loaded?.key === diffKey && 'error' in loaded ? loaded.error : null;
   const image = useCallback((src: string) => api.imageUrl(stack.id, src), [api, stack.id]);
@@ -462,7 +501,7 @@ export function LayerView({
     let live = true;
     setDiffLoading(true);
     const m = diffMode;
-    api.diff(stack.id, layer.pr, m).then(
+    api.diff(stack.id, layer.pr, m, rev, m === 'push' && from ? from : undefined).then(
       (d) => {
         if (!live) return;
         setDiff({ key: diffKey, diff: d });
@@ -541,10 +580,15 @@ export function LayerView({
     }
   };
 
+  /** Refused for a push the page hadn't heard of: it reads the stack again, to say there is one. */
+  const moved = (e: unknown): never => {
+    onStack();
+    throw e;
+  };
   const approve = (on: boolean) =>
     run(
       async () => {
-        onStack(await api.approve(stack.id, layer.pr, on, rev?.headSha));
+        onStack(await api.approve(stack.id, layer.pr, on, rev).catch(moved));
         toast(on ? `Marked ${label} reviewed` : 'Review withdrawn');
       },
       "Couldn't update review state",
@@ -553,7 +597,7 @@ export function LayerView({
   const accept = () =>
     run(
       async () => {
-        onStack(await api.accept(stack.id, layer.pr));
+        onStack(await api.accept(stack.id, layer.pr, rev).catch(moved));
         onFindings();
         toast('Fixes accepted');
       },
@@ -659,6 +703,7 @@ export function LayerView({
     }
     try {
       const out = await api.dispatch(stack.id, layer.pr, {
+        ...shownAt(rev),
         findingIds: [],
         comment: { title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd },
       });
@@ -843,7 +888,7 @@ export function LayerView({
       {narrow && tab === 'diff' && (
         <>
           <h3 className="section-label">What the diff shows</h3>
-          {SCOPES.map(([m, text]) => (
+          {scopesOf(!!from).map(([m, text]) => (
             <button key={m} role="menuitemradio" aria-checked={m === mode} onClick={() => (close(), setMode(m))}>
               {text}
               {m === mode && <Icon name="check" size={14} />}
@@ -972,7 +1017,21 @@ export function LayerView({
   const away = layer.dispatch?.state === 'sent' || layer.dispatch?.state === 'working';
   const pushed = narrow && layer.state === 'open' && layer.status === 'rereview' && !away && !layer.current?.verdict;
   const cameBack = pushed && tab === 'diff';
+  const showPush = () => {
+    if (!rev) return;
+    setCameFrom({ pr: layer.pr, id: rev.id });
+    setMode('push');
+    setView('changes');
+    setTab('diff');
+    show();
+  };
+  const newPush = newer && (
+    <button type="button" className="glance-pill clickable came-back new-push" onClick={showPush} title="The page stays on the commit you opened until you ask for this one">
+      New push{ahead?.id === newer.current?.id ? `: ${ahead?.text}` : ''} · Show
+    </button>
+  );
   const says = [
+    narrow && newPush,
     cameBack && (
       <span key="came-back" className="glance-pill came-back">
         {since?.pr === layer.pr ? plural(since.lines, 'line') : 'Changed'} since your review
@@ -1323,7 +1382,7 @@ export function LayerView({
     </section>
   );
 
-  const scopes = <ScopePicker value={mode} onChange={setMode} />;
+  const scopes = <ScopePicker value={diffMode} scopes={scopesOf(!!from)} onChange={setMode} />;
   const patch = (
     <>
       {diffError ? (
@@ -1332,11 +1391,13 @@ export function LayerView({
         <p className="panel-msg">Loading diff…</p>
       ) : diff.kind === 'range' ? (
         <>
-          <p className="hint range-note">Rebased since your review: git range-diff pairs the old and new commits and shows how each one's patch changed.</p>
+          <p className="hint range-note">Rebased {mode === 'push' ? 'in this push' : 'since your review'}: git range-diff pairs the old and new commits and shows how each one's patch changed.</p>
           <pre className="range-diff">{diff.text || 'No changes.'}</pre>
         </>
       ) : mode === 'since' && !layer.reviewed ? (
         <p className="panel-msg">You haven't reviewed this layer yet, so there's no earlier review to compare with.</p>
+      ) : mode === 'push' && !diff.text ? (
+        <p className="panel-msg">No line of the code changed in this push, only what it's compared with.</p>
       ) : mode === 'since' && !diff.text ? (
         <p className="panel-msg">Nothing changed since your review.</p>
       ) : (
@@ -1369,7 +1430,7 @@ export function LayerView({
   const phoneDiff = narrow && (
     <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${wrapLines === 'off' ? ' no-wrap' : ''}`}>
       {((mode !== 'this' && !(cameBack && mode === 'since')) || diff?.truncated) && (
-        <p className="hint phone-scope">{[mode !== 'this' && !(cameBack && mode === 'since') && SCOPES.find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
+        <p className="hint phone-scope">{[mode !== 'this' && !(cameBack && mode === 'since') && scopesOf(true).find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
       )}
       {patch}
     </div>
@@ -1496,6 +1557,7 @@ export function LayerView({
             ]}
           />
           <span className="spacer" />
+          {newPush}
           {view === 'changes' && (
             <>
               {diff?.truncated && <span className="hint">First 400 KB</span>}
