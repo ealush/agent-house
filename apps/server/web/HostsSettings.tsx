@@ -12,6 +12,7 @@ import { CHECK_THERE, joinCommand, osName, sessionsOn } from './machines.ts';
 import { copyText } from './selection.ts';
 import { SheetBar } from './sheet.tsx';
 import { Loading, RoomWait, useRoom } from './states.tsx';
+import { useBriefly } from './useBriefly.ts';
 
 /** What GET /api/hosts leaves out for the ah itself, which never introduced itself to anyone. */
 type Here = { version: string | null; roots: string[] };
@@ -261,7 +262,7 @@ function AddMachine({ hosts, onClose }: { hosts: HouseHost[] | null; onClose: ()
   const [code, setCode] = useState<{ code: string; until: number } | null>(null);
   const [spent, setSpent] = useState(false);
   const [left, setLeft] = useState(0);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [copied, setCopied] = useBriefly<string>(2000);
   const [error, setError] = useState<string | null>(null);
   const before = useRef<Set<string> | null>(null);
   if (!before.current && hosts) before.current = new Set(hosts.map((h) => h.id));
@@ -329,12 +330,8 @@ function AddMachine({ hosts, onClose }: { hosts: HouseHost[] | null; onClose: ()
               <div className="actions">
                 <button
                   className="btn"
-                  onClick={() =>
-                    void copyText(joinCommand(address ?? '', code.code)).then((ok) => {
-                      setCopied(ok ? 'Copied' : "Couldn't copy");
-                      setTimeout(() => setCopied(null), 2000);
-                    })
-                  }
+                  data-room="Copied"
+                  onClick={() => void copyText(joinCommand(address ?? '', code.code)).then((ok) => setCopied(ok ? 'Copied' : "Couldn't copy"))}
                 >
                   {copied ?? 'Copy'}
                 </button>

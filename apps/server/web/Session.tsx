@@ -60,6 +60,7 @@ import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';
 import { runCommand } from './shortcuts.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
+import { useBriefly } from './useBriefly.ts';
 import { Glide } from './Glide.tsx';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
@@ -1460,7 +1461,7 @@ function CaptureDialog({ text, onClose }: { text: string; onClose: () => void })
   const ref = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const pre = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useBriefly<true>(2000);
   useEffect(() => {
     ref.current?.showModal();
     pre.current?.scrollTo(0, pre.current.scrollHeight);
@@ -1472,6 +1473,7 @@ function CaptureDialog({ text, onClose }: { text: string; onClose: () => void })
         <h2>Scrollback</h2>
         <button
           className="btn small"
+          data-room="Copy all"
           onClick={() =>
             navigator.clipboard
               ?.writeText(text.trimEnd())
