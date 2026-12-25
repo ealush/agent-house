@@ -68,3 +68,20 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     assert.deepEqual(errors, []);
     await ctx.close();
   });
+
+test('desktop: an older host that cuts its answer and names no files: it says only the start is here', { skip, timeout: 120_000 }, async () => {
+  await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/3/approve`, { body: { approved: false } });
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, 'review');
+  await page.route('**/layers/3/diff?*', async (route) => {
+    const res = await route.fetch();
+    const { files, ...older } = await res.json();
+    assert.ok(files.length === 3 && older.truncated);
+    await route.fulfill({ response: res, json: older });
+  });
+  await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}/3`);
+  await page.getByText('First 400 KB', { exact: true }).waitFor({ timeout: 20_000 });
+  // Nothing here can bring the rest from such a host, so the button stays.
+  await page.getByRole('button', { name: 'Mark reviewed', exact: true }).waitFor({ timeout: 10_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
