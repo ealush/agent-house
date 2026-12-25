@@ -58,7 +58,7 @@
 .gui .jump-mark {
   --peak: 0.16;
   position: relative;
-  border-radius: var(--corner-tile);
+  border-radius: var(--corner-block);
   background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
   animation: jump-mark var(--dur-mark) var(--ease-settle) both;
 }

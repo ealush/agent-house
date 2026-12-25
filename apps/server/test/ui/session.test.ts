@@ -277,13 +277,15 @@ test('desktop: a rail jump lights the message in the accent, in two beats; a sea
     const look = await lit.evaluate((el) => {
       const a = el.getAnimations().map((x) => (x as CSSAnimation).animationName);
       const bar = getComputedStyle(el, '::before');
-      return { a, bg: getComputedStyle(el).backgroundColor, bar: bar.content !== 'none' && bar.width };
+      return { a, bg: getComputedStyle(el).backgroundColor, bar: bar.content !== 'none' && bar.width, corner: getComputedStyle(el).borderRadius };
     });
     if (motion === 'reduce') {
       assert.deepEqual(look.a, [], 'nothing moves');
       assert.notEqual(look.bg, 'rgba(0, 0, 0, 0)', 'a still wash');
     } else assert.ok(look.a.some((n) => /jump-mark/.test(n)), `two beats: ${look.a}`);
     assert.ok(look.bar, 'a bar at its leading edge');
+    // A share of its size would make a tall reply an oval, off its own words.
+    assert.equal(look.corner, '12px', 'the same corner on a message of any height');
     assert.doesNotMatch(look.bg, /245, 181, 68/, 'not the old amber');
     await lit.waitFor({ state: 'detached', timeout: 5000 });
     // A link to a message (the app's Copy Link: #<session>?m=<seq>), as a search result, lights deeper.
