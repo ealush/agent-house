@@ -2549,7 +2549,6 @@ struct SearchResults: View {
                 }
                 if found.isEmpty && live.isEmpty && past.isEmpty && notes.isEmpty && response.enabled && !model.searching {
                     EmptyState(symbol: "magnifyingglass", title: "No Results", message: "No session is called “\(typed)”, and nothing said it. Try fewer or different words.")
-                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -2562,7 +2561,6 @@ struct SearchResults: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 24).listRowBackground(Color.clear)
                 } else if scene.hub?.unreached == true {
                     NotConnected()
-                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 } else if !model.statuses.isEmpty || model.query.from != nil || model.query.host != nil {
@@ -2572,12 +2570,10 @@ struct SearchResults: View {
                         model.query.from = nil
                         model.query.host = nil
                     }))
-                    .frame(maxWidth: MacCheck.on ? .infinity : nil)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 } else {
                     EmptyState(symbol: "text.magnifyingglass", title: "Nothing to Search Yet", message: "Sessions you start, past conversations and what was said in them, on every host, are found here.")
-                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
