@@ -126,13 +126,14 @@ test('a search that found nothing says which machine was not searched, or that i
   await page.route((u) => u.pathname === '/api/search/all', (route) => route.fulfill(answer));
   const box = page.getByRole('searchbox').or(page.locator('input[type="search"]')).first();
   await box.fill('no such words anywhere');
-  await page.getByText('No matches.').waitFor();
-  assert.equal(await page.getByText('harbour: unreachable; its results are missing.').isVisible(), true);
+  const none = page.locator('.empty-state');
+  await none.waitFor();
+  assert.deepEqual((await none.innerText()).split(/\n+/), ['No matches on the machines searched.', 'harbour: unreachable; its results are missing.']);
   await shot(page, 'search');
   answer = { status: 500, json: { error: 'the index is locked' } };
   await box.fill('no such words at all');
   await page.locator('.read-failed', { hasText: "Couldn't search the conversations." }).waitFor();
-  assert.equal(await page.getByText('No matches.').count(), 0);
+  assert.equal(await page.getByText(/^No matches/).count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
