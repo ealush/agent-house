@@ -240,6 +240,7 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur-1: 120ms; /* state changes */
   --dur-2: 200ms; /* arrivals */
+  --dur-go: 200ms; /* what takes you somewhere: the command palette and its levels, Search or jump, a page, the side panel; quicker on a computer, below */
   --dur-resolve: 140ms; /* the working ring closing into the finished dot */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   /* the browser's own curves, by what they are for: a color or an opacity changing in place,
@@ -592,6 +593,15 @@
     --control: 44px;
     --row: 60px;
     --answer: 48px;
+  }
+}
+
+/* On a computer (a mouse or a trackpad, and room) what takes you somewhere is there at once, or nearly:
+   all of it in this one time, a page's change from the old one to the new too (styles.css). A phone
+   and an iPad keep theirs. motion.ts has it for script (GO_MS, onComputer). */
+@media (pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  :root {
+    --dur-go: 90ms;
   }
 }
 

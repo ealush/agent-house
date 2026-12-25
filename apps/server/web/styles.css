@@ -10836,6 +10836,34 @@ li:first-child > .palette-section {
   animation-name: vt-in-left;
 }
 
+/* On a computer the whole change takes --dur-go, with the same parts as above (80, 50 and 200 ms of 250):
+   the new view starts before the old one has gone, so there's no empty moment between them. */
+@media (pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  /* The browser's own, round both pictures: the change is over with the last of them. */
+  ::view-transition-group(*) {
+    animation-duration: var(--dur-go);
+  }
+
+  ::view-transition-old(ah-main),
+  :root[data-vt]::view-transition-old(ah-main) {
+    animation-duration: calc(var(--dur-go) * 0.32);
+  }
+
+  ::view-transition-new(ah-main),
+  :root[data-vt]::view-transition-new(ah-main) {
+    animation-duration: calc(var(--dur-go) * 0.8);
+    animation-delay: calc(var(--dur-go) * 0.2);
+  }
+
+  :root[data-vt='next']::view-transition-old(ah-main),
+  :root[data-vt='next']::view-transition-new(ah-main),
+  :root[data-vt='prev']::view-transition-old(ah-main),
+  :root[data-vt='prev']::view-transition-new(ah-main) {
+    animation-duration: var(--dur-go);
+    animation-delay: var(--dur-none);
+  }
+}
+
 @keyframes vt-out-left {
   to {
     opacity: 0;
@@ -11480,11 +11508,11 @@ select:not([multiple]) {
   pointer-events: none;
   opacity: 0;
   transition:
-    transform var(--dur-2) var(--ease),
-    width var(--dur-2) var(--ease),
-    height var(--dur-2) var(--ease),
+    transform var(--dur-glide, var(--dur-2)) var(--ease),
+    width var(--dur-glide, var(--dur-2)) var(--ease),
+    height var(--dur-glide, var(--dur-2)) var(--ease),
     filter var(--dur-1),
-    opacity var(--dur-1);
+    opacity var(--dur-seen, var(--dur-1));
 }
 
 .glide.shown {
@@ -11492,7 +11520,16 @@ select:not([multiple]) {
 }
 
 .glide.placing {
-  transition: opacity var(--dur-1);
+  transition: opacity var(--dur-seen, var(--dur-1));
+}
+
+/* In the sidebar it's part of the page's change, and takes no longer: to another row, or out of one list and into the next. */
+.sidebar .glide {
+  --dur-seen: min(var(--dur-1), var(--dur-go));
+}
+
+.sidebar .glide.going {
+  --dur-glide: var(--dur-go);
 }
 
 .glide.still {
@@ -11536,6 +11573,11 @@ select:not([multiple]) {
 .glides > button,
 .glides .side-session {
   transition: color var(--dur-2) var(--ease);
+}
+
+.sidebar .glides > button,
+.sidebar .glides .side-session {
+  transition-duration: var(--dur-go);
 }
 
 /* The site theme's active row: a pink wash, and the brand bar for the session on screen. */
@@ -11590,13 +11632,21 @@ select:not([multiple]) {
   }
 }
 
+/* The palette and Search or jump come as quickly as the palette's levels (and go: sheet.tsx). A phone's is a sheet, with a sheet's time. */
+@media (pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .switcher[open],
+  .switcher[open]::backdrop {
+    animation-duration: var(--dur-go);
+  }
+}
+
 /* Command palette levels (shortcuts.tsx): deeper slides in from the right, back from the left. */
 .palette-tree ul.drill-in {
-  animation: drill-in var(--dur-2) var(--ease);
+  animation: drill-in var(--dur-go) var(--ease);
 }
 
 .palette-tree ul.drill-out {
-  animation: drill-out var(--dur-2) var(--ease);
+  animation: drill-out var(--dur-go) var(--ease);
 }
 
 @keyframes drill-in {
@@ -11616,7 +11666,7 @@ select:not([multiple]) {
 /* The session's side panel slides out from the edge it lives on. */
 @media (prefers-reduced-motion: no-preference) {
   .side-panel.arrive {
-    animation: panel-in var(--dur-2) var(--ease);
+    animation: panel-in var(--dur-go) var(--ease);
   }
 }
 

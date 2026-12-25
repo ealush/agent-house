@@ -72,6 +72,10 @@ export const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 /** An iPhone sheet's curve: what slides in and out from an edge (a sheet, a pushed view, a row's actions). */
 export const EASE_SHEET = 'cubic-bezier(0.32, 0.72, 0, 1)';
 export const DUR = { quick: 120, fade: 150, move: 200, tile: 240 } as const;
+/** What takes you somewhere on a computer, there and back (tokens.css --dur-go, held to it by motion.test.ts). */
+export const GO_MS = 90;
+export const COMPUTER = '(pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: no-preference)';
+export const onComputer = () => typeof matchMedia === 'function' && matchMedia(COMPUTER).matches;
 /**
  * The iOS keyboard's own motion (iOS 27, measured in Simulator Safari), for what rides it (keyboardRide.ts):
  * up, an ease-out-cubic of ~200 ms; down it starts slowly, and Safari's bar comes back under the box.

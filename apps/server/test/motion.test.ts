@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { spring, SPRINGS, transition } from '../web/motion.ts';
+import { COMPUTER, GO_MS, spring, SPRINGS, transition } from '../web/motion.ts';
 import { crossing, detent, Drag, project } from '../web/gesture.ts';
 
 const values = (easing: string) => easing.slice('linear('.length, -1).split(',').map(Number);
@@ -32,6 +32,16 @@ test("a spring let go at a finger's speed is already moving, and further along e
   assert.ok(thrown > still * 1.5, `${thrown} vs ${still} at 30 ms`);
   // Thrown away from the end: it goes the wrong way first.
   assert.ok(at({ ...SPRINGS.smooth, velocity: -20 }, 16) < 0);
+});
+
+test('what takes you somewhere has one time on a computer, the same in CSS and in script', () => {
+  const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
+  const at = css.indexOf(`@media ${COMPUTER} {`);
+  assert.ok(at > 0, 'tokens.css asks what motion.ts asks');
+  assert.deepEqual([...css.matchAll(/--dur-go:\s*([^;]+);/g)].map((m) => [m.index > at, m[1]]), [[false, '200ms'], [true, `${GO_MS}ms`]]);
+  // And the rules that go by it ask the same.
+  const rules = readFileSync(new URL('../web/styles.css', import.meta.url), 'utf8');
+  assert.equal(rules.split(`@media ${COMPUTER} {`).length - 1, 2);
 });
 
 test('tokens.css has the springs motion.ts makes, so CSS and script move alike', () => {

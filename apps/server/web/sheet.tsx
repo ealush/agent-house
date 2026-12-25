@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { calm, DUR, EASE_SHEET as EASE, SPRINGS } from './motion.ts';
+import { calm, DUR, EASE_SHEET as EASE, GO_MS, onComputer, SPRINGS } from './motion.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { left } from './askGuard.ts';
 import { letGo } from './letGo.ts';
@@ -60,9 +60,9 @@ function stop(el: HTMLElement) {
  * `dismiss` is the same exit for the close button: down, then `onClose`.
  * On a desktop both are just `onClose`; confirmation dialogs stay centered and
  * don't use this. On a desktop the page is yours again at once, focus and clicks both (letGo.ts);
- * `escape` is it for the key, and does so on a phone too.
+ * `escape` is it for the key, and does so on a phone too. `goes`: it takes you somewhere, and leaves as quickly (motion.ts GO_MS).
  */
-export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void) {
+export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void, goes = false) {
   const close = useRef(onClose);
   close.current = onClose;
   const leaving = useRef(false);
@@ -88,9 +88,10 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
       free.current = letGo(el, opener.current);
     }
     if (!phone() || calm()) {
+      const ms = goes && onComputer() ? GO_MS : DUR.fade;
       const { opacity, transform } = from;
-      const out = el.animate(calm() ? [{ opacity }, { opacity: 0 }] : [{ opacity, transform }, { opacity: 0, transform: 'scale(0.97)' }], { duration: DUR.fade, easing: EASE, fill: 'forwards' });
-      fadeDim(el, from.dim, DUR.fade);
+      const out = el.animate(calm() ? [{ opacity }, { opacity: 0 }] : [{ opacity, transform }, { opacity: 0, transform: 'scale(0.97)' }], { duration: ms, easing: EASE, fill: 'forwards' });
+      fadeDim(el, from.dim, ms);
       ending(el, out);
       return;
     }

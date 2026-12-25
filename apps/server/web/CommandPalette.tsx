@@ -387,7 +387,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
   const ref = useRef<HTMLDialogElement>(null);
   // The command chosen, run when the sheet is gone; nothing, when it was just closed.
   const chosen = useRef<PaletteNode | null>(null);
-  const { dismiss, props: dialogProps } = useAhDialog(ref, () => (chosen.current ? onRun(chosen.current) : onClose()));
+  const { dismiss, props: dialogProps } = useAhDialog(ref, () => (chosen.current ? onRun(chosen.current) : onClose()), true);
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [root, setRoot] = useState<PaletteNode | null>(null);

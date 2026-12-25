@@ -13,6 +13,7 @@ export function Glide({ match, className = '' }: { match: string; className?: st
   const ref = useRef<HTMLSpanElement>(null);
   const mounted = useRef(false);
   const on = useRef<HTMLElement | null>(null);
+  const whose = useRef<string | HTMLElement | null>(null);
   const place = () => {
     const m = ref.current;
     const box = m?.parentElement;
@@ -37,6 +38,10 @@ export function Glide({ match, className = '' }: { match: string; className?: st
     const next = `translate(${x}px, ${y}px)`;
     const size = [`${el.offsetWidth}px`, `${el.offsetHeight}px`];
     if (m.style.transform === next && m.style.width === size[0] && m.style.height === size[1] && m.classList.contains('shown')) return;
+    // To another item, or after its own as the list moves: then it keeps the list's time (useFlip.ts), or it would run ahead of its row.
+    const its = el.closest<HTMLElement>('[data-flip]')?.dataset.flip ?? el;
+    m.classList.toggle('going', whose.current !== its);
+    whose.current = its;
     // Appearing (nothing was selected here): start where the item is, and only fade in.
     const arriving = !m.classList.contains('shown');
     if (arriving) m.classList.add(first ? 'still' : 'placing');

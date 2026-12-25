@@ -33,8 +33,8 @@ function name(el: HTMLElement, fallbackId: string) {
   el.setAttribute('aria-labelledby', heading.id);
 }
 
-export function useAhDialog<E extends HTMLElement = HTMLDialogElement>(ref: RefObject<E | null>, onClose: () => void) {
-  const { dismiss, escape } = useSheet(ref, onClose);
+export function useAhDialog<E extends HTMLElement = HTMLDialogElement>(ref: RefObject<E | null>, onClose: () => void, goes = false) {
+  const { dismiss, escape } = useSheet(ref, onClose, goes);
   const id = useId();
   const pressed = useRef(false);
   // Named once it's drawn, and again if its heading came later (a dialog that loads first).
