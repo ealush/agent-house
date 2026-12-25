@@ -4294,6 +4294,9 @@ a.btn {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
 }
+.fs-room {
+  visibility: hidden;
+}
 
 .fs-foot {
   flex-wrap: wrap;
