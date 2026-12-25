@@ -1,7 +1,7 @@
 // HTTP for stack review, under /api/review. Thin: validation here, behavior in
 // service.ts. Every GitHub write and every send to an agent is audited.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { HttpError, readJson, send, str } from '../http.ts';
+import { assertOwner, HttpError, readJson, send, str } from '../http.ts';
 
 import { KNOWN_PULLS_MAX } from './gh.ts';
 import { type AskContext, type MergePlan, type ReviewService } from './service.ts';
@@ -218,28 +218,39 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/github-review`))) {
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const event = body.event === 'APPROVE' || body.event === 'REQUEST_CHANGES' ? body.event : 'COMMENT';
+    // Under your name on GitHub.
+    if (event !== 'COMMENT') assertOwner(req, event === 'APPROVE' ? 'approve on GitHub' : 'ask for changes on GitHub');
     const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is number => Number.isInteger(x)).slice(0, 200) : [];
-    return send(res, 200, await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) }));
+    const out = await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) });
+    audit(req, 'review.github', { stack: m[1], pr: Number(m[2]), event });
+    return send(res, 200, out);
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/approve`))) {
+    assertOwner(req, 'mark a layer reviewed');
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const head = opt(body.head, (x) => str(x, 'head', 64));
-    return send(res, 200, await svc.approve(m[1], Number(m[2]), body.approved !== false, head));
+    const out = await svc.approve(m[1], Number(m[2]), body.approved !== false, head);
+    audit(req, 'review.approve', { stack: m[1], pr: Number(m[2]), approved: body.approved !== false });
+    return send(res, 200, out);
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/accept`))) {
+    assertOwner(req, 'accept a verdict');
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const overrides: Record<number, 'addressed' | 'open'> = {};
     if (body.overrides && typeof body.overrides === 'object') {
       for (const [k, v] of Object.entries(body.overrides as Record<string, unknown>)) if (v === 'addressed' || v === 'open') overrides[int(k, 'finding')] = v;
     }
-    return send(res, 200, await svc.acceptVerdict(m[1], Number(m[2]), overrides));
+    const out = await svc.acceptVerdict(m[1], Number(m[2]), overrides);
+    audit(req, 'review.accept', { stack: m[1], pr: Number(m[2]) });
+    return send(res, 200, out);
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/threads`))) return send(res, 200, await svc.importThreads(m[1], Number(m[2])));
 
   if ((m = route('POST', `/stacks/${ID}/merge`))) {
+    assertOwner(req, 'merge');
     const body = await readJson(req);
     const out = await svc.mergeStack(m[1], {
       method: opt(body.method, (x) => str(x, 'method', 10)),
@@ -253,6 +264,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/merge`))) {
+    assertOwner(req, 'merge');
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const out = await svc.merge(m[1], Number(m[2]), {
       outOfOrder: body.outOfOrder === true,
@@ -309,6 +321,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     const ids = Array.isArray(body.findingIds) ? body.findingIds.slice(0, 50).map((x) => int(x, 'finding')) : [];
     const fresh = body.newSession && typeof body.newSession === 'object' ? { preset: str((body.newSession as Record<string, unknown>).preset, 'preset', 40) } : undefined;
     const kind = body.kind === 'merge' ? ('merge' as const) : undefined;
+    if (kind) assertOwner(req, 'ask a session to merge');
     if (kind && ids.length) throw new HttpError(400, 'a merge request carries no findings');
     const rawComment = body.comment && typeof body.comment === 'object' ? (body.comment as Record<string, unknown>) : undefined;
     const comment = rawComment

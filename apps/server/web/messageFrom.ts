@@ -26,6 +26,7 @@ export function ahLabel(from: MessageFrom): string {
     case 'expired': return 'Question expired';
     case 'closed': return 'You closed a question';
     case 'decided': return 'You decided';
+    case 'answered': return 'Answered';
     case 'interrupted': return 'Interrupted, then restarted';
     case 'continue': return 'Told to carry on';
     case 'scheduled': return 'Scheduled';

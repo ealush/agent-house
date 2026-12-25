@@ -2,7 +2,7 @@
 // questions, its launch settings, Stop, plus your draft, focus and recent prompts.
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
-import { actorUid, byPerson, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
+import { actorUid, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
 import { namedByHub } from '../hosts/decision.ts';
 import type { Core } from '../core.ts';
 import { draftParts, type Drafts } from '../drafts.ts';
@@ -29,7 +29,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const text = str(body.text, 'text', MESSAGE_MAX);
       let out;
       try {
-        out = await core.send(m[1], text, body.enter !== false, undefined, { id, actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
+        out = await core.send(m[1], text, body.enter !== false, undefined, { id, actorUid: actorUid(req), person: byPerson(req, caller), owner: ownerAsks(req), device: personDevice(req, caller) });
       } catch (err) {
         audit(req, 'session.send.failed', { ref: m[1], ...failure(err) });
         if (devlog.enabled) devlog.event('send', { ref: m[1], id, outcome: 'failed', error: (err as Error).message, ...(await messageDetail(text)) });
@@ -44,7 +44,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const answer = body.answer;
       if (answer !== 'approve' && answer !== 'deny') throw new HttpError(400, 'answer must be approve or deny');
       const prompt = promptSeen(body);
-      await core.answer(m[1], answer, prompt, actorUid(req));
+      await core.answer(m[1], answer, prompt, actorUid(req), ownerAsks(req));
       audit(req, `session.${answer}`, { uid: m[1] });
       devlog.event('answer', { uid: m[1], answer, prompt });
       return send(res, 200, { ok: true });
@@ -61,7 +61,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/choose$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req);
       const key = str(body.key, 'key', 8);
-      const option = await core.choose(m[1], key, actorUid(req), promptSeen(body), byPerson(req, caller), personDevice(req, caller));
+      const option = await core.choose(m[1], key, actorUid(req), promptSeen(body), byPerson(req, caller), personDevice(req, caller), ownerAsks(req));
       audit(req, 'session.choose', { uid: m[1], key, label: option.label.slice(0, 80) });
       return send(res, 200, { ok: true, label: option.label });
     }),
@@ -73,12 +73,12 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const actor = actorUid(req);
       // A sign-in's callback address carries its one-time code: never in the audit log.
       if (body.callback !== undefined) {
-        const { status } = await core.answerGate(m[1], { callback: str(body.callback, 'callback', 8192) }, actor);
+        const { status } = await core.answerGate(m[1], { callback: str(body.callback, 'callback', 8192) }, actor, ownerAsks(req));
         audit(req, 'session.gate', { uid: m[1], callback: true, status });
         return send(res, 200, { ok: true, status });
       }
-      if (body.back === true) await core.answerGate(m[1], { back: true }, actor);
-      else await core.answerGate(m[1], { text: str(body.text, 'text', 4000) }, actor);
+      if (body.back === true) await core.answerGate(m[1], { back: true }, actor, ownerAsks(req));
+      else await core.answerGate(m[1], { text: str(body.text, 'text', 4000) }, actor, ownerAsks(req));
       audit(req, 'session.gate', { uid: m[1], ...(body.back === true ? { back: true } : { typed: true }) });
       return send(res, 200, { ok: true });
     }),
@@ -93,20 +93,20 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const prompt = promptSeen(body);
       if (body.chat === true) {
         // "Chat about this": decline the questions and talk it over instead.
-        await core.chatAboutQuestions(m[1], body.question === undefined ? undefined : str(body.question, 'question', 2000), actor, prompt);
+        await core.chatAboutQuestions(m[1], body.question === undefined ? undefined : str(body.question, 'question', 2000), actor, prompt, ownerAsks(req));
         audit(req, 'session.questions.chat', { uid: m[1] });
         return send(res, 200, { ok: true });
       }
       if (body.current) {
         // One question: the one the dialog shows now.
         const current = body.current as { question?: unknown; answer?: unknown };
-        await core.answerDialogQuestion(m[1], str(current.question, 'question', 2000), answerOf(current.answer), actor, prompt);
+        await core.answerDialogQuestion(m[1], str(current.question, 'question', 2000), answerOf(current.answer), actor, prompt, ownerAsks(req));
         audit(req, 'session.questions', { uid: m[1], count: 1 });
         return send(res, 200, { ok: true });
       }
       if (!Array.isArray(body.answers) || body.answers.length > 8) throw new HttpError(400, 'answers must be a list');
       const answers = body.answers.map(answerOf);
-      await core.answerQuestions(m[1], answers, actor, prompt);
+      await core.answerQuestions(m[1], answers, actor, prompt, ownerAsks(req));
       audit(req, 'session.questions', { uid: m[1], count: answers.length });
       return send(res, 200, { ok: true });
     }),
@@ -122,7 +122,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
     }),
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/mode$/, async ({ req, res, m }) => {
       const mode = str((await readJson(req)).mode, 'mode', 40);
-      const out = await core.switchMode(m[1], mode, actorUid(req));
+      const out = await core.switchMode(m[1], mode, actorUid(req), ownerAsks(req));
       audit(req, 'session.mode', { uid: m[1], mode, switched: out.switched });
       return send(res, 200, out);
     }),
@@ -142,7 +142,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       };
       if (body.interrupt !== undefined && typeof body.interrupt !== 'boolean') throw new HttpError(400, 'interrupt must be a boolean');
       const interrupt = body.interrupt === true;
-      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, ...namedByHub(body) });
+      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, owner: ownerAsks(req), ...namedByHub(body) });
       audit(req, 'session.relaunch', { uid: m[1], ...change, ...(interrupt ? { interrupt } : {}), window: out.id });
       return send(res, 200, out);
     }),
