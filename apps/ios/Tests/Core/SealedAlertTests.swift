@@ -125,18 +125,18 @@ private func waiting(_ change: (inout [String: Any], inout [String: Any]) -> Voi
     // The relay, or whoever has its key, with words and buttons of its own.
     let forged = try #require(PushPayload(waiting(), pushed: true) { signIns })
     let plan = { (payload: PushPayload, action: String, reply: String?) in
-        NotificationResponses.plan(payload, action: action, reply: reply, accounts: accounts, sealed: { $0 == box })
+        NotificationResponses.plan(payload, action: action, reply: reply, accounts: accounts, relayed: RelayedHosts([box]))
     }
     let session = DeepLink.session(host: "box", uid: "u1")
     for (action, reply) in [(NotificationResponses.approveAction, nil), (NotificationResponses.denyAction, nil), (NotificationResponses.replyAction, "ship it")] {
         let planned = plan(forged, action, reply)
-        #expect(planned == .openInstead(session, origin: box), "\(action)")
+        #expect(planned == .openInstead(session, origin: box, .unsealed), "\(action)")
         #expect(NotificationResponses.failure(planned, error: nil, hostname: "box")?.title == "Nothing was sent", "\(action)")
     }
     #expect(plan(forged, NotificationResponses.defaultAction, nil) == .open(session, origin: box))
     // A machine reached through that host is asked through it, too.
     let peer = try #require(PushPayload(waiting { _, ah in ah["host"] = "mac" }, pushed: true) { signIns })
-    #expect(plan(peer, NotificationResponses.approveAction, nil) == .openInstead(.session(host: "mac", uid: "u1"), origin: box))
+    #expect(plan(peer, NotificationResponses.approveAction, nil) == .openInstead(.session(host: "mac", uid: "u1"), origin: box, .unsealed))
     // Sealed, it's answered. So is the app's own, posted here while the relay can't be used.
     let sealed = try #require(PushPayload(try pushed(waiting()), pushed: true) { signIns })
     #expect(plan(sealed, NotificationResponses.approveAction, nil) == .answer(origin: box, key: "u1", approve: true, prompt: "f00d"))
@@ -146,6 +146,54 @@ private func waiting(_ change: (inout [String: Any], inout [String: Any]) -> Voi
     let desks = try #require(PushPayload(waiting { _, ah in ah["host"] = "desk" }, pushed: true) { signIns })
     #expect(plan(desks, NotificationResponses.approveAction, nil) == .answer(origin: desk, key: "u1", approve: true, prompt: "f00d"))
     #expect(plan(desks, NotificationResponses.replyAction, "ship it") == .reply(origin: desk, key: "u1", text: "ship it"))
+}
+
+@Test func onceOneHostIsOnTheRelayAnUnsealedAlertIsAnsweredOnlyByItsRequest() throws {
+    // Signed in to both kinds: box through the relay, desk with an Apple key of its own. The relay could name desk.
+    let desks = { (prompt: String?) in
+        try #require(PushPayload(waiting { _, ah in ah["host"] = "desk"; ah["prompt"] = prompt }, pushed: true) { signIns })
+    }
+    let plan = { (payload: PushPayload, action: String, relayed: RelayedHosts) in
+        NotificationResponses.plan(payload, action: action, reply: "ship it", accounts: accounts, relayed: relayed)
+    }
+    let unnamed = try desks(nil), named = try desks("f00d"), session = DeepLink.session(host: "desk", uid: "u1")
+    for (action, approve) in [(NotificationResponses.approveAction, true), (NotificationResponses.denyAction, false)] {
+        // Not being able to tell counts as one on the relay.
+        for relayed in [RelayedHosts([box]), .unknown] {
+            let planned = plan(unnamed, action, relayed)
+            #expect(planned == .openInstead(session, origin: desk, relayed == .unknown ? .unsealed : .unnamed), "\(action)")
+            let note = try #require(NotificationResponses.failure(planned, error: nil, hostname: "desk"))
+            #expect(note.title == "Nothing was sent", "\(action)")
+        }
+        // Its host never seals: the note doesn't say it should have.
+        #expect(NotificationResponses.failure(plan(unnamed, action, RelayedHosts([box])), error: nil, hostname: "desk")?.body.contains("sealed") == false)
+        // With the request's id, its host decides.
+        #expect(plan(named, action, RelayedHosts([box])) == .answer(origin: desk, key: "u1", approve: approve, prompt: "f00d"), "\(action)")
+        // No host on the relay: nothing changes.
+        #expect(plan(unnamed, action, .none) == .answer(origin: desk, key: "u1", approve: approve, prompt: nil), "\(action)")
+        // The app's own, and one from a box, needn't name it.
+        let own = try #require(PushPayload(PushPayload.userInfo(host: "desk", route: "u1", event: "waiting"), pushed: false) { signIns })
+        #expect(plan(own, action, RelayedHosts([box])) == .answer(origin: desk, key: "u1", approve: approve, prompt: nil), "\(action)")
+        let opened = try #require(PushPayload(try pushed(waiting { _, ah in ah["prompt"] = nil }), pushed: true) { signIns })
+        #expect(plan(opened, action, RelayedHosts([box])) == .answer(origin: box, key: "u1", approve: approve, prompt: nil), "\(action)")
+    }
+    #expect(plan(unnamed, NotificationResponses.replyAction, RelayedHosts([box])) == .reply(origin: desk, key: "u1", text: "ship it"))
+    #expect(plan(unnamed, NotificationResponses.defaultAction, RelayedHosts([box])) == .open(session, origin: desk))
+}
+
+@Test func whoseAlertsComeThroughTheRelayIsReadFromTheirTickets() throws {
+    struct Shut: SecretStore {
+        func data(for account: String) throws -> Data? { throw CancellationError() }
+        func set(_ data: Data?, for account: String) throws { throw CancellationError() }
+    }
+    let kept = PushSignIns(store: MemorySecretStore())
+    #expect(kept.relayed() == .none && !kept.relayed().any)
+    try kept.set(PushSignIn(sender: "b", secret: deskSecret), origin: desk)
+    #expect(!kept.relayed().any, "signed in, no ticket taken")
+    try kept.set(PushSignIn(sender: "a", secret: boxSecret, sealed: .init(kid: "k1", at: now, token: Data())), origin: box)
+    #expect(kept.relayed().any && kept.relayed().contains(box) && !kept.relayed().contains(desk))
+    let shut = PushSignIns(store: Shut()).relayed()
+    #expect(shut == .unknown && shut.any && shut.contains(desk))
 }
 
 @Test func aQuietPushTakesAnAlertDownOrOnlyCounts() throws {

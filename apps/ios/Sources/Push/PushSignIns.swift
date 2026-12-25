@@ -41,7 +41,28 @@ struct PushSignIns: Sendable {
         try store.set(all.isEmpty ? nil : JSONEncoder().encode(all), for: Self.account)
     }
 
+    /// Whose alerts come through the relay.
+    func relayed() -> RelayedHosts {
+        guard let all = try? all() else { return .unknown }
+        return RelayedHosts(all.filter { $0.value.sealed != nil }.keys)
+    }
+
     static func hash(_ token: Data) -> Data { Data(SHA256.hash(data: token)) }
+}
+
+/// The hosts on this device whose alerts come through the relay, by origin.
+struct RelayedHosts: Equatable, Sendable {
+    /// Nil: it couldn't be read. Then any host may be one, and nothing is answered unproven.
+    private let origins: Set<String>?
+
+    static let none = RelayedHosts([])
+    static let unknown = RelayedHosts(origins: nil)
+
+    init(_ origins: some Sequence<String>) { self.origins = Set(origins) }
+    private init(origins: Set<String>?) { self.origins = origins }
+
+    func contains(_ origin: String) -> Bool { origins?.contains(origin) ?? true }
+    var any: Bool { origins?.isEmpty != true }
 }
 
 /// Which of Apple's two push services this build's device tokens are for, by how it's signed: a Release build

@@ -86,12 +86,19 @@ enum NotificationPlan: Equatable, Sendable {
     case open(DeepLink, origin: String?)
     case answer(origin: String, key: String, approve: Bool, prompt: String?)
     case reply(origin: String, key: String, text: String)
-    /// Answered on an alert that anyone who may push could have written, for a host whose alerts come
-    /// sealed: nothing is sent, and its session is opened to see what is really asked.
-    case openInstead(DeepLink, origin: String)
+    /// Answered on an alert the relay could have written: nothing is sent, and its session is opened
+    /// to see what is really asked.
+    case openInstead(DeepLink, origin: String, Doubt)
     /// Nothing can be sent: the host it's from isn't signed in here.
     case notSignedIn(host: String?)
     case nothing
+
+    enum Doubt: Equatable, Sendable {
+        /// Its host's alerts come sealed, and this one didn't.
+        case unsealed
+        /// It doesn't say which request it's about, so its host couldn't tell an old or made-up one.
+        case unnamed
+    }
 }
 
 enum NotificationResponses {
@@ -112,11 +119,12 @@ enum NotificationResponses {
         return accounts.count == 1 ? accounts.first : nil
     }
 
-    /// - Parameter sealed: whether an account's alerts come through the relay, so that a push without a box isn't its host's.
-    static func plan(_ payload: PushPayload, action: String, reply: String?, accounts: [NotifiedAccount], sealed: (String) -> Bool = { _ in false }) -> NotificationPlan {
+    /// - Parameter relayed: whose alerts come through the relay. A push without a box isn't from one of those, and
+    ///   once there is one, the relay could write such a push in any host's name.
+    static func plan(_ payload: PushPayload, action: String, reply: String?, accounts: [NotifiedAccount], relayed: RelayedHosts = .none) -> NotificationPlan {
         let account = account(for: payload, in: accounts)
-        if action != defaultAction, action != dismissAction, payload.source == .push, let account, sealed(account.origin) {
-            return .openInstead(payload.link, origin: account.origin)
+        if action != defaultAction, action != dismissAction, payload.source == .push, let account, relayed.contains(account.origin) {
+            return .openInstead(payload.link, origin: account.origin, .unsealed)
         }
         switch action {
         case dismissAction:
@@ -124,6 +132,8 @@ enum NotificationResponses {
         case approveAction, denyAction:
             guard let account else { return .notSignedIn(host: payload.link.host) }
             guard let key = payload.link.sessionKey(localHost: account.hostname) else { return .open(payload.link, origin: account.origin) }
+            // With the request's id, its host refuses an answer to anything but what it asks now.
+            if payload.source == .push, payload.prompt == nil, relayed.any { return .openInstead(payload.link, origin: account.origin, .unnamed) }
             return .answer(origin: account.origin, key: key, approve: action == approveAction, prompt: payload.prompt)
         case replyAction:
             let text = reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -172,7 +182,9 @@ enum NotificationResponses {
             default:
                 return Failure(title: "Reply not sent", body: "\(error.message) Your words are kept: tap to open it.")
             }
-        case .openInstead:
+        case .openInstead(_, _, .unnamed):
+            return Failure(title: "Nothing was sent", body: "This alert doesn’t say which request it’s about, so it can’t be answered from here. Open it to see what’s asked.")
+        case .openInstead(_, _, .unsealed):
             return Failure(title: "Nothing was sent", body: "This alert wasn’t sealed by \(host), so it can’t be answered from here. Open it to see what’s asked.")
         case .open, .nothing:
             return nil
