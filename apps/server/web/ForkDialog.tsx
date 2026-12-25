@@ -116,7 +116,7 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
               <p className="note">
                 <Icon name="branch" size={16} />
                 <span>
-                  {info.dirty} uncommitted change{info.dirty === 1 ? ' stays' : 's stay'} behind; the fork starts from the last commit ({info.head}).
+                  {info.dirty.toLocaleString()} uncommitted change{info.dirty === 1 ? ' stays' : 's stay'} behind; the fork starts from the last commit ({info.head}).
                 </span>
               </p>
             )}

@@ -46,7 +46,11 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
 
   const files = useMemo(() => (data ? parsePatch(data.patch) : []), [data]);
   const untracked = data?.files.filter((f) => f.code === '??' || f.code === '?') ?? [];
-  const totals = files.reduce((t, f) => ({ add: t.add + f.add, del: t.del + f.del }), { add: 0, del: 0 });
+  // A long patch is cut, so what it holds isn't the whole change: git's own summary counts that.
+  const whole = (word: string) => Number(data?.stat.match(new RegExp(`(\\d+) ${word}`))?.[1] ?? 0);
+  const totals = data?.truncated
+    ? { files: data.files.length, add: whole('insertion'), del: whole('deletion') }
+    : files.reduce((t, f) => ({ ...t, add: t.add + f.add, del: t.del + f.del }), { files: files.length + untracked.length, add: 0, del: 0 });
 
   async function submit(file: string, line: Line) {
     if (!draft.trim() || !onComment || sending) return;
@@ -76,8 +80,8 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
             <section key={f.path}>
               <div className="diff-file">
                 <span className="grow">{f.path}</span>
-                <span className="add-n">+{f.add}</span>
-                <span className="del-n">-{f.del}</span>
+                <span className="add-n">+{f.add.toLocaleString()}</span>
+                <span className="del-n">-{f.del.toLocaleString()}</span>
               </div>
               {f.lines.map((l, i) => (
                 <div key={i}>
@@ -140,7 +144,7 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
             <section>
               <div className="diff-file">
                 <span className="grow">untracked</span>
-                <span className="add-n">{untracked.length}</span>
+                <span className="add-n">{untracked.length.toLocaleString()}</span>
               </div>
               {untracked.map((u) => (
                 <div key={u.path} className="dl ctx">
@@ -156,7 +160,8 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
       <div className="panel-foot">
         {data ? (
           <>
-            ⎇ {data.branch} · {files.length + untracked.length} file{files.length + untracked.length === 1 ? '' : 's'}{untracked.length ? ` (${untracked.length} new)` : ''} <span className="add-n">+{totals.add}</span> <span className="del-n">-{totals.del}</span>
+            ⎇ {data.branch} · {totals.files.toLocaleString()} file{totals.files === 1 ? '' : 's'}{untracked.length ? ` (${untracked.length.toLocaleString()} new)` : ''} <span className="add-n">+{totals.add.toLocaleString()}</span> <span className="del-n">-{totals.del.toLocaleString()}</span>
+            {data.truncated && ` · the first ${files.length.toLocaleString()} shown`}
             {onComment ? ' · click a line to comment for the agent' : ''}
           </>
         ) : (
@@ -187,9 +192,9 @@ export function BranchPicker({ client, uid, current, onSwitched }: { client: Hos
       stop();
     };
   }, [client, uid, current]);
-  const title = dirty > 0 ? `Switch branch · ${dirty} uncommitted change${dirty === 1 ? '' : 's'}` : 'Switch branch';
+  const title = dirty > 0 ? `Switch branch · ${dirty.toLocaleString()} uncommitted change${dirty === 1 ? '' : 's'}` : 'Switch branch';
   return (
-    <Popover up={false} className="pill mono" title={title} name={`Switch branch, now ${current}`} label={<><Icon name="branch" size={13} /> <span className="branch-name">{current}</span>{dirty > 0 && <span className="dirty-marker" aria-hidden="true" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`}>*</span>}</>}>
+    <Popover up={false} className="pill mono" title={title} name={`Switch branch, now ${current}`} label={<><Icon name="branch" size={13} /> <span className="branch-name">{current}</span>{dirty > 0 && <span className="dirty-marker" aria-hidden="true" title={`${dirty.toLocaleString()} uncommitted change${dirty === 1 ? '' : 's'}`}>*</span>}</>}>
       {(close) => <BranchMenu client={client} uid={uid} close={close} onSwitched={onSwitched} />}
     </Popover>
   );
@@ -279,7 +284,7 @@ function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi; uid: 
             return (
             <div key={b.name} className={`picker-row ${i === at ? 'on' : ''}`}>
               <button type="button" className="picker-name" disabled={!!busy || held} onMouseEnter={() => setActive(i)} onClick={() => choose(b.name)}
-                title={held ? `Already checked out in worktree at ${b.worktree} — open that worktree or remove it (the branch is kept)` : b.remote ? 'Remote branch — checks out with tracking' : b.current ? ((list?.dirty ?? 0) > 0 ? `Current branch · ${list!.dirty} uncommitted change${list!.dirty === 1 ? '' : 's'}` : 'Current branch') : `Switch to ${b.name}`}>
+                title={held ? `Already checked out in worktree at ${b.worktree} — open that worktree or remove it (the branch is kept)` : b.remote ? 'Remote branch — checks out with tracking' : b.current ? ((list?.dirty ?? 0) > 0 ? `Current branch · ${list!.dirty.toLocaleString()} uncommitted change${list!.dirty === 1 ? '' : 's'}` : 'Current branch') : `Switch to ${b.name}`}>
                 <Icon name="branch" size={13} />
                 <span className="branch-name">{b.name}{b.current && (list?.dirty ?? 0) > 0 && <span className="dirty-marker" aria-hidden="true">*</span>}</span>
                 {b.current && <span className="check">✓</span>}
@@ -550,7 +555,7 @@ function CheckoutsDialog({
     const ok = await askConfirm({
       title: `Remove ${c.branch ?? c.id}?`,
       body: dirty
-        ? `${c.dirty} uncommitted change${c.dirty === 1 ? '' : 's'} will be deleted. The branch itself is kept.`
+        ? `${c.dirty.toLocaleString()} uncommitted change${c.dirty === 1 ? '' : 's'} will be deleted. The branch itself is kept.`
         : 'The worktree checkout will be reclaimed. The branch itself is kept so the session can resume.',
       confirm: 'Remove',
       danger: true,
@@ -680,7 +685,7 @@ function CheckoutRow({ c, busy, onOpen, onShell, onCheck, onPin, onRecreate, onR
   const facts = [
     c.owner?.title,
     !tree && 'main folder',
-    c.dirty > 0 && `${c.dirty} uncommitted`,
+    c.dirty > 0 && `${c.dirty.toLocaleString()} uncommitted`,
     c.ahead > 0 && `${c.ahead} ahead`,
     c.exists && tree && c.merged && c.ahead > 0 && 'merged',
     c.integration?.clean && 'merges cleanly',
@@ -787,7 +792,7 @@ function LegacyWorktreesDialog({ client, pick, onClose, onShell }: { client: Hos
     const ok = await askConfirm({
       title: `Remove ${wt.branch}?`,
       body: dirty
-        ? `${wt.dirty} uncommitted change${wt.dirty === 1 ? '' : 's'} will be deleted. The branch itself is kept.`
+        ? `${wt.dirty.toLocaleString()} uncommitted change${wt.dirty === 1 ? '' : 's'} will be deleted. The branch itself is kept.`
         : 'The worktree will be removed. The branch itself is kept.',
       confirm: 'Remove',
       danger: true,
@@ -820,7 +825,7 @@ function LegacyWorktreesDialog({ client, pick, onClose, onShell }: { client: Hos
 
   async function removeSelected() {
     if (!picked.length || busy) return;
-    const lines = picked.map((wt) => `⎇ ${wt.branch} · ${sizeLabel(wt).text}${wt.dirty ? ` · ${wt.dirty} uncommitted (will be force-removed)` : ''}`);
+    const lines = picked.map((wt) => `⎇ ${wt.branch} · ${sizeLabel(wt).text}${wt.dirty ? ` · ${wt.dirty.toLocaleString()} uncommitted (will be force-removed)` : ''}`);
     const ok = await askConfirm({
       title: `Remove ${picked.length} worktree${picked.length === 1 ? '' : 's'}?`,
       body: `${lines.join('\n')}\n\nAbout ${fmtSize(pickedBytes)} will be reclaimed. Branches are kept. Every item is re-checked before removal: one that came back into use or changed state is skipped and reported.`,
@@ -916,7 +921,7 @@ function LegacyWorktreesDialog({ client, pick, onClose, onShell }: { client: Hos
               <div className="stack">
                 <span>⎇ {wt.branch}</span>
                 <span className="sub">
-                  {wt.repo.split('/').pop()} · {wt.dirty ? `${wt.dirty} uncommitted` : 'clean'} · {wt.ahead} ahead
+                  {wt.repo.split('/').pop()} · {wt.dirty ? `${wt.dirty.toLocaleString()} uncommitted` : 'clean'} · {wt.ahead} ahead
                   {inUse ? ` · in use by ${wt.live.map((l) => l.name).join(', ')}` : wt.orphan ? ' · orphaned' : ' · saved session'}
                   {wt.lastActivityAt ? ` · ${fmtAge(wt.lastActivityAt)}` : ''}
                 </span>
