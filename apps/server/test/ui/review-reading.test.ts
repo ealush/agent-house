@@ -218,6 +218,32 @@ test('desktop: a reviewer question that failed is asked again with its own layer
   await ctx.close();
 });
 
+test('desktop: a question asked before the conversation was read stays, with its Retry, once it is read', { skip, timeout: 120_000 }, async () => {
+  await fetched(2);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, 'review');
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
+  let read = () => {};
+  const held = new Promise<void>((r) => (read = r));
+  await page.route(`**/stacks/${host.stackId}/chat`, async (route) => {
+    if (route.request().method() === 'POST') return route.fulfill({ status: 502, json: { error: 'The model had trouble answering' } });
+    await held;
+    return route.fulfill({ json: { messages: [{ id: 1, role: 'user', text: 'Asked last week', at: 1, pr: 2, context: [] }], findings: [], subscriptionId: null } });
+  });
+  await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}/2`);
+  await page.getByRole('button', { name: 'Discuss c.ts with the reviewer' }).click({ timeout: 20_000 });
+  const box = page.getByRole('complementary', { name: 'Reviewer' }).getByRole('textbox');
+  await box.fill('Why does it return 1?');
+  await box.press('Enter');
+  const retry = page.locator('.sidechat-msg .msg-meta.failed').getByRole('button', { name: 'Retry' });
+  await retry.waitFor({ timeout: 20_000 });
+  read();
+  await page.getByText('Asked last week').waitFor({ timeout: 20_000 });
+  assert.equal(await retry.count(), 1, 'still there to ask again');
+  assert.equal(await page.getByText('Why does it return 1?').count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("desktop: the reviewer's box takes a long paste as a chip, sent before the question, as a session's box does", { skip, timeout: 120_000 }, async () => {
   await fetched(2);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);

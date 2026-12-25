@@ -141,7 +141,8 @@ export function Thread({
     api
       .thread(stackId)
       .then((t) => {
-        setRows(t.messages.map((m) => ({ ...m, key: `m${m.id}` })));
+        // What you asked while this was read isn't in it: it stays, below, with its Retry if it failed.
+        setRows((r) => [...t.messages.map((m) => ({ ...m, key: `m${m.id}` })), ...r.filter((x) => x.id < 0)]);
         setCards(t.findings);
         setRead(true);
         // This thread's own pick, else the active subscription.
