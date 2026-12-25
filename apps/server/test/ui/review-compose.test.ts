@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { devices } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
+import { overHttp } from './overHttp.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_REVIEW_COMPOSE_SHOTS');
@@ -151,6 +152,7 @@ test('a session on another machine gets the files there, or none where its ah ca
     return s;
   };
   await ctx.route('**/api/state', async (r) => r.fulfill({ json: await said() }));
+  await overHttp(ctx);
   await ctx.route('**/api/events*', async (r) => r.fulfill({ contentType: 'text/event-stream', body: `retry: 500\nevent: state\ndata: ${JSON.stringify(await said())}\n\n` }));
   const ups: Array<string | null> = [];
   await ctx.route('**/api/upload?*', async (r) => {

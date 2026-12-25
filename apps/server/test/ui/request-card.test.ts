@@ -12,6 +12,7 @@ import { build } from 'vite';
 import { contrast } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -64,6 +65,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   const first = talk === 'none' ? { type: 'unavailable', reason: 'no-transcript' } : feed;
+  await overHttp(page);
   await page.addInitScript(({ state, feed, theme, palette, view, slow }) => {
     localStorage.setItem('ah.view', view);
     localStorage.setItem('ah.theme', palette ? 'palette' : theme);

@@ -12,6 +12,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, http } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -83,6 +84,7 @@ const tops = (page: Page, selector: string) =>
 test("the sidebar's pages are there before the state, and the state moves none of them", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
+  await overHttp(page);
   const held = await Promise.all(['/api/events', '/api/state'].map((p) => hold(page, p)));
   await page.goto(`http://localhost:${ah.port}/`);
   await page.locator('.sidebar .nav-item').first().waitFor();
@@ -100,6 +102,7 @@ test('the Spaces are asked for beside the state: the sidebar draws once, with bo
   await ctx.addInitScript(() => localStorage.setItem('ah.streamOk', '1'));
   const page = await ctx.newPage();
   await watchRow(page);
+  await overHttp(page);
   const state = await hold(page, '/api/events');
   const answered = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/spaces', { timeout: 3000 }).then((r) => r.finished(), () => null);
   await page.goto(`http://localhost:${ah.port}/`);

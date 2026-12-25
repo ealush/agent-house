@@ -112,20 +112,6 @@ export class TabTalk {
 /** This page's own, to the other tabs of this address. */
 export const otherTabs = new TabTalk(typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ah-tabs') : null);
 
-/** An event stream from the host, counted for as long as it has a connection or waits for one. */
-export function openStream(url: string): EventSource {
-  const es = new EventSource(url);
-  const letGo = otherTabs.hold(es);
-  const close = es.close.bind(es);
-  es.close = () => {
-    close();
-    letGo();
-  };
-  // Refused: the browser has closed it itself.
-  es.addEventListener('error', () => es.readyState === EventSource.CLOSED && letGo());
-  return es;
-}
-
 /** How this page's requests travel: over HTTP/2 or 3 all of them share one connection. Null until one has said. */
 function shares(): boolean | null {
   const asked = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')] as PerformanceResourceTiming[];

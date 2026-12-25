@@ -6,7 +6,8 @@ import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
 import { clientLog, messageDetail } from './clientLog.ts';
 import { CROWDED, reachText } from './errors.ts';
-import { openStream, otherTabs, outOfConnections } from './otherTabs.ts';
+import { openStream, type HostStream } from './live.ts';
+import { otherTabs, outOfConnections } from './otherTabs.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
 import type { TrustedView } from '../server/trusted.ts';
 import type { Dictated, VoiceChange, VoiceSettings, VoiceStyle } from './voice.ts';
@@ -1210,7 +1211,7 @@ export function shareState(prev: State | null, next: State): State {
  * after it, so the first state arrives a round trip sooner. subscribe() takes it over with what
  * it already received; signed out, it fails (401) and is dropped; unclaimed, it closes.
  */
-let early: { es: EventSource; events: MessageEvent[]; keep: (e: Event) => void } | null = null;
+let early: { es: HostStream; events: MessageEvent[]; keep: (e: Event) => void } | null = null;
 /** This device's stream worked last time (it is signed in, or the host asks no sign-in). */
 const STREAM_OK = 'ah.streamOk';
 /**
@@ -1248,6 +1249,8 @@ export function openStateEarly() {
   hubSpaces.asked = api.spaces().then((list) => void (hubSpaces.list ??= list), () => {});
   setTimeout(() => {
     if (early?.es !== es) return;
+    // Nobody came for it: this device isn't signed in. Not tried early next time.
+    if (es.readyState !== EventSource.OPEN) streamOk(false);
     es.close();
     early = null;
   }, 15_000);
@@ -1258,7 +1261,7 @@ const STUCK_MS = 8000;
 
 /** Live state over SSE; falls back to polling if the stream can't be held open. */
 export function subscribe(onState: (s: State) => void, onError: (msg: string | null) => void, client: HostApi = api): () => void {
-  let es: EventSource | null = null;
+  let es: HostStream | null = null;
   let poll: number | undefined;
   let retry: number | undefined;
   let closed = false;
@@ -1266,7 +1269,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
   const own = client.base === api.base;
   let stuck: number | undefined;
   /** Waiting for a connection, not for the host: another tab hears from it. */
-  const askStuck = (of: EventSource) => {
+  const askStuck = (of: HostStream) => {
     clearTimeout(stuck);
     if (!own) return;
     stuck = window.setTimeout(async () => {

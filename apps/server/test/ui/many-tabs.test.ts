@@ -1,0 +1,189 @@
+// Any number of tabs, at http://localhost: a browser keeps six HTTP/1.1 connections to one
+// address, all its tabs together, so streams held on them left none for a request (the third tab
+// stayed empty, and later ones said the host was out of reach). A throwaway ah.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { withoutWorker } from './withoutWorker.ts';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
+const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+const TABS = 8;
+const AGENT = fileURLToPath(new URL('../fixtures/transcript-agent.js', import.meta.url));
+
+let ah: Ah;
+let browser: Browser;
+let ctx: BrowserContext;
+let scratch: string;
+const tabs: Page[] = [];
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-tabs-'));
+  let dist = process.env.AH_UI_DIST;
+  if (!dist) {
+    dist = join(scratch, 'dist');
+    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  const saved = process.env.AH_DIST;
+  process.env.AH_DIST = dist;
+  try {
+    ah = await startAh({
+      auth: { mode: 'off' },
+      idleAfter: 1,
+      presets: [{ id: 'claude', name: 'Tabs test', command: `exec ${process.execPath} ${AGENT}`, match: '^node$', feed: 'claude', models: [{ id: 'sonnet', name: 'Sonnet', args: [], isDefault: true }] }],
+    });
+  } finally {
+    if (saved === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved;
+  }
+  ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-first');
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
+  ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Sessions side by side in one window, as the layout is kept for a tab. */
+const beside = (uids: string[], direction = 'horizontal'): object => {
+  if (uids.length === 1) return { type: 'session', sessionKey: uids[0] };
+  const half = Math.ceil(uids.length / 2);
+  const across = direction === 'horizontal' ? 'vertical' : 'horizontal';
+  return { type: 'split', direction, ratio: 0.5, first: beside(uids.slice(0, half), across), second: beside(uids.slice(half), across) };
+};
+
+/** A small request from the page: how long it took, or null when it had no answer in 3 s. */
+const ask = (page: Page) =>
+  page.evaluate(() => {
+    const t = performance.now();
+    return Promise.race([fetch('/api/hello', { cache: 'no-store' }).then(() => performance.now() - t), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+  });
+const shows = (page: Page, name: string, ms = 6000) =>
+  page.getByText(name).first().waitFor({ state: 'attached', timeout: ms }).then(() => true, () => false);
+
+test(`${TABS} tabs each show the sessions, and a request from any of them is answered`, { skip, timeout: 120_000 }, async () => {
+  const opened: boolean[] = [];
+  for (let i = 0; i < TABS; i++) {
+    const page = await ctx.newPage();
+    tabs.push(page);
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'commit', timeout: 6000 }).catch(() => {});
+    opened.push(await shows(page, 'zz-first'));
+    if (!opened[i]) break;
+  }
+  assert.deepEqual(opened, Array(TABS).fill(true), 'every tab shows the sessions');
+  const took = await Promise.all(tabs.map(ask));
+  assert.ok(took.every((ms) => ms !== null), `answered in ms: ${took.map((ms) => (ms === null ? 'never' : Math.round(ms))).join(', ')}`);
+});
+
+test('a new session shows in every tab, and still does once some of them are gone', { skip, timeout: 60_000 }, async () => {
+  ah.tmux('new-window', '-d', '-t', 'it', '-n', 'zz-second');
+  assert.deepEqual(await Promise.all(tabs.map((p) => shows(p, 'zz-second'))), tabs.map(() => true));
+  // The first ones, which any scheme with a leader would have made it.
+  await tabs.shift()!.close();
+  await tabs.shift()!.close();
+  ah.tmux('new-window', '-d', '-t', 'it', '-n', 'zz-third');
+  assert.deepEqual(await Promise.all(tabs.map((p) => shows(p, 'zz-third'))), tabs.map(() => true));
+});
+
+test('three tabs, each on its own conversation: a message sent from the first arrives', { skip, timeout: 120_000 }, async () => {
+  const own = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await own.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const pages: Page[] = [];
+  const box = (p: Page) => p.getByRole('form', { name: 'Message composer' }).getByRole('textbox', { name: 'Message', exact: true });
+  /** Typed and sent from the first tab, then looked for in the agent's own transcript, not only on the page. */
+  const says = async (text: string) => {
+    await pages[0].bringToFront();
+    await box(pages[0]).fill(text);
+    await pages[0].keyboard.press('Enter');
+    await until(async () => (await http(ah, 'GET', `/api/sessions/${new URL(pages[0].url()).hash.slice(1)}/feed`)).body.includes(text), 8000, `"${text}" in the conversation`);
+  };
+  try {
+    for (const label of ['zz-one', 'zz-two', 'zz-three']) {
+      const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files`, label } });
+      const uid = made.json().uid;
+      await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid && w.harnessId && ['idle', 'attention'].includes(w.status)), 20_000, label);
+      const page = await own.newPage();
+      pages.push(page);
+      await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'commit', timeout: 8000 });
+      assert.ok(await page.locator('main').getByText('Ready.').first().waitFor({ timeout: 8000 }).then(() => true, () => false), `${label} shows its conversation`);
+      if (pages.length === 1) await says('said while it was the only tab');
+    }
+    await says('said with three open');
+  } finally {
+    await own.close();
+  }
+});
+
+test('five conversations side by side in one window: a request is still answered', { skip, timeout: 120_000 }, async () => {
+  const made = await Promise.all([1, 2, 3, 4, 5].map((n) => http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files`, label: `zz-pane-${n}` } })));
+  const uids = made.map((r) => r.json().uid);
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.filter((w: any) => uids.includes(w.uid) && w.harnessId).length === 5, 30_000, 'five sessions');
+  const own = await browser.newContext({ viewport: { width: 2200, height: 1300 } });
+  await own.addInitScript((layout) => (localStorage.setItem('ah.view', 'gui'), sessionStorage.setItem('ah.layout.v1', layout)), JSON.stringify(beside(uids)));
+  try {
+    const page = await own.newPage();
+    await page.goto(`http://localhost:${ah.port}/#${uids[0]}`, { waitUntil: 'commit' });
+    await until(async () => (await page.locator('.ws-root > .pane[data-pane]').filter({ hasText: 'Ready.' }).count()) === 5, 15_000, 'five conversations');
+    const ms = await ask(page);
+    assert.ok(ms !== null, 'answered within 3 s');
+  } finally {
+    await own.close();
+  }
+});
+
+test('a page holds one WebSocket for all it listens to, and no event stream', { skip, timeout: 60_000 }, async () => {
+  const own = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await own.newPage();
+    const sockets: string[] = [];
+    const streams: string[] = [];
+    page.on('websocket', (w) => sockets.push(new URL(w.url()).pathname));
+    page.on('request', (r) => r.resourceType() === 'eventsource' && streams.push(r.url()));
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'commit' });
+    assert.ok(await shows(page, 'zz-first'));
+    assert.deepEqual([sockets, streams], [['/ws/live'], []]);
+  } finally {
+    await own.close();
+  }
+});
+
+test('a host from before it: the page goes on over event streams, and a new session still shows', { skip, timeout: 60_000 }, async () => {
+  const own = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    // Refused for real, as an older host refuses an address it doesn't know, and not among its features.
+    await own.addInitScript(() => {
+      window.WebSocket = class extends WebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(String(url).replace('/ws/live', '/ws/unknown'), protocols);
+        }
+      };
+    });
+    await own.route('**/api/hello', async (r) => {
+      const res = await r.fetch();
+      const hello = await res.json();
+      delete hello.features.live;
+      await r.fulfill({ response: res, json: hello });
+    });
+    const page = await own.newPage();
+    const streams: string[] = [];
+    page.on('request', (r) => r.resourceType() === 'eventsource' && streams.push(new URL(r.url()).pathname));
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'commit' });
+    assert.ok(await shows(page, 'zz-first'));
+    await until(() => streams.includes('/api/events'), 5000, 'an event stream');
+    ah.tmux('new-window', '-d', '-t', 'it', '-n', 'zz-older');
+    assert.ok(await shows(page, 'zz-older'));
+  } finally {
+    await own.close();
+  }
+});

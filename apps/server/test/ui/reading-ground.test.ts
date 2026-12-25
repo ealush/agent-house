@@ -13,6 +13,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -71,6 +72,7 @@ async function phone(theme: string, desktop = false) {
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await overHttp(page);
   await page.addInitScript(({ state, feed, theme, palette }) => {
     localStorage.setItem('ah.view', 'gui');
     localStorage.setItem('ah.theme', palette ? 'palette' : theme);
