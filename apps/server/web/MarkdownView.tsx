@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm';
 import { rehypeDirection } from './bidi.ts';
 import { LinkMarkIcon } from './icons.tsx';
 import { linkMark } from './linkMarks.ts';
-import { TableBox } from './TableBox.tsx';
+import { Cell, TableBox } from './TableBox.tsx';
 
 const PLUGINS = [remarkGfm];
 // Each block in its own direction: a Hebrew or Arabic paragraph reads right to left (bidi.ts).
@@ -34,6 +34,7 @@ const table: Components['table'] = ({ children, dir }) => (
     <table>{children}</table>
   </TableBox>
 );
+const td: Components['td'] = ({ node: _node, ...cell }) => <Cell {...cell} />;
 const img: Components['img'] = ({ alt }) => <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
 
 export const MarkdownView = memo(function MarkdownView({
@@ -58,6 +59,7 @@ export const MarkdownView = memo(function MarkdownView({
         );
       },
       table,
+      td,
       img,
       ...extra,
     }),
