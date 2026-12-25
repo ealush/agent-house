@@ -244,6 +244,9 @@ final class SessionModel: Identifiable {
 
     var row: SessionRow? { slot.row }
     var history: HistoryRow? { child != nil ? nil : hub.history.first { $0.id == key || $0.dto.ref == ref } }
+    /// "Moving to studio…" while it's on its way to another machine: it runs on neither, and there's
+    /// nothing to resume until it's there, or the move failed.
+    var onItsWay: String? { row == nil ? history?.dto.moving?.words : nil }
     /// A window of its own runs it. A subagent never has one: its parent's agent runs it.
     var isLive: Bool { row != nil }
     var title: String { row?.title ?? history?.dto.title ?? subagentNode?.name ?? (child != nil ? "Subagent" : "Session") }

@@ -40,7 +40,8 @@ function readOnlyWin(item: HistoryItem, feed: string): Win {
 /**
  * A session that ended, shown where it was: the same header, the conversation
  * (when the agent has a transcript adapter), and one bar to pick it back up.
- * Typing a message resumes the session and delivers it.
+ * Typing a message resumes the session and delivers it. One that's on its way to another machine
+ * hasn't ended: it says where to, and there's nothing to pick up until it's there, or the move failed.
  */
 export function EndedSession({ item, client: hub, feed, narrow, onResume, onClose, closeLabel = 'Close' }: Props) {
   const [text, setText] = useState('');
@@ -59,7 +60,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
   }, [item.ref]);
 
   async function go() {
-    if (busy) return;
+    if (busy || to) return;
     setBusy(true);
     try {
       const msg = text.trim();
@@ -87,8 +88,9 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
     }
   }
 
-  const cut = item.interrupted ?? null;
-  const endedWord = `${cut ? 'Interrupted' : 'Ended'} ${age(item.at) === 'now' ? 'just now' : `· ${age(item.at)}`}`;
+  const to = item.moving?.to ?? null;
+  const cut = to ? null : (item.interrupted ?? null);
+  const endedWord = to ? `Moving to ${to}…` : `${cut ? 'Interrupted' : 'Ended'} ${age(item.at) === 'now' ? 'just now' : `· ${age(item.at)}`}`;
   const pill = cut ? 'pill ended interrupted' : 'pill ended';
   const verb = cut ? 'Restore' : 'Resume';
   const reviewPill = review?.link ? (
@@ -105,7 +107,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
 
   return (
     // A screen for ⌘↵ (confirm.ts): Resume answers it from anywhere in the view.
-    <div className="ended-session" data-confirm>
+    <div className="ended-session" data-confirm={to ? undefined : ''}>
       <header className="session-head">
         {narrow ? (
           <button className="icon-btn" onClick={onClose} aria-label="Back" data-back>
@@ -144,10 +146,10 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
               <span className="chip xl" style={{ '--agent': look(agent).color } as React.CSSProperties}>
                 <AgentLogo id={agent} size={28} />
               </span>
-              <p>
+              {to ? <p>Moving to {to}…</p> : <><p>
                 <strong>{item.title}</strong> {cut ? 'was interrupted' : 'ended'} {age(item.at) === 'now' ? 'just now' : `${age(item.at)} ago`}.
               </p>
-              <p className="hint">{verb} starts {agent ? `${name} on the same conversation` : 'a shell'} in {item.cwd}{item.runsOn ? ` on ${item.runsOn.name}` : ''}.</p>
+              <p className="hint">{verb} starts {agent ? `${name} on the same conversation` : 'a shell'} in {item.cwd}{item.runsOn ? ` on ${item.runsOn.name}` : ''}.</p></>}
             </div>
           )}
           {cut && (
@@ -155,7 +157,10 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
               {interruptedLine(cut)}, and it {wasWord(cut)}. {cut.midTurn ? `${verb} brings it back in the same conversation and tells it where it stopped, before your message.` : `${verb} brings it back in the same conversation.`}
             </p>
           )}
-          <form
+          {/* What was typed is kept for when the box is back. */}
+          {to ? (
+            <p className="on-its-way" role="status">Moving to {to}… This can take a minute.</p>
+          ) : <form
             className="composer ended-bar"
             onSubmit={(e) => {
               e.preventDefault();
@@ -181,7 +186,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
             <ConfirmButton type="submit" className="btn primary" disabled={busy}>
               {busy ? (cut ? 'Restoring…' : 'Resuming…') : text.trim() ? `${verb} and send` : verb}
             </ConfirmButton>
-          </form>
+          </form>}
         </div>
       </div>
     </div>

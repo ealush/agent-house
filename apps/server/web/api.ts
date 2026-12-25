@@ -323,6 +323,8 @@ export type HistoryItem = {
   moved?: { host: string; uid: string; at: number } | null;
   /** Cut off, not ended: the tmux server stopped, the host restarted, or its window closed mid-turn (server/interruptions). */
   interrupted?: Interrupted | null;
+  /** Not ended: on its way to another machine, by name. No Resume until it's there, or the move failed. */
+  moving?: { to: string } | null;
 };
 
 export type InterruptCause = 'tmux_server' | 'host_restart' | 'window';

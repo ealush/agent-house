@@ -330,6 +330,9 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - A session that's working, waiting for an answer, or has messages queued isn't moved
   (`session_busy`), as its own machine finds it. An idle one is stopped, moved and resumed. Until it
   runs again it takes no messages and no other move (`session_moving`).
+  Meanwhile it hasn't ended: its row in the state's history has `moving: {to}`, the other machine's
+  name, and its page says "Moving to studio…" on every device, with nothing to resume, until it's
+  there or the move failed.
 - It brings what ah knows of its messages: one asked for again by its id isn't typed twice, and one
   ah never saw arrive still shows as not confirmed.
 - The hub reads the conversation from one host and gives it to the other, over the hosts' own

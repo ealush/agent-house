@@ -318,6 +318,32 @@ private final class Starts: HTTPTransport, @unchecked Sendable {
     #expect(!MoveRules.offered(try past("ended", harness: "shell"), machines: all))
 }
 
+/// Open on another device, or behind the sheet: it's on neither machine for a while, and was called ended.
+@MainActor @Test func aSessionOnItsWaySaysWhereToAndOffersNothing() throws {
+    let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: MovingHost(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
+    func says(_ state: HubStateDTO) { hub.useCache(HubStore.StateCache(load: { state }, store: { _ in })) }
+    let page = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
+    func past(_ moving: String) -> String { #"[{"ref":"s","kind":"ended","harness":"claude","title":"Users latency"\#(moving)}]"# }
+    func box() -> String { ComposerModel.placeholder(isShell: false, working: false, queued: 0, touchOnly: true, agent: "Claude Code", ended: !page.isLive, onItsWay: page.onItsWay) }
+
+    says(try state(windows: "[\(session("s"))]"))
+    #expect(page.isLive && page.onItsWay == nil)
+
+    says(try state(history: past(#","moving":{"to":"studio"}"#)))
+    #expect(page.onItsWay == "Moving to studio…" && box() == "Moving to studio…")
+    let row = try #require(page.history)
+    #expect(!MoveRules.offered(row, machines: try machines()), "nor moved twice")
+    #expect(try JSONDecoder().decode(HistoryItemDTO.self, from: JSONEncoder().encode(row.dto)).moving?.to == "studio", "kept in the sealed list too")
+
+    // There, or back where it was: gone by itself. One that had ended has ended.
+    says(try state(windows: "[\(session("s", host: "h-mac"))]"))
+    #expect(page.isLive && page.onItsWay == nil)
+    for ended in ["", #","moving":null"#] {
+        says(try state(history: past(ended)))
+        #expect(page.onItsWay == nil && box() == "Message to resume" && page.history != nil)
+    }
+}
+
 @Test func aSessionAtWorkWaitsToMove() {
     #expect(MoveRules.wait(.busy) != nil && MoveRules.wait(.waiting) != nil)
     #expect(MoveRules.wait(.idle) == nil && MoveRules.wait(.attention) == nil && MoveRules.wait(nil) == nil)

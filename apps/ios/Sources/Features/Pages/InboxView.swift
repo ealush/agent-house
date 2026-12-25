@@ -1987,7 +1987,7 @@ struct HistoryRowView: View {
     var body: some View {
         row
         .swipeActions(edge: .leading) {
-            Button { resume() } label: { Image(systemName: "play.fill") }.accessibilityLabel("Resume").tint(theme.swipe(\.done))
+            if item.dto.moving == nil { Button { resume() } label: { Image(systemName: "play.fill") }.accessibilityLabel("Resume").tint(theme.swipe(\.done)) }
         }
         .swipeActions(edge: .trailing) {
             // Red by tint, not role, as a session's Terminate is: the row stays until the
@@ -1997,7 +1997,7 @@ struct HistoryRowView: View {
             .tint(theme.swipe(\.danger))
         }
         .contextMenu {
-            Button("Resume", systemImage: "play") { resume() }
+            if item.dto.moving == nil { Button("Resume", systemImage: "play") { resume() } }
             if item.dto.harness != "shell", hub.reach(item).actions {
                 Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(item.id) }
                 Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: item.id, preset: nil) }
@@ -2010,7 +2010,7 @@ struct HistoryRowView: View {
     }
 
     private var place: String {
-        [item.place(multiHost: hub.multiHost), item.dto.host?.online == false ? "unavailable" : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · ")
+        [item.dto.moving?.words, item.place(multiHost: hub.multiHost), item.dto.host?.online == false ? "unavailable" : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · ")
     }
 
     @ViewBuilder private var row: some View {

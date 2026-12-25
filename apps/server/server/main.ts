@@ -1054,6 +1054,7 @@ const moves = new Moves({
     await core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...meta, ...(h.kind === 'local' ? { ...launchMeta(m.session.launch), ...(await migrations.carried(m.id)) } : {}) } });
     core.moved(uid);
   },
+  onItsWay: () => core.republish(),
   told: [(uid) => void previews.stop(uid), () => core.tick(), () => core.republish(), (uid) => readers.moved(uid)],
   folder: async (cwd, from, hostId) => (await places.of(shortPath(expandHome(cwd)), from, (id) => id === hostId)).folders[hostId] ?? null,
   setMeta: (uid, k, v) => core.registry.setMeta(uid, k, v),
@@ -1062,6 +1063,7 @@ const moves = new Moves({
   freshId: () => `mg-${randomBytes(4).toString('hex')}`,
 });
 core.moving = (uid) => moves.moving(uid);
+core.movingTo = (uid) => moves.to(uid);
 hostLinks.connected = (id) => {
   void moves.settle(id).catch((err) => console.error('hosts: what moved off one:', err));
   void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));

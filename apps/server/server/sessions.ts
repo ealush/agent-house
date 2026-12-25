@@ -323,6 +323,8 @@ export type HistoryItem = {
   recovery?: RecoveryView | null;
   /** It didn't end, it was cut off: the tmux server stopped, the host restarted, its window closed mid-turn (server/interruptions). */
   interrupted?: Interrupted | null;
+  /** It hasn't ended: it's on its way to another machine of the House, by name (hosts/move.ts). Resume is refused until it's there, or the move failed. */
+  moving?: { to: string } | null;
   /** The other host it ran on (see WindowView.host): Resume runs it there. */
   host?: SessionHost | null;
 };

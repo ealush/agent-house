@@ -281,9 +281,9 @@ enum MoveRules {
         row.isLocal && offered(agent: row.dto.agent, on: row.dto.host, machines: machines)
     }
 
-    /// An ended session ah ran; a conversation only found on disk has no session to move.
+    /// An ended session ah ran, unless it's on its way already; a conversation only found on disk has no session to move.
     static func offered(_ item: HistoryRow, machines: Machines?) -> Bool {
-        item.isLocal && item.dto.kind == .ended && offered(agent: item.dto.harness, on: item.dto.host, machines: machines)
+        item.isLocal && item.dto.kind == .ended && item.dto.moving == nil && offered(agent: item.dto.harness, on: item.dto.host, machines: machines)
     }
 
     /// Why it can't move at the moment; nil when it's idle or has ended.

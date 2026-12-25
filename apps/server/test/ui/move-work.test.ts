@@ -257,3 +257,32 @@ test('Settings → Hosts: the copy a moved session left is under its machine, un
   await close();
   assert.deepEqual(errors, []);
 });
+
+test('a page open on it elsewhere says where it’s going, with nothing to resume, and then has it back', { skip, timeout: 150_000 }, async () => {
+  for (const [label, o] of [['desktop', DESKTOP], ['phone', { ...PHONE, colorScheme: 'dark' }]] as const) {
+    const { uid, win } = await session(`Users latency ${label}`);
+    const { page, close } = await pageAt(uid, o);
+    await page.locator('.msg.user').first().waitFor();
+    // Everything it shows from here on, however briefly.
+    await page.evaluate(() => {
+      const all: Array<{ pill: string; ways: string[] }> = ((window as any).shown = []);
+      const look = () => {
+        const page = document.querySelector('.ended-session');
+        const now = { pill: page?.querySelector('.pill.ended')?.textContent ?? 'up', ways: [...(page?.querySelectorAll('form button, textarea') ?? [])].map((b) => b.textContent || 'a box') };
+        if (JSON.stringify(all.at(-1)) !== JSON.stringify(now)) all.push(now);
+      };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+      look();
+    });
+    const move = http(h.hub, 'POST', `/api/sessions/${uid}/move`, { headers: { cookie }, body: { hostId: h.farId, prepare: true, acceptWarnings: true }, timeout: 120_000 } as any);
+    await page.getByText('Moving to studio… This can take a minute.').waitFor();
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `on-its-way-${label}.png`) });
+    assert.equal((await move).status, 200);
+    await until(async () => (await win())?.host?.id === h.farId, 20_000, 'up there');
+    await page.locator('.ended-session').waitFor({ state: 'detached' });
+    await page.locator('.msg.user').first().waitFor();
+    assert.deepEqual(await page.evaluate(() => (window as any).shown), [{ pill: 'up', ways: [] }, { pill: 'Moving to studio…', ways: [] }, { pill: 'up', ways: [] }]);
+    await close();
+  }
+  assert.deepEqual(errors, []);
+});

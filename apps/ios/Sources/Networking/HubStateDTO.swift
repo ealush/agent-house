@@ -535,11 +535,19 @@ struct HistoryItemDTO: Codable, Equatable, Sendable {
     var interrupted: InterruptedDTO? = nil
     /// The joined machine it ran on (`multiHostExecution`); nil: the host itself.
     var host: SessionHostDTO? = nil
+    /// It hasn't ended: it's on its way to another machine. Gone once it's there, or the move
+    /// failed; nil from an older host, which calls it ended meanwhile.
+    var moving: MovingDTO? = nil
 
     enum Kind: String, Codable, Sendable { case ended, saved }
     struct Lineage: Codable, Equatable, Sendable { let parentTitle: String }
+    struct MovingDTO: Codable, Equatable, Sendable {
+        /// The machine's name.
+        let to: String
+        var words: String { "Moving to \(to)…" }
+    }
 
-    private enum CodingKeys: String, CodingKey { case ref, kind, harness, harnessId, title, cwd, project, model, at, pinned, worktree, fork, continued, space, interrupted, host }
+    private enum CodingKeys: String, CodingKey { case ref, kind, harness, harnessId, title, cwd, project, model, at, pinned, worktree, fork, continued, space, interrupted, host, moving }
 
     init(ref: String, kind: Kind, harness: String, harnessId: String?, title: String, cwd: String, project: String, model: String?, at: Double, pinned: Bool, worktree: String?, fork: Lineage?) {
         self.ref = ref
@@ -574,6 +582,7 @@ struct HistoryItemDTO: Codable, Equatable, Sendable {
         space = (try? c.decodeIfPresent(String.self, forKey: .space)).flatMap { $0.isEmpty ? nil : $0 }
         interrupted = try? c.decodeIfPresent(InterruptedDTO.self, forKey: .interrupted)
         host = try? c.decodeIfPresent(SessionHostDTO.self, forKey: .host)
+        moving = try? c.decodeIfPresent(MovingDTO.self, forKey: .moving)
     }
 }
 

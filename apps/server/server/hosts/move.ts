@@ -84,6 +84,8 @@ export type MoveDeps = {
   place: (uid: string, hostId: string, cwd: string, m: Manifest, meta: { 'ah.leaving': Left[]; 'ah.moving': Arriving[] | undefined; [HALTED]: undefined; 'ah.movedIn': string; 'ah.was': Record<string, string> }) => Promise<void>;
   /** What's told once it has moved (the list, the pages reading it): each on its own, and none of them can undo the move. */
   told: Array<(uid: string) => unknown>;
+  /** Whether it's on its way (`to`) changed: the pages showing it say so. */
+  onItsWay?: () => void;
   /** Where the project at `cwd` on host `from` was last on another, when that one can't tell by itself. */
   folder: (cwd: string, from: string, hostId: string) => Promise<string | null>;
   setMeta: (uid: string, key: string, value: unknown) => void;
@@ -134,6 +136,8 @@ export class Moves {
   private d: MoveDeps;
   /** Held for a move, until it runs where that left it. */
   private active = new Set<string>();
+  /** Of those, the ones really going, and the name of where: nothing is left that can refuse them. */
+  private bound = new Map<string, string>();
   /** What a session left behind being cleared up, one at a time for each. A move waits for it. */
   private tidying = new Map<string, Promise<void>>();
   /** Hosts that came back during a session's move: cleared up after it. */
@@ -151,6 +155,11 @@ export class Moves {
   /** It's between machines now: nothing may be sent to it, or start it. */
   moving(uid: string): boolean {
     return this.active.has(uid);
+  }
+
+  /** The machine it's on its way to, by name; null when it isn't, or may still be refused. */
+  to(uid: string): string | null {
+    return this.bound.get(uid) ?? null;
   }
 
   private async looked(uid: string, hostId: string, cwd: string | null, running: boolean, prepare = false, commits = false, bring?: Bring): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
@@ -243,6 +252,8 @@ export class Moves {
       agreed(plan);
       if (bring && o.prepare) bring = agreedTo(plan.m.project?.work, plan.pre, o.bring!.secrets, o.person === true);
       else bring = undefined;
+      this.bound.set(uid, plan.to.name);
+      this.d.onItsWay?.();
       // What the other machine proposed is made now, while it still runs here (#780): a clone can
       // take a while. From here on a move that doesn't happen takes it back.
       let made: { cwd: string; token: string } | null = null;
@@ -341,6 +352,7 @@ export class Moves {
 
   private release(uid: string): void {
     this.active.delete(uid);
+    if (this.bound.delete(uid)) this.d.onItsWay?.();
     const back = this.later.get(uid);
     this.later.delete(uid);
     for (const host of back ?? []) void this.tidy(uid, host);

@@ -2120,6 +2120,8 @@ final class SceneModel {
     /// Resume an ended or saved conversation from History and open it.
     func resume(_ item: HistoryRow) async {
         guard let hub else { return }
+        // On its way to another machine: its page says so, and the host would refuse this.
+        if item.dto.moving != nil { return open(item.id) }
         let host = item.isLocal ? nil : item.host
         do {
             let result = try await hub.client(host: host).resume(item.dto.ref)

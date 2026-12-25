@@ -97,7 +97,11 @@ struct SessionScreen: View {
                 // Live first: History is read off the whole hub, and asking it of a live session
                 // drew the screen again on every tick of every host.
                 if !session.isLive, let history = session.history {
-                    EndedBanner(session: session, scene: scene, item: history)
+                    if let onItsWay = session.onItsWay {
+                        OnItsWayBanner(words: onItsWay)
+                    } else {
+                        EndedBanner(session: session, scene: scene, item: history)
+                    }
                 }
                 // The conversation and the terminal change places through a short fade: the
                 // switch cut from one to the other. Soft at both edges, said outright: left to the
@@ -958,7 +962,7 @@ struct SessionAction: Identifiable {
                 }
             }()
             return [[
-                SessionAction(title: "Resume", symbol: "play") { Task { if let key = await session.resume() { scene.open(key) } } },
+                session.onItsWay != nil ? nil : SessionAction(title: "Resume", symbol: "play") { Task { if let key = await session.resume() { scene.open(key) } } },
                 endedReview,
                 session.isShell || !session.reach.actions ? nil : SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) },
                 session.isShell || !session.reach.actions ? nil : SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) },
@@ -1022,6 +1026,27 @@ struct SessionAction: Identifiable {
             view,
             [SessionAction(title: "Terminate…", symbol: CommandCatalog.icon("terminate"), destructive: true) { scene.sheet = .confirmTerminate(session.key) }],
         ].filter { !$0.isEmpty }
+    }
+}
+
+/// In an ended session's place while it's on its way to another machine: nothing to resume until
+/// it's there, or the move failed.
+private struct OnItsWayBanner: View {
+    let words: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(words).font(.ah(.subheadline).weight(.semibold))
+                Text("This can take a minute.").font(.ah(.caption)).foregroundStyle(theme.muted)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(MacCheck.on ? theme.surface : theme.raised)
+        .accessibilityElement(children: .combine)
     }
 }
 
