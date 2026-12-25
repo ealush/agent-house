@@ -629,6 +629,8 @@ test('desktop: something loading shows nothing for a beat, then its shape, not a
     new MutationObserver(see).observe(document.body, { childList: true, subtree: true, characterData: true });
     see();
   });
+  // The session has the key once it's drawn, and on a busy machine the network is quiet before that.
+  await page.locator('[aria-label="More"]:visible').first().waitFor();
   await page.keyboard.press('Control+Alt+6');
   await page.locator('.preview-panel').waitFor();
   await page.locator('.loading .skeleton').waitFor({ timeout: 3000 });
@@ -692,6 +694,46 @@ test('desktop: the switcher and the command palette are comboboxes: the current 
   await page.keyboard.press('Escape');
   await page.locator('dialog.palette-tree').waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a level of the command palette opened with the mouse keeps the keyboard: typing searches it, Escape goes back one', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.keyboard.press('Control+Shift+P');
+  const palette = page.locator('dialog.palette-tree[open]');
+  const field = palette.locator('input');
+  const top = palette.locator('.cmd-row.group');
+  await top.first().waitFor();
+  const focused = () => page.evaluate(() => document.activeElement?.tagName);
+  await top.first().click();
+  await palette.locator('.palette-crumbs').waitFor();
+  assert.equal(await focused(), 'INPUT', 'the field has the keyboard again');
+  await page.keyboard.type('zz');
+  assert.equal(await field.inputValue(), 'zz', 'typing searches the level');
+  await page.keyboard.press('Escape');
+  assert.equal(await field.inputValue(), '', 'Escape clears the search first');
+  await page.keyboard.press('Escape');
+  await palette.locator('.palette-crumbs').waitFor({ state: 'detached' });
+  assert.equal(await palette.count(), 1, 'then goes back a level, with the palette open');
+  // Back by the mouse as well: the trail goes from under it.
+  await top.first().click();
+  await palette.locator('.palette-crumbs button').first().click();
+  await palette.locator('.palette-crumbs').waitFor({ state: 'detached' });
+  assert.equal(await focused(), 'INPUT', 'and after the way back');
+  await ctx.close();
+});
+
+test('phone: a level of the command palette opened by touch keeps the focus in the sheet, and the keyboard down', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.keyboard.press('Control+Shift+P');
+  const palette = page.locator('dialog.palette-tree[open]');
+  await palette.locator('.cmd-row.group').first().tap();
+  await palette.locator('.palette-crumbs').waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => document.activeElement?.matches('dialog.palette-tree')), true, 'the sheet itself, not its field');
   await ctx.close();
 });
 
