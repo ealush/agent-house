@@ -625,7 +625,10 @@ struct APIClient: Sendable {
     func issueSetupCode() async throws -> SetupCode { try await call("POST", "/api/auth/code") }
     func revokeSession(_ id: String) async throws { try await perform("DELETE", "/api/auth/sessions/\(Self.enc(id))") }
     func signOutEverywhere() async throws { try await perform("POST", "/api/auth/signout-all") }
-    func removePasskey(_ id: String) async throws { try await perform("DELETE", "/api/auth/passkeys/\(Self.enc(id))") }
+    /// Every sign-in made with it ends too; `unsure`: also those that may be another passkey's.
+    func removePasskey(_ id: String, unsure: Bool = false) async throws {
+        try await perform("DELETE", "/api/auth/passkeys/\(Self.enc(id))", query: unsure ? [URLQueryItem(name: "unsure", value: "1")] : [])
+    }
     func removeDevice(_ id: String) async throws { try await perform("DELETE", "/api/auth/devices/\(Self.enc(id))") }
     /// A machine token for scripts; its secret comes back this once and is never stored here.
     func createToken(name: String) async throws -> String { try await call("POST", "/api/auth/tokens", json: ["name": name], as: CreatedToken.self).token }
