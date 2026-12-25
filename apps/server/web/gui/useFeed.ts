@@ -1,4 +1,5 @@
 import { watchStream } from '../streamWatch.ts';
+import { openStream } from '../otherTabs.ts';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { FeedMessage } from '../../server/feed/schema.ts';
 import type { HostApi } from '../api.ts';
@@ -122,7 +123,7 @@ function open(f: Feed) {
   // copy): ask only for what came after it, not the newest page again.
   const last = f.state.entries.at(-1);
   const url = last && f.state.harness ? `${f.url}&after=${last.seq}&id=${encodeURIComponent(last.id)}&harness=${encodeURIComponent(f.state.harness)}` : f.url;
-  const es = (f.es = new EventSource(url));
+  const es = (f.es = openStream(url));
   for (const type of ['snapshot', 'append', 'unavailable'] as const) {
     es.addEventListener(type, (e) => dispatch(f, JSON.parse((e as MessageEvent).data) as FeedMessage));
   }
