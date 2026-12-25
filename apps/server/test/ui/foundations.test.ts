@@ -629,6 +629,8 @@ test('desktop: something loading shows nothing for a beat, then its shape, not a
     new MutationObserver(see).observe(document.body, { childList: true, subtree: true, characterData: true });
     see();
   });
+  // The session has the key once it's drawn, and on a busy machine the network is quiet before that.
+  await page.locator('[aria-label="More"]:visible').first().waitFor();
   await page.keyboard.press('Control+Alt+6');
   await page.locator('.preview-panel').waitFor();
   await page.locator('.loading .skeleton').waitFor({ timeout: 3000 });
