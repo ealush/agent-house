@@ -1161,8 +1161,22 @@ test('desktop: a pointer on a reply’s paragraph shows Quote and React at its e
   assert.ok(await para.evaluate((el) => el.classList.contains('reacting')), 'the paragraph is lit');
   // Where it lands, once it has popped in.
   await bar.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  assert.ok((await bar.boundingBox())!.y + 46 <= (await para.boundingBox())!.y + 1, 'over the paragraph');
+  // Right over React, which stays under them: a hand that pressed it is there, not at the paragraph's start.
+  const smile = acts.getByRole('button', { name: 'React' });
+  const [b, s] = [(await bar.boundingBox())!, (await smile.boundingBox())!];
+  const gap = s.y - (b.y + b.height);
+  assert.ok(gap >= 0 && gap <= 12, `right over the button (${gap} px)`);
+  assert.ok(Math.abs(b.x + b.width / 2 - (s.x + s.width / 2)) <= 1, 'its middle over the button');
   if (shots) await page.screenshot({ path: join(shots, 'reactions-bar-1440-light.png') });
+  // React again puts them away and opens them; a hand going up from it finds them there.
+  await smile.click();
+  await bar.waitFor({ state: 'detached' });
+  await smile.click();
+  await bar.waitFor();
+  await page.mouse.move(s.x + s.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.waitForTimeout(400);
+  assert.ok(await bar.getByRole('button', { name: '❓ Explain' }).evaluate((el) => el.matches(':hover')), 'the middle one is straight up');
+  assert.equal(await acts.count(), 1, 'the button they came from stays');
   await page.keyboard.press('Escape');
   await bar.waitFor({ state: 'detached' });
   assert.ok(await para.evaluate((el) => !el.classList.contains('reacting')));
@@ -1231,6 +1245,18 @@ test('phone: a finger swiping a reply’s paragraph to the left puts the reactio
   await page.locator('.gui-feed > .msg.user .bubble').last().tap();
   await bar.waitFor({ state: 'detached' });
   await page.keyboard.press('Escape');
+  // Right under the header, they come under the paragraph: never over the header, which lies on the feed.
+  const high = page.locator('.gui-feed > .msg.agent').nth(-3).locator('.md p').first();
+  const header = (await page.locator('.session-head').boundingBox())!;
+  await high.evaluate((el, top) => (el.closest('.gui-scroll')!.scrollTop += el.getBoundingClientRect().top - top), header.y + header.height + 16);
+  await page.waitForTimeout(300);
+  await swipe(high, -90);
+  await bar.waitFor({ timeout: 3000 });
+  await bar.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  assert.ok((await bar.boundingBox())!.y >= header.y + header.height, 'clear of the header');
+  await page.keyboard.press('Escape');
+  await bar.waitFor({ state: 'detached' });
+  await para.scrollIntoViewIfNeeded();
   await swipe(para, -90);
   await bar.waitFor({ timeout: 3000 });
   const sent = nextSend(page);

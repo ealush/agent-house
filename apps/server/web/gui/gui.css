@@ -2567,8 +2567,8 @@
 }
 
 /* Reacting to a reply's block (BlockReactions.tsx, VIEW-5). A pointer resting on a block: Quote and
-   React at its end, small, over the page. The reactions: a pill over the block (under it when
-   there's no room), the block lit while they're open. */
+   React at its end, small, over the page. The reactions: a pill right over React, or over the block
+   a finger swiped (under it when there's no room), the block lit while they're open. */
 .gui .md .reacting {
   border-radius: var(--corner-mark);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -2602,7 +2602,8 @@
 }
 
 :where(:root:not([data-touch])) .block-act:hover,
-.block-act:focus-visible {
+.block-act:focus-visible,
+.block-act[aria-expanded='true'] {
   background: var(--line);
   color: var(--text);
 }
