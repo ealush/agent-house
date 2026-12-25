@@ -4,6 +4,7 @@
 // dialog, where its Enter approved the command and the words were lost.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
@@ -210,4 +211,35 @@ test('a subagent started just as the turn ends is counted soon, not at the next 
   const over = Date.now();
   await until(async () => (await win(uid)).subagents?.active === 1, 20_000, 'its subagent counted');
   assert.ok(Date.now() - over < 8000, `counted ${Date.now() - over} ms after the turn`);
+});
+
+// ah types it again 10 seconds on. Working for the first five of them only, the session read as done with
+// the turn before, and then as working again, its clock started over.
+test('a session with a message still on its way to it is working, not done with the turn before', { timeout: 60_000 }, async () => {
+  const uid = await secondTurn();
+  await send(uid, 'lost along the way');
+  const seen = await statuses(uid, async () => {
+    await until(async () => (await said(uid)).filter((x: string) => x === 'lost along the way').length === 1, 40_000, 'typed again, and taken');
+    await settled(uid, 20_000);
+  });
+  assert.deepEqual(seen, ['busy', 'attention'], 'one stretch of work, then done');
+});
+
+test('Stop before the agent took the message: it reads as stopped, not as working on it', { timeout: 60_000 }, async () => {
+  const uid = await secondTurn();
+  await send(uid, 'lost and stopped');
+  assert.equal((await win(uid)).status, 'busy');
+  const at = Date.now();
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/interrupt`, { body: {} })).status, 200);
+  await settled(uid, 8000);
+  assert.ok(Date.now() - at < 8000);
+});
+
+test('its agent gone with a message on its way: the session reads as working no longer', { timeout: 60_000 }, async () => {
+  const uid = await secondTurn();
+  await send(uid, 'lost with its agent');
+  assert.equal((await win(uid)).status, 'busy');
+  const pane = ah.tmux('display-message', '-p', '-t', (await win(uid)).id, '#{pane_pid}').trim();
+  process.kill(Number(execFileSync('pgrep', ['-P', pane], { encoding: 'utf8' }).trim().split('\n')[0]));
+  await until(async () => { const w = await win(uid); return !w || (!w.agent && w.status !== 'busy'); }, 4000, 'not working');
 });
