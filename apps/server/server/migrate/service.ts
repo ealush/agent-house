@@ -36,6 +36,7 @@ import { openWork, placeWork } from './unpack.ts';
 import { resolveDestination, sameRemote, type PathRule } from './paths.ts';
 import { addBranches, applyCommits, branchesOf, branchHead, described, fetchFor, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
+import { carriesWork } from '../features.ts';
 
 export class MigrateError extends DomainError {
   declare readonly code: string;
@@ -80,12 +81,6 @@ const MADE_MS = 3 * 60 * 60_000;
 /** How long it's known what a move made: a hub that was away can still ask for it back. */
 const KNOWN_MS = 30 * 24 * 60 * 60_000;
 const MOVABLE = new Set(Object.keys(REHOME));
-/**
- * Whether this machine sends and takes a session's unfinished work. `AH_MOVE_WORK=0` turns it off
- * here: then it answers as an ah from before it, asked or asking.
- */
-export const carriesWork = (): boolean => process.env.AH_MOVE_WORK !== '0';
-
 /** What stays free on a disk that takes a session's work. */
 const ROOM = 1024 ** 3;
 

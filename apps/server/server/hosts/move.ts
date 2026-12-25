@@ -94,7 +94,7 @@ export type MoveDeps = {
 
 /** `prepare`: what the other machine would make for it, with no folder named (#780); asked for with `prepare: true`. `notes`: what's only said, with nothing to agree to. */
 export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null; /** Asked to bring its unfinished work: what would go, to tick; null when none can. */ work?: Omit<WorkSaid, 'mark' | 'clash' | 'cant'> | null };
-export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string };
+export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string; /** Its unfinished work went with it: how many files, and how many of them look like a secret. */ brought?: { files: number; secrets: number } };
 
 /** A copy a session left behind on a host. */
 export type Left = { hostId: string; harness: string; harnessId: string; copy?: string | null };
@@ -133,7 +133,7 @@ function bringing(m: Manifest, pre: Preflight, bring: Bring, to: string, sharing
   const warn = (code: string, message: string, ...facts: unknown[]) => void out.push({ code, blocking: false, message, state: stateOf(code, ...facts) });
   // Nothing to bring: it moves as one always did.
   if (w && !w.cant && !hasWork(m.project)) return out;
-  const why = !w ? `ah on ${on} is from before it could send it: update it there first` : w.cant ? w.cant.message : !pre.takesWork ? `${to} puts it only in a new checkout of its repository, and can’t make one, as in a folder you name or with an older ah` : null;
+  const why = !w ? `ah there doesn’t send it: it’s an older one, or that’s turned off` : w.cant ? w.cant.message : !pre.takesWork ? `${to} puts it only in a new checkout of its repository, and can’t make one, as in a folder you name or with an older ah` : null;
   if (why) {
     warn('work_stays', `Its unfinished work stays on ${on}, in ${m.session.cwd}: ${why}`, w?.mark ?? null, why);
     return out;
@@ -357,10 +357,11 @@ export class Moves {
       }
       // Where it was: put away now, or when that host is back.
       await this.putAway(uid);
-      if (!w) return { uid, hostId, cwd, resumed: false };
+      const brought = bring ? { brought: { files: plan.m.project.work!.n - bring.leave!.length, secrets: bring.secrets!.length } } : {};
+      if (!w) return { uid, hostId, cwd, resumed: false, ...brought };
       return await this.d.resume(uid).then(
-        (r) => ({ uid, hostId, cwd, resumed: true, ...(r.id ? { id: r.id } : {}) }),
-        (err) => ({ uid, hostId, cwd, resumed: false, problem: `It moved, and didn't start there: ${(err as Error).message}. Resume it from its menu.` }),
+        (r) => ({ uid, hostId, cwd, resumed: true, ...(r.id ? { id: r.id } : {}), ...brought }),
+        (err) => ({ uid, hostId, cwd, resumed: false, problem: `It moved, and didn't start there: ${(err as Error).message}. Resume it from its menu.`, ...brought }),
       );
     } finally {
       this.release(uid);

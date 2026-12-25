@@ -277,7 +277,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   --bring`; `moveWork` 1): the commits its origin doesn't have, what's staged, and its files as they
   are on disk, new ones and half-staged ones too. There it's the same to the byte: both machines
   work out the same two git trees, or it doesn't move. `AH_MOVE_WORK=0` turns it off on a machine,
-  which then answers as an ah from before it.
+  which then doesn't announce `moveWork` and answers as an ah from before it.
   - **What it leaves isn't written to**: not its files, its index, its branches or `.git`. It's
     packed as two git bundles in ah's own state, readable by this user only. The folder stays until
     you remove it.
@@ -292,6 +292,10 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
     else who asks for one is refused (`owner_only`): a session, the CLI, an API token. One in a commit
     that isn't pushed can't be left out, so only a person can bring such work (`secrets_committed`). The
     look can miss some, and a file too long to be read whole is said to be that (`work_partly_read`).
+  - **An agent may move a session with its work**, one it may move at all (its workers', for a Chief),
+    and never with a secret in it. Every move is in the audit log of the machine the House is on
+    (`session.move` in `audit.log`): who asked, where it went, and as `brought` how many files went
+    and how many of them look like a secret. Never a name.
   - Local branches on the same unpushed commits go along by name (`branches_travel`), never over one
     that's there (`branches_there`). One with more on top that looks like it has a secret, or is in
     Git LFS, stays (`branches_stay`).

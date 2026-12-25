@@ -6,7 +6,7 @@ import { expandHome } from '../config.ts';
 import { defaultName, resolveDir } from '../core.ts';
 import { DomainError } from '../errors.ts';
 import { acceptedOf } from '../migrate/manifest.ts';
-import { carriesWork } from '../migrate/service.ts';
+import { carriesWork } from '../features.ts';
 import { bringOf } from '../hosts/moveEnds.ts';
 import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
@@ -377,7 +377,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const asked = carriesWork() && body.bring && typeof body.bring === 'object' ? { secrets: bringOf(body.bring)!.secrets ?? [] } : undefined;
       if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd, prepare, asked));
       const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true, accepted: acceptedOf(body.accepted), prepare, bring: asked, person: byPerson(req, caller) });
-      audit(req, 'session.move', { uid: m[1], host: hostId, cwd: out.cwd, resumed: out.resumed });
+      audit(req, 'session.move', { uid: m[1], host: hostId, cwd: out.cwd, resumed: out.resumed, ...(out.brought ? { brought: out.brought } : {}) });
       return send(res, 200, out);
     }),
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/pin$/, async ({ req, res, m }) => {

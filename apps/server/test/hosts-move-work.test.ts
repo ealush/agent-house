@@ -206,6 +206,19 @@ test('its machine is killed while the files are put in place: it runs on here, a
   }
 });
 
+/** What a session proves it's itself with. */
+async function secretOf(h: House, uid: string): Promise<string> {
+  const pid = h.hub.tmux('display-message', '-p', '-t', (await windowOf(h, uid)).id, '#{pane_pid}').trim();
+  const env = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((e) => e.startsWith('AH_SESSION_TOKEN='))!;
+  return env.slice(env.indexOf('=') + 1);
+}
+
+/** The audit's lines on moves, and all of it. */
+function movesAudited(b: Awaited<ReturnType<typeof bed>>): { moves: any[]; all: string } {
+  const all = readFileSync(join(b.kept[0], 'audit.log'), 'utf8');
+  return { all, moves: all.split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.event === 'session.move').map(({ actorUid, brought }) => ({ actorUid, brought })) };
+}
+
 test('only a signed-in person sends what looks like a secret: not a session, a token, or a list somebody else accepted', { timeout: 150_000 }, async () => {
   const b = await bed(true);
   const { h, s, cwd } = b;
@@ -220,11 +233,7 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
     assert.deepEqual(codes(plan), ['will_prepare', 'commits_travel', 'work_travels', 'secrets_travel'], plan.body);
     const accepted = plan.json().requirements.map((r: any) => r.state);
     const token = h.hub.localToken();
-    const as = async (uid: string) => {
-      const pid = h.hub.tmux('display-message', '-p', '-t', (await windowOf(h, uid)).id, '#{pane_pid}').trim();
-      const env = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((e) => e.startsWith('AH_SESSION_TOKEN='))!;
-      return { 'x-ah-session': uid, 'x-ah-session-token': env.slice(env.indexOf('=') + 1) };
-    };
+    const as = async (uid: string) => ({ 'x-ah-session': uid, 'x-ah-session-token': await secretOf(h, uid) });
     // Its Chief, which may move it.
     const c = await http(h.hub, 'POST', '/api/windows', { token, body: { preset: 'claude', cwd: h.project, label: 'Chief' } });
     const chief = c.json().uid as string;
@@ -251,6 +260,9 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
     const yes = await ask({ acceptWarnings: true, accepted }, { cookie });
     assert.equal(yes.status, 200, yes.body);
     assert.deepEqual([readFileSync(join(b.there, '.env.local'), 'utf8'), git(b.there, 'show', ':.env.local')], ['A=1\n', 'A=staged']);
+    // Audited as brought, by count: no name of a file is in it, of the tries that were refused either.
+    const { moves, all } = movesAudited(b);
+    assert.deepEqual([moves, all.includes('.env.local')], [[{ actorUid: undefined, brought: { files: plan.json().work.n, secrets: 1 } }], false]);
     // The copy kept here has everything but that, in either version.
     await until(() => existsSync(join(b.kept[0], 'kept')) && !readdirSync(join(b.kept[0], 'outgoing')).length, 20_000, 'put away');
     const k = await keptOf(b.kept[0], cwd);
@@ -332,6 +344,9 @@ test('a machine it’s switched off on answers as one from before it, asked or a
   const b = await bed(false, false);
   const { h, s, cwd, there } = b;
   try {
+    // Said per machine, before anybody offers it.
+    const [here, far] = await Promise.all([h.hub, h.far].map(async (ah) => (await http(ah, 'GET', '/api/hello')).json().features));
+    assert.deepEqual([here.moveWork, 'moveWork' in far, far.movePrepare], [1, false, 1]);
     const why = async (plan: Awaited<ReturnType<typeof move>>) => plan.json().requirements.filter((r: any) => /^work_|^secrets_/.test(r.code)).map((r: any) => [r.code, r.message.replace(/.*: /, '')]);
     const plan = await move(h, s.uid, { preview: true });
     assert.deepEqual([await why(plan), plan.json().work], [[['work_stays', 'far puts it only in a new checkout of its repository, and can’t make one, as in a folder you name or with an older ah']], null], plan.body);
@@ -343,7 +358,7 @@ test('a machine it’s switched off on answers as one from before it, asked or a
     writeFileSync(join(h.farProject, 'theirs.txt'), 'x');
     const hubId = (await http(h.hub, 'GET', '/api/state')).json().executionHosts.find((x: any) => x.kind === 'local').id;
     const back = await until(async () => { const p = await move(h, r.json().uid, { preview: true, hostId: hubId }); return p.status === 200 && p; }, 25_000, 'a plan');
-    assert.deepEqual(await why(back), [['work_stays', 'update it there first']], back.body);
+    assert.deepEqual(await why(back), [['work_stays', 'it’s an older one, or that’s turned off']], back.body);
     // And the session goes without it.
     const out = await until(async () => { const x = await move(h, s.uid, { acceptWarnings: true }); return x.json().code !== 'session_busy' && x; }, 25_000, 'moved');
     assert.equal(out.status, 200, out.body);
@@ -597,8 +612,14 @@ test('ah move --bring: said first and only then done, and never with what looks 
     const r = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'shell', worktree: false, cwd, label: 'helper' } });
     assert.equal(r.status, 201, r.body);
     await until(async () => await windowOf(h, r.json().uid), 20_000, 'another in its folder');
+    // The one who moves it is its Chief.
+    const c = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: h.project, label: 'Chief' } });
+    const chief = c.json().uid as string;
+    await until(async () => (await windowOf(h, chief))?.harnessId, 20_000, 'the Chief up');
+    for (const [uid, role] of [[chief, { role: 'chief' }], [s.uid, { role: 'worker', managedBy: chief }]] as const) assert.equal((await http(h.hub, 'PUT', `/api/sessions/${uid}/supervision`, { body: role })).status, 200);
+    const env = { AH_SESSION_UID: chief, AH_SESSION_TOKEN: await secretOf(h, chief) };
     const before = b.source();
-    const run = (...more: string[]) => ah(h, ['move', s.uid, '--to', 'far', '--bring', ...more]);
+    const run = (...more: string[]) => ah(h, ['move', s.uid, '--to', 'far', '--bring', ...more], env);
     const named = await run('--cwd', '/x', '--yes');
     assert.ok(!named.ok && /leave out --cwd/.test(named.out), named.out);
     const asked = await run();
@@ -618,6 +639,7 @@ test('ah move --bring: said first and only then done, and never with what looks 
     const yes = await until(async () => { const x = await run('--yes'); return !/session_busy|is working|on its way/.test(x.out) && x; }, 30_000, 'at rest');
     assert.ok(yes.ok && /moved: .*running/.test(yes.out) && /ah kept/.test(yes.out), yes.out);
     assert.deepEqual([readFileSync(join(there, 'new', 'run.sh'), 'utf8'), existsSync(join(there, '.env.local')), existsSync(join(there, 'deploy.pem'))], ['x\n', false, false]);
+    assert.deepEqual(movesAudited(b).moves, [{ actorUid: chief, brought: { files: 3, secrets: 0 } }]);
   } finally {
     await h.close();
   }
