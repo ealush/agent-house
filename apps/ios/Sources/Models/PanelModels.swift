@@ -21,7 +21,20 @@ final class DiffModel {
     }
 
     var untracked: [Changes.File] { changes?.files.filter { $0.code == "??" || $0.code == "?" } ?? [] }
-    var totals: (add: Int, del: Int) { files.reduce((0, 0)) { ($0.0 + $1.additions, $0.1 + $1.deletions) } }
+    var totals: (add: Int, del: Int) { Self.totals(changes, files) }
+
+    /// A long patch comes cut, so what it holds isn't the whole change: git's own summary counts that.
+    nonisolated static func totals(_ changes: Changes?, _ files: [FileDiff]) -> (add: Int, del: Int) {
+        if let changes, changes.truncated {
+            func whole(_ word: String) -> Int? {
+                let words = changes.stat.split { $0 == " " || $0 == "\n" || $0 == "," }
+                return words.lastIndex { $0.hasPrefix(word) }.flatMap { $0 > 0 ? Int(words[$0 - 1]) : nil }
+            }
+            let add = whole("insertion"), del = whole("deletion")
+            if add != nil || del != nil { return (add ?? 0, del ?? 0) }
+        }
+        return files.reduce((0, 0)) { ($0.0 + $1.additions, $0.1 + $1.deletions) }
+    }
 
     func load() async {
         do {

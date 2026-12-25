@@ -322,6 +322,41 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(files[0].additions == 1 && files[0].deletions == 1)
 }
 
+@Test func aChangedLineThatLooksLikeAHeaderIsALine() {
+    // "-- all users", an SQL comment, removed: it was taken for a header, and neither shown nor counted.
+    let files = FileDiff.files(in: "diff --git a/q.sql b/q.sql\nindex 1..2 100644\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- all users\n+++ all teams\n select 1;\ndiff --git a/b.txt b/b.txt\nnew file mode 100644\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+hello")
+    #expect(files.map(\.path) == ["q.sql", "b.txt"])
+    #expect(files[0].lines.map(\.text) == ["…", "-- all users", "++ all teams", "select 1;"])
+    #expect(files[0].lines.map(\.number) == [nil, 1, 1, 2])
+    #expect(files.map(\.additions) == [1, 1] && files.map(\.deletions) == [1, 0])
+    // A patch of two files with no "diff --git": past the hunk's lines, the next header is one.
+    let plain = DiffParser.patchLines("--- a/x\n+++ b/x\n@@ -1 +1 @@\n--- old\n+++ new\n--- a/y\n+++ b/y\n@@ -1 +0,0 @@\n-z")
+    #expect(plain.map(\.kind) == [.file, .hunk, .del, .add, .file, .hunk, .del] && plain[4].text == "y")
+    // An empty line whose space was trimmed is one of the hunk's lines: the next file's header is still one.
+    let trimmed = DiffParser.patchLines("--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n one\n\n-three\n+3\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-z\n+Z\n")
+    #expect(trimmed.map(\.kind) == [.file, .hunk, .ctx, .ctx, .del, .add, .file, .hunk, .del, .add] && trimmed[6].text == "y")
+    #expect(trimmed[2...5].map(\.number) == [1, 2, 3, 3] && trimmed[3].text.isEmpty)
+    // Cut short, its end isn't a line.
+    #expect(DiffParser.patchLines("@@ -1,3 +1,3 @@\n one\n").map(\.kind) == [.hunk, .ctx])
+    // Codex's gives no numbers.
+    let codex = DiffParser.patchLines("*** Begin Patch\n*** Update File: q.sql\n@@\n--- all users\n+-- all teams\n*** Update File: r.sql\n@@\n-a\n*** End Patch")
+    #expect(codex.map(\.kind) == [.file, .hunk, .del, .add, .file, .hunk, .del] && codex[2].text == "-- all users")
+    #expect(FileDiff.files(in: #"diff --git "a/say \"hi\".md" "b/say \"hi\".md""# + "\n@@ -1 +1 @@\n+a").map(\.path) == [#"say "hi".md"#])
+}
+
+@Test func aCutDiffCountsTheWholeChange() {
+    let files = FileDiff.files(in: "diff --git a/x b/x\n@@ -1 +1,2 @@\n-a\n+b\n+c")
+    func totals(_ stat: String, cut: Bool) -> [Int] {
+        let t = DiffModel.totals(Changes(root: "/orbit", branch: "main", files: [], stat: stat, patch: "", truncated: cut), files)
+        return [t.add, t.del]
+    }
+    #expect(totals(" x | 3 +-\n 1284 files changed, 2568 insertions(+), 1 deletion(-)", cut: true) == [2568, 1])
+    #expect(totals(" 1 file changed, 1 insertion(+)", cut: true) == [1, 0])
+    // Whole, or with no summary to go by, the lines there are.
+    #expect(totals(" 9 files changed, 9 insertions(+)", cut: false) == [2, 1])
+    #expect(totals("", cut: true) == [2, 1])
+}
+
 @Test func aSettledChoiceKnowsTheAnswerGiven() throws {
     func widget(_ json: String) throws -> WidgetModel { WidgetModel(try JSONDecoder().decode(Widget.self, from: Data(json.utf8))) }
     let next = try widget(#"{"type":"choices","prompt":"Next?","options":[{"label":"Keep going","reply":"Carry on with the tests"},{"label":"Stop here","reply":"Stop here"}]}"#)
