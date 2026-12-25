@@ -6714,9 +6714,10 @@ ul.queue-items {
 }
 
 .mobile-composer-dock > .folder-gone {
-  width: min(calc(var(--measure-prose) - 24px), calc(100% - 24px));
+  width: min(var(--measure-prose), 100%);
   margin: 0;
-  padding: 8px 12px 10px;
+  /* With the dock's own 10, on the conversation's edge. */
+  padding: 8px 10px 10px;
   background: var(--canvas, var(--bg));
 }
 
