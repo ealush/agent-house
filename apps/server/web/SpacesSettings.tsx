@@ -48,10 +48,9 @@ export function SpacesPanel() {
             {plain.map((s) => (
               <li key={s.name}>
                 <div className="stack">
-                  <span>{s.name}</span>
+                  <span><bdi>{s.name}</bdi></span>
                   <span className="sub">
-                    {s.conversations === 1 ? '1 conversation' : `${s.conversations} conversations`}
-                    {s.live ? ` · ${s.live} running` : ''}
+                    {[(s.conversations > 0 || !s.live) && (s.conversations === 1 ? '1 conversation' : `${s.conversations.toLocaleString()} conversations`), s.live > 0 && `${s.live.toLocaleString()} running`].filter(Boolean).join(' · ')}
                   </span>
                 </div>
               </li>

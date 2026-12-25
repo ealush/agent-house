@@ -916,7 +916,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 done();
               }}
             >
-              <span>{name || (spaced ? 'No Space' : 'None (use folder)')}</span>
+              <span dir="auto">{name || (spaced ? 'No Space' : 'None (use folder)')}</span>
               {name === selectedSpace && <span className="check">✓</span>}
             </button>
           </div>

@@ -610,7 +610,7 @@ export function MoveToSpaceDialog({ client, host, uid, title, current, projectPa
   const option = (key: string, label: string, detail: string | null, on: boolean, value: string | null) => (
     <button key={key} type="button" role="menuitemradio" aria-checked={on} disabled={busy} className="space-move-option" onClick={() => void move(value)}>
       <span className="grow menu-item-text">
-        <span>{label}</span>
+        <span dir="auto">{label}</span>
         {detail && <span className="menu-item-detail">{detail}</span>}
       </span>
       {on && <Icon name="check" size={15} />}
