@@ -209,7 +209,16 @@ final class SceneModel {
     /// (nil, this one) and the box (`NewSessionDraft`). The sheet's (a pane, a project, a split)
     /// keeps its words.
     @ObservationIgnored var newSessionBox: (host: String?, box: ComposerModel)?
-    @ObservationIgnored var newSessionSheetPrompt = ""
+    var newSessionSheetPrompt: String {
+        get { app.outbox.unsent[newSessionSheet]?.words ?? "" }
+        set {
+            guard let origin = accountOrigin else { return }
+            var words = UnsentWords(id: newSessionSheet, origin: origin, key: Self.newSessionKey, kind: .sheet)
+            words.words = newValue
+            if words.isEmpty { app.outbox.unsent.remove([words.id]) } else { app.outbox.unsent.put(words) }
+        }
+    }
+    private var newSessionSheet: String { "new-session-sheet \(accountOrigin ?? "")" }
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var toastID = 0
     @ObservationIgnored private var toastUndos: [Int: @MainActor () -> Void] = [:]
@@ -949,7 +958,7 @@ final class SceneModel {
     func closeAllSessions() {
         for model in sessions.values { model.close() }
         sessions = [:]
-        // Their words are on the host (`close` saved them); the boxes read through a sign-in that's gone.
+        // Their words are on the host or written down here; the boxes read through a sign-in that's gone.
         keptComposers = [:]
         newSessionBox = nil
     }
