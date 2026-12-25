@@ -95,13 +95,16 @@ for (const [name, options] of [['desktop', WIDE], ['phone', devices['iPhone 13']
     if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
     await until(async () => (await rows.count()) === 3, 5_000, 'three rows');
     const row = rows.filter({ hasText: THREE[1] });
-    await row.getByRole('button', { name: 'Remove' }).click();
+    const trash = row.getByRole('button', { name: 'Remove' });
+    await (options.hasTouch ? trash.tap() : trash.click());
     const notice = toast(page).filter({ hasText: 'Message removed' });
     await notice.waitFor();
     await row.waitFor({ state: 'detached' });
     assert.deepEqual(await texts(), [THREE[0], THREE[2]], 'out on the host at once');
     await notice.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     if (shots) await page.screenshot({ path: join(shots, `queue-${name}.png`) });
+    // A finger leaves nothing lit: the row that moved up under it isn't hovered.
+    if (options.hasTouch) assert.deepEqual(await rows.evaluateAll((els) => els.flatMap((el) => [el, ...el.querySelectorAll('button')]).map((el) => getComputedStyle(el).backgroundColor).filter((c) => c !== 'rgba(0, 0, 0, 0)')), []);
     // The notice is clear of what's still in the tray, and of the box.
     const [a, b] = [(await notice.boundingBox())!, (await page.locator('.queue-tray').boundingBox())!];
     assert.ok(a.y + a.height <= b.y || a.y >= b.y + b.height || a.x >= b.x + b.width, `the notice ${JSON.stringify(a)} lies on the tray ${JSON.stringify(b)}`);
