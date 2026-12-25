@@ -1060,6 +1060,9 @@ final class ComposerModel {
     /// down as it was, though the box shows it gone.
     func hold(_ on: Bool) {
         leaving = on
+    /// Deleted at a press, and its Undo.
+    func delete(_ words: UnsentWords) { outbox.unsent.discard(words) }
+    func takeBack(_ words: UnsentWords) { outbox.unsent.put(words) }
         if !on { keep() }
     }
 

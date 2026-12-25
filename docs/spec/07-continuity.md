@@ -43,7 +43,8 @@ conversation (not on the iPad sidebar's row for the session on screen), after wh
 waiting session asks and before the last thing said.
 
 **A message that didn't go (the app).** It stays over its session's box, several in
-the order they were sent, with Send (Send Again where it can double), Edit and Delete. "Not sent": it never left the
+the order they were sent, with Send (Send Again where it can double), Edit and Delete. A line deleted over the box,
+a message or words from elsewhere, comes back with Undo. "Not sent": it never left the
 device, or the host refused it. "May have been sent": its answer was lost, or the app
 ended before it. Every message has an id, one written outside a box too (an alert's
 reply, a shortcut, a new session's first), and the device keeps its copy until the

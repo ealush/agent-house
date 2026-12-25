@@ -91,6 +91,23 @@ final class UnsentStore {
     }
 
     func put(_ words: UnsentWords, owner: AnyObject? = nil) { change([words.id: words], owner: owner) }
+    /// Deleted at a press that can be taken back (`put` again): the copies of its files stay a minute for that.
+    func discard(_ words: UnsentWords) {
+        let files = Set(words.files.compactMap(\.copy))
+        held.formUnion(files)
+        remove([words.id])
+        guard !files.isEmpty else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            self?.release(files)
+        }
+    }
+    @ObservationIgnored private var held: Set<String> = []
+    private func release(_ files: Set<String>) {
+        held.subtract(files)
+        disk?.write([:], unused: files.subtracting(copies))
+    }
+
     func remove(_ ids: [String]) { change(Dictionary(ids.map { ($0, nil) }, uniquingKeysWith: { a, _ in a }), owner: nil) }
 
     private func change(_ changes: [String: UnsentWords?], owner: AnyObject?) {
@@ -111,7 +128,7 @@ final class UnsentStore {
         guard !real.isEmpty else { return }
         let next = all.values.filter(Self.shows).sorted { ($0.at, $0.id) < ($1.at, $1.id) }
         if next != shown { shown = next }
-        let unneeded = before.subtracting(copies)
+        let unneeded = before.subtracting(copies).subtracting(held)
         waiting.merge(real) { _, last in last }
         unused.formUnion(unneeded)
         if together == 0 { hand() }
@@ -154,6 +171,7 @@ final class UnsentStore {
     func forget(origin: String) {
         remove(all.values.filter { $0.origin == origin }.map(\.id))
         gone.insert(origin)
+        release(held)
     }
 
     /// Paired (again): it's kept for from now on.
@@ -184,9 +202,9 @@ final class UnsentStore {
                 defer { changes = [:]; unused = [] }
                 return (changes, unused)
             }
-            guard !next.isEmpty else { return }
+            guard !next.isEmpty || !files.isEmpty else { return }
             do {
-                try repository.write(next)
+                if !next.isEmpty { try repository.write(next) }
                 repository.remove(files: files)
                 wrote(true)
             } catch {
