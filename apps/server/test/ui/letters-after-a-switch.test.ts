@@ -216,6 +216,40 @@ test('a paste right behind a click is in that message, and a copy or Escape ther
   assert.deepEqual(wrong, []);
 });
 
+test('on a phone with a keyboard, letters right behind a tap are in that message, and a tap alone brings no keyboard', { skip, timeout: 60_000 }, async () => {
+  for (const uid of uids) await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '' } });
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15_000);
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const wrong: string[] = [];
+  const tapped = (i: number) => page.locator('.mission-inbox a.row', { hasText: NAMES[i] });
+  const list = async () => {
+    await page.goto('about:blank'); // a finger's page again: the keyboard before made it a pointer's
+    await page.goto(`http://localhost:${ah.port}/`);
+    await tapped(1).waitFor();
+    await page.waitForTimeout(500);
+  };
+  for (const wait of [0, 60, 200, 500]) {
+    await list();
+    await tapped(1).tap();
+    await page.waitForTimeout(wait);
+    await page.keyboard.type('hello', { delay: 15 });
+    await page.waitForTimeout(400);
+    const there = await box(page).inputValue();
+    if (there !== 'hello') wrong.push(`${wait} ms after the tap: "${there}"`);
+    await box(page).fill('');
+    await page.waitForTimeout(900);
+  }
+  await list();
+  await tapped(1).tap();
+  await box(page).waitFor();
+  await page.waitForTimeout(1700);
+  if (await box(page).evaluate((el) => el === document.activeElement)) wrong.push('a tap alone put the keyboard in the box');
+  await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open();
   await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 150));
