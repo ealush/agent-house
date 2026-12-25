@@ -162,7 +162,9 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that
   takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:
   a screen over that box) and since when its oldest was queued;
-  the tray's line says it, with how long once that's a minute. Held past
+  the tray's line says it, with how long once that's a minute. A first message sent while its
+  agent comes up waits for the agent (`starting`), never for a turn, though the screen moves
+  as the agent draws itself; the ways to start stay away while it waits. Held past
   `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
   never when a question or screen already alerted "needs you", and behind a
   running turn or a covered box only after six times as long.

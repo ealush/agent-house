@@ -37,6 +37,15 @@ for (let i = 1; i <= TURNS; i++) {
   write('assistant', [{ type: 'text', text: reply(i) }]);
 }
 
+// FAKE_START: as many ms until it's at its prompt, its screen moving meanwhile, as a slow start's does.
+if (process.env.FAKE_START) {
+  const until = Date.now() + Number(process.env.FAKE_START);
+  while (Date.now() < until) {
+    process.stdout.write('.');
+    await new Promise((done) => setTimeout(done, 300));
+  }
+}
+
 process.stdin.setRawMode(true);
 console.log('READY');
 let text = '';
