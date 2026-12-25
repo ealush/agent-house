@@ -337,12 +337,6 @@ final class WideSelectionOverlay: UIView {
     override func copy(_ sender: Any?) {
         selection?.copySelection()
     }
-
-    /// Sent up the responder chain by a tap in the transcript (`ProseTextView.dropSelection`).
-    @objc func dropSelection() {
-        ProseTextView.dropped = ProseTextView.dropped || selection?.isActive == true
-        _ = resignFirstResponder()
-    }
 }
 
 // MARK: The selection
