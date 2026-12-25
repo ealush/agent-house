@@ -190,9 +190,11 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const body = await readJson(req, MESSAGE_BODY);
       const writer = writerOf(req, caller);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
-      // Words put in your box by anyone else are said to be, there and in the log.
+      const draft = drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer);
+      // Words put in your box by anyone else are said to be, there and in the log: from here they're in it, on disk or not.
       if (writer && writer.by.kind !== 'you') audit(req, 'session.draft', { uid: m[1], ...(text.trim() ? {} : { cleared: true }) });
-      return send(res, 200, { draft: drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer) });
+      if (!(await drafts.save())) throw new HttpError(500, "the draft couldn't be saved: the host's disk didn't take it");
+      return send(res, 200, { draft });
     }),
     route('GET', /^\/api\/prompts$/, ({ res }) => send(res, 200, core.recentPrompts())),
     route('DELETE', /^\/api\/prompts$/, ({ req, res }) => {

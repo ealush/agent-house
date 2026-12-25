@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Drafts, draftParts } from './drafts.ts';
@@ -66,6 +66,29 @@ test('lists see a draft as plain, clipped words (draftPreview), and nothing once
     assert.equal(d.preview('a1'), null, 'no words in it, nothing to show');
     d.set('a1', '', 'iPhone', 'c1');
     assert.equal(d.preview('a1'), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('saved means on disk: every change made before it was asked, and no half-written file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const file = join(dir, 'drafts.json');
+    const d = new Drafts(file);
+    const said = [];
+    for (let i = 0; i < 20; i++) {
+      d.set('a1', `words ${i}`, 'browser', 'c1');
+      said.push(d.save().then((ok) => ({ ok, has: Number(JSON.parse(readFileSync(file, 'utf8')).a1.text.slice(6)) >= i })));
+    }
+    assert.ok((await Promise.all(said)).every((s) => s.ok && s.has));
+    assert.deepEqual(readdirSync(dir), ['drafts.json']);
+    // A disk that takes nothing: said so, and still in memory.
+    writeFileSync(join(dir, 'a-file'), '');
+    const nowhere = new Drafts(join(dir, 'a-file', 'drafts.json'));
+    nowhere.set('a1', 'kept here', 'browser', 'c1');
+    assert.equal(await nowhere.save(), false);
+    assert.equal(nowhere.get('a1')?.text, 'kept here');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
