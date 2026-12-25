@@ -48,6 +48,7 @@ import { Auth, type Caller, safeEqual } from './auth.ts';
 import { Gate, LOOPBACK_BIND, servedAt } from './gate.ts';
 import { tailscaleBin } from './tailscale.ts';
 import { Apns } from './apns.ts';
+import { PushRelay } from './pushRelay.ts';
 import { errorReply } from './errors.ts';
 import { admitRequest, admitUpgrade } from './admission.ts';
 import { SessionGateway } from './sessionGateway.ts';
@@ -228,10 +229,16 @@ const checkouts = new CheckoutsService(getDb(), {
 const sessions = new SessionGateway(core, config, checkouts);
 // Native app push: delivered beside Web Push; a sign-in that ends stops its alerts.
 const apns = new Apns(config.apns);
-auth.onSessionEnd = (id) => apns.forgetSession(id);
+// Without an Apple key of this host's own: sealed, through a relay, when one is set.
+const relay = new PushRelay(apns.enabled ? null : config.pushRelay);
+auth.onSessionEnd = (id) => {
+  apns.forgetSession(id);
+  relay.forgetSession(id);
+};
 // A sign-in left unused past its idle limit ends on its own (and its push registration with it).
 auth.prune();
 apns.retain(auth.sessionIds());
+relay.retain(auth.sessionIds());
 setInterval(() => auth.prune(), 3600_000).unref();
 // Each agent CLI's current modes and efforts, and the host's hidden and added agents.
 const harnesses = new Harnesses();
@@ -1056,6 +1063,7 @@ core.connect({
   harnesses,
   peers,
   apns,
+  relay,
   launchEnv: () => envStore.forLaunch(),
   views: {
     review: () => review.state(),
@@ -1131,7 +1139,7 @@ houseUpdate?.resume();
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
-  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
+  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
     const s = await core.published();
@@ -1869,7 +1877,7 @@ async function shutdown(sig: string) {
     core.registry.flush();
     await core.registry.settled();
     // Answered already, perhaps not on disk yet: a Space renamed or removed, a device registered.
-    await Promise.all([spaces.flushed(), apns.settled(), core.push.settled()]);
+    await Promise.all([spaces.flushed(), apns.settled(), relay.settled(), core.push.settled()]);
   })().catch((err) => console.error('shutdown drain failed:', err));
   await Promise.race([drain, new Promise((r) => setTimeout(r, 5000))]);
   process.exit(0);

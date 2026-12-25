@@ -47,6 +47,7 @@ import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
+import type { PushRelay } from './pushRelay.ts';
 import { StateStream } from './stateStream.ts';
 import { AnswerGuard } from './answers.ts';
 import { fileURLToPath } from 'node:url';
@@ -171,6 +172,7 @@ export type CoreConnections = {
   peers: Peers;
   /** Native push beside Web Push. */
   apns: Apns;
+  relay: PushRelay;
   launchEnv: () => Promise<Record<string, string>>;
   views: CoreViews;
   /** The projects you've trusted on this machine (server/knownProjects.ts). */
@@ -380,6 +382,7 @@ export class Core {
     this.harnesses = c.harnesses;
     this.peers = c.peers;
     this.push.apns = c.apns;
+    this.push.relay = c.relay;
     this.launchEnv = c.launchEnv;
     this.views = c.views;
     this.projects = c.projects;

@@ -33,6 +33,8 @@ fi
 while IFS= read -r f; do
   [[ -z $f ]] && continue
   case $f in
+    # The host's half of what the relay's own tests send through it.
+    apps/server/server/pushRelay.ts|apps/server/server/pushBox.ts|apps/server/server/apns.ts) server=true; relay=true; why="server, read by the relay's tests: both" ;;
     apps/server/*) server=true; why="server" ;;
     apps/relay/*) relay=true; why="relay" ;;
     # What the server's own tests read of the app: the colors, the keys and the demo's GitHub both clients share.

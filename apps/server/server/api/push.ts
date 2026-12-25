@@ -2,6 +2,8 @@
 // the native app (registering them needs a native sign-in).
 import { HttpError, readJson, send, str } from '../http.ts';
 import type { Apns } from '../apns.ts';
+import type { PushRelay } from '../pushRelay.ts';
+import { hostName } from '../host.ts';
 import type { Auth } from '../auth.ts';
 import type { Core } from '../core.ts';
 import { route, type Audit, type Route } from './router.ts';
@@ -11,9 +13,10 @@ export type PushRouteDeps = {
   audit: Audit;
   auth: Auth;
   core: Core;
+  relay: PushRelay;
 };
 
-export function pushRoutes({ apns, audit, auth, core }: PushRouteDeps): Route[] {
+export function pushRoutes({ apns, audit, auth, core, relay }: PushRouteDeps): Route[] {
   return [
     route('GET', /^\/api\/push\/key$/, ({ res }) => send(res, 200, { key: core.push.publicKey })),
     route('POST', /^\/api\/push\/subscribe$/, async ({ req, res }) => {
@@ -66,6 +69,34 @@ export function pushRoutes({ apns, audit, auth, core }: PushRouteDeps): Route[] 
     route('DELETE', /^\/api\/push\/apns$/, ({ req, res, caller }) => {
       if (caller.kind === 'session') apns.unregister(caller.session.id);
       audit(req, 'push.apns.unregister');
+      return send(res, 200, { ok: true });
+    }),
+    // The same through a relay (server/pushRelay.ts), for a host without an Apple key of its own.
+    route('GET', /^\/api\/push\/relay$/, ({ res, caller }) => send(res, 200, relay.status(caller.kind === 'session' && auth.isNative(caller) ? caller.session.id : null))),
+    route('PUT', /^\/api\/push\/relay$/, async ({ req, res, caller }) => {
+      if (caller.kind !== 'session' || !auth.isNative(caller)) throw new HttpError(403, 'only the native app turns on its alerts');
+      const body = await readJson(req);
+      const events = body.events as { waiting?: unknown; done?: unknown } | undefined;
+      relay.register({
+        ticket: str(body.ticket, 'ticket', 1000),
+        secret: str(body.secret, 'secret', 60),
+        events: { waiting: events?.waiting !== false, done: events?.done === true },
+        preview: body.preview === 'private' ? 'private' : 'full',
+        sessionId: caller.session.id,
+        label: caller.session.label,
+      });
+      audit(req, 'push.relay.register', { device: caller.session.keyId });
+      return send(res, 200, relay.status(caller.session.id));
+    }),
+    route('POST', /^\/api\/push\/relay\/test$/, async ({ req, res, caller }) => {
+      if (caller.kind !== 'session' || !auth.isNative(caller)) throw new HttpError(403, 'only the native app tests its alerts');
+      const outcome = await relay.test(caller.session.id, hostName());
+      audit(req, 'push.relay.test', { device: caller.session.keyId, outcome });
+      return send(res, 200, { outcome });
+    }),
+    route('DELETE', /^\/api\/push\/relay$/, ({ req, res, caller }) => {
+      if (caller.kind === 'session') relay.forgetSession(caller.session.id);
+      audit(req, 'push.relay.unregister');
       return send(res, 200, { ok: true });
     }),
     route('POST', /^\/api\/push\/status$/, async ({ req, res }) => {

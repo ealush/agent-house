@@ -211,6 +211,11 @@ export type Config = {
    */
   apns?: { teamId: string; keyId: string; keyFile: string; topic: string };
   /**
+   * The relay that alerts the App Store app while it's closed (server/pushRelay.ts), as an
+   * https:// address. Absent: off. Not used where `apns` is.
+   */
+  pushRelay?: string;
+  /**
    * Uploads (server/uploads.ts), streamed to disk: one file's size, the total ah's
    * own upload folder may hold, the free space kept on the disk, and how long an
    * upload may send nothing before it's dropped. Bytes and milliseconds.

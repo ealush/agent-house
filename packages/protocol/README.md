@@ -64,6 +64,20 @@ shares with the app, readable after the first unlock and on this device only
 restart it can't be read, and the placeholder stays. A box names no host: the app tries the secret
 of each, and only the right one opens it.
 
+**Turning it on**, over the connection the app has (feature `pushRelay` 1; the app's own sign-in only):
+
+| Route | |
+|---|---|
+| `GET /api/push/relay` | `{ configured, sender, registration }`. `configured`: this host has a relay (false where it has an Apple key of its own). `sender`: for the ticket. `registration`: null while off, else `{ events: { waiting, done }, preview: "full" \| "private", at, stopped }` |
+| `PUT /api/push/relay` | `{ ticket, secret, events, preview }`, on every new ticket or changed choice; answers as GET. 409 when no relay is set |
+| `POST /api/push/relay/test` | An alert to this device now. `{ outcome }`: `sent`, `ticket`, `gone`, `slow_down` or `relay_unavailable`. Its box says `event: "test"`, with an empty route |
+| `DELETE /api/push/relay` | Off. Signing out does it too |
+
+`stopped` says why nothing is sent any more: `ticket`, the relay refused it (seal another, with the other
+key if this one was new), or `gone`, Apple no longer takes the device token (ask iOS for it again). A PUT
+clears it. Quiet boxes hold `{ aps: { "content-available": 1 }, ah: { event: "resolved", route, waiting, … } }`,
+or `{ aps: { badge } }` alone.
+
 ## Rules
 
 - **Additive only.** A field may be added; never removed, renamed, retyped or made nullable.
