@@ -6943,6 +6943,20 @@ ul.queue-items {
   gap: 6px;
 }
 
+/* A message on its way into the queue: what's said of it stands where its buttons will be. */
+.queue-room {
+  visibility: hidden;
+}
+
+.queue-acts.coming {
+  display: grid;
+  justify-items: end;
+}
+
+.queue-acts.coming > * {
+  grid-area: 1 / 1;
+}
+
 .queue-steer,
 .queue-state {
   flex: none;
