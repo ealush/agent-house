@@ -1378,21 +1378,62 @@ struct Banner: View {
     var action: (title: String, run: () -> Void)?
     /// A glyph of its own (a connection's), else the tone's.
     var symbol: String? = nil
+    /// In two or three words, for one over a list: at the accessibility text sizes the whole of it took the
+    /// screen, and pushed what needs you off it. It's this line and its button there, the rest a tap away.
+    var short: String? = nil
     @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var open = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol ?? (tone == .error ? "exclamationmark.triangle.fill" : tone == .warning ? "exclamationmark.circle.fill" : "info.circle"))
-                .foregroundStyle(tone == .error ? theme.danger : tone == .warning ? theme.limited : theme.muted)
-            // Backticked names (a config key) read as code, as everywhere else in the app.
-            Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
-                .font(.ah(.callout)).foregroundStyle(theme.text2).frame(maxWidth: .infinity, alignment: .leading)
-            if let action {
-                Button(action.title, action: action.run).buttonStyle(.bordered).controlSize(.small)
+        if let short, typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Button { open.toggle() } label: {
+                        HStack(spacing: 10) {
+                            icon
+                            Text(short).font(.ah(.callout)).foregroundStyle(theme.text2).lineLimit(1).minimumScaleFactor(0.7)
+                            Image(systemName: "chevron.down").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.muted).rotationEffect(.degrees(open ? 180 : 0))
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(text)
+                    button.fixedSize()
+                }
+                // One line has room for the words and the button up to here; opened, it's at your size.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                if open { words.accessibilityHidden(true) }
             }
+            .padding(.horizontal, 12).padding(.vertical, open ? 12 : 4)
+            .background(theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                icon
+                words
+                button
+            }
+            .padding(12)
+            .background(theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .padding(12)
-        .background(theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var icon: some View {
+        Image(systemName: symbol ?? (tone == .error ? "exclamationmark.triangle.fill" : tone == .warning ? "exclamationmark.circle.fill" : "info.circle"))
+            .foregroundStyle(tone == .error ? theme.danger : tone == .warning ? theme.limited : theme.muted)
+    }
+
+    private var words: some View {
+        // Backticked names (a config key) read as code, as everywhere else in the app.
+        Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
+            .font(.ah(.callout)).foregroundStyle(theme.text2).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var button: some View {
+        if let action {
+            Button(action.title, action: action.run).buttonStyle(.bordered).controlSize(.small)
+        }
     }
 }
 
@@ -1414,16 +1455,16 @@ struct ConnectionBanner: View {
     var body: some View {
         switch phase {
         case .connecting where cached:
-            Banner(text: "Connecting… These are your sessions from last time.", tone: .info)
+            Banner(text: "Connecting… These are your sessions from last time.", tone: .info, short: "Connecting…")
         case .live, .connecting, .signedOut:
             EmptyView()
         case .polling:
-            Banner(text: "Live updates are reconnecting; showing what the host said a moment ago.", tone: .warning, symbol: "wifi.exclamationmark")
+            Banner(text: "Live updates are reconnecting; showing what the host said a moment ago.", tone: .warning, symbol: "wifi.exclamationmark", short: "Reconnecting")
         case .offline(let message):
             // "Can’t reach your host" says it: the system's words after it ("Could not connect to
             // the server.") said it a third time.
             let said = message.hasPrefix("Can’t reach your host.") ? "Can’t reach your host." : message
-            Banner(text: lastUpdated.map { "Offline. Shown as of \(Elapsed.format($0, now: .now)). \(said)" } ?? said, tone: .error, action: ("Retry", retry), symbol: "wifi.slash")
+            Banner(text: lastUpdated.map { "Offline. Shown as of \(Elapsed.format($0, now: .now)). \(said)" } ?? said, tone: .error, action: ("Retry", retry), symbol: "wifi.slash", short: "Offline")
         }
     }
 }
