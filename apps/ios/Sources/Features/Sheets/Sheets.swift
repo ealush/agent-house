@@ -584,48 +584,52 @@ struct FolderPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                if let listing = model.listing {
-                    // Where this is, whole: the title has room for its last folder only.
-                    Text(listing.path).font(.ahMono(.caption)).foregroundStyle(theme.muted).lineLimit(2).truncationMode(.head)
-                        .accessibilityIdentifier("folder-path")
-                    if let parent = listing.parent {
-                        Button { Task { await model.open(parent) } } label: {
-                            Label("Up to \(SpacePlacement.name(parent))", systemImage: "arrow.turn.left.up")
-                        }
-                    }
-                    ForEach(listing.entries.filter { $0.type == .dir }, id: \.name) { entry in
-                        Button { Task { await model.open(model.child(entry)) } } label: {
-                            HStack {
-                                Label {
-                                    Text(entry.name).foregroundStyle(theme.text)
-                                } icon: {
-                                    Image(systemName: "folder.fill").foregroundStyle(theme.mark)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.faint)
+                Group {
+                    if let listing = model.listing {
+                        // Where this is, whole: the title has room for its last folder only.
+                        Text(listing.path).font(.ahMono(.caption)).foregroundStyle(theme.muted).lineLimit(2).truncationMode(.head)
+                            .accessibilityIdentifier("folder-path")
+                        if let parent = listing.parent {
+                            Button { Task { await model.open(parent) } } label: {
+                                Label("Up to \(SpacePlacement.name(parent))", systemImage: "arrow.turn.left.up")
                             }
                         }
-                    }
-                    if !listing.entries.contains(where: { $0.type == .dir }) {
-                        Text("No folders inside.").foregroundStyle(theme.muted)
-                    }
-                    // The top of what the host lets ah browse: its other places.
-                    if listing.parent == nil {
-                        let others = (listing.roots ?? []).filter { $0 != listing.path && !$0.contains("/.cache/") }
-                        if !others.isEmpty {
-                            AhSection("Other Places") {
-                                ForEach(others, id: \.self) { root in
-                                    Button { Task { await model.open(root) } } label: { Label(root, systemImage: "folder") }
+                        ForEach(listing.entries.filter { $0.type == .dir }, id: \.name) { entry in
+                            Button { Task { await model.open(model.child(entry)) } } label: {
+                                HStack {
+                                    Label {
+                                        Text(entry.name).foregroundStyle(theme.text)
+                                    } icon: {
+                                        Image(systemName: "folder.fill").foregroundStyle(theme.mark)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.faint)
                                 }
                             }
                         }
+                        if !listing.entries.contains(where: { $0.type == .dir }) {
+                            Text("No folders inside.").foregroundStyle(theme.muted)
+                        }
+                        // The top of what the host lets ah browse: its other places.
+                        if listing.parent == nil {
+                            let others = (listing.roots ?? []).filter { $0 != listing.path && !$0.contains("/.cache/") }
+                            if !others.isEmpty {
+                                AhSection("Other Places") {
+                                    ForEach(others, id: \.self) { root in
+                                        Button { Task { await model.open(root) } } label: { Label(root, systemImage: "folder") }
+                                    }
+                                }
+                            }
+                        }
+                    } else if let error = model.error {
+                        Banner(text: error, tone: .error)
+                    } else {
+                        ProgressView()
                     }
-                } else if let error = model.error {
-                    Banner(text: error, tone: .error)
-                } else {
-                    ProgressView()
                 }
+                .ahRow()
             }
+            .ahFormGround()
             .navigationTitle(model.listing.map { ($0.path as NSString).lastPathComponent } ?? "Folders")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -46,7 +46,7 @@ struct NewSpaceSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AhForm {
                 if let error { Banner(text: error, tone: .error).formBanner() }
                 if let taken {
                     Button("Open \(taken)", systemImage: "square.stack.3d.up") { open(taken) }
@@ -200,7 +200,7 @@ struct SpaceSettingsSheet: View {
 
     @ViewBuilder
     private func content(_ space: SpaceDTO, _ model: SpaceSettingsModel) -> some View {
-        Form {
+        AhForm {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if space.kind == .space, scene.hub?.state(host: hostParam)?.supports("spaces", version: 4) == true {
                 AhSection {
