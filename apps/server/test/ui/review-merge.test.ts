@@ -356,7 +356,7 @@ test('the tick names what it marks, also once the next layer is reviewed and the
   await ctx.close();
 });
 
-test('a push while you write a verdict for GitHub: it is refused, not given to the new commit', { skip, timeout: 120_000 }, async () => {
+test('a push while you write a verdict for GitHub: refused if the page has not heard of it, off with the reason once it has, never given to the new commit', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);
   await page.getByRole('button', { name: 'Review on GitHub', exact: true }).click();
@@ -369,14 +369,23 @@ test('a push while you write a verdict for GitHub: it is refused, not given to t
   const now = JSON.parse(readFileSync(w.stateFile, 'utf8'));
   now.prs.find((p: { number: number }) => p.number === 3).headRefOid = pushed;
   writeFileSync(w.stateFile, JSON.stringify(now));
-  // The page under the dialog reads the new commit.
-  const read = page.waitForResponse(async (r) => r.request().method() === 'GET' && r.url().endsWith(`/stacks/${stackId}`) && (await r.text()).includes(pushed), { timeout: 40_000 });
+  // The page hasn't heard of the push: until the verdict is sent it goes on being told of the old commit.
+  const old = (await http(ah, 'GET', `/api/review/stacks/${stackId}`)).json();
+  let deaf = true;
+  await page.route(`**/api/review/stacks/${stackId}`, (route) => (deaf && route.request().method() === 'GET' ? route.fulfill({ json: old }) : route.fallback()));
+  await page.route(`**/api/review/stacks/${stackId}/layers/3/github-review`, (route) => ((deaf = false), route.fallback()));
   assert.equal((await http(ah, 'POST', `/api/review/stacks/${stackId}/sync`, { body: {} })).status, 200);
-  await read;
-  await page.waitForTimeout(300);
+  await dialog.locator('textarea').fill('What I read is right.');
   assert.match(await dialog.innerText(), new RegExp(`at ${opened}`), 'still about the commit it was opened on');
   await dialog.getByRole('button', { name: /^Approve/ }).click();
   await dialog.getByRole('alert').filter({ hasText: `#3 moved on (${pushed.slice(0, 7)})` }).waitFor({ timeout: 20_000 });
+  // From then on it's off and says why, on the same commit, with your words kept.
+  const why = 'A new push came after the code you see. Show it first.';
+  await dialog.locator('.verdict.off', { hasText: why }).first().waitFor({ timeout: 20_000 });
+  assert.equal(await dialog.getByRole('button', { name: /^Approve/ }).isDisabled(), true);
+  assert.equal(await dialog.getByRole('button', { name: /^Approve/ }).getAttribute('title'), why);
+  assert.match(await dialog.innerText(), new RegExp(`at ${opened}`), 'still about the commit it was opened on');
+  assert.equal(await dialog.locator('textarea').inputValue(), 'What I read is right.');
   assert.equal((JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
   assert.deepEqual(errors, []);
   await ctx.close();

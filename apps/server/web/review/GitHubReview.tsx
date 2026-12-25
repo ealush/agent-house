@@ -125,7 +125,7 @@ export function GitHubReviewDialog({
           <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
-          <ConfirmButton type="submit" className={`btn ${verdict === 'REQUEST_CHANGES' ? 'danger' : 'primary'}`} disabled={busy || empty || off(verdict)}>
+          <ConfirmButton type="submit" className={`btn ${verdict === 'REQUEST_CHANGES' ? 'danger' : 'primary'}`} disabled={busy || empty || off(verdict)} title={(off(verdict) && behind) || undefined}>
             {busy ? 'Posting…' : WORDS[verdict].button}
           </ConfirmButton>
         </div>
