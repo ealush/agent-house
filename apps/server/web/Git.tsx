@@ -29,6 +29,10 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ file: string; i: number } | null>(null);
   const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  /** Why the comment didn't reach the agent: its words stay in the box. */
+  const [unsent, setUnsent] = useState<string | null>(null);
+  useEffect(() => setUnsent(null), [open]);
 
   const load = () => {
     setError(null);
@@ -45,11 +49,19 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
   const totals = files.reduce((t, f) => ({ add: t.add + f.add, del: t.del + f.del }), { add: 0, del: 0 });
 
   async function submit(file: string, line: Line) {
-    if (!draft.trim() || !onComment) return;
+    if (!draft.trim() || !onComment || sending) return;
     const where = line.n ? `${file}:${line.n}` : file;
-    await onComment(`Comment on ${where}${line.kind === 'del' ? ' (removed line)' : ''}:\n> ${line.text.trim()}\n\n${draft.trim()}`);
-    setDraft('');
-    setOpen(null);
+    setSending(true);
+    setUnsent(null);
+    try {
+      await onComment(`Comment on ${where}${line.kind === 'del' ? ' (removed line)' : ''}:\n> ${line.text.trim()}\n\n${draft.trim()}`);
+      setDraft('');
+      setOpen(null);
+    } catch (e) {
+      setUnsent(`Couldn't send it: ${errorText(e)}`);
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -109,12 +121,13 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
                           }
                         }}
                       />
+                      {unsent && <p className="form-error" role="alert">{unsent}</p>}
                       <div className="actions">
                         <button className="btn ghost small" onClick={() => setOpen(null)}>
                           Cancel
                         </button>
-                        <ConfirmButton className="btn primary small" disabled={!draft.trim()} onClick={() => submit(f.path, l)}>
-                          Send to agent
+                        <ConfirmButton className="btn primary small" disabled={!draft.trim() || sending} onClick={() => submit(f.path, l)}>
+                          {sending ? 'Sending…' : 'Send to agent'}
                         </ConfirmButton>
                       </div>
                     </div>

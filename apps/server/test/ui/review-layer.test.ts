@@ -106,6 +106,13 @@ test('desktop: a finding with the agent closes from where it is, and any finding
   const words = list.getByRole('textbox', { name: 'The finding: the first line is the title' });
   assert.equal(await words.inputValue(), 'Rename it\nToo vague.');
   await words.fill('Rename it to planAffected\nIt says what it returns.');
+  // A save the host can't take leaves the words in their box and says why, there.
+  const route = `**/api/review/stacks/${host.stackId}/findings/${open.id}`;
+  await page.route(route, (r) => r.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await list.getByRole('alert').filter({ hasText: "Couldn't save it: The disk is full" }).waitFor({ timeout: 5000 });
+  assert.equal(await words.inputValue(), 'Rename it to planAffected\nIt says what it returns.');
+  await page.unroute(route);
   if (shots) await page.screenshot({ path: join(shots, 'desktop-finding-edit.png') });
   await list.getByRole('button', { name: 'Save', exact: true }).click();
   await until(async () => (await findings()).find((f) => f.id === open.id)?.title === 'Rename it to planAffected', 20_000, 'reworded');

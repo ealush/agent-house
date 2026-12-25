@@ -594,34 +594,29 @@ export function LayerView({
       approveHead ? 'Approving & merging…' : 'Merging…',
     );
   /** What you want for a layer you reject: changed (the send dialog, to say how), out of the stack, or closed on GitHub. */
-  const reject = (r: Rejection) => {
+  const reject = async (r: Rejection) => {
     if (r.kind === 'changes') return setSending({ ids: [...openIds], extra: '' });
-    if (r.kind === 'out')
-      return run(
-        async () => {
-          const next = await api.removeLayer(stack.id, layer.pr);
-          toast(`Took #${layer.pr} out of the stack; its PR is still open`);
-          onStack(next);
-          onNavigate(next.next);
-        },
-        "Couldn't take it out",
-        'Taking it out…',
-      );
-    return run(
-      async () => {
-        const openCount = stack.layers.filter((l) => l.state === 'open').length;
-        const res = await api.closeLayer(stack.id, layer.pr, { comment: r.note || undefined, removeIfDone: openCount <= 1 });
-        toast(`Closed #${layer.pr}`);
-        if (res.removed) {
-          onRemoved?.();
-        } else if (res.stack) {
-          onStack(res.stack);
-          onNavigate(res.stack.next);
-        }
-      },
-      "Couldn't close the pull request",
-      'Closing PR…',
-    );
+    setBusyLabel(r.kind === 'out' ? 'Taking it out…' : 'Closing PR…');
+    // A failure is the dialog's to say: it still holds what you wrote.
+    try {
+      if (r.kind === 'out') {
+        const next = await api.removeLayer(stack.id, layer.pr);
+        toast(`Took #${layer.pr} out of the stack; its PR is still open`);
+        onStack(next);
+        return onNavigate(next.next);
+      }
+      const openCount = stack.layers.filter((l) => l.state === 'open').length;
+      const res = await api.closeLayer(stack.id, layer.pr, { comment: r.note || undefined, removeIfDone: openCount <= 1 });
+      toast(`Closed #${layer.pr}`);
+      if (res.removed) {
+        onRemoved?.();
+      } else if (res.stack) {
+        onStack(res.stack);
+        onNavigate(res.stack.next);
+      }
+    } finally {
+      setBusyLabel(null);
+    }
   };
   const readyOne = () =>
     run(

@@ -324,22 +324,10 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
     api.plan(stack.id).then(setPlan, () => setPlan({ path: stack.planPath, text: null }));
   }, [stack.id, stack.planPath]);
   const choosePlan = async () => {
-    const path = await askText({ title: 'Plan file', body: "A markdown file with the stack's plan. Its owner table labels the layers (H0, F1…); the reviewer reads the rest.", label: 'Path', placeholder: '~/code/feature-plan.md', value: stack.planPath ?? '', confirm: 'Use it' });
-    if (path === null || path === undefined) return;
-    try {
-      onStack(await api.update(stack.id, { planPath: path.trim() || null }));
-    } catch (e) {
-      showError(e, "Couldn't use that plan");
-    }
+    await askText({ title: 'Plan file', body: "A markdown file with the stack's plan. Its owner table labels the layers (H0, F1…); the reviewer reads the rest.", label: 'Path', placeholder: '~/code/feature-plan.md', value: stack.planPath ?? '', confirm: 'Use it', failed: "Couldn't use that plan", save: async (path) => onStack(await api.update(stack.id, { planPath: path })) });
   };
   const addDecision = async () => {
-    const text = await askText({ title: 'Pin a decision', body: 'Every reviewer answer and every message to the agent holds the code to it.', label: 'Decision', confirm: 'Pin' });
-    if (!text?.trim()) return;
-    try {
-      onStack(await api.addDecision(stack.id, text.trim(), null));
-    } catch (e) {
-      showError(e, "Couldn't pin it");
-    }
+    await askText({ title: 'Pin a decision', body: 'Every reviewer answer and every message to the agent holds the code to it.', label: 'Decision', confirm: 'Pin', failed: "Couldn't pin it", save: async (text) => onStack(await api.addDecision(stack.id, text, null)) });
   };
   const next = upNext(stack, alerts);
   // Not beside its own button, when merging is what's next.
@@ -584,14 +572,17 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       <button role="menuitem"
         onClick={async () => {
           close();
-          const title = await askText({ title: 'Rename stack', label: 'Name', value: stack.title, confirm: 'Rename' });
-          if (!title?.trim()) return;
-          try {
-            setStack(await api.update(stack.id, { title: title.trim() }));
-            toast('Renamed');
-          } catch (e) {
-            showError(e, "Couldn't rename the stack");
-          }
+          await askText({
+            title: 'Rename stack',
+            label: 'Name',
+            value: stack.title,
+            confirm: 'Rename',
+            failed: "Couldn't rename the stack",
+            save: async (title) => {
+              setStack(await api.update(stack.id, { title }));
+              toast('Renamed');
+            },
+          });
         }}
       >
         Rename…
@@ -668,13 +659,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           <button role="menuitem"
             onClick={async () => {
               close();
-              const role = await askText({ title: `Label #${l.pr}`, body: 'A short name for the layer (H0, F2, docs).', label: 'Label', value: l.role, confirm: 'Save' });
-              if (role === null || role === undefined) return;
-              try {
-                setStack(await api.setLayer(stack.id, l.pr, { role }));
-              } catch (e) {
-                showError(e, "Couldn't update label");
-              }
+              await askText({ title: `Label #${l.pr}`, body: 'A short name for the layer (H0, F2, docs).', label: 'Label', value: l.role, confirm: 'Save', failed: "Couldn't label it", save: async (role) => setStack(await api.setLayer(stack.id, l.pr, { role })) });
             }}
           >
             Label this layer…
@@ -740,14 +725,18 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     setFocus((f) => ({ n: f.n + 1, text: note }));
   };
   const pinDecision = async (seed: string) => {
-    const text = await askText({ title: 'Pin a decision', body: 'Every reviewer answer and every message to the agent holds the code to it.', label: 'Decision', value: seed, confirm: 'Pin' });
-    if (!text?.trim()) return;
-    try {
-      setStack(await api.addDecision(stack.id, text.trim(), layer?.pr ?? null));
-      toast('Decision pinned');
-    } catch (e) {
-      showError(e, "Couldn't pin it");
-    }
+    await askText({
+      title: 'Pin a decision',
+      body: 'Every reviewer answer and every message to the agent holds the code to it.',
+      label: 'Decision',
+      value: seed,
+      confirm: 'Pin',
+      failed: "Couldn't pin it",
+      save: async (text) => {
+        setStack(await api.addDecision(stack.id, text, layer?.pr ?? null));
+        toast('Decision pinned');
+      },
+    });
   };
 
   // A refresh that failed leaves what was read on show, and says it's old.

@@ -20,6 +20,8 @@ type Task = {
   label?: string;
   placeholder?: string;
   initial?: string;
+  save?: (text: string) => Promise<unknown>;
+  failed?: string;
   resolve: (value: string | boolean | null) => void;
 };
 
@@ -83,8 +85,14 @@ export function askConfirm(opts: { title: string; body?: string; confirm?: strin
   });
 }
 
-/** Returns the trimmed text, or null if cancelled. Empty input cannot be submitted. */
-export function askText(opts: { title: string; body?: string; label?: string; placeholder?: string; value?: string; confirm?: string }) {
+/**
+ * Returns the trimmed text, or null if cancelled. Empty input cannot be submitted.
+ *
+ * What the words are for goes in `save`: the dialog runs it and closes once it's done. When it
+ * fails the dialog stays, with the words and `failed` ("Couldn't rename it") and why, so nobody
+ * types them twice. Closed while it was still saving, a failure is told as any other.
+ */
+export function askText(opts: { title: string; body?: string; label?: string; placeholder?: string; value?: string; confirm?: string; save: (text: string) => Promise<unknown>; failed: string }) {
   return new Promise<string | null>((resolve) => {
     push({
       kind: 'prompt',
@@ -96,6 +104,8 @@ export function askText(opts: { title: string; body?: string; label?: string; pl
       confirmLabel: opts.confirm ?? 'OK',
       cancelLabel: 'Cancel',
       danger: false,
+      save: opts.save,
+      failed: opts.failed,
       resolve: (value) => resolve(typeof value === 'string' ? value : null),
     });
   });
@@ -121,6 +131,9 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   const titleId = useId();
   const bodyId = useId();
   const [value, setValue] = useState(task.initial ?? '');
+  const [saving, setSaving] = useState(false);
+  const [unsaved, setUnsaved] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
   const dismissValue = task.kind === 'confirm' ? false : null;
 
   const cancel = useRef<HTMLButtonElement>(null);
@@ -142,11 +155,21 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
     onDone();
   }
 
-  function accept() {
+  async function accept() {
     if (task.kind === 'prompt') {
       const name = value.trim();
-      if (!name) return;
-      finish(name);
+      if (!name || saving) return;
+      setSaving(true);
+      setUnsaved(null);
+      try {
+        await task.save?.(name);
+        finish(name);
+      } catch (e) {
+        if (settled.current) return void showError(e, task.failed);
+        setUnsaved(`${task.failed}: ${errorText(e)}`);
+        setSaving(false);
+        field.current?.focus();
+      }
       return;
     }
     finish(task.kind === 'confirm' ? true : null);
@@ -163,7 +186,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          accept();
+          void accept();
         }}
       >
         <h2 id={titleId}>{task.title}</h2>
@@ -176,6 +199,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
           <label className="field">
             {task.label && <span>{task.label}</span>}
             <input
+              ref={field}
               autoFocus
               value={value}
               placeholder={task.placeholder}
@@ -188,6 +212,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
             />
           </label>
         )}
+        {unsaved && <p className="form-error" role="alert">{unsaved}</p>}
         <div className="actions">
           {task.kind !== 'alert' && (
             <button type="button" ref={cancel} className="btn ghost" onClick={() => finish(dismissValue)}>
@@ -198,7 +223,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
             type="submit"
             className={`btn ${task.danger ? 'danger-solid' : 'primary'}`}
             autoFocus={task.kind !== 'prompt' && !task.danger}
-            disabled={task.kind === 'prompt' && !value.trim()}
+            disabled={task.kind === 'prompt' && (saving || !value.trim())}
           >
             {task.confirmLabel}
           </ConfirmButton>

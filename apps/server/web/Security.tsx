@@ -28,9 +28,18 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       setCode({ code: c.code, until: Date.now() + c.ttlMinutes * 60_000, minutes: c.ttlMinutes });
     });
   const newToken = async () => {
-    const name = (await askText({ title: 'New API token', body: 'For a script or another tool that calls this host’s API. Its secret is shown once, when it’s made.', label: 'Name', placeholder: 'backup script', confirm: 'Make token' }))?.trim();
-    if (!name) return;
-    await act(async () => setMade({ name, secret: (await authApi.newToken(name)).token }));
+    await askText({
+      title: 'New API token',
+      body: 'For a script or another tool that calls this host’s API. Its secret is shown once, when it’s made.',
+      label: 'Name',
+      placeholder: 'backup script',
+      confirm: 'Make token',
+      failed: "Couldn't make it",
+      save: async (name) => {
+        setMade({ name, secret: (await authApi.newToken(name)).token });
+        load();
+      },
+    });
   };
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);

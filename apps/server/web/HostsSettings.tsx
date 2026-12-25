@@ -153,8 +153,19 @@ function HostRow({ h, here, state, kept, onKept, onChanged }: { h: HouseHost; he
     }
   }
   async function rename() {
-    const name = (await askText({ title: `Rename ${h.name}`, body: 'What this House calls it. The machine keeps its own name.', label: 'Name', value: h.name, confirm: 'Rename' }))?.trim();
-    if (name && name !== h.name) await act(async () => void (await api.changeHost(h.id, { name }), await onChanged()));
+    await askText({
+      title: `Rename ${h.name}`,
+      body: 'What this House calls it. The machine keeps its own name.',
+      label: 'Name',
+      value: h.name,
+      confirm: 'Rename',
+      failed: "Couldn't rename it",
+      save: async (name) => {
+        if (name === h.name) return;
+        await api.changeHost(h.id, { name });
+        await onChanged();
+      },
+    });
   }
   async function remove() {
     const ok = await askConfirm({

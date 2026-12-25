@@ -106,10 +106,17 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
 
   async function newFolder() {
     if (!listing) return;
-    const name = await askText({ title: 'New folder', label: 'Name', placeholder: 'notes', confirm: 'Create' });
-    if (!name) return;
-    await fs.mkdir(`${listing.path}/${name}`).catch((e) => setError(e.message));
-    load();
+    await askText({
+      title: 'New folder',
+      label: 'Name',
+      placeholder: 'notes',
+      confirm: 'Create',
+      failed: "Couldn't make it",
+      save: async (name) => {
+        await fs.mkdir(`${listing.path}/${name}`);
+        load();
+      },
+    });
   }
 
   const crumbs = (listing?.path ?? path).split('/').filter(Boolean);

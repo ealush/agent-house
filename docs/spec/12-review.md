@@ -254,6 +254,9 @@ switch redrafts the message, unless you have edited it. That merge is done
 when the last layer it covers has merged; the layer reads *Agent merging*
 meanwhile, and the Inbox says so if the agent finished without merging.
 
+A merge that stopped partway stays on screen until you put it away (the web): the dialog says what
+is merged, where it stopped and why, and what isn't merged, and its button is then *Close*.
+
 ## REV-11 · Where Review shows up — shipped
 
 A session whose branch is a layer has an "F2 in review" pill in its header.

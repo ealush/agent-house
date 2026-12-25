@@ -185,6 +185,11 @@ The parts every page is made of, one component each:
   a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a
   nudge that a session needs you stays until it doesn't. None for the session on screen, nor, on
   iPhone and iPad, for a request while the Inbox's top is in front, which has it under Needs you.
+- **A request that fails never takes your words with it** (the web): a dialog or box you typed in stays
+  open until what it asked for is done. A failure is one line in it, above its buttons (*Couldn't pin
+  it*, and why), and the same button tries again. For one line of text that's `askText`'s `save`
+  and `failed` (`ask.tsx`), which it can't be called without. Put away while it was still going, a
+  failure is a toast.
 - **Menu** (`AhMenu`): lines up with what opened it (a title's with its start, a row's
   ··· with its end), near solid, the current item a neutral tint, what can't be undone
   last and after a line. About ten entries at most, the usual ones first; a button right

@@ -54,6 +54,9 @@ function ScopeSwitch({ next, all, scope, onChange }: { next: string; all: number
 
 export type StackMergeOut = Awaited<ReturnType<ReviewApi['mergeStack']>>;
 
+/** "H0, F1 and F2". */
+const words = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+
 export function StackMergeDialog({
   api,
   stack,
@@ -78,6 +81,8 @@ export function StackMergeDialog({
   const [error, setError] = useState<string | null>(null);
   /** What was confirmed when the host said the stack had changed: what's new since is marked in the list. */
   const [refused, setRefused] = useState<number[] | null>(null);
+  /** A merge that stopped partway, said here until it's put away: what is merged, where it stopped, what isn't. */
+  const [partly, setPartly] = useState<{ merged: string[]; at: string; why: string; left: string[] } | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
   const [scope, setScope] = useState<'next' | 'all'>('all');
   // Merging stops at the first layer you haven't marked reviewed. Marking them as it merges is
@@ -99,7 +104,7 @@ export function StackMergeDialog({
   /** The heads the tick is for, each named on its own row. */
   const asks = held.unreviewed.length > 0 || mark;
   const headOf = new Map(asks ? marks.map((l) => [l.pr, l.current?.headSha.slice(0, 7) ?? 'its head']) : []);
-  const listed = marks.map((l) => name(l.pr)).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const listed = words(marks.map((l) => name(l.pr)));
   const unread = !plan.upTo && plan.stop?.state === 'unreviewed' ? plan.stop.layer.pr : null;
   const all = plan.lands.length === plan.rows.length;
   const steps = new Set(plan.rows.filter((r) => r.state === 'ready' || r.state === 'review').map((r) => r.step)).size;
@@ -117,15 +122,23 @@ export function StackMergeDialog({
     if (!plan.upTo) return;
     setBusy(true);
     setError(null);
+    setPartly(null);
     try {
       const out = await api.mergeStack(stack.id, { method, markReviewed: mark && plan.review.length > 0, upTo: plan.upTo.pr, heads: headsOf(plan.lands), plan: planOf(plan.lands) });
+      if (out.stopped) {
+        setPartly({ merged: out.merged.map(name), at: name(out.stopped.pr), why: out.stopped.why, left: plan.lands.filter((l) => !out.merged.includes(l.pr)).map((l) => name(l.pr)) });
+        onMerged(out);
+        // The list under it is what's left, which can be asked for again from here.
+        await onRefused().catch(() => {});
+        setRefused(null);
+        setBusy(false);
+        return;
+      }
       const landed = out.merged.length === 1 ? name(out.merged[0]) : `${out.merged.length} layers`;
       toast(
         out.waiting
           ? `${out.merged.length ? `Merged ${landed} · ` : ''}${out.waiting === 'queue' ? 'the rest is in the merge queue' : 'GitHub is still merging'}`
-          : out.stopped
-            ? `${out.merged.length ? `Merged ${landed} · ` : ''}stopped at ${name(out.stopped.pr)}: ${out.stopped.why}`
-            : `Merged ${landed} into ${stack.trunk}`,
+          : `Merged ${landed} into ${stack.trunk}`,
       );
       onMerged(out);
       onClose();
@@ -233,10 +246,15 @@ export function StackMergeDialog({
             </span>
           </p>
         )}
+        {partly && (
+          <p className="form-error" role="alert">
+            {partly.merged.length ? `Merged ${words(partly.merged)} into ${stack.trunk}, then stopped at ${partly.at}` : `Nothing merged: it stopped at ${partly.at}`}: {partly.why.replace(/\.$/, '')}. {words(partly.left)} {partly.left.length === 1 ? "isn't" : "aren't"} merged.
+          </p>
+        )}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={dismiss}>
-            Cancel
+            {partly ? 'Close' : 'Cancel'}
           </button>
           <span className="spacer" />
           {onAskAgent && <button
