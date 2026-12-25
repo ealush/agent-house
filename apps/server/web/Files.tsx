@@ -6,6 +6,7 @@ import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
+import { PathName } from './PathName.tsx';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
 // down to this device, push files up into any folder, and hand a path to the
@@ -262,7 +263,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
         <div className="fs-preview" onClick={() => setPreview(null)}>
           <div className="fs-preview-card" onClick={(e) => e.stopPropagation()}>
             <div className="capture-head">
-              <h2 className="hint">{preview.path}</h2>
+              <h2 className="hint"><PathName path={preview.path} /></h2>
               <button className="btn small" onClick={() => insert(preview.path)}>
                 Insert
               </button>

@@ -7520,11 +7520,29 @@ ul.queue-items {
 .file-preview-path {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--muted);
   font-size: var(--type-12);
+}
+
+/* The folder is cut before the file's name is. */
+.path-name {
+  display: flex;
+  min-width: 0;
+}
+
+.path-name > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
+}
+
+.path-folder {
+  flex: 0 1000000 auto;
+}
+
+.path-file {
+  flex: 0 1 auto;
 }
 
 /* No large title to scroll away first: the file's name is in the bar from the start. */
