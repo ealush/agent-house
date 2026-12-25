@@ -66,6 +66,14 @@ test('claude: what it says between tool calls is a message, its thinking stays r
   assert.equal(line('', thought), null);
 });
 
+test('claude: a call its record says was refused is marked so; a failure, and one cut short, are not', () => {
+  const result = (extra: object, is_error = true) =>
+    (parseClaudeLine({ type: 'user', uuid: 'u', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'no', is_error }] }, ...extra }, 1)!.parts[0] as { result: { refused?: true } }).result;
+  for (const toolDenialKind of ['user-rejected', 'permission-rule', 'automode-blocked']) assert.equal(result({ toolDenialKind }).refused, true, toolDenialKind);
+  for (const toolDenialKind of ['interrupted', 'cancelled', 'something-new', undefined]) assert.ok(!('refused' in result({ toolDenialKind })), String(toolDenialKind));
+  assert.ok(!('refused' in result({ toolDenialKind: 'user-rejected' }, false)));
+});
+
 test('claude: tool results carry text, error flag and small structure, not file bodies', () => {
   const e = parseClaudeLine(
     {

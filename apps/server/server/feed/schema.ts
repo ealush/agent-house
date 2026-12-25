@@ -45,6 +45,8 @@ export type ToolResult = {
   /** What the model saw, as text (truncated for transport). */
   text: string;
   isError: boolean;
+  /** The agent's record says this was refused, by you or by its rules: it never ran. */
+  refused?: true;
   /** Harness-provided structure beyond the text, e.g. a file patch. */
   data?: Record<string, unknown>;
   images?: string[];
