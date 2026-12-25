@@ -303,7 +303,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
         ? await svc.restackText(m[1], Number(m[2]))
         : kind === 'merge'
           ? await svc.mergeText(m[1], (url.searchParams.get('method') ?? 'merge').slice(0, 10), Number(m[2]))
-          : await svc.dispatchText(m[1], Number(m[2]), ids, (url.searchParams.get('extra') ?? '').slice(0, 8000), url.searchParams.get('fresh') === '1');
+          : await svc.dispatchText(m[1], Number(m[2]), ids, (url.searchParams.get('extra') ?? '').slice(0, 8000), url.searchParams.get('fresh') === '1', shownOf(Object.fromEntries(url.searchParams)));
     return send(res, 200, { text });
   }
 
@@ -359,6 +359,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
         path: body.path === undefined || body.path === null ? null : str(body.path, 'path', 300),
         lineStart: line('lineStart'),
         lineEnd: line('lineEnd'),
+        shown: shownOf(body),
       }),
     );
   }

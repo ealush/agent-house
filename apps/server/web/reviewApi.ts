@@ -73,6 +73,8 @@ export type Finding = {
   messageId: number | null;
   dispatchId: number | null;
   createdAt: number;
+  /** The commit its lines are of (absent from a host before `reviewShownCommit`). */
+  head?: string | null;
   /** Who moved it to its state ("you", "reviewer", "github"), when, and at which head. */
   stateBy: string | null;
   stateAt: number;
@@ -273,8 +275,8 @@ export function reviewApi(base = '') {
     /** Every open draft in the stack out of draft on GitHub; `failed` names those GitHub refused. */
     readyAll: (id: string) => r<{ stack: Stack; ready: number[]; failed: { pr: number; why: string }[] }>('POST', `${s(id)}/ready`),
     /** A merge draft (kind 'merge') covers the stack up to `pr`, with `method`. */
-    dispatchText: (id: string, pr: number, findings: number[], extra = '', kind?: 'restack' | 'merge', fresh = false, method?: string) =>
-      r<{ text: string }>('GET', `${l(id, pr)}/dispatch?findings=${findings.join(',')}&extra=${enc(extra)}${kind ? `&kind=${kind}` : ''}${fresh ? '&fresh=1' : ''}${method ? `&method=${method}` : ''}`),
+    dispatchText: (id: string, pr: number, findings: number[], extra = '', kind?: 'restack' | 'merge', fresh = false, method?: string, rev?: RevView | null) =>
+      r<{ text: string }>('GET', `${l(id, pr)}/dispatch?findings=${findings.join(',')}&extra=${enc(extra)}${kind ? `&kind=${kind}` : ''}${fresh ? '&fresh=1' : ''}${method ? `&method=${method}` : ''}&${new URLSearchParams(shownAt(rev))}`),
     /** To a session (`targetUid`), or to a new one started for it (`newSession`). */
     dispatch: (
       id: string,
@@ -293,7 +295,7 @@ export function reviewApi(base = '') {
       },
     ) => r<{ dispatch: DispatchView; outcome: string; finding?: Finding; github?: { posted: boolean; url: string | null; inline: number; error: string | null } }>('POST', `${l(id, pr)}/dispatch`, body),
     findings: (id: string, pr?: number) => r<Finding[]>('GET', `${s(id)}/findings${pr ? `?pr=${pr}` : ''}`),
-    addFinding: (id: string, body: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null }) =>
+    addFinding: (id: string, body: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; head?: string; base?: string }) =>
       r<Finding>('POST', `${s(id)}/findings`, body),
     updateFinding: (id: string, fid: number, patch: { state?: string; severity?: string; title?: string; body?: string; ownerPr?: number; note?: string | null }) => r<Finding>('PATCH', `${s(id)}/findings/${fid}`, patch),
     deleteFinding: (id: string, fid: number) => r<{ ok: true }>('DELETE', `${s(id)}/findings/${fid}`),

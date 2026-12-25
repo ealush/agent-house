@@ -210,6 +210,15 @@ its *Accept fixes* settles the findings and leaves the layer to be marked review
 agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. On a clean
 rebase, the same change, the page goes along by itself.
 
+While a newer push waits, *Mark reviewed*, *Accept fixes*, merging and a verdict on GitHub are off, in
+place, and say why: *A new push came after the code you see. Show it first.* The host's refusal is for a
+push the page hasn't heard of.
+
+A comment on a line belongs to the commit it was written on, and keeps it. Posted to GitHub it goes on
+its line only where that line can be told at the pushed head: the file is the same there, or the change
+is and the line is followed to its place. Otherwise it's in the review's text, with the file, the line and
+the commit. The words to the agent name the commit of lines that aren't the newest's.
+
 *Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
 tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
 rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must

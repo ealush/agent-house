@@ -685,7 +685,7 @@ export function LayerView({
   };
   const addFinding = async (f: { path: string; lineStart: number; lineEnd: number; title: string; body: string; severity: string }) => {
     try {
-      await api.addFinding(stack.id, { ownerPr: layer.pr, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd });
+      await api.addFinding(stack.id, { ownerPr: layer.pr, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd, ...shownAt(rev) });
       toast('Comment queued');
       onFindings();
       onStack();

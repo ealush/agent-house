@@ -50,7 +50,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, lineAt, mergeBase, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -210,6 +210,8 @@ export type FindingView = {
   messageId: number | null;
   dispatchId: number | null;
   createdAt: number;
+  /** The commit it was written on: what its lines are of. Null when the host doesn't know. */
+  head: string | null;
   /** Who moved it to its state ("you", "reviewer", "github"), when, and at which head. */
   stateBy: string | null;
   stateAt: number;
@@ -369,6 +371,12 @@ export type CandidateStack = { number: number; base: string; prs: number[] };
 
 
 
+/** " at 1a2b3c4", for lines written on another commit than the layer's newest. */
+const older = (f: ReviewFinding, heads: ReadonlyMap<number, string>, l: ReviewLayer) => {
+  const wrote = f.revisionId ? heads.get(f.revisionId) : undefined;
+  return wrote && wrote !== l.headSha ? ` at ${wrote.slice(0, 7)}` : '';
+};
+
 function findingView(f: ReviewFinding, heads?: Map<number, string>): FindingView {
   return {
     id: f.id,
@@ -388,9 +396,10 @@ function findingView(f: ReviewFinding, heads?: Map<number, string>): FindingView
     messageId: f.messageId,
     dispatchId: f.dispatchId,
     createdAt: f.createdAt,
+    head: f.revisionId ? (heads?.get(f.revisionId) ?? null) : null,
     stateBy: f.stateBy,
     stateAt: f.updatedAt,
-    stateHead: f.stateRevId ? (heads?.get(f.stateRevId) ?? null) : null,
+    stateHead: f.stateRevId ? (heads?.get(f.stateRevId)?.slice(0, 7) ?? null) : null,
   };
 }
 
@@ -1704,6 +1713,13 @@ export class ReviewService {
   }
 
   /** A layer's revision at the commit a client says it showed (on that base, where it says which; else the latest read of it). */
+  /** The revision a client names; one this layer never had here is refused, never taken for the newest. */
+  private async heldRevision(stackId: string, pr: number, shown: Shown): Promise<ReviewRevision> {
+    const rev = await this.revisionShown(stackId, pr, shown);
+    if (!rev) throw new ReviewError(404, `#${pr} has no ${shown.head!.slice(0, 7)} here`, 'revision_not_found');
+    return rev;
+  }
+
   private revisionShown(stackId: string, pr: number, shown: Shown): Promise<ReviewRevision | null> {
     return this.db.reviewRevision.findFirst({ where: { stackId, pr, headSha: shown.head, ...(shown.base ? { baseSha: shown.base } : {}) }, orderBy: { id: 'desc' } });
   }
@@ -1738,7 +1754,7 @@ export class ReviewService {
    * reviewed at another change loses the mark.
    */
   private async checkpoint(l: ReviewLayer, shown: Shown = {}): Promise<void> {
-    const rev = (shown.head ? await this.revisionShown(l.stackId, l.pr, shown) : null) ?? (l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null);
+    const rev = shown.head ? await this.heldRevision(l.stackId, l.pr, shown) : (l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null);
     if (!rev) return;
     const was = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
     const same = !!was && sameChangeAs(was, rev);
@@ -1762,25 +1778,30 @@ export class ReviewService {
 
   async findings(id: string, pr?: number): Promise<FindingView[]> {
     const rows = await this.db.reviewFinding.findMany({ where: { stackId: id, ...(pr === undefined ? {} : { OR: [{ ownerPr: pr }, { foundOnPr: pr }] }) }, orderBy: { id: 'asc' } });
-    const revs = await this.db.reviewRevision.findMany({ where: { id: { in: rows.map((f) => f.stateRevId).filter((x): x is number => x !== null) } }, select: { id: true, headSha: true } });
-    const heads = new Map(revs.map((r) => [r.id, r.headSha.slice(0, 7)]));
+    return this.findingViews(rows);
+  }
+
+  private async findingViews(rows: ReviewFinding[]): Promise<FindingView[]> {
+    const revs = await this.db.reviewRevision.findMany({ where: { id: { in: rows.flatMap((f) => [f.stateRevId, f.revisionId]).filter((x): x is number => x !== null) } }, select: { id: true, headSha: true } });
+    const heads = new Map(revs.map((r) => [r.id, r.headSha]));
     return rows.map((f) => findingView(f, heads));
   }
 
   async addFinding(
     id: string,
-    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; source?: string; state?: string; messageId?: number | null },
+    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; source?: string; state?: string; messageId?: number | null; /** The commit it was written on, and its base: what its lines are of. Without it, the newest. */ shown?: Shown },
   ): Promise<FindingView> {
     await this.layer(id, input.ownerPr);
     const title = input.title.trim();
     if (!title) throw new ReviewError(400, 'title required');
     const l = await this.layer(id, input.foundOnPr ?? input.ownerPr);
+    const writtenOn = input.shown?.head ? (await this.heldRevision(id, l.pr, input.shown)).id : l.currentRevId;
     const f = await this.db.reviewFinding.create({
       data: {
         stackId: id,
         ownerPr: input.ownerPr,
         foundOnPr: l.pr,
-        revisionId: l.currentRevId,
+        revisionId: writtenOn,
         messageId: input.messageId ?? null,
         title: title.slice(0, 140),
         body: (input.body ?? '').slice(0, 4000),
@@ -1791,13 +1812,13 @@ export class ReviewService {
         source: input.source ?? 'you',
         state: input.state ?? 'open',
         stateBy: input.source === 'reviewer' ? 'reviewer' : 'you',
-        stateRevId: l.currentRevId,
+        stateRevId: writtenOn,
         createdAt: now(),
         updatedAt: now(),
       },
     });
     await this.refreshState();
-    return findingView(f);
+    return (await this.findingViews([f]))[0];
   }
 
   async updateFinding(id: string, fid: number, patch: { state?: string; severity?: string; title?: string; body?: string; ownerPr?: number; note?: string | null }): Promise<FindingView> {
@@ -1828,7 +1849,7 @@ export class ReviewService {
     }
     const out = await this.db.reviewFinding.update({ where: { id: fid }, data });
     await this.refreshState();
-    return findingView(out);
+    return (await this.findingViews([out]))[0];
   }
 
   async deleteFinding(id: string, fid: number): Promise<void> {
@@ -1849,7 +1870,7 @@ export class ReviewService {
     const f = await this.removedFindings.back(key, (row) => this.db.reviewFinding.create({ data: row }));
     if (!f) throw gone();
     await this.refreshState();
-    return findingView(f);
+    return (await this.findingViews([f]))[0];
   }
 
   /** GitHub review threads on a layer become findings (once each); resolved ones arrive addressed. */
@@ -1903,7 +1924,7 @@ export class ReviewService {
     await this.gh(() => replyAndResolve(s.repoRoot, f.ghThread!, body));
     const out = await this.db.reviewFinding.update({ where: { id: fid }, data: { note: f.note ?? (body.trim() || null), updatedAt: now(), ...(OPEN_FINDING.includes(f.state) ? { state: 'addressed', stateBy: 'you', stateRevId: (await this.layer(id, f.ownerPr)).currentRevId } : {}) } });
     await this.refreshState();
-    return findingView(out);
+    return (await this.findingViews([out]))[0];
   }
 
   // ---------- decisions
@@ -1963,9 +1984,11 @@ export class ReviewService {
   }
 
   /** The message for the agent: findings with locations, the plan's constraints, and the restack of the layers above. */
-  async dispatchText(id: string, pr: number, findingIds: number[], extra = '', fresh = false): Promise<string> {
+  async dispatchText(id: string, pr: number, findingIds: number[], extra = '', fresh = false, shown: Shown = {}): Promise<string> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
+    // Written looking at a commit that isn't the newest any more: said, so nobody looks for it there.
+    const read = shown.head ? (await this.heldRevision(id, pr, shown)).headSha : l.headSha;
     const layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
     const picked = findingIds.length ? await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: findingIds } }, orderBy: { id: 'asc' } }) : [];
     const decisions = await this.db.reviewDecision.findMany({ where: { stackId: id }, orderBy: { id: 'asc' } });
@@ -1980,9 +2003,10 @@ export class ReviewService {
       if (why) lines.push('', 'The stack was made in another session. Background, from that conversation:', why.split('\n').slice(0, 30).join('\n').slice(0, 4000));
       lines.push('');
     }
-    lines.push(`Review of ${label(l)} "${l.title}" (branch ${l.headRef}) at ${short}.${picked.length ? ' Please fix:' : ''}`, '');
+    lines.push(`Review of ${label(l)} "${l.title}" (branch ${l.headRef}) at ${read.slice(0, 8)}${read === l.headSha ? '' : ` (${short} was pushed since)`}.${picked.length ? ' Please fix:' : ''}`, '');
+    const wrote = await this.headsOf(picked);
     picked.forEach((f, i) => {
-      const where = f.path ? ` ${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}` : '';
+      const where = f.path ? ` ${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}${older(f, wrote, l)}` : ''}` : '';
       const from = f.ownerPr !== pr ? layers.find((x) => x.pr === f.ownerPr) : undefined;
       lines.push(`${i + 1}. [${f.severity}] ${f.title.replace(/[.!?:;]+$/, '')}.${where}${from ? ` (Found on ${label(from)}, already merged: fix it in this layer.)` : ''}`);
       const body = f.body.split(/\n---\n|<!-- ah:reply /)[0].trim(); // the comment, not its replies
@@ -2049,6 +2073,8 @@ export class ReviewService {
   ): Promise<{ dispatch: DispatchView; outcome: string; finding?: FindingView; github?: GitHubPost }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
+    // A commit nobody has here: refused before anything is stored or sent.
+    if (input.shown?.head) await this.heldRevision(id, pr, input.shown);
     let createdFinding: FindingView | undefined;
     const findingIds = [...input.findingIds];
     if (input.comment) {
@@ -2061,17 +2087,18 @@ export class ReviewService {
         path: input.comment.path ?? null,
         lineStart: input.comment.lineStart ?? null,
         lineEnd: input.comment.lineEnd ?? input.comment.lineStart ?? null,
+        shown: input.shown,
       });
       findingIds.push(createdFinding.id);
     }
-    let text = (input.text?.trim() || (findingIds.length ? await this.dispatchText(id, pr, findingIds, '', !!input.newSession) : '')).trim();
+    let text = (input.text?.trim() || (findingIds.length ? await this.dispatchText(id, pr, findingIds, '', !!input.newSession, input.shown) : '')).trim();
     if (!text) throw new ReviewError(400, 'text required');
     // Words you wrote yourself (not the host's draft, which ends with its mark) still say what
     // they're about: the layer, its branch and the commit you looked at, the findings with them,
     // and how to push. Otherwise the agent gets a sentence and has to guess which layer it was.
     // Your own words, when they're not the host's draft: they go in the PR's review too.
     const own = REVIEW_MARK.test(text) ? '' : text;
-    if (input.kind !== 'merge' && own) text = await this.dispatchText(id, pr, findingIds, text, !!input.newSession);
+    if (input.kind !== 'merge' && own) text = await this.dispatchText(id, pr, findingIds, text, !!input.newSession, input.shown);
     if (input.attachments?.length) text = withFiles(text, input.attachments);
     let target: SessionLite | null = null;
     if (input.newSession) {
@@ -2164,7 +2191,9 @@ export class ReviewService {
 
   /**
    * What was sent, on the PR as a review at the reviewed head: each finding with a line on
-   * it, the rest and your own words in the review's body. Where GitHub can't place the lines
+   * it, the rest and your own words in the review's body. A line is of the commit it was written on:
+   * where the posted head has another change, or the line can't be followed there, it's in the body
+   * with that commit. Where GitHub can't place the lines
    * (they're outside its diff), all of it goes in the body. The threads it made are the
    * findings' own from then on, so importing GitHub's threads doesn't bring them back.
    * Findings that came from GitHub aren't posted again.
@@ -2173,8 +2202,9 @@ export class ReviewService {
     const found = ids.length ? await this.db.reviewFinding.findMany({ where: { stackId: s.id, id: { in: ids }, ghThread: null }, orderBy: { id: 'asc' } }) : [];
     if (!found.length && !own.trim() && event === 'COMMENT') return { posted: false, url: null, inline: 0, error: null };
     if (!validSha(l.headSha)) return { posted: false, url: null, inline: 0, error: `#${l.pr} has not been fetched yet` };
+    const wrote = await this.headsOf(found);
     const text = (f: ReviewFinding) => f.body.split(/\n---\n|<!-- ah:reply /)[0].trim();
-    const where = (f: ReviewFinding) => (f.path ? ` (\`${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}\`)` : '');
+    const where = (f: ReviewFinding) => (f.path ? ` (\`${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}\`${f.lineStart ? older(f, wrote, l) : ''})` : '');
     const comment = (f: ReviewFinding) => [`**${f.title}**`, text(f), `<sub>${SEVERITY_WORD[f.severity] ?? f.severity} · from the review in Agent House</sub>`].filter(Boolean).join('\n\n');
     const body = (loose: ReviewFinding[]) =>
       [
@@ -2189,14 +2219,19 @@ export class ReviewService {
         .filter(Boolean)
         .join('\n\n')
         .slice(0, 60_000);
-    const placed = found.filter((f) => f.path && (f.lineEnd ?? f.lineStart));
-    const line = (f: ReviewFinding) => (f.lineEnd ?? f.lineStart)!;
+    const at = new Map<number, { start: number; end: number }>();
+    for (const f of found) {
+      const place = await this.placeAtHead(s, l, f).catch(() => null);
+      if (place) at.set(f.id, place);
+    }
+    const placed = found.filter((f) => at.has(f.id));
+    const line = (f: ReviewFinding) => at.get(f.id)!.end;
     try {
       let r = await postReview(s.repoRoot, s.repo, l.pr, {
         commitId: l.headSha,
         event,
         body: body(found.filter((f) => !placed.includes(f))),
-        comments: placed.map((f) => ({ path: f.path!, line: line(f), startLine: f.lineStart, body: comment(f) })),
+        comments: placed.map((f) => ({ path: f.path!, line: line(f), startLine: f.lineStart === null ? null : at.get(f.id)!.start, body: comment(f) })),
       });
       let inline = placed.length;
       if ('refused' in r) {
@@ -2219,6 +2254,24 @@ export class ReviewService {
     } catch (err) {
       return { posted: false, url: null, inline: 0, error: (err as Error).message };
     }
+  }
+
+  /** The commits findings were written on, by their revision. */
+  private async headsOf(found: ReviewFinding[]): Promise<Map<number, string>> {
+    const ids = found.map((f) => f.revisionId).filter((x): x is number => x !== null);
+    return new Map((ids.length ? await this.db.reviewRevision.findMany({ where: { id: { in: ids } }, select: { id: true, headSha: true } }) : []).map((r) => [r.id, r.headSha]));
+  }
+
+  /** A finding's lines as they are at the layer's head; null when it has none, or they can't be told there. */
+  private async placeAtHead(s: ReviewStack, l: ReviewLayer, f: ReviewFinding): Promise<{ start: number; end: number } | null> {
+    const end = f.lineEnd ?? f.lineStart;
+    if (!f.path || !end) return null;
+    const start = f.lineStart ?? end;
+    const [wrote, cur] = await Promise.all([f.revisionId, l.currentRevId].map((id) => (id ? this.db.reviewRevision.findUnique({ where: { id } }) : null)));
+    if (!wrote || wrote.headSha === l.headSha) return { start, end };
+    const at = await lineAt(s.repoRoot, wrote.headSha, l.headSha, f.path, start, end);
+    // Another change: its lines are only taken for these where the file is the very same.
+    return at && (at.same || (!!cur && sameChangeAs(wrote, cur))) ? at : null;
   }
 
   /** Dispatches in flight: did the agent work, finish, and push? Runs every few seconds. */
@@ -2888,7 +2941,7 @@ export class ReviewService {
     const rows = await this.threadRows(id);
     const ids = rows.map((r) => r.id);
     const proposed = ids.length ? await this.db.reviewFinding.findMany({ where: { stackId: id, messageId: { in: ids } }, orderBy: { id: 'asc' } }) : [];
-    return { messages: rows.map(threadMessage), findings: proposed.map((f) => findingView(f)), subscriptionId: await this.chat.picked(threadKey(id, null)) };
+    return { messages: rows.map(threadMessage), findings: await this.findingViews(proposed), subscriptionId: await this.chat.picked(threadKey(id, null)) };
   }
 
   /** Pick the subscription the stack's reviewer answers with, before asking it anything. */

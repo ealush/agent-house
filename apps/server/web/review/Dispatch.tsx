@@ -129,12 +129,12 @@ export function DispatchDialog({
     if (loading || kind || fresh === wasFresh.current) return;
     wasFresh.current = fresh;
     if (text !== drafted) return;
-    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, fresh).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
+    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, fresh, undefined, layer.current).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
   }, [fresh, loading]);
 
   useEffect(() => {
     let live = true;
-    Promise.all([api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, method), api.owners(stack.id)])
+    Promise.all([api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, method, layer.current), api.owners(stack.id)])
       .then(([t, o]) => {
         if (!live) return;
         setText(t.text);
@@ -154,7 +154,7 @@ export function DispatchDialog({
     setHow(m);
     setStale(text !== drafted && m !== method);
     if (text !== drafted) return;
-    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, m).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
+    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, m, layer.current).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
   };
 
   const chosen = owners.find((o) => o.uid === target);
