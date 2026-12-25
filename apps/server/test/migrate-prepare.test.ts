@@ -448,3 +448,29 @@ test('an ah that starts again knows what moves had made, takes back the one itâ€
     f.close();
   }
 });
+
+test('unfinished work is nothing to an ah it isnâ€™t switched on for: the same answers as to a move without it', async () => {
+  const f = forge();
+  const was = process.env.AH_MOVE_WORK;
+  try {
+    const k = await kinds(f);
+    const s = new MigrationService({ migration: { findUnique: async () => null, findMany: async () => [] } } as any, { limits: () => ({ maxBytes: 999_999 }), presets: () => [{ id: 'claude' }], available: () => true, home: () => '/x', roots: () => [f.root], rules: () => [], findTranscript: async () => null, host: () => 'mac', envNames: async () => [], stateDir: join(f.dir, 'state') } as any);
+    const file = (name: string, role: string) => ({ name, role, sha256: 'a'.repeat(64), bytes: 1 });
+    const m = (project: object = {}, ...files: object[]) => ({ ...k.m, version: 1, id: 'mg-00000001', session: { uid: 's', harness: 'claude', harnessId: 'c', cwd: '/home/me/code/.worktrees/demo/fix-1a2b', title: '' }, files: [file('transcript', 'transcript'), ...files], lineage: [], env: [], transcriptName: 't', project: { ...k.m.project, dirty: 2, ...project } });
+    const work = { n: 2, bytes: 5, mark: '0123456789abcdef', largest: [], secrets: [], committed: [] };
+    const id = 'b'.repeat(40);
+    const packed = { v: 1, format: 'sha1', branch: null, head: id, staged: id, files: id, trees: { staged: id, files: id }, count: 2, bytes: 5 };
+    const ask = (x: object) => s.preflight(x, null, [], { prepare: true });
+    process.env.AH_MOVE_WORK = '1';
+    assert.deepEqual([(await ask(m({ work }))).takesWork, (await ask(m({ work, packed }, file('work-files', 'work')))).takesWork], [true, true]);
+    delete process.env.AH_MOVE_WORK;
+    assert.deepEqual(await ask(m({ work, packed })), await ask(m()));
+    assert.equal((await ask(m({ work }))).takesWork, undefined);
+    await assert.rejects(ask(m({ work, packed }, file('work-files', 'work'))), { code: 'invalid_manifest', message: 'invalid manifest: file name work-files' });
+    await assert.rejects(s.receive(m({ packed }, file('work-commits', 'work')), null, 'x'), { code: 'invalid_manifest' });
+  } finally {
+    if (was === undefined) delete process.env.AH_MOVE_WORK;
+    else process.env.AH_MOVE_WORK = was;
+    f.close();
+  }
+});

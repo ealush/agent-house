@@ -77,6 +77,12 @@ const MADE_MS = 3 * 60 * 60_000;
 const KNOWN_MS = 30 * 24 * 60 * 60_000;
 const MOVE_ID = /^mg-[0-9a-f]{8}$/;
 const MOVABLE = new Set(Object.keys(REHOME));
+/**
+ * Whether a move here can carry unfinished work: asked for, sent or taken. Off until all of it is
+ * in (docs/spec/20-one-house.md); a machine where it's off does as an ah from before it.
+ */
+export const carriesWork = (): boolean => process.env.AH_MOVE_WORK === '1';
+
 /** What stays free on a disk that takes a session's work. */
 const ROOM = 1024 ** 3;
 const sized = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.ceil(n / 1e3)} KB`);
@@ -196,6 +202,7 @@ export class MigrationService {
   /** `commits`: with its commits the origin doesn't have, as a git bundle, when there are any (a folder the move makes, #780). */
   /** `bring`: lists its unfinished work; with what a person agreed to, and the session stopped (`commits`, not `running`), packs it. */
   private async manifest(ref: string, id: string, running = false, commits = false, bring?: Bring): Promise<{ manifest: Manifest; paths: Map<string, string>; r: Resolved }> {
+    if (!carriesWork()) bring = undefined;
     const r = await this.deps.resolve(ref);
     if (!r) throw new MigrateError(404, 'not_found', 'session not found');
     if (r.harness === 'shell' || !r.harnessId) throw new MigrateError(422, 'no_conversation', 'only an agent session with a conversation can move');
@@ -698,7 +705,7 @@ export class MigrationService {
       }
     }
     // Its unfinished work: with the conversation, into a checkout this makes and nowhere else (unpack.ts).
-    const takes = preparing ? offer!.kind === 'clone' || (offer!.kind === 'worktree' && !(await hasBranch(offer!.repo, offer!.worktree.branch))) : !!dest.cwd && !!(await this.madeAt(dest.cwd))?.[1].owns;
+    const takes = !carriesWork() ? false : preparing ? offer!.kind === 'clone' || (offer!.kind === 'worktree' && !(await hasBranch(offer!.repo, offer!.worktree.branch))) : !!dest.cwd && !!(await this.madeAt(dest.cwd))?.[1].owns;
     const work = m.project.work && !m.project.work.cant && takes ? m.project.work : null;
     if (m.project.packed && !takes) reqs.push({ code: 'work_no_checkout', blocking: true, message: `${this.deps.host()} takes unfinished work only into a checkout the move makes` });
     if (work) {
@@ -750,7 +757,13 @@ export class MigrationService {
 
   private checked(input: unknown): Manifest {
     try {
-      return validManifest(input, this.deps.limits().maxBytes);
+      const m = validManifest(input, this.deps.limits().maxBytes);
+      if (carriesWork()) return m;
+      // As an ah from before it reads it: files it doesn't know, and words it doesn't look at.
+      const file = m.files.find((f) => f.role === 'work');
+      if (file) throw new ManifestError(`invalid manifest: file name ${file.name}`);
+      const { work: _work, packed: _packed, ...project } = m.project;
+      return { ...m, project };
     } catch (err) {
       if (err instanceof ManifestError) throw new MigrateError(400, 'invalid_manifest', err.message);
       throw err;

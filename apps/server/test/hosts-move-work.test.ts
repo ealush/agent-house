@@ -35,12 +35,12 @@ function print(...dirs: string[]): string {
 }
 
 /** Two hosts, a session in a worktree of its own on the first with every kind of work in it, and no project on the second. */
-async function bed(auth = false) {
+async function bed(auth = false, far = true) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ah-forge-')));
   const bare = join(dir, 'demo.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
   const on = { AH_MOVE_WORK: '1' };
-  const h = await startHouse({ auth, env: { hub: on, far: { ...on, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
+  const h = await startHouse({ auth, env: { hub: on, far: { ...(far ? on : {}), GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
   git(h.project, 'remote', 'add', 'origin', REMOTE);
   git(h.project, 'config', `url.${bare}.pushInsteadOf`, REMOTE);
   git(h.project, 'push', '-q', 'origin', 'main');
@@ -207,6 +207,31 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
     const yes = await ask({ acceptWarnings: true, accepted }, { cookie });
     assert.equal(yes.status, 200, yes.body);
     assert.equal(readFileSync(join(b.there, '.env.local'), 'utf8'), 'A=1\n');
+  } finally {
+    await h.close();
+  }
+});
+
+test('a machine it isn’t switched on for answers as one from before it, asked or asking', { timeout: 150_000 }, async () => {
+  const b = await bed(false, false);
+  const { h, s, cwd, there } = b;
+  try {
+    const why = async (plan: Awaited<ReturnType<typeof move>>) => plan.json().requirements.filter((r: any) => /^work_|^secrets_/.test(r.code)).map((r: any) => [r.code, r.message.replace(/.*: /, '')]);
+    const plan = await move(h, s.uid, { preview: true });
+    assert.deepEqual([await why(plan), plan.json().work], [[['work_stays', 'far takes it only into a checkout the move makes, from an ah that can']], null], plan.body);
+    // One that runs there, asked by a hub that has it on.
+    const r = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'claude', worktree: false, cwd: h.farProject, placement: { hostId: h.farId } } });
+    assert.equal(r.status, 201, r.body);
+    await until(async () => { const w = await windowOf(h, r.json().uid); return w?.harnessId && w.status !== 'busy'; }, 25_000, 'up there');
+    await http(h.hub, 'POST', `/api/sessions/${r.json().uid}/send`, { body: { text: 'Something to move' } });
+    writeFileSync(join(h.farProject, 'theirs.txt'), 'x');
+    const hubId = (await http(h.hub, 'GET', '/api/state')).json().executionHosts.find((x: any) => x.kind === 'local').id;
+    const back = await until(async () => { const p = await move(h, r.json().uid, { preview: true, hostId: hubId }); return p.status === 200 && p; }, 25_000, 'a plan');
+    assert.deepEqual(await why(back), [['work_stays', 'update it there first']], back.body);
+    // And the session goes without it.
+    const out = await until(async () => { const x = await move(h, s.uid, { acceptWarnings: true }); return x.json().code !== 'session_busy' && x; }, 25_000, 'moved');
+    assert.equal(out.status, 200, out.body);
+    assert.deepEqual([existsSync(join(cwd, 'new')), existsSync(join(there, 'new')), existsSync(join(b.kept[0], 'outgoing')) ? readdirSync(join(b.kept[0], 'outgoing')) : []], [true, false, []]);
   } finally {
     await h.close();
   }
