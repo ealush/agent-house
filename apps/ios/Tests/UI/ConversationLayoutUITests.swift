@@ -1308,6 +1308,7 @@ final class ConversationLayoutUITests: XCTestCase {
             settle(1)
             let gap = dock.frame.minY - list.frame.maxY
             XCTAssertTrue(gap >= 0 && gap <= 14, "the suggestions for \(sign) stand \(gap) pt over the box")
+            XCTAssertGreaterThanOrEqual(list.frame.minY, topEdge, "the suggestions for \(sign) lie over the session's name")
             keep("suggestions \(sign == "/" ? "commands" : "files")")
             clearDraft()
         }

@@ -209,7 +209,7 @@ struct WidgetView: View {
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
             let lengths = (0..<width).map { c in ([columns] + rows).map { $0.indices.contains(c) ? TableFit.length($0[c]) : 0 } }
-            FittedTable(columns: width, rows: rows.count, least: TableFit.width(columns: lengths, spacing: 20) + 4, named: columns.contains { !$0.isEmpty }) {
+            FittedTable(columns: width, rows: rows.count, least: TableFit.width(columns: lengths, spacing: 20) + 4) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     let top = columns.isEmpty ? 0 : 1
                     TableLayout(room: tableWidth > 0 ? tableWidth - 4 : 480, alignments: numeric.map { $0 ? .trailing : .leading }, gap: 20, lead: 7, ruled: true) {

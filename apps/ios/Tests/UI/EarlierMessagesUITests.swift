@@ -69,6 +69,16 @@ final class EarlierMessagesUITests: XCTestCase {
         }
     }
 
+    /// The same in a conversation that fits on the screen, its end in reach all the while: pulled down on a phone, with
+    /// its host restarting, it jumped back up three times a second.
+    func testAShortConversationOnAHostThatFailsStaysUnderTheFinger() async throws {
+        _ = try await ask("set", ["older": "fail"])
+        try await open("/steps 2000")
+        XCTAssertLessThan(try number("contentHeight"), 500, "not a short one")
+        pull()
+        try held("in a short conversation, while pages fail")
+    }
+
     /// The host goes away while you read the oldest messages there are: nothing pretends to load, and once it's
     /// back the page before is there without being asked for.
     func testAHostThatGoesAwayIsNotAsked() async throws {
@@ -109,10 +119,10 @@ final class EarlierMessagesUITests: XCTestCase {
         try await open()
         _ = try await ask("set", ["older": "9000"])
         toTheTop(loading: true)
-        let height = contentHeight()
+        let height = try number("contentHeight")
         drag(from: 0.3, to: 0.5, velocity: 400, hold: 12)
         try held("with a page coming in under a finger at rest")
-        XCTAssertGreaterThan(contentHeight(), height + 100, "no page came in")
+        XCTAssertGreaterThan(try number("contentHeight"), height + 100, "no page came in")
     }
 
     /// One turn of two thousand steps folds into a line: at rest a few pages of it are read in, not all of it.
@@ -158,40 +168,32 @@ final class EarlierMessagesUITests: XCTestCase {
     /// Slowly down at the top, for seven seconds or so: past the edge nearly all the way.
     private func pull() { drag(from: 0.3, to: 0.7, velocity: 50) }
 
-    /// What the app saw of the last drag, frame by frame: the words never went against the finger.
-    private func held(_ when: String) throws {
-        let element = app.descendants(matching: .any)["layout-probe"]
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data((element.value as? String ?? "").utf8)) as? [String: Any], "no layout probe")
-        let pull = try XCTUnwrap((json["transcript"] as? [String: Any])?["pull"] as? [String: Any], "no drag seen")
-        let note = XCTAttachment(string: "\(when): \(pull)")
-        note.lifetime = .keepAlways
-        add(note)
-        print("PULL \(when): \(pull)")
-        XCTAssertGreaterThan(pull["frames"] as? Int ?? 0, 60, "\(when): too few frames seen to say")
-        XCTAssertEqual(pull["back"] as? Int, 0, "\(when): the words jumped back under the finger, \(pull)")
-    }
+    /// What the app saw of the words under the last touch, frame by frame: they never went against the finger.
+    private func held(_ when: String) throws { try stayed("pull", when) }
 
-    /// After `what` a page comes in above: the message in the middle of the screen stays where it is.
-    private func movesNothing(_ name: String, within seconds: Double = 12, _ what: () async throws -> Void) async throws {
-        let height = contentHeight(), middle = app.windows.firstMatch.frame.midY
-        let line = try XCTUnwrap(transcript.staticTexts.allElementsBoundByIndex.filter { $0.frame.height > 0 && !$0.label.isEmpty }.min { abs($0.frame.midY - middle) < abs($1.frame.midY - middle) })
-        let words = line.label, was = line.frame.minY
+    /// After `what` a page comes in above: the words being read stay where they are, frame by frame. Seen by the app
+    /// itself: asked for from here, a place can be one that's never drawn, between the list's change and its layout.
+    private func movesNothing(_ name: String, within seconds: Double = 8, _ what: () async throws -> Void) async throws {
+        let height = try number("contentHeight")
         try await what()
-        let end = Date(timeIntervalSinceNow: seconds)
-        var most: CGFloat = 0
-        while Date() < end {
-            let now = transcript.staticTexts.matching(NSPredicate(format: "label == %@", words)).allElementsBoundByIndex.map(\.frame.minY).min { abs($0 - was) < abs($1 - was) }
-            most = max(most, abs((now ?? .infinity) - was))
-            try await Task.sleep(for: .milliseconds(200))
-        }
-        print("PAGE \(name): content \(height), then \(contentHeight()); the line at \(was) moved \(most) at most")
-        XCTAssertGreaterThan(contentHeight(), height + 100, "\(name): no page came in")
-        XCTAssertLessThanOrEqual(most, 1, "\(name) moved what was being read by \(most)")
+        try await Task.sleep(for: .seconds(seconds))
+        try stayed("rest", name)
+        XCTAssertGreaterThan(try number("contentHeight"), height + 100, "\(name): no page came in")
     }
 
-    private func contentHeight() -> Double {
+    private func stayed(_ which: String, _ when: String) throws {
+        let seen = try XCTUnwrap(try transcriptProbe()[which] as? [String: Any], "\(when): nothing seen")
+        print("WORDS \(which), \(when): \(seen)")
+        XCTAssertGreaterThan(seen["frames"] as? Int ?? 0, 60, "\(when): too few frames seen to say")
+        XCTAssertEqual(seen["lost"] as? Int, 0, "\(when): the words weren't there to be followed, \(seen)")
+        XCTAssertEqual(seen["back"] as? Int, 0, "\(when): the words moved, \(seen)")
+    }
+
+    private func number(_ name: String) throws -> Double { try transcriptProbe()[name] as? Double ?? 0 }
+
+    private func transcriptProbe() throws -> [String: Any] {
         let text = app.descendants(matching: .any)["layout-probe"].value as? String ?? ""
-        let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
-        return (json?["transcript"] as? [String: Any])?["contentHeight"] as? Double ?? 0
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], "no layout probe")
+        return try XCTUnwrap(json["transcript"] as? [String: Any], "no transcript in the layout probe")
     }
 }

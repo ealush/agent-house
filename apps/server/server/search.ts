@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { hostName } from './host.ts';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.ts';
 import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
+import { storeVersion } from './feed/storeVersion.ts';
 import type { Entry } from './feed/schema.ts';
 
 export type TranscriptSource = {
@@ -212,6 +213,11 @@ export class SearchIndexer {
   private running: Promise<void> | null = null;
   /** Sources whose last pass finished here, so no uncommitted rows of theirs can be left behind. */
   private clean = new Set<string>();
+  /**
+   * How each whole-document conversation stood when its rows were last made, and the row that says so.
+   * Kept only here: after a restart each is read once, so nothing that changed meanwhile is missed.
+   */
+  private asRead = new Map<string, { version: string; sig: string }>();
   building = false;
   private lastBuiltAt = 0;
   private sourcesKnown = 0;
@@ -223,9 +229,12 @@ export class SearchIndexer {
     return task;
   }
 
-  constructor(db: PrismaClient, listTranscripts: () => Promise<TranscriptSource[]>) {
+  private now: () => number;
+
+  constructor(db: PrismaClient, listTranscripts: () => Promise<TranscriptSource[]>, now: () => number = Date.now) {
     this.db = db;
     this.listTranscripts = listTranscripts;
+    this.now = now;
   }
 
   async enabled(): Promise<boolean> {
@@ -427,12 +436,19 @@ export class SearchIndexer {
   }
 
   private async indexDocument(src: TranscriptSource, load: (file: string) => Promise<Entry[] | null>, force: boolean): Promise<void> {
+    const key = `t:${src.file}`;
+    const prev = await this.sourceRow(key);
+    // Asked before it's read: a change from here on makes it another version, and it's read again.
+    const stands = await storeVersion(src.file, src.adapter, this.now());
+    const version = stands && JSON.stringify([src, stands.version]);
+    const last = this.asRead.get(key);
+    if (!force && version && prev && last?.version === version && last.sig === prev.sig) return;
+    this.asRead.delete(key);
     const entries = await load(src.file);
     if (!entries) return;
-    const key = `t:${src.file}`;
     const sig = createHash('sha256').update(JSON.stringify([TEXT_VERSION, src, entries])).digest('hex');
-    const prev = await this.sourceRow(key);
-    if (!force && prev?.sig === sig) return;
+    const read = () => void (version && stands.settled && this.asRead.set(key, { version, sig }));
+    if (!force && prev?.sig === sig) return read();
     if (prev && prev.ref !== src.ref) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${prev.ref}`;
     await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${src.ref}`;
     const rows = entries.filter((e) => entryText(e)).map((e) => Prisma.sql`(${entryText(e)}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${e.seq}, ${roleOf(e)}, ${e.at})`);
@@ -440,11 +456,14 @@ export class SearchIndexer {
       await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(rows.slice(i, i + BATCH))}`;
     }
     await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig, last_key: entries.at(-1)?.seq ?? 0, entries: rows.length });
+    read();
   }
 
   /** Transcripts that vanished from discovery lose their rows and fingerprint. */
   private async pruneTranscripts(sources: TranscriptSource[]): Promise<void> {
     const keep = new Set(sources.map((s) => `t:${s.file}`));
+    // One whose folder was renamed is still here, by the same ref: its rows were just made from its new path.
+    const refs = new Set(sources.map((s) => s.ref));
     const rows = (
       await this.db.$queryRawUnsafe<Array<Record<string, unknown>>>(
         `SELECT source, kind, ref, sig, CAST(last_key AS TEXT) AS last_key, CAST(entries AS TEXT) AS entries FROM SearchSource WHERE kind = 'transcript'`,
@@ -452,8 +471,9 @@ export class SearchIndexer {
     ).map(normalizeSourceRow);
     for (const row of rows) {
       if (keep.has(row.source)) continue;
-      await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${row.ref}`;
+      if (!refs.has(row.ref)) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${row.ref}`;
       await this.db.$executeRawUnsafe(`DELETE FROM SearchSource WHERE source = ?`, row.source);
+      this.asRead.delete(row.source);
     }
   }
 

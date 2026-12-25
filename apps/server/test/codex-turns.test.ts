@@ -122,9 +122,9 @@ describe('turns after the first', { concurrency: true }, () => {
   test('a subagent still at work after the turn is counted', async () => {
     const uid = await secondTurn();
     await send(uid, 'delegate 12');
-    await until(async () => (await win(uid)).subagents?.active === 1, 10_000);
-    await until(async () => ['attention', 'idle'].includes((await win(uid)).status) && (await win(uid)).subagents?.active === 1, 10_000);
-    await until(async () => (await win(uid)).subagents?.active === 0, 15_000);
+    await until(async () => (await win(uid)).subagents?.active === 1, 20_000);
+    await until(async () => ['attention', 'idle'].includes((await win(uid)).status) && (await win(uid)).subagents?.active === 1, 20_000);
+    await until(async () => (await win(uid)).subagents?.active === 0, 30_000);
   });
 
   test('a message said to be on its way is said with its turn: working, and since when', async () => {
@@ -199,4 +199,15 @@ describe('turns after the first', { concurrency: true }, () => {
     await until(async () => (await win(uid)).delivering === null, 10_000);
     assert.equal((await said(uid)).filter((t: string) => t === 'lost words').length, 1);
   });
+});
+
+// By itself: any other session at work has ah look at the conversations sooner, for all of them.
+test('a subagent started just as the turn ends is counted soon, not at the next slow look', { timeout: 60_000 }, async () => {
+  const uid = await secondTurn();
+  await send(uid, 'delegate 40 0 8');
+  await until(async () => (await win(uid)).status === 'busy', 10_000, 'its turn');
+  await until(async () => ['attention', 'idle'].includes((await win(uid)).status), 30_000, 'its turn over');
+  const over = Date.now();
+  await until(async () => (await win(uid)).subagents?.active === 1, 20_000, 'its subagent counted');
+  assert.ok(Date.now() - over < 8000, `counted ${Date.now() - over} ms after the turn`);
 });

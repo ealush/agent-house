@@ -11,6 +11,7 @@ import UIKit
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let small = "| Check | Result |\n|---|---|\n| Tests | Pass |\n| Lint | Pass |"
     let long = "| Where | What it says | What to do about it |\n|---|---|---|\n| The users list | Runs one query for every user on the page | Keep the whole list for thirty seconds |\n| The settings page | Loads the billing plan twice when opened | Read it once and hand it on to both |"
+    let names = "| Where | Responsible for the next release | What to do about it |\n|---|---|---|\n| The users list | The team that owns the sign-in pages | Keep the whole list for thirty seconds |"
     let hebrew = "| איפה | מה כתוב | מה עושים |\n|---|---|---|\n| רשימת המשתמשים | שאילתה אחת לכל משתמש שמופיע בעמוד | לשמור את כל הרשימה לשלושים שניות |\n| עמוד ההגדרות | טוען את תוכנית החיוב פעמיים בכל פתיחה | לקרוא פעם אחת ולהעביר לשני המקומות |"
     for palette in [ThemePalette.dark, .light] {
         let theme = Theme(palette: palette, followsSystem: false).forReading
@@ -19,6 +20,7 @@ import UIKit
             ("in your message", long, theme.inBubble, theme.bubble, .large), ("in another session's", long, theme.inOther, theme.other, .large),
             ("in a review", long, Theme(palette: palette, followsSystem: false).inBox, theme.tile, .large),
             ("right to left", hebrew, theme, theme.readingPage, .large), ("at the largest size", long, theme, theme.readingPage, .accessibility5),
+            ("a long name", names, theme, theme.readingPage, .large), ("a long name at the largest size", names, theme, theme.readingPage, .accessibility5),
         ]
         for (place, words, theme, page, size) in places {
             let edges = try await Drawn(scene, MarkdownView(words, compact: true).environment(\.theme, theme).environment(\.dynamicTypeSize, size), page: UIColor(page), over: UIColor(theme.surface), dark: palette.isDark).edges()
