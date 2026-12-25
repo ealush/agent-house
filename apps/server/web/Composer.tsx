@@ -39,11 +39,12 @@ import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
 import { reactionMessage, type Reaction } from './reactions.ts';
 
+/** How long Stop has been there before a finger or a pointer can have been aiming at it. */
+const STOP_SETTLES_MS = 350;
+
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
 /** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
-/** How long Stop has been there before a finger or a pointer can have been aiming at it. */
-const STOP_SETTLES_MS = 350;
 const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ default: m.QueueTray })));
 
 /** A file an attachment opens: on the first open. */

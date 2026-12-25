@@ -1051,7 +1051,7 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
   }
 });
 
-test("phone: the box keeps its width when the agent starts working: Stop takes the options button's place, the microphone stays, and the options are in the +", { skip, timeout: 60_000 }, async () => {
+test("phone: the box keeps its width when the agent starts working: Stop takes the options button's place, the microphone stays, and the options are in the +; a press meant for the options stops nothing", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
   const at = (el: Locator) => el.evaluate((node) => { const r = node.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; });
   const mic = composer.locator('.composer-actions .mic-btn');
@@ -1081,8 +1081,8 @@ test("phone: the box keeps its width when the agent starts working: Stop takes t
   assert.ok(Math.abs(now.left + now.right - options.left - options.right) <= 4, `Stop is where the options were: ${JSON.stringify({ now, options })}`);
   if (shots) await composer.screenshot({ path: join(shots, 'phone-composer-working.png') });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.pressed), '1', 'it was pressed as it came in');
-  assert.equal(stopped, 0, 'and that press stopped nothing');
   await page.waitForTimeout(400);
+  assert.equal(stopped, 0, 'and that press stopped nothing');
   await stop.tap();
   await until(async () => stopped === 1, 3000, 'a press on it once it has been there stops the turn');
   await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
