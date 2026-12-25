@@ -200,7 +200,17 @@ carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no In
 
 ## REV-10 · Merge & next, and GitHub's own stacks — shipped
 
-A layer merges only at its reviewed head, through GitHub. In a stack on GitHub
+A layer merges only at its reviewed head, through GitHub.
+
+*Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
+tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
+rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must
+give exactly what was pushed. What can't be compared (the reviewed commits are gone, git too old to merge
+without a checkout, before 2.38) is reviewed again, never taken for the same. A briefing goes with
+the change it was written about, by the same rule. Reviews from before this rule are
+compared again from their stored commits.
+
+In a stack on GitHub
 the merge goes through GitHub's stack merge (with the layers under it, all or
 none), a gate checks those layers too, the base gate reads *Lands in
 <trunk>*, and *Needs a restack* means the branch no longer sits on the one
