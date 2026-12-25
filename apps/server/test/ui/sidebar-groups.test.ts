@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { cleanup, http } from '../helpers.ts';
 import { launch, say, startBed } from '../fake-agents.ts';
 
@@ -147,6 +147,16 @@ test('desktop: a long title stays on one line, its tooltip says it in full, and 
   await ctx.close();
 });
 
+/** Which letters of a cut name show, and whether it says that it's cut. */
+const letters = (name: Locator) =>
+  name.evaluate((el) => {
+    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+    const letter = (i: number) => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect(); };
+    const box = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return { cut: el.scrollWidth > el.clientWidth, dots: s.textOverflow === 'ellipsis' && s.overflowX === 'hidden' && !s.display.includes('flex'), first: letter(0).right <= box.right + 1 && letter(0).left >= box.left, last: letter(text.length - 1).left >= box.left };
+  });
+
 test('desktop: a long name in a right-to-left script keeps its beginning, and a cut Space name ends in an ellipsis', { skip, timeout: 60_000 }, async () => {
   const HEBREW = 'שיפור מסך ההתחברות והעברת כל ההפעלות של המשתמשים לשרת החדש';
   await launch(ah, 'claude', ah.project, HEBREW);
@@ -159,16 +169,39 @@ test('desktop: a long name in a right-to-left script keeps its beginning, and a 
   for (const [what, name] of [['session', page.locator('.side-session .name', { hasText: 'שיפור' }).first()], ['Space', page.locator('.side-space-btn > span', { hasText: 'שיפור' }).first()]] as const) {
     await name.waitFor();
     // Its first letter is in the box, at the right, where a Hebrew reader starts; the end is what's cut.
-    const at = await name.evaluate((el) => {
-      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
-      const letter = (i: number) => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect(); };
-      const box = el.getBoundingClientRect();
-      const s = getComputedStyle(el);
-      return { cut: el.scrollWidth > el.clientWidth, dots: s.textOverflow === 'ellipsis' && s.overflowX === 'hidden' && !s.display.includes('flex'), first: letter(0).right <= box.right + 1 && letter(0).left >= box.left, last: letter(text.length - 1).left >= box.left };
-    });
+    const at = await letters(name);
     assert.deepEqual(at, { cut: true, dots: true, first: true, last: false }, what);
   }
   await ctx.close();
+});
+
+test("a long right-to-left title keeps its beginning in a phone's header, in the switcher and in the Inbox", { skip, timeout: 60_000 }, async () => {
+  const title = 'העברת ההפעלות של כל המשתמשים לשרת החדש ובדיקת מסך ההתחברות';
+  const { uid } = await launch(ah, 'claude', ah.project, title);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const start = async (what: string, name: Locator) => {
+    await name.waitFor();
+    const { cut, first, last } = await letters(name);
+    assert.deepEqual({ cut, first, last }, { cut: true, first: true, last: false }, what);
+    // It still stands at the left, where the other titles in its list do.
+    assert.equal(await name.evaluate((el) => getComputedStyle(el).textAlign), 'left', what);
+  };
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'networkidle' });
+  await start('the header', page.locator('.session-title .name', { hasText: 'העברת' }));
+  await page.keyboard.press('Control+Shift+K');
+  await page.getByRole('combobox').first().fill('העברת');
+  await start('the switcher', page.locator('.switch-item .name', { hasText: 'העברת' }).first());
+  await ctx.close();
+  const wide = await browser.newContext({ viewport: { width: 820, height: 900 } });
+  const inbox = await wide.newPage();
+  await inbox.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
+  await inbox.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  const row = inbox.locator('main .row .name', { hasText: 'העברת' }).first();
+  await row.waitFor();
+  const seen = await letters(row);
+  assert.ok(seen.first, 'the Inbox shows its first letter');
+  await wide.close();
 });
 
 test('desktop: the session header gives the title its own row, and the pills a wrapping row under it', { skip, timeout: 60_000 }, async () => {
@@ -179,7 +212,7 @@ test('desktop: the session header gives the title its own row, and the pills a w
     await page.locator('.sidebar .side-session', { hasText: 'Active last' }).first().click();
     const head = page.locator('main.main .session-head');
     await head.waitFor();
-    await head.locator('.session-title .name bdi').evaluate((el) => (el.textContent = 'Redo the Agent House web and native interfaces as one product'));
+    await head.locator('.session-title .name').evaluate((el) => (el.textContent = 'Redo the Agent House web and native interfaces as one product'));
     const title = (await head.locator('.session-title .name').boundingBox())!;
     const pills = (await head.locator('.session-pills .pill').first().boundingBox())!;
     const box = (await head.boundingBox())!;

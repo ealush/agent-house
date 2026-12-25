@@ -322,7 +322,7 @@ export function SearchResults({
                     <AgentLogo id={hit.harness} />
                   </span>
                   <span className="stack">
-                    <span className="name">{hit.title}</span>
+                    <span className="name" dir="auto">{hit.title}</span>
                     <span className="sub">
                       {/* The count first: a narrow screen cuts the end of this line. */}
                       {[`${hit.matches} match${hit.matches === 1 ? '' : 'es'}`, hit.host, hit.kind === 'chat' ? 'side chat' : hit.harness, dayYear(hit.at)]
@@ -336,7 +336,7 @@ export function SearchResults({
                   {hit.excerpts.map((ex, i) => (
                     <button key={i} className="search-excerpt" onClick={() => onOpenHit(hit.host, hit, ex.seq ?? ex.msgId ?? undefined)}>
                       <span className="search-excerpt-role">{ex.role === 'assistant' ? 'agent' : ex.role === 'system' ? 'other' : ex.role}</span>
-                      <span>
+                      <span dir="auto">
                         <Highlighted snippet={ex.snippet} />
                       </span>
                     </button>
