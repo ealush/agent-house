@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, State } from './api.ts';
 import { age } from './agents.ts';
 import { askConfirm } from './ask.tsx';
@@ -366,7 +366,25 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
   // A note is named by its first line until you give it a title: the title's box is there only then.
   const [naming, setNaming] = useState(false);
   const titled = !!note.title || naming;
-  const titleBox = useRef<HTMLInputElement>(null);
+  const titleBox = useRef<HTMLTextAreaElement>(null);
+  // As tall as the title: by itself where the browser can (field-sizing), measured otherwise.
+  useLayoutEffect(() => {
+    const box = titleBox.current;
+    if (!box || CSS.supports('field-sizing', 'content')) return;
+    const fit = () => {
+      box.style.height = 'auto';
+      box.style.height = `${box.scrollHeight}px`;
+    };
+    fit();
+    let width = box.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      fit();
+    });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [titled, note.title]);
   const addTitle = () => {
     setNaming(true);
     // Once the menu has closed and given its focus back.
@@ -471,17 +489,26 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
         />
       </div>
       {titled && (
-        <input
+        <textarea
           ref={titleBox}
           className="note-title"
+          rows={1}
           value={note.title}
           placeholder="Title"
           aria-label="Title"
+          enterKeyHint="next"
           maxLength={200}
           onChange={(e) => {
+            const box = e.target;
+            // One line, however many it's shown on: a pasted line break is a space, and the caret stays.
+            if (/[\r\n]/.test(box.value)) {
+              const at = box.selectionStart;
+              box.value = box.value.replace(/[\r\n]/g, ' ');
+              box.setSelectionRange(at, at);
+            }
             // Emptied, it stays while you're in it.
             setNaming(true);
-            book.edit(note.id, { title: e.target.value });
+            book.edit(note.id, { title: box.value });
           }}
           onBlur={() => setNaming(false)}
           onKeyDown={(e) => {
