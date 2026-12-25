@@ -279,3 +279,44 @@ test('a side chat found by its words opens as Past chat: its name, its messages,
     await ctx.close();
   }
 });
+
+test('while the index is being brought up to date the page says so, asks again by itself, and stops saying it once it is whole', { skip, timeout: 60_000 }, async () => {
+  const host = ((await http(ah, 'GET', '/api/state')).json() as { hostname: string }).hostname;
+  const hit = (n: number) => ({ kind: 'transcript', host, ref: `claude:c${n}`, uid: null, harness: 'claude', harnessId: `c${n}`, title: `Tides ${n}`, cwd: '/', at: 1, matches: 1, excerpts: [{ seq: 1, msgId: null, role: 'user', at: 1, snippet: `Tide table ${n}` }] });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  let whole = false;
+  let asked = 0;
+  await page.route((u) => ['/api/search', '/api/search/all'].includes(u.pathname), (route) => {
+    asked++;
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset') ?? 0);
+    const all = [hit(1), hit(2), ...(whole ? [hit(3)] : [])];
+    return route.fulfill({ json: { enabled: true, building: !whole, results: all.slice(offset, offset + 1 + Number(whole && !offset) * 2), total: all.length, tookMs: 1, notes: [] } });
+  });
+  const note = page.getByText('Indexing conversations; results may still be partial…');
+  const results = page.locator('.search-excerpt');
+  await page.goto(`http://localhost:${ah.port}/#search`);
+  const box = page.getByLabel('Search sessions and conversations');
+  await box.fill('tide');
+  await note.waitFor();
+  assert.equal(await results.count(), 1);
+  await until(async () => asked >= 3, 15_000, 'asked again');
+  assert.ok(await note.isVisible());
+  whole = true;
+  await note.waitFor({ state: 'detached', timeout: 10_000 });
+  await results.nth(2).waitFor();
+  const then = asked;
+  await page.waitForTimeout(2600);
+  assert.equal(asked, then, 'whole: not asked again');
+
+  // With more loaded below, what's there stays: only the note goes.
+  whole = false;
+  await box.fill('tides');
+  await note.waitFor();
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await results.nth(1).waitFor();
+  whole = true;
+  await note.waitFor({ state: 'detached', timeout: 10_000 });
+  assert.deepEqual(await results.allInnerTexts().then((all) => all.map((t) => t.match(/table (\d)/)?.[1])), ['1', '2']);
+  await ctx.close();
+});

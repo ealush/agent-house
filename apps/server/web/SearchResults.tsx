@@ -18,6 +18,9 @@ import type { InboxProject } from './inboxProject.ts';
 import { lastActive } from './sessionOrder.ts';
 import { ReadFailed } from './review/ReadFailed.tsx';
 
+/** How soon a search is asked again while the index is being brought up to date. */
+const AGAIN = 2000;
+
 /** Every word typed is somewhere in the row: its title, project, agent, model, host or folder. */
 const matches = (words: string[], fields: (string | null | undefined)[]) => {
   const hay = fields.join(' ').toLowerCase();
@@ -77,11 +80,14 @@ export function SearchResults({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const runId = useRef(0);
+  const more = useRef(false);
+  more.current = extra.length > 0;
   const filtersOn = countOn(filters);
 
   const queryText = query.trim();
   const run = useCallback(
-    async (offset: number) => {
+    /** `quietly`: asked again by the page itself, so nothing shows that it does. */
+    async (offset: number, quietly = false) => {
       const id = ++runId.current;
       if (queryText.length < 2) {
         setBusy(false);
@@ -89,8 +95,10 @@ export function SearchResults({
         setExtra([]);
         return;
       }
-      setBusy(true);
-      setError(null);
+      if (!quietly) {
+        setBusy(true);
+        setError(null);
+      }
       const range = rangeOf({ since, from, to });
       try {
         const out = await client.search(
@@ -98,14 +106,19 @@ export function SearchResults({
           true,
         );
         if (runId.current !== id) return;
-        if (offset === 0) {
+        if (quietly && more.current) {
+          // More was loaded below: what's there stays, and only the note goes.
+          setResp((was) => was && { ...was, building: out.building });
+        } else if (offset === 0) {
           setResp(out);
           setExtra([]);
         } else {
           setExtra((prev) => [...prev, ...out.results]);
         }
       } catch (e) {
-        if (runId.current === id) setError(errorText(e));
+        if (runId.current !== id) return;
+        if (quietly) setResp((was) => was && { ...was });
+        else setError(errorText(e));
       } finally {
         if (runId.current === id) setBusy(false);
       }
@@ -117,6 +130,13 @@ export function SearchResults({
     const t = setTimeout(() => void run(0), 300);
     return () => { clearTimeout(t); runId.current++; };
   }, [run]);
+
+  // The index was being brought up to date when it answered: asked again until it's whole, or the note would stay.
+  useEffect(() => {
+    if (!resp?.building || busy) return;
+    const t = setTimeout(() => void run(0, true), AGAIN);
+    return () => clearTimeout(t);
+  }, [resp, busy, run]);
 
   const multiHost = state.hosts.length > 1;
   const words = queryText.toLowerCase().split(/\s+/).filter(Boolean);
