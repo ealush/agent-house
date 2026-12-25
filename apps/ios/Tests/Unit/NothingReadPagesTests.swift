@@ -2,6 +2,7 @@
 import SwiftUI
 import Testing
 import UIKit
+import Vision
 @testable import AgentHubNative
 
 private struct NoHost: HTTPTransport {
@@ -10,16 +11,12 @@ private struct NoHost: HTTPTransport {
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
-/// What a page says to be read out.
-@MainActor private func words(_ item: NSObject, depth: Int = 0) -> [String] {
-    guard depth < 60 else { return [] }
-    if let view = item as? UIView, view.isHidden { return [] }
-    var inner = (item.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-    if inner.isEmpty, item.accessibilityElementCount() > 0, item.accessibilityElementCount() < 500 {
-        inner = (0..<item.accessibilityElementCount()).compactMap { item.accessibilityElement(at: $0) as? NSObject }
-    }
-    if let view = item as? UIView { inner += view.subviews }
-    return [item.accessibilityLabel].compactMap { $0 } + inner.flatMap { words($0, depth: depth + 1) }
+/// The words on the screen, line by line.
+@MainActor private func words(_ window: UIWindow) throws -> [String] {
+    let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+    let request = VNRecognizeTextRequest()
+    try VNImageRequestHandler(cgImage: #require(picture.cgImage)).perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
 }
 
 /// With nothing read yet and a host that can't be reached, a page says so: it can't know that there are no sessions.
@@ -42,11 +39,12 @@ private struct NoHost: HTTPTransport {
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         let view = page == "sidebar" ? AnyView(SessionListView(scene: scene, hub: hub)) : AnyView(InboxView(scene: scene, hub: hub, search: SearchModel(api: api)))
         window.rootViewController = UIHostingController(rootView: NavigationStack { view })
+        window.backgroundColor = .white
         window.isHidden = false
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(900))
-        let said = words(window)
-        #expect(said.contains { $0.contains("Can’t reach your host") }, "\(page) says \(said)")
+        let said = try words(window)
+        #expect(said.contains { $0.contains("reach your host") }, "\(page) says \(said)")
         #expect(!said.contains { $0.hasPrefix("No Sessions") }, "\(page) says \(said)")
         if page == "inbox" { #expect(said.contains { $0.contains("Not Connected") }, "\(page) says \(said)") }
     }
