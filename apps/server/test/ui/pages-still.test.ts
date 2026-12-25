@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, http } from '../helpers.ts';
 import { startBed } from '../fake-agents.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -29,7 +30,7 @@ before(async () => {
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
   ah = await startBed({}, { AH_DIST: dist });
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
   assert.equal((await http(ah, 'POST', '/api/env', { body: { name: 'TIDE_TABLE', value: 'north', secret: false } })).status, 200);
 });
 
@@ -42,7 +43,7 @@ after(async () => {
 
 /** Opens `hash` once to learn, then again with every answer in `held` on its way: `at` reads a control's place, before and after they land. */
 async function twice(hash: string, held: string[], width: number, at: (page: Page) => Promise<unknown>, ready: (page: Page) => Promise<unknown>) {
-  const ctx = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  const ctx = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   await page.goto(`http://localhost:${ah.port}/#${hash}`);
   await ready(page);
@@ -92,7 +93,7 @@ for (const width of [390, 1440]) {
 }
 
 test('the shortcut table is drawn once, with each command’s sentence in its row', { skip, timeout: 60_000 }, async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
     const seen = ((window as any).heights = [] as number[]);

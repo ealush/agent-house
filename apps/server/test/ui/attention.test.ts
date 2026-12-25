@@ -142,6 +142,45 @@ test('another session that starts needing you nudges the page in front, and Open
   }
 });
 
+test('phone: a toast on the Inbox is never put over a nudge, nor over a waiting request', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await open('', { viewport: { width: 390, height: 420 }, isMobile: true, hasTouch: true });
+  try {
+    const { name } = await asking();
+    const requests = page.locator('.requests');
+    await requests.getByText(name).first().waitFor({ timeout: 30_000 });
+    const say = async (text: string) => {
+      await page.evaluate((t) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: t })), text);
+      const toast = page.locator('.toast', { hasText: text });
+      await toast.waitFor();
+      await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      const box = (await toast.boundingBox())!;
+      await shot(page, `toast-request-${text.toLowerCase()}.png`);
+      await toast.waitFor({ state: 'detached', timeout: 10_000 });
+      return box;
+    };
+    // Its nudge stands right under the title: a toast is above it.
+    const card = nudge(page, name);
+    await card.waitFor({ timeout: 30_000 });
+    const over = await say('Nudged');
+    assert.ok(over.y + over.height <= (await card.boundingBox())!.y, 'above the nudge');
+    for (const c of await page.locator('.nudge').all()) await c.getByRole('button', { name: 'Dismiss' }).tap();
+    await page.locator('.nudge-stack').waitFor({ state: 'detached' });
+    await page.locator('.toast-stack').waitFor({ state: 'detached', timeout: 10_000 }); // Its own words, with Undo.
+    const first = await say('Top');
+    assert.ok(first.y + first.height <= (await requests.boundingBox())!.y, 'above the request');
+    // Scrolled so the request is right under the bar the title settles into: the toast stays off it.
+    const moved = await requests.evaluate((el) => {
+      const scroller = el.closest<HTMLElement>('.page')!;
+      scroller.scrollTop += el.getBoundingClientRect().top - 55;
+      return Math.round(el.getBoundingClientRect().top);
+    });
+    assert.ok(moved < 90, `scrolled: the request is at ${moved}`);
+    assert.equal(Math.round((await say('Scrolled')).y), 14, 'at the very top, as before');
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('the session on screen nudges nothing and makes no notification', { skip, timeout: 90_000 }, async () => {
   const { ctx, page } = await open();
   try {

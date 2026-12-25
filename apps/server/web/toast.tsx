@@ -113,10 +113,11 @@ function topModal(): HTMLDialogElement | null {
 /** Shows the stack in the top layer: over an open sheet or dialog, which a z-index can't reach. */
 function onTop(el: HTMLElement | null) {
   if (!el) return;
-  place(el);
   try {
     if (!el.matches(':popover-open')) el.showPopover?.();
   } catch {}
+  // Shown first: where it goes depends on how big it is.
+  place(el);
 }
 
 /**

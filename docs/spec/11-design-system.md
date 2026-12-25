@@ -182,9 +182,12 @@ The parts every page is made of, one component each:
   with an undo is its own.
 - **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
   wide in the bottom corner, above the composer or any page action there (`corner.ts`); on
-  a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a
-  nudge that a session needs you stays until it doesn't. None for the session on screen, nor, on
-  iPhone and iPad, for a request while the Inbox's top is in front, which has it under Needs you.
+  a phone, under the header. A toast goes under a session's bar, or the bar a page's title settles
+  into, but not onto a waiting request; under a title that scrolls away only where there's nothing
+  to press, else at the very top, as over a dialog. It holds still while the page scrolls.
+  A word goes after 4 s, an Undo after 6, a failure after 10; a nudge that a session needs you
+  stays until it doesn't. None for the session on screen, nor, on iPhone and iPad, for a request
+  while the Inbox's top is in front, which has it under Needs you.
 - **A request that fails never takes your words with it** (the web): a dialog or box you typed in stays
   open until what it asked for is done. A failure is one line in it, above its buttons (*Couldn't pin
   it*, and why), and the same button tries again. For one line of text that's `askText`'s `save`

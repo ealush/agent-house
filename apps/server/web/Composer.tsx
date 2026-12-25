@@ -19,6 +19,7 @@ import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, 
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
 import { addOutgoing, flights, landed, removeOutgoing, sendAgain, unsent, updateOutgoing, useOutbox } from './outbox.ts';
+import { QueueRoom } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
@@ -857,14 +858,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   return (
     <>
     {w && !chief && (
-      <Suspense fallback={null}>
+      <Suspense fallback={!queueSlot && w.queued + w.unsent > 0 ? <QueueRoom queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
       <QueueTray
         key={target}
         ref={tray}
         slot={queueSlot}
         client={client}
         uid={target}
-        queued={w.queued + w.unsent}
+        queued={w.queued}
+        notSent={w.unsent}
         heldReason={w.queueHeld?.reason}
         heldSince={w.queueHeld?.since}
         canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}

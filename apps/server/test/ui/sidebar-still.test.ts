@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, http } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -29,7 +30,7 @@ before(async () => {
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
   ah = await startBed({}, { AH_DIST: dist });
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
   await launch(ah, 'claude', ah.project, 'Beside the Spaces');
   for (const name of ['Garden', 'Kitchen', 'Workshop']) assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name } })).status, 201);
 });
@@ -80,7 +81,7 @@ const tops = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((els) => els.filter((e) => e.checkVisibility()).map((e) => `${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim()} ${Math.round(e.getBoundingClientRect().top)}`));
 
 test("the sidebar's pages are there before the state, and the state moves none of them", { skip, timeout: 60_000 }, async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const held = await Promise.all(['/api/events', '/api/state'].map((p) => hold(page, p)));
   await page.goto(`http://localhost:${ah.port}/`);
@@ -94,7 +95,7 @@ test("the sidebar's pages are there before the state, and the state moves none o
 });
 
 test('the Spaces are asked for beside the state: the sidebar draws once, with both', { skip, timeout: 60_000 }, async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // This browser's stream worked before: the page opens it before the sign-in check answers.
   await ctx.addInitScript(() => localStorage.setItem('ah.streamOk', '1'));
   const page = await ctx.newPage();
@@ -111,7 +112,7 @@ test('the Spaces are asked for beside the state: the sidebar draws once, with bo
 });
 
 test('a Spaces list that answers late is drawn in place: nothing glides over the rest', { skip, timeout: 60_000 }, async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await watchRow(page);
   const spaces = await hold(page, '/api/spaces');
