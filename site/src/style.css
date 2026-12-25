@@ -109,6 +109,8 @@ small { font-size: 15px; color: var(--dim); }
 .clear h2 { font-size: clamp(36px, 5.2vw, 68px); letter-spacing: -.04em; font-weight: 700; }
 .clear p { margin-top: 12px; font-size: 20px; }
 .clear .again { display: inline-flex; align-items: center; min-height: 44px; font-size: 17px; }
+/* Following an answer without JavaScript scrolls to its element, so that stands just above the app. */
+.said { position: absolute; top: 300px; }
 .if-yes, .if-always, .if-no, .new, .not, .two { display: none; }
 [data-said] :is(.request, .hint, .ask-label, .asks), html:not(.js) .said:target ~ main :is(.request, .hint, .ask-label, .asks) { visibility: hidden; }
 [data-said] .clear, html:not(.js) .said:target ~ main .clear { visibility: visible; }
@@ -300,7 +302,7 @@ footer p { flex-basis: 100%; font-size: 15px; }
   .go .quiet { font-size: 15px; }
   .hint { margin: 4px 0 -4px; font-size: 16px; line-height: 1.4; }
   .app { border-radius: 26px; }
-  .inbox { padding: 20px 16px 88px; }
+  .inbox { padding: 20px 16px 100px; }
   .shot, .over, .drafts { padding: 20px; border-radius: 18px; }
   .native { padding: 32px 32px 0; }
   .over > .shot:first-child { display: none; }
