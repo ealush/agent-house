@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
+import { enrollPasskey, signInWith } from './passkey.ts';
 import { ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, sessionToken, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
 
 const token = (dir: string): string => JSON.parse(readFileSync(join(dir, 'state', 'ah', 'runner.json'), 'utf8')).token;
@@ -574,6 +575,13 @@ test('Run on: signed out, let in again, let go — each ends what it should at o
     assert.equal(feed.over, false);
     await http(hub, 'POST', '/api/auth/logout', { cookie });
     await until(() => feed.over, 5000, 'signed out, it reads no more');
+    // Its passkey removed from another device: the same, for what it reads of a session on the other machine.
+    const laptop = await enrollPasskey(hub, 'lost laptop');
+    const theirs = reading(`/api/sessions/${uid}/feed/stream`, { cookie: await signInWith(hub, laptop.passkey, 'lost laptop') });
+    await until(() => theirs.got, 8000, 'its conversation, read on the laptop');
+    assert.equal(theirs.over, false);
+    assert.equal((await http(hub, 'DELETE', `/api/auth/passkeys/${laptop.passkey.id}`, { token: hub.localToken() })).status, 200);
+    await until(() => theirs.over, 5000, 'its passkey gone, it reads no more');
 
     const events = reading('/api/events', { authorization: `Bearer ${hub.localToken()}` });
     await until(() => events.got.includes('executionHosts'), 8000, 'the hosts, in the stream');
