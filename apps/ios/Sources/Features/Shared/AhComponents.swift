@@ -841,6 +841,8 @@ struct RequestMark: View {
 struct DecisionRoom: Equatable {
     var top: CGFloat = 6
     var bottom: CGFloat = 6
+    /// Clear of the pane's edges and the sidebar's line; none where the list has a margin already.
+    var side: CGFloat = 16
 }
 
 extension EnvironmentValues {
@@ -856,8 +858,8 @@ private struct DecisionCard: ViewModifier {
         #if targetEnvironment(macCatalyst)
         EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
         #else
-        // On the page's margin, clear of the pane's edges and the sidebar's line; among cards that's the section's.
-        let side: CGFloat = cards ? 0 : 16
+        // On the page's margin; among cards that's the section's.
+        let side: CGFloat = cards ? 0 : room.side
         return EdgeInsets(top: room.top, leading: side, bottom: room.bottom, trailing: side)
         #endif
     }

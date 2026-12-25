@@ -84,4 +84,39 @@ private func answered(described: String?) throws -> some View {
     #expect(drawn(waiting([stored, events], picked: [[0], [0]]), "waiting-form-usual", size: .large).width <= 366)
     #expect(drawn(waiting([stored], typed: "In Redis"), "waiting-typed-usual", size: .large).width <= 366)
 }
+
+/// An answer kept room for a key no phone has, which grew with the text: "commands" broke before its "s".
+@MainActor
+@Test func anAnswersWordsAreWholeAtTheLargestTextSize() {
+    let row = { (label: String, key: String?) in ScreenChoiceRow(label: label, description: nil, key: key, primary: false, sending: false) }
+    // As wide as an answer's words may be on a phone: 402 less the card's margin, its padding and the button's, both sides.
+    let one = drawn(row("a", nil), "answer-letter", width: 306).height
+    #expect(abs(drawn(row("commands", nil), "answer-word", width: 306).height - one) < 1)
+    // A key still has its square.
+    #expect(drawn(row("a", "2"), "answer-key", width: 306).height >= one)
+}
+
+/// A request that isn't the open one kept its time beside its name: "Rotate" broke before its "e".
+@MainActor
+@Test(.enabled(if: !MacCheck.on)) func aWaitingRequestsNameIsWholeAtTheLargestTextSize() {
+    let row = { (title: String) in
+        NeedsYouRow(title: title, line: "Asks", since: Date.now.timeIntervalSince1970 - 780, open: {}) { AgentMark(agent: "claude", size: InboxView.rowMark) }
+    }
+    // As wide as a phone's card leaves it.
+    #expect(abs(drawn(row("Rotate"), "waiting-row", width: 338).height - drawn(row("R"), "waiting-row-letter", width: 338).height) < 1)
+    // At the usual size the time stays at the line's end, and the row as tall as it was.
+    #expect(drawn(row("Rotate"), "waiting-row-usual", size: .large, width: 338).height == InboxView.waitingRow)
+}
+
+/// A list first offers a card little height, and an answer took it: "Stop Here" hung out of its button.
+@MainActor
+@Test func anAnswerIsAsTallAsItsWordsHoweverLittleItsOffered() {
+    let button = Button("Stop Here") {}.buttonStyle(AnswerStyle(centered: true)).environment(\.theme, Theme(palette: .light, followsSystem: false))
+    let offered = { (type: DynamicTypeSize, height: CGFloat) in
+        UIHostingController(rootView: button.environment(\.dynamicTypeSize, type)).sizeThatFits(in: CGSize(width: 338, height: height)).height
+    }
+    #expect(offered(.accessibility5, AnswerLayout.height) == offered(.accessibility5, 1000))
+    #expect(offered(.accessibility5, AnswerLayout.height) > AnswerLayout.height + 20)
+    #expect(offered(.large, AnswerLayout.height) == AnswerLayout.height)
+}
 #endif

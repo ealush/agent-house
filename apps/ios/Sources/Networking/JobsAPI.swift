@@ -297,6 +297,8 @@ struct JobDTO: Codable, Equatable, Sendable, Identifiable {
     var createdAt: Double
     var updatedAt: Double
     var lastRun: JobRunDTO?
+    /// It runs on, but its last run went wrong (`web/JobsView.tsx`).
+    var lastRunFailed: Bool { lastRun?.state == "failed" && state != "failed" }
 
     private enum CodingKeys: String, CodingKey { case id, name, state, action, trigger, policy, nextRunAt, runCount, createdBy, createdAt, updatedAt, lastRun }
 

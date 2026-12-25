@@ -55,4 +55,31 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
     let drawn = try await heights(cards: true, size: .accessibility3) { row(other).inboxRow(CardPlace(0, of: 1, on: "a")) }
     #expect(try #require(drawn.first) > 100, "the words aren't cut at the largest sizes")
 }
+
+/// At the largest sizes the time stands under the words: an idle row's began 7 points further in, after a mark that isn't drawn.
+@MainActor @Test(.enabled(if: !MacCheck.on)) func anIdleRowsTimeStartsWhereItsWordsDo() throws {
+    // The same two letters on both lines, so their edges can be compared.
+    let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: [
+        "id": "%s", "uid": "s", "name": "s", "title": "3m", "agent": "claude", "statusSource": "hook", "project": "3m", "projectPath": "/p/3m",
+        "status": "idle", "command": "node", "activity": Date.now.timeIntervalSince1970 - 200,
+    ] as [String: Any]))
+    let view = SessionRowView(row: SessionRow(key: "s", host: "studio", isLocal: true, dto: dto), multiHost: false) {}
+        .frame(width: 338, alignment: .leading).background(.white)
+        .environment(\.theme, Theme(palette: .light, followsSystem: false)).environment(\.dynamicTypeSize, .accessibility5)
+    let image = try #require(ImageRenderer(content: view).cgImage), width = image.width, height = image.height
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let space = CGColorSpaceCreateDeviceRGB(), info = CGImageAlphaInfo.premultipliedLast.rawValue
+    try #require(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: info))
+        .draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    // Right of the agent's mark: where each line of words begins.
+    let from = Int(InboxView.rowMark) + 16
+    let starts: [Int?] = (0..<height).map { y in (from..<width).first { x in bytes[(y * width + x) * 4 + 1] < 160 } }
+    var lines: [Int] = []
+    var line: Int?
+    for start in starts + [nil] {
+        if let start { line = min(line ?? start, start) } else if let begun = line { lines.append(begun); line = nil }
+    }
+    try #require(lines.count == 3, "the name, where it is, and when: \(lines)")
+    #expect(abs(lines[2] - lines[1]) <= 2, "\(lines)")
+}
 #endif

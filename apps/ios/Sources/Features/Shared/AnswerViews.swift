@@ -113,6 +113,8 @@ private struct AnswerFace: View {
             .padding(.horizontal, AnswerLayout.side)
             .padding(.vertical, AnswerLayout.air)
             .frame(minWidth: centered ? 64 : nil, minHeight: AnswerLayout.height, alignment: centered ? .center : .leading)
+            // As tall as its words, however little it's offered: at the largest text a "p" hung out of its button.
+            .fixedSize(horizontal: false, vertical: true)
             .modifier(AnswerGround(look: look, pressed: configuration.isPressed, ring: ring))
     }
 }

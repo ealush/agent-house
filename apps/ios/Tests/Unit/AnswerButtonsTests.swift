@@ -134,4 +134,38 @@ func answersInTheirStatesAreDrawn() throws {
         _ = height(try question(["Postgres", "SQLite"], title: "Merge `orbit-web` first?", freeText: true).padding(1), "contrast-\(name)", palette: palette, contrast: true)
     }
 }
+
+/// In Jobs a request stood 16 points further in than the jobs' card under it.
+@MainActor @Test(.enabled(if: !MacCheck.on), arguments: [true, false]) func aRequestInJobsIsAsWideAsTheJobsCard(_ cards: Bool) async throws {
+    let request = try question(["Postgres"]).inJobs(cards: cards)
+    let page = List {
+        Section { request }
+        Section { Text("Nightly tests").frame(height: 60).ahRow() }
+    }
+    .ahFormGround().environment(\.theme, Theme(palette: .light, followsSystem: false))
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+    window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+    window.overrideUserInterfaceStyle = .light
+    window.rootViewController = UIHostingController(rootView: page)
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    try await Task.sleep(for: .milliseconds(400))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let shot = try #require(UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }.cgImage)
+    func find(_ view: UIView) -> UICollectionView? { view as? UICollectionView ?? view.subviews.lazy.compactMap(find).first }
+    let list = try #require(find(window)), cells = list.visibleCells.sorted { $0.frame.minY < $1.frame.minY }
+    try #require(cells.count == 2)
+    var bytes = [UInt8](repeating: 0, count: 402 * 874 * 4)
+    let space = CGColorSpaceCreateDeviceRGB(), info = CGImageAlphaInfo.premultipliedLast.rawValue
+    try #require(CGContext(data: &bytes, width: 402, height: 874, bitsPerComponent: 8, bytesPerRow: 402 * 4, space: space, bitmapInfo: info))
+        .draw(shot, in: CGRect(x: 0, y: 0, width: 402, height: 874))
+    // Where the page's ground ends, halfway down each card.
+    let edges: [Int?] = cells.map { cell in
+        let y = Int(list.convert(cell.frame, to: window).midY), red = { (x: Int) in Int(bytes[(y * 402 + x) * 4]) }
+        return (1..<200).first { x in abs(red(x) - red(0)) > 4 }
+    }
+    let first = try #require(edges[0]), second = try #require(edges[1])
+    #expect(abs(first - second) <= 1, "\(first), \(second)")
+}
 #endif

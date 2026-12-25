@@ -23,7 +23,7 @@ struct JobsView: View {
                     }
                     if !state.waiting.isEmpty {
                         AhSection {
-                            ForEach(state.waiting, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model) }
+                            ForEach(state.waiting, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
                         } header: {
                             AhSectionHeader(title: "Needs you", count: state.waiting.count)
                         }
@@ -217,7 +217,9 @@ struct JobRow: View {
                 Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets, machines: machines))")
                     .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
                 if let next = job.nextRunAt, job.state == "scheduled" {
-                    Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.faint)
+                    // Due again says nothing of how the last one went.
+                    (Text("Next \(JobsModel.when(next))") + Text(job.lastRunFailed ? " · Last run failed" : "").foregroundStyle(theme.danger))
+                        .font(.ah(.caption)).foregroundStyle(theme.faint)
                 } else if let last = job.lastRun, !asked {
                     Text("Last: \(JobsModel.runWord(last.state).lowercased())\(last.startedAt.map { ", \(JobsModel.ago($0))" } ?? "")").font(.ah(.caption)).foregroundStyle(theme.faint)
                 }
@@ -249,6 +251,12 @@ struct JobRow: View {
         default: return theme.run
         }
     }
+}
+
+extension JobDecisionCard {
+    /// Among a form's cards, as wide as they are. Where the page is their ground (a phone) it needs no edge of
+    /// its own, as in the Inbox; on an iPad's white page it keeps it.
+    func inJobs(cards: Bool) -> some View { environment(\.decisionRoom, DecisionRoom(side: 0)).environment(\.inboxCards, cards) }
 }
 
 /// What waits on you: a scheduled workflow's go-ahead (which runs its follow-up), or a question, an

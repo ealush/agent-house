@@ -828,8 +828,9 @@ struct ScreenChoiceRow: View {
                 .font(.ahMono(.caption).weight(.semibold))
                 .foregroundStyle(quiet)
                 .opacity(sending ? 0 : 1)
-                // Square at any text size: a fixed 22 points cut the digit at the largest.
-                .frame(minWidth: keycap, minHeight: keycap)
+                // Square at any text size: a fixed 22 points cut the digit at the largest. With no key it's the
+                // spinner's place alone, which doesn't grow: the rest is the words'.
+                .frame(minWidth: key == nil ? 22 : keycap, minHeight: key == nil ? 22 : keycap)
                 .overlay {
                     if sending {
                         ProgressView().controlSize(.small).tint(primary ? theme.accentInk : theme.text).accessibilityHidden(true)
