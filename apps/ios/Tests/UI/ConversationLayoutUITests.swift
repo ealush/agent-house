@@ -1335,6 +1335,34 @@ final class ConversationLayoutUITests: XCTestCase {
         assertChipsOnTheBox("chips after the queue")
     }
 
+    /// 46. On a phone with the keyboard up, the / suggestions keep between the bar and the box at every text size,
+    /// and the last of them can be reached.
+    func test46SuggestionsKeepToTheirRoom() throws {
+        for size in ["", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            if !size.isEmpty {
+                app.terminate()
+                app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+                app.launch()
+                try enroll()
+            }
+            open(Self.other)
+            focusComposer()
+            composer.typeText("/")
+            let list = app.descendants(matching: .any)["suggestions"]
+            XCTAssertTrue(list.waitForExistence(timeout: 10), "no suggestions")
+            settle(1)
+            keep(size.isEmpty ? "suggestions, normal text" : "suggestions, largest text")
+            XCTAssertGreaterThanOrEqual(list.frame.minY, topEdge, "the suggestions lie over the session's name \(size)")
+            let gap = dock.frame.minY - list.frame.maxY
+            XCTAssertTrue(gap >= 0 && gap <= 14, "the suggestions stand \(gap) pt over the box \(size)")
+            let last = list.buttons.matching(NSPredicate(format: "label CONTAINS '/permissions'")).firstMatch
+            for _ in 0..<6 where !(last.exists && last.isHittable && last.frame.midY < list.frame.maxY) { list.swipeUp(velocity: .slow) }
+            XCTAssertTrue(last.isHittable && last.frame.midY < list.frame.maxY, "the last suggestion can't be reached \(size)")
+            keep(size.isEmpty ? "the last one, normal text" : "the last one, largest text")
+            if size.isEmpty { clearDraft() }
+        }
+    }
+
     private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
 
     private func assertChipsOnTheBox(_ when: String, file: StaticString = #filePath, line: UInt = #line) {
