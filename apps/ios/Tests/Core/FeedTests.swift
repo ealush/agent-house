@@ -268,6 +268,16 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(TableFit.width(columns: [[5, 8], [5, 6]], spacing: 20) < 200)
 }
 
+@Test func aTablesWideCharactersCountAsWideAsTheyAre() {
+    for (text, length) in [("Latency", 7), ("備考", 4), ("90日", 4), ("한국어", 6), ("ﾃｽﾄ", 3), ("ＡＢ", 4), ("✅ ok", 5), ("❤️", 2), ("👩‍💻", 2), ("مرحبا", 5), ("naïve", 5), ("", 0)] {
+        #expect(TableFit.length(text) == length, "\(text)")
+    }
+    // The same number of characters, twice the room: on a phone's 340 pt one stays a table, the other stacks.
+    let japanese = Array(repeating: [TableFit.length("変更後の保存期間")], count: 4), latin = Array(repeating: [TableFit.length("Retained")], count: 4)
+    #expect(TableFit.width(columns: latin, spacing: 14) < 300)
+    #expect(TableFit.width(columns: japanese, spacing: 14) > 500)
+}
+
 @Test func anAnsweredQuestionStaysOpenWithYourAnswersInTheOrderAsked() {
     let questions: JSONValue = .array([
         .object(["question": .string("Who may write?"), "options": .array([.object(["label": .string("Warn")]), .object(["label": .string("Block")])])]),

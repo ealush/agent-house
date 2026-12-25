@@ -208,7 +208,7 @@ struct WidgetView: View {
         let numeric = (0..<width).map { c in TableFit.isNumbers(rows.map { c < $0.count ? $0[c] : "" }) }
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
-            let lengths = (0..<width).map { c in ([columns] + rows).map { $0.indices.contains(c) ? $0[c].count : 0 } }
+            let lengths = (0..<width).map { c in ([columns] + rows).map { $0.indices.contains(c) ? TableFit.length($0[c]) : 0 } }
             FittedTable(columns: width, rows: rows.count, least: TableFit.width(columns: lengths, spacing: 20) + 4, named: columns.contains { !$0.isEmpty }) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     let top = columns.isEmpty ? 0 : 1

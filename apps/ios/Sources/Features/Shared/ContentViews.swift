@@ -661,7 +661,7 @@ private struct TableBlock: View {
     /// Pictures keep their columns side by side, a before beside its after.
     private var least: CGFloat {
         guard !rows.contains(where: { $0.contains { $0.contains { $0.picture != nil } } }) else { return 0 }
-        let lengths = header.indices.map { c in ([header] + rows).map { $0.indices.contains(c) ? $0[c].map(\.plain).joined().count : 0 } }
+        let lengths = header.indices.map { c in ([header] + rows).map { $0.indices.contains(c) ? TableFit.length($0[c].map(\.plain).joined()) : 0 } }
         return TableFit.width(columns: lengths, spacing: 14) + 2 * Self.inset
     }
 

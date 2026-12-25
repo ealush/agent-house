@@ -9,6 +9,19 @@ enum TableFit {
     /// A character's width in the table's text, near enough to choose a layout by.
     static let character: Double = 7.6
 
+    /// How many characters' width a text takes: a Chinese, Japanese or Korean one, or an emoji, is two wide.
+    static func length(_ text: String) -> Int {
+        text.reduce(0) { sum, character in
+            guard let first = character.unicodeScalars.first else { return sum }
+            let wide = switch first.value {
+            // Hangul's letters, then the ideographs with their kana and marks, Hangul's syllables, and the full-width forms.
+            case 0x1100...0x115F, 0x2E80...0xA4CF, 0xA960...0xA97F, 0xAC00...0xD7A3, 0xF900...0xFAFF, 0xFE30...0xFE6F, 0xFF01...0xFF60, 0xFFE0...0xFFE6, 0x20000...0x3FFFD: true
+            default: first.properties.isEmojiPresentation || character.unicodeScalars.contains("\u{FE0F}")
+            }
+            return sum + (wide ? 2 : 1)
+        }
+    }
+
     /// A number with no unit and no words ("412", "1,204", "-3.5"): alone it doesn't say of what.
     static func isBareNumber(_ text: String) -> Bool {
         let core = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
@@ -27,7 +40,7 @@ enum TableFit {
         }
     }
 
-    /// `columns`: each column's cells by their character counts, its header's included.
+    /// `columns`: each column's cells by their `length`, its header's included.
     static func width(columns: [[Int]], spacing: Double) -> Double {
         columns.map { min(readable, Double($0.max() ?? 0) * character) }.reduce(0, +) + spacing * Double(max(0, columns.count - 1))
     }
