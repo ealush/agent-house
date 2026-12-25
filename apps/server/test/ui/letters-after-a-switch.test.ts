@@ -1,0 +1,146 @@
+// What you type right behind going to another session is in that session's message, every letter once,
+// and none of it in the one you left (web/pageChange.ts, Session.tsx claimKeyboard): by a click on its
+// row, and by Alt+Down. The list keeps its own keys. The change of page is held for some rounds, as a
+// busy machine holds it. Real page → disposable host, a stand-in agent. No production state.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { chrome } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const skip = chrome ? false : 'no Chromium';
+const NAMES = ['Tide table', 'Harbor map', 'Night ferry'];
+let ah: Ah;
+let browser: Browser;
+let scratch: string;
+const uids: string[] = [];
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-switch-'));
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const saved = process.env.AH_DIST;
+  process.env.AH_DIST = dist;
+  try {
+    ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Claude', command: `exec ${process.execPath} ${join(root, 'test/fixtures/transcript-agent.js')}`, match: '^node$', feed: 'claude' }] });
+  } finally {
+    if (saved === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved;
+  }
+  for (const label of NAMES) {
+    const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files`, label } });
+    assert.equal(made.status, 201, made.body);
+    uids.push(made.json().uid);
+  }
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.filter((w: { harnessId?: string; status: string }) => w.harnessId && ['idle', 'attention'].includes(w.status)).length === NAMES.length, 30_000, 'the stand-in agents');
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+const row = (page: Page, i: number) => page.locator('a.side-session', { hasText: NAMES[i] });
+const draft = async (i: number) => (await http(ah, 'GET', `/api/sessions/${uids[i]}/draft`)).json().draft?.text ?? '';
+const shown = (page: Page) => page.evaluate(() => location.hash.slice(1));
+
+async function open(options: { calm?: boolean } = {}) {
+  for (const uid of uids) await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '' } });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, reducedMotion: options.calm ? 'reduce' : 'no-preference' });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15_000);
+  await page.addInitScript(() => {
+    localStorage.setItem('ah.view', 'gui');
+    const w = window as unknown as { hold: number };
+    w.hold = 0;
+    const start = document.startViewTransition?.bind(document);
+    if (start) document.startViewTransition = ((cb: () => void) => start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb)) as typeof document.startViewTransition;
+  });
+  await page.goto(`http://localhost:${ah.port}/#${uids[0]}`);
+  await box(page).waitFor();
+  await row(page, 1).waitFor();
+  await page.waitForTimeout(1800); // past the first session's own claim on the keyboard
+  return { ctx, page };
+}
+
+for (const calm of [false, true]) {
+  test(`letters right behind a click on another session are all in its message${calm ? ', with Reduce Motion' : ''}`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open({ calm });
+    const wrong: string[] = [];
+    let at = 0;
+    for (const hold of [0, 150]) {
+      await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
+      for (const delay of [0, 15, 60]) {
+        const from = at;
+        at = (at + 1) % 2;
+        await box(page).click();
+        await row(page, at).click();
+        await page.keyboard.type('hello', { delay });
+        await until(async () => (await shown(page)) === uids[at], 5000, 'the session clicked');
+        await page.waitForTimeout(400);
+        const there = await box(page).inputValue();
+        await box(page).fill('');
+        await page.waitForTimeout(900); // its save
+        const left = await draft(from);
+        if (there !== 'hello' || left) wrong.push(`held ${hold}, ${delay} ms apart: "${there}" there, "${left}" left behind`);
+        if (left) await http(ah, 'PUT', `/api/sessions/${uids[from]}/draft`, { body: { text: '' } });
+      }
+    }
+    assert.deepEqual(wrong, []);
+    await ctx.close();
+  });
+}
+
+test('letters right behind Alt+Down are all in the next session, none in the one left', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  const order = await page.locator('a.side-session:not(.shellish)').allInnerTexts();
+  const index = (i: number) => NAMES.findIndex((n) => order[i].includes(n));
+  await row(page, index(0)).click();
+  await page.waitForTimeout(1800);
+  const wrong: string[] = [];
+  for (const [step, hold] of [[1, 0], [2, 150]]) {
+    await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
+    await box(page).click();
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.keyboard.type('hello', { delay: 15 });
+    await until(async () => (await shown(page)) === uids[index(step)], 5000, 'the next session');
+    await page.waitForTimeout(900);
+    const there = await box(page).inputValue();
+    const left = await draft(index(step - 1));
+    if (there !== 'hello' || left) wrong.push(`held ${hold}: "${there}" there, "${left}" left behind`);
+    await box(page).fill('');
+    await page.waitForTimeout(1500);
+  }
+  assert.deepEqual(wrong, []);
+  await ctx.close();
+});
+
+test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 150));
+  const order = await page.locator('a.side-session:not(.shellish)').allInnerTexts();
+  const nth = (i: number) => page.locator('a.side-session:not(.shellish)').nth(i);
+  // Another one than the one open.
+  const [a, b] = order[0].includes(NAMES[0]) ? [1, 2] : [0, 1];
+  await nth(a).click();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(600);
+  assert.equal(await nth(b).evaluate((el) => el === document.activeElement), true, 'the arrow went to the next row, and the keyboard stays there');
+  await page.keyboard.press('Enter');
+  const next = uids[NAMES.findIndex((n) => order[b].includes(n))];
+  await until(async () => (await shown(page)) === next, 5000, 'Enter opens it');
+  await until(() => box(page).evaluate((el) => el === document.activeElement), 5000, 'and its box has the keyboard');
+  assert.equal(await box(page).inputValue(), '');
+  await ctx.close();
+});
