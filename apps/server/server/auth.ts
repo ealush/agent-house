@@ -92,6 +92,8 @@ export type Caller = { kind: 'session'; session: Session } | { kind: 'token'; to
 export class AuthError extends DomainError {}
 
 const now = () => Date.now();
+/** What setTimeout can wait; past it, it wouldn't wait at all. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const b64url = (b: Uint8Array) => Buffer.from(b).toString('base64url');
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const newSecret = () => randomBytes(32).toString('base64url');
@@ -113,6 +115,8 @@ export class Auth {
   private failures = new Map<string, number[]>();
   /** Live sockets/streams per session, so revoking a device also cuts its terminals. */
   private live = new Map<string, Set<{ close: () => void }>>();
+  /** For the sign-in that runs out next. */
+  private next: ReturnType<typeof setTimeout> | undefined;
   readonly localToken: string;
 
   constructor(config: AuthConfig) {
@@ -318,6 +322,11 @@ export class Auth {
   prune(t = now()) {
     const dead = this.store.sessions.filter((s) => t > s.expiresAt || t - s.lastSeenAt > this.config.idleHours * 3600_000);
     for (const s of dead) this.endSession(s.id, 'expired');
+    // The next to run out ends then, with what it has open. Used meanwhile it ends later, and is
+    // looked at once for nothing. A machine that slept is late by its sleep: main.ts looks hourly too.
+    clearTimeout(this.next);
+    const ends = this.store.sessions.map((s) => Math.min(s.expiresAt, s.lastSeenAt + this.config.idleHours * 3600_000));
+    if (ends.length) this.next = setTimeout(() => this.prune(), Math.min(Math.max(Math.min(...ends) - now() + 1, 1), LONGEST_TIMER_MS)).unref();
   }
 
   /** The sign-ins that still hold. */
