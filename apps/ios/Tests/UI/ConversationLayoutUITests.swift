@@ -650,7 +650,7 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(chips.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
 
         // From the screen's edge, across the same words: Back, not a quote. An iPad has the list beside it.
-        guard isPhone else { return }
+        guard isPhone else { return assertBesideItsList(Self.main, "the quoting swipe") }
         let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 3, dy: wordsY))
         // Slowly, most of the way across: a fast synthesized drag doesn't go back, even off the words.
         edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.75, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
@@ -869,7 +869,7 @@ final class ConversationLayoutUITests: XCTestCase {
         if isPhone {
             XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
         } else {
-            XCTAssertTrue(composer.exists, "a swipe right on a tool's step left the session, with nowhere to go back to")
+            assertBesideItsList(Self.main, "a swipe right on a tool's step")
         }
     }
 
@@ -1495,6 +1495,15 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
         settle()
+    }
+
+    /// An iPad has nowhere to go back to: the session is still there, and its row in the list to the left of it.
+    private func assertBesideItsList(_ title: String, _ what: String) {
+        XCTAssertTrue(composer.exists && transcript.exists, "\(what) left the session")
+        let row = app.descendants(matching: .any).matching(identifier: "session:\(title)").firstMatch
+        guard row.exists else { return XCTFail("after \(what) the list isn't beside the session") }
+        XCTAssertGreaterThan(row.frame.width, 100, "after \(what) the list has no width: \(row.frame)")
+        XCTAssertTrue(row.frame.minX >= window.minX && row.frame.maxX <= transcript.frame.minX + 1, "after \(what) the list isn't beside the session: \(row.frame), the transcript \(transcript.frame)")
     }
 
     private func focusComposer() {
