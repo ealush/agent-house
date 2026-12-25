@@ -72,7 +72,7 @@ struct NoteEditor: UIViewRepresentable {
         view.styleMentions()
         if let request = scene.focusRequest, request.nonce != coordinator.handledFocus, request.target == .composer(key) {
             coordinator.handledFocus = request.nonce
-            view.becomeFirstResponder()
+            // Never inside the update: taken from another box there, the app froze.
             DispatchQueue.main.async { if !view.isFirstResponder { view.becomeFirstResponder() } }
         }
     }
