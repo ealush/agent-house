@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { agyMetaBlob, agyUserStep, writeAgyConversation } from '../test/agy.ts';
 import assert from 'node:assert/strict';
-import { appendFile, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rename, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureMigrated, getDb } from './db.ts';
@@ -286,4 +286,149 @@ test('a tool call is indexed as the words in it, not its JSON', () => {
     parts: [{ type: 'tool_call', call: { id: 't', name: 'Bash', args: { command: 'echo hi > hello.txt', description: 'Create hello.txt with the word "hi"', timeout: 5 } } }],
   } as never);
   assert.equal(text, 'Bash: echo hi > hello.txt · Create hello.txt with the word "hi" · 5');
+});
+
+test('a whole-document conversation is read again only when it changed, and always then', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { DOC_ADAPTERS } = await import('./feed/feed.ts');
+  const { picked } = await import('./feed/picked.ts');
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-unchanged-'));
+  const at = Date.parse('2026-10-01T10:00:00Z');
+  const gemini = (folder: string, words: string) => writeAgyConversation(folder, { id: 'gem', meta: agyMetaBlob('/x', at), steps: [agyUserStep(0, words, at)] });
+  const file = gemini(dir, 'first walnut');
+  const store = join(dir, 'state.db');
+  const hermes = new DatabaseSync(store);
+  hermes.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT, timestamp REAL, reasoning TEXT, display_kind TEXT)');
+  const say = (text: string) => hermes.prepare("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s', 'user', ?, 1)").run(text);
+  say('first kettle');
+  const src = (o: Partial<TranscriptSource>): TranscriptSource => ({ file, harness: 'gemini', adapter: 'gemini', harnessId: 'gem', ref: 'gemini:gem', uid: null, title: 'Gemini', cwd: '/x', ...o });
+  let sources = [src({}), src({ file: `${store}#s`, harness: 'hermes', adapter: 'hermes', harnessId: 's', ref: 'hermes:s', title: 'Hermes' })];
+  const reads: string[] = [];
+  const real = { ...DOC_ADAPTERS };
+  for (const name of ['gemini', 'hermes'] as const) DOC_ADAPTERS[name] = (f) => (reads.push(name), real[name]!(f));
+  // A clock ahead of the files' own: what was just written counts as long ago.
+  let ahead = 60_000;
+  const make = () => new SearchIndexer(db, async () => sources, () => Date.now() + ahead);
+  let ix = make();
+  const pass = async () => { reads.length = 0; await ix.refresh(); return [...reads]; };
+  const found = async (q: string) => (await ix.search({ q })).total;
+  try {
+    assert.deepEqual(await pass(), ['gemini', 'hermes']);
+    assert.deepEqual(await pass(), [], 'nothing changed: nothing read');
+
+    // Only the write-ahead log grows; the database file and its time stay.
+    const before = await stat(store, { bigint: true });
+    say('second quokka');
+    assert.equal((await stat(store, { bigint: true })).mtimeNs, before.mtimeNs);
+    assert.deepEqual(await pass(), ['hermes']);
+    assert.equal(await found('quokka'), 1);
+    assert.deepEqual(await pass(), []);
+
+    // An empty log beside it holds nothing: agy's come and go as ah itself reads them.
+    await writeFile(`${file}-wal`, '');
+    assert.deepEqual(await pass(), []);
+
+    // The same size and the same modified time, other words.
+    const was = await stat(file);
+    const doc = new DatabaseSync(file);
+    doc.prepare('UPDATE steps SET step_payload = ?').run(Buffer.from(agyUserStep(0, 'later walrus', at).payload, 'base64'));
+    doc.close();
+    await utimes(file, was.atime, was.mtime);
+    assert.equal((await stat(file)).size, was.size);
+    assert.deepEqual(await pass(), ['gemini']);
+    assert.deepEqual([await found('walnut'), await found('walrus')], [0, 1]);
+
+    // Another conversation put in its place under the same path, as old as you like.
+    const swapped = gemini(await mkdtemp(join(dir, 'swap-')), 'other badger');
+    await utimes(swapped, was.atime, was.mtime);
+    await rename(swapped, file);
+    assert.deepEqual(await pass(), ['gemini']);
+    assert.deepEqual([await found('walrus'), await found('badger')], [0, 1]);
+
+    // Its folder renamed: another path, the same conversation, once.
+    await mkdir(join(dir, 'moved'));
+    await rename(file, join(dir, 'moved', 'gem.db'));
+    sources = [src({ file: join(dir, 'moved', 'gem.db') }), sources[1]!];
+    assert.deepEqual(await pass(), ['gemini']);
+    assert.equal(await found('badger'), 1);
+    assert.deepEqual(await pass(), []);
+
+    // A new title, with the file as it was; and a row you chose through ah, which isn't in the file.
+    sources = [{ ...sources[0]!, title: 'Renamed' }, sources[1]!];
+    assert.deepEqual(await pass(), ['gemini']);
+    assert.equal((await ix.search({ q: 'badger' })).results[0]!.title, 'Renamed');
+    t.mock.method(picked, 'for', () => [{ at, label: 'Yes' }]);
+    assert.deepEqual(await pass(), ['gemini']);
+    assert.deepEqual(await pass(), []);
+
+    // Changed while ah was down: the next ah reads each once, whatever the last one knew.
+    say('third heron');
+    ix = make();
+    assert.deepEqual(await pass(), ['gemini', 'hermes']);
+    assert.equal(await found('heron'), 1);
+    assert.deepEqual(await pass(), []);
+
+    // Switched off and on, the index is made whole again; so does a rebuild.
+    await ix.setEnabled(false);
+    await ix.setEnabled(true);
+    assert.deepEqual([await found('badger'), await found('heron')], [1, 1]);
+    reads.length = 0;
+    await ix.rebuild();
+    assert.deepEqual(reads, ['gemini', 'hermes']);
+
+    // Written a moment ago: another write could leave the same size and times, so it isn't trusted yet.
+    ahead = 0;
+    say('fourth marten');
+    assert.deepEqual(await pass(), ['hermes']);
+    assert.deepEqual(await pass(), ['hermes'], 'still too recent');
+    ahead = 60_000;
+    assert.deepEqual(await pass(), ['hermes']);
+    assert.deepEqual(await pass(), []);
+    assert.equal(await found('marten'), 1);
+  } finally {
+    Object.assign(DOC_ADAPTERS, real);
+    hermes.close();
+  }
+});
+
+test('opencode’s older store, a file for each part, gives no sign of a change and is always read', async () => {
+  const { storeVersion } = await import('./feed/storeVersion.ts');
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-tree-'));
+  const file = join(dir, 'ses_1.json');
+  await writeFile(file, '{}');
+  assert.equal(await storeVersion(file, 'opencode'), null);
+  assert.equal(await storeVersion(join(dir, 'gone.db'), 'gemini'), null, 'nor does one that isn’t there');
+  const db = join(dir, 'opencode.db');
+  await writeFile(db, 'x');
+  assert.ok(await storeVersion(`${db}#s`, 'opencode'));
+});
+
+test('a conversation whose folder was renamed stays in search, once; one that is gone leaves it', async () => {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-moved-'));
+  const lines = await writeTranscript(dir, 'one.jsonl', [userLine('renamed walnut', '2026-10-01T10:00:00Z')]);
+  const at = Date.parse('2026-10-01T10:00:00Z');
+  const doc = writeAgyConversation(dir, { id: 'gem', meta: agyMetaBlob('/x', at), steps: [agyUserStep(0, 'renamed quokka', at)] });
+  const from = (folder: string): TranscriptSource[] => [
+    { file: join(folder, 'one.jsonl'), harness: 'claude', adapter: 'claude', harnessId: 'one', ref: 'claude:one', uid: null, title: 'One', cwd: '/x' },
+    { file: join(folder, 'gem.db'), harness: 'gemini', adapter: 'gemini', harnessId: 'gem', ref: 'gemini:gem', uid: null, title: 'Gem', cwd: '/x' },
+  ];
+  let sources = from(dir);
+  const ix = new SearchIndexer(db, async () => sources);
+  const found = async () => [(await ix.search({ q: 'walnut' })).results[0]?.matches ?? 0, (await ix.search({ q: 'quokka' })).results[0]?.matches ?? 0];
+  await ix.refresh();
+  assert.deepEqual(await found(), [1, 1]);
+  const moved = join(dir, 'moved');
+  await mkdir(moved);
+  await rename(lines, join(moved, 'one.jsonl'));
+  await rename(doc, join(moved, 'gem.db'));
+  sources = from(moved);
+  await ix.refresh();
+  assert.deepEqual(await found(), [1, 1]);
+  await ix.refresh();
+  assert.deepEqual(await found(), [1, 1]);
+  sources = [];
+  await ix.refresh();
+  assert.deepEqual(await found(), [0, 0]);
 });
