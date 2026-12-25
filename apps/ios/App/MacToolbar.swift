@@ -575,8 +575,7 @@ private struct MacBarTitle: View {
                             Text(session.title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
                             state(session)
                         }
-                        let context = scene.windowSubtitle
-                        if !context.isEmpty { Text(context).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                        MacPlace(parts: scene.windowPlace)
                     }
                     .truncationMode(.middle)
                 }

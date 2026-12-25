@@ -905,11 +905,14 @@ final class SceneModel {
     /// The project of the session the window shows (the title bar's second line, as Mail and Xcode
     /// show a document's place); empty elsewhere.
     /// Where the session in front is: its machine when it's another one, its project, its branch.
-    var windowSubtitle: String {
+    var windowSubtitle: String { windowPlace.joined(separator: " · ") }
+
+    /// Its parts: the host, the project, the branch.
+    var windowPlace: [String] {
         let key: String?
         if workspace.layout != nil { key = workspace.focusedKey } else if case .session(let k) = route { key = k } else { key = nil }
-        guard let key, noteTitle(key) == nil, let dto = hub?.row(key)?.dto else { return "" }
-        return [dto.host?.name, dto.project, dto.branch, dto.limit].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        guard let key, noteTitle(key) == nil, let dto = hub?.row(key)?.dto else { return [] }
+        return [dto.host?.name, dto.project, dto.branch, dto.limit].compactMap { $0 }.filter { !$0.isEmpty }
     }
 
     var windowTitle: String {
