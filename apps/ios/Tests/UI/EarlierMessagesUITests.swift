@@ -69,6 +69,16 @@ final class EarlierMessagesUITests: XCTestCase {
         }
     }
 
+    /// The same in a conversation that fits on the screen, its end in reach all the while: pulled down on a phone, with
+    /// its host restarting, it jumped back up three times a second.
+    func testAShortConversationOnAHostThatFailsStaysUnderTheFinger() async throws {
+        _ = try await ask("set", ["older": "fail"])
+        try await open("/steps 2000")
+        XCTAssertLessThan(try number("contentHeight"), 500, "not a short one")
+        pull()
+        try held("in a short conversation, while pages fail")
+    }
+
     /// The host goes away while you read the oldest messages there are: nothing pretends to load, and once it's
     /// back the page before is there without being asked for.
     func testAHostThatGoesAwayIsNotAsked() async throws {
