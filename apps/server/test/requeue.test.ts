@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { QueueItem } from '../web/api.ts';
-import { placeBack, placeOf, putBack } from '../web/requeue.ts';
+import { dropAt, placeBack, placeOf, putBack } from '../web/requeue.ts';
 
 const item = (id: string, text = id): QueueItem => ({ id, text, enter: true, at: 1 });
 
@@ -63,4 +63,11 @@ test('already in front of its place, nothing moves', () => {
 test('a queue that fails to answer leaves the message where it is', async () => {
   const failing = { queue: async () => { throw new Error('offline'); }, moveQueued: async () => [] };
   await putBack(failing, 'u1', 'n1', 'c');
+});
+
+test('a dragged row passes another once it is over its middle, however tall each is', () => {
+  const rows = [100, 44, 100];
+  assert.deepEqual([0, 22, 23, 93, 95, 400].map((dy) => dropAt(rows, 0, dy)), [0, 0, 1, 1, 2, 2], 'down from the first');
+  assert.deepEqual([-22, -23, -93, -95, -400].map((dy) => dropAt(rows, 2, dy)), [2, 1, 1, 0, 0], 'up from the last');
+  assert.equal(dropAt([44], 0, 200), 0, 'alone it stays');
 });

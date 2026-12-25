@@ -17,7 +17,8 @@ import { sha256 } from '../server/migrate/workGit.ts';
 import type { KeptWork } from '../server/migrate/kept.ts';
 
 const REMOTE = 'https://github.example/owner/demo.git';
-const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).trim();
+/** Without git's own cleanup, which goes on in the background after a commit and holds a lock in `.git`: `print` would see it. */
+const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).trim();
 const move = (h: House, uid: string, body: Record<string, unknown>) => http(h.hub, 'POST', `/api/sessions/${uid}/move`, { body: { hostId: h.farId, prepare: true, bring: {}, ...body }, timeout: 120_000 } as any);
 
 const windowOf = async (h: House, uid: string) => ((await http(h.hub, 'GET', '/api/state', { token: h.hub.localToken() })).json().windows as any[]).find((w) => w.uid === uid);
