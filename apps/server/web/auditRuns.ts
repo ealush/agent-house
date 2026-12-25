@@ -75,6 +75,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'session.forward': 'Sent a question to your devices',
   'queue.move': 'Reordered queued messages',
   'queue.remove': 'Removed a queued message',
+  'queue.restore': 'Put a message back in the queue',
   'queue.clear': 'Cleared queued messages',
   'chat.send': 'Asked a chat',
   'chat.summarize': 'Asked for a summary',
