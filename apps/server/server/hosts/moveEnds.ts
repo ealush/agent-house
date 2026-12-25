@@ -38,8 +38,8 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     ...(cutOff ? { cutOff } : {}),
     drop: (uid) => s.dropBundle(uid),
     leave: async (uid, harness, harnessId, copy) => {
-      await s.dropBundle(uid);
       await s.putAway(harness, harnessId, copy);
+      await s.keepWork(uid);
     },
   };
 }

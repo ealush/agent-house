@@ -11,7 +11,7 @@
 // Incoming:  receiving → committed → verified
 // Either:    failed (retry resumes) · cancelled (the destination's restore rolled back)
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import type { PrismaClient, Migration as Row } from '../../generated/prisma/client.ts';
@@ -27,7 +27,7 @@ import { conversationId } from '../portable/extract.ts';
 import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
-import { MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
+import { MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
 import { HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Packed } from './pack.ts';
 import { staying, survey } from './stays.ts';
 import { openWork, placeWork } from './unpack.ts';
@@ -83,6 +83,11 @@ const MOVABLE = new Set(Object.keys(REHOME));
  */
 export const carriesWork = (): boolean => process.env.AH_MOVE_WORK === '1';
 
+/** How long the work of a session that moved is kept on the machine it left. */
+const KEPT_MS = 30 * 24 * 60 * 60_000;
+const ABOUT = 'about.json';
+/** What's kept, beside its bundles: `without` are the secrets that went and aren't in it. */
+export type KeptWork = { id: string; uid: string; cwd: string; root: string; at: number; without: string[]; files: string[]; packed: PackedSaid };
 /** What stays free on a disk that takes a session's work. */
 const ROOM = 1024 ** 3;
 const sized = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.ceil(n / 1e3)} KB`);
@@ -275,7 +280,7 @@ export class MigrationService {
       // While it still runs, what's coming is only said: it's packed once it can't change any more.
       if (commits && running && !manifest.project.work.cant) return { manifest, paths, r };
       if (commits && !manifest.project.work.cant) {
-        const packed = await this.packed(root, id, bring);
+        const packed = await this.packed(root, id, bring, r.uid ?? '', r.cwd);
         const { commits: its, work, ...said } = packed;
         manifest.project.packed = said;
         for (const [name, b] of [['work-commits', its], ['work-files', work]] as const) if (b) await add(name, 'work', b.path);
@@ -298,16 +303,54 @@ export class MigrationService {
   }
 
   /** Its unfinished work as two bundles in ah's state, read by this user only; refused when one is larger than what's sent. */
-  private async packed(root: string, id: string, agreed: Agreed): Promise<Packed> {
+  private async packed(root: string, id: string, agreed: Agreed, uid: string, cwd: string): Promise<Packed> {
     const dir = this.outgoing(id);
-    await mkdir(join(this.deps.stateDir, 'outgoing'), { recursive: true, mode: 0o700 });
     await rm(dir, { recursive: true, force: true });
-    const packed = await packWork(root, dir, agreed);
-    if ([packed.commits, packed.work].some((b) => b && b.size > this.deps.limits().maxBytes)) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    try {
+      const packed = await packWork(root, join(dir, 'sent'), agreed);
+      if ([packed.commits, packed.work].some((b) => b && b.size > this.deps.limits().maxBytes)) throw new MigrateError(413, 'work_too_large', 'its unfinished work is larger than the upload limit');
+      // What's kept here for a while has none of the secrets that were ticked: it's packed without them.
+      const without = agreed.secrets ?? [];
+      const keep = without.length ? await packWork(root, join(dir, 'keep'), { ...agreed, secrets: [], leave: [...(agreed.leave ?? []), ...without] }) : packed;
+      const { commits, work, ...said } = keep;
+      const about: KeptWork = { id, uid, cwd, root, at: Date.now(), without, files: [commits && 'commits', work && 'work'].filter((f): f is string => !!f), packed: said };
+      await writeFile(join(dir, ABOUT), JSON.stringify(about), { mode: 0o600 });
+      return packed;
+    } catch (err) {
       await rm(dir, { recursive: true, force: true });
-      throw new MigrateError(413, 'work_too_large', 'its unfinished work is larger than the upload limit');
+      throw err;
     }
-    return packed;
+  }
+
+  /** What was packed for moves of `uid` and is still here, by its folder: read off the disk, so a restart in between loses none. */
+  private async packedFor(uid: string): Promise<Array<{ dir: string; about: KeptWork }>> {
+    const out = join(this.deps.stateDir, 'outgoing');
+    const found: Array<{ dir: string; about: KeptWork }> = [];
+    for (const f of await readdir(out).catch(() => [] as string[])) {
+      const about = f.endsWith('.work') ? parse<KeptWork | null>(await readFile(join(out, f, ABOUT), 'utf8').catch(() => ''), null) : null;
+      if (about?.uid === uid) found.push({ dir: join(out, f), about });
+    }
+    return found.sort((a, b) => b.about.at - a.about.at);
+  }
+
+  /**
+   * It has moved: what was packed for that stays here for a while (KEPT_MS), without the secrets that
+   * were ticked, in case the folder it left is changed or deleted. Asked again, there's nothing left to do.
+   */
+  async keepWork(uid: string): Promise<void> {
+    const [last, ...older] = await this.packedFor(uid);
+    const from = last && join(last.dir, last.about.without.length ? 'keep' : 'sent');
+    // Not there: ah was stopped once it had been put away, before the rest of it went.
+    if (from && last.about.files.length && existsSync(from)) {
+      await writeFile(join(from, ABOUT), JSON.stringify({ ...last.about, at: Date.now() }), { mode: 0o600 });
+      await mkdir(join(this.deps.stateDir, 'kept'), { recursive: true, mode: 0o700 });
+      const to = join(this.deps.stateDir, 'kept', last.about.id);
+      await rm(to, { recursive: true, force: true });
+      await rename(from, to);
+    }
+    for (const x of [last, ...older]) if (x) await rm(x.dir, { recursive: true, force: true });
+    await this.dropBundle(uid);
   }
 
   // ---------- one host's part in a move inside its House (server/hosts/move.ts), which keeps the uid
@@ -320,7 +363,8 @@ export class MigrationService {
   async dropBundle(uid: string): Promise<void> {
     const path = this.bundles.get(uid);
     this.bundles.delete(uid);
-    if (path) await rm(path, { recursive: true, force: true }).catch(() => {});
+    if (path) await rm(path, { force: true }).catch(() => {});
+    for (const x of await this.packedFor(uid)) await rm(x.dir, { recursive: true, force: true }).catch(() => {});
   }
 
   /** What would move, read now. `running`: only to say what it needs; it's read again once stopped. */
@@ -335,13 +379,13 @@ export class MigrationService {
     };
     this.offers.set(id, paths);
     // One bundle of its commits at a time: the one read last is the one sent.
-    const bundle = manifest.project.packed ? this.outgoing(id) : paths.get('commits');
+    const bundle = paths.get('commits');
     if (bundle) {
       await this.dropBundle(uid);
       this.bundles.set(uid, bundle);
     }
-    for (const old of [...this.offers.keys()].slice(0, -20)) {
-      await rm(this.outgoing(old), { recursive: true, force: true }).catch(() => {});
+    // Another plan being looked at doesn't take a move's files from it: what's packed goes by itself (dropBundle).
+    for (const old of [...this.offers].flatMap(([k, files]) => (files.has('work-files') || files.has('work-commits') ? [] : [k])).slice(0, -20)) {
       if (this.offers.get(old)?.has('commits')) await rm(this.offers.get(old)!.get('commits')!, { force: true }).catch(() => {});
       this.offers.delete(old);
     }
@@ -989,10 +1033,16 @@ export class MigrationService {
   /** Staging a crash left behind (incoming that never finished), after a day. */
   async sweep(): Promise<void> {
     await this.knowMade();
-    // Packed for a move this ah was stopped in the middle of: nobody asks for it now.
-    const going = new Set([...this.offers.keys()].flatMap((id) => [`${id}.work`, `${id}.bundle`]));
+    // Packed for a move whose hub never said how it ended: longer ago than any move takes.
     const out = join(this.deps.stateDir, 'outgoing');
-    for (const f of await readdir(out).catch(() => [] as string[])) if (!going.has(f)) await rm(join(out, f), { recursive: true, force: true }).catch(() => {});
+    for (const f of await readdir(out).catch(() => [] as string[])) if (((await stat(join(out, f)).catch(() => null))?.mtimeMs ?? Infinity) < Date.now() - 86_400_000) await rm(join(out, f), { recursive: true, force: true }).catch(() => {});
+    // Work kept of sessions that moved: its time is up.
+    const kept = join(this.deps.stateDir, 'kept');
+    for (const f of await readdir(kept).catch(() => [] as string[])) {
+      if (!MOVE_ID.test(f)) continue;
+      const at = parse<Partial<KeptWork>>(await readFile(join(kept, f, ABOUT), 'utf8').catch(() => ''), {}).at ?? (await stat(join(kept, f)).catch(() => null))?.mtimeMs;
+      if (at !== undefined && at < Date.now() - KEPT_MS) await rm(join(kept, f), { recursive: true, force: true }).catch((err) => console.warn('work kept past its time:', (err as NodeJS.ErrnoException).code));
+    }
     // Nobody will ask for it back any more: what's there is the person's.
     for (const [id, x] of [...this.made]) if (x.since < Date.now() - KNOWN_MS) await this.forgetMade(id);
     const stale = await this.db.migration.findMany({ where: { role: 'incoming', state: 'receiving', updatedAt: { lt: now() - 86_400 } } });
