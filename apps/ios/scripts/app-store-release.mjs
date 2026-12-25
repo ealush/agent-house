@@ -6,8 +6,10 @@
 // Run by .github/workflows/app-store-release.yml every six hours. It uses an
 // App Store Connect API key (App Manager role), so no sign-in and no
 // two-factor code are involved. The key comes from the environment only:
-// ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (the full .p8 contents), or
-// ASC_KEY_PATH pointing at the .p8 file for a local run.
+// ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8, or ASC_KEY_PATH pointing at
+// the .p8 file for a local run. ASC_KEY_P8 is shared with mac-release.yml,
+// which stores it base64-encoded, so both the raw .p8 contents and the
+// base64 form are accepted here.
 //
 // The version in apps/ios/project.yml is always the next release. Each run:
 //   1. If that version is already in review or already live, the repo bump
@@ -96,6 +98,30 @@ export function whatsNewFromTitles(titles, maxLines = 18, maxChars = 3500) {
   return text.slice(0, maxChars);
 }
 
+/** mac-release.yml stores ASC_KEY_P8 base64-encoded; accept that or raw PEM. */
+export function decodeKeyP8(value) {
+  const trimmed = value.trim();
+  if (trimmed.includes('BEGIN PRIVATE KEY')) return trimmed;
+  return Buffer.from(trimmed, 'base64').toString('utf8');
+}
+
+/**
+ * The build to submit must come from main. A branch build can carry the
+ * same marketing version and be newer, so candidates (processed builds
+ * with the repo version) are intersected with the builds Xcode Cloud
+ * produced from the main branch, newest first.
+ */
+export function selectMainBuild(candidates, runs, refsById) {
+  const mainBuildIds = new Set();
+  for (const run of runs) {
+    if (run.attributes?.isPullRequestBuild) continue;
+    const ref = refsById.get(run.relationships?.sourceBranchOrTag?.data?.id);
+    if (ref?.attributes?.name !== 'main') continue;
+    for (const build of run.relationships?.builds?.data ?? []) mainBuildIds.add(build.id);
+  }
+  return candidates.find((build) => mainBuildIds.has(build.id)) ?? null;
+}
+
 export function decide({ repoVersion, liveVersion, inFlightVersion, lastSubmittedAt, now, intervalDays, force }) {
   if (inFlightVersion === repoVersion || liveVersion === repoVersion) {
     return { action: 'bump', reason: `${repoVersion} is ${inFlightVersion === repoVersion ? 'in review' : 'live'}, so the repo bump is owed` };
@@ -140,7 +166,7 @@ const config = () => (loaded ??= (() => {
     console.error('No App Store Connect key: set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (or ASC_KEY_PATH).');
     process.exit(2);
   }
-  const key = createPrivateKey(ASC_KEY_P8 ?? readFileSync(ASC_KEY_PATH, 'utf8'));
+  const key = createPrivateKey(ASC_KEY_P8 ? decodeKeyP8(ASC_KEY_P8) : readFileSync(ASC_KEY_PATH, 'utf8'));
   return { keyId, issuerId, key };
 })());
 
@@ -185,12 +211,20 @@ const IN_FLIGHT = ['READY_FOR_REVIEW', 'WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDI
 async function latestBuild(appId, version) {
   const page = await api('GET', `/v1/builds?filter[app]=${appId}&filter[processingState]=VALID&sort=-uploadedDate&limit=30&include=preReleaseVersion`);
   const preRelease = new Map((page.included ?? []).map((i) => [i.id, i.attributes.version]));
-  for (const build of page.data) {
-    if (build.attributes.expired) continue;
-    const buildVersion = preRelease.get(build.relationships?.preReleaseVersion?.data?.id);
-    if (buildVersion === version) return build;
+  const candidates = page.data.filter((build) => !build.attributes.expired
+    && preRelease.get(build.relationships?.preReleaseVersion?.data?.id) === version);
+  if (!candidates.length) return null;
+  // Provenance: only a build Xcode Cloud produced from main may ship.
+  const product = (await api('GET', `/v1/apps/${appId}/ciProduct`)).data;
+  const runsPage = await api('GET', `/v1/ciProducts/${product.id}/buildRuns?sort=-number&limit=50&include=sourceBranchOrTag,builds`);
+  const refsById = new Map((runsPage.included ?? [])
+    .filter((i) => i.type === 'scmGitReferences')
+    .map((i) => [i.id, i]));
+  const build = selectMainBuild(candidates, runsPage.data, refsById);
+  if (!build) {
+    console.log(`${candidates.length} processed build(s) carry ${version}, but none came from main; refusing to ship a branch build`);
   }
-  return null;
+  return build;
 }
 
 function whatsNew(lastSubmittedAt) {
