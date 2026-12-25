@@ -10,6 +10,7 @@ import { every } from './poll.ts';
 import { placeOf } from './requeue.ts';
 import { ahLabel, fromPeek, fromWhat } from './messageFrom.ts';
 import { heldLine } from './queueHeld.ts';
+import { keepQueueFolded, QUEUE_SHOWN, queueFolded, QueueRoom, queueTrimmed, UnsentNote } from './QueueRoom.tsx';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way
@@ -25,14 +26,27 @@ export type QueueTrayHandle = {
   steerFirst: () => boolean;
 };
 
+/** `queued`: how many wait, by the session list; `notSent`: how many were typed in and not seen in the conversation. */
 /** `before`: the message it came out from in front of, to go back before (none for the last). */
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
-type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+
+/** Each session's queue as it was when you left it, while this page is open: there at once when you come back. */
+const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued, heldReason, heldSince, canResume, onEdit, onChange }, ref) {
-  const [listed, setItems] = useState<QueueItem[]>([]);
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, onEdit, onChange }, ref) {
+  const queued = waitingThere + notSent;
+  // Only while it's still as many: another count is another queue.
+  const [listed, setItems] = useState<QueueItem[]>(() => {
+    const was = left.get(uid) ?? [];
+    return was.filter((q) => !q.unsent).length === waitingThere && was.filter((q) => q.unsent).length === notSent ? was : [];
+  });
+  useEffect(() => {
+    if (listed.length) left.set(uid, listed);
+    else left.delete(uid);
+  }, [uid, listed]);
   // Not sent ones come first in the list; only the queued ones move, by their own places.
   const unsent = listed.filter((q) => q.unsent);
   // In the order they go in (server/queue.ts): yours, and what ah typed for another session or
@@ -143,34 +157,24 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const pendingRows = pendingQueue(mine, listed);
   // The app's tray: a line that says what's next and folds the rows away (kept for every session),
   // Send Now for the next one, and past three only the first two until you ask for the rest.
-  const [collapsed, setFolded] = useState(() => {
-    try {
-      return localStorage.getItem('ah.queueFolded') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [collapsed, setFolded] = useState(queueFolded);
   const fold = (to: boolean) => {
     setFolded(to);
-    try {
-      localStorage.setItem('ah.queueFolded', to ? '1' : '0');
-    } catch {}
+    keepQueueFolded(to);
   };
   const [all, setAll] = useState(false);
   // The panel expands the same live tray, preserving its polls, pending sends and actions.
   const folded = !slot && collapsed;
   if (!listed.length && !pendingRows.length) {
-    if (!slot && !queued) return null;
-    const hint = <div className="queue-placeholder" role="status">
-      {!queued ? 'Nothing queued.' :
-        readFailed ? <button className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button> : 'Loading queue…'}
-    </div>;
-    return slot ? createPortal(hint, slot) : hint;
+    const retry = readFailed && <button type="button" className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button>;
+    if (slot) return createPortal(<div className="queue-placeholder" role="status">{!queued ? 'Nothing queued.' : retry || 'Loading queue…'}</div>, slot);
+    if (!queued) return null;
+    return <QueueRoom queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince}>{retry}</QueueRoom>;
   }
   const count = items.length + pendingRows.length;
   const next = items.find((q) => !sending.current.has(q.id));
-  const trimmed = !slot && !all && items.length > 3;
-  const shown = trimmed ? items.slice(0, 2) : items;
+  const trimmed = !slot && !all && queueTrimmed(items.length);
+  const shown = trimmed ? items.slice(0, QUEUE_SHOWN) : items;
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   const tray = (
@@ -195,9 +199,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           <span className="queue-grip-slot" />
           <span className="queue-body">
             <span className="queue-text" dir="auto" title={q.text}>{uploadSummary(q.text)}</span>
-            <span className="queue-unsent">
-              <Icon name="alert" size={12} /> This may have arrived. Check the conversation before sending it again.
-            </span>
+            <UnsentNote />
           </span>
           {sending.current.has(q.id) ? (
             <span className="queue-state">Sending…</span>
@@ -326,7 +328,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
       {trimmed ? (
         <li className="queue-more" role="none">
           <button type="button" className="btn ghost small" onClick={() => setAll(true)}>
-            {items.length - 2} more
+            {items.length - QUEUE_SHOWN} more
           </button>
         </li>
       ) : (
