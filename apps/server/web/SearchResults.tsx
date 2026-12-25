@@ -137,8 +137,12 @@ export function SearchResults({
   const chipsLeftNone = filtersOn > 0 && !nothingYet && !live.length && !past.length && !notes.length;
   // Nothing in either list, and nothing said either (or too short a query to look).
   const noMatches = !chipsLeftNone && !!words.length && !live.length && !past.length && !notes.length && (!content || (!!resp && !busy && !error && !hits.length));
-  // Why there may be more than what's shown: said with "No matches" too, which it can be the reason for.
-  const untold = !!error || (!!resp && (!resp.enabled || resp.building || resp.notes.length > 0));
+  // Why there may be more than what's shown: right under "No matches", which it can be the reason for, else above what was found.
+  const untold = !resp || !content ? [] : [
+    ...(resp.enabled ? [] : ['Content search is off. Turn it on in Settings → Search.']),
+    ...(resp.building ? ['Indexing conversations; results may still be partial…'] : []),
+    ...resp.notes.map((n) => `${n.host}: ${n.error}; its results are missing.`),
+  ];
 
   const chips = (
     <div className="search-chips" role="group" aria-label="Filters">
@@ -244,7 +248,12 @@ export function SearchResults({
           <p className="hint">When a session ends, its conversation waits here to be resumed.</p>
         </div>
       )}
-      {noMatches && <p className="empty-state">No matches.</p>}
+      {noMatches && (
+        <div className="empty-state no-matches">
+          <p>{content && resp?.notes.length ? 'No matches on the machines searched.' : 'No matches.'}</p>
+          {untold.map((why) => <p key={why} className="hint">{why}</p>)}
+        </div>
+      )}
 
       <div className="search-lists">
         {live.length > 0 && (
@@ -295,20 +304,14 @@ export function SearchResults({
         )}
       </div>
 
-      {/* With nothing found anywhere, "No matches" says it once; this stays while a content filter is on, to undo it, or something couldn't be searched. */}
-      {content && (!noMatches || filtersOn > 0 || untold) && (
+      {/* With nothing found anywhere, "No matches" says it once, with why there may be more; this stays while a content filter is on, to undo it. */}
+      {content && (!noMatches || filtersOn > 0) && (
         <section className="search-content">
           <h2 className={`section-label ${live.length || past.length || notes.length ? '' : 'first'}`}>
             In conversations {!!resp?.enabled && resp.total > 0 && <span className="count">{resp.total}</span>}
           </h2>
           {error && <ReadFailed what="Couldn't search the conversations." error={error} onRetry={() => void run(0)} busy={busy} />}
-          {resp && !resp.enabled && <p className="panel-msg">Content search is off. Turn it on in Settings → Search.</p>}
-          {resp?.building && <p className="panel-msg">Indexing conversations; results may still be partial…</p>}
-          {resp?.notes.map((n) => (
-            <p key={n.host} className="panel-msg">
-              {n.host}: {n.error}; its results are missing.
-            </p>
-          ))}
+          {!noMatches && untold.map((why) => <p key={why} className="panel-msg">{why}</p>)}
 
           <div className="search-results">
             {resp?.enabled && hits.length === 0 && !busy && !noMatches && <p className="panel-msg">Nothing said matches.</p>}
