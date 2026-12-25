@@ -171,3 +171,21 @@ test('grey words read on the background and the surface in every theme, no greye
   }
   assert.deepEqual(themes.map((t) => t.id).filter((id) => !moved.includes(id)), ['ah dark', 'ah light', 'github-dark']);
 });
+
+test("grey words read at 4.5:1 in your bubble, in another session's card and in an opened step, in every theme, and move no further than that takes", () => {
+  const moved = new Set<string>();
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars);
+    for (const box of ['bubble', 'card', 'step'].flatMap((b) => [`--read-${b}`, `--phone-${b}`])) for (const name of ['--muted', '--faint'] as const) {
+      const grey = t[box + name.slice(1)], is = contrast(grey, t[box]);
+      assert.ok(is >= 4.5, `${id}: ${name} on ${box}, ${grey} on ${t[box]}, is ${is.toFixed(2)}`);
+      if (contrast(vars[name], t[box]) >= 4.5) assert.equal(grey, vars[name], `${id}: ${name} read on ${box} already`);
+      else {
+        assert.ok(is < 4.75, `${id}: ${name} on ${box} went no further than it needs, ${is.toFixed(2)}`);
+        moved.add(id);
+      }
+    }
+  }
+  // Only ah's own light and GitHub's greys were never too faint on one.
+  assert.deepEqual(themes.map((th) => th.id).filter((id) => !moved.has(id)), ['ah light', 'github-dark']);
+});

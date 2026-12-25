@@ -355,6 +355,12 @@ html {
   --read-card-chip-ink: var(--phone-card-chip-ink);
   --read-step-chip: var(--phone-step-chip);
   --read-step-chip-ink: var(--phone-step-chip-ink);
+  --read-bubble-muted: var(--phone-bubble-muted);
+  --read-bubble-faint: var(--phone-bubble-faint);
+  --read-card-muted: var(--phone-card-muted);
+  --read-card-faint: var(--phone-card-faint);
+  --read-step-muted: var(--phone-step-muted);
+  --read-step-faint: var(--phone-step-faint);
 }
 
 /* The box there keeps the edge it has on the ground, in every palette (readingTones.ts). */
@@ -680,9 +686,13 @@ kbd {
 .side-block > .side-label {
   font-weight: 500;
 }
-/* Quieter than the sessions they hold: the panel's glass already lifts --muted close to the text's own ink. */
+/* Quieter than the sessions they hold, in the page's own grey, which reads in every palette
+   (readingTones.ts): --muted in here is the ink for glass, close to the text's own. */
+:root {
+  --page-muted: var(--muted);
+}
 .sidebar .side-label {
-  color: color-mix(in srgb, var(--text) 66%, transparent);
+  color: var(--page-muted);
 }
 
 .side-label[draggable='true'] {
@@ -1702,8 +1712,8 @@ a.side-session {
 .narrow .session-location {
   /* The title is a finger's 32px to press, and reads as 24. */
   margin-top: -4px;
-  /* Quieter than the glass's own secondary ink: the title is what you look for. */
-  color: color-mix(in srgb, var(--text) 74%, transparent);
+  /* Quieter than the glass's own secondary ink: the title is what you look for. Never fainter than the page's grey. */
+  color: color-mix(in srgb, var(--text) 35%, var(--page-muted));
 }
 
 .session-location .icon {
@@ -14829,6 +14839,14 @@ select.space-select {
   height: 0.95em;
   margin-inline-end: 0.25em;
   vertical-align: -0.13em;
+}
+/* It stays with the first of those words: a long address goes to the next line whole before it breaks,
+   and left its mark behind on the line above. */
+.link-lead {
+  white-space: nowrap;
+}
+.link-lead::after {
+  content: '\2060';
 }
 .chief-subsessions-bar {
   display: flex;

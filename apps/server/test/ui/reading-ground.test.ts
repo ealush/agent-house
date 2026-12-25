@@ -225,7 +225,26 @@ for (const theme of ['dark', 'light', 'gruvbox-light', 'solarized-light', 'solar
       const ink = await inkOf(link);
       assert.ok(contrast(ink, ground) >= 4.5, `a link in ${what}: ${ink} on ${ground} is ${contrast(ink, ground).toFixed(2)}:1`);
       await chipReads(chip, what, -2);
+      // Its grey words, a time or a label.
+      if (box) for (const grey of ['--muted', '--faint']) {
+        const words = await page.locator(`.gui ${box}`).first().evaluate((e, name) => {
+          const probe = e.appendChild(document.createElement('i'));
+          probe.style.color = `var(${name})`;
+          const color = getComputedStyle(probe).color.match(/\d+/g)!.slice(0, 3).map(Number);
+          probe.remove();
+          return color;
+        }, grey);
+        assert.ok(contrast(words, ground) >= 4.5, `${grey} in ${what}: ${words} on ${ground} is ${contrast(words, ground).toFixed(2)}:1`);
+      }
     }
+    // The quiet words round it: a project's name over its sessions in the sidebar, or the line under the phone's title.
+    const quiet = page.locator(where === 'desktop' ? '.sidebar .side-label:visible' : '.session-location > bdi').first(), at = (await quiet.boundingBox())!;
+    const [under] = await readPixels(page, [{ x: at.x - (where === 'desktop' ? -2 : 3), y: at.y + at.height / 2 }]);
+    const said = await quiet.evaluate((e) => getComputedStyle(e).color);
+    // rgb(1, 2, 3), or a mix: color(srgb 0.1 0.2 0.3 / 0.5), seen on what's under it.
+    const [r, g, b, a = 1] = said.match(/[\d.]+/g)!.map(Number), scale = said.startsWith('color(') ? 255 : 1;
+    const seen = [r, g, b].map((c, i) => Math.round(c * scale * a + under[i] * (1 - a)));
+    assert.ok(contrast(seen, under) >= 4.5, `the quiet words round it: ${said} on ${under} is ${contrast(seen, under).toFixed(2)}:1`);
     // The box, with the caret in it and without.
     await chipReads('.composer .mention-chip', 'the box, typed in', 1);
     // Left by a key, as a person does: a conversation just opened takes back a caret that only went (Session.tsx claimKeyboard).
