@@ -122,7 +122,9 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   pointer moves over the lists, a finger is on them or a key is pressed in them, and 4 s
   after, each row stays where it is and only its mark changes. An answered card
   leaves at once. The pointer leaving regroups them. The keyboard's focus follows its
-  session to its new place.
+  session to its new place. What it's
+  moved to that way takes Enter or Space only after the pause a new request asks for, so one still being
+  pressed opens nothing.
 - **Searching**: from the field's first focus, or while it holds text, the
   page below it is Search's (ATT-5) and the grouping and Needs you step
   aside. **Cancel** beside the field, Escape on an empty field, or letting go
