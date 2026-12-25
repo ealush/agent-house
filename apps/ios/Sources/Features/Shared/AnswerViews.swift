@@ -143,24 +143,41 @@ struct AskWords {
         AskParts.codeSpans(words).map(\.words).joined()
     }
 
+    #if DEBUG
+    /// Each stretch of words as it was written and as it's drawn, while a test asks (it holds whose may differ).
+    @MainActor static var drawn: [(written: String, shown: String)]?
+    #endif
+
     /// `style`: the size of the words around it, which the caller sets. `film`: behind `code`, where
     /// it isn't the card's (on the filled answer). A block of code stands on lines of its own; `oneLine`:
     /// in a row that has only one, among the words. `keepsPaths`: a path stays on one line; not where the text is
     /// so large that none holds it, and it would break inside a word instead of after a slash.
-    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil, oneLine: Bool = false, keepsPaths: Bool = true) -> Text {
+    ///
+    /// `breaksWords`: a word wider than its line may break at a hyphen that isn't in it. Only for a question's own words:
+    /// never where something is run, allowed or edited, nor where the words can be selected and copied.
+    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil, oneLine: Bool = false, keepsPaths: Bool = true, breaksWords: Bool = false) -> Text {
+        // A word wider than its line breaks where its language breaks it.
+        let large = UITraitCollection.current.preferredContentSizeCategory.isAccessibilityCategory
+        var hyphens = false
         var out = AttributedString()
         var after = false
         for span in AskParts.codeSpans(words, limit: limit) {
             if !out.characters.isEmpty, span.block || after { out += AttributedString(oneLine ? " " : "\n") }
             after = span.block
             let words = oneLine ? span.words.replacingOccurrences(of: "\n", with: " ") : span.words
-            var part = AttributedString(keepsPaths ? AskParts.keepingPaths(words) : words)
+            let kept = keepsPaths ? AskParts.keepingPaths(words) : words
+            let shown = breaksWords && !span.code ? Hyphens.soft(kept, large: large) : kept
+            if shown != kept { hyphens = true }
+            #if DEBUG
+            drawn?.append((words, shown))
+            #endif
+            var part = AttributedString(shown)
             if span.code {
                 part.font = .ahMono(style)
                 part.backgroundColor = film ?? theme.codeFilm(on: place)
             }
             out += part
         }
-        return Text(out)
+        return hyphens ? Text(out).accessibilityLabel(Text(spoken(words))) : Text(out)
     }
 }

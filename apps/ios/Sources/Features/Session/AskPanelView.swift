@@ -1064,10 +1064,10 @@ struct QuestionFormView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let header = question.header {
-                                    Text(header).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted).onItsOwnSide(header)
+                                    AskWords.text(header, theme, style: .caption, breaksWords: true).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted).onItsOwnSide(header)
                                 }
                                 // The whole question, however long: it's what you're answering.
-                                ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
+                                ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout, breaksWords: true)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
                                     .fixedSize(horizontal: false, vertical: true)
                                     // The mark is for the eyes alone.
                                     .accessibilityLabel(AskWords.spoken(question.question) + (question.multiSelect ? "  Pick any." : ""))
@@ -1165,8 +1165,8 @@ struct QuestionFormView: View {
                         .modifier(AnswerMark())
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    AskWords.text(option.label, theme).onItsOwnSide(option.label)
-                    if let d = option.description { AskWords.text(d, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet)).onItsOwnSide(d) }
+                    AskWords.text(option.label, theme, breaksWords: true).onItsOwnSide(option.label)
+                    if let d = option.description { AskWords.text(d, theme, style: .footnote, breaksWords: true).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet)).onItsOwnSide(d) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: option.description != nil), alignment: .leading)
