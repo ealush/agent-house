@@ -2,8 +2,8 @@
 const EDGE = 16;
 const GAP = 8;
 
-/** What owns the bottom of a page: a banner sits above it, never over it. */
-const OWNERS = '.composer, .panel-foot, .note-foot, .fs-foot, .main .ask-panel:not(.compact)';
+/** What owns the bottom of a page: a banner sits above it, never over it. The queue's rows stand on the box. */
+const OWNERS = '.composer, .queue-tray, .panel-foot, .note-foot, .fs-foot, .main .ask-panel:not(.compact)';
 
 /** The bar a page's name settles into once its title has scrolled off (styles.css, `.page[data-title]::before`). */
 const PINNED = 45;

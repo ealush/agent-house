@@ -4,7 +4,7 @@ import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, offerResume, showError, showNotice } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showNotice, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -837,14 +837,16 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               label: 'Edit',
               icon: 'edit' as const,
               detail: 'Take it out of the queue and into the composer',
-              run: act(async () => {
+              run: () => void (async () => {
                 const before = placeOf(items, item.id);
-                await client.clearQueue(w.uid, item.id);
+                if (!(await takeQueued(client, w.uid, item.id))) return refresh();
                 if (view !== 'gui') switchView('gui');
                 requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('ah:compose', { detail: { uid: w.uid, text: item.text, before } })));
-              }, 'Back in the composer'),
+                onToast('Back in the composer');
+                refresh();
+              })().catch((e) => showError(e, "Couldn't change the queue")),
             },
-            { key: 'cancel', label: 'Cancel', icon: 'close' as const, detail: 'Drop this message', run: act(() => client.clearQueue(w.uid, item.id), 'Cancelled') },
+            { key: 'cancel', label: 'Cancel', icon: 'close' as const, detail: 'Drop this message', run: () => void removeQueued(client, canUndoDelete(features, 2), w.uid, item.id, refresh).then((said) => (said || onToast('Cancelled'), refresh()), (e) => showError(e, "Couldn't change the queue")) },
           ],
         };
       });
@@ -875,7 +877,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           <div ref={setQueueSlot} />
           {w.queued > 0 && <button className="btn ghost small danger queue-clear-all" onClick={() => runCommand('clear-queue')}>Cancel all queued</button>}
         </div>
-      ) : <QueuePanel client={client} uid={w.uid} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} />
+      ) : <QueuePanel client={client} uid={w.uid} undoes={canUndoDelete(features, 2)} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} />
     ) : p === 'snapshots' ? (
       <SnapshotsPanel client={client} w={w} onChange={refresh} />
     ) : p === 'preview' ? (
