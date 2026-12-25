@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { appendFile, mkdir, mkdtemp, rename, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Prisma } from '../generated/prisma/client.ts';
 import { ensureMigrated, getDb } from './db.ts';
 import { SearchIndexer, buildFtsMatch, combineResponses, entryText, tokenizeQuery, type SearchHit, type TranscriptSource } from './search.ts';
 
@@ -442,8 +443,8 @@ function failingAt(db: Awaited<ReturnType<typeof freshDb>>['db'], nth: number) {
       const real = Reflect.get(target, name);
       if (typeof real !== 'function') return real;
       if (name !== '$executeRaw') return real.bind(target);
-      return (strings: TemplateStringsArray, ...values: unknown[]) => {
-        if (/transcript_fts/.test(strings[0]!) && ++n >= nth) throw new Error('ah stopped here');
+      return (strings: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+        if (/transcript_fts/.test('sql' in strings ? strings.sql : strings[0]!) && ++n >= nth) throw new Error('ah stopped here');
         return (real as Function).call(target, strings, ...values);
       };
     },
@@ -731,10 +732,10 @@ test('a small new conversation doesn’t make a search say that something is mis
     get(target, name) {
       const real = Reflect.get(target, name);
       if (typeof real !== 'function') return real;
-      if (name !== '$executeRaw') return real.bind(target);
-      return async (q: TemplateStringsArray, ...values: unknown[]) => {
-        if (/INSERT INTO transcript_fts/.test(q.join('?'))) said.push((await ix.search({ q: 'walnut' })).building);
-        return (real as Function).call(target, q, ...values);
+      if (name !== '$transaction') return real.bind(target);
+      return async (...round: unknown[]) => {
+        said.push((await ix.search({ q: 'walnut' })).building);
+        return (real as Function).apply(target, round);
       };
     },
   });
@@ -745,5 +746,6 @@ test('a small new conversation doesn’t make a search say that something is mis
   said.length = 0;
   await add('large', 1600); // some 10 MB
   await ix.refresh();
-  assert.ok(said.length > 1 && said.every(Boolean), 'a large one says so all along');
+  assert.deepEqual(said, [true], 'a large one says so until its last part is in');
+  assert.equal((await ix.search({ q: 'walnut' })).building, false);
 });

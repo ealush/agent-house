@@ -13,6 +13,7 @@ import { hostName } from './host.ts';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.ts';
 import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
 import { storeVersion } from './feed/storeVersion.ts';
+import { SearchRound } from './searchRound.ts';
 import { IndexedRows, between, letOthersIn } from './searchRows.ts';
 import type { Entry } from './feed/schema.ts';
 
@@ -215,6 +216,12 @@ function normalizeSourceRow(row: Record<string, unknown>): SourceRow {
   };
 }
 
+const sourceWrite = (row: SourceRow) => Prisma.sql`
+  INSERT INTO SearchSource (source, kind, ref, sig, last_key, entries, indexed_at)
+  VALUES (${row.source}, ${row.kind}, ${row.ref}, ${row.sig}, ${row.last_key}, ${row.entries}, ${Date.now()})
+  ON CONFLICT(source) DO UPDATE SET kind = excluded.kind, ref = excluded.ref, sig = excluded.sig,
+    last_key = excluded.last_key, entries = excluded.entries, indexed_at = excluded.indexed_at`;
+
 export class SearchIndexer {
   private db: PrismaClient;
   private listTranscripts: () => Promise<TranscriptSource[]>;
@@ -228,6 +235,7 @@ export class SearchIndexer {
    */
   private asRead = new Map<string, { version: string; sig: string }>();
   private rows: IndexedRows;
+  private round: SearchRound;
   building = false;
   /** What search can't find whole just now: conversations being made again, or everything (a first build, a rebuild). */
   private partly = { all: false, sources: new Set<string>() };
@@ -246,6 +254,7 @@ export class SearchIndexer {
   constructor(db: PrismaClient, listTranscripts: () => Promise<TranscriptSource[]>, now: () => number = Date.now) {
     this.db = db;
     this.rows = new IndexedRows(db);
+    this.round = new SearchRound(db);
     this.listTranscripts = listTranscripts;
     this.now = now;
   }
@@ -333,6 +342,7 @@ export class SearchIndexer {
         const sources = await this.listTranscripts();
         this.sourcesKnown = sources.length + 1; // transcripts + the chat store
         for (const src of sources) await this.indexTranscript(src, force).catch((err) => console.error(`search index ${src.file}:`, err));
+        await this.round.write();
         await this.pruneTranscripts(sources);
         await this.indexChats(force).catch((err) => console.error('search index chats:', err));
         this.lastBuiltAt = Date.now();
@@ -355,12 +365,7 @@ export class SearchIndexer {
   }
 
   private async saveSource(row: SourceRow): Promise<void> {
-    await this.db.$executeRawUnsafe(
-      `INSERT INTO SearchSource (source, kind, ref, sig, last_key, entries, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(source) DO UPDATE SET kind = excluded.kind, ref = excluded.ref, sig = excluded.sig,
-         last_key = excluded.last_key, entries = excluded.entries, indexed_at = excluded.indexed_at`,
-      row.source, row.kind, row.ref, row.sig, row.last_key, row.entries, Date.now(),
-    );
+    await this.db.$executeRaw(sourceWrite(row));
   }
 
   private async indexTranscript(src: TranscriptSource, force: boolean): Promise<void> {
@@ -371,6 +376,7 @@ export class SearchIndexer {
     if (!parse) return;
     const s = await stat(src.file).catch(() => null);
     if (!s) return;
+    if (this.round.waits(`t:${src.file}`)) await this.round.write();
     const meta = createHash('sha256').update(JSON.stringify([TEXT_VERSION, src.ref, src.uid, src.title, src.cwd, src.model])).digest('hex');
     // ino:size:mtime:meta, then the byte offset the last pass read up to.
     const sig = `${s.ino}:${s.size}:${Math.floor(s.mtimeMs)}:${meta}`;
@@ -395,16 +401,13 @@ export class SearchIndexer {
     // Clean stale rows (a start-over) or an uncommitted tail left by a failed or interrupted
     // pass; an append after a pass that finished here has none.
     if (!fromSeq) await this.startOver(key, src, prev, s.size > LONG);
-    else if (!this.clean.has(key)) await this.rows.remove(src.ref, fromSeq);
+    else if (!this.clean.has(key)) await this.remove(src.ref, fromSeq);
     this.clean.delete(key);
 
     let lastSeq = fromSeq;
     const rows = this.writer(src);
     if (!s.size) {
-      await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:0`, last_key: 0, entries: 0 });
-      this.clean.add(key);
-      this.partly.sources.delete(key);
-      return;
+      return rows.finish({ source: key, sig: `${sig}:0`, last_key: 0, entries: 0 }, () => this.clean.add(key));
     }
     let lineNo = fromByte ? fromSeq : 0;
     const consume = async (line: string) => {
@@ -437,14 +440,12 @@ export class SearchIndexer {
     } finally {
       stream.destroy();
     }
-    await rows.flush();
-    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept + rows.written() });
-    this.clean.add(key);
-    this.partly.sources.delete(key);
+    await rows.finish({ source: key, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept }, () => this.clean.add(key));
   }
 
   private async indexDocument(src: TranscriptSource, load: (file: string) => Promise<Entry[] | null>, force: boolean): Promise<void> {
     const key = `t:${src.file}`;
+    if (this.round.waits(key)) await this.round.write();
     const prev = await this.sourceRow(key);
     // Asked before it's read: a change from here on makes it another version, and it's read again.
     const stands = await storeVersion(src.file, src.adapter, this.now());
@@ -460,10 +461,7 @@ export class SearchIndexer {
     await this.startOver(key, src, prev, entries.length > LONG_ENTRIES);
     const rows = this.writer(src);
     for (const e of entries) await rows.add(e);
-    await rows.flush();
-    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig, last_key: entries.at(-1)?.seq ?? 0, entries: rows.written() });
-    this.partly.sources.delete(key);
-    read();
+    await rows.finish({ source: key, sig, last_key: entries.at(-1)?.seq ?? 0, entries: 0 }, read);
   }
 
   /**
@@ -476,10 +474,16 @@ export class SearchIndexer {
     const unfinished = (ref: string) => this.saveSource({ source: key, kind: 'transcript', ref, sig: '', last_key: 0, entries: 0 });
     if (prev) await unfinished(prev.ref);
     if (prev && prev.ref !== src.ref) {
-      await this.rows.remove(prev.ref);
+      await this.remove(prev.ref);
       await unfinished(src.ref);
     }
-    await this.rows.remove(src.ref);
+    await this.remove(src.ref);
+  }
+
+  /** What waits goes in first: it may be of the same conversation, and rows put in after a removal can get the numbers of the removed ones. */
+  private async remove(ref: string, after?: number): Promise<void> {
+    await this.round.write();
+    await this.rows.remove(ref, after);
   }
 
   /** Puts a conversation's entries in, some at a time, with room for others between. */
@@ -488,14 +492,26 @@ export class SearchIndexer {
     let length = 0;
     let seq = 0;
     let written = 0;
-    const flush = async () => {
-      if (!batch.length) return;
+    const insert = async () => {
       await this.rows.writing(src.ref, seq);
-      await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(batch)}`;
+      return Prisma.sql`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(batch)}`;
+    };
+    const flush = async () => {
+      await this.db.$executeRaw(await insert());
       written += batch.length;
       batch = [];
       length = 0;
       await letOthersIn();
+    };
+    /** The last of the rows, and how far it was read (`entries`: those from before), wait for the end of the pass and go in together. */
+    const finish = async (row: Omit<SourceRow, 'kind' | 'ref'>, done: () => void) => {
+      const writes = batch.length ? [await insert()] : [];
+      writes.push(sourceWrite({ ...row, kind: 'transcript', ref: src.ref, entries: row.entries + written + batch.length }));
+      const isIn = () => {
+        this.partly.sources.delete(row.source);
+        done();
+      };
+      await this.round.add({ key: row.source, writes, length, written: isIn });
     };
     const add = async (e: Entry) => {
       const text = entryText(e);
@@ -505,7 +521,7 @@ export class SearchIndexer {
       seq = Math.max(seq, e.seq);
       if (batch.length >= BATCH || length >= BATCH_TEXT) await flush();
     };
-    return { add, flush, written: () => written };
+    return { add, finish };
   }
 
   /** Transcripts that vanished from discovery lose their rows and fingerprint. */
@@ -520,7 +536,7 @@ export class SearchIndexer {
     ).map(normalizeSourceRow);
     for (const row of rows) {
       if (keep.has(row.source)) continue;
-      if (!refs.has(row.ref)) await this.rows.remove(row.ref);
+      if (!refs.has(row.ref)) await this.remove(row.ref);
       await this.db.$executeRawUnsafe(`DELETE FROM SearchSource WHERE source = ?`, row.source);
       this.asRead.delete(row.source);
     }
