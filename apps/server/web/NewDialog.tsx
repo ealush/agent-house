@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, onHost, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
-import { attachedSpaceFor, spaceToSend } from './spaces.ts';
+import { attachedSpaceFor, spaceToSend, type HostSpaces } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
@@ -50,6 +50,8 @@ type Props = {
   initialSupervision?: Supervision | null;
   /** Optional Space context (chiefs available in this Space for default supervision). */
   spaceContext?: { name: string; host: string; chiefs: Win[] } | null;
+  /** Each host's Spaces as the page has them already: what's drawn first is right, before they're asked for again. */
+  spaces?: HostSpaces[];
   onClose: () => void;
   onCreated: (host: string, id: string, uid: string) => void;
   /** Queue flash for that first message. */
@@ -186,6 +188,9 @@ export function newestProject(windows: Array<{ activity: number; projectPath?: s
 /** A folder as typed or listed, without its trailing slashes, for comparing two of them. */
 const trimmedPath = (p: string) => p.trim().replace(/\/+$/, '');
 
+/** Whether each folder asked about here is a repository a worktree can be made of, by host, machine and path: drawn at once the next time. */
+const trees = new Map<string, boolean>();
+
 /** How many agents get a button of their own; the rest wait in the menu beside them. */
 const FRONT = 3;
 const USE_KEY = 'ah.agentUse';
@@ -210,7 +215,7 @@ function countLaunch(id: string) {
 }
 
 
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, initialSupervision = null, spaceContext = null, spaces = [], onClose, onCreated, onSent }: Props) {
   const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
@@ -318,14 +323,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     setHubFolder(null);
     setCwd(next);
   }
-  const [selectedSpace, setSelectedSpaceRaw] = useState<string>(() => spaceContext?.name ?? '');
   // Until the Space is picked here, it follows the folder (spaces 3: the Space its project is attached to).
   const [spaceTouched, setSpaceTouched] = useState(!!spaceContext);
-  const [spaceList, setSpaceList] = useState<SpaceView[]>([]);
+  const [spaceList, setSpaceList] = useState<SpaceView[]>(() => spaces.find((l) => l.host === host)?.list.spaces ?? []);
   const virtualSpaces = spaceList.filter((s) => s.kind === 'space').map((s) => s.name);
   const supportsSpaces2 = (state.features?.spaces ?? 0) >= 2;
   // spaces 3: a Space is only one made by hand, and a folder's project may be attached to one.
   const spaced = (state.features?.spaces ?? 0) >= 3;
+  const [selectedSpace, setSelectedSpaceRaw] = useState<string>(() => spaceContext?.name ?? ((spaced && attachedSpaceFor(spaceList, cwd, state.home)) || ''));
   useEffect(() => {
     if (!supportsSpaces2) {
       setSpaceList([]);
@@ -429,6 +434,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [projects, setProjects] = useState<string[]>([]);
   // What the typed path is, for the host it was asked of; `root` is where new projects go.
   const [place, setPlace] = useState<{ host: string; cwd: string; state: DirState; git?: boolean; hasHead?: boolean } | null>(null);
+  // The folder it couldn't say anything of.
+  const [unsaid, setUnsaid] = useState<string | null>(null);
   const [root, setRoot] = useState<string | null>(null);
   const [gitInit, setGitInit] = useState(() => localStorage.getItem('ah.newGit') !== '0');
   const [outside, setOutside] = useState(false);
@@ -489,12 +496,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         .then((d) => {
           if (!live) return;
           setOutside(false);
+          trees.set(`${where}|${path}`, !!d.git && d.hasHead !== false);
           setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
           setRoot(d.root);
         })
         .catch((e) => {
           if (!live) return;
           setPlace(null); // an older peer can't say
+          setUnsaid(`${where}|${path}`);
           setOutside((e as { code?: string } | null)?.code === 'outside_roots');
         });
     const t = setTimeout(check, place ? 150 : 0);
@@ -555,7 +564,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const worktree = worktreeTouched ?? supportsCheckouts;
   // The main checkout is shared: say who's already writing in it before adding another.
   const here = trimmedPath(path);
-  const writersHere = state.windows.filter((w) => w.agent && w.agent !== 'shell' && (w.runsOn?.id ?? '') === machine && trimmedPath(w.cwd) === here).length;
+  const itsWindows = state.windows.filter((w) => (w.runsOn?.id ?? '') === machine);
+  const writersHere = itsWindows.filter((w) => w.agent && w.agent !== 'shell' && trimmedPath(w.cwd) === here).length;
+  // Whether a worktree can be made of it: the host's answer, the last one while the next is on its way. Before its first:
+  // what it said the last time, or a session at work on a branch there; else nobody knows yet.
+  const isRepo = place?.host === where ? !!place.git && place.hasHead !== false : unsaid === `${where}|${path}` ? false : (trees.get(`${where}|${path}`) ?? (itsWindows.some((w) => w.branch && trimmedPath(w.projectPath) === here) || undefined));
   const isNew = shown === 'new';
   const trimmed = path.trim().replace(/\/+$/, '');
   const newName = trimmed.slice(trimmed.lastIndexOf('/') + 1);
@@ -812,7 +825,17 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       ]
     : [];
   // A worktree is a repository's: a Checkouts host says which folders are one (the last answer, while the next is on its way).
-  const offersTree = !isNew && !resume && (supportsCheckouts ? !isShell && place?.host === where && !!place.git && place.hasHead !== false : true);
+  const offersTree = !isNew && !resume && (supportsCheckouts ? !isShell && isRepo === true : true);
+  // Not known yet: its room is held, unseen, so nothing under the settings moves when it's known. At the row's end once it's no,
+  // until you choose another folder or machine. Known from the start, none is.
+  const wondered = useRef(false);
+  if (isRepo === undefined) wondered.current = true;
+  const holdsTree = supportsCheckouts && !isShell && !isNew && !resume && (isRepo === undefined || (!isRepo && wondered.current && !touched.current));
+  const heldTree = holdsTree && (
+    <span className="ns-set held" aria-hidden="true">
+      <span className="ns-set-name">Worktree</span> <span className="ns-set-value">{worktree ? 'Own' : 'Shared'}</span>
+    </span>
+  );
   const switches: { name: string; value: string; own: boolean; title: string; flip: () => void }[] = preset
     ? [
         ...(offersTree ? [{ name: 'Worktree', value: worktree ? 'Own' : 'Shared', own: worktree !== supportsCheckouts, title: worktree ? 'Works on its own branch, in its own checkout' : 'Works in the main checkout', flip: () => setWorktree(!worktree) }] : []),
@@ -933,6 +956,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           <span className="ns-set-name">{o.name}</span> <span className="ns-set-value">{o.danger ? '⚠ ' : ''}{o.value}</span>
         </button>
       ))}
+      {isRepo === undefined && heldTree}
       {switches.map((o) => (
         <button key={o.name} type="button" className={`ns-set ${o.own ? 'own' : ''}`} title={o.title} onClick={o.flip}>
           <span className="ns-set-name">{o.name}</span> <span className="ns-set-value">{o.value}</span>
@@ -942,6 +966,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         <span className="ns-set-name">{own.length ? 'More' : isShell ? 'Name, tmux' : 'Name, arguments'}</span>
         {own.length > 0 && <> <span className="ns-set-value">{own.join(', ')}</span></>}
       </button>
+      {isRepo === false && heldTree}
     </div>
   );
   const optionsSheet = page && createPortal(

@@ -15418,6 +15418,10 @@ select.space-select {
   padding: 0 12px;
   font-size: var(--type-14);
 }
+/* One that may yet come (NewDialog.tsx, heldTree): its room, and nothing to see. */
+.ns-set.held {
+  visibility: hidden;
+}
 .ns-set-name {
   color: var(--muted);
 }

@@ -815,6 +815,43 @@ test('New session: who, where, how and the box share one edge within 720 px; sta
   await ctx.close();
 });
 
+test('New session: what the host says of the folder and its Spaces after the page is drawn moves nothing', { skip, timeout: 90_000 }, async () => {
+  // With a Space on the host the settings take a second line once "Worktree" is among them.
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: 'Second line', projects: [] } })).status, 201);
+  const repo = join(scratch, 'lone-repo'), plain = join(scratch, 'plain-folder');
+  mkdirSync(plain);
+  execFileSync('git', ['-c', 'init.defaultBranch=main', 'init', '-q', repo]);
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'one']);
+  // Where a session works already, a repository nothing here has worked in, and a folder that is none.
+  for (const { folder, tree } of [{ folder: null, tree: true }, { folder: repo, tree: true }, { folder: plain, tree: false }]) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    if (folder) await ctx.addInitScript(([host, folder]) => localStorage.setItem(`ah.lastCwd.${host}`, folder), [(await http(ah, 'GET', '/api/state')).json().hostname, folder] as const);
+    const { page, errors } = await open(ctx);
+    await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    let asked = 0;
+    for (const what of ['**/api/dir?*', '**/api/spaces']) await page.route(what, async (route) => (asked++, await held, route.continue()));
+    await page.keyboard.press('Control+Shift+Enter');
+    await page.locator('#ns-prompt').waitFor();
+    if (folder) assert.equal(await page.locator('.ns-place-name').first().innerText(), folder.split('/').pop());
+    await until(() => asked >= 2, 10_000, 'both asked');
+    const box = () => page.locator('.ns-prompt').evaluate((el) => el.getBoundingClientRect().top);
+    const drawn = await box();
+    const said = Promise.all([page.waitForResponse('**/api/dir?*'), page.waitForResponse('**/api/spaces')]);
+    answer();
+    await said;
+    await still(page);
+    const setting = page.locator('.ns-settings').getByRole('button', { name: /^Worktree/ });
+    if (tree) await setting.waitFor();
+    else assert.equal(await setting.count(), 0, 'no worktree of a folder that is no repository');
+    assert.equal(await box(), drawn, `${folder ?? 'where a session works'}: the box stays`);
+    if (tree) assert.ok((await page.locator('.ns-settings').evaluate((el) => el.getBoundingClientRect().height)) > 40, 'two lines, so it could have moved');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test("phone: New session's words, past a line, take the box's whole width over its buttons", { skip, timeout: 60_000 }, async () => {
   const ctx = await phone();
   const { page, errors } = await open(ctx);
