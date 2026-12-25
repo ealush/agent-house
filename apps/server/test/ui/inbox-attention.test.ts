@@ -106,6 +106,9 @@ const until = async (is: () => boolean, why: string) => {
   for (const end = Date.now() + 8000; !is(); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, why);
 };
 
+/** The row of the session called just that. `hasText: 'C'` also takes one from "Dec 24", as any row says once its day is over. */
+const named = (p: Page, rows: string, name: string) => p.locator(rows).filter({ has: p.getByText(name, { exact: true }) });
+
 test('the Inbox leads with what matters, keeps the rest closed, and holds still while you use it', { skip: !executablePath && 'no Chromium', timeout: 120_000 }, async (t) => {
   const dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : mkdtempSync(join(tmpdir(), 'ah-inbox-'));
   if (!process.env.AH_UI_DIST) {
@@ -191,7 +194,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
 
     // A closed one between two open ones: as far from the card over it as from the one under it, and no hairline along a card.
     const rows = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting', D: 'waiting' });
-    await rows.page.locator('.need-line', { hasText: 'C' }).click();
+    await named(rows.page, '.need-line', 'C').click();
     await rows.page.waitForFunction(() => document.querySelectorAll('.need-open').length === 2);
     await rows.page.waitForTimeout(500);
     const [over, row, under] = await Promise.all([rows.page.locator('.need-open').first(), rows.page.locator('.need-line').first(), rows.page.locator('.need-open').last()].map(async (l) => (await l.boundingBox())!));
@@ -293,7 +296,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       assert.equal(await page.locator(size.width > 500 ? '.nav-item .count' : '.tabbar .badge').first().innerText(), '3');
       assert.match(await page.title(), /^\(3\) /);
       // Opened in place, with the keyboard in it; the first stays open.
-      await lines.filter({ hasText: 'C' }).focus();
+      await named(page, '.need-line', 'C').focus();
       await page.keyboard.press('Enter');
       await page.locator('.card-needs').filter({ has: page.locator('.card-title', { hasText: /^C$/ }) }).waitFor();
       assert.equal(await page.evaluate(() => document.activeElement?.closest('.card-needs')?.querySelector('.card-title')?.textContent), 'C');
@@ -461,7 +464,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       // This stand-in host has no conversation to show.
       await page.route('**/api/sessions/**', (route) => route.fulfill({ status: 404, json: { error: 'none here' } }));
       const box = (await page.locator('.need-open .ask-option').first().boundingBox())!;
-      await page.locator('main .row', { hasText: 'B' }).first().tap();
+      await named(page, 'main .row', 'B').first().tap();
       const back = page.locator('.session-head').getByRole('button', { name: 'Back' });
       await back.waitFor();
       await page.waitForTimeout(500);
@@ -626,7 +629,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
 
     // One that comes up over the rows takes no click at first: it could be meant for one of them.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'busy' }));
-    await page.locator('main .rows .row', { hasText: 'A' }).waitFor();
+    await named(page, 'main .rows .row', 'A').waitFor();
     const first = await page.evaluate(async (s) => {
       (window as unknown as { push: (s: unknown) => void }).push(s);
       while (!document.querySelector('.need-open')) await new Promise(requestAnimationFrame);
@@ -819,7 +822,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
   await t.test('the highlight stays on the session on screen when the sidebar puts it in another place', async () => {
     const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'waiting', C: 'idle' });
     const on = page.locator('.side-session.on');
-    await page.locator('.side-session', { hasText: 'B' }).first().click();
+    await named(page, '.side-session', 'B').first().click();
     await on.waitFor();
     // How far the highlight is from its row, once nothing in the sidebar moves any more.
     const off = async () => {
