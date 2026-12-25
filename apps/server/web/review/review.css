@@ -396,7 +396,7 @@
   margin: 0;
   font-size: var(--type-18);
   font-weight: 600;
-  line-height: 22px;
+  line-height: calc(22rem / 14);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -594,7 +594,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  line-height: 18px;
+  line-height: calc(18rem / 14);
   font-size: var(--type-14);
 }
 
@@ -739,6 +739,13 @@
   flex: 1;
   min-width: 0;
 }
+/* On a phone the button goes under the words once large text leaves them no width of their own. */
+.narrow .up-next {
+  flex-wrap: wrap;
+}
+.narrow .up-next .grow {
+  flex-basis: 11rem;
+}
 /* On a wide page the button is by the words it answers, not across the pane from them. */
 .app:not(.narrow) .up-next .grow {
   flex: 0 1 auto;
@@ -831,7 +838,7 @@
   top: 0;
   right: 0;
   min-width: 16px;
-  height: 16px;
+  min-height: 16px;
   padding: 0 4px;
   border-radius: var(--radius-full);
 }
@@ -1238,7 +1245,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  height: 18px;
+  min-height: 18px;
   overflow: hidden;
   white-space: nowrap;
   font-size: var(--type-12);
@@ -1271,7 +1278,7 @@
 .layer:not(.phone) .layer-title h2 {
   font-size: var(--type-16);
   font-weight: 600;
-  line-height: 20px;
+  line-height: calc(20rem / 14);
 }
 
 .crumb-link {
@@ -1731,7 +1738,7 @@
 .layer.phone .layer-title h2 {
   display: -webkit-box;
   font-size: var(--type-17);
-  line-height: 22px;
+  line-height: calc(22rem / 14);
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -3068,7 +3075,7 @@ button.findings-label {
   -webkit-line-clamp: 2;
   overflow: hidden;
   font-size: var(--type-14);
-  line-height: 20px;
+  line-height: calc(20rem / 14);
 }
 
 /* The first of a step says which step; the rest of a run that merges as one say nothing. */
@@ -3086,7 +3093,7 @@ button.findings-label {
   flex-wrap: wrap;
   gap: 0 8px;
   font-size: var(--type-12);
-  line-height: 16px;
+  line-height: calc(16rem / 14);
   color: var(--muted);
 }
 
@@ -3372,13 +3379,13 @@ button.findings-label {
   top: 2px;
   right: 2px;
   min-width: 16px;
-  height: 16px;
+  min-height: 16px;
   padding: 0 4px;
   border-radius: var(--radius-full);
   background: var(--accent-strong);
   color: var(--accent-ink);
   font-size: var(--type-12);
-  line-height: 16px;
+  line-height: calc(16rem / 14);
   font-weight: 600;
 }
 
@@ -3762,8 +3769,8 @@ button.findings-label {
 
 /* The author's initial: the page loads no images from other hosts. */
 .ctx-meta .avatar {
-  width: 22px;
-  height: 22px;
+  width: calc(22rem / 14);
+  height: calc(22rem / 14);
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -3960,7 +3967,7 @@ button.findings-label {
 .layer-tools.diff-bar {
   flex-wrap: nowrap;
   gap: 8px;
-  height: 36px;
+  min-height: 36px;
   margin: 0 -16px;
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
@@ -4859,7 +4866,7 @@ button.findings-label {
   grid-template-columns: 20px minmax(0, 1fr);
   gap: 12px;
   font-size: var(--type-14);
-  line-height: 20px;
+  line-height: calc(20rem / 14);
   cursor: pointer;
 }
 

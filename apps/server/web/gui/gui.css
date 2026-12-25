@@ -558,7 +558,7 @@
   font-size: var(--type-12);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
+  line-height: calc(18rem / 14);
 }
 
 .gui .pic-pile:focus-visible {
@@ -629,7 +629,7 @@
 .gui .msg-meta {
   position: absolute;
   top: 100%;
-  height: 24px;
+  height: calc(24rem / 14);
 }
 
 .gui .msg-foot:not(.turn-footer) {
@@ -678,7 +678,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: calc(28rem / 14);
   margin: -4px 0;
   padding: 0 8px;
   border: 0;
@@ -1124,7 +1124,7 @@
   padding: 0;
   border: 0;
   font-size: var(--type-16);
-  line-height: 22px;
+  line-height: calc(22rem / 14);
   overflow-wrap: anywhere;
 }
 
@@ -1353,7 +1353,7 @@
 .gui .tool-thought .md {
   color: var(--muted);
   font-size: var(--type-13);
-  line-height: 20px;
+  line-height: calc(20rem / 14);
 }
 
 /* How long a step took, in its line once it's open. */
@@ -1605,7 +1605,6 @@
 }
 
 .gui .widget-actions .btn {
-  height: 28px;
   min-height: 28px;
   padding-inline: 10px;
   border-radius: var(--corner-button);
@@ -1613,7 +1612,6 @@
 
 :root[data-touch] .gui .widget-actions .btn {
   position: relative;
-  height: 36px;
   min-height: 36px;
   padding-inline: 16px;
   border-radius: var(--radius-full);
@@ -1889,7 +1887,7 @@
   justify-content: center;
   gap: 6px;
   min-width: 32px;
-  height: 32px;
+  min-height: 32px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-full);
@@ -1907,7 +1905,7 @@
 
 :root[data-touch] .gui .gui-latest {
   min-width: 44px;
-  height: 44px;
+  min-height: 44px;
 }
 
 .gui .gui-latest:is(.ask, .unseen) {
@@ -2126,7 +2124,7 @@
   /* A phone reads a conversation at its body size, near the 17px you type it at: 14px
      shrank your own message once it was sent. Tool rows, code and times keep theirs. */
   font-size: var(--type-17);
-  line-height: 25px;
+  line-height: calc(25rem / 14);
 }
 
 .narrow .gui .gui-feed .md {
@@ -2485,7 +2483,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
   border-radius: var(--radius-full);
@@ -2593,7 +2591,7 @@
   display: grid;
   place-items: center;
   width: 40px;
-  height: 36px;
+  min-height: 36px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
@@ -2696,7 +2694,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 20px;
+  height: calc(20rem / 14);
   /* 8 under what it ends. */
   margin-top: -4px;
   color: var(--faint);

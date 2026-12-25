@@ -122,8 +122,10 @@ function SettingsList({ sections }: { sections: ReturnType<typeof sectionsOf> })
                   <span className="ios-tile" style={{ background: TILE[s.id] }}>
                     <Icon name={s.icon} size={16} />
                   </span>
-                  <span className="ios-label">{s.label}</span>
-                  {s.id === 'appearance' && <span className="ios-value">{themeInUse(theme).name}</span>}
+                  <span className="ios-words">
+                    <span className="ios-label">{s.label}</span>
+                    {s.id === 'appearance' && <span className="ios-value">{themeInUse(theme).name}</span>}
+                  </span>
                   <span className="ios-chevron" aria-hidden>
                     <Icon name="back" size={16} />
                   </span>
