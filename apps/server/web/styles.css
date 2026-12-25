@@ -12486,8 +12486,7 @@ a:active {
     min-height: 44px;
   }
 
-  /* Small chips and segments keep their look; the target reaches past them to 44. */
-  .seg button,
+  /* Small chips keep their look; the target reaches past them to 44. */
   .sugg {
     position: relative;
   }
@@ -12498,7 +12497,6 @@ a:active {
     font-size: var(--type-13);
   }
 
-  .seg button::after,
   .sugg::after {
     content: '';
     position: absolute;
@@ -14034,6 +14032,7 @@ label:has(> input[type='checkbox'][switch]) {
   .view-tabs button,
   .session-line .name,
   .code-copy,
+  .code-run,
   .notices-clear,
   .quiet-toggle,
   .ask-raw > summary,
@@ -14065,6 +14064,7 @@ label:has(> input[type='checkbox'][switch]) {
   .view-tabs button,
   .session-line .name,
   .code-copy,
+  .code-run,
   .notices-clear,
   .quiet-toggle,
   .ask-raw > summary,
@@ -14092,17 +14092,25 @@ label:has(> input[type='checkbox'][switch]) {
 :root[data-touch] :is(.tool:has(+ .tool) > .tool-head, .app:not(.narrow) .session-line .name)::after {
   inset-block-end: 0;
 }
-:root[data-touch] :is(.tool + .tool > .tool-head, .session-pills .pill, .queue-more > .btn, .ctx-line)::after {
+:root[data-touch] :is(.tool + .tool > .tool-head, .session-meta .pill, .queue-more > .btn, .ctx-line)::after {
   inset-block-start: 0;
 }
-:root[data-touch] :is(.session-pills .pill, .queue-more > .btn)::after {
+:root[data-touch] :is(.session-meta .pill, .queue-more > .btn)::after {
   inset-block-end: min(0px, calc(100% - var(--hit)));
 }
 :root[data-touch] .app:not(.narrow) .queue-steer::after {
   inset-block: -3px;
 }
+/* A queued message's buttons share the 6 px between them. */
+:root[data-touch] .queue-acts > .icon-btn::after {
+  inset-inline-start: -3px;
+}
+:root[data-touch] .queue-acts > .icon-btn:not(:last-child)::after {
+  inset-inline-end: -3px;
+}
+/* The rows under it reach up over its foot. */
 :root[data-touch] .quiet-toggle {
-  z-index: 1;
+  z-index: 2;
 }
 /* The last button of a row that clips: the room is at its start. */
 :root[data-touch] :is(.list-row-more, .job-acts > :last-child .icon-btn, .job-acts > .icon-btn:last-child)::after {

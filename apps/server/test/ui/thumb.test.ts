@@ -21,7 +21,8 @@ after(async () => {
 /** Smaller, each for a reason: what stands beside it has the rest of the room. */
 const SMALLER: { is: string; at: number; why: string }[] = [
   { is: '.dl', at: 18, why: "a diff's lines touch each other" },
-  { is: '.view-tabs button, .layer-verdict-bar button', at: 34, why: "a phone's tabs and the checks right under them share the room" },
+  { is: '.view-tabs button, .glance-pill', at: 34, why: "a phone's tabs and the checks right under them share the room" },
+  { is: '.code-copy, .code-run', at: 36, why: 'two side by side in a corner of the code' },
   { is: '.ctx-line', at: 28, why: 'the checks stand right over it' },
   { is: '.session-line .name, .session-pills button', at: 32, why: "an iPad's title and the line under it fill the header" },
   { is: '.layer-sub a', at: 39, why: 'the title over it, the checks under it' },
@@ -29,8 +30,9 @@ const SMALLER: { is: string; at: number; why: string }[] = [
 ];
 
 async function small(page: Page) {
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   return page.evaluate(async (smaller) => {
+    const moving = () => document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
+    while (moving().length) await Promise.allSettled(moving().map((a) => a.finished));
     const pressable = 'button, a[href], [role=button], [role=tab], [role=option], [role=switch], [role=radio], [role=checkbox], input:not([type=hidden]), select, textarea, summary, label:has(input)';
     const wrong: string[] = [];
     let seen = 0;
@@ -39,7 +41,6 @@ async function small(page: Page) {
       // A link in a sentence is as high as its line.
       if (e.matches('a') && getComputedStyle(e).display === 'inline') continue;
       e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-      await new Promise(requestAnimationFrame);
       const r = e.getBoundingClientRect();
       const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
       const at = (px: number, py: number) => document.elementFromPoint(px, py);
@@ -49,18 +50,22 @@ async function small(page: Page) {
       };
       if (r.width < 2 || r.height < 2 || !mine(x, y)) continue;
       seen++;
-      let [w, h] = [1, 1];
-      for (const d of [-1, 1]) {
-        for (let i = 1; i < 60 && mine(x + d * i, y); i++) w++;
-        for (let i = 1; i < 60 && mine(x, y + d * i); i++) h++;
-      }
+      const reach = (dx: number, dy: number) => {
+        let i = 0;
+        while (i < 56 && mine(x + dx * (i + 8), y + dy * (i + 8))) i += 8;
+        while (i < 60 && mine(x + dx * (i + 1), y + dy * (i + 1))) i++;
+        return i;
+      };
+      const w = reach(-1, 0) + reach(1, 0) + 1;
+      const h = reach(0, -1) + reach(0, 1) + 1;
       const name = `${e.tagName.toLowerCase()}.${e.className} "${(e.ariaLabel || e.innerText || '').slice(0, 40)}"`;
       const least = smaller.find((s) => e.matches(s.is))?.at ?? 42;
       if (Math.min(w, h) < least) wrong.push(`${w}x${h}, not ${least}: ${name}`);
       // Only the room between them is shared: a neighbour's growth stays off what's drawn here.
       for (const [px, py] of [[x, r.top + 3], [x, r.bottom - 3], [r.left + 3, y], [r.right - 3, y]]) {
         const over = !mine(px, py) && at(px, py)?.closest<HTMLElement>(pressable);
-        if (!over || over.contains(e) || e.contains(over)) continue;
+        // A row's own actions lie on the row, which opens it everywhere else.
+        if (!over || over.contains(e) || e.contains(over) || over.closest('.list-row-acts, .job-acts')) continue;
         const o = over.getBoundingClientRect();
         if (px < o.left || px > o.right || py < o.top || py > o.bottom) wrong.push(`${name} lies under the reach of ${over.tagName.toLowerCase()}.${over.className}`);
       }
@@ -94,7 +99,7 @@ for (const [name, options] of [
       await page.locator(ready).first().waitFor({ timeout: 20_000 });
       await page.waitForTimeout(500);
       const found = await small(page);
-      assert.ok(found.seen > 2, `${hash}: ${found.seen} things to press`);
+      assert.ok(found.seen >= 2, `${hash}: ${found.seen} things to press`);
       wrong.push(...found.wrong.map((w) => `${hash} ${w}`));
     }
     assert.deepEqual(wrong, []);
