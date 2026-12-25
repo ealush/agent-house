@@ -18,7 +18,7 @@ import { ReadFailed } from './ReadFailed.tsx';
 import { errorText } from '../errors.ts';
 
 const api = reviewApi();
-const SHORT: Record<string, string> = { unreviewed: 'To review', changes: 'To send', fixing: 'Agent fixing', rereview: 'Came back', approved: 'Reviewed', merged: 'Merged', closed: 'Closed', skipped: 'Skipped' };
+const SHORT: Record<string, string> = { unreviewed: 'To review', changes: 'To send', fixing: 'With the agent', rereview: 'Came back', approved: 'Reviewed', merged: 'Merged', closed: 'Closed', skipped: 'Skipped' };
 
 type Row = SessionStack['branches'][number];
 

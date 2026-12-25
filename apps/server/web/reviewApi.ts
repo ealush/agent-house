@@ -196,6 +196,9 @@ export type AskContext = { kind: 'finding'; id: number } | { kind: 'lines'; pr: 
 /** Something you're about to ask the reviewer about: what goes to the server, its chip's label, and a key to keep it once. */
 export type Attachment = { ctx: AskContext; label: string; key: string };
 export const attachKey = (c: AskContext) => (c.kind === 'finding' ? `f${c.id}` : c.kind === 'file' ? `p${c.pr}:${c.path}` : `l${c.pr}:${c.path}:${c.start}-${c.end}`);
+/** Whether the agent is at it: its turn on the message began, and it isn't waiting for you. A host that says no more is taken at its word. */
+export const atWork = (d: Pick<DispatchView, 'phase' | 'asks'>): boolean => !d.phase || (d.phase === 'working' && !d.asks);
+
 /** Where findings sent to an agent are, in words: by the message itself, and by its state alone from a host that says no more. */
 export function sentLine(d: DispatchView): string {
   const phase = d.phase ?? (d.state === 'working' ? 'working' : 'queued');
@@ -387,3 +390,5 @@ export function toneOf(status: LayerStatus): Tone {
   if (status === 'skipped' || status === 'closed') return 'off';
   return 'todo';
 }
+/** A layer's own: with an agent that waits for your answer, it's you it needs. */
+export const layerTone = (l: Layer): Tone => (l.status === 'fixing' && l.dispatch?.asks ? 'needs' : toneOf(l.status));
