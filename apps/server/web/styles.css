@@ -4420,12 +4420,13 @@ a.btn {
 .wt-body {
   padding: 16px;
 }
-/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. */
+/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. One height, before its list has come and after. */
 @media (min-width: 761px) {
   .worktrees-dialog[open] {
     display: flex;
     flex-direction: column;
     overflow: visible;
+    height: min(680px, calc(var(--vh) - 24px));
   }
   .worktrees-dialog .wt-body {
     min-height: 0;
