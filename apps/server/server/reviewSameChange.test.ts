@@ -178,3 +178,20 @@ test("review: reviewed by an older ah and its commits gone, or its checkout, it'
     });
   }
 });
+
+test('review: a changed commit is compared as changed, whatever its subject says', async () => {
+  const lines = (last: string) => Array.from({ length: 20 }, (_, i) => `row${i}\n`).join('') + last;
+  const t = await layer(null, lines('a = 2\n'));
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    t.w.g('commit', '-q', '--amend', '-m', 'a = 2');
+    await t.svc.approve(id, 1, true, (await t.push()).headSha);
+    await t.main('other.py', 'x\n');
+    t.w.g('reset', '-q', '--hard', 'main');
+    await t.w.commit('close.py', lines('a = 3\n'), 'a = 2');
+    assert.equal((await t.push()).status, 'rereview');
+    const since = await t.svc.layerDiff(id, 1, 'since');
+    assert.equal(since.kind, 'range');
+    assert.match(since.text, /^1: +[0-9a-f]+ ! 1: +[0-9a-f]+ a = 2$/m);
+  });
+});

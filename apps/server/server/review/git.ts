@@ -213,8 +213,8 @@ export async function sinceReview(
     return { kind: 'patch', text: d.patch, truncated: d.truncated };
   }
   const out = await git(root, ['range-diff', '--no-color', `${from.base}..${from.head}`, `${to.base}..${to.head}`]);
-  // Each commit's own line begins at the margin ("1:  abc = 1:  def Subject"); "=" is one it finds the same.
-  if (out.split('\n').every((line) => !/^\s*(?:\d+|-):/.test(line) || / = /.test(line.slice(0, 60)))) {
+  // Each commit's own line begins at the margin ("1:  abc = 1:  def Subject"); "=" in the mark's place is one it finds the same.
+  if (out.split('\n').every((line) => !/^\s*(?:\d+|-):/.test(line) || /^\s*\d+:\s+[0-9a-f]+ = /.test(line))) {
     const tree = await carried(root, from, to.base);
     const moved = tree ? cut(await git(root, ['diff', ...PLAIN, tree, to.head])) : null;
     if (moved?.patch) return { kind: 'patch', text: moved.patch, truncated: moved.truncated };
