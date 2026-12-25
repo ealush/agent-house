@@ -8,6 +8,9 @@
  * A second press on the spot that started the change is a double tap: never the next page's, with
  * the change shown or not (Reduce Motion). On a control that's still there under the finger (the next
  * layer's button), it's pressed again.
+ *
+ * What's typed meanwhile is for the page you're going to: a letter puts it in place and goes in its box
+ * (`typedGoesTo`), not to the row that was clicked, nor in the box of the session you left.
  */
 
 type Point = { x: number; y: number; t: number; on: Element | null };
@@ -18,6 +21,8 @@ type Change = {
   land: () => void;
   /** Ends what's shown of it; null when nothing is. */
   end: (() => void) | null;
+  /** A key meant for the list it started from (an arrow, Tab, Enter) came meanwhile. */
+  steered?: boolean;
 };
 
 /** How far from the first press, and how soon after a page came without a change shown, one is the second of a double tap. */
@@ -117,6 +122,33 @@ export function aimedAt(target: Element): Element | null {
   return !given ? target : given.to === 'nobody' ? null : given.to;
 }
 
+/** A key that writes: not a shortcut, nor one a list or a button takes (arrows, Enter, Space). */
+export const writes = (e: KeyboardEvent) => ((e.key.length === 1 && e.key !== ' ') || e.key === 'Dead' || e.key === 'Process') && !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState('AltGraph'));
+
+let taker: (() => void) | null = null;
+/** A session opening puts its box in focus for the letter being typed, until it calls what's returned. */
+export function typedGoesTo(take: () => void): () => void {
+  taker = take;
+  return () => {
+    if (taker === take) taker = null;
+  };
+}
+
+/** You moved on in the list while the page changed: the keyboard stays there. */
+export const steered = () => !!change?.steered;
+
+/** After every other listener: a letter something else took (a two-key shortcut's second) isn't writing. */
+function letter(e: KeyboardEvent) {
+  if (!writes(e)) {
+    if (change?.end && !['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'].includes(e.key)) change.steered = true;
+    return;
+  }
+  if (e.defaultPrevented) return;
+  change?.land();
+  // The browser writes it wherever focus is once this returns.
+  taker?.();
+}
+
 const drop = () => void (given = null);
 function up(e: PointerEvent) {
   const mine = given;
@@ -129,4 +161,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', drop, true);
   window.addEventListener('keydown', drop, true);
+  window.addEventListener('keydown', letter);
 }

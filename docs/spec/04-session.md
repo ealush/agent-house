@@ -368,6 +368,8 @@ conversation's "Working" line say so.
 - **Draft** kept on the host (CON-4); "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.
+- What you type right behind going to another session is in that session's message, from the first letter, and
+  never in the one you left (web). Arrows, Enter and shortcuts pressed meanwhile stay with the list.
 
 ### VIEW-8 · Ended session — shipped
 
