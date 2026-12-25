@@ -14064,9 +14064,12 @@ label:has(> input[type='checkbox'][switch]) {
 .subagents-pill.busy {
   color: var(--run);
 }
-.dialog.subagents {
+/* A size of its own on a desktop; on a phone it's a sheet as the others are. */
+.app:not(.narrow) .dialog.subagents {
   width: min(1080px, calc(100vw - 24px));
   height: min(760px, calc(var(--vh) - 24px));
+}
+.dialog.subagents {
   display: none;
   flex-direction: column;
   overflow: hidden;
