@@ -6,12 +6,12 @@ import Testing
 @testable import AgentHubNative
 #endif
 
-private func session(_ uid: String, status: String = "idle", worker: Bool = true, active: Double = 0, queued: Int = 0, pinned: Bool = false, host: String = "studio") throws -> SessionRow {
+private func session(_ uid: String, status: String = "idle", worker: Bool = true, active: Double = 0, queued: Int = 0, pinned: Bool = false, host: String = "studio", on machine: [String: Any]? = nil) throws -> SessionRow {
     let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: [
         "id": "%\(uid)", "uid": uid, "name": uid, "title": uid, "agent": "claude", "statusSource": "hook",
         "project": "orbit", "projectPath": "/p/orbit", "status": status, "command": "node", "queued": queued, "activity": active, "pinned": pinned,
         "supervision": worker ? ["role": "worker", "managedBy": "chief"] : ["role": "chief"],
-    ] as [String: Any]))
+    ].merging(machine.map { ["host": $0] } ?? [:]) { $1 } as [String: Any]))
     return SessionRow(key: uid, host: host, isLocal: true, dto: dto)
 }
 
@@ -51,6 +51,14 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
     #expect(Set(team.map(\.key)) == Set(SpacePortalLogic.workersOf(rows, chiefUid: "chief", host: "studio").map(\.key)), "the ones its Space's page and its session count")
     #expect(sections.workers["chief"]?.map(\.key) == ["done", "rests"], "folded under it: only those with no row of their own")
     #expect(sections.listed.isDisjoint(with: ["done", "rests"]) && sections.listed.isSuperset(of: ["works-a", "works-b", "asks", "queue", "pinned"]))
+
+    #expect(team.atWork == 2, "a request, a queue or news isn't work")
+
+    // One whose machine can't be reached is a worker still; whether it works, nobody knows (web/status.ts).
+    let away: [String: Any] = ["id": "h-mini", "name": "mini", "online": false], back = away.merging(["online": true]) { $1 }
+    func mixed(_ machine: [String: Any]) throws -> [SessionRow] { try #require(inbox([rows[0], rows[1], session("there", status: "busy", on: machine)]).teams["chief"]) }
+    #expect(try mixed(away).count == 2 && mixed(away).atWork == 1)
+    #expect(try mixed(back).count == 2 && mixed(back).atWork == 2)
 
     // Narrowed to a Space, a worker that went to another is its Chief's all the same.
     let narrowed = InboxSections(rows: [rows[0], rows[1]], among: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)

@@ -122,7 +122,7 @@ struct InboxView: View {
     /// "7 workers · 1 working", under its Chief's words: all of them, with a green dot while one has
     /// news you can't see because it's `folded`, with no row of its own.
     private func teamLine(_ workers: [SessionRow], folded: [SessionRow], of chief: SessionRow, open: Bool) -> some View {
-        let running = workers.filter { $0.word == .working }.count
+        let running = workers.atWork
         let news = open ? 0 : folded.filter { $0.word == .done || $0.word == .newOutput }.count
         return Button {
             Haptics.selection()

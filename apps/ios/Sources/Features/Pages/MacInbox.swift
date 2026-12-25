@@ -522,7 +522,7 @@ struct MacInboxRow: View {
 
     /// The last thing said in it, and how a Chief of Staff's workers are doing.
     private var said: String? {
-        let team = workers.isEmpty ? nil : "\(workers.count) worker\(workers.count == 1 ? "" : "s"), \(workers.filter { $0.word == .working }.count) working"
+        let team = workers.isEmpty ? nil : "\(workers.count) worker\(workers.count == 1 ? "" : "s"), \(workers.atWork) working"
         let line = [team, SessionSnippet.line(row.dto)].compactMap { $0 }.joined(separator: " · ")
         return line.isEmpty ? nil : line
     }

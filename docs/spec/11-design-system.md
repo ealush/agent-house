@@ -431,7 +431,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   working"), and opened, the workers, 60 pt each, moved in to the Chief's words with a smaller mark. Those
   at work come first, then those with news, then the ones at rest. The line counts and opens to all of
   them, as the Space's page and the Chief's own bar count them; one with a row of its own (it needs you, is
-  held up or pinned, or works while its Chief rests) keeps it. Closed, the line has the green dot while a
+  held up or pinned, or works while its Chief rests) keeps it. One whose machine can't be reached is counted,
+  not as working. Closed, the line has the green dot while a
   worker with no row of its own has news. A worker's second line leaves out the
   Space and project its Chief's row says.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to

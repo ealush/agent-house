@@ -80,6 +80,12 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
     }
 }
 
+extension Collection where Element == SessionRow {
+    /// How many are at work, as a Chief's line says it. One whose machine can't be reached was when last
+    /// seen; that isn't what it's doing now.
+    var atWork: Int { count { $0.word == .working && !$0.unavailable } }
+}
+
 extension SessionRow {
     /// The Chief of Staff it reports to, when that one is running too.
     func chief(among rows: [SessionRow]) -> SessionRow? {
