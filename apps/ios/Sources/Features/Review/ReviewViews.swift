@@ -40,7 +40,7 @@ struct ReviewHomeView: View {
                     ForEach(0..<2, id: \.self) { index in StackPlaceholder().modifier(InboxTextEdge()).inboxRow(CardPlace(index, of: 2, on: CardName(group: "loading"), line: .edge)) }
                 }
                 .flatSection()
-            } else if model.stacks.isEmpty && !model.loading.contains("stacks") {
+            } else if model.stacks.isEmpty && model.listRead && !model.loading.contains("stacks") {
                 EmptyState(symbol: "square.stack.3d.up", title: "No Stacks in Review", message: "Start from a PR chain, a GitHub stack, or PRs you pick — or jump straight from a session.", action: ("Start a Review", { starting = true }))
                     .listRowBackground(Color.clear)
             }
