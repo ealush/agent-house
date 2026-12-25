@@ -213,17 +213,7 @@ struct ComposerView: View {
     /// past open and a selection detent when crossing the commit point. Visual-only; dock height stays fixed.
     private func trayDragged(_ dy: CGFloat) {
         guard hasTray, composer.suggestions.isEmpty else { return }
-        let span: CGFloat = 100
-        let base: CGFloat = trayOpen ? 0 : span
-        let raw = base + dy
-        let clamped: CGFloat
-        if raw < 0 {
-            let excess = -raw
-            clamped = -(excess / (1 + excess / 72))
-        } else {
-            clamped = min(span + 24, raw)
-        }
-        room.trayDragOffset = clamped
+        room.trayDragOffset = TrayDrag.offset(dy, open: trayOpen, folded: room.trayFolded)
         let armed = trayOpen ? dy > 24 : dy < -24
         if armed != trayDragArmed {
             trayDragArmed = armed
@@ -708,7 +698,6 @@ struct ComposerFloat: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
-    @State private var trayHeight: CGFloat = 60
 
     /// The session has settings to show: a live agent's model, effort and permissions.
     static func hasTray(_ session: SessionModel) -> Bool { !session.isShell && session.isLive && session.launch.preset != nil }
@@ -717,7 +706,7 @@ struct ComposerFloat: View {
         let open = composer.trayOpen
         let liveOffset: CGFloat = {
             if let drag = room.trayDragOffset, !reduceMotion { return drag }
-            return open || reduceMotion ? 0 : trayHeight + 40
+            return open || reduceMotion ? 0 : room.trayFolded
         }()
         VStack(alignment: .leading, spacing: 0) {
             if !composer.suggestions.isEmpty {
@@ -734,7 +723,7 @@ struct ComposerFloat: View {
                 // keyboard went down stood still in the air and were cut off, rather than follow
                 // the box down. Folded, it waits below the mask's edge, out of reach.
                 tray
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trayHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.trayFolded = TrayDrag.folded(height: $0) }
                     .offset(y: liveOffset)
                     .opacity(reduceMotion && !open ? 0 : 1)
                     .allowsHitTesting(open || room.trayDragOffset != nil)
@@ -784,8 +773,7 @@ struct ComposerFloat: View {
         }
         .gesture(ComposerSwipe(
             onChanged: { dy in
-                let clamped = dy < 0 ? -(abs(dy) / (1 + abs(dy) / 72)) : min(trayHeight + 40, dy)
-                room.trayDragOffset = clamped
+                room.trayDragOffset = TrayDrag.offset(dy, open: true, folded: room.trayFolded)
             },
             onEnded: { dy, vy, cancelled in
                 if cancelled {
