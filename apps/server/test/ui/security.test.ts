@@ -198,6 +198,23 @@ test('phone: Security lists the enrolled devices', { skip, timeout: 60_000 }, as
   await ctx.close();
 });
 
+test("phone: Security shows what follows the devices only once it knows them, so nothing it shows moves or is guessed", { skip, timeout: 60_000 }, async () => {
+  const ctx = await signedIn({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/api/auth/overview', async (route) => (await held, route.continue()));
+  await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'This device' }).waitFor();
+  const cards = () => page.locator('.security .sec-card h2').allInnerTexts();
+  assert.deepEqual(await cards(), ['This device']);
+  assert.equal(await page.getByText('Not set.').count(), 0, 'no word on a password it has not asked about');
+  answer();
+  await page.getByRole('heading', { name: 'Add a device' }).waitFor();
+  assert.deepEqual((await cards()).slice(0, 4), ['This device', 'Signed-in devices', 'Enrolled devices', 'Add a device']);
+  await ctx.close();
+});
+
 test('desktop: an API token is made with its name and its secret shown once; Revoke and Sign out ask first', { skip, timeout: 90_000 }, async () => {
   const other = await signIn(ah, 'Old phone · Safari');
   const ctx = await signedIn({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });

@@ -208,6 +208,8 @@
   --link: var(--read-bubble-link);
   --chip-fill: var(--read-bubble-chip);
   --chip-ink: var(--read-bubble-chip-ink);
+  --muted: var(--read-bubble-muted);
+  --faint: var(--read-bubble-faint);
   overflow-wrap: anywhere;
 }
 
@@ -226,6 +228,8 @@
   --link: var(--read-card-link);
   --chip-fill: var(--read-card-chip);
   --chip-ink: var(--read-card-chip-ink);
+  --muted: var(--read-card-muted);
+  --faint: var(--read-card-faint);
   overflow-wrap: anywhere;
 }
 
@@ -1426,6 +1430,8 @@
   --link: var(--read-step-link);
   --chip-fill: var(--read-step-chip);
   --chip-ink: var(--read-step-chip-ink);
+  --muted: var(--read-step-muted);
+  --faint: var(--read-step-faint);
   margin-inline: 8px;
   padding: 10px 12px;
   border-radius: var(--corner-block);

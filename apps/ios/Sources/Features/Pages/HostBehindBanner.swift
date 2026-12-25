@@ -46,7 +46,7 @@ struct HostBehindBanner: View {
                 Banner(text: error, tone: .error, action: ("Try Again", { confirming = true }), short: "Not updated")
             } else {
                 Banner(
-                    text: "Your host is behind this app. It doesn’t have \(missing.joined(separator: ", ")) yet, so those parts stay off until it’s updated.",
+                    text: "Your host is behind this app. It doesn’t have \(AppProtocol.inWords(missing)) yet, so those parts stay off until it’s updated.",
                     tone: .warning,
                     action: canFix ? ("Fix", { confirming = true }) : ("How", { explaining = true }),
                     symbol: "arrow.up.circle",

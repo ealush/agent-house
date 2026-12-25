@@ -102,6 +102,8 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     out[`${name}-raised`] = hold(raised, box, (under) => [raised, was(under)], least.code);
     out[`${name}-sunken`] = hold(sunken, box, (under) => [sunken, was(under)], PLAIN);
     out[`${name}-link`] = linkTone(vars, box);
+    out[`${name}-muted`] = greyTone(vars, '--muted', [box]);
+    out[`${name}-faint`] = greyTone(vars, '--faint', [box]);
     Object.assign(out, chip(vars, box, `${name}-`));
   }
   return out;
@@ -145,8 +147,8 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * those grounds (`-link`), for the background, where a phone's lists stand (`--bg-link`), and for the raised
  * tone, a fold in a pull request's words (`--raised-link`). A chip's fill and words are too, and for the box
  * you type in, at rest and with the caret in it (`-chip`, `-chip-ink`). Grey words (`--muted`, `--faint`) are
- * held to a link's contrast on the background and the surface: most palettes' own grey is a comment's, too
- * faint for a time or a label. Worked out once a theme, as the status
+ * held to a link's contrast on the background and the surface, and on each of the boxes (`-muted`, `-faint`):
+ * most palettes' own grey is a comment's, too faint for a time or a label. Worked out once a theme, as the status
  * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
  */
 export function readingTones(vars: Record<string, string>): Record<string, string> {

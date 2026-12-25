@@ -70,4 +70,55 @@ enum AppProtocol {
             return (features?[name] ?? 0) < needed ? "\(name) \(needed)" : nil
         }
     }
+
+    /// Each of `requires` in people's words, as what a host behind this app doesn't have: what's said
+    /// instead of its id. A gate without one fails `everyFeatureThisAppNeedsHasAName`.
+    static let names: [String: String] = [
+        "attachedTerminal": "a terminal beside each session",
+        "checkouts": "separate working copies for agents",
+        "draftParts": "quotes kept in a draft",
+        "fleet": "agents’ shared tasks and mail",
+        "folderFiles": "file suggestions before a session starts",
+        "hostPresets": "each machine’s own agents and models",
+        "houseUpdate": "updating every machine at once",
+        "interruptions": "bringing back sessions that were cut off",
+        "jobs": "scheduled jobs",
+        "logging": "the developer log",
+        "media": "playing video and sound",
+        "multiHostExecution": "everything for sessions on other machines",
+        "notes": "the sessions a note started",
+        "notices": "notices from your agents",
+        "portable": "continuing in another agent",
+        "relaunchInterrupt": "restarting an agent while it works",
+        "replyUserAt": "sorting by your latest message",
+        "resumeInPlace": "restarting an agent that quit",
+        "reviewChecks": "a pull request’s checks",
+        "reviewContext": "a pull request’s history",
+        "reviewKnownPulls": "links from pull request numbers",
+        "reviewLinks": "reviews opened from a GitHub link",
+        "reviewMergePlan": "safer merging of a whole stack",
+        "reviewPost": "posting your findings to GitHub",
+        "reviewPulls": "opening a pull request from a session",
+        "reviewReady": "marking a whole stack ready",
+        "reviewVerdict": "approving on GitHub",
+        "serverUpdate": "updating itself from the app",
+        "spaceChief": "a Chief of Staff for a whole Space",
+        "spaces": "renaming a Space",
+        "subagents": "subagents’ conversations",
+        "supervision": "agents that supervise others",
+        "trustOnce": "asking about a folder only once",
+        "unsent": "a warning when a message may not have arrived",
+        "usage": "token usage",
+        "voice": "reading aloud",
+    ]
+
+    /// What's `missing` (as `missing(from:)` says it), for a sentence: two at most, then how many more.
+    /// One without a name is only counted; none with a name is "some newer parts". Never an id.
+    static func inWords(_ missing: [String]) -> String {
+        let named = missing.compactMap { entry in names[String(entry.prefix { $0 != " " })] }.prefix(2)
+        guard !named.isEmpty else { return "some newer parts" }
+        let more = missing.count - named.count
+        let said = named.joined(separator: more > 0 ? ", " : " and ")
+        return more > 0 ? "\(said) and \(more) more" : said
+    }
 }

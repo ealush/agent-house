@@ -25,6 +25,8 @@ const SAYS = [
   '| The docs | [Release notes](https://example.com/releases) |',
   '| Who fixed it | #{self} |',
   '| Who to ask | sam@example.com |',
+  '',
+  '- The same race, upstream: https://github.com/someone/else/pull/5#issuecomment-1234567890',
 ].join('\n');
 
 before(async () => {
@@ -76,6 +78,15 @@ for (const [name, options] of [
       const box = await docs.locator('svg.link-mark').boundingBox();
       const size = await docs.evaluate((a) => parseFloat(getComputedStyle(a).fontSize));
       assert.ok(box && Math.abs(box.height - size * 0.95) < 1, `mark ${box?.height} for ${size}px words`);
+      // An address too long for the rest of its line goes to the next one, and its mark goes with it.
+      const [lead, first] = await answer.locator('li a').evaluate((a) => {
+        const words = document.createRange();
+        const text = document.createTreeWalker(a, NodeFilter.SHOW_TEXT).nextNode()!;
+        words.setStart(text, 0);
+        words.setEnd(text, 1);
+        return [a.querySelector('svg.link-mark')!, words].map((x) => [...x.getClientRects()].at(-1)!).map((r) => ({ middle: r.top + r.height / 2, start: r.left, end: r.right }));
+      });
+      assert.ok(Math.abs(lead.middle - first.middle) < 8 && first.start - lead.end < 8, `the mark at ${lead.middle}, ${lead.end}, its words at ${first.middle}, ${first.start}`);
       if (shots) await answer.screenshot({ path: join(shots, `${name}-${theme}.png`) });
       assert.deepEqual(errors, []);
       await ctx.close();

@@ -587,7 +587,7 @@ struct HostUpdateCheck: Codable, Equatable, Sendable {
     /// What the check says, in a line: why it can't, what GitHub has, what needs building, or up to date.
     var summary: String {
         if let blocked { return blocked.message }
-        if !missing.isEmpty { return "GitHub’s main doesn’t have \(missing.joined(separator: ", ")) yet, so updating wouldn’t help." }
+        if !missing.isEmpty { return "GitHub’s main doesn’t have \(AppProtocol.inWords(missing)) yet, so updating wouldn’t help." }
         if behind > 0 { return "GitHub’s main is \(behind) commit\(behind == 1 ? "" : "s") ahead: \(target.commit.prefix(8)), “\(target.subject)”." }
         return rebuild?.message ?? "Up to date with GitHub."
     }

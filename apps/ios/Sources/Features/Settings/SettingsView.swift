@@ -1992,7 +1992,7 @@ private struct HostVersionSection: View {
                 }
                 LabeledContent("This app", value: missing.isEmpty ? "Fully served" : "Host is behind")
                 if !missing.isEmpty {
-                    Text("It doesn’t have \(missing.joined(separator: ", ")) yet.").font(.ah(.caption)).foregroundStyle(theme.muted)
+                    Text("It doesn’t have \(AppProtocol.inWords(missing)) yet.").font(.ah(.caption)).foregroundStyle(theme.muted)
                 }
                 if canUpdate {
                     if let check = updater.check {
