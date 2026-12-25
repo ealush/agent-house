@@ -370,6 +370,8 @@ conversation's "Working" line say so.
 - Keeps focus on Send so the phone keyboard stays up.
 - What you type right behind going to another session is in that session's message, from the first letter, and
   never in the one you left (web). Arrows, Enter and shortcuts pressed meanwhile stay with the list.
+- With words in the box already, what you type goes on where you were in them, or at their end if you
+  weren't in that box on this page (web).
 
 ### VIEW-8 · Ended session — shipped
 

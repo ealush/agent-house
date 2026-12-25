@@ -21,6 +21,7 @@ import { useTurn } from './turn.ts';
 import { addOutgoing, dropFailed, failedSends, failSend, flights, forBox, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
 import { OtherWords, withoutLost } from './OtherWords.tsx';
 import { dropOther, keepOther, letGo, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
+import { onlyHeld } from './pageChange.ts';
 import { QueueRoom } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
@@ -131,9 +132,11 @@ type Props = {
   chief?: boolean;
 };
 
-export type ComposerHandle = { attach: (files: File[]) => void; focus: () => void; insert: (snippet: string) => void };
+export type ComposerHandle = { attach: (files: File[]) => void; focus: () => void; /** Focus, for a letter being typed: it goes in where you'd go on. */ write: () => void; insert: (snippet: string) => void };
 
 const drafts = new Map<string, string>();
+/** Per session: where you were in its box, and in which words. In others you go on at their end. */
+const places = new Map<string, { at: number; text: string }>();
 // Per session, like the text, so switching away and back keeps them.
 const attachments = new Map<string, Attachment[]>();
 /** Per session: the chips over the words (a quoted reply, a reused prompt, a long paste). */
@@ -142,7 +145,7 @@ const snippetsBy = new Map<string, Snippet[]>();
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
 // Signed out: nothing you wrote is left for whoever signs in next.
-onCleared(() => [drafts, attachments, snippetsBy, requeueBefore].forEach((m) => m.clear()));
+onCleared(() => [drafts, places, attachments, snippetsBy, requeueBefore].forEach((m) => m.clear()));
 
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
@@ -383,7 +386,26 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     });
   });
   const { suggesting } = picker;
-  const syncCaret = () => setCaret(area.current?.selectionStart ?? 0);
+  const syncCaret = () => {
+    setCaret(area.current?.selectionStart ?? 0);
+    keepPlace();
+  };
+  // A box that opens with words in it has its caret at their start. It goes where you'd go on with your
+  // first key in it, not as it opens: until you've acted in it, a newer draft may still fill it.
+  const unplaced = useRef(true);
+  useLayoutEffect(() => void (unplaced.current = true), [target]);
+  function keepPlace() {
+    const el = area.current;
+    if (el && !unplaced.current) places.set(target, { at: el.selectionStart, text: el.value });
+  }
+  function takePlace() {
+    const el = area.current;
+    if (!el || !unplaced.current) return;
+    unplaced.current = false;
+    const was = places.get(target);
+    const at = was?.text === el.value ? was.at : el.value.length;
+    if (el.selectionStart === el.selectionEnd && el.selectionStart !== at) el.setSelectionRange(at, at);
+  }
 
   // "@path" naming a file that's there: a chip in the text, opened or removed from it.
   // Not the one the @ completion is still on, and not for a shell (its @ is the shell's).
@@ -734,6 +756,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     attach: (f) => void attach(f),
     // The session's opening (or Reply) puts you here: a draft on its way still fills the box until you act in it.
     focus: () => offerFocus(area.current),
+    write: () => {
+      offerFocus(area.current);
+      takePlace();
+    },
     insert: (snippet: string) => {
       const at = area.current?.selectionStart;
       setText((t) => {
@@ -976,11 +1002,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               setText(e.target.value);
               cursor.current = -1;
               setCaret(e.target.selectionStart ?? e.target.value.length);
+              unplaced.current = false;
+              keepPlace();
             }}
             onSelect={syncCaret}
             onScroll={fadeEdges}
+            onPointerDown={() => void (unplaced.current = false)}
             onClick={syncCaret}
             onKeyDown={(e) => {
+              if ((!e.altKey || e.getModifierState('AltGraph')) && !onlyHeld(e.nativeEvent)) takePlace();
               // Safari can report the final IME Enter as keyCode 229 after isComposing clears.
               if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
               // The phone's Return is for paragraphs. Hardware keyboards retain Enter-to-send.
