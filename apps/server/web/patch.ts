@@ -1,7 +1,28 @@
 // ---------- unified diff → files / lines with real line numbers
 
 export type Line = { kind: 'add' | 'del' | 'ctx' | 'hunk'; text: string; n: number | null };
-export type FileDiff = { path: string; add: number; del: number; lines: Line[] };
+/**
+ * A file of a diff. `missing`: it's changed, by git's own list, and its lines aren't here: to be asked
+ * for (`unread`), on their way (`busy`), or longer than this page reads (`long`, and `elsewhere` once
+ * you opened it on GitHub). `was`: the name it had.
+ */
+export type FileDiff = { path: string; add: number; del: number; lines: Line[]; was?: string; binary?: boolean; missing?: 'unread' | 'busy' | 'long' | 'elsewhere' };
+/** A file as the host lists it: git's own count of it, and whether its lines came with the text. */
+export type PatchFile = { path: string; from?: string; additions: number; deletions: number; binary: boolean; shown: boolean };
+
+/** Every file the diff changes, in git's order: with its lines where they came or were asked for since (`got`), named with its true size where they didn't. */
+export function everyFile(patch: string, all: PatchFile[] | undefined, got: ReadonlyMap<string, FileDiff | NonNullable<FileDiff['missing']>> = new Map()): FileDiff[] {
+  const read = parsePatch(patch);
+  if (!all) return read;
+  return all.map((f) => {
+    const is = { path: f.path, add: f.additions, del: f.deletions, ...(f.from ? { was: f.from } : {}), ...(f.binary ? { binary: true } : {}) };
+    const asked = got.get(f.path);
+    if (typeof asked === 'object') return { ...is, lines: asked.lines };
+    // A file that became a link comes as two: what went, and what came.
+    const parts = f.shown ? read.filter((x) => x.path === f.path) : [];
+    return parts.length ? { ...is, lines: parts.flatMap((x) => x.lines) } : { ...is, lines: [], missing: asked ?? 'unread' };
+  });
+}
 
 export function parsePatch(patch: string): FileDiff[] {
   const files: FileDiff[] = [];

@@ -200,7 +200,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
 
   if ((m = route('GET', `/stacks/${ID}/layers/${PR}/diff`))) {
     const mode = url.searchParams.get('mode');
-    return send(res, 200, await svc.layerDiff(m[1], Number(m[2]), mode === 'since' || mode === 'cumulative' || mode === 'push' ? mode : 'this', shownOf(Object.fromEntries(url.searchParams)), opt(url.searchParams.get('from') ?? undefined, (x) => int(x, 'from'))));
+    return send(res, 200, await svc.layerDiff(m[1], Number(m[2]), mode === 'since' || mode === 'cumulative' || mode === 'push' ? mode : 'this', shownOf(Object.fromEntries(url.searchParams)), opt(url.searchParams.get('from') ?? undefined, (x) => int(x, 'from')), opt(url.searchParams.get('path') ?? undefined, (x) => str(x, 'path', 1000))));
   }
 
   if ((m = route('GET', `/stacks/${ID}/layers/${PR}/checks`))) return send(res, 200, await svc.layerChecks(m[1], Number(m[2])));
