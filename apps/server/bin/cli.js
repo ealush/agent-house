@@ -91,9 +91,10 @@ export const HELP = `usage: ah <command>
                                               carry the conversation into another agent (keeps lineage)
   portable <target> [--out FILE]              the conversation as a portable document (JSON)
   lineage <target> [--json]                   where the conversation came from and what came from it
-  move <target> --to HOST [--cwd DIR] [--make] [--preview] [--yes] [--json]
+  move <target> --to HOST [--cwd DIR] [--make] [--bring] [--preview] [--yes] [--json]
                                               move a session to another machine (it resumes there); --make: that
-                                              machine clones its project and makes its worktree if it has none
+                                              machine clones its project and makes its worktree if it has none;
+                                              --bring: its unfinished work too, in a new folder there
   migrations [--json] | migrations retry|cancel <id>
                                               moves between hosts and how far they got
   jobs [--json]                               scheduled work: what's next, running, waiting on you
@@ -1070,15 +1071,18 @@ export async function run(cmd, args) {
       const yes = flag(args, '--yes');
       const json = flag(args, '--json');
       // The other machine makes the folder it has none for: its checkout, its worktree.
-      const make = flag(args, '--make');
+      const bring = flag(args, '--bring');
+      const make = flag(args, '--make') || bring;
+      if (bring && cwd) fail('--bring puts its work in a new folder of its own: leave out --cwd');
       const found = await find(args[0], { history: true });
       const ref = found.live?.uid ?? found.past.ref;
       // Another machine of this House: the same session, running or ended, goes on there.
       // An ah from before this has no such list, and no machines but its peers.
       const { hosts } = await call('GET', '/api/hosts', undefined, { throwOnError: true }).catch((err) => (err.status === 404 ? { hosts: [] } : fail(err.message)));
       const host = hosts.find((h) => h.id === to) ?? hosts.find((h) => h.name.toLowerCase() === to.toLowerCase());
+      if (bring && !host) fail(`--bring works between the machines of this House, and ${to} isn't one`);
       if (host) {
-        const body = { hostId: host.id, ...(cwd ? { cwd } : {}), ...(make ? { prepare: true } : {}) };
+        const body = { hostId: host.id, ...(cwd ? { cwd } : {}), ...(make ? { prepare: true } : {}), ...(bring ? { bring: {} } : {}) };
         const path = `/api/sessions/${encodeURIComponent(ref)}/move`;
         const plan = await call('POST', path, { ...body, preview: true });
         if (json && preview) return console.log(JSON.stringify(plan, null, 2));
@@ -1086,6 +1090,10 @@ export async function run(cmd, args) {
         say(`${plan.ok ? '✓' : '✗'} ${plan.host}: ${plan.cwd ?? '(no folder)'}`);
         for (const r of plan.requirements) say(`  ${r.blocking ? '✗' : '!'} ${r.message}`);
         for (const n of plan.notes ?? []) say(`  · ${n}`);
+        // Agreed to bring it: it isn't left behind without another word.
+        if (bring && plan.work?.largest?.length) say(`  · ${fmtBytes(plan.work.bytes)} in all. Largest: ${plan.work.largest.slice(0, 3).map((f) => `${f.path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?')} (${fmtBytes(f.bytes)})`).join(', ')}`);
+        if (bring && plan.work?.secrets?.length) say('  · A command can’t show that it’s you, so what looks like a secret stays: copy it yourself if the agent needs it there');
+        if (bring && !plan.work && !preview) fail(plan.work === undefined ? "this ah can't bring a session's unfinished work: update it, or move without --bring" : 'not moved, as its unfinished work would stay. Without --bring it moves and leaves that');
         if (!make && plan.prepare) say(`  add --make for that`);
         if (preview) return;
         if (!plan.ok) process.exit(1);
@@ -1095,6 +1103,7 @@ export async function run(cmd, args) {
         const done = await call('POST', path, { ...body, acceptWarnings: yes, ...(accepted.length ? { accepted } : {}) });
         if (json) return console.log(JSON.stringify(done, null, 2));
         console.log(`moved: ${done.uid} is on ${plan.host} in ${done.cwd}${done.resumed ? ', running' : ''}`);
+        if (bring) console.log('what it left stays as it is, and a copy of its work for 30 days: ah kept');
         if (done.problem) fail(done.problem);
         return;
       }

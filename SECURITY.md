@@ -117,6 +117,9 @@ Test paths are inside [`apps/server`](apps/server).
 | A joined host is trusted with its own sessions only: what it says it runs is type-checked and bounded, its answers are never served as a page, its conversations never stand for local ones; revoking or re-joining ends its connection at once; its sessions can't make its own ah act | `server/hostStreams.test.ts`, `server/hostLinks.test.ts`, `test/hosts.test.ts` |
 | A session on a joined host asks the hub only for what's listed, only as itself: its own ah checks its secret, the hub checks it runs on that host and applies supervision; no shell on another machine, no sign-ins, hosts, files or settings (`server/hosts/asks.ts`) | `test/hosts-coordination.test.ts` |
 | What you ask of a joined host itself (`?host=`) is a fixed list of this ah's own routes, answered under that machine's own folder rules; a session can't ask it; a file from there is served sandboxed, under the hub's own list of types | `test/hosts-parity.test.ts` |
+| A session's unfinished work goes to another machine only when asked for. What looks like a secret goes only when a person signed in ticked that file, or agreed to the commit it's in: never on the word of a session, the CLI or an API token, nor with a list somebody else accepted. It's looked at again as it's packed, and one that turned up since stops the move. **The look can miss a secret**, and the machine it leaves takes the hub's word that a person ticked: it can't see that itself | `test/hosts-move-work.test.ts`, `server/migrate/pack.test.ts`, `server/hosts/moveConsent.test.ts` |
+| Work that arrives is untrusted: nothing in it runs (hooks, filters), nothing is written outside the checkout the move made or into `.git`, links aren't followed, and what isn't as it was said to be is refused | `server/migrate/pack.test.ts` |
+| The copy kept of it is for you alone (mode 0600, gone after 30 days or with `ah kept rm`): sessions are refused, and its file names are in no log or alert. It has none of the secret files you ticked, but **a secret in an unpushed commit you agreed to send is in it** | `test/hosts-move-work.test.ts` |
 | A preview of a session elsewhere reaches only ports that session's own processes listen on there | `test/hosts-parity.test.ts` |
 | Usage reads only the agents' own transcripts on this host: no provider endpoints, no credentials; exports neutralise spreadsheet formulas | `server/usage.test.ts`, `test/usage.test.ts` |
 | Recovery acts only on recorded evidence and only when switched on; it never changes model, provider or permission mode, never retries a credentials failure, types into a crashed agent's window only at a shell prompt and only that agent's own resume command, and is bounded per session and per host | `test/recovery.test.ts`, `server/recovery.test.ts` |
@@ -147,7 +150,8 @@ All under `~/.local/state/ah/` (mode 0700 directory, 0600 files):
 | `runner.json` | on a joined host only: its hub's address, and this machine's token for it |
 | `backups/` | copies of `ah.db` from before migrations. They hold the same secrets |
 | `logs/` | the developer log, off by default: requests and the words of messages you send. Kept 3 days |
-| `portable/`, `migrations/`, `outgoing/`, `moved/`, `snapshots/` | conversations and file snapshots kept for hand-offs, moves and going back |
+| `portable/`, `migrations/`, `outgoing/`, `moved/`, `snapshots/` | conversations and file snapshots kept for hand-offs, moves and going back. While a session moves with its unfinished work, that too |
+| `kept/` | for 30 days, the unfinished work of sessions that moved to another machine: files, staged changes and unpushed commits |
 | `drafts.json` | unsent composer text per session (may contain anything you typed or pasted), so it follows you between devices; cleared when sent or emptied, dropped after 14 days untouched |
 
 Uploads go to `~/.cache/ah/uploads/` (0600), streamed to disk: by default up to 4 GB a

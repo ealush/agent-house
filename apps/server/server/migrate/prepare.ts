@@ -170,7 +170,7 @@ export async function propose(m: Manifest, found: { cwd: string | null; repoRoot
     if (!name || !m.project.remote) return null;
     const into = free(root, name);
     const wt = worktreeFor(m, into);
-    const branch = !wt && m.project.branch && branchName(m.project.branch) ? { name: m.project.branch, at: hexHead(m) } : null;
+    const branch = !wt && m.project.branch && branchName(m.project.branch) ? { name: m.project.branch, at: hexHead(m) } : !wt && hasWork(m.project) && hexHead(m) ? { name: `ah/moved-${hexHead(m)!.slice(0, 7)}`, at: hexHead(m) } : null;
     return { kind: 'clone', remote: m.project.remote, into, worktree: wt, branch, cwd: within(wt ? wt.path : into, m.project.rel) };
   }
   // No repository: the same folder under its home, here under the first place sessions start;

@@ -92,6 +92,7 @@ export type WorkSaid = {
   /** Why it can't be packed as it is. */
   cant?: { code: string; message: string };
 };
+export const sized = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.ceil(n / 1e3)} KB`);
 /** Whether it has work a move would bring: files, or commits its origin doesn't have. */
 export const hasWork = (p: Manifest['project']): boolean => !!p.work && !p.work.cant && (p.work.n > 0 || p.pushed === false);
 /** What was packed: the commits and trees both machines have to come to. */

@@ -43,8 +43,7 @@ async function bed(auth = false, far = true) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ah-forge-')));
   const bare = join(dir, 'demo.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
-  const on = { AH_MOVE_WORK: '1' };
-  const h = await startHouse({ auth, env: { hub: on, far: { ...(far ? on : {}), GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
+  const h = await startHouse({ auth, env: { far: { ...(far ? {} : { AH_MOVE_WORK: '0' }), GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
   git(h.project, 'remote', 'add', 'origin', REMOTE);
   git(h.project, 'config', `url.${bare}.pushInsteadOf`, REMOTE);
   git(h.project, 'push', '-q', 'origin', 'main');
@@ -235,7 +234,10 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
     const before = b.source();
     const bearer = { authorization: `Bearer ${token}` };
     // The very list a person was shown, from whoever got hold of it.
+    const made = await http(h.hub, 'POST', '/api/auth/tokens', { body: { name: 'script' }, headers: { cookie } });
+    assert.ok(made.json().token, made.body);
     const others: Array<[string, Record<string, string>, string]> = [
+      ['an API token', { authorization: `Bearer ${made.json().token}` }, 'owner_only'],
       ['this machine’s token', bearer, 'owner_only'],
       ['its Chief', { ...bearer, ...(await as(chief)) }, 'owner_only'],
       ['its Chief, with a person’s cookie', { cookie, ...(await as(chief)) }, 'owner_only'],
@@ -326,7 +328,7 @@ test('the connection is lost while its work is on the way: it runs on here, and 
   }
 });
 
-test('a machine it isn’t switched on for answers as one from before it, asked or asking', { timeout: 150_000 }, async () => {
+test('a machine it’s switched off on answers as one from before it, asked or asking', { timeout: 150_000 }, async () => {
   const b = await bed(false, false);
   const { h, s, cwd, there } = b;
   try {
@@ -416,8 +418,7 @@ test('it goes the other way too: from a joined machine to this one, with what wa
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ah-forge-')));
   const bare = join(dir, 'demo.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
-  const on = { AH_MOVE_WORK: '1' };
-  const h = await startHouse({ env: { far: on, hub: { ...on, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
+  const h = await startHouse({ env: { hub: { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
   try {
     git(h.farProject, 'remote', 'add', 'origin', REMOTE);
     git(h.farProject, 'config', `url.${bare}.pushInsteadOf`, REMOTE);
@@ -583,6 +584,40 @@ test('the work that’s kept is yours to look into, to get back and to remove, a
     assert.equal((await ah(h, ['kept', 'rm', id, '--yes'])).ok, false);
     const log = readdirSync(kept[0]).filter((f) => /audit|log/.test(f)).map((f) => readFileSync(join(kept[0], f), 'utf8')).join('\n');
     assert.ok(log.includes('kept.remove') && !/run\.sh|fix\.txt/.test(log), 'written down, without a name');
+  } finally {
+    await h.close();
+  }
+});
+
+test('ah move --bring: said first and only then done, and never with what looks like a secret', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd, there } = b;
+  try {
+    writeFileSync(join(cwd, '.env.local'), 'A=1\n');
+    const r = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'shell', worktree: false, cwd, label: 'helper' } });
+    assert.equal(r.status, 201, r.body);
+    await until(async () => await windowOf(h, r.json().uid), 20_000, 'another in its folder');
+    const before = b.source();
+    const run = (...more: string[]) => ah(h, ['move', s.uid, '--to', 'far', '--bring', ...more]);
+    const named = await run('--cwd', '/x', '--yes');
+    assert.ok(!named.ok && /leave out --cwd/.test(named.out), named.out);
+    const asked = await run();
+    assert.ok(!asked.ok && /confirm the warnings above with --yes/.test(asked.out), asked.out);
+    for (const said of [/clones .* and makes its worktree/, /3 files of unfinished work go/, /stays as it is, and so does a copy for 30 days/, /\.env\.local looks like a secret, and stays/, /helper works in the same folder/, /in all\. Largest: /, /copy it yourself/]) assert.match(asked.out, said);
+    assert.equal(b.source(), before);
+
+    // One in a commit can't stay behind, and a command isn't a person who says it may go.
+    writeFileSync(join(cwd, 'deploy.pem'), 'not one really');
+    git(cwd, 'add', 'deploy.pem');
+    git(cwd, 'commit', '-qm', 'oh', '--', 'deploy.pem');
+    const no = await run('--yes');
+    assert.ok(!no.ok && /only you, signed in/.test(no.out), no.out);
+    assert.ok(!existsSync(there) && !(await windowOf(h, s.uid)).host, 'it’s where it was');
+    git(cwd, 'reset', '-q', '--mixed', 'HEAD~1');
+
+    const yes = await until(async () => { const x = await run('--yes'); return !/session_busy|is working|on its way/.test(x.out) && x; }, 30_000, 'at rest');
+    assert.ok(yes.ok && /moved: .*running/.test(yes.out) && /ah kept/.test(yes.out), yes.out);
+    assert.deepEqual([readFileSync(join(there, 'new', 'run.sh'), 'utf8'), existsSync(join(there, '.env.local')), existsSync(join(there, 'deploy.pem'))], ['x\n', false, false]);
   } finally {
     await h.close();
   }

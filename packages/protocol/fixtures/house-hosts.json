@@ -139,6 +139,7 @@
         "houseUpdate": 1,
         "movePrepare": 1,
         "moveAccepted": 1,
+        "moveWork": 1,
         "messageFrom": 2,
         "trustOnce": 1,
         "trustList": 1,

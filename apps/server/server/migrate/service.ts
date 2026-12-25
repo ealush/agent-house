@@ -27,7 +27,7 @@ import { conversationId } from '../portable/extract.ts';
 import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
-import { MANIFEST_VERSION, ManifestError, NAMES_SOME, confirmFirst, hasWork, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
+import { MANIFEST_VERSION, ManifestError, NAMES_SOME, confirmFirst, hasWork, sized, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
 import { branchesTaken } from './branchNames.ts';
 import { ABOUT, dropKept, listKept, MOVE_ID, showKept, sweepKept, type KeptSaid, type KeptShown, type KeptWork } from './kept.ts';
 import { branchRef, HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Inside, type Packed } from './pack.ts';
@@ -81,14 +81,13 @@ const MADE_MS = 3 * 60 * 60_000;
 const KNOWN_MS = 30 * 24 * 60 * 60_000;
 const MOVABLE = new Set(Object.keys(REHOME));
 /**
- * Whether a move here can carry unfinished work: asked for, sent or taken. Off until all of it is
- * in (docs/spec/20-one-house.md); a machine where it's off does as an ah from before it.
+ * Whether this machine sends and takes a session's unfinished work. `AH_MOVE_WORK=0` turns it off
+ * here: then it answers as an ah from before it, asked or asking.
  */
-export const carriesWork = (): boolean => process.env.AH_MOVE_WORK === '1';
+export const carriesWork = (): boolean => process.env.AH_MOVE_WORK !== '0';
 
 /** What stays free on a disk that takes a session's work. */
 const ROOM = 1024 ** 3;
-const sized = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.ceil(n / 1e3)} KB`);
 
 async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
   const h = createHash('sha256');
