@@ -26,6 +26,8 @@ let browser: Browser;
 let scratch: string;
 let cookie: string;
 let project: string;
+/** While it's there, studio starts no session: one moving there stays on its way. */
+let hold: string;
 const errors: string[] = [];
 /** Its own name and settings, and none of this machine's: a runner has none. */
 const git = (d: string, ...a: string[]) =>
@@ -41,10 +43,16 @@ before(async () => {
   }
   const bare = join(scratch, 'orbit-api.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  // studio's tmux, which waits with a new window while it's told to: 12 s at most, as ah gives tmux 15.
+  hold = join(scratch, 'hold');
+  const bin = join(scratch, 'bin');
+  mkdirSync(bin);
+  const tmux = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'tmux'), `#!/bin/sh\ncase "$*" in *new-window*|*new-session*) n=0; while [ -e '${hold}' ] && [ $n -lt 120 ]; do sleep 0.1; n=$((n+1)); done;; esac\nexec '${tmux}' "$@"\n`, { mode: 0o755 });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
-    h = await withHost('atlas', () => startHouse({ auth: true, farName: 'studio', env: { far: { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } }));
+    h = await withHost('atlas', () => startHouse({ auth: true, farName: 'studio', env: { far: { PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } }));
   } finally {
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
@@ -274,10 +282,22 @@ test('a page open on it elsewhere says where it’s going, with nothing to resum
       new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
       look();
     });
+    // It stays on its way until the page has been seen: a quick move is over between two looks at it.
+    writeFileSync(hold, '');
     const move = http(h.hub, 'POST', `/api/sessions/${uid}/move`, { headers: { cookie }, body: { hostId: h.farId, prepare: true, acceptWarnings: true }, timeout: 120_000 } as any);
-    await page.getByText('Moving to studio… This can take a minute.').waitFor();
-    if (SHOTS) await page.screenshot({ path: join(SHOTS, `on-its-way-${label}.png`) });
-    assert.equal((await move).status, 200);
+    try {
+      const never = async (why: string) => assert.fail(`${why}\nthe page showed ${JSON.stringify(await page.evaluate(() => (window as any).shown))}`);
+      // An answer now is a move that was refused, or a page that never said it: either way there's nothing left to wait for.
+      await Promise.race([
+        page.getByText('Moving to studio… This can take a minute.').waitFor().catch((e) => never(e.message)),
+        move.then((r) => never(`the move ended before the page said it was on its way: ${r.status} ${r.body}`)),
+      ]);
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, `on-its-way-${label}.png`) });
+    } finally {
+      rmSync(hold, { force: true });
+    }
+    const out = await move;
+    assert.equal(out.status, 200, out.body);
     await until(async () => (await win())?.host?.id === h.farId, 20_000, 'up there');
     await page.locator('.ended-session').waitFor({ state: 'detached' });
     await page.locator('.msg.user').first().waitFor();
