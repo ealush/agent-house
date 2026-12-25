@@ -2,18 +2,19 @@
 // hosts, the same there as it was here, and what's here untouched, whether it moves or not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { http, signIn, sleep, until } from './helpers.ts';
 import { say } from './fake-agents.ts';
 import { startHouse, type House } from './hosts-bed.ts';
 import { openWork } from '../server/migrate/unpack.ts';
 import { sha256 } from '../server/migrate/workGit.ts';
-import type { KeptWork } from '../server/migrate/service.ts';
+import type { KeptWork } from '../server/migrate/kept.ts';
 
 const REMOTE = 'https://github.example/owner/demo.git';
 const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).trim();
@@ -449,6 +450,17 @@ test('it goes the other way too: from a joined machine to this one, with what wa
     assert.equal(print(cwd, join(h.farProject, '.git')), source);
     await until(() => existsSync(join(h.far.dir, 'state', 'ah', 'kept')), 20_000, 'kept there');
     assert.deepEqual((await keptOf(join(h.far.dir, 'state', 'ah'), cwd)).about.packed.branches?.map((x) => x.name), ['below']);
+    // Asked of that machine through this one.
+    const list = async () => (await http(h.hub, 'GET', '/api/kept')).json();
+    const { kept: [k, ...more], unread } = await list();
+    assert.deepEqual([more, unread, k.host, k.hostId, k.uid, k.cwd, k.n, k.commits], [[], [], 'far', h.farId, uid, cwd, 1, 1]);
+    const one = await http(h.hub, 'GET', `/api/kept/${h.farId}/${k.id}`);
+    assert.deepEqual(one.json().files, [{ path: 'fix.txt', bytes: 14 }], one.body);
+    assert.equal((await http(h.hub, 'DELETE', `/api/kept/${hubId}/${k.id}`)).status, 404, 'not another machine’s');
+    assert.equal((await http(h.hub, 'DELETE', `/api/kept/${h.farId}/${k.id}`)).status, 200);
+    assert.deepEqual([(await list()).kept, readdirSync(join(h.far.dir, 'state', 'ah', 'kept'))], [[], []]);
+    h.wire.cut();
+    await until(async () => (await list()).unread.join() === 'far', 20_000, 'one that’s away is said to be unread, not empty');
   } finally {
     await h.close();
   }
@@ -522,6 +534,55 @@ test('there and back: its work comes home in a new worktree, and the folder it l
     assert.equal(git(back.cwd, 'branch', '--show-current'), `${git(cwd, 'branch', '--show-current')}-2`);
     assert.equal(print(cwd), left, 'the folder it left first');
     assert.deepEqual([status(there), git(there, 'rev-parse', 'HEAD')], far, 'and the one it left now');
+  } finally {
+    await h.close();
+  }
+});
+
+const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
+const ah = (h: House, args: string[], env: Record<string, string> = {}) =>
+  new Promise<{ ok: boolean; out: string }>((resolve) => execFile(process.execPath, [CLI, ...args], { env: { ...h.hub.env, AH_PORT: String(h.hub.port), ...env } }, (e, out, err) => resolve({ ok: !e, out: out + err })));
+
+test('the work that’s kept is yours to look into, to get back and to remove, and no session’s', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd, kept } = b;
+  try {
+    assert.match((await ah(h, ['kept'])).out, /no work is kept/);
+    writeFileSync(join(cwd, 'odd\u001b[31mname'), 'x');
+    const [was, before] = [status(cwd), b.source()];
+    await goes(h, s.uid, h.farId);
+    await until(() => existsSync(join(kept[0], 'kept')) && readdirSync(join(kept[0], 'kept')).length === 1 && !readdirSync(join(kept[0], 'outgoing')).length, 20_000, 'kept');
+    const [id] = readdirSync(join(kept[0], 'kept'));
+    const hubId = (await http(h.hub, 'GET', '/api/kept')).json().kept[0].hostId;
+
+    // Whoever says it's a session is refused, what's in it isn't told, and nothing goes.
+    const asSession = { 'x-ah-session': s.uid };
+    for (const [method, path] of [['GET', '/api/kept'], ['GET', `/api/kept/${hubId}/${id}`], ['DELETE', `/api/kept/${hubId}/${id}`]]) {
+      const no = await http(h.hub, method, path, { headers: asSession });
+      assert.ok(no.status === 403 && !/fix\.txt|run\.sh/.test(no.body), `${method} ${path}: ${no.status} ${no.body}`);
+    }
+    for (const path of ['mg-0000000', 'mg-00000000', '..%2F..%2Fah.db', 'mg-00000000%2F..']) assert.equal((await http(h.hub, 'DELETE', `/api/kept/${hubId}/${path}`)).status, 404, path);
+
+    const list = await ah(h, ['kept']);
+    assert.match(list.out, new RegExp(`${id} .*fixer.*4 files, 1 commit`), list.out);
+    const show = await ah(h, ['kept', 'show', id]);
+    for (const said of ['fix.txt', 'new/run.sh', 'new/link', 'not pushed', 'odd?[31mname']) assert.ok(show.out.includes(said), `${said}: ${show.out}`);
+    assert.ok(!show.out.includes('\u001b'), 'a name isn’t a command to the terminal');
+    // What it says to run does get it back, and only there.
+    const back = join(cwd, '..', 'back');
+    const lines = show.out.split('\n').filter((l) => l.startsWith('  git ')).map((l) => l.replace('<new folder>', `'${back}'`));
+    assert.equal(b.source(), before);
+    execFileSync('sh', ['-ec', lines.join('\n')], { stdio: 'ignore' });
+    assert.deepEqual([readFileSync(join(back, 'fix.txt'), 'utf8'), readlinkSync(join(back, 'new', 'link')), lstatSync(join(back, 'new', 'run.sh')).mode & 0o100], ['fixed\nstaged\nand not\n', 'run.sh', 0o100]);
+    assert.equal(status(cwd), was);
+
+    const no = await ah(h, ['kept', 'rm', id]);
+    assert.ok(!no.ok && /add --yes/.test(no.out) && existsSync(join(kept[0], 'kept', id)), no.out);
+    assert.equal((await ah(h, ['kept', 'rm', id, '--yes'])).ok, true);
+    assert.deepEqual([readdirSync(join(kept[0], 'kept')), status(cwd)], [[], was], 'the copy is gone, and the folder isn’t');
+    assert.equal((await ah(h, ['kept', 'rm', id, '--yes'])).ok, false);
+    const log = readdirSync(kept[0]).filter((f) => /audit|log/.test(f)).map((f) => readFileSync(join(kept[0], f), 'utf8')).join('\n');
+    assert.ok(log.includes('kept.remove') && !/run\.sh|fix\.txt/.test(log), 'written down, without a name');
   } finally {
     await h.close();
   }

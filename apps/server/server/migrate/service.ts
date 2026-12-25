@@ -29,7 +29,8 @@ import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
 import { MANIFEST_VERSION, ManifestError, NAMES_SOME, confirmFirst, hasWork, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
 import { branchesTaken } from './branchNames.ts';
-import { branchRef, HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Packed } from './pack.ts';
+import { ABOUT, dropKept, listKept, MOVE_ID, showKept, sweepKept, type KeptSaid, type KeptShown, type KeptWork } from './kept.ts';
+import { branchRef, HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Inside, type Packed } from './pack.ts';
 import { staying, survey } from './stays.ts';
 import { openWork, placeWork } from './unpack.ts';
 import { resolveDestination, sameRemote, type PathRule } from './paths.ts';
@@ -76,7 +77,6 @@ const now = () => Math.floor(Date.now() / 1000);
 const MADE_MS = 3 * 60 * 60_000;
 /** How long it's known what a move made: a hub that was away can still ask for it back. */
 const KNOWN_MS = 30 * 24 * 60 * 60_000;
-const MOVE_ID = /^mg-[0-9a-f]{8}$/;
 const MOVABLE = new Set(Object.keys(REHOME));
 /**
  * Whether a move here can carry unfinished work: asked for, sent or taken. Off until all of it is
@@ -84,11 +84,6 @@ const MOVABLE = new Set(Object.keys(REHOME));
  */
 export const carriesWork = (): boolean => process.env.AH_MOVE_WORK === '1';
 
-/** How long the work of a session that moved is kept on the machine it left. */
-const KEPT_MS = 30 * 24 * 60 * 60_000;
-const ABOUT = 'about.json';
-/** What's kept, beside its bundles: `without` are the secrets that went and aren't in it. */
-export type KeptWork = { id: string; uid: string; cwd: string; root: string; at: number; without: string[]; files: string[]; packed: PackedSaid };
 /** What stays free on a disk that takes a session's work. */
 const ROOM = 1024 ** 3;
 const sized = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.ceil(n / 1e3)} KB`);
@@ -309,13 +304,15 @@ export class MigrationService {
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true, mode: 0o700 });
     try {
-      const packed = await packWork(root, join(dir, 'sent'), agreed);
+      let inside: Inside | undefined;
+      const tell = (what: Inside) => void (inside = what);
+      const packed = await packWork(root, join(dir, 'sent'), agreed, tell);
       if ([packed.commits, packed.work].some((b) => b && b.size > this.deps.limits().maxBytes)) throw new MigrateError(413, 'work_too_large', 'its unfinished work is larger than the upload limit');
       // What's kept here for a while has none of the secrets that were ticked: it's packed without them.
       const without = agreed.secrets ?? [];
-      const keep = without.length ? await packWork(root, join(dir, 'keep'), { ...agreed, secrets: [], leave: [...(agreed.leave ?? []), ...without] }) : packed;
+      const keep = without.length ? await packWork(root, join(dir, 'keep'), { ...agreed, secrets: [], leave: [...(agreed.leave ?? []), ...without] }, tell) : packed;
       const { commits, work, ...said } = keep;
-      const about: KeptWork = { id, uid, cwd, root, at: Date.now(), without, files: [commits && 'commits', work && 'work'].filter((f): f is string => !!f), packed: said };
+      const about: KeptWork = { id, uid, cwd, root, at: Date.now(), without, committed: agreed.committed ?? [], inside, files: [commits && 'commits', work && 'work'].filter((f): f is string => !!f), packed: said };
       await writeFile(join(dir, ABOUT), JSON.stringify(about), { mode: 0o600 });
       return packed;
     } catch (err) {
@@ -346,14 +343,21 @@ export class MigrationService {
     // Not there: ah was stopped once it had been put away, before the rest of it went.
     if (from && last.about.files.length && existsSync(from)) {
       await writeFile(join(from, ABOUT), JSON.stringify({ ...last.about, at: Date.now() }), { mode: 0o600 });
-      await mkdir(join(this.deps.stateDir, 'kept'), { recursive: true, mode: 0o700 });
-      const to = join(this.deps.stateDir, 'kept', last.about.id);
+      await mkdir(this.keptDir, { recursive: true, mode: 0o700 });
+      const to = join(this.keptDir, last.about.id);
       await rm(to, { recursive: true, force: true });
       await rename(from, to);
     }
     for (const x of [last, ...older]) if (x) await rm(x.dir, { recursive: true, force: true });
     await this.dropBundle(uid);
   }
+
+  private get keptDir(): string {
+    return join(this.deps.stateDir, 'kept');
+  }
+  kept = (): Promise<KeptSaid[]> => listKept(this.keptDir);
+  keptOne = (id: string): Promise<KeptShown | null> => showKept(this.keptDir, id);
+  dropKept = (id: string): Promise<boolean> => dropKept(this.keptDir, id);
 
   // ---------- one host's part in a move inside its House (server/hosts/move.ts), which keeps the uid
 
@@ -1081,12 +1085,7 @@ export class MigrationService {
     const out = join(this.deps.stateDir, 'outgoing');
     for (const f of await readdir(out).catch(() => [] as string[])) if (((await stat(join(out, f)).catch(() => null))?.mtimeMs ?? Infinity) < Date.now() - 86_400_000) await rm(join(out, f), { recursive: true, force: true }).catch(() => {});
     // Work kept of sessions that moved: its time is up.
-    const kept = join(this.deps.stateDir, 'kept');
-    for (const f of await readdir(kept).catch(() => [] as string[])) {
-      if (!MOVE_ID.test(f)) continue;
-      const at = parse<Partial<KeptWork>>(await readFile(join(kept, f, ABOUT), 'utf8').catch(() => ''), {}).at ?? (await stat(join(kept, f)).catch(() => null))?.mtimeMs;
-      if (at !== undefined && at < Date.now() - KEPT_MS) await rm(join(kept, f), { recursive: true, force: true }).catch((err) => console.warn('work kept past its time:', (err as NodeJS.ErrnoException).code));
-    }
+    await sweepKept(this.keptDir);
     // Nobody will ask for it back any more: what's there is the person's.
     for (const [id, x] of [...this.made]) if (x.since < Date.now() - KNOWN_MS) await this.forgetMade(id);
     const stale = await this.db.migration.findMany({ where: { role: 'incoming', state: 'receiving', updatedAt: { lt: now() - 86_400 } } });

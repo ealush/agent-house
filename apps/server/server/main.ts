@@ -1010,15 +1010,16 @@ const joinedEnd: End = {
 };
 const launchMeta = (l: { mode?: string; model?: string; effort?: string }) => Object.fromEntries((['mode', 'model', 'effort'] as const).flatMap((k) => (l[k] ? [[`ah.launch.${k}`, l[k]]] : [])));
 
+const endOf = (id: string, to?: boolean): End => {
+  const h = hosts.get(id);
+  if (!h || h.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
+  if (h.kind === 'local') return hubEnd;
+  if (to && h.draining) throw new HttpError(409, `${h.name} is draining: it takes no new sessions`, 'host_draining');
+  return farEnd(h.name, h.id, hostLinks);
+};
 const moves = new Moves({
   self: () => core.registry.hostId!,
-  end: (id, to) => {
-    const h = hosts.get(id);
-    if (!h || h.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
-    if (h.kind === 'local') return hubEnd;
-    if (to && h.draining) throw new HttpError(409, `${h.name} is draining: it takes no new sessions`, 'host_draining');
-    return farEnd(h.name, h.id, hostLinks);
-  },
+  end: endOf,
   record: (uid) => core.registry.get(uid),
   window: (uid) => core.windowAnywhere(uid),
   queued: (uid) => core.queue(uid).length,
@@ -1159,7 +1160,7 @@ houseUpdate?.resume();
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
+  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
   trusted: new Trusted({ projects: knownProjects, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),

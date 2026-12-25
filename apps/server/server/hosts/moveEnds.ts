@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { WebSocket } from 'ws';
 import { DomainError } from '../errors.ts';
 import { acceptedOf, type Manifest, type Preflight } from '../migrate/manifest.ts';
+import type { KeptSaid, KeptShown } from '../migrate/kept.ts';
 import type { Bring } from '../migrate/pack.ts';
 import { HOUSE, type MigrationService } from '../migrate/service.ts';
 import type { HostLinks } from './hub.ts';
@@ -19,6 +20,7 @@ const STEP_MS = 120_000;
 const PREPARE_MS = 15 * 60_000;
 /** Hashing, bundling or placing a few gigabytes on a busy machine. */
 const WORK_MS = 15 * 60_000;
+const KEPT_ASK_MS = 10_000;
 
 export function localEnd(name: string, s: MigrationService, arrive: End['arrive'], atRest: End['atRest'], cutOff?: End['cutOff']): End {
   return {
@@ -41,6 +43,9 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
       await s.putAway(harness, harnessId, copy);
       await s.keepWork(uid);
     },
+    kept: s.kept,
+    keptOne: s.keptOne,
+    dropKept: s.dropKept,
   };
 }
 
@@ -92,6 +97,10 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
     cutOff: async (uid, at) => void (await ask('cutOff', { uid, at })),
     drop: async (uid) => void (await ask('drop', { uid })),
     leave: async (uid, harness, harnessId, copy) => void (await ask('leave', { uid, harness, harnessId, copy })),
+    // A machine that's away isn't waited for: the others' are said without it.
+    kept: async () => (await ask<{ kept: KeptSaid[] }>('kept', {}, KEPT_ASK_MS)).kept,
+    keptOne: async (id) => (await ask<{ kept: KeptShown | null }>('keptOne', { id }, KEPT_ASK_MS)).kept,
+    dropKept: async (id) => (await ask<{ ok: boolean }>('dropKept', { id })).ok,
   };
 }
 
@@ -137,6 +146,9 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
       case 'drop': return ok(await end.drop?.(text(a.uid)));
       case 'undo': return ok(await end.undo(text(a.id)));
       case 'leave': return ok(await end.leave(text(a.uid), text(a.harness), text(a.harnessId), typeof a.copy === 'string' ? a.copy : null));
+      case 'kept': return ok({ kept: await end.kept?.() ?? [] });
+      case 'keptOne': return ok({ kept: await end.keptOne?.(text(a.id)) ?? null });
+      case 'dropKept': return ok({ ok: await end.dropKept?.(text(a.id)) ?? false });
       default: throw new HostError(400, 'that host got a request it can’t read');
     }
   };

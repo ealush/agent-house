@@ -146,6 +146,9 @@ export const HELP = `usage: ah <command>
   worktrees [--json] [--orphans]              managed worktrees, with on-disk sizes
   worktrees clean --orphans [--force-dirty] [--yes]
                                               remove orphaned worktrees (dry run unless --yes)
+  kept [--json]                               unfinished work kept 30 days where a moved session left it
+  kept show <id>                              what's in one, and how to get it back
+  kept rm <id> --yes                          remove one for good
   checkouts [--json] [--repo DIR]             concurrent checkouts, overlaps, and storage
   checkouts gc [--dry-run]                    reclaim eligible clean checkouts (branches kept)
   checkouts check <id>                        check merge compatibility against trunk
@@ -2107,6 +2110,46 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (json) return console.log(JSON.stringify(q, null, 2));
       if (!q.length) return console.log('queue empty');
       for (const item of q) console.log(`${item.id}${item.unsent ? ' [unsent: may have arrived]' : ''}  ${item.text.split('\n')[0]}`);
+      return;
+    }
+    // Unfinished work kept for 30 days on the machine a session moved off (docs/spec/20-one-house.md).
+    case 'kept': {
+      const json = flag(args, '--json');
+      const yes = flag(args, '--yes');
+      const sub = args[0] === 'show' || args[0] === 'rm' ? args.shift() : args.length ? fail('usage: ah kept [show <id> | rm <id> --yes] [--json]') : null;
+      const { kept, unread } = await call('GET', '/api/kept');
+      // A file or a commit can be called anything: nothing in a name reaches the terminal as a command to it.
+      const plain = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?');
+      const day = (t) => new Date(t).toLocaleDateString();
+      const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+      if (!sub) {
+        if (json) return console.log(JSON.stringify({ kept, unread }, null, 2));
+        if (kept.length) table([['ID', 'MACHINE', 'SESSION', 'WHAT', 'SIZE', 'UNTIL'], ...kept.map((k) => [k.id, k.host, plain(k.title ?? k.uid), `${count(k.n, 'file')}, ${count(k.commits, 'commit')}`, fmtBytes(k.bytes), day(k.until)])]);
+        else console.log('no work is kept of sessions that moved');
+        if (unread.length) console.log(`not known: ${unread.join(', ')} (away, or an ah from before this)`);
+        return;
+      }
+      const id = args[0] || fail(`usage: ah kept ${sub} <id>`);
+      const k = kept.find((x) => x.id === id) ?? fail(`nothing by that id is kept${unread.length ? ` (not known: ${unread.join(', ')})` : ''}`);
+      const path = `/api/kept/${encodeURIComponent(k.hostId)}/${encodeURIComponent(k.id)}`;
+      if (sub === 'rm') {
+        if (!yes) fail(`this removes the copy on ${k.host} for good (${count(k.n, 'file')}, ${count(k.commits, 'commit')}), and no folder: add --yes`);
+        await call('DELETE', path);
+        return console.log(json ? JSON.stringify({ ok: true }) : `removed: ${k.host} no longer keeps ${k.id}`);
+      }
+      const x = await call('GET', path);
+      if (json) return console.log(JSON.stringify(x, null, 2));
+      console.log(`${plain(x.title ?? x.uid)}: kept on ${x.host} until ${day(x.until)}, from ${plain(x.cwd)}${x.branch ? ` on ${plain(x.branch)}` : ''}`);
+      for (const f of x.files) console.log(`  ${plain(f.path)}  ${f.gone ? '(deleted)' : fmtBytes(f.bytes)}`);
+      if (x.n > x.files.length) console.log(`  and ${x.n - x.files.length} more`);
+      if (x.commits) console.log(`${count(x.commits, 'commit')} its origin didn't have:`);
+      for (const l of x.log) console.log(`  ${plain(l)}`);
+      if (x.without.length) console.log(`not in it, as you sent them: ${x.without.map(plain).join(', ')}`);
+      if (x.committed.length) console.log(`in its commits, and it looks like a secret: ${x.committed.map(plain).join(', ')}`);
+      const q = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+      console.log(`\nto get it back on ${x.host}, in a new folder:`);
+      for (const b of x.bundles) console.log(`  git -C ${q(plain(x.repository))} fetch ${q(plain(`${x.dir}/${b}`))} '+refs/ah/*:refs/ah/kept/${x.id}/*'`);
+      console.log(`  git -C ${q(plain(x.repository))} worktree add --detach <new folder> ${x.packed}`);
       return;
     }
     case 'checkouts': {
