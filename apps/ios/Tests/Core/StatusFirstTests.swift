@@ -73,3 +73,24 @@ private func member(_ uid: String, host: String = "studio", status: String = "bu
     #expect(ToolPresentation.testTarget("pnpm test && pnpm build") == nil)
     #expect(ToolPresentation.took(80) == "80ms")
 }
+
+/// `waitingSince`, as the web counts it (`test/sessionOrder.test.ts`).
+@Test func aSessionThatAsksYouCountsFromWhenItAskedNotFromItsLastWords() throws {
+    let row = { (uid: String, status: String, since: Any?, said: Double) in
+        var object: [String: Any] = [
+            "id": "%\(uid)", "uid": uid, "name": uid, "title": uid, "agent": "claude", "statusSource": "hook", "project": "orbit", "projectPath": "/p/orbit",
+            "status": status, "command": "node", "activity": 9500, "reply": ["role": "assistant", "text": "On it.", "at": said * 1000],
+        ]
+        object["waitingSince"] = since
+        return SessionRow(key: uid, host: "studio", isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)))
+    }
+    // Its last words an hour ago, tools since, and a request that came just now.
+    let asks = try row("asks", "waiting", 9000, 5400), said = try row("said", "idle", nil, 8000)
+    #expect(asks.lastActive == 9000)
+    #expect(SessionOrdering.byRecency([said, asks]).map(\.key) == ["asks", "said"])
+    // One that has waited longer than another has been quiet is under it.
+    #expect(SessionOrdering.byRecency([try row("asks", "waiting", 7000, 5400), said]).map(\.key) == ["said", "asks"])
+    #expect(try row("asks", "idle", 9000, 5400).lastActive == 5400, "only while it waits")
+    #expect(try row("asks", "waiting", nil, 5400).lastActive == 5400, "an older host")
+    #expect(try row("asks", "waiting", "soon", 5400).lastActive == 5400, "not a time")
+}

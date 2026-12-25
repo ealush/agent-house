@@ -249,6 +249,8 @@ struct SessionDTO: Codable, Equatable, Sendable {
     let turnSince: Double?
 
     var workingSince: Double? { status == .busy ? turnSince ?? busySince : nil }
+    /// Epoch seconds when what it asks you came. Only while it waits; older hosts omit it.
+    let waitingSince: Double?
     /// Unidirectional supervision metadata (`features.supervision` 1): role, manager, space scope.
     let supervision: SupervisionDTO?
     /// Where its checkout stands in source control (`features.sourceControl`): files uncommitted,
@@ -308,7 +310,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         case terminal
         case id, uid, session, index, name, title, agent, harnessId, model, statusSource, command, cwd, project, projectPath, space
         case branch, worktree, status, detail, limit, ask, answerable, askId, viewers, devices, activity, createdAt, panes, pinned
-        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, turnSince, supervision, scm, host
+        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, turnSince, waitingSince, supervision, scm, host
     }
 
     init(from decoder: any Decoder) throws {
@@ -359,6 +361,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         continued = try? c.decodeIfPresent(ContinuedLineage.self, forKey: .continued)
         subagents = try? c.decodeIfPresent(SubagentSummaryDTO.self, forKey: .subagents)
         turnSince = try? c.decodeIfPresent(Double.self, forKey: .turnSince)
+        waitingSince = try? c.decodeIfPresent(Double.self, forKey: .waitingSince)
         busySince = try? c.decodeIfPresent(Double.self, forKey: .busySince)
         supervision = try? c.decodeIfPresent(SupervisionDTO.self, forKey: .supervision)
         // A state this build doesn't know leaves the glyph out, never the session.
