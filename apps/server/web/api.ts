@@ -147,6 +147,8 @@ export type Win = {
   busySince?: number | null;
   /** Epoch seconds when the turn that runs began (`features.turnClock`); null between turns. */
   turnSince?: number | null;
+  /** Epoch seconds when what it asks you came, while it's `waiting`; absent otherwise, and from an older host. */
+  waitingSince?: number;
   /** Its checkout in source control (server/scm.ts); absent from older hosts, null outside a repository or with `sourceControl: false`. */
   scm?: Scm | null;
 };

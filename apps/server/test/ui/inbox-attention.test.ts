@@ -19,7 +19,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -35,6 +35,7 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
     status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
     activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
+    ...(status === 'waiting' && more.since ? { waitingSince: more.since } : {}),
     askId: status === 'waiting' ? askId(title) : null,
     ask: status !== 'waiting' ? null : more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: more.choices ?? [{ key: '1', label: 'Postgres' }] },
   }));
@@ -132,6 +133,16 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await reads(page, [...closed, 'Rests', 'Sleeps'], 'opened by a click');
     await page.reload();
     await reads(page, [...closed, 'Rests', 'Sleeps'], 'and still open after a reload');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('a card says how long it has waited for you, not when its session last spoke', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting' }, { since: now });
+    const age = page.locator('.card-age');
+    await page.getByText('now', { exact: true }).and(age).waitFor({ timeout: 8000 });
+    await push({ Asks: 'waiting' }, { since: now - 2 * 3600 });
+    await page.getByText('2h', { exact: true }).and(age).waitFor({ timeout: 8000 });
     assert.deepEqual(errors, []);
     await ctx.close();
   });

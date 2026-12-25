@@ -134,6 +134,19 @@ test('a redraw that touched every agent at once does not decide who was latest',
   assert.equal(lastActive({ ...windows[0], status: 'busy' }), 9000);
 });
 
+test('a session that asks you something counts from when it asked, not from its last words', () => {
+  // Its last words an hour ago, tools since, and a request that came just now.
+  const asks = win({ key: 'asks', project: 'ah', host: 'local', status: 'waiting', activity: 9000, waitingSince: 9000, reply: { role: 'assistant', text: 'On it.', at: 5400_000 } });
+  const said = win({ key: 'said', project: 'ah', host: 'local', status: 'idle', activity: 9000, reply: { role: 'assistant', text: 'Done.', at: 8000_000 } });
+  assert.equal(lastActive(asks), 9000);
+  assert.deepEqual(keys(byRecency([said, asks])), ['asks', 'said']);
+  assert.deepEqual(keys(sortWindows([said, asks], 'message')), ['asks', 'said']);
+  // One that has waited longer than another has been quiet is under it.
+  assert.deepEqual(keys(byRecency([{ ...asks, waitingSince: 7000 }, said])), ['said', 'asks']);
+  assert.equal(lastActive({ ...asks, status: 'idle' }), 5400, 'only while it waits');
+  assert.equal(lastActive({ ...asks, waitingSince: undefined }), 5400, 'an older host');
+});
+
 test("Recent activity: the sidebar is one list with no header, pins on top, then the latest active, as the app's", () => {
   const windows = [
     win({ key: 'ah-old', project: 'ah', host: 'local', status: 'idle', activity: 10 }),

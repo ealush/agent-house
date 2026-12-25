@@ -24,6 +24,7 @@ import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
+import { waitedSince, type Request } from './waitClock.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
 // you last looked · idle: nothing new. When unsure we say done/idle, never "waiting".
@@ -149,6 +150,8 @@ export type WindowView = {
    * steps, its waits and its questions (server/turnClock.ts). Null between turns and for shells.
    */
   turnSince?: number | null;
+  /** Epoch seconds when what it asks you came (server/waitClock.ts). Only there while it's `waiting`. */
+  waitingSince?: number;
   /** Epoch seconds when visible screen content last changed (for stall watchdogs). */
   contentAt?: number;
 };
@@ -203,6 +206,20 @@ export function askFingerprint(ask: Ask | null, asked?: Question[], since?: numb
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
   const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
   return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}${rows && `\u0000${rows}`}${since ? `\u0000${since}` : ''}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * What a waiting session asks, for its clock (server/waitClock.ts): stricter than `askId` on what
+ * makes it another one, which a narrower window's line breaks do there. `hook`: what the agent's
+ * hook reported, and when. A permission is each its own report; a question is its words, reported
+ * twice (as the tool starts, then as a notification).
+ */
+export function requestOf(ask: Ask, hook: { ask: Ask | null; at: number } | null): Request {
+  const bare = (...words: string[]) => words.join('').replace(/\s+/g, '');
+  if (ask.gate) return { key: `gate:${ask.gate.kind}`, drawn: true };
+  if (hook) return { key: `hook:${asksLeave(hook.ask) ? hook.at : bare(hook.ask?.text ?? '', ...(hook.ask?.questions ?? []).map((q) => q.question))}`, at: hook.at };
+  const words = ask.dialog ? [ask.dialog.question, ...ask.dialog.options.map((o) => o.label)] : [promptText(ask.text)];
+  return { key: bare(...words), drawn: true, ...(ask.cut ? { cut: true } : {}) };
 }
 
 /**
@@ -998,6 +1015,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         busyClock.delete(w.windowId);
       }
       const busySince = status === 'busy' ? (busyClock.get(w.windowId) ?? Math.floor(now)) : null;
+      const waitingSince = waitedSince(registry, uid, status === 'waiting' && ask ? requestOf(ask, hooked ? { ask: hookAsk, at: w.hookAt } : null) : null, w.createdAt);
       return {
         id: w.windowId,
         session: w.session,
@@ -1055,6 +1073,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ...(supervision ? { supervision } : {}),
         ...(chosenSpace(rec.meta) ? { space: chosenSpace(rec.meta) } : {}),
         ...(busySince !== null ? { busySince } : {}),
+        ...(waitingSince !== null ? { waitingSince } : {}),
         contentAt: Math.floor(content.at),
       };
     }),

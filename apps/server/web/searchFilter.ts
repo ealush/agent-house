@@ -71,7 +71,7 @@ export function rangeOf(f: Pick<SearchFilters, 'since' | 'from' | 'to'>, now = D
 const within = (ms: number, r: { from: number | null; to: number | null }) => (r.from === null || ms >= r.from) && (r.to === null || ms <= r.to);
 
 /** The live sessions the chips keep (the words are matched apart). */
-export function filterLive<T extends Pick<Win, 'status' | 'host' | 'activity' | 'reply' | 'createdAt'>>(rows: T[], f: SearchFilters, now = Date.now()): T[] {
+export function filterLive<T extends Pick<Win, 'status' | 'host' | 'activity' | 'reply' | 'createdAt' | 'waitingSince'>>(rows: T[], f: SearchFilters, now = Date.now()): T[] {
   const r = rangeOf(f, now);
   return rows.filter((w) => (!f.statuses.length || f.statuses.includes(liveStatus(w))) && (!f.host || w.host === f.host) && within(Math.max(lastActive(w), w.createdAt) * 1000, r));
 }

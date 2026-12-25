@@ -35,6 +35,10 @@ Esc or ⌃⇧9 returns to the session. One gliding highlight marks the current r
 
 ## ATT-0 · A session in a list — shipped
 
+A row's time is when its session last spoke; while it waits for you, how long it has waited:
+since that request came (the host's `waitingSince`), whatever redraws it, and anew with the next.
+By latest message, a request that just came is just now.
+
 Every list (the switcher, the pane chooser, the Inbox rows, History) gives a session the same line under its title
 (`web/sessionLine.tsx`), chosen by state: what it needs from you ("Wants to
 run `pnpm test`", or its question); else what it is doing now (a command as

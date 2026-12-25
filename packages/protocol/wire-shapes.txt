@@ -512,6 +512,7 @@ GET /api/state.windows[].turnSince: number
 GET /api/state.windows[].uid: string
 GET /api/state.windows[].unsent: number
 GET /api/state.windows[].viewers: number
+GET /api/state.windows[].waitingSince: number
 GET /api/state.windows[].worktree: boolean
 GET /api/state.windows[]: object
 GET /api/state: object
@@ -1275,6 +1276,7 @@ SSE /api/events state.windows[].turnSince: number
 SSE /api/events state.windows[].uid: string
 SSE /api/events state.windows[].unsent: number
 SSE /api/events state.windows[].viewers: number
+SSE /api/events state.windows[].waitingSince: number
 SSE /api/events state.windows[].worktree: boolean
 SSE /api/events state.windows[]: object
 SSE /api/events state: object
