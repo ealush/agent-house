@@ -105,6 +105,8 @@ final class AnswerUITests: XCTestCase {
 
     /// What a yes runs is in sight to its last word, or the card says there's more.
     func testNoneOfACommandIsOutOfSightWithoutAWord() async throws {
+        // Room for all of the tall one: the test before this may have left a phone's few rows.
+        try await host.terminal(Self.session, columns: 80, rows: 40)
         try launch(touch: true)
         for (asked, ends) in [("/rotate wide", "rm -rf ./keys/old"), ("/rotate tall", "rm -rf ./keys/old")] {
             try await ask(asked)
@@ -422,9 +424,10 @@ final class AnswerUITests: XCTestCase {
         throw Failure("\(what): the agent says nothing of an answer:\n\(screen)")
     }
 
-    /// An answer on a card, by how its words begin (a number may stand before them).
+    /// An answer on a card, by how its words begin (a number may stand before them). Whole words: "No" isn't the
+    /// "Notes" over an Inbox narrowed to a Space.
     private func answer(_ words: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ OR label MATCHES %@", words, "[0-9][., ]+\(words).*")).firstMatch
+        app.buttons.matching(NSPredicate(format: "label MATCHES %@", "([0-9][., ]+)?\(words)\\b[\\s\\S]*")).firstMatch
     }
 
     private func tap(_ element: XCUIElement) throws {
