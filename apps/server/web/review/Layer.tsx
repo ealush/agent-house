@@ -161,7 +161,7 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
       <div className={`layer-band ${d.asks ? 'needs' : 'busy'}`}>
         {!d.asks && <span className="pulse" aria-hidden />}
         <span className="grow">
-          {d.findings.length ? `${d.findings.length} finding${d.findings.length > 1 ? 's' : ''}` : 'Your message'} with {who} · {sentLine(d)} · sent {when(d.sentAt)}
+          {sentLine(d, who)} · sent {when(d.sentAt)}
         </span>
         <button className="btn small" onClick={() => onOpenSession(d.targetUid)}>
           Open session

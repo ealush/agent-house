@@ -2289,7 +2289,6 @@ export class ReviewService {
     return at && (at.same || (!!cur && sameChangeAs(wrote, cur))) ? at : null;
   }
 
-  /** Dispatches in flight: did the agent work, finish, and push? Runs every few seconds. */
   /** Sent messages seen typed in, the turn each began (as the session dates it), and what each last said of itself. */
   private arrived = new Set<number>();
   private turns = new Map<number, number>();
@@ -2311,6 +2310,7 @@ export class ReviewService {
     return !!mine && t!.entries.some((e) => e.role === 'assistant' && e.at >= mine.at);
   }
 
+  /** Dispatches in flight: did the agent work, finish, and push? Runs every few seconds. */
   private async watch(): Promise<void> {
     if (this.merging.size) await this.watchMerges();
     // Changes requested from a PR's author on GitHub have no session to watch: a sync settles

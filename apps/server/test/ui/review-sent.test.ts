@@ -29,12 +29,12 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
       await r.fulfill({ response: res, json: stack });
     });
     for (const [is, says, rail] of [
-      [{ state: 'sent', phase: 'queued', asks: true }, 'queued until you answer it', 'Needs your answer'],
-      [{ state: 'sent', phase: 'queued' }, 'queued', 'Queued for Claude Code'],
-      [{ state: 'sent', phase: 'delivered' }, 'delivered', 'Sent to Claude Code'],
-      [{ state: 'working', phase: 'working' }, 'working on it', 'Claude Code is fixing 2'],
-      [{ state: 'working', phase: 'working', asks: true }, 'waiting for your answer', 'Needs your answer'],
-      [{ state: 'working' }, 'working on it', 'Claude Code is fixing 2'], // a host that says no more
+      [{ state: 'sent', phase: 'queued', asks: true }, 'Claude Code needs your answer first · 2 findings wait', 'Needs your answer'],
+      [{ state: 'sent', phase: 'queued' }, '2 findings with Claude Code · queued', 'Queued for Claude Code'],
+      [{ state: 'sent', phase: 'delivered' }, '2 findings with Claude Code · delivered', 'Sent to Claude Code'],
+      [{ state: 'working', phase: 'working' }, '2 findings with Claude Code · working on it', 'Claude Code is fixing 2'],
+      [{ state: 'working', phase: 'working', asks: true }, 'Claude Code needs your answer · 2 findings with it', 'Needs your answer'],
+      [{ state: 'working' }, '2 findings with Claude Code · working on it', 'Claude Code is fixing 2'], // a host that says no more
     ] as const) {
       dispatch = is;
       await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}/2`);
@@ -42,7 +42,7 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
       const band = page.locator('.layer-band');
       await band.waitFor({ timeout: 20_000 });
       const line = (await band.innerText()).replace(/\s+/g, ' ');
-      assert.ok(line.startsWith(`2 findings with Claude Code · ${says} · sent `), line);
+      assert.ok(line.startsWith(`${says} · sent `), line);
       // The stack beside it says the same.
       if (name === 'desktop') assert.ok((await page.locator('.rail-row.on').innerText()).includes(rail), await page.locator('.rail-row.on').innerText());
       if (name === 'desktop' && 'asks' in is) assert.equal(await page.locator('.rail-row.on .rail-facts').evaluate((e) => [e, ...e.querySelectorAll('span')].some((x) => x.scrollWidth > x.clientWidth && getComputedStyle(x).textOverflow === 'ellipsis')), false, 'whole, not cut');

@@ -200,10 +200,13 @@ export const attachKey = (c: AskContext) => (c.kind === 'finding' ? `f${c.id}` :
 export const atWork = (d: Pick<DispatchView, 'phase' | 'asks'>): boolean => !d.phase || (d.phase === 'working' && !d.asks);
 
 /** Where findings sent to an agent are, in words: by the message itself, and by its state alone from a host that says no more. */
-export function sentLine(d: DispatchView): string {
+export function sentLine(d: DispatchView, who: string): string {
   const phase = d.phase ?? (d.state === 'working' ? 'working' : 'queued');
-  if (d.asks) return phase === 'queued' ? 'queued until you answer it' : 'waiting for your answer';
-  return phase === 'queued' ? 'queued' : phase === 'working' ? 'working on it' : 'delivered';
+  const n = d.findings.length;
+  const what = n ? `${n} finding${n > 1 ? 's' : ''}` : 'your message';
+  // Its question comes first: until you answer, nothing sent to it moves.
+  if (d.asks) return phase === 'queued' ? `${who} needs your answer first · ${what} wait${n > 1 ? '' : 's'}` : `${who} needs your answer · ${what} with it`;
+  return `${n ? what : 'Your message'} with ${who} · ${phase === 'queued' ? 'queued' : phase === 'working' ? 'working on it' : 'delivered'}`;
 }
 
 /** An attachment as the thread keeps it, with a label for its chip. */

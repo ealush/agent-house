@@ -226,7 +226,8 @@ nothing else there approves the layer. A file past 8 MB is read on GitHub, from 
 What a layer says of findings sent to an agent follows the message. *Queued* until it's typed in,
 whatever the agent does meanwhile; *delivered*; *working on it* in the turn that began with it; and over
 when that turn ends. A turn that was running before it neither ends the fix nor counts its push as one.
-An agent that waits for your answer says so (*queued until you answer it*). Taken out of the
+An agent that waits for your answer says that first (*Claude Code needs your answer first · 2 findings
+wait*). Taken out of the
 queue, the findings are open again.
 
 *Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
