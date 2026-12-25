@@ -227,6 +227,24 @@ test('desktop: a layer says who opened it, when and why, where it sits, what was
   await ctx.close();
 });
 
+test('iPad: a long name in the line under a layer’s title ends in dots, and what follows it is in sight', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 820, height: 1180 } }, `review/${host.stackId}/2`);
+  const login = 'bartholomew-fitzgerald-of-northwind-industries-holdings';
+  await page.route('**/layers/2/context', (route) => route.fulfill({ json: { ...CONTEXT, github: { ...CONTEXT.github, author: { ...CONTEXT.github.author, login } } } }));
+  await page.reload();
+  const under = page.locator('header.layer-head .layer-sub');
+  await under.getByText('opened it').waitFor({ timeout: 20_000 });
+  const line = await under.evaluate((el) => {
+    const edge = el.getBoundingClientRect().right;
+    const who = el.querySelector<HTMLElement>('.opened-by')!;
+    return { over: [...el.children].map((c) => Math.round(c.getBoundingClientRect().right - edge)), cut: who.scrollWidth > who.clientWidth, dots: getComputedStyle(who).textOverflow };
+  });
+  assert.ok(line.over.every((n) => n <= 0), `nothing past the line's end: ${JSON.stringify(line)}`);
+  assert.ok(!line.cut || line.dots === 'ellipsis', JSON.stringify(line));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("desktop: one thing in a layer's history is one event, at the time as the rest of ah writes it; the reviewer's first questions wait till they're known to belong, clear of their title", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC' }, `review/${host.stackId}/1`);
   await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, events: [{ ...CONTEXT.events[0], at: '2026-11-03T15:04:00Z' }] } }));
