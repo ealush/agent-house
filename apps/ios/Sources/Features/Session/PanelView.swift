@@ -565,7 +565,7 @@ private struct FileTextSheet: View {
     let insert: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
-    @State private var copied = false
+    @State private var copied = Copied()
 
     var body: some View {
         NavigationStack {
@@ -591,15 +591,11 @@ private struct FileTextSheet: View {
                     Button {
                         UIPasteboard.general.string = file.text
                         Haptics.success()
-                        copied = true
-                        Task {
-                            try? await Task.sleep(for: .seconds(1.5))
-                            copied = false
-                        }
+                        copied.say()
                     } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                        Image(systemName: copied.isShown ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
                     }
-                    .accessibilityLabel(copied ? "Copied" : "Copy")
+                    .accessibilityLabel(copied.isShown ? "Copied" : "Copy")
                     .tint(.primary)
                     Button {
                         insert()
