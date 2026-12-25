@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -708,6 +708,9 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
   assert.equal(w.queueHeld?.reason, 'confirming');
 });
 
+/** Time stands still: a message a second short of `maxWait` stays that, however slow the machine. */
+const holdClock = (t: TestContext) => t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
 async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
   let clears = 0;
@@ -767,7 +770,8 @@ test("left in the box by an ah that stopped before its Enter: the next one press
   assert.equal(typed.length, 2, 'and not typed again');
 });
 
-test('a message that waited past maxWait goes into the running turn, for an agent that takes it there', async () => {
+test('a message that waited past maxWait goes into the running turn, for an agent that takes it there', async (t) => {
+  holdClock(t);
   const { q, busy, typed, turns } = await midTurnSetup({ age: 600 });
   const w = busy();
   await q.deliverDue([w]);
@@ -860,7 +864,8 @@ test('mid-turn: other sessions’ messages behind one that waited too long go in
   assert.deepEqual([q.items('u1').map((i) => i.id), w.queueHeld?.reason], [['m', 'c3'], 'working']);
 });
 
-test('mid-turn: never before maxWait, never with maxWait 0, never for an agent that can’t take it', async () => {
+test('mid-turn: never before maxWait, never with maxWait 0, never for an agent that can’t take it', async (t) => {
+  holdClock(t);
   for (const opts of [{ age: 599 }, { age: 99_999, maxWait: 0 }, { age: 99_999, midTurn: false }]) {
     const { q, busy, typed } = await midTurnSetup(opts);
     await q.deliverDue([busy()]);
