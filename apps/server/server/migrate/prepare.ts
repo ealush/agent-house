@@ -11,8 +11,10 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { pathInUse } from '../checkouts/git.ts';
-import { repositoryOf, worktreeRoot } from '../git.ts';
-import type { Manifest } from './manifest.ts';
+import { repositoryOf, slugify, worktreeRoot } from '../git.ts';
+import { branchesTaken } from './branchNames.ts';
+import { hasWork, type Manifest } from './manifest.ts';
+import { inside, mainCheckoutOf } from './paths.ts';
 import { notPlaced, type Placing } from './unpack.ts';
 
 const run = promisify(execFile);
@@ -24,7 +26,7 @@ export type Prepare =
   /** `remote` cloned into `into` (a folder that isn't there yet), then the session's worktree in it if it had one, else its branch checked out (`branch`). */
   | { kind: 'clone'; remote: string; into: string; worktree: WorktreePlan | null; branch?: { name: string; at: string | null } | null; cwd: string }
   /** The project is there; the session's worktree isn't. */
-  | { kind: 'worktree'; repo: string; worktree: WorktreePlan; cwd: string }
+  | { kind: 'worktree'; repo: string; worktree: WorktreePlan; cwd: string; /** Though there's a folder for it: that stays as it is. */ beside?: true }
   /** Not a repository: a folder, made if it isn't there. */
   | { kind: 'folder'; path: string; cwd: string };
 
@@ -80,14 +82,14 @@ export function repoName(remote: string): string | null {
   return /^[\w.-]{1,100}$/.test(name) && name !== '.' && name !== '..' ? name : null;
 }
 
-/** The ssh this machine's git uses (its environment, else its `core.sshCommand`), which fails instead of waiting for someone to type a passphrase or accept a host. */
-async function batchSsh(): Promise<string> {
-  const own = process.env.GIT_SSH_COMMAND || (await run('git', ['config', '--get', 'core.sshCommand'], { timeout: 5000 }).then((r) => r.stdout.trim(), () => '')) || 'ssh';
+/** The ssh this machine's git uses (its environment, else `core.sshCommand` as it's set where it runs: a repository can have its own), which fails instead of waiting for someone to type a passphrase or accept a host. */
+async function batchSsh(cwd: string): Promise<string> {
+  const own = process.env.GIT_SSH_COMMAND || (await run('git', ['config', '--get', 'core.sshCommand'], { cwd, timeout: 5000 }).then((r) => r.stdout.trim(), () => '')) || 'ssh';
   return `${own} -o BatchMode=yes`;
 }
 const allow = PROTOCOLS.flatMap((p) => ['-c', `protocol.${p}.allow=always`]);
 const git = async (cwd: string, args: string[], timeout = GIT_MS, env: Record<string, string> = {}) =>
-  run('git', ['-c', 'protocol.allow=never', ...allow, ...args], { cwd, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: await batchSsh(), ...env }, maxBuffer: 4 * 1024 * 1024 }).then((r) => r.stdout.trim());
+  run('git', ['-c', 'protocol.allow=never', ...allow, ...args], { cwd, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: await batchSsh(cwd), ...env }, maxBuffer: 4 * 1024 * 1024 }).then((r) => r.stdout.trim());
 
 /** Where `path` is once its links are followed: its deepest folder that's there, as it really is, and the rest of it. */
 export async function real(path: string): Promise<string> {
@@ -118,6 +120,22 @@ function worktreeFor(m: Manifest, repo: string): WorktreePlan | null {
   return { path: join(worktreeRoot(repo), slug), branch: m.project.branch, at: hexHead(m) };
 }
 
+/** A worktree nothing is in the way of: on its branch, or `<branch>-2` when there's one by that name. */
+async function besideFor(m: Manifest, repo: string): Promise<WorktreePlan | null> {
+  const at = hexHead(m);
+  if (!at || !m.project.root) return null;
+  const branch = m.project.branch && branchName(m.project.branch) ? m.project.branch : `ah/moved-${at.slice(0, 7)}`;
+  const name = basename(m.project.root);
+  const slug = mainCheckoutOf(m.project.root) && /^[\w.-]{1,120}$/.test(name) && !name.startsWith('.') ? name : slugify(branch.replaceAll('/', '-'));
+  const there = await branchesOf(repo);
+  for (let n = 1; n < 100; n++) {
+    const as = (s: string) => (n === 1 ? s : `${s}-${n}`);
+    const path = join(worktreeRoot(repo), as(slug));
+    if (!existsSync(path) && !branchesTaken([as(branch)], there, true).length) return { path, branch: as(branch), at };
+  }
+  return null;
+}
+
 const hexHead = (m: Manifest) => (m.project.head && /^[0-9a-f]{40}$/.test(m.project.head) ? m.project.head : null);
 
 /** A branch name git takes and no command line reads as an option. */
@@ -131,9 +149,13 @@ const within = (dir: string, rel: string) => (rel && rel !== '.' ? join(dir, rel
  * What would be made for `m` here, given where its folder was looked for (`found`: the checkout
  * found for its project, if any) and the folders sessions may start in (`roots`, as they are).
  */
-export async function propose(m: Manifest, found: { cwd: string | null; repoRoot: string | null; branch: string | null }, o: { roots: string[]; home: string }): Promise<Prepare | null> {
+export async function propose(m: Manifest, found: { cwd: string | null; repoRoot: string | null; branch: string | null; /** Its repository's own checkout, when it's the session's too: its unfinished work goes in a new worktree beside that. */ beside?: string | null }, o: { roots: string[]; home: string }): Promise<Prepare | null> {
   if (!safeRel(m.project.rel)) return null;
   const root = (await Promise.all(o.roots.map(async (r) => ((await stat(r).catch(() => null))?.isDirectory() ? r : null)))).find((r): r is string => !!r);
+  if (found.cwd && found.beside && hasWork(m.project)) {
+    const wt = await besideFor(m, found.beside);
+    if (wt && inside(wt.path, o.roots)) return { kind: 'worktree', repo: found.beside, worktree: wt, cwd: within(wt.path, m.project.rel), beside: true };
+  }
   if (found.cwd) {
     // Its project is here; it worked in a worktree of its own, which isn't.
     const repo = found.repoRoot;
@@ -164,6 +186,7 @@ export async function propose(m: Manifest, found: { cwd: string | null; repoRoot
 export function described(p: Prepare, host: string): string {
   const wt = (w: WorktreePlan) => `its worktree ${w.path} on ${w.branch}${w.at ? ` at ${w.at.slice(0, 7)}` : ''}`;
   if (p.kind === 'clone') return `${host} clones ${p.remote} into ${p.into}${p.worktree ? ` and makes ${wt(p.worktree)}` : ''} first, with its own access to it`;
+  if (p.kind === 'worktree' && p.beside) return `${host} makes it a new worktree first: ${p.worktree.path}, on ${p.worktree.branch}. ${p.repo} there stays as it is`;
   if (p.kind === 'worktree') return `${host} makes ${wt(p.worktree)} in ${p.repo} first`;
   return existsSync(p.path) ? `it works in ${p.path} on ${host}` : `${host} makes the folder ${p.path} first`;
 }
@@ -323,25 +346,32 @@ export async function make(p: Prepare, inside: (path: string) => Promise<boolean
   }
 }
 
+/** `s` without the name and password an address in it may carry. */
+export const withoutLogin = (s: string) => s.replace(/(\w:\/\/)[^/\s'"]*@/g, '$1');
+
+/** What `bundle` builds on, or `head` when nothing came with it: from the origin of the repository at `at`, unless that has it. */
+export async function fetchFor(at: string, bundle: string | null, head: string): Promise<void> {
+  const has = () => (bundle ? git(at, ['bundle', 'verify', '--quiet', bundle], CLONE_MS) : git(at, ['cat-file', '-e', `${head}^{commit}`]));
+  if (await has().then(() => true, () => false)) return;
+  const why = await git(at, ['fetch', '--quiet', 'origin'], CLONE_MS).then(() => '', (err) => withoutLogin(String((err as { stderr?: string }).stderr ?? '').trim().split('\n').pop() ?? ''));
+  await has().catch(() => {
+    throw new Error(`its commits need ones ${at} doesn't have, ${why ? `and its origin couldn't be asked: ${why}` : 'nor its origin'}`);
+  });
+}
+
 /**
  * The session's commits the origin doesn't have (a bundle from the machine it leaves), in the
  * checkout this move made: fetched, and its HEAD set to `head`, which a clean checkout of its own
  * loses nothing to. Prerequisites the bundle names that the checkout lacks are fetched from its origin
  * first. Throws when it can't, and the move doesn't happen.
  */
-export async function applyCommits(made: Made, bundle: string, head: string, note: Note = unnoted, ref = 'HEAD'): Promise<void> {
+export async function applyCommits(made: Made, bundle: string | null, head: string, note: Note = unnoted, ref = 'HEAD'): Promise<void> {
   const at = made.owns;
   if (!at || !/^[0-9a-f]{40}$/.test(head)) throw new Error('nothing this move made to put its commits in');
   const own = at === made.clone?.path ? null : await ownTree(made);
   if (!(own ? await isTree(at, own) : await ownClone(at, made))) throw new Error(`${at} isn't the one this move made any more`);
-  const fromBundle = (args: string[]) => git(at, args, CLONE_MS);
-  if (!(await fromBundle(['bundle', 'verify', '--quiet', bundle]).then(() => true, () => false))) {
-    await git(at, ['fetch', '--quiet', 'origin'], CLONE_MS).catch(() => {});
-    await fromBundle(['bundle', 'verify', '--quiet', bundle]).catch((err) => {
-      throw new Error(`its commits need ones ${at} doesn't have, nor its origin: ${String((err as { stderr?: string }).stderr ?? '').trim().split('\n').pop()}`);
-    });
-  }
-  await fromBundle(['fetch', '--quiet', '--no-tags', bundle, ref]);
+  await fetchFor(at, bundle, head);
+  if (bundle) await git(at, ['fetch', '--quiet', '--no-tags', bundle, ref], CLONE_MS);
   if ((await git(at, ['status', '--porcelain', '--untracked-files=no'])) !== '') throw new Error(`${at} has changes since it was made`);
   made.at = [...(made.at ?? []), head];
   await note(made);

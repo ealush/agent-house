@@ -21,7 +21,7 @@ export type ResolveDeps = {
 };
 
 const isDir = async (p: string) => !!(await stat(p).catch(() => null))?.isDirectory();
-const inside = (p: string, roots: string[]) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/')));
+export const inside = (p: string, roots: string[]) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/')));
 
 /** Whether two machines' origins are one repository. A path, or an address of the machine itself, says nothing on another. */
 export function sameRemote(a: string | null, b: string | null): boolean {

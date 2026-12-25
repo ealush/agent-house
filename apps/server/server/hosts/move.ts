@@ -4,7 +4,7 @@
 // its Space, Chief, tasks and mail stay its own. Until the destination has it whole and can
 // resume it, nothing about where it runs changes; a move that fails leaves it where it was.
 import type { Readable } from 'node:stream';
-import { confirmFirst, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement, type WorkSaid } from '../migrate/manifest.ts';
+import { confirmFirst, hasWork, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement, type WorkSaid } from '../migrate/manifest.ts';
 import { staying } from '../migrate/stays.ts';
 import type { Bring } from '../migrate/pack.ts';
 import type { SessionRecord } from '../registry.ts';
@@ -122,9 +122,11 @@ function bringing(m: Manifest, pre: Preflight, bring: Bring, to: string): Requir
   const on = m.from.host;
   const out: Requirement[] = [];
   const warn = (code: string, message: string, ...facts: unknown[]) => void out.push({ code, blocking: false, message, state: stateOf(code, ...facts) });
-  const why = !w ? `ah on ${on} is from before it could send it: update it there first` : w.cant ? w.cant.message : !pre.takesWork ? `${to} takes it only into a checkout the move makes, from an ah that can` : null;
+  // Nothing to bring: it moves as one always did.
+  if (w && !w.cant && !hasWork(m.project)) return out;
+  const why = !w ? `ah on ${on} is from before it could send it: update it there first` : w.cant ? w.cant.message : !pre.takesWork ? `${to} puts it only in a new checkout of its repository, and can’t make one, as in a folder you name or with an older ah` : null;
   if (why) {
-    warn('work_stays', `Its unfinished work stays on ${on}: ${why}`, w?.mark ?? null, why);
+    warn('work_stays', `Its unfinished work stays on ${on}, in ${m.session.cwd}: ${why}`, w?.mark ?? null, why);
     return out;
   }
   const going = w!;
@@ -181,7 +183,7 @@ export class Moves {
     let pre = await to.preflight(m, cwd, uid, prepare);
     // No folder it can tell is this project: the one it was in there before, or you last used for it there.
     for (const known of [() => this.was(uid)[hostId], () => this.d.folder(rec.cwd, rec.hostId ?? this.d.self(), hostId)]) {
-      if (cwd || (pre.destCwd && pre.resolvedBy !== 'prepared')) break;
+      if (cwd || pre.takesWork || (pre.destCwd && pre.resolvedBy !== 'prepared')) break;
       const at = await known();
       const again = at && (await to.preflight(m, at, uid));
       if (again && again.destCwd) [pre, cwd] = [again, at];
