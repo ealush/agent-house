@@ -167,6 +167,8 @@ struct ComposerBox<Action: View>: View {
     var micRings = false
     /// A request is up over it, which needs the room more (`folded`).
     var givesWay = false
+    /// The / and @ suggestions are up over it, with less than two rows' room (`folded`).
+    var givesWayToList = false
     /// Send, or what's in its place (Queue, Run, Stop, Start): the role's, beside the microphone.
     @ViewBuilder var action: () -> Action
     @Environment(\.theme) private var theme
@@ -215,7 +217,9 @@ struct ComposerBox<Action: View>: View {
     /// Where the words have a line of their own, an empty box under a request is that line alone, so the answers
     /// have the room. + and the microphone are back with the keyboard, a tap away.
     private var folded: Bool {
-        givesWay && narrow && !typing && !dictating && !role.working && composer.isEmpty && composer.attachments.isEmpty && composer.snippets.isEmpty
+        // So is any box under suggestions with no room: + and Send are back once one is picked, or the / is gone.
+        if givesWayToList, narrow, !dictating { return true }
+        return givesWay && narrow && !typing && !dictating && !role.working && composer.isEmpty && composer.attachments.isEmpty && composer.snippets.isEmpty
     }
     private var ownLine: Bool { overRow || narrow && !listening && !folded }
     /// What the row under the words leaves of the height they may have, a line of them at the least.
