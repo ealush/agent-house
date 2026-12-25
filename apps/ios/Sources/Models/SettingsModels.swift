@@ -642,10 +642,38 @@ final class NotificationSettings {
     /// The last registration didn't reach the host (offline, Tailscale down): worth trying again.
     private(set) var unreachable = false
 
+    /// How this host stands with a relay; nil until asked, or from a host without the feature.
+    private(set) var relay: RelayStatus?
+    private(set) var testing = false
+    /// How the last test alert went (`RelayWords.test`).
+    private(set) var tested: String?
+
     init(api: APIClient) { self.api = api }
 
     func load() async {
         do { status = try await settled { [api] in try await api.apnsStatus() } } catch { self.error = APIError.shown(error) }
+    }
+
+    /// `known`: this build has a relay's keys, and the host says it can use one.
+    func loadRelay(known: Bool) async {
+        guard known else { return }
+        do { relay = try await settled { [api] in try await api.relayStatus() } } catch { self.error = APIError.shown(error) }
+    }
+
+    /// An alert to this device, now: whether it works is best known before it's needed.
+    /// `again`: registers this device again, for a host that couldn't send with what it has.
+    func test(host: String, again: () async -> Void) async {
+        guard !testing else { return }
+        testing = true
+        tested = nil
+        defer { testing = false }
+        do {
+            let outcome = try await api.testRelay()
+            if outcome == "ticket" || outcome == "gone" { await again() }
+            tested = RelayWords.test(outcome, host: host)
+        } catch {
+            tested = APIError.shown(error)
+        }
     }
 
     /// Register (or update) this sign-in's token with what it wants to hear about.

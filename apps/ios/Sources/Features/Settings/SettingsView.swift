@@ -1002,6 +1002,8 @@ private struct NotificationsSection: View {
     }
 
     private var muted: Bool { app.preferences.notifications.mutedHosts.contains(account.origin) }
+    private var knowsRelay: Bool { !PushTicket.RelayKey.builtIn.isEmpty && account.hub.supportsPushRelay }
+    private var relayOffer: RelayOffer { push.pushUnavailable ? .none : RelayOffer(model.relay, environment: PushRegistrar.environment) }
 
     var body: some View {
         AhForm {
@@ -1010,7 +1012,7 @@ private struct NotificationsSection: View {
             } else if let error = model.error ?? push.lastError {
                 Banner(text: error, tone: .error).formBanner()
             }
-            if !push.pushUnavailable, let status = model.status, !status.configured {
+            if !push.pushUnavailable, let status = model.status, !status.configured, relayOffer == .none {
                 Banner(text: "This host has no APNs key configured, so it can’t notify this device yet. Its owner adds one under `apns` in the host’s config.", tone: .warning).formBanner()
             }
             if push.authorization == .denied {
@@ -1050,6 +1052,10 @@ private struct NotificationsSection: View {
             } footer: {
                 Text(muted ? "\(account.hostname) won’t notify this device. Your other hosts still do." : "The choices above apply to every host this device is signed in to. Turn this off to hear nothing from \(account.hostname) on this device.")
             }
+            RelayAlertsSection(host: account.hostname, offer: relayOffer, notified: app.preferences.notifications.enabled && !muted, on: binding(\.whileClosed),
+                               state: push.relays[account.origin], testing: model.testing, tested: model.tested) {
+                Task { await model.test(host: account.hostname) { await push.sync(app) } }
+            }
             AhSection {
                 Toggle("Live Activities", isOn: Binding(get: { app.preferences.notifications.liveActivities }, set: { app.preferences.notifications.liveActivities = $0 }))
             } footer: {
@@ -1067,6 +1073,7 @@ private struct NotificationsSection: View {
             await push.refreshAuthorization()
             await model.load()
         }
+        .task(id: knowsRelay) { await model.loadRelay(known: knowsRelay) }
     }
 
     private func binding(_ key: WritableKeyPath<DevicePreferences.Notifications, Bool>) -> Binding<Bool> {
