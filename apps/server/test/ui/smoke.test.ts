@@ -1486,6 +1486,31 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
   assert.deepEqual(found, []);
 });
 
+test('desktop: the keys pressed right after the ones that open the switcher, the palette or New session go to it, the first time too', { skip, timeout: 60_000 }, async () => {
+  for (const [what, chord, chunk] of [['switcher', 'Control+Shift+K', 'Switcher'], ['palette', 'Control+Shift+P', 'CommandPalette'], ['New session', 'Control+Shift+Enter', 'NewDialog']] as const) {
+    // A page of its own each: only its first opening could lose any.
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const { page, errors } = await open(ctx);
+    await page.locator('.rows .row').first().waitFor();
+    // Fetched once the page is idle; from then on nothing is waited for.
+    await page.waitForFunction((name) => performance.getEntriesByType('resource').some((r) => r.name.includes(`/${name}-`) && r.name.endsWith('.js') && (r as PerformanceResourceTiming).responseEnd > 0), chunk);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      const missed: string[] = ((window as unknown as { missed: string[] }).missed = []);
+      addEventListener('keydown', (e) => /^[a-z]$/.test(e.key) && !(e.target as HTMLElement).closest('dialog, .ns-screen') && missed.push(e.key), true);
+    });
+    await page.keyboard.press(chord);
+    // As fast as hands already on the keys: 60 ms each.
+    await page.waitForTimeout(60);
+    await page.keyboard.type('users', { delay: 60 });
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { missed: string[] }).missed), [], `${what}: none went to the page behind`);
+    // New session has the keyboard on its agents, where the arrows pick one; the others on their search.
+    if (what !== 'New session') assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).value), 'users', what);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('desktop: Escape in the palette steps back one level: the search, then out of a category, then closed', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
