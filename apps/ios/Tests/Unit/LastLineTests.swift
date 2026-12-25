@@ -49,8 +49,38 @@ private struct NoHost: HTTPTransport {
         #expect(caret.maxY <= text.bounds.maxY + 1 && caret.minY >= text.bounds.minY - 1, "line \(line): at \(caret.minY) to \(caret.maxY), in view \(text.bounds.minY) to \(text.bounds.maxY)")
     }
     #expect(text.contentSize.height > text.bounds.height + 40, "nothing to scroll")
+    #expect(text.contentOffset.y + text.bounds.height >= text.caretRect(for: text.endOfDocument).maxY, "the end is out of reach")
     text.contentOffset.y = 0
     try await settle()
     #expect(text.contentOffset.y == 0, "scrolled up to read, it went back to \(text.contentOffset.y)")
+
+    // Short again, there's nothing under it.
+    session.composer.text = "Line 1\nLine 2"
+    try await settle()
+    #expect(text.contentInset.bottom == 0 && text.contentOffset.y == 0, "\(text.contentInset.bottom) under two lines, scrolled to \(text.contentOffset.y)")
+    // Put in whole, a long one ends at its end: no gap under it, nothing cut.
+    session.composer.text = (1...60).map { "Line \($0)" }.joined(separator: "\n")
+    try await settle()
+    /// It scrolls to its last line, with no more under it than the box's own edge.
+    func endsAtItsEnd(_ when: String) {
+        let last = text.caretRect(for: text.endOfDocument).maxY, reach = text.contentSize.height + text.contentInset.bottom
+        #expect(reach >= last && reach <= last + 14, "\(when): the text ends at \(last), it scrolls to \(reach)")
+    }
+    endsAtItsEnd("sixty lines")
+    // Up to the top and down again: UIKit lays lines out as they're seen, and corrects its own height.
+    text.setContentOffset(.zero, animated: false)
+    try await settle()
+    endsAtItsEnd("at the top")
+    while text.contentOffset.y + text.bounds.height < text.contentSize.height + text.contentInset.bottom - 1 {
+        text.contentOffset.y = min(text.contentOffset.y + 120, text.contentSize.height + text.contentInset.bottom - text.bounds.height)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    try await settle()
+    endsAtItsEnd("back at the end")
+    text.selectedRange = NSRange(location: text.text.utf16.count, length: 0)
+    for _ in 0..<8 { text.deleteBackward() }
+    try await settle()
+    endsAtItsEnd("a line deleted")
 }
 #endif
