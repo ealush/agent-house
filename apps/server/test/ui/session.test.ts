@@ -1733,7 +1733,7 @@ test('phone and iPad: the conversation ends over the queue, with none of it betw
   }
 });
 
-test('iPad: beside an open panel a queued message still has room for its words, its buttons beside them', { skip, timeout: 60_000 }, async () => {
+test('iPad: beside an open panel a queued message has the column’s width for two lines of its words, its buttons under them', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Panel');
   await say(uid, 'SLOW 60000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1747,10 +1747,10 @@ test('iPad: beside an open panel a queued message still has room for its words, 
   await page.locator('.side-panel').waitFor();
   const rows = await tray.locator('.queue-row').evaluateAll((els) => els.slice(0, 2).map((el) => {
     const [row, words, steer] = [el, el.querySelector('.queue-text')!, el.querySelector('.queue-steer')!].map((e) => e.getBoundingClientRect());
-    return { share: words.width / row.width, beside: steer.left >= words.right && steer.top < words.bottom };
+    return { share: words.width / row.width, under: steer.top >= words.bottom - 1 };
   }));
   if (shots) await page.screenshot({ path: join(shots, 'ipad-panel-queue.png') });
-  for (const row of rows) assert.ok(row.share > 0.45 && row.beside, `its words have room: ${JSON.stringify(row)}`);
+  for (const row of rows) assert.ok(row.share > 0.75 && row.under, `its words have the width: ${JSON.stringify(row)}`);
   // "2 more" is in sight, not under the box.
   const [more, shown] = [(await tray.getByRole('button', { name: '2 more' }).boundingBox())!, (await tray.boundingBox())!];
   assert.ok(more.y + more.height <= shown.y + shown.height + 1, `in the tray: ${JSON.stringify({ more, shown })}`);

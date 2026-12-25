@@ -361,7 +361,8 @@ conversation's "Working" line say so.
   conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
   words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
   for the next one. Each row has its place's number, which with two or more is the handle it's dragged by, two
-  lines of its words, and Send now, Edit and Remove beside them.
+  lines of its words, and Send now, Edit and Remove beside them (under them in a column
+  narrower than a phone's).
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
   that the agent can't read or change files in it. You can still write to it.
 - **Draft** kept on the host (CON-4); "from iPhone" when it came from another

@@ -6725,6 +6725,7 @@ ul.queue-items {
   --queue-in: 0px;
   --muted: var(--queue-muted);
   --danger: var(--queue-danger);
+  container: queue / inline-size;
   flex: none;
   list-style: none;
   margin: 8px 16px;
@@ -7112,6 +7113,20 @@ ul.queue-items {
 
 :root[data-touch] .queue-row {
   padding-inline-end: 6px;
+}
+
+/* A column narrower than a phone's, beside an iPad's open panel: the words have its width, and the buttons are under
+   them; one that fits beside those stays on their line. */
+@container queue (max-width: 340px) {
+  .queue-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .queue-row > :is(.queue-text, .queue-body) {
+    flex: 1 1 auto;
+    max-width: calc(100% - var(--queue-edge));
+  }
 }
 
 /* Its place while its messages are read (QueueRoom): the rows' room, nothing in them. */
