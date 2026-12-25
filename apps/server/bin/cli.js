@@ -3078,7 +3078,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         if (!messages.length) return console.log('inbox empty');
         table([
           ['ID', 'KIND', 'FROM', 'SUBJECT', 'BODY'],
-          ...messages.map((m) => [m.id, m.kind, m.fromUid ?? 'user', m.subject, m.body.split('\n')[0].slice(0, 70)]),
+          ...messages.map((m) => [m.id, m.kind, m.fromUid ?? (m.sender === 'you' ? 'user' : 'unknown'), m.subject, m.body.split('\n')[0].slice(0, 70)]),
         ]);
         return;
       }
@@ -3086,7 +3086,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const id = args[0] || fail('usage: ah mail show <id>');
         const m = await call('GET', `/api/fleet/mailbox/${encodeURIComponent(id)}`);
         if (json) return console.log(JSON.stringify(m, null, 2));
-        console.log(`${m.id}  [${m.kind}]  from=${m.fromUid ?? 'user'}  to=${m.toUid}${m.subject ? `  subject=${m.subject}` : ''}${m.ackedAt ? '  (acked)' : ''}`);
+        console.log(`${m.id}  [${m.kind}]  from=${m.fromUid ?? (m.sender === 'you' ? 'user' : `unknown (sent without a session${m.claimedFrom ? `; it says it's from ${m.claimedFrom}` : ''})`)}  to=${m.toUid}${m.subject ? `  subject=${m.subject}` : ''}${m.ackedAt ? '  (acked)' : ''}`);
         console.log(m.body);
         return;
       }

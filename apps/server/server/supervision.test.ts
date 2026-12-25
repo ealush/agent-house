@@ -5,6 +5,7 @@ import {
   SupervisionError,
   ancestorsOf,
   checkApprovalGuardrail,
+  givesControl,
   checkMailSend,
   checkSessionControl,
   checkSupervisionMutation,
@@ -372,4 +373,11 @@ test("a Space's Chief owns every session in it that no live session supervises",
   assert.deepEqual(claimedBy(null, 'cos-trips'), { role: 'worker', managedBy: 'cos-trips' });
   assert.deepEqual(claimedBy(g.get('orphan')!, 'cos-trips'), { role: 'worker', managedBy: 'cos-trips', muteAlerts: true });
   assert.deepEqual(claimedBy(g.get('reviewer')!, 'cos-trips'), { role: 'reviewer', managedBy: 'cos-trips' });
+});
+
+test('a change of supervision that gives control is told from one that doesn’t', () => {
+  for (const [now, patch, gives] of [
+    [null, { managedBy: 'a' }, true], [{ managedBy: 'b' }, { managedBy: 'a' }, true], [null, { role: 'chief' }, true], [{ role: 'chief', space: 'Shop' }, { space: null }, true], [{ role: 'worker' }, { role: 'chief', space: 'Shop' }, true],
+    [{ managedBy: 'a' }, { managedBy: 'a', role: 'worker' }, false], [{ managedBy: 'a' }, { managedBy: null }, false], [{ role: 'chief' }, { role: null }, false], [null, { tags: ['x'], muteAlerts: true }, false], [{ role: 'chief', space: 'Shop' }, { space: 'Shop' }, false], [null, null, false],
+  ] as const) assert.equal(givesControl(now as never, patch as never), gives, JSON.stringify([now, patch]));
 });

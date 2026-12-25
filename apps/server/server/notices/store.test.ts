@@ -28,7 +28,7 @@ test('a notice is in the Inbox until dismissed, through a restart; only one wort
   b.now++;
   await store.add({ text: 'Fine', fromUid: 'w1' });
   await store.add({ text: 'Yours', level: 'attention', fromUid: null });
-  assert.deepEqual(b.alerts.map((a) => [a.title, a.body]), [['T w1', 'Red'], ['Agent House', 'Yours']]);
+  assert.deepEqual(b.alerts.map((a) => [a.title, a.body]), [['T w1', 'Red'], ['Sender unknown', 'Yours']]);
   assert.deepEqual(b.told, ['w1 attention', 'w1 info']);
   const later = new NoticesStore(db, { ...deps, session: () => null });
   await later.load();

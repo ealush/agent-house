@@ -35,6 +35,15 @@ export type Hints = Partial<Record<(typeof HINTS)[number], string>>;
 /** ah's own word to `session`. Titled, so an app that doesn't know `by` still names who said it. */
 export const ahSays = (session: string, o: { kind: 'event' | 'answer' } & Pick<MessageFrom, 'event' | 'question' | 'run' | 'mail' | 'subject'>): MessageFrom => ({ ...o, session, title: 'Agent House', by: 'ah' });
 
+/**
+ * Words sent without a session and by no one signed in: from the command line, or with an API token.
+ * They go in, and say that who sent them isn't known. A `message` with a title, so an app or a host
+ * from before this names it so too. `session`: the one it's typed into (Core.senderOf), never a sender.
+ */
+export const SENDER_UNKNOWN = 'Sender unknown';
+export const unknownSender = (session = ''): MessageFrom => ({ kind: 'message', event: 'unknown', session, title: SENDER_UNKNOWN });
+export const isUnknown = (from: Pick<MessageFrom, 'kind' | 'event'> | null | undefined): boolean => from?.kind === 'message' && from.event === 'unknown';
+
 const OPEN = /^<ah-message((?:\s+[a-z-]+="[^"]*")*)\s*>[ \t]*\n/;
 const CLOSE = /\n[ \t]*<\/ah-message>\s*$/;
 const ATTR = /([a-z-]+)="([^"]*)"/g;

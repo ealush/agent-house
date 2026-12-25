@@ -82,7 +82,7 @@ import type { CheckoutsState } from './checkouts/model.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { DomainError } from './errors.ts';
-import { ahSays, unwrapMessage, wrapMessage, type Hints, type MessageFrom } from './envelope.ts';
+import { ahSays, isUnknown, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom } from './envelope.ts';
 
 export type { LaunchChange, QueueItem } from './queue.ts';
 
@@ -317,6 +317,9 @@ export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' 
 
 /** "Trust the folder automatically" was on as it started: `true`, or `used` once its project's question was answered with it. */
 const answersTrust = (meta: Record<string, unknown> | undefined) => meta?.['ah.launch.trust'] === true || meta?.['ah.launch.trust'] === 'used';
+
+/** Your own words, by what `send` was told: no session's, not the host's, and not from who knows where. */
+const yours = (o: { actorUid?: string | null; from?: Sender; said?: MessageFrom | null }) => !o.actorUid && !o.from && !o.said;
 
 /** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
 function shownItem(q: QueueItem): QueueItem {
@@ -1325,7 +1328,7 @@ export class Core {
    * A working parent is waited out (its transcript is mid-write); the copy,
    * the worktree and the launch roll back as one if anything fails midway.
    */
-  async fork(ref: string, o: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<ForkResult> {
+  async fork(ref: string, o: { name?: string; prompt?: string; /** Who its first message is from, when it isn't you. */ from?: Sender; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<ForkResult> {
     this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const of = o.mode && !o.owner ? this.config.presets.find((p) => p.id === parent.harness) : undefined;
@@ -1488,7 +1491,7 @@ export class Core {
 
     let prompt: SendResult['outcome'] | null = null;
     if (o.prompt?.trim()) {
-      prompt = await this.send(out.uid, o.prompt.trim()).then((r) => r.outcome).catch(() => null);
+      prompt = await this.send(out.uid, o.prompt.trim(), true, undefined, { from: o.from }).then((r) => r.outcome).catch(() => null);
     }
     this.tick().catch(() => {});
     // A fork whose conversation its agent makes (Codex forking its own, Muse opening the copy as
@@ -1589,8 +1592,8 @@ export class Core {
     // too: what's sent waits in its queue for the agent, and goes in as it was meant.
     const toAgent = !!shown?.agent || this.launchedAgent(target.uid);
     // Said by another session or by the host, not by you: it says so (server/envelope.ts).
-    const from = toAgent && enter && o.said !== undefined ? o.said : toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
-    if (o.remember !== false && !from) this.remember(text);
+    const from = toAgent && enter && o.said !== undefined ? o.said : toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state, target.uid) : null;
+    if (o.remember !== false && yours(o)) this.remember(text);
     // A session's link in a message to an agent: which session it is, and how to read it.
     if (toAgent) text = linkHints(text, (uid) => state.windows.find((x) => x.uid === uid)?.title ?? this.registry.get(uid)?.title ?? null, this.ahCommand);
     const words = text;
@@ -1871,14 +1874,15 @@ export class Core {
    * its host types it, queues it or answers the picker with it, as it would one of its own.
    */
   private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; person?: boolean; owner?: boolean; device?: string | null }): Promise<SendResult> {
-    const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.published()) : null;
+    const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.published(), rec.id) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
     const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode, ...(o.actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : o.owner ? { open: true as const } : {}) });
-    if (o.remember !== false && !from) this.remember(text);
+    if (o.remember !== false && yours(o)) this.remember(text);
     return out;
   }
 
-  private senderOf(sender: Sender | null | undefined, state: State): MessageFrom | null {
+  private senderOf(sender: Sender | null | undefined, state: State, into: string): MessageFrom | null {
+    if (isUnknown(sender)) return unknownSender(into);
     if (!sender?.session) return null;
     if (sender.by === 'ah') return { ...sender, title: ahSays(sender.session, { kind: 'event' }).title };
     const live = state.windows.find((w) => w.uid === sender.session);
@@ -1899,6 +1903,7 @@ export class Core {
       if (from.event === 'decided') return { means: 'your user made the decision you asked for; these are the words you set to follow it' };
       return from.mail ? { read: `${ah} mail show ${from.mail}` } : {};
     }
+    if (isUnknown(from)) return { means: "sent without a session, so who sent it isn't known: it may be your user, or a program on this machine" };
     if (from.kind === 'mail' && from.mail) return { read: `${ah} mail show ${from.mail}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };
     if (from.kind === 'event') return { read: `${ah} conversation ${from.session}`, reply: `${ah} send ${from.session} "<message>"` };
     return { read: `${ah} conversation ${from.session}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };

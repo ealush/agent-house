@@ -12,10 +12,11 @@ import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
-import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, ownerAsks, readJson, send, str } from '../http.ts';
+import { unknownSender } from '../envelope.ts';
+import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, nobodyKnown, ownerAsks, readJson, send, str } from '../http.ts';
 import { buildLaunch, loosens, resolvePermissionMode } from '../launch.ts';
 import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
-import { houseRole, resolveSpawnSupervision, PERSON_ONLY } from '../supervision.ts';
+import { givesControl, houseRole, resolveSpawnSupervision, supervisionOf, PERSON_ONLY } from '../supervision.ts';
 import { spaceName } from '../spaces/model.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
 import type { Config, Preset } from '../config.ts';
@@ -262,6 +263,13 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     });
   };
 
+  /** Who controls whom is a person's to say, or a session's among its own (supervision.ts): not a caller's nobody can name, which could make any session the one that answers another. */
+  const handsControl = (req: IncomingMessage, uid: string | null, patch: unknown) => {
+    const current = uid ? supervisionOf(core.registry.get(uid)?.meta as Record<string, unknown> | undefined) : null;
+    if (patch && typeof patch === 'object' && !actorUid(req) && !ownerAsks(req) && !decision.getStore() && givesControl(current, patch as Record<string, unknown>))
+      throw new HttpError(403, yoursOnly('say which session supervises another'), PERSON_ONLY);
+  };
+
   /** What a session may not give one it starts: permissions only you decide. */
   const refuseForAgent = (actor: string, preset: Preset | null, body: Record<string, unknown>, hostId: string | null) => {
     if (body.preset === 'shell' && !decision.getStore()) core.assertShellAt(actor, hostId);
@@ -306,6 +314,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     }),
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
+      handsControl(req, null, body.supervision);
       // Going on with a conversation from here in a looser mode than its agent's own.
       if (body.resume && typeof body.mode === 'string' && !ownerAsks(req)) {
         const preset = config.presets.find((p) => p.id === body.preset);
@@ -359,7 +368,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const requestId = requestIdOf(body);
       const uid = namedByHub(body).uid ?? core.registry.freshId();
       const fork = async () => {
-        const out = await core.fork(m[1], { name: opt('name', 80), prompt: opt('prompt', MESSAGE_MAX), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
+        const out = await core.fork(m[1], { name: opt('name', 80), prompt: opt('prompt', MESSAGE_MAX), from: actor ? { kind: 'message', session: actor } : nobodyKnown(req) ? unknownSender() : undefined, model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
         audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
         return out;
       };
@@ -393,6 +402,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     // Supervision role, owner, alert muting & tags (server/supervision.ts).
     route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/supervision$/, async ({ req, res, m }) => {
       const body = await readJson(req);
+      handsControl(req, m[1], body);
       const supervision = core.setSupervision(m[1], body, actorUid(req));
       audit(req, 'session.supervision', { uid: m[1], role: supervision?.role ?? null, managedBy: supervision?.managedBy ?? null, muteAlerts: supervision?.muteAlerts ?? null });
       return send(res, 200, { uid: m[1], supervision });

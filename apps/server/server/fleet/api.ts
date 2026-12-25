@@ -1,7 +1,7 @@
 // HTTP sub-router for cross-session coordination under /api/fleet:
 // asynchronous mailbox (/api/fleet/mailbox) and durable task ledger (/api/fleet/tasks).
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { actorUid, HttpError, readJson, send } from '../http.ts';
+import { actorUid, HttpError, ownerAsks, readJson, send } from '../http.ts';
 import { checkMailSend, hierarchyRelation, isAncestor, siblingGroupOf, type SupervisionGraph } from '../supervision.ts';
 import type { MailboxStore } from './mailbox.ts';
 import type { TaskStore } from './tasks.ts';
@@ -109,8 +109,12 @@ export async function fleetApi(
   if (route('POST', '/mailbox')) {
     const body = await readJson(req, 256 * 1024);
     const g = supGraph();
-    // Sessions cannot spoof another session as sender.
-    const fromUid = actor ?? (typeof body.fromUid === 'string' && body.fromUid.trim() ? body.fromUid.trim() : null);
+    // The sender is what the call shows, never what its body says: a session that names itself, or you
+    // signed in. A body's `fromUid` without either is kept as a claim.
+    const fromUid = actor;
+    const you = !actor && ownerAsks(req);
+    const claimed = !actor && !you && typeof body.fromUid === 'string' ? body.fromUid.trim() : '';
+    if (claimed && !/^[\w-]{1,40}$/.test(claimed)) throw new HttpError(400, 'invalid fromUid', 'invalid_sender');
     const rawTo = String(body.toUid ?? '');
     const kind = typeof body.kind === 'string' ? body.kind : undefined;
     const targetSpace = rawTo && rawTo !== '*' && !rawTo.startsWith('siblings') ? o.spaceOf?.(rawTo) : undefined;
@@ -118,6 +122,8 @@ export async function fleetApi(
     if (!check.ok) throw new HttpError(check.status, check.message, check.code);
     const msg = await o.mailbox.send({
       fromUid,
+      you,
+      ...(claimed ? { claimed } : {}),
       toUid: check.resolvedTo,
       threadId: typeof body.threadId === 'string' ? body.threadId : null,
       kind,
@@ -125,7 +131,7 @@ export async function fleetApi(
       body: typeof body.body === 'string' ? body.body : '',
       meta: body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? (body.meta as Record<string, unknown>) : undefined,
     });
-    o.audit(req, 'fleet.mail.send', { id: msg.id, from: msg.fromUid, to: msg.toUid, kind: msg.kind });
+    o.audit(req, 'fleet.mail.send', { id: msg.id, sender: msg.fromUid ?? msg.sender, ...(claimed ? { claimed } : {}), to: msg.toUid, kind: msg.kind });
     if (body.wake === true && check.allowWake && o.wake) {
       // From a session: the note is that session's mail (server/envelope.ts), its words. The tag
       // carries its subject, and the command that reads it whole (`read`) when it's cut short.
@@ -133,7 +139,7 @@ export async function fleetApi(
         ? msg.body.length > MAIL_PREVIEW
           ? `${clip(msg.body, MAIL_PREVIEW)}\n\n(It goes on: ah mail show ${msg.id})`
           : msg.body || `(No words: ah mail show ${msg.id})`
-        : `You have mail${msg.subject ? `: ${msg.subject}` : ''}. Read it with: ah mail show ${msg.id}`;
+        : `You have mail${msg.sender === 'unknown' ? ', sender unknown' : ''}${msg.subject ? `: ${msg.subject}` : ''}. Read it with: ah mail show ${msg.id}`;
       const from: Sender | undefined = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : ahSays(msg.toUid, { kind: 'event', event: 'mail', mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) });
       await o.wake(msg.toUid, note, actor, from).catch(() => {});
     }

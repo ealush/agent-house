@@ -28,7 +28,7 @@ import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
-import { ahSays, recallPlain, setEnvelopeKey } from './envelope.ts';
+import { ahSays, recallPlain, setEnvelopeKey, unknownSender } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
 import { afresh, dial, listeners } from './procs.ts';
@@ -69,7 +69,7 @@ import { PortableStore } from './portable/store.ts';
 import { portableApi } from './portable/api.ts';
 import { MigrationService } from './migrate/service.ts';
 import { migrateApi } from './migrate/api.ts';
-import { jobSession, Scheduler } from './jobs/scheduler.ts';
+import { jobSession, madeByUnknown, Scheduler } from './jobs/scheduler.ts';
 import { HeldAlerts } from './heldAlerts.ts';
 import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
@@ -455,7 +455,7 @@ const scheduler = new Scheduler(getDb(), {
       await elsewhere.start({ log: () => {}, hostId: there, requestId: o.id, uid: o.uid, fingerprint: `run:${o.id}`, actor: jobActor, body, meta: () => ({ 'ah.order': core.nextOrder(), 'ah.space': '', ...meta }) });
     } else await sessions.startAgent({ preset: o.preset, selection: { model: o.model, effort: o.effort, mode: o.mode }, cwd, name: o.name, uid: o.uid, meta, worktree: o.worktree ? {} : false });
     // One another session scheduled is that session's word, as its `session_spawn` prompt is.
-    await sessions.sendAs(o.uid, o.prompt, o.id, null, jobActor ? { kind: 'message', session: jobActor } : undefined);
+    await sessions.sendAs(o.uid, o.prompt, o.id, null, jobActor ? { kind: 'message', session: jobActor } : madeByUnknown(o.createdBy) ? unknownSender() : undefined);
   },
   send: async (target, text, id, actor, from) => {
     // A run counts on it from here: queued for good, or asked again under the same id.
@@ -592,8 +592,8 @@ const spaces = new SpacesService({
   },
 });
 const handoffs = new Handoffs(getDb(), {
-  send: async (target, text, id, actor) => {
-    const out = await core.send(target, text, true, undefined, { id, actorUid: actor });
+  send: async (target, text, id, actor, unknown) => {
+    const out = await core.send(target, text, true, undefined, { id, actorUid: actor, from: unknown ? unknownSender() : undefined });
     if (out.outcome === 'queued') {
       // "Queued" only once the queue is on disk: a restart before that would lose it while
       // every retry answered "queued". Already taken from the queue (being typed) is fine.
@@ -1325,7 +1325,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
   if (path.startsWith('/api/review/')) return reviewApi(req, res, url, path, review, audit);
   if (path.startsWith('/api/portable/')) return portableApi(req, res, url, path, portable, audit);
   if (path === '/api/migrations' || path.startsWith('/api/migrations/')) return migrateApi(req, res, path, caller, migrations, audit);
-  if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, caller, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid));
+  if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid));
   if (path === '/api/fleet' || path.startsWith('/api/fleet/')) return fleetApi(req, res, url, path, {
     mailbox,
     tasks: fleetTasks,

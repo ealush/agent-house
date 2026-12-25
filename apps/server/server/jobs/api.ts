@@ -3,7 +3,6 @@
 // as starting a session (it will, later, unattended), so it's audited, and jobs only
 // ever launch configured agents.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Caller } from '../auth.ts';
 import { askerOf, assertOwner, actorUid, HttpError, readJson, send, str } from '../http.ts';
 import { checkSessionControl, isAncestor, type SupervisionGraph } from '../supervision.ts';
 import { ANSWER_MAX, isQuestion } from './question.ts';
@@ -14,11 +13,17 @@ type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unkno
 const JOB = '(jb-[0-9a-f]{8})';
 const RUN = '(jr-[0-9a-f]{8})';
 
-function who(caller: Caller | null, actor: string | null): string {
-  if (actor) return `session:${actor}`;
-  if (caller?.kind === 'token') return `token:${caller.token.name}`;
-  if (caller?.kind === 'session') return `device:${caller.session.label || caller.session.id}`;
-  return 'local';
+/** Kept as a job's `createdBy`. `local`: this host's own token and no session named (askerOf's `terminal`). */
+function who(req: IncomingMessage): string {
+  const asker = askerOf(req);
+  switch (asker.kind) {
+    case 'session': return `session:${asker.uid}`;
+    case 'person': return `device:${asker.device ?? ''}`;
+    case 'preview': return `preview:${asker.device}`;
+    case 'token': return `token:${asker.name}`;
+    case 'terminal': return 'local';
+    default: return asker.kind;
+  }
 }
 
 function checkJobAction(actor: string | null, action: unknown, graph: SupervisionGraph, spaceOf?: (uid: string) => string | null): void {
@@ -111,7 +116,6 @@ export async function jobsApi(
   req: IncomingMessage,
   res: ServerResponse,
   path: string,
-  caller: Caller | null,
   svc: Scheduler,
   audit: Audit,
   graph?: () => SupervisionGraph,
@@ -129,7 +133,7 @@ export async function jobsApi(
     checkJobAction(actor, body.action, g, spaceOf);
     checkJobTrigger(actor, body.trigger, g, spaceOf);
     checkJobPolicy(actor, body.policy);
-    const job = await svc.create({ name: body.name === undefined ? 'Job' : str(body.name, 'name', 120), action: body.action, trigger: body.trigger, policy: body.policy, createdBy: who(caller, actor) });
+    const job = await svc.create({ name: body.name === undefined ? 'Job' : str(body.name, 'name', 120), action: body.action, trigger: body.trigger, policy: body.policy, createdBy: who(req) });
     audit(req, 'job.create', { id: job.id, name: job.name, action: job.action.kind, trigger: job.trigger.kind });
     return send(res, 201, job);
   }
@@ -137,7 +141,7 @@ export async function jobsApi(
   if (route('POST', '/ask')) {
     const body = await readJson(req);
     if (body.options !== undefined && !(Array.isArray(body.options) && body.options.every((o: unknown) => typeof o === 'string'))) throw new HttpError(400, 'options must be a list of labels', 'invalid_action');
-    const { run, existed } = await svc.ask({ question: str(body.question, 'question', 500), context: body.context === undefined ? undefined : str(body.context, 'context', 16_000), options: body.options, expiresSeconds: body.expiresSeconds as number | undefined, createdBy: who(caller, actor) });
+    const { run, existed } = await svc.ask({ question: str(body.question, 'question', 500), context: body.context === undefined ? undefined : str(body.context, 'context', 16_000), options: body.options, expiresSeconds: body.expiresSeconds as number | undefined, createdBy: who(req) });
     if (!existed) audit(req, 'job.ask', { run: run.id });
     return send(res, existed ? 200 : 201, { id: run.id, jobId: run.jobId, state: run.state, existed });
   }

@@ -47,6 +47,7 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 - a yes that says more than yes ("don't ask again", "allow this host in the future");
 - a dangerous command, and what lands on the trunk: a merge, or a push to `main`;
 - putting a session in a mode that lets it do more without asking than the one it has;
+- saying which session supervises another (a supervisor does among its own workers);
 - merging and marking a layer reviewed in Review;
 - seeing who is signed in, and making or ending a sign-in, a device, a passkey or an API token.
 
@@ -56,6 +57,12 @@ identity. That terminal keeps two things, because they're how you get in when no
 `ah auth code` and `ah auth password`. A supervisor that names itself still approves its workers' plain
 prompts. Settings → Security says of each decision whether it was you, on which device, which session,
 the command line or an API token.
+
+**What nobody can be named for says so.** A message, a mail, a question, a notice, a job's words or a draft
+that came without a session, and from no one signed in, reads "Sender unknown", to you and to the agent
+it's for. It's never passed off as yours, nor as whoever it says it is, and isn't kept among your recent
+prompts. That includes `ah send` from your own terminal. Who wrote in a session's message box is said
+over it, by what ah knows of the call. Keys typed straight into a terminal carry no sender.
 
 This raises the bar; it isn't a wall. A program running as you can type into a session's terminal, read
 ah's files, or make itself a sign-in with `ah auth code`. Anything it signs in shows in Settings → Security.

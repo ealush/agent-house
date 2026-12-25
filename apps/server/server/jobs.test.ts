@@ -442,9 +442,12 @@ test('scheduler: a muted session’s question or decision is in the Inbox at onc
   const { run } = await b.sched.ask({ question: 'Which?', createdBy: 'session:w1' });
   const job = await b.sched.create({ name: 'Plain', action: { kind: 'decide', title: 'Ship?' }, trigger: { kind: 'manual' }, createdBy: 'session:w1' });
   await b.sched.runNow(job.id);
-  await b.sched.ask({ question: 'Yours?', createdBy: 'local' });
+  await b.sched.ask({ question: 'Yours?', createdBy: 'device:Mac' });
+  // From a call that named no session, with no one signed in: it says so.
+  await b.sched.ask({ question: 'Whose?', createdBy: 'local' });
   await b.settle();
-  assert.deepEqual([b.sched.state().waiting.length, b.alerts], [3, ['Decide: Yours?']]);
+  assert.deepEqual([b.sched.state().waiting.length, b.alerts], [4, ['Decide: Yours?', 'Sender unknown: Whose?']]);
+  assert.deepEqual(b.sched.state().waiting.map((w) => w.unknown), [undefined, undefined, undefined, true]);
   // Kept across a restart; answered while held, there's nothing left to say.
   const later = new Scheduler(b.db, b.deps);
   const held = await later.heldAlerts();

@@ -70,7 +70,7 @@ ah notify "The release is out"                      # tells you, and needs no an
 
 - `ah wait <target>` returns when the session finishes, needs input or ends.
 - `ah mail` leaves messages for other sessions, and `ah tasks` keeps a shared task list.
-- `ah supervise` sets which session manages which.
+- `ah supervise` sets which session manages which, for a Chief among its own; otherwise do it in ah, signed in.
 - Claude Code, Codex and others get the same abilities as tools, through a built-in MCP server.
 
 ## Look after the host

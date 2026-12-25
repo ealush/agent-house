@@ -68,6 +68,12 @@ function ahCliEnv(extraEnv: Record<string, string>, ...args: string[]): Promise<
   });
 }
 
+/** A session the owner starts, signed in: who controls whom is theirs to say, not a command line's nobody can name. */
+const startedByOwner = async (body: object) => {
+  const r = await http(ah, 'POST', '/api/windows', { cookie, body: { cwd: `${ah.dir}/files`, ...body } });
+  assert.equal(r.status, 201, r.body);
+  return r.json() as { uid: string };
+};
 const windows = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows as Array<{ uid: string; id: string; title: string; name: string; pinned: boolean; status: string; askId: string | null }>;
 
 /** Reads the real per-session AH_SESSION_TOKEN (and AH_SPACE* vars) injected into a live session's process environment. */
@@ -324,7 +330,7 @@ test('chief-of-staff CLI wiring: write, read, show, whoami, harnesses, mode, int
 
 test('fleet coordination CLI: supervise, guardrails, audit, mail, tasks, verify, terminal, notes, spaces, hosts & stall/overlap wakes', async () => {
   // Spawn Chief, a supervised worker with a dangerous prompt, and an unrelated peer session.
-  const cos = JSON.parse((await ahCli('new', 'shell', '--cwd', `${ah.dir}/files`, '--name', 'chief-2', '--role', 'chief', '--json')).out) as { uid: string };
+  const cos = await startedByOwner({ preset: 'shell', label: 'chief-2', supervision: { role: 'chief' } });
   const rogue = JSON.parse((await ahCli('new', 'shell', '--cwd', `${ah.dir}/files`, '--name', 'rogue-1', '--json')).out) as { uid: string };
   await until(async () => {
     const ws = await windows();
@@ -334,13 +340,7 @@ test('fleet coordination CLI: supervise, guardrails, audit, mail, tasks, verify,
   writeFileSync(join(bin, 'danger-mode'), '1');
   let worker: { uid: string };
   try {
-    const wr = await ahCli(
-      'new', 'claude', '--cwd', `${ah.dir}/files`, '--name', 'danger-worker',
-      '--role', 'worker', '--managed-by', cos.uid, '--mute-alerts', '--escalate-after', '90s', '--tag', 'release',
-      '--json',
-    );
-    assert.equal(wr.code, 0, wr.err);
-    worker = JSON.parse(wr.out) as { uid: string };
+    worker = await startedByOwner({ preset: 'claude', label: 'danger-worker', supervision: { role: 'worker', managedBy: cos.uid, muteAlerts: true, escalateAfterSeconds: 90, tags: ['release'] } });
     await until(async () => (await windows()).find((w) => w.uid === worker.uid)?.status === 'waiting', 15000, 'danger worker waiting');
   } finally {
     rmSync(join(bin, 'danger-mode'), { force: true });
@@ -481,7 +481,7 @@ test('fleet coordination CLI: supervise, guardrails, audit, mail, tasks, verify,
 });
 
 test('unidirectional hierarchy (CoS > session): children cannot control parent or siblings, only communicate up or broadcast to siblings', async () => {
-  const cos = JSON.parse((await ahCli('new', 'shell', '--cwd', `${ah.dir}/files`, '--name', 'uni-chief', '--role', 'chief', '--json')).out) as { uid: string };
+  const cos = await startedByOwner({ preset: 'shell', label: 'uni-chief', supervision: { role: 'chief' } });
   await until(async () => (await windows()).some((w) => w.uid === cos.uid), 8000, 'uni-chief in state');
   const cosEnv = await sessionEnv(cos.uid);
 
@@ -597,7 +597,12 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
   assert.match(badChief.err, /refusing to launch a plain shell/i);
 
   // 2. Launch a Space Chief of Staff with --adopt (automatically picks the available agent preset `claude`).
-  const chiefRes = await ahCli('space', 'chief', 'LaunchOps', '--adopt', '--json');
+  const nobodys = await ahCli('space', 'chief', 'LaunchOps', '--adopt', '--json');
+  assert.notEqual(nobodys.code, 0);
+  assert.match(nobodys.err, /only you can say which session supervises another/);
+  const top = await startedByOwner({ preset: 'shell', label: 'top-chief', supervision: { role: 'chief' } });
+  await until(async () => (await windows()).some((w) => w.uid === top.uid), 8000, 'top-chief live');
+  const chiefRes = await ahCliEnv(await sessionEnv(top.uid), 'space', 'chief', 'LaunchOps', '--adopt', '--json');
   assert.equal(chiefRes.code, 0, chiefRes.err);
   const chief = JSON.parse(chiefRes.out) as { uid: string; space: string; adopted: string[] };
   assert.equal(chief.space, 'LaunchOps');

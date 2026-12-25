@@ -599,6 +599,17 @@ export function checkSupervisionMutation(o: {
 }
 
 /**
+ * Whether a change of supervision gives a session control of others: a supervisor it didn't have, the
+ * chief's role, or a chief's wider scope. Taking it away, tags and alerts don't.
+ */
+export function givesControl(current: Supervision | null | undefined, patch: Record<string, unknown> | null | undefined): boolean {
+  if (!patch) return false;
+  if (typeof patch.managedBy === 'string' && patch.managedBy && patch.managedBy !== current?.managedBy) return true;
+  if (patch.role === 'chief' && current?.role !== 'chief') return true;
+  return current?.role === 'chief' && patch.role === undefined && 'space' in patch && (patch.space || null) !== (current.space ?? null);
+}
+
+/**
  * Resolves supervision for a newly spawned session (`POST /api/windows`), preventing
  * supervised child sessions or Space-scoped Chiefs from spawning unsupervised escape hatches.
  */

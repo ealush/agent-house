@@ -215,6 +215,9 @@ export function askerOf(req: { headers: Record<string, string | string[] | undef
 /** Whether what only the owner may decide is decided by this: a person signed in, or anyone where sign-in is off. */
 export const ownerAsks = (req: Parameters<typeof askerOf>[0]): boolean => ['person', 'open'].includes(askerOf(req).kind);
 
+/** Whether ah can't say who asks: no session named, and no person signed in where sign-in is on. */
+export const nobodyKnown = (req: Parameters<typeof askerOf>[0]): boolean => !['person', 'open', 'session'].includes(askerOf(req).kind);
+
 export function assertOwner(req: Parameters<typeof askerOf>[0], what: string): void {
   if (!ownerAsks(req)) throw new HttpError(403, yoursOnly(what), PERSON_ONLY);
 }

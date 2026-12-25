@@ -24,7 +24,7 @@ import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
 import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
-import { ahSays, type MessageFrom } from '../envelope.ts';
+import { ahSays, SENDER_UNKNOWN, unknownSender, type MessageFrom } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
@@ -166,6 +166,8 @@ const eventIn = (run: { outcomeJson: string }): SessionEventOutcome | null => {
 const TOLD_LATER = 'a later event tells of the same session';
 
 /** The session a job is for, and acts as: the one that made it, or the Chief whose own it is (it may change it). */
+/** Made by a call that named no session and that no one was signed in for (jobs/api.ts `who`): whose words it says isn't known. */
+export const madeByUnknown = (createdBy: string | undefined): boolean => /^(?:local|unknown|(?:token|preview):.*)$/s.test(createdBy ?? '');
 export const jobSession = (createdBy: string | undefined): string | null => createdBy?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
 /**
  * A job's action as it's kept. One placed on another machine is kept as another kind, which an ah
@@ -270,7 +272,7 @@ export type JobsState = {
   next: Array<{ id: string; name: string; at: number }>;
   running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>;
   /** `options`, `freeText`: how it's answered, when not by go ahead or stop. `from`: the session it's from. */
-  waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null } }>;
+  waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null }; /** A question or a decision that came without a session, and by no one signed in. */ unknown?: true }>;
   uncertain: Array<{ id: string; name: string; runId: string }>;
 };
 
@@ -678,7 +680,8 @@ export class Scheduler {
   private alertOf(run: RunRow, job: JobRow, put: Put): Alert {
     const from = isQuestion(put) ? this.askedBy(job) : null;
     const body = parse<{ body?: string }>(run.outcomeJson, {}).body || (put.options ?? []).join(' · ') || (from ? '' : job.name);
-    return { title: from ? `${from.title || 'An agent'} asks: ${put.title}` : `Decide: ${put.title}`, body: body.slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' };
+    const who = from ? `${from.title || 'An agent'} asks` : madeByUnknown(job.createdBy) ? SENDER_UNKNOWN : 'Decide';
+    return { title: `${who}: ${put.title}`, body: body.slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' };
   }
 
   /** The session a decision comes from, when one made it. */
@@ -1050,7 +1053,7 @@ export class Scheduler {
         await this.skip(run, 'the same event was told just before, with nothing said since');
         return;
       }
-      const out = await this.deps.send(uid, text, run.id, jobActor, from);
+      const out = await this.deps.send(uid, text, run.id, jobActor, from ?? (madeByUnknown(asked.createdBy) ? unknownSender(uid) : undefined));
       if (told) {
         if (this.toldIdle.size > 1000) this.toldIdle.clear();
         this.toldIdle.set(told, { text, said, at: now() });
@@ -1722,7 +1725,7 @@ export class Scheduler {
           ...(put?.freeText ? { freeText: true } : {}),
           ...(put?.expiresAt !== undefined ? { expiresAt: put.expiresAt } : {}),
           askedAt: r.createdAt,
-          ...(from ? { from } : {}),
+          ...(from ? { from } : madeByUnknown(job?.createdBy) ? { unknown: true as const } : {}),
         });
       }
     }
