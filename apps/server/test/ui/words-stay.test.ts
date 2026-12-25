@@ -5,7 +5,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
@@ -247,3 +247,75 @@ const picked = page.locator('.review-diff .dl[aria-pressed=true]');
     await ctx.close();
   });
 }
+
+test("the session's changes: a comment stays with its line while the agent edits, and quotes it; left half-written it's there when you come back", { skip, timeout: 120_000 }, async () => {
+  const file = join(cwd, 'tides.ts');
+  const write = (...lines: string[]) => writeFileSync(file, lines.map((l) => `${l}\n`).join(''));
+  write('export const first = 0;');
+  execFileSync('git', ['-C', cwd, 'add', 'tides.ts']);
+  write('export const first = 0;', 'export const springTide = 9;', 'export const neapTide = 1;');
+  const { ctx, page, errors } = await host.open(WIDE, 'inbox');
+  page.setDefaultTimeout(15_000);
+  await page.addInitScript(() => localStorage.setItem('ah.panel', 'diff'));
+  let read = 0;
+  page.on('response', (r) => void (new URL(r.url()).pathname === `/api/sessions/${host.agentUid}/changes` && read++));
+  // The clock is the test's: the panel reads the changes every 10 s.
+  await page.clock.install();
+  await page.goto(`http://localhost:${host.ah.port}/#${host.agentUid}`);
+  await page.reload();
+  const sent: string[] = [];
+  page.on('request', (r) => void (new URL(r.url()).pathname === `/api/sessions/${host.agentUid}/send` && sent.push(r.postDataJSON().text)));
+  const line = (words: string) => page.locator('.dl', { hasText: words });
+  const box = page.locator('.comment-box');
+  const words = box.locator('textarea');
+  const over = () => box.evaluate((el) => el.previousElementSibling!.querySelector('.code')!.textContent);
+  const tick = async () => {
+    await page.clock.runFor(11_000);
+    await page.waitForTimeout(700);
+  };
+
+  // An agent adds a line above while you write.
+  await line('neapTide').click();
+  await words.fill('Which harbour is this?');
+  write('export const first = 0;', 'export const slack = 2;', 'export const springTide = 9;', 'export const neapTide = 1;');
+  await tick();
+  assert.equal(await over(), 'export const neapTide = 1;', 'still under the line you chose');
+  await box.getByRole('button', { name: 'Send to agent' }).click();
+  await box.waitFor({ state: 'detached' });
+  assert.deepEqual(sent, ['Comment on tides.ts:3:\n> export const neapTide = 1;\n\nWhich harbour is this?'], 'it quotes the line you saw');
+  await line('slack').waitFor();
+
+  // Left half-written, its line moved meanwhile: there, on it, and it doesn't take the focus.
+  const away = async (meanwhile: () => void) => {
+    await page.evaluate(() => void (location.hash = '#inbox'));
+    await box.waitFor({ state: 'detached' });
+    meanwhile();
+    await page.goBack();
+    await line('first').waitFor();
+  };
+  await line('springTide').click();
+  await words.fill('Metres or feet?');
+  await away(() => write('export const first = 0;', 'export const slack = 2;', 'export const ebb = 3;', 'export const springTide = 9;'));
+  await box.waitFor();
+  assert.equal(await over(), 'export const springTide = 9;');
+  assert.equal(await words.inputValue(), 'Metres or feet?');
+  assert.equal(await words.evaluate((el) => el === document.activeElement), false);
+
+  // Its line gone: no box anywhere, and the words are in the next one you open.
+  await away(() => write('export const first = 0;', 'export const slack = 2;'));
+  await page.waitForTimeout(500);
+  assert.equal(await box.count(), 0);
+  await line('slack').click();
+  assert.equal(await words.inputValue(), 'Metres or feet?');
+
+  // Closed, the changes are read again at once. Cancelled, the words are gone.
+  const before = read;
+  write('export const first = 0;', 'export const slack = 2;', 'export const flood = 4;');
+  await box.getByRole('button', { name: 'Cancel' }).click();
+  await line('flood').waitFor();
+  assert.ok(read > before);
+  await line('slack').click();
+  assert.equal(await words.inputValue(), '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
