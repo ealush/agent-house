@@ -160,7 +160,8 @@ still there under it, it's pressed again.
 
 In the app, Reduce Motion takes the spring, the slide and the animated scroll
 away: what changes is there at once, and what comes or goes may fade. Every such
-move in SwiftUI says `.moves(…)` or asks for the setting itself (a static check).
+move in SwiftUI says `.moves(…)` or asks for the setting itself (a static check). A button in the
+message box's corner, or a row others close up behind, says `.comes(…)`: it fades in, and is gone at once.
 
 ## DS-6 · Components (as built)
 

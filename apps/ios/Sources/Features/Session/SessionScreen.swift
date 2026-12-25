@@ -129,7 +129,7 @@ struct SessionScreen: View {
                 #else
                 .frame(width: scene.workspace.panelWidth)
                 #endif
-                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                .transition(.moves(.move(edge: .trailing)))
             }
         }
         // A panel slides in as it slides out (opened from the menu, it cut in), the
@@ -1135,7 +1135,7 @@ private struct NoticeStack: View {
         VStack(spacing: 6) {
             ForEach(session.notices) { notice in
                 NoticeBanner(notice: notice) { session.dismiss(notice.id) }
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .top).combined(with: .opacity)))
             }
         }
         .padding(.top, 60)

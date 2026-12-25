@@ -496,7 +496,7 @@ struct WorkspaceView: View {
                         .opacity(hidden ? 0 : 1)
                         .allowsHitTesting(!hidden)
                         .accessibilityHidden(hidden)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
+                        .transition(.moves(.scale(scale: 0.97).combined(with: .opacity)))
                 }
                 if !single {
                     // A divider on the fold stays there while the device is folded.

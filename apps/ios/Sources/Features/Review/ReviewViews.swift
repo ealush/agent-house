@@ -3983,7 +3983,7 @@ private struct ReviewerChatSheet: View {
                     // An answer opens at its start (a long one opened at its end, half a sheet
                     // under its first words); what you asked, at the bottom.
                     .onChange(of: visibleMessages.count) { _, _ in
-                        withAnimation(.smooth(duration: 0.25)) { toLatest(proxy) }
+                        withAnimation(.moves(.smooth(duration: 0.25))) { toLatest(proxy) }
                     }
                     .onAppear { toLatest(proxy) }
                     .onChange(of: busy) { _, nowBusy in

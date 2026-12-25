@@ -215,7 +215,7 @@ def check(port_kit: Path | None) -> list[str]:
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: the system's filled button can't be read in most palettes; use ahFilled, before disabled (Shared/AhComponents.swift)")
 
     # Reduce Motion: what springs, slides, grows or scrolls asks for it, on the line that says so.
-    asks = re.compile(r"\.moves\(|\.fades\(|reduceMotion|isReduceMotionEnabled|ReducedMotion\.isOn|MacCheck\.on \?|motion\(")
+    asks = re.compile(r"\.moves\(|\.comes\(|\.fades\(|reduceMotion|isReduceMotionEnabled|ReducedMotion\.isOn|MacCheck\.on \?|motion\(")
     moves = (
         re.compile(r"\.transition\(.*\.(?:move\(|scale\b|push\(|offset\(|slide\b|blurReplace)"),
         re.compile(r"(?:withAnimation|\.animation)\(.*(?:snappy|bouncy|\.spring|interactiveSpring)"),
@@ -224,6 +224,8 @@ def check(port_kit: Path | None) -> list[str]:
     for swift in sorted((ROOT / "Sources/Features").rglob("*.swift")):
         for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
             code = re.split(r"(?:^|\s)//", line)[0]
+            if re.search(r"\.transition\(reduceMotion \?", code):
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: a bare .opacity has nothing to fade it once the spring beside it is nil; say .moves(…), or .comes(…) (Shared/Moves.swift)")
             if any(move.search(code) for move in moves) and not asks.search(code):
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: moves under Reduce Motion too; say .moves(…), or .fades(…) where only a color changes (Shared/Moves.swift)")
 

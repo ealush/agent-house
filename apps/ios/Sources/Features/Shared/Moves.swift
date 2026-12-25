@@ -14,6 +14,12 @@ extension AnyTransition {
     /// The fade brings its own animation: what it comes with has none then. A plain `.opacity` beside
     /// `.moves(…)` goes through here for it too.
     @MainActor static func moves(_ transition: AnyTransition) -> AnyTransition { ReducedMotion.isOn ? .opacity.animation(.easeOut(duration: 0.15)) : transition }
+
+    /// As `.moves`, for what others close up behind, or a box that changes height with it: what goes is gone at
+    /// once. Fading, it stood under them.
+    @MainActor static func comes(_ transition: AnyTransition) -> AnyTransition {
+        ReducedMotion.isOn ? .asymmetric(insertion: .moves(transition), removal: .identity) : transition
+    }
 }
 
 /// The device's setting, or a test's.

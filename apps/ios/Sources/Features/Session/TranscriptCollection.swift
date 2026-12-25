@@ -191,7 +191,7 @@ struct TranscriptCollection: View {
                         }
                         .buttonStyle(.ahPress)
                         .padding(.bottom, 10)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                        .transition(.moves(.scale(scale: 0.6).combined(with: .opacity)))
                         .accessibilityIdentifier(waiting ? "jump-to-ask" : "jump-to-latest")
                         .accessibilityLabel(waiting ? "Jump to the agent's pending question" : (scroll.unseen ? "Jump to the newest message, new output" : "Jump to the newest message"))
                     }

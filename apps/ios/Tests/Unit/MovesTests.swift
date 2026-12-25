@@ -37,6 +37,48 @@ func nothingSlidesUnderReduceMotion(reduced: Bool) async throws {
     #expect(strengths.last == 1, "it ends half-way: \(strengths)")
 }
 
+/// Send in the box's corner: its spring is nil then, and it still fades in; gone, it's gone at once, not fading
+/// under a box that's already shorter.
+@MainActor
+@Test(.serialized) func whatComesFadesInAndIsGoneAtOnceUnderReduceMotion() async throws {
+    ReducedMotion.test = true
+    defer { ReducedMotion.test = nil }
+    let shown = Shown(), scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 300, height: 600)
+    window.rootViewController = UIHostingController(rootView: Corner(shown: shown))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    try await Task.sleep(for: .milliseconds(200))
+    shown.card = true
+    var strengths: [Float] = []
+    for _ in 0..<40 {
+        try await Task.sleep(for: .milliseconds(16))
+        guard let mark = marks(in: window).first else { continue }
+        strengths.append(sequence(first: mark.layer.presentation() ?? mark.layer, next: \.superlayer).reduce(1) { $0 * ($1.presentation() ?? $1).opacity })
+    }
+    #expect(strengths.contains { $0 > 0.05 && $0 < 0.95 }, "it fades in: \(strengths)")
+    #expect(strengths.last == 1, "it ends half-way: \(strengths)")
+    shown.card = false
+    var leaving: [Float] = []
+    for _ in 0..<20 {
+        try await Task.sleep(for: .milliseconds(16))
+        guard let mark = marks(in: window).first else { continue }
+        leaving.append(sequence(first: mark.layer.presentation() ?? mark.layer, next: \.superlayer).reduce(1) { $0 * ($1.presentation() ?? $1).opacity })
+    }
+    #expect(!leaving.contains { $0 > 0.05 && $0 < 0.95 }, "it fades out: \(leaving)")
+    #expect(marks(in: window).isEmpty, "it's still there")
+}
+
+private struct Corner: View {
+    let shown: Shown
+    var body: some View {
+        ZStack { if shown.card { Mark().frame(width: 40, height: 40).transition(.comes(.scale(scale: 0.6).combined(with: .opacity))) } }
+            .animation(.moves(.snappy(duration: 0.22)), value: shown.card)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 @MainActor @Observable private final class Shown { var card = false }
 
 private struct Coming: View {

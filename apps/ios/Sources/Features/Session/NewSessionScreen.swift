@@ -853,7 +853,7 @@ struct NewSessionScreen: View {
             .transition(.opacity)
         } else {
             stage
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
+                .transition(.moves(.opacity.combined(with: .scale(scale: 0.97))))
         }
     }
 
@@ -1233,12 +1233,12 @@ struct NewSessionScreen: View {
                 SuggestionList(items: box.suggestions, index: box.suggestionIndex, pick: { box.accept($0) }, rows: 4)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             } else if card, let dictation = draft.dictates, let box {
                 DictationCard(dictation: dictation, composer: box)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
         .animation(ComposerFloat.motion(opening: suggests, reduceMotion: reduceMotion), value: suggests)
@@ -1278,7 +1278,7 @@ struct NewSessionScreen: View {
         .buttonStyle(.ahPress)
         .disabled(!draft.canStart)
         .accessibilityValue(writing ? "Writing down what you said" : "")
-        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+        .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
         .accessibilityLabel("Send")
         .accessibilityHint(empty ? "Starts \(agentName) and waits for you there" : "Starts \(agentName) with this as its first message")
         .accessibilityIdentifier("new-session-send")

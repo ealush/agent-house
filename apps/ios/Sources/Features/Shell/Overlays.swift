@@ -883,7 +883,7 @@ struct NudgeStack: View {
             ForEach(scene.nudges) { nudge in
                 card(nudge)
                     .modifier(FollowsFinger(edge: .top) { dismissWithUndo(nudge) })
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .top).combined(with: .opacity)))
             }
         }
         // Below a session's header or a page's bar, never over their buttons.
@@ -1000,11 +1000,11 @@ struct ToastStack: View {
         VStack(spacing: 6) {
             if MessageReader.shared.reading != nil {
                 ReadingPill(targets: targets)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
             ForEach(scene.toasts) { toast in
                 ToastCard(toast: toast, scene: scene, targets: targets)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
         .padding(.bottom, 24)

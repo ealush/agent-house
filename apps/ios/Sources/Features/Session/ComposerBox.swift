@@ -266,7 +266,7 @@ struct ComposerBox<Action: View>: View {
                 DictationPending(dictation: dictation)
                     .padding(.leading, attachSize.width + 8)
                     .padding(.trailing, 8)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
             // The row the words stand over: ✕, the waves and ✓, or + and Send (in the corners, below).
             if ownLine { Color.clear.frame(height: least - 12).accessibilityHidden(true) }
@@ -290,7 +290,7 @@ struct ComposerBox<Action: View>: View {
                     .padding(.trailing, 6 + sendSize.width + 8)
                     .padding(.bottom, 6)
                     .allowsHitTesting(false)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
         }
         .animation(DictationBoxLayout.motion(dictating: listening), value: listening)
@@ -421,7 +421,7 @@ struct ComposerBox<Action: View>: View {
                     .touchTarget()
             }
             .buttonStyle(.plain)
-            .transition(.opacity)
+            .transition(.moves(.opacity))
             .accessibilityLabel("Open the message in a larger editor")
         }
     }
