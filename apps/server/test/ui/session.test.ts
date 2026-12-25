@@ -1544,6 +1544,31 @@ test("a session whose folder was deleted says so over its message box, on a phon
   }
 });
 
+test('iPad: beside an open panel the empty message box stays one line high, and grows with what you write', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Narrow box');
+  const { ctx, page, errors } = await open(ipad, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await box.waitFor();
+  const high = async () => (await box.boundingBox())!.height;
+  const wide = await high();
+  await page.getByRole('button', { name: 'Toggle panel' }).tap();
+  await page.locator('.side-panel').waitFor();
+  // The panel as wide as it goes: no room for the whole hint.
+  const divider = page.getByRole('separator', { name: 'Resize side panel' });
+  await divider.focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(400);
+  if (shots) await page.screenshot({ path: join(shots, 'ipad-panel-box.png') });
+  assert.ok((await box.boundingBox())!.width < 175, 'a narrow one');
+  assert.equal(await high(), wide, 'its hint on one line');
+  await box.fill('Run the tests of the invoices package and tell me what fails');
+  assert.ok((await high()) > wide + 10, `your own words wrap: ${await high()}`);
+  await box.fill('');
+  assert.equal(await high(), wide, 'emptied, one line again');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('iPad: a panel beside the conversation starts under the header, its tabs there to press', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Panel');
   const { ctx, page, errors } = await open(ipad, uid);
