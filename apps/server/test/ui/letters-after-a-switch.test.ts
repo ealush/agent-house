@@ -122,8 +122,70 @@ test('letters right behind Alt+Down are all in the next session, none in the one
     await box(page).fill('');
     await page.waitForTimeout(1500);
   }
-  assert.deepEqual(wrong, []);
   await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
+test('a message that begins with a capital is all there: Shift by itself is nothing done yet', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  const wrong: string[] = [];
+  let at = 0;
+  for (const hold of [0, 150]) {
+    await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
+    for (const delay of [0, 40]) {
+      at = (at + 1) % 2;
+      await box(page).click();
+      await row(page, at).click();
+      await page.keyboard.down('Shift');
+      await page.waitForTimeout(delay);
+      await page.keyboard.press('H');
+      await page.keyboard.up('Shift');
+      await page.keyboard.type('ello', { delay });
+      await until(async () => (await shown(page)) === uids[at], 5000, 'the session clicked');
+      await page.waitForTimeout(400);
+      const there = await box(page).inputValue();
+      if (there !== 'Hello') wrong.push(`held ${hold}, ${delay} ms apart: "${there}"`);
+      await box(page).fill('');
+      await page.waitForTimeout(900);
+    }
+  }
+  await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
+test('with a draft in the box you go to, letters (a space first) go on after it, or where you were in it', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  const wrong: string[] = [];
+  const go = async (i: number) => { await row(page, i).click(); await until(async () => (await shown(page)) === uids[i], 5000, 'the session clicked'); };
+  const see = async (what: string, wanted: string) => {
+    await page.waitForTimeout(400);
+    const there = await box(page).inputValue();
+    if (there !== wanted) wrong.push(`${what}: "${there}", not "${wanted}"`);
+  };
+  // A draft from another device, in the box here as you left it, never touched here.
+  await http(ah, 'PUT', `/api/sessions/${uids[1]}/draft`, { body: { text: 'Check the tides', client: 'another-device', device: 'iPhone' } });
+  await go(1);
+  await until(async () => (await box(page).inputValue()) === 'Check the tides', 8000, "the other device's draft");
+  await go(0);
+  await box(page).click();
+  await row(page, 1).click();
+  await page.keyboard.type(' first', { delay: 15 });
+  await see('right behind a click', 'Check the tides first');
+  await go(0);
+  await page.waitForTimeout(1800);
+  await go(1);
+  await page.waitForTimeout(1800);
+  await page.keyboard.type(' now', { delay: 15 });
+  await see('after a pause', 'Check the tides first now');
+  // You were at its start.
+  await page.keyboard.press('Home');
+  await go(0);
+  await page.waitForTimeout(600);
+  await row(page, 1).click();
+  await page.keyboard.type('Today: ', { delay: 15 });
+  await see('where you were', 'Today: Check the tides first now');
+  await ctx.close();
+  assert.deepEqual(wrong, []);
 });
 
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
