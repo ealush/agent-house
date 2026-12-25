@@ -14,6 +14,10 @@ extension Layer {
 }
 
 extension ReviewStack {
+    func with(layers: [Layer]) -> ReviewStack {
+        ReviewStack(id: id, title: title, repo: repo, repoRoot: repoRoot, trunk: trunk, mergeMethod: mergeMethod, methods: methods, source: source, ghStack: ghStack, origin: origin, link: link, planPath: planPath, state: state, syncedAt: syncedAt, syncError: syncError, syncing: syncing, owner: owner, layers: layers, next: next, decisions: decisions)
+    }
+
     /// What merging `pr` by itself lands, bottom up: GitHub merges a layer of its stack with the open ones under it.
     func landing(with pr: Int) -> [Layer] {
         guard let layer = layers.first(where: { $0.pr == pr && $0.state == "open" }) else { return [] }

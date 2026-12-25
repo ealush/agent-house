@@ -606,19 +606,21 @@ struct GitHubReviewSheet: View {
     @State private var posting = false
     @State private var failed: String?
     /// The head this was opened on: one that arrives while you write isn't what your verdict is about.
-    @State private var head: String
+    @State private var head: String?
 
     init(model: ReviewModel, layer: Layer, own: Bool) {
         self.model = model
         self.layer = layer
         self.own = own
-        _head = State(initialValue: layer.current?.headSha ?? layer.headSha)
+        _head = State(initialValue: model.shown?.head)
         let open = model.findings(for: layer.pr).filter(\.isOpen)
         _picked = State(initialValue: Set(open.map(\.id)))
         _verdict = State(initialValue: own ? "COMMENT" : open.isEmpty ? "APPROVE" : "REQUEST_CHANGES")
     }
 
     private var open: [Finding] { model.findings(for: layer.pr).filter(\.isOpen) }
+    /// A verdict is about the newest commit, and one you were shown; a comment can be about any.
+    private var held: Bool { verdict != "COMMENT" && (model.behind || head == nil) }
     private var empty: Bool { verdict != "APPROVE" && picked.isEmpty && words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
@@ -653,9 +655,11 @@ struct GitHubReviewSheet: View {
                 } header: {
                     Text("Your words")
                 } footer: {
-                    Text("On #\(String(layer.pr)) at \(head.prefix(7)): findings with a line go on that line.")
+                    Text("On #\(String(layer.pr))\(head.map { " at \($0.prefix(7))" } ?? ""): findings with a line go on that line.")
                 }
-                if let failed {
+                if held, model.pushed != nil {
+                    Section { Banner(text: ReviewModel.pushedFirst, tone: .warning) }
+                } else if let failed {
                     Section { Banner(text: failed, tone: .error) }
                 }
             }
@@ -665,7 +669,7 @@ struct GitHubReviewSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(verdict == "REQUEST_CHANGES" ? "Request" : verdict == "APPROVE" ? "Approve" : "Post") { post() }
-                        .disabled(posting || empty)
+                        .disabled(posting || empty || held)
                         .accessibilityIdentifier("github-review-post")
                 }
             }

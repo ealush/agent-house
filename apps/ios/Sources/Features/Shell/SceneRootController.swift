@@ -1284,7 +1284,7 @@ final class ReviewOverController: UIHostingController<Themed<ReviewOverPage>> {
         self.sessionKey = sessionKey
         self.route = route
         self.scene = root.scene
-        let model = ReviewModel(api: hub.api)
+        let model = ReviewModel(hub: hub)
         super.init(rootView: Themed(app: root.scene.app, theme: root.theme) { ReviewOverPage(scene: root.scene, model: model, route: route) })
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.backButtonDisplayMode = .minimal

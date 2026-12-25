@@ -22,6 +22,9 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
     case notWaiting(String)
     /// 409 `stack_changed`: what would land isn't the list that was confirmed. Nothing merged.
     case stackChanged(String)
+    /// 409 `layer_moved_on`: it was about another commit than the layer's newest. Nothing was marked,
+    /// settled or posted; never sent again for the newer one by itself.
+    case layerMovedOn(String)
     /// 409 `needs_confirmation`: there's something to know first that wasn't accepted. Nothing was done.
     case needsConfirmation(String)
     case tooManyAttempts(String)
@@ -53,6 +56,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
             case "prompt_changed": self = .promptChanged(message)
             case "not_waiting", "already_answered": self = .notWaiting(message)
             case "stack_changed": self = .stackChanged(message)
+            case "layer_moved_on": self = .layerMovedOn(message)
             case "needs_confirmation": self = .needsConfirmation(message)
             default: self = .conflict(message)
             }
@@ -88,7 +92,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
         switch self {
         case .unauthorized(let m): return m.isEmpty ? "Signed out. Sign in again to continue." : m
         case .forbidden(let m): return m == "forbidden" ? "The host refused this request." : m
-        case .notFound(let m), .conflict(let m), .agentGone(let m), .promptChanged(let m), .notWaiting(let m), .stackChanged(let m), .needsConfirmation(let m), .tooManyAttempts(let m): return m
+        case .notFound(let m), .conflict(let m), .agentGone(let m), .promptChanged(let m), .notWaiting(let m), .stackChanged(let m), .layerMovedOn(let m), .needsConfirmation(let m), .tooManyAttempts(let m): return m
         // The host's own words for an upload it won't take ("body too large") aren't a sentence.
         case .server(413, _): return "It’s larger than your host accepts."
         case .server(_, let m): return m

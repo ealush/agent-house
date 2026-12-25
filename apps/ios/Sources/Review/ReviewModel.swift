@@ -196,7 +196,13 @@ final class ReviewModel {
     /// The host has listed them once: only then is an empty list that there are none.
     private(set) var listRead = false
     private(set) var repos: [ReviewRepo] = []
-    private(set) var stack: ReviewStack?
+    private(set) var stack: ReviewStack? {
+        didSet {
+            // The same commit: how it stands now (your review of it, a verdict) is what's shown.
+            guard let latest, opened?.pr == latest.pr, !movedOn(latest) else { return }
+            opened = latest
+        }
+    }
     private(set) var findings: [Finding] = []
     private(set) var thread: [ThreadMessage] = []
     private(set) var threadSubscription: String?
@@ -211,6 +217,27 @@ final class ReviewModel {
     }
     /// How this layer changes the system, read from its own diff (`ArchitectureOverview`).
     private(set) var architecture: ArchitectureOverview?
+    /// The selected layer as it was at the commit whose diff is on screen, set only with that diff.
+    private var opened: Layer?
+    /// The host reads which commit you were shown, and serves the diff of any it's named (`reviewShownCommit`).
+    @ObservationIgnored private let hostTakesShown: @MainActor () -> Bool
+    /// The latest diff asked for: a slower answer to one before it isn't put up.
+    @ObservationIgnored private var asked = 0
+    /// Times the host was asked for the stack, or to change it, and which of those the one here answered.
+    @ObservationIgnored private var asks = 0
+    @ObservationIgnored private var answered = 0
+    /// The review being opened: an answer about another isn't put up.
+    @ObservationIgnored private var opening: String?
+    /// The host has answered since the page was last opened: before that, what's here may be long gone there.
+    private(set) var heard = false
+    /// Counts the times a page opened again had to read its layer anew: it starts over, at its top or where you left that commit.
+    private(set) var turned = 0
+    /// The revision you were on when you asked to see a push: what "New push" is compared with.
+    private var cameFrom: Int?
+    /// What a push changed, counted once for the line that says so.
+    private var counted: (id: Int, words: String)?
+    /// A clean rebase the page couldn't go along with by itself: it's offered like any push.
+    private var unfollowed: Int?
     /// The layer moved on since the architecture was read: it describes an older head.
     var architectureIsStale: Bool {
         guard let read = architecture?.head, let now = layer?.headSha, !read.isEmpty, !now.isEmpty else { return false }
@@ -237,20 +264,65 @@ final class ReviewModel {
     /// Lines, files or findings attached to the next question for the reviewer.
     var attachments: [AskContext] = []
 
-    init(api: APIClient) {
+    init(api: APIClient, hostTakesShown: @escaping @MainActor () -> Bool = { false }) {
         review = ReviewAPI(api: api)
         context = LayerContextStore(review: review)
+        self.hostTakesShown = hostTakesShown
     }
 
-    var layer: Layer? { stack?.layers.first { $0.pr == selectedPR } }
+    /// The selected layer as the page shows it: at the commit whose diff is on screen, though another has
+    /// been pushed since (`pushed`). So its counts, its state and its buttons are all about that code.
+    var layer: Layer? {
+        guard let latest, let opened, opened.pr == latest.pr, movedOn(latest) else { return latest }
+        return latest.asOpened(opened)
+    }
+    /// The selected layer as the host last had it.
+    private var latest: Layer? { stack?.layers.first { $0.pr == selectedPR } }
+    /// The open stack with the selected layer as the page shows it: what a merge asked for here is about.
+    var stackAsShown: ReviewStack? {
+        guard let stack, let layer else { return stack }
+        return stack.with(layers: stack.layers.map { $0.pr == layer.pr ? layer : $0 })
+    }
     var confidence: LayerConfidence? { layer.map(LayerConfidence.init) }
+    /// All a layer's page is drawn from, of one commit: its strip turned green ("Reviewed") for a push while the
+    /// code of the commit before was on screen.
+    var page: (layer: Layer, confidence: LayerConfidence, stack: ReviewStack)? {
+        guard let layer, let confidence, let stack = stackAsShown else { return nil }
+        return (layer, confidence, stack)
+    }
 
     /// The stack and its findings, both at once: one round trip after the other held the page.
     private func reload(_ id: String) async throws {
-        async let fetched = review.stack(id)
         async let found = review.findings(id)
-        stack = try await fetched
+        try await take(id) { try await review.stack(id) }
         findings = try await found
+    }
+
+    /// The stack as the host answers `ask`, put up in the order asked: a slower answer to an earlier question
+    /// never replaces a later one's. `changing`: it changes something there, so another question asked
+    /// meanwhile may have been answered from before or after it. Then the stack is read once more.
+    @discardableResult
+    private func take(_ id: String, changing: Bool = false, _ ask: () async throws -> ReviewStack) async throws -> ReviewStack {
+        asks += 1
+        return await settle(id, asked: asks, changing: changing, try await ask())
+    }
+
+    private func settle(_ id: String, asked ticket: Int, changing: Bool, _ got: ReviewStack) async -> ReviewStack {
+        guard (stack?.id ?? opening ?? id) == id else { return got }
+        if changing, asks != ticket, let now = try? await take(id, { try await review.stack(id) }) { return now }
+        guard ticket > answered, (stack?.id ?? opening ?? id) == id else { return got }
+        answered = ticket
+        heard = true
+        if stack != got { stack = got }
+        return got
+    }
+
+    /// Another review than the one that was open, as the host just answered it.
+    private func arrive(_ new: ReviewStack) {
+        opening = new.id
+        answered = asks
+        heard = true
+        stack = new
     }
 
     private func load(_ what: String, _ body: () async throws -> Void) async {
@@ -278,6 +350,10 @@ final class ReviewModel {
 
     func open(_ route: ReviewRoute, selecting: Bool = true) async {
         removed = false
+        opening = route.stack
+        // What was asked for before now says nothing of how it stands now.
+        answered = asks
+        heard = false
         guard let id = route.stack else {
             stack = nil
             await loadList()
@@ -294,8 +370,10 @@ final class ReviewModel {
             plan = nil
             selectedPR = nil
             diff = nil
+            opened = nil
             description = nil
             diffError = nil
+            asked += 1
             loading.remove("diff")
             briefingWatch?.cancel()
             summarizing = false
@@ -326,8 +404,10 @@ final class ReviewModel {
 
     func select(_ pr: Int, again: Bool = false) async {
         // The layer on screen, opened again (the page came back into view): what it shows
-        // stays up while it refreshes, instead of blanking to a spinner on a slow link.
-        if again, selectedPR == pr, diff != nil, let id = stack?.id {
+        // stays up while it refreshes, instead of blanking to a spinner on a slow link. Pushed
+        // while you were away, it starts on the newest commit: only a page that stands open waits to be asked.
+        let behind = again && heard && pushed != nil
+        if again, !behind, selectedPR == pr, diff != nil, let id = stack?.id {
             let describing = Task {
                 guard let fetched = try? await review.description(id, pr: pr) else { return }
                 if stack?.id == id, selectedPR == pr { description = fetched }
@@ -340,8 +420,12 @@ final class ReviewModel {
             }
             return
         }
+        // The page is up already, on the commit before or on none yet (a list's tap picks the layer as the page opens).
+        if again { turned += 1 }
         selectedPR = pr
         diff = nil
+        opened = nil
+        cameFrom = nil
         diffError = nil
         description = nil
         briefingWatch?.cancel()
@@ -354,9 +438,10 @@ final class ReviewModel {
             Task { await brief() }
             if let next = Self.nextOpen(after: pr, in: stack) { Task { _ = try? await review.summarize(id, pr: next) } }
         }
-        // A layer you reviewed before opens on what changed since.
+        // A layer you reviewed before opens on what changed since; a commit you were reading, on what you left it at.
         let l = stack?.layers.first { $0.pr == pr }
-        diffScope = (l.map(LayerConfidence.init)?.review == .changedSinceReview) ? .since : .this
+        let left = place?.scope.flatMap { $0 == .push ? nil : $0 }
+        diffScope = left ?? (l?.opensOnSince == true ? .since : .this)
         // The diff and the PR's description together.
         let describing = Task {
             // A description that fails is no error of the page's: the layer reads without it.
@@ -372,22 +457,299 @@ final class ReviewModel {
         }
     }
 
+    /// The layer's diff in another scope, or again: of the commit on screen, never a newer one.
     func loadDiff(_ scope: DiffScope) async {
-        guard let id = stack?.id, let pr = selectedPR else { return }
+        // A host that serves only the newest commit has no other diff of the one on screen.
+        guard canPickScope, let id = stack?.id, let pr = selectedPR else { return }
+        let was = diffScope
         diffScope = scope
         diffError = nil
-        loading.insert("diff")
-        defer { if selectedPR == pr, diffScope == scope { loading.remove("diff") } }
+        let request = nextRequest()
+        defer { if asked == request { loading.remove("diff") } }
         do {
-            let fetched = try await review.diff(id, pr: pr, scope: scope)
+            let (fetched, at) = try await fetchDiff(id, pr, scope, of: layer)
             // Another layer or scope was picked while this was on its way: a slow answer for
             // the last one must not land on this one's page.
-            guard stack?.id == id, selectedPR == pr, diffScope == scope else { return }
-            diff = fetched
+            guard asked == request, stack?.id == id, selectedPR == pr else { return }
+            put(fetched, of: at, scope)
         } catch {
-            guard stack?.id == id, selectedPR == pr, diffScope == scope, !Task.isCancelled else { return }
-            diffError = APIError.shown(error)
+            guard asked == request, stack?.id == id, selectedPR == pr, !Task.isCancelled else { return }
+            // Pushed meanwhile, on a host that has only the newest: the page stays, and says there's a push.
+            if case .layerMovedOn = APIError.wrap(error) { diffScope = was } else { diffError = APIError.shown(error) }
         }
+    }
+
+    private func nextRequest() -> Int {
+        asked += 1
+        loading.insert("diff")
+        return asked
+    }
+
+    private func put(_ fetched: DiffOut, of at: Layer?, _ scope: DiffScope) {
+        diffScope = scope
+        diff = fetched
+        opened = at
+        // What's been learned of the same commit since it was asked for.
+        if let latest, latest.pr == at?.pr, !movedOn(latest) { opened = latest }
+        diffError = nil
+        keepPlace { $0.scope = scope }
+    }
+
+    /// The diff of `target`'s commit, and the layer as it was at the commit the answer says it's of.
+    /// A host from before `reviewShownCommit` answers with its newest whatever the page has read: with
+    /// nothing up yet (or going to a push, `replacing`) the page is about that one, else it's `layerMovedOn`.
+    private func fetchDiff(_ id: String, _ pr: Int, _ scope: DiffScope, of target: Layer?, from: Int? = nil, replacing: Bool = false) async throws -> (DiffOut, Layer?) {
+        var target = target
+        for _ in 0..<3 {
+            let commit = target?.current.map { ShownCommit(head: $0.headSha, base: $0.baseSha) }
+            let fetched = try await review.diff(id, pr: pr, scope: scope, at: hostTakesShown() ? commit : nil, from: scope == .push ? from ?? cameFrom : nil)
+            guard let commit, fetched.to != commit.head || (scope == .this && fetched.from != commit.base) else { return (fetched, target) }
+            let up = diff != nil && opened?.pr == pr
+            let now = try await reread(id)
+            if up, !replacing { throw APIError.layerMovedOn("") }
+            target = now.layers.first { $0.pr == pr }
+        }
+        throw APIError.conflict("#\(pr) keeps changing. Try again in a moment.")
+    }
+
+    // MARK: A push while you read
+
+    /// The commit whose diff is on screen, by the diff's own word; nil while none is.
+    var shown: ShownCommit? {
+        guard let diff, let opened, opened.pr == selectedPR else { return nil }
+        return ShownCommit(head: diff.to, base: opened.current?.baseSha)
+    }
+
+    /// Whether `latest` is at another commit than the one on screen, or the same on another base.
+    private func movedOn(_ latest: Layer) -> Bool {
+        guard let diff, let opened, opened.pr == latest.pr, let current = latest.current else { return false }
+        return current.headSha != diff.to || opened.current.map { $0.baseSha != current.baseSha } ?? false
+    }
+
+    private var newer: Layer? { latest.flatMap { movedOn($0) ? $0 : nil } }
+
+    /// The newer commit is the same change, by the host's word: the page goes along with it by itself.
+    /// An older host's word for that passes over spaces, so there it's a push like any other.
+    private var rebasedClean: Bool {
+        guard let newer, newer.current?.id != unfollowed, hostTakesShown() else { return false }
+        return newer.state == opened?.state && newer.current?.patchId == opened?.current?.patchId
+    }
+
+    /// The layer as pushed since you opened it, to be shown only when you ask (`showPush`).
+    var pushed: Layer? { rebasedClean ? nil : newer }
+
+    /// "New push: +1 −1", once that's known.
+    var pushWords: String {
+        guard let counted, counted.id == pushed?.current?.id else { return "New push" }
+        return "New push: \(counted.words)"
+    }
+
+    /// The host may have moved on from what's here: a push waits to be shown, or the page was opened again
+    /// and the host hasn't answered yet.
+    var behind: Bool { pushed != nil || !heard }
+
+    /// Whether what you decide now is about code you can see, and the layer's newest: not before its diff
+    /// is up, nor while the page is behind.
+    var canDecide: Bool { shown != nil && latest?.current != nil && !behind }
+
+    /// Why nothing can be decided, or merged, over a push you haven't been shown.
+    nonisolated static let pushedFirst = "A new push came after the code you see. Show it first."
+
+    /// The commit you were shown, for a host that keeps it with what you say.
+    private var told: ShownCommit? { told(nil) }
+    private func told(_ began: ShownCommit?) -> ShownCommit? { hostTakesShown() ? began ?? shown : nil }
+
+    /// The diff of the commit on screen can be had in another scope.
+    var canPickScope: Bool { pushed == nil || hostTakesShown() }
+
+    /// What the diff can show.
+    var scopes: [DiffScope] { cameFrom == nil ? DiffScope.always : [.push] + DiffScope.always }
+
+    /// Which newer commit there is to meet, for the page to do it once.
+    var meeting: Int? { newer?.current?.id }
+
+    /// A newer commit has come: a clean rebase is gone along with, any other is counted for its line.
+    func meetPush() async {
+        guard hostTakesShown(), let id = stack?.id, let newer, let next = newer.current, let was = opened?.current else { return }
+        guard rebasedClean else {
+            guard counted?.id != next.id, let new = try? await review.diff(id, pr: newer.pr, scope: .push, at: ShownCommit(head: next.headSha, base: next.baseSha), from: was.id) else { return }
+            let files = FileDiff.files(in: new.text)
+            counted = (next.id, new.kind == "range" ? "rebased, with changes" : "+\(files.reduce(0) { $0 + $1.additions }) −\(files.reduce(0) { $0 + $1.deletions })")
+            return
+        }
+        let request = nextRequest(), read = viewed, left = place, scope = diffScope
+        defer { if asked == request { loading.remove("diff") } }
+        do {
+            let (fetched, at) = try await fetchDiff(id, newer.pr, scope, of: newer, replacing: true)
+            guard asked == request, stack?.id == id, selectedPR == newer.pr else { return }
+            put(fetched, of: at, scope)
+            // The same change: the files you've ticked are read.
+            if let key = viewedKey, !read.isEmpty { viewedFiles[key, default: []].formUnion(read) }
+            if let left { keepPlace { $0 = left } }
+        } catch {
+            if !Task.isCancelled { unfollowed = next.id }
+        }
+    }
+
+    /// Go to the newest push, on what it changed since the commit you were on. What's on screen stays until
+    /// that is here, and for good if it can't be had.
+    func showPush() async {
+        guard let id = stack?.id, let now = pushed, !loading.contains("push") else { return }
+        let was = opened?.current?.id
+        let scope: DiffScope = hostTakesShown() && was != nil ? .push : now.opensOnSince ? .since : .this
+        loading.insert("push")
+        defer { loading.remove("push") }
+        let request = nextRequest()
+        defer { if asked == request { loading.remove("diff") } }
+        do {
+            let (fetched, at) = try await fetchDiff(id, now.pr, scope, of: now, from: was, replacing: true)
+            guard asked == request, stack?.id == id, selectedPR == now.pr else { return }
+            if scope == .push { cameFrom = was }
+            put(fetched, of: at, scope)
+            error = nil
+        } catch {
+            guard asked == request, stack?.id == id, selectedPR == now.pr else { return }
+            self.error = APIError.shown(error)
+        }
+    }
+
+    /// A decision about the commit on screen, refused when that isn't the layer's newest: a host with
+    /// `reviewShownCommit` refuses it itself; an older one takes some without a word, so it's asked first.
+    private func decide(_ what: String, _ body: (_ id: String, _ pr: Int, _ shown: ShownCommit) async throws -> Void) async {
+        guard let id = stack?.id, let pr = selectedPR else { return }
+        await load(what) {
+            // The same change on a new commit: it's that one's diff that's decided on, once it's here.
+            if rebasedClean { await meetPush() }
+            if pushed == nil, !hostTakesShown() || !heard { _ = try await reread(id) }
+            if newer != nil { throw APIError.layerMovedOn(Self.pushedFirst) }
+            guard stack?.id == id, selectedPR == pr, let shown else { throw APIError.conflict("The code of #\(pr) isn’t on screen yet.") }
+            do {
+                try await body(id, pr, shown)
+            } catch {
+                guard case .layerMovedOn = APIError.wrap(error) else { throw error }
+                // The page hadn't heard: it reads the stack again, so it says there's a push.
+                _ = try? await reread(id)
+                throw APIError.layerMovedOn(Self.pushedFirst)
+            }
+        }
+    }
+
+    /// To a host that doesn't take the commit, a comment on code a push has since replaced says which one
+    /// it was about in its own words: its lines are that one's. `of`: the commit it was begun on.
+    private func about(_ body: String?, of began: ShownCommit? = nil) -> String? {
+        guard !hostTakesShown(), let commit = began ?? shown, pushed != nil || isOld(commit) else { return body }
+        let note = "(About \(commit.head.prefix(7)), from before the newest push.)"
+        return body.flatMap { $0.isEmpty ? nil : "\($0)\n\n\(note)" } ?? note
+    }
+
+    /// Whether the layer has moved on from `commit`, by what the host last said.
+    func isOld(_ commit: ShownCommit) -> Bool { latest?.current.map { $0.headSha != commit.head } ?? false }
+
+    // MARK: What you leave behind
+
+    /// Where you were on a layer's page, for when you come back to the same commit.
+    struct Place: Equatable, Sendable {
+        var scope: DiffScope?
+        var section: String?
+        var folded: Set<String> = []
+        var whole: Set<String> = []
+        /// The file at the top of the page, and how far down it: the part of what can be scrolled through.
+        var file: String?
+        var down: Double = 0
+    }
+
+    /// Per layer at its commit, as the Viewed boxes. Kept while the app runs.
+    @ObservationIgnored private var places: [String: Place] = [:]
+    var place: Place? { viewedKey.flatMap { places[$0] } }
+    func keepPlace(_ change: (inout Place) -> Void) {
+        guard let key = viewedKey else { return }
+        change(&places[key, default: Place()])
+    }
+
+    /// A comment you began and didn't send, with the lines it's about and the commit they're of: it never moves to others.
+    struct Unfinished: Equatable, Identifiable, Sendable {
+        var id = UUID()
+        var path: String?
+        var lines: [DiffLine] = []
+        var title = ""
+        var body = ""
+        var severity: Finding.Severity = .should
+        /// It was going straight to the session, not into the queue.
+        var sends = false
+        var commit: ShownCommit?
+
+        var isEmpty: Bool { (title + body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        /// "users.ts:12"
+        var at: String? { path.map { p in (p as NSString).lastPathComponent + (lines.first?.number.map { ":\($0)" } ?? "") } }
+        var range: ClosedRange<Int>? {
+            let numbers = lines.compactMap(\.number)
+            return numbers.isEmpty ? nil : numbers.min()!...numbers.max()!
+        }
+    }
+
+    /// Per layer, whatever is pushed to it, the latest last. Kept while the app runs.
+    private var begun: [String: [Unfinished]] = [:]
+    /// Those that went, or are on their way: closing the sheet meanwhile leaves nothing behind.
+    @ObservationIgnored private var gone: Set<UUID> = []
+    /// The layer on screen, as a comment on it is kept by.
+    var begunKey: String? { stack.flatMap { s in selectedPR.map { "\(s.id)#\($0)" } } }
+    var unfinished: [Unfinished] { begunKey.flatMap { begun[$0] } ?? [] }
+
+    /// A comment on these lines of the commit on screen: the one begun there, or a new one. One begun on others stays where it is.
+    func begin(path: String?, lines: [DiffLine], sends: Bool) -> Unfinished {
+        var comment = unfinished.last { $0.path == path && $0.lines == lines && $0.commit?.head == shown?.head } ?? Unfinished(path: path, lines: lines, commit: shown)
+        comment.sends = sends
+        return comment
+    }
+
+    /// As its sheet closes, not at every letter: the page under it says so, and would be drawn again each time.
+    /// `key`: the layer it was begun on, wherever the page has gone since. Emptied, there's none any more.
+    func leave(_ comment: Unfinished, on key: String?) {
+        guard let key, !gone.contains(comment.id) else { return }
+        begun[key, default: []].removeAll { $0.id == comment.id }
+        if !comment.isEmpty { begun[key, default: []].append(comment) }
+    }
+
+    func discard(_ comments: [Unfinished], on key: String?) {
+        guard let key else { return }
+        begun[key]?.removeAll { one in comments.contains { $0.id == one.id } }
+    }
+
+    /// Into the review's queue. False when it didn't go: then it's unfinished again.
+    func queue(_ comment: Unfinished, on key: String?) async -> Bool {
+        await sending(comment, on: key) {
+            await addFinding(title: comment.title, body: comment.body, severity: comment.severity, path: comment.path, lines: comment.range, of: comment.commit) ? true : nil
+        } != nil
+    }
+
+    /// Straight to the session; nil when it didn't go.
+    func send(_ comment: Unfinished, on key: String?) async -> DispatchResult? {
+        await sending(comment, on: key) {
+            await sendQuickComment(title: comment.title, severity: comment.severity.rawValue, path: comment.path, line: comment.lines.first?.number, of: comment.commit)
+        }
+    }
+
+    /// While it's on its way it isn't unfinished: offered again, it could go twice. Only a failure puts it back.
+    private func sending<T>(_ comment: Unfinished, on key: String?, _ go: () async -> T?) async -> T? {
+        gone.insert(comment.id)
+        discard([comment], on: key)
+        if let went = await go() { return went }
+        gone.remove(comment.id)
+        leave(comment, on: key)
+        return nil
+    }
+
+    /// What the page says of them: where the one there is, or how many.
+    var unfinishedWords: String? {
+        let all = unfinished
+        return all.count > 1 ? "\(all.count) unfinished comments" : all.first.map { words(of: $0) }
+    }
+
+    /// Where it is, and which commit it's of once that isn't the one on screen.
+    func words(of comment: Unfinished) -> String {
+        let what = ["Unfinished comment", comment.at].compactMap { $0 }.joined(separator: " · ")
+        guard let commit = comment.commit, commit.head != shown?.head else { return what }
+        return "\(what) · on \(commit.head.prefix(7))"
     }
 
     func loadThread() async {
@@ -410,9 +772,21 @@ final class ReviewModel {
         guard let id = stack?.id else { return }
         await load("sync") {
             // In turn: a sync can change the findings it's followed by.
-            stack = try await review.sync(id)
+            try await take(id, changing: true) { try await review.sync(id) }
             findings = try await review.findings(id)
         }
+    }
+
+    /// Seconds between two looks at the host while a layer's page is up: the web's.
+    nonisolated static let listens = 15.0
+
+    /// The stack and its findings as the host has them, quietly: how the page hears of a push.
+    func listen() async {
+        guard let id = stack?.id, loading.isEmpty else { return }
+        async let found = review.findings(id)
+        // Nothing asked for it: a host out of reach is said elsewhere, and something done meanwhile knows better.
+        guard let now = try? await take(id, { try await review.stack(id) }), let open = try? await found, loading.isEmpty, stack == now, !Task.isCancelled else { return }
+        if findings != open { findings = open }
     }
 
     // MARK: Challenge
@@ -457,12 +831,18 @@ final class ReviewModel {
 
     // MARK: Findings
 
-    func addFinding(title: String, body: String, severity: Finding.Severity, path: String?, lines: ClosedRange<Int>?) async {
-        guard let id = stack?.id, let pr = selectedPR else { return }
+    /// `of`: the commit it was begun on, when that isn't the one on screen any more. Whether the host took it:
+    /// the page not being read again after that is no reason to send it twice.
+    @discardableResult
+    func addFinding(title: String, body: String, severity: Finding.Severity, path: String?, lines: ClosedRange<Int>?, of began: ShownCommit? = nil) async -> Bool {
+        guard let id = stack?.id, let pr = selectedPR else { return false }
+        var went = false
         await load("finding") {
-            _ = try await review.addFinding(id, NewFinding(ownerPr: pr, foundOnPr: pr, title: title, body: body, severity: severity.rawValue, path: path, lineStart: lines?.lowerBound, lineEnd: lines?.upperBound))
+            _ = try await review.addFinding(id, NewFinding(ownerPr: pr, foundOnPr: pr, title: title, body: about(body, of: began), severity: severity.rawValue, path: path, lineStart: lines?.lowerBound, lineEnd: lines?.upperBound, head: told(began)?.head, base: told(began)?.base))
+            went = true
             try await reload(id)
         }
+        return went
     }
 
     func setFinding(_ finding: Finding, state: Finding.State? = nil, severity: Finding.Severity? = nil, owner: Int? = nil, note: String?? = nil) async {
@@ -556,7 +936,7 @@ final class ReviewModel {
     func draftDispatch(findings ids: [Int], extra: String = "", kind: String? = nil, method: String? = nil, pr overridePr: Int? = nil) async -> String? {
         guard let id = stack?.id, let pr = overridePr ?? selectedPR ?? activeOpenLayer?.pr else { return nil }
         var text: String?
-        await load("dispatch") { text = try await review.dispatchText(id, pr: pr, findings: ids, extra: extra, kind: kind, method: method) }
+        await load("dispatch") { text = try await review.dispatchText(id, pr: pr, findings: ids, extra: extra, kind: kind, method: method, shown: pr == selectedPR ? told : nil) }
         return text
     }
 
@@ -565,7 +945,7 @@ final class ReviewModel {
         guard let id = stack?.id, let pr = overridePr ?? selectedPR ?? activeOpenLayer?.pr else { return nil }
         var result: DispatchResult?
         await load("dispatch") {
-            result = try await review.dispatch(id, pr: pr, findings: ids, text: text, targetUid: target, newSessionPreset: newSessionPreset, kind: kind, postToGitHub: postToGitHub, attachments: attachments)
+            result = try await review.dispatch(id, pr: pr, findings: ids, text: text, targetUid: target, newSessionPreset: newSessionPreset, kind: kind, postToGitHub: postToGitHub, attachments: attachments, shown: pr == selectedPR ? told : nil)
             try await reload(id)
         }
         return result
@@ -578,7 +958,13 @@ final class ReviewModel {
         guard let id = stack?.id, let pr = selectedPR ?? activeOpenLayer?.pr else { return nil }
         var result: DispatchResult.GitHubPost?
         await load("github-review") {
-            let out = try await review.githubReview(id, pr: pr, event: event, body: body, findings: ids, head: head)
+            let out: GitHubReviewResult
+            do {
+                out = try await review.githubReview(id, pr: pr, event: event, body: event == "COMMENT" ? about(body) ?? "" : body, findings: ids, head: head)
+            } catch {
+                if case .layerMovedOn = APIError.wrap(error) { _ = try? await reread(id) }
+                throw error
+            }
             result = out.github
             try await reload(id)
         }
@@ -586,7 +972,7 @@ final class ReviewModel {
     }
 
     /// Log a comment (optionally line-anchored) and send it directly back to the linked session in one call.
-    func sendQuickComment(title: String, body: String? = nil, severity: String = "should", path: String? = nil, line: Int? = nil) async -> DispatchResult? {
+    func sendQuickComment(title: String, body: String? = nil, severity: String = "should", path: String? = nil, line: Int? = nil, of began: ShownCommit? = nil) async -> DispatchResult? {
         guard let id = stack?.id, let pr = selectedPR ?? activeOpenLayer?.pr else { return nil }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -599,7 +985,8 @@ final class ReviewModel {
                 text: nil,
                 targetUid: nil,
                 newSessionPreset: nil,
-                comment: InlineComment(title: trimmed, body: body, severity: severity, path: path, lineStart: line, lineEnd: line)
+                comment: InlineComment(title: trimmed, body: about(body, of: began), severity: severity, path: path, lineStart: line, lineEnd: line),
+                shown: pr == selectedPR ? told(began) : nil
             )
             try await reload(id)
         }
@@ -618,18 +1005,18 @@ final class ReviewModel {
 
     /// Your decision, at the head you're looking at. Withdraw with `false`.
     func markReviewed(_ approved: Bool = true) async {
-        guard let id = stack?.id, let pr = selectedPR else { return }
-        // The head of the revision this page shows: a host that checks it refuses an approval
-        // for any other (a push since, synced meanwhile).
-        let head = layer?.current?.headSha ?? layer?.headSha
-        await load("approve") { stack = try await review.approve(id, pr: pr, approved: approved, head: head) }
+        guard approved else {
+            guard let id = stack?.id, let pr = selectedPR else { return }
+            await load("approve") { try await take(id, changing: true) { try await review.approve(id, pr: pr, approved: false) } }
+            return
+        }
+        await decide("approve") { id, pr, shown in try await take(id, changing: true) { try await review.approve(id, pr: pr, shown: shown) } }
     }
 
     /// Accept a model re-review's verdict on the fixes, with your overrides.
     func acceptFixes(overrides: [Int: String] = [:]) async {
-        guard let id = stack?.id, let pr = selectedPR else { return }
-        await load("accept") {
-            stack = try await review.accept(id, pr: pr, overrides: overrides)
+        await decide("accept") { id, pr, shown in
+            try await take(id, changing: true) { try await review.accept(id, pr: pr, overrides: overrides, shown: shown) }
             findings = try await review.findings(id)
         }
     }
@@ -640,6 +1027,8 @@ final class ReviewModel {
         guard let id = stack?.id, let pr = selectedPR else { return false }
         var closed = false
         await load("close") {
+            asks += 1
+            let ticket = asks
             let result = try await review.closeLayer(id, pr: pr, comment: comment, removeIfDone: removeIfDone)
             closed = true
             if result.removed {
@@ -647,8 +1036,8 @@ final class ReviewModel {
                 removed = true
                 stacks.removeAll { $0.id == id }
             } else if let updated = result.stack {
-                stack = updated
-                if let next = updated.next { await select(next) }
+                let now = await settle(id, asked: ticket, changing: true, updated)
+                if let next = now.next { await select(next) }
             }
         }
         return closed
@@ -680,7 +1069,7 @@ final class ReviewModel {
                 guard let self, !Task.isCancelled else { return }
                 let busy = try? await self.review.busy(id, pr: pr)
                 if busy?.summarizing == true { continue }
-                if let fresh = try? await self.review.stack(id), self.stack?.id == id { self.stack = fresh }
+                if self.stack?.id == id { _ = try? await self.reread(id) }
                 guard !Task.isCancelled else { return }
                 // Still the watch under way (selecting another layer cancels it), so its
                 // spinner is this one's to stop, whichever layer is showing.
@@ -762,7 +1151,7 @@ final class ReviewModel {
             let result = try await review.merge(id, pr: last.pr, expectedHead: approveHead || !hostHoldsPlan ? last.head : nil, approveHead: approveHead, plan: plan)
             // It has merged: a page that can't be read afresh now says nothing against that.
             if stack?.id == id {
-                if let now = try? await review.stack(id) { stack = now }
+                _ = try? await reread(id)
                 if let next = result.next { await select(next) }
             }
             return .merged(next: result.next, restack: result.restack, waiting: result.waiting, with: (result.waiting == nil ? result.merged : plan.map(\.pr)).filter { $0 != last.pr })
@@ -784,7 +1173,7 @@ final class ReviewModel {
                 if let why = plan.changed(to: lands.map(\.landing)) { return .changed(why, now) }
             }
             let result = try await review.mergeStack(id, method: method, markReviewed: false, plan: plan)
-            if stack?.id == id, let now = try? await review.stack(id) { stack = now }
+            if stack?.id == id { _ = try? await reread(id) }
             if let listed = try? await review.stacks() { stacks = listed }
             return .done(result)
         } catch {
@@ -796,16 +1185,14 @@ final class ReviewModel {
 
     /// The stack synced with GitHub now, on the page too when it's the one open there.
     private func freshly(_ id: String) async throws -> ReviewStack {
-        let now = try await review.sync(id)
-        if stack?.id == id { stack = now }
-        return now
+        guard stack?.id == id else { return try await review.sync(id) }
+        return try await take(id, changing: true) { try await review.sync(id) }
     }
 
-    /// The stack as the host has it after saying it changed (it has just synced it).
+    /// The stack as the host has it now, without asking GitHub: after saying it changed it has just synced it.
     private func reread(_ id: String) async throws -> ReviewStack {
-        let now = try await review.stack(id)
-        if stack?.id == id { stack = now }
-        return now
+        guard stack?.id == id else { return try await review.stack(id) }
+        return try await take(id) { try await review.stack(id) }
     }
 
     /// What the host says changed, as a sentence of its own under the dialog's "The stack changed".
@@ -827,12 +1214,12 @@ final class ReviewModel {
 
     func retarget() async {
         guard let id = stack?.id, let pr = selectedPR else { return }
-        await load("retarget") { stack = try await review.retarget(id, pr: pr) }
+        await load("retarget") { try await take(id, changing: true) { try await review.retarget(id, pr: pr) } }
     }
 
     func ready() async {
         guard let id = stack?.id, let pr = selectedPR else { return }
-        await load("ready") { stack = try await review.ready(id, pr: pr) }
+        await load("ready") { try await take(id, changing: true) { try await review.ready(id, pr: pr) } }
     }
 
     /// Every draft in the stack out of draft on GitHub; nil when the host refused the whole of it.
@@ -840,8 +1227,10 @@ final class ReviewModel {
         guard let id = stack?.id else { return nil }
         var out: ReadyAllResult?
         await load("ready") {
+            asks += 1
+            let ticket = asks
             let result = try await review.readyAll(id)
-            stack = result.stack
+            _ = await settle(id, asked: ticket, changing: true, result.stack)
             out = result
         }
         return out
@@ -854,33 +1243,33 @@ final class ReviewModel {
 
     func update(_ patch: StackPatch) async {
         guard let id = stack?.id else { return }
-        await load("update") { stack = try await review.update(id, patch) }
+        await load("update") { try await take(id, changing: true) { try await review.update(id, patch) } }
     }
 
     func setLayer(_ patch: LayerPatch) async {
         guard let id = stack?.id, let pr = selectedPR else { return }
-        await load("layer") { stack = try await review.setLayer(id, pr: pr, patch) }
+        await load("layer") { try await take(id, changing: true) { try await review.setLayer(id, pr: pr, patch) } }
     }
 
     func addDecision(_ text: String) async {
         guard let id = stack?.id else { return }
-        await load("decision") { stack = try await review.addDecision(id, text: text, fromPr: selectedPR) }
+        await load("decision") { try await take(id, changing: true) { try await review.addDecision(id, text: text, fromPr: selectedPR) } }
     }
 
     func removeDecision(_ decision: Int) async {
         guard let id = stack?.id else { return }
-        await load("decision") { stack = try await review.removeDecision(id, decision: decision) }
+        await load("decision") { try await take(id, changing: true) { try await review.removeDecision(id, decision: decision) } }
     }
 
     func addLayers(_ prs: [Int]) async {
         guard let id = stack?.id, !prs.isEmpty else { return }
-        await load("layers") { stack = try await review.addLayers(id, prs: prs) }
+        await load("layers") { try await take(id, changing: true) { try await review.addLayers(id, prs: prs) } }
     }
 
     func removeLayer(_ pr: Int) async {
         guard let id = stack?.id else { return }
         await load("layers") {
-            stack = try await review.removeLayer(id, pr: pr)
+            try await take(id, changing: true) { try await review.removeLayer(id, pr: pr) }
         }
         // Through select, so the removed layer's diff and briefing go with it.
         if selectedPR == pr, let next = stack?.next ?? stack?.layers.first?.pr { await select(next) }
@@ -896,14 +1285,14 @@ final class ReviewModel {
 
     func link() async {
         guard let id = stack?.id else { return }
-        await load("link") { stack = try await review.link(id) }
+        await load("link") { try await take(id, changing: true) { try await review.link(id) } }
     }
 
     func create(root: String, pick: ReviewAPI.Pick, title: String?, from: String? = nil) async -> String? {
         var created: String?
         await load("create") {
             let s = try await review.create(root: root, pick: pick, title: title, from: from)
-            stack = s
+            arrive(s)
             created = s.id
         }
         return created
@@ -914,7 +1303,7 @@ final class ReviewModel {
         var out: (route: ReviewRoute, created: Bool)?
         await load("open-session:\(uid)") {
             let res = try await review.openForSession(uid)
-            stack = res.stack
+            arrive(res.stack)
             out = (ReviewRoute(stack: res.stack.id, pr: res.pr), res.created)
         }
         return out

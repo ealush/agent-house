@@ -62,7 +62,18 @@ struct ReviewAPI: Sendable {
         try await api.send(await api.request("GET", "\(s(id))/image", query: [URLQueryItem(name: "src", value: src)]))
     }
     func setLayer(_ id: String, pr: Int, _ patch: LayerPatch) async throws -> ReviewStack { try await api.call("PATCH", l(id, pr), json: patch) }
-    func diff(_ id: String, pr: Int, scope: DiffScope) async throws -> DiffOut { try await api.call("GET", "\(l(id, pr))/diff", query: [URLQueryItem(name: "mode", value: scope.rawValue)]) }
+    private static func query(_ shown: ShownCommit?) -> [URLQueryItem] {
+        guard let shown else { return [] }
+        return [URLQueryItem(name: "head", value: shown.head)] + (shown.base.map { [URLQueryItem(name: "base", value: $0)] } ?? [])
+    }
+    /// `at`: the commit to read it at, on a host with `reviewShownCommit`; else, and on an older one, the
+    /// layer's newest. `from`: the revision (its id) that `.push` is what came after.
+    func diff(_ id: String, pr: Int, scope: DiffScope, at shown: ShownCommit? = nil, from: Int? = nil) async throws -> DiffOut {
+        var query = [URLQueryItem(name: "mode", value: scope.rawValue)]
+        query += Self.query(shown)
+        if let from { query.append(URLQueryItem(name: "from", value: String(from))) }
+        return try await api.call("GET", "\(l(id, pr))/diff", query: query)
+    }
     /// Detailed check runs, failing tests/logs, flake hints, and passed-above status (`reviewChecks`).
     func checks(_ id: String, pr: Int) async throws -> LayerChecksDetail { try await api.call("GET", "\(l(id, pr))/checks") }
     /// Rerun failed GitHub Actions workflow runs for this layer (`reviewChecks`).
@@ -70,13 +81,14 @@ struct ReviewAPI: Sendable {
     func busy(_ id: String, pr: Int) async throws -> ReviewBusy { try await api.call("GET", "\(l(id, pr))/busy") }
     func summarize(_ id: String, pr: Int, force: Bool = false) async throws -> SummaryStart { try await api.call("POST", "\(l(id, pr))/summary", json: ["force": force]) }
     /// Marking reviewed is a human decision; withdrawing it is `approved: false`.
-    /// `head`: the head the approval is for (the one shown). A host that checks it refuses the
-    /// approval if the layer has moved on since (409); older hosts approve the current one.
-    func approve(_ id: String, pr: Int, approved: Bool = true, head: String? = nil) async throws -> ReviewStack {
-        try await api.call("POST", "\(l(id, pr))/approve", json: ApproveBody(approved: approved, head: head))
+    /// `shown`: the commit the approval is for. A host that checks it refuses the approval if the
+    /// layer has moved on since (409); older hosts approve the current one.
+    func approve(_ id: String, pr: Int, approved: Bool = true, shown: ShownCommit? = nil) async throws -> ReviewStack {
+        try await api.call("POST", "\(l(id, pr))/approve", json: ApproveBody(approved: approved, head: shown?.head, base: shown?.base))
     }
-    func accept(_ id: String, pr: Int, overrides: [Int: String] = [:]) async throws -> ReviewStack {
-        try await api.call("POST", "\(l(id, pr))/accept", json: ["overrides": Dictionary(uniqueKeysWithValues: overrides.map { (String($0.key), $0.value) })])
+    /// `shown`: the commit whose fixes these are. A host from before `reviewShownCommit` doesn't read it.
+    func accept(_ id: String, pr: Int, overrides: [Int: String] = [:], shown: ShownCommit) async throws -> ReviewStack {
+        try await api.call("POST", "\(l(id, pr))/accept", json: AcceptBody(overrides: Dictionary(uniqueKeysWithValues: overrides.map { (String($0.key), $0.value) }), head: shown.head, base: shown.base))
     }
     func importThreads(_ id: String, pr: Int) async throws -> ImportedThreads { try await api.call("POST", "\(l(id, pr))/threads") }
     /// Merge exactly `plan`, bottom up: a host that reads it (`reviewMergePlan`) refuses when anything else
@@ -97,11 +109,12 @@ struct ReviewAPI: Sendable {
     func ready(_ id: String, pr: Int) async throws -> ReviewStack { try await api.call("POST", "\(l(id, pr))/ready") }
     /// Every open draft in the stack, bottom up (`reviewReady`).
     func readyAll(_ id: String) async throws -> ReadyAllResult { try await api.call("POST", "\(s(id))/ready") }
-    func dispatchText(_ id: String, pr: Int, findings: [Int], extra: String = "", kind: String? = nil, fresh: Bool = false, method: String? = nil) async throws -> String {
+    func dispatchText(_ id: String, pr: Int, findings: [Int], extra: String = "", kind: String? = nil, fresh: Bool = false, method: String? = nil, shown: ShownCommit? = nil) async throws -> String {
         var query = [URLQueryItem(name: "findings", value: findings.map(String.init).joined(separator: ",")), URLQueryItem(name: "extra", value: extra)]
         if let kind { query.append(URLQueryItem(name: "kind", value: kind)) }
         if fresh { query.append(URLQueryItem(name: "fresh", value: "1")) }
         if let method { query.append(URLQueryItem(name: "method", value: method)) }
+        query += Self.query(shown)
         struct R: Decodable { let text: String }
         return (try await api.call("GET", "\(l(id, pr))/dispatch", query: query, as: R.self)).text
     }
@@ -110,8 +123,8 @@ struct ReviewAPI: Sendable {
     func githubReview(_ id: String, pr: Int, event: String, body: String, findings: [Int], head: String?) async throws -> GitHubReviewResult {
         try await api.call("POST", "\(l(id, pr))/github-review", json: GitHubReviewBody(event: event, body: body, findingIds: findings, head: head))
     }
-    func dispatch(_ id: String, pr: Int, findings: [Int], text: String?, targetUid: String?, newSessionPreset: String?, kind: String? = nil, comment: InlineComment? = nil, postToGitHub: Bool = false, attachments: [String] = []) async throws -> DispatchResult {
-        try await api.call("POST", "\(l(id, pr))/dispatch", json: DispatchBody(findingIds: findings, text: text, targetUid: targetUid, newSession: newSessionPreset.map { ["preset": $0] }, kind: kind, comment: comment, postToGitHub: postToGitHub ? true : nil, attachments: attachments.isEmpty ? nil : attachments))
+    func dispatch(_ id: String, pr: Int, findings: [Int], text: String?, targetUid: String?, newSessionPreset: String?, kind: String? = nil, comment: InlineComment? = nil, postToGitHub: Bool = false, attachments: [String] = [], shown: ShownCommit? = nil) async throws -> DispatchResult {
+        try await api.call("POST", "\(l(id, pr))/dispatch", json: DispatchBody(head: shown?.head, base: shown?.base, findingIds: findings, text: text, targetUid: targetUid, newSession: newSessionPreset.map { ["preset": $0] }, kind: kind, comment: comment, postToGitHub: postToGitHub ? true : nil, attachments: attachments.isEmpty ? nil : attachments))
     }
     func findings(_ id: String, pr: Int? = nil) async throws -> [Finding] {
         try await api.call("GET", "\(s(id))/findings", query: pr.map { [URLQueryItem(name: "pr", value: String($0))] } ?? [])
@@ -181,6 +194,9 @@ struct NewFinding: Encodable, Equatable, Sendable {
     var path: String? = nil
     var lineStart: Int? = nil
     var lineEnd: Int? = nil
+    /// The commit its lines are of, for a host with `reviewShownCommit`.
+    var head: String? = nil
+    var base: String? = nil
 }
 
 struct FindingPatch: Encodable, Equatable, Sendable {
@@ -222,7 +238,8 @@ private struct CreateBody: Encodable {
 private struct MergeStackBody: Encodable { let method: String?; let markReviewed: Bool; let upTo: Int?; let plan: [MergeLanding] }
 private struct MergeLayerBody: Encodable { let outOfOrder: Bool; let expectedHead: String?; let approveHead: Bool?; let plan: [MergeLanding] }
 private struct CloseLayerBody: Encodable { let comment: String?; let removeIfDone: Bool }
-private struct DispatchBody: Encodable { let findingIds: [Int]; let text: String?; let targetUid: String?; let newSession: [String: String]?; let kind: String?; let comment: InlineComment?; let postToGitHub: Bool?; let attachments: [String]? }
+/// `head`, `base`: the commit you were shown, which the fix is compared with when it comes (`reviewShownCommit`).
+private struct DispatchBody: Encodable { let head: String?; let base: String?; let findingIds: [Int]; let text: String?; let targetUid: String?; let newSession: [String: String]?; let kind: String?; let comment: InlineComment?; let postToGitHub: Bool?; let attachments: [String]? }
 private struct DecisionBody: Encodable {
     let text: String
     let fromPr: Int?
@@ -238,8 +255,14 @@ private struct AskBody: Encodable { let text: String; let pr: Int?; let context:
 private struct ApproveBody: Encodable {
     let approved: Bool
     let head: String?
+    let base: String?
 }
 
+private struct AcceptBody: Encodable {
+    let overrides: [String: String]
+    let head: String
+    let base: String?
+}
 
 struct GitHubReviewBody: Encodable, Sendable {
     let event: String
