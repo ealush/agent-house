@@ -504,6 +504,9 @@ struct SwitcherView: View {
         .modifier(FloatingGround())
         .frame(maxWidth: MacCheck.on ? 640 : 600)
         .padding(.horizontal, 16)
+        .task(id: content?.building == true && !tile && !scene.inBackground) {
+            if content?.building == true, !tile, !scene.inBackground { await content?.askAgain() }
+        }
         .onAppear {
             focused = true
             if content == nil, let api = scene.hub?.api {

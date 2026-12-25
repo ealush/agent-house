@@ -353,6 +353,7 @@ struct InboxView: View {
             }
         }
         .modifier(FlatListStyle())
+        .modifier(AsksAgain(scene: scene, model: search, on: searching))
         #if targetEnvironment(macCatalyst)
         .modifier(MacListColumn())
         #endif
@@ -2093,6 +2094,19 @@ private struct ResultsMore: ViewModifier {
     }
 }
 
+/// Search, asked again quietly while its answer may miss something (`SearchModel.askAgain`): only while the page
+/// is in view and the app in front.
+struct AsksAgain: ViewModifier {
+    let scene: SceneModel
+    let model: SearchModel
+    var on = true
+
+    func body(content: Content) -> some View {
+        let asks = on && model.response?.building == true && !scene.inBackground
+        content.task(id: asks) { if asks { await model.askAgain() } }
+    }
+}
+
 struct SearchResults: View {
     let scene: SceneModel
     @Bindable var model: SearchModel
@@ -2494,7 +2508,7 @@ struct SearchResults: View {
                     Banner(text: "Search is off on this host. Turn it on in Settings → Search.", tone: .warning)
                         .listRowBackground(Color.clear)
                 } else if response.building {
-                    Banner(text: "The index is still building; results may be incomplete.", tone: .info)
+                    Banner(text: "Indexing conversations; results may still be partial…", tone: .info)
                         .listRowBackground(Color.clear)
                 }
                 ForEach(response.notes, id: \.self) { note in

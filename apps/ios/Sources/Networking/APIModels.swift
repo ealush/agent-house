@@ -378,6 +378,26 @@ struct SearchResponse: Codable, Equatable, Sendable {
     let notes: [Note]
 }
 
+extension SearchHit {
+    /// The conversation it was found in, whatever was found there.
+    var conversation: [String?] { [kind, host, ref, uid, harness, harnessId] }
+}
+
+extension SearchResponse {
+    /// How soon the same is asked again while the index is being brought up to date.
+    static let askAgainPace: Duration = .seconds(2)
+
+    /// This answer with what a later one to the same question adds: the rows shown stay where they are, and
+    /// what's new comes after them, so nothing moves under a finger or the keyboard.
+    func broughtUpToDate(by fresh: SearchResponse) -> SearchResponse {
+        guard fresh.enabled else { return fresh }
+        let news = Dictionary(fresh.results.map { ($0.conversation, $0) }, uniquingKeysWith: { first, _ in first })
+        let shown = Set(results.map(\.conversation))
+        let all = results.map { news[$0.conversation] ?? $0 } + fresh.results.filter { !shown.contains($0.conversation) }
+        return SearchResponse(enabled: true, building: fresh.building, results: all, total: max(fresh.total, all.count), tookMs: tookMs, notes: fresh.notes)
+    }
+}
+
 struct SearchStatus: Codable, Equatable, Sendable {
     let enabled: Bool
     let building: Bool
