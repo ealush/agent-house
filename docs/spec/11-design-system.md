@@ -287,6 +287,8 @@ written, in what people and agents write; the chrome keeps its own direction.
 - **Code is left to right**, its Hebrew or Arabic strings and comments read in
   place. A fence without a language (or `text`) that starts in a right-to-left
   script is prose, and reads right to left. Copy and Run stay at its right.
+- **A question an agent asks** starts on its own words' side, and so does each of
+  its answers; their marks and keys stay on the app's.
 - **The composer writes line by line**: each line of the box (and of every
   text field) in its own direction and alignment as it's typed, the chips' layer
   with it; a quote card of right-to-left words has its bar and words on the right.
