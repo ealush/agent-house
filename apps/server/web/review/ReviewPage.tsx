@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import type { HostApi, ReviewAlert, State } from '../api.ts';
 import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, canUndoDelete, showError } from '../ask.tsx';
-import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
 import { ListRow } from '../ListRow.tsx';
 import { SettingRow } from '../SettingRow.tsx';
@@ -240,9 +239,9 @@ function UpNext({ next, onOpen, onMerge, onMergeAll }: { next: Next; onOpen: (pr
       {((next.action && (next.pr !== null || next.merge)) || onMergeAll) && (
         <div className="up-next-do">
           {next.action && (next.pr !== null || next.merge) && (
-            <ConfirmButton className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
+            <button className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
               {next.action}
-            </ConfirmButton>
+            </button>
           )}
           {onMergeAll && (
             <button type="button" className="btn ghost merge-all" onClick={onMergeAll}>
