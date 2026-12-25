@@ -674,7 +674,7 @@ new file mode 100644
 /** #2's This PR diff answered with ORBIT, at #2's real head. */
 async function orbit(page: import('playwright-core').Page) {
   const head = (await stack()).layers.find((l) => l.pr === 2) as unknown as { current: { headSha: string } };
-  await page.route('**/layers/2/diff?mode=this', (route) => route.fulfill({ json: { kind: 'patch', text: ORBIT, truncated: false, from: 'base', to: head.current.headSha } }));
+  await page.route('**/layers/2/diff?mode=this*', (route) => route.fulfill({ json: { kind: 'patch', text: ORBIT, truncated: false, from: 'base', to: head.current.headSha } }));
   return head.current.headSha;
 }
 
