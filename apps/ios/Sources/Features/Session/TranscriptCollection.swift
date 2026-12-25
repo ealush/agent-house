@@ -662,7 +662,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                 if let working = content.working {
                     WorkingRow(since: working.since, detail: working.detail, toolKind: working.toolKind, queued: working.queued, hardwareKeyboard: working.hardwareKeyboard, steps: working.steps) { [weak self, session] in
                         self?.willResize(.working)
-                        withAnimation(.snappy) { session.stepsShown.toggle() }
+                        withAnimation(.moves(.snappy)) { session.stepsShown.toggle() }
                     }
                     // A new turn (the newest message you sent) starts the clock again.
                     .id("working-" + (content.blocks.last { if case .user = $0 { return true } else { return false } }?.id ?? ""))

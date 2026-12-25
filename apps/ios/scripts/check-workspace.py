@@ -214,6 +214,19 @@ def check(port_kit: Path | None) -> list[str]:
             if ".borderedProminent" in line.split("//")[0]:
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: the system's filled button can't be read in most palettes; use ahFilled, before disabled (Shared/AhComponents.swift)")
 
+    # Reduce Motion: what springs, slides, grows or scrolls asks for it, on the line that says so.
+    asks = re.compile(r"\.moves\(|reduceMotion|isReduceMotionEnabled|ReducedMotion\.isOn|MacCheck\.on \?|motion\(")
+    moves = (
+        re.compile(r"\.transition\(.*\.(?:move\(|scale\b|push\(|offset\(|slide\b|blurReplace)"),
+        re.compile(r"(?:withAnimation|\.animation)\(.*(?:snappy|bouncy|\.spring|interactiveSpring)"),
+        re.compile(r"withAnimation\(.*scrollTo\("),
+    )
+    for swift in sorted((ROOT / "Sources/Features").rglob("*.swift")):
+        for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+            code = re.split(r"(?:^|\s)//", line)[0]
+            if any(move.search(code) for move in moves) and not asks.search(code):
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: moves under Reduce Motion too; say .moves(…) (Shared/Moves.swift)")
+
     # The system's own heading and note over and under a section are too pale on a light theme's page.
     plain = re.compile(r"(?<![\w.])Section(?: \{|\()")
     for swift in sorted((ROOT / "Sources/Features").rglob("*.swift")):

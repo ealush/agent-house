@@ -358,7 +358,7 @@ private struct PanelChrome: ViewModifier {
                     .help("Choose a Panel")
                     Spacer(minLength: 0)
                     ForEach(actions.indices, id: \.self) { actions[$0] }
-                    Button { withAnimation(.snappy(duration: 0.18)) { session.panel = nil } } label: { Image(systemName: "xmark").modifier(MacPaneGlyph()) }
+                    Button { withAnimation(.moves(.snappy(duration: 0.18))) { session.panel = nil } } label: { Image(systemName: "xmark").modifier(MacPaneGlyph()) }
                         .buttonStyle(.plain)
                         .foregroundStyle(theme.text2)
                         .accessibilityLabel("Close \(panel.title)")
@@ -380,7 +380,7 @@ private struct PanelChrome: ViewModifier {
                             Button(role: .close) { session.panel = nil }.keyboardShortcut(.cancelAction)
                         } else {
                             Button(role: .close) {
-                                withAnimation(.snappy(duration: 0.2)) { session.panel = nil }
+                                withAnimation(.moves(.snappy(duration: 0.2))) { session.panel = nil }
                             }
                             .accessibilityLabel("Close \(panel.title)")
                         }
@@ -515,7 +515,7 @@ private struct SessionHeader: View {
                     }
                 }
                 PermissionShield(session: session, scene: scene)
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(.moves(.scale.combined(with: .opacity)))
                 PanelsMenu(session: session)
                 if !scene.narrow && !tight {
                     Menu {

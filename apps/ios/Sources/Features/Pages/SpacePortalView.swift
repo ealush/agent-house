@@ -1175,7 +1175,7 @@ struct SpaceMemoryContent: View {
     private func memoryRow(_ file: SpaceMemoryFileDTO, _ model: SpaceSettingsModel) -> some View {
         let isOpen = opened == file.name
         Button {
-            withAnimation(.snappy) { opened = isOpen ? nil : file.name }
+            withAnimation(.moves(.snappy)) { opened = isOpen ? nil : file.name }
         } label: {
             HStack {
                 Text(file.name).font(.ahMono(.callout)).foregroundStyle(theme.text)

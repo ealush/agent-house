@@ -231,7 +231,7 @@ struct AhPressStyle: ButtonStyle {
         let pressed = configuration.label
             .scaleEffect(configuration.isPressed ? 0.88 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .animation(.moves(.spring(response: 0.25, dampingFraction: 0.6)), value: configuration.isPressed)
         if hover {
             // A pointer finds it, as it does the system buttons around it (Send, Stop, Queue);
             // on the Mac its wash is round as the control is (a circle is a capsule as wide as
@@ -361,7 +361,7 @@ struct AhSearchField: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear")
                     .help("Clear")
-                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                    .transition(.moves(.opacity.combined(with: .scale(scale: 0.6))))
                 }
             }
             .font(.ah(.body))
@@ -375,11 +375,11 @@ struct AhSearchField: View {
                     .font(.ah(.body))
                     .buttonStyle(.borderless)
                     .tint(MacCheck.on ? theme.text2 : theme.accent)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .trailing).combined(with: .opacity)))
             }
         }
-        .animation(.snappy(duration: 0.18), value: text.isEmpty)
-        .animation(.snappy(duration: 0.25), value: onCancel == nil)
+        .animation(.moves(.snappy(duration: 0.18)), value: text.isEmpty)
+        .animation(.moves(.snappy(duration: 0.25)), value: onCancel == nil)
     }
 }
 

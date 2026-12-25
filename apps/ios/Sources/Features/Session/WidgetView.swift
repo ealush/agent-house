@@ -288,7 +288,7 @@ private struct SettledChoices: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 rowWillResize?()
-                withAnimation(.snappy) { open.toggle() }
+                withAnimation(.moves(.snappy)) { open.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Text(line).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)

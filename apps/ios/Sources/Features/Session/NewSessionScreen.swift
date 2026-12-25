@@ -844,7 +844,7 @@ struct NewSessionScreen: View {
             .padding(.horizontal, 18)
             .padding(.bottom, 12)
             // In once the choices have gone: together, it showed through them.
-            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)).animation(.smooth(duration: 0.3).delay(0.28)), removal: .opacity))
+            .transition(.asymmetric(insertion: .moves(.opacity.combined(with: .offset(y: 8))).animation(.smooth(duration: 0.3).delay(0.28)), removal: .opacity))
         } else if draft.phase == .starting {
             VStack(spacing: 10) {
                 ProgressView()

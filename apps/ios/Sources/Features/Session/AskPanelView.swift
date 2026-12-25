@@ -1226,7 +1226,7 @@ struct QuestionFormView: View {
                         .transition(.opacity)
                 }
             }
-            .animation(.snappy(duration: 0.18), value: model.form.complete)
+            .animation(.moves(.snappy(duration: 0.18)), value: model.form.complete)
         } else {
             // One more choice, drawn as the others are: its own glyph where their circles are.
             Button { model.openOther(qi) } label: {

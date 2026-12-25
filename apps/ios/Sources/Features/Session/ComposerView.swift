@@ -419,7 +419,7 @@ struct ComposerView: View {
                     .frame(width: control - 12, height: control - 12)
                     .background(theme.accentStrong, in: Circle())
                     .opacity(composer.canSend ? 1 : 0.45)
-                    .animation(.snappy(duration: 0.2), value: composer.canSend)
+                    .animation(.moves(.snappy(duration: 0.2)), value: composer.canSend)
                     .ahShake(trigger: blockedSendShake, cornerRadius: (control - 12) / 2)
                     .touchTarget()
             }
@@ -3008,7 +3008,7 @@ struct AttachmentTiles: View {
                     .overlay(alignment: .topTrailing) {
                         Button {
                             Haptics.tap()
-                            withAnimation(.snappy(duration: 0.2)) { composer.removeAttachment(file.id) }
+                            withAnimation(.moves(.snappy(duration: 0.2))) { composer.removeAttachment(file.id) }
                             onRemoved?(file)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -3027,14 +3027,14 @@ struct AttachmentTiles: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(file.path == nil ? "Uploading \(file.name)" : file.name)
                     .accessibilityHint(file.path == nil || hostFiles?.open == nil ? "" : "Opens it")
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    .transition(.moves(.scale(scale: 0.8).combined(with: .opacity)))
                 }
             }
             // Inset alike from the box's top and side, so a tile's corner sits concentric in
             // the box's (its 22 less this 10).
             .padding(.top, 2)
         }
-        .animation(.snappy(duration: 0.25), value: composer.attachments.map(\.id))
+        .animation(.moves(.snappy(duration: 0.25)), value: composer.attachments.map(\.id))
     }
 
     /// An upload with no picture of its own here that can be drawn from the host's copy: a
@@ -3450,7 +3450,7 @@ struct UploadRing: View {
                     .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: size, height: size)
-                    .animation(.spring(duration: 0.35, bounce: 0), value: fraction)
+                    .animation(.moves(.spring(duration: 0.35, bounce: 0)), value: fraction)
             }
         }
         .accessibilityHidden(true)

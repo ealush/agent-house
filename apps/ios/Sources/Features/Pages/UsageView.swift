@@ -180,7 +180,7 @@ struct UsageView: View {
             HStack {
                 AhSectionHeader(title: "Tokens per day")
                 Spacer()
-                Button(asTable ? "Chart" : "Table") { withAnimation(.snappy) { asTable.toggle() } }
+                Button(asTable ? "Chart" : "Table") { withAnimation(.moves(.snappy)) { asTable.toggle() } }
                     .font(.ah(.caption).weight(.semibold)).textCase(nil)
                     .tint(MacCheck.on ? theme.text2 : nil)
             }

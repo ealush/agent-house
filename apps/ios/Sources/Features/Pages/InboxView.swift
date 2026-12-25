@@ -396,7 +396,7 @@ struct InboxView: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if showingNotes && !searching {
                 NoteComposerBar(scene: scene, hub: hub, space: space)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
         .onChange(of: project) { tuckPending = true }
@@ -1342,8 +1342,8 @@ private struct GroupHeader: View {
                 }
                 Button("New Session Here", systemImage: "plus") { scene.beginNewSession(newHere) }
                 Divider()
-                Button("Move Up", systemImage: "arrow.up") { withAnimation(.snappy) { scene.moveGroup(section.id, by: -1) } }.disabled(first)
-                Button("Move Down", systemImage: "arrow.down") { withAnimation(.snappy) { scene.moveGroup(section.id, by: 1) } }.disabled(last)
+                Button("Move Up", systemImage: "arrow.up") { withAnimation(.moves(.snappy)) { scene.moveGroup(section.id, by: -1) } }.disabled(first)
+                Button("Move Down", systemImage: "arrow.down") { withAnimation(.moves(.snappy)) { scene.moveGroup(section.id, by: 1) } }.disabled(last)
             } label: {
                 // A finger's worth to hit (it was the 12-point glyph), its glyph where it was.
                 Image(systemName: "plus")
@@ -1382,7 +1382,7 @@ private struct GroupHeader: View {
         }
         .dropDestination(for: GroupDrag.self) { items, _ in
             guard let dragged = items.first, dragged.id != section.id else { return false }
-            withAnimation(.snappy) { scene.moveGroup(dragged.id, to: section.id, after: false) }
+            withAnimation(.moves(.snappy)) { scene.moveGroup(dragged.id, to: section.id, after: false) }
             return true
         } isTargeted: { targeted = $0 }
         .accessibilityElement(children: .contain)
