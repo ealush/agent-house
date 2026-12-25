@@ -12053,6 +12053,12 @@ a:active {
     animation-range: 56px 88px;
   }
 
+  /* Where a request's card reaches out past the text, into a wider margin, the bar covers it there too; its name stays. */
+  .app:not(.narrow) .page[data-title]:is(.mission-inbox, .jobs-page:has(> .requests))::before {
+    margin-inline-start: -56px;
+    padding-inline-start: 40px;
+  }
+
   .narrow .page[data-title]::before {
     top: -18px;
     margin: -18px -16px -26px;
