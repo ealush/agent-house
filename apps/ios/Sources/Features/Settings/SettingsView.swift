@@ -403,7 +403,7 @@ private struct SecuritySection: View {
                 }
             }
         } message: {
-            Text("Every sign-in from this device ends and its key is deleted. You’ll need a new setup code to add it back.")
+            Text(["Every sign-in from this device ends and its key is deleted. You’ll need a new setup code to add it back.", scene.app.unsentWarning(account.origin)].compactMap { $0 }.joined(separator: " "))
         }
         .confirmationDialog("Sign out every other device?", isPresented: $confirmOthers, titleVisibility: .visible) {
             Button("Sign Out Others", role: .destructive) { Task { await model.signOutOthers() } }
