@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { HostError } from './store.ts';
 import { Moves, mustRest, type End, type MoveDeps } from './move.ts';
 import type { WindowView } from '../sessions.ts';
 
@@ -208,4 +209,68 @@ test('an ended session with messages waiting on its machine is refused before an
   w.down.add('atRest hub');
   await assert.rejects(w.go('mac'), { message: 'hub is away' });
   assert.deepEqual([w.has.mac, w.rec.hostId], [undefined, 'hub']);
+});
+
+/** As world(), where mac has no folder for it and makes one: `made` is what's there of it. */
+function making() {
+  const rec = { id: 's', hostId: 'hub', cwd: '/app', lifecycle: 'live', meta: {} as Record<string, any> };
+  const made = new Set<string>();
+  const down = new Set<string>();
+  const at = (step: string) => void (down.has(step) && (() => { throw new HostError(504, `mac stopped answering`, 'host_lost'); })());
+  let stays: string[] = [];
+  let n = 0;
+  const written: string[] = [];
+  const end = (host: string) => ({
+    name: host,
+    atRest: async () => {},
+    manifest: async () => ({ id: `m${++n}`, session: { harness: 'claude', harnessId: 'c' }, files: [] }),
+    preflight: async (_m: unknown, cwd: string | null) => ({ ok: true, destCwd: '/made', resolvedBy: cwd ? 'explicit' : 'prepared', requirements: [] }),
+    prepare: async (m: { id: string }) => (written.push(JSON.stringify(rec.meta['ah.moving'])), made.add(m.id), at('prepare'), { cwd: '/made', token: `t-${m.id}` }),
+    unprepare: async (token: string) => (at('unprepare'), made.delete(token.slice(2)), stays),
+    undo: async (id: string) => (at('undo'), void (made.delete(id) || (() => { throw new HostError(404, 'no such incoming migration', 'not_found'); })())),
+    receive: async () => at('receive'),
+    commit: async () => ({ cwd: '/made' }), verify: async () => true, arrive: async () => {}, leave: async () => {},
+  }) as unknown as End;
+  const moves = new Moves({
+    self: () => 'hub', end, record: () => rec, queued: () => 0, told: [], folder: async () => null, freshId: () => 'm', written: async () => {}, leaving: () => [rec],
+    window: async () => (rec.lifecycle === 'live' ? { uid: 's', status: 'idle', queued: 0 } : undefined),
+    stop: async () => void (rec.lifecycle = 'ended'),
+    resume: async () => ((rec.lifecycle = 'live'), { id: '@1' }),
+    place: async (_u: string, hostId: string, cwd: string, _m: unknown, meta: Record<string, unknown>) => void Object.assign(rec, { hostId, cwd, meta }),
+    setMeta: (_u: string, k: string, v: unknown) => void (v === undefined ? delete rec.meta[k] : (rec.meta[k] = v)),
+  } as unknown as MoveDeps);
+  return { rec, made, down, moves, written, stays: (s: string[]) => (stays = s), go: () => moves.move('s', 'mac', { cwd: null, prepare: true, acceptWarnings: true }) };
+}
+
+test('a folder asked for is written down first, and taken back once its machine can be asked', async () => {
+  // Lost while it was making it: the answer never came, and it can't be asked yet.
+  const w = making();
+  w.down.add('prepare').add('undo');
+  await assert.rejects(w.go(), { code: 'host_lost' });
+  assert.deepEqual([w.written, w.rec.meta['ah.moving'], w.made.size, w.rec.lifecycle], [['[{"hostId":"mac","id":"m1"}]'], [{ hostId: 'mac', id: 'm1' }], 1, 'live']);
+  w.down.clear();
+  await w.moves.settle('mac');
+  assert.deepEqual([w.rec.meta['ah.moving'], w.made.size], [undefined, 0]);
+
+  // Lost after it was made, with the conversation on its way: both are asked about.
+  const x = making();
+  x.down.add('receive').add('unprepare').add('undo');
+  await assert.rejects(x.go(), { message: /It wasn't moved: mac stopped answering\. It runs where it was\./ });
+  assert.equal(x.rec.meta['ah.moving'].length, 2);
+  x.down.clear();
+  await x.moves.settle('mac');
+  assert.deepEqual([x.rec.meta['ah.moving'], x.made.size], [undefined, 0]);
+
+  // It goes: what was made is the session's, and nobody asks for it back.
+  assert.equal((await x.go()).hostId, 'mac');
+  await x.moves.settle('mac');
+  assert.deepEqual([x.rec.meta['ah.moving'], x.made.size], [undefined, 1]);
+});
+
+test('a folder that stays, for what somebody put in it, is said in the answer', async () => {
+  const w = making();
+  w.stays(['/made']);
+  w.down.add('receive');
+  await assert.rejects(w.go(), { code: 'host_lost', message: /It runs where it was\. On mac, \/made stays: it may hold somebody's work\./ });
+  assert.equal(w.rec.meta['ah.moving'], undefined, 'and it isn’t asked for again');
 });

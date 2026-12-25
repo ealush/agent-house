@@ -981,6 +981,8 @@ const hubEnd: End = {
 const joinedEnd: End = {
   ...moveEnd,
   undo: async (id) => {
+    // A folder made for a move that never got to sending: there's no copy of anything yet.
+    if (await migrations.hasMade(id)) return moveEnd.undo(id);
     const uid = (await migrations.incoming(id)).row.destUid;
     if (uid && core.registry.get(uid)?.meta['ah.movedIn'] === id) core.registry.remove(uid);
     await moveEnd.undo(id);

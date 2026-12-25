@@ -12,7 +12,7 @@
 // Either:    failed (retry resumes) · cancelled (the destination's restore rolled back)
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { chmod, copyFile, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import type { PrismaClient, Migration as Row } from '../../generated/prisma/client.ts';
 import { expandHome, type Preset } from '../config.ts';
@@ -30,7 +30,7 @@ import type { Resolved } from '../portable/service.ts';
 import { MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
 import { staying, survey } from './stays.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
-import { applyCommits, branchHead, described, hasBranch, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
+import { applyCommits, branchHead, described, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
 
 export class MigrateError extends DomainError {
@@ -71,6 +71,9 @@ export type MigrateDeps = {
 const now = () => Math.floor(Date.now() / 1000);
 /** How long what a move made counts as the move's (prepare.ts): longer than any move takes. */
 const MADE_MS = 3 * 60 * 60_000;
+/** How long it's known what a move made: a hub that was away can still ask for it back. */
+const KNOWN_MS = 30 * 24 * 60 * 60_000;
+const MOVE_ID = /^mg-[0-9a-f]{8}$/;
 const MOVABLE = new Set(Object.keys(REHOME));
 
 async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
@@ -141,8 +144,14 @@ function view(r: Row): MigrationView {
 export class MigrationService {
   private db: PrismaClient;
   private deps: MigrateDeps;
-  /** What prepare made for moves still under way, by token: taken back if the move doesn't happen. */
-  private made = new Map<string, Made & { at: number; applied?: boolean }>();
+  /**
+   * What prepare made here, by the move it was for: taken back if that doesn't happen. Each is a file
+   * in ah's state (`made/`) too, written before anything is made, so a restart in between forgets nothing.
+   */
+  private made = new Map<string, Prepared>();
+  private madeRead: Promise<void> | null = null;
+  /** What's being made now: taking it back waits for it. */
+  private making = new Map<string, Promise<unknown>>();
   /** Outgoing migrations being driven now (one driver each). */
   private running = new Map<string, Promise<void>>();
 
@@ -527,22 +536,82 @@ export class MigrationService {
     const dest = await resolveDestination(m, null, { home: this.deps.home(), roots: this.deps.roots(), rules: this.deps.rules(), remoteOf: (d) => remoteUrl(d) });
     const offer = await this.proposal(m, dest);
     if (!offer) throw new MigrateError(409, 'nothing_to_prepare', `nothing needs to be made on ${this.deps.host()} for it`);
+    await this.knowMade();
+    if (this.made.has(m.id)) throw new MigrateError(409, 'id_in_use', 'that move has made its folder already');
     const roots = await Promise.all(this.deps.roots().map((r) => realPath(expandHome(r))));
-    const made = await make(offer, async (p) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/')))).catch((err) => {
+    const since = Date.now();
+    const task = make(offer, async (p) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/'))), (now) => this.noteMade(m.id, { ...now, since }));
+    this.making.set(m.id, task.catch(() => {}));
+    try {
+      return { cwd: (await task).cwd, token: m.id };
+    } catch (err) {
+      // It took back what it had made.
+      await this.forgetMade(m.id);
       throw new MigrateError(502, 'prepare_failed', `${this.deps.host()} couldn't make it a folder: ${(err as Error).message}`);
-    });
-    const token = randomUUID();
-    // A move takes minutes; what one made long ago is the person's now.
-    for (const [k, x] of this.made) if (x.at < Date.now() - MADE_MS) this.made.delete(k);
-    this.made.set(token, { ...made, at: Date.now() });
-    return { cwd: made.cwd, token };
+    } finally {
+      this.making.delete(m.id);
+    }
   }
 
-  /** Takes back what prepare made for a move that didn't happen. */
-  async unprepare(token: string): Promise<void> {
+  private madeFile(id: string): string {
+    return join(this.deps.stateDir, 'made', `${id}.json`);
+  }
+
+  /** Reads what moves made here before this ah started, once. */
+  private knowMade(): Promise<void> {
+    return (this.madeRead ??= (async () => {
+      const dir = join(this.deps.stateDir, 'made');
+      for (const f of await readdir(dir).catch(() => [] as string[])) {
+        const id = f.replace(/\.json$/, '');
+        if (!MOVE_ID.test(id) || !f.endsWith('.json')) continue;
+        const was = parse<Prepared | null>(await readFile(join(dir, f), 'utf8').catch(() => ''), null);
+        if (was?.cwd && Array.isArray(was.folders)) this.made.set(id, was);
+      }
+    })());
+  }
+
+  /** On the disk before it's done: what's written here is what a restart finds. */
+  private async noteMade(id: string, made: Prepared): Promise<void> {
+    this.made.set(id, made);
+    const file = this.madeFile(id);
+    await mkdir(join(this.deps.stateDir, 'made'), { recursive: true, mode: 0o700 });
+    const fh = await open(`${file}.part`, 'w', 0o600);
+    try {
+      await fh.writeFile(JSON.stringify(made));
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    await rename(`${file}.part`, file);
+  }
+
+  private async forgetMade(id: string): Promise<void> {
+    this.made.delete(id);
+    await rm(this.madeFile(id), { force: true });
+  }
+
+  /** Whether a folder was made here for that move, and not taken back. */
+  async hasMade(id: string): Promise<boolean> {
+    await this.knowMade();
+    return this.made.has(id);
+  }
+
+  /** Takes back what prepare made for a move that didn't happen. The folders that stay, for what somebody has put in them since. */
+  async unprepare(token: string): Promise<string[]> {
+    await this.knowMade();
+    await this.making.get(token);
     const made = this.made.get(token);
-    this.made.delete(token);
-    if (made) await unmake(made);
+    if (!made) return [];
+    const left = await unmake(made);
+    if (left.length) console.warn(`move ${token}: ${leftSaid(left)}`);
+    await this.forgetMade(token);
+    return left;
+  }
+
+  /** What a move that ended before it was done left here: the copy of its conversation, or the folder made for it. */
+  async undo(id: string): Promise<void> {
+    if (await this.hasMade(id)) return void (await this.unprepare(id));
+    await this.rollback(id);
   }
 
   /** `prepare`: as it will be once what's proposed here is made (the move asked for it). */
@@ -581,7 +650,7 @@ export class MigrationService {
       else {
         const has = !m.project.head || (await hasCommit(root, m.project.head));
         // On its way with the conversation, into the checkout this move made: nothing is missing.
-        const coming = !has && m.files.some((f) => f.name === 'commits') && !!(await this.madeAt(dest.cwd))?.owns;
+        const coming = !has && m.files.some((f) => f.name === 'commits') && !!(await this.madeAt(dest.cwd))?.[1].owns;
         if (!has && !coming) warn('commit_missing', `commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files`, m.project.head);
         const here = await headInfo(root).catch(() => null);
         // Having the commit isn't being at it. A different branch at the very commit the session left
@@ -629,9 +698,10 @@ export class MigrationService {
   }
 
   /** What a move of this last while made for `cwd` here, whose commits haven't been put in it yet. */
-  private async madeAt(cwd: string): Promise<(Made & { at: number; applied?: boolean }) | undefined> {
+  private async madeAt(cwd: string): Promise<[string, Prepared] | undefined> {
+    await this.knowMade();
     const here = await realPath(cwd);
-    return (await Promise.all([...this.made.values()].map(async (x) => (!x.applied && x.at > Date.now() - MADE_MS && (await realPath(x.cwd)) === here ? x : null)))).find((x) => !!x) ?? undefined;
+    return (await Promise.all([...this.made].map(async ([id, x]): Promise<[string, Prepared] | null> => (!x.applied && x.since > Date.now() - MADE_MS && (await realPath(x.cwd)) === here ? [id, x] : null)))).find((x) => !!x) ?? undefined;
   }
 
   /** The source opens (or re-opens) its migration here. `accepted`: the marks of the warnings the person agreed to; one that isn't among them refuses it. */
@@ -655,7 +725,7 @@ export class MigrationService {
   }
 
   async incoming(id: string): Promise<{ row: Row; manifest: Manifest }> {
-    if (!/^mg-[0-9a-f]{8}$/.test(id)) throw new MigrateError(400, 'invalid_id', 'invalid migration id');
+    if (!MOVE_ID.test(id)) throw new MigrateError(400, 'invalid_id', 'invalid migration id');
     const row = await this.db.migration.findUnique({ where: { id } });
     if (!row || row.role !== 'incoming') throw new MigrateError(404, 'not_found', 'no such incoming migration');
     return { row, manifest: JSON.parse(row.manifestJson) as Manifest };
@@ -700,12 +770,13 @@ export class MigrationService {
     const cwd = row.destCwd!;
     // Its commits the origin doesn't have, in the checkout this move made for it (#780); never in one that was here.
     if (m.files.some((f) => f.name === 'commits') && m.project.head) {
-      const made = await this.madeAt(cwd);
-      if (made) {
-        await applyCommits(made, join(this.staging(id), 'commits'), m.project.head).catch((err) => {
+      const [of, made] = (await this.madeAt(cwd)) ?? [];
+      if (of && made) {
+        await applyCommits(made, join(this.staging(id), 'commits'), m.project.head, () => this.noteMade(of, made)).catch((err) => {
           throw new MigrateError(409, 'commits_failed', `its commits couldn't go with it: ${(err as Error).message}`);
         });
         made.applied = true;
+        await this.noteMade(of, made);
       }
     }
     // Attachments the conversation names by their source path land in this host's uploads.
@@ -820,6 +891,9 @@ export class MigrationService {
 
   /** Staging a crash left behind (incoming that never finished), after a day. */
   async sweep(): Promise<void> {
+    await this.knowMade();
+    // Nobody will ask for it back any more: what's there is the person's.
+    for (const [id, x] of [...this.made]) if (x.since < Date.now() - KNOWN_MS) await this.forgetMade(id);
     const stale = await this.db.migration.findMany({ where: { role: 'incoming', state: 'receiving', updatedAt: { lt: now() - 86_400 } } });
     for (const r of stale) {
       // What a commit that was cut off had put in its agent's store goes too.
@@ -828,6 +902,9 @@ export class MigrationService {
     }
   }
 }
+
+/** What a move made here, and when. `applied`: its commits are in it. */
+type Prepared = Made & { since: number; applied?: boolean };
 
 /** Who a move inside a House is from, where another host's name would be: none can be called this. */
 export const HOUSE = '/house';

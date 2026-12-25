@@ -23,11 +23,11 @@ function forge(dir: string) {
   return { bare, far: { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } };
 }
 
-async function house() {
+async function house(far: Record<string, string> = {}) {
   const { mkdtempSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const f = forge(realpathSync(mkdtempSync(join(tmpdir(), 'ah-forge-'))));
-  const h = await startHouse({ env: { far: f.far } });
+  const h = await startHouse({ env: { far: { ...f.far, ...far } } });
   // The hub's project is a clone of it; it pushes there, and its origin reads as REMOTE.
   git(h.project, 'remote', 'add', 'origin', REMOTE);
   git(h.project, 'config', `url.${f.bare}.pushInsteadOf`, REMOTE);
@@ -176,6 +176,37 @@ test('its branch is in the checkout there already, at another commit: said befor
     git(demo, 'branch', '-f', branch, head);
     pre = await plan();
     assert.deepEqual(pre.requirements.map((r: any) => r.code), ['will_prepare']);
+  } finally {
+    await h.close();
+  }
+});
+
+test('its machine is killed while it makes the folder: the session runs on, and what was made goes once that’s back', async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  // git there runs this once the worktree is made, before ah hears of it.
+  const hooks = mkdtempSync(join(tmpdir(), 'ah-hooks-'));
+  writeFileSync(join(hooks, 'post-checkout'), `#!/bin/sh\ncase "$PWD" in */.worktrees/*) [ -f '${hooks}/pid' ] && kill -9 $(cat '${hooks}/pid') && mv '${hooks}/pid' '${hooks}/killed';; esac\nexit 0\n`);
+  chmodSync(join(hooks, 'post-checkout'), 0o755);
+  const { h } = await house({ GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_1: 'core.hooksPath', GIT_CONFIG_VALUE_1: hooks });
+  try {
+    const { s, cwd } = await worktreeSession(h, true);
+    await say(h.hub, s.uid, 'Still here');
+    const files = realpathSync(join(h.far.dir, 'files'));
+    const before = readdirSync(files).sort();
+    writeFileSync(join(hooks, 'pid'), String(h.far.proc.pid));
+    const lost = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true });
+    assert.ok(lost.status >= 500, lost.body);
+    assert.ok(existsSync(join(hooks, 'killed')), 'it was in the middle of it');
+    const there = join(files, '.worktrees', 'demo', cwd.split('/').pop()!);
+    assert.ok(existsSync(join(files, 'demo')) && existsSync(there), 'and what it had made is there');
+    assert.equal((await windowOf(h.hub, s.uid)).id, s.id, 'the session never stopped');
+    await h.restartFar();
+    // All of it, and nothing else: the folder is as it was.
+    await until(() => readdirSync(files).sort().join() === before.join(), 20_000, 'taken back');
+    // And it can go there now.
+    const out = await until(async () => { const r = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true }); return r.status === 200 && r; }, 30_000, 'moved');
+    assert.ok(existsSync(join(there, 'fix.txt')), out.body);
   } finally {
     await h.close();
   }
