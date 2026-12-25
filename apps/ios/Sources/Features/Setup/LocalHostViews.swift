@@ -227,7 +227,7 @@ struct LocalHostSetup<Top: View>: View {
             Text(phase).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
             Spacer(minLength: 12)
             Button("Cancel", role: .cancel) { manager.cancelActiveCommand() }
-                .buttonStyle(.bordered)
+                .ahQuiet()
         } else if alreadyConnected {
             Label("This Mac is already connected.", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(theme.done)
@@ -242,8 +242,7 @@ struct LocalHostSetup<Top: View>: View {
             } label: {
                 Text(primaryButtonTitle).fontWeight(.semibold).frame(minWidth: MacSpace.button)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.accentStrong)
+            .ahFilled()
             .keyboardShortcut(.defaultAction)
             .disabled(!canRunPrimaryAction)
             .accessibilityIdentifier("setUpThisMac")

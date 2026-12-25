@@ -1305,7 +1305,7 @@ struct EmptyState: View {
                 // The system's came out 16 pt high here, and grey.
                 Button(action.title, action: action.run).buttonStyle(MacRaisedStyle())
                 #else
-                Button(action.title, action: action.run).buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                Button(action.title, action: action.run).ahFilled()
                 #endif
             }
         }

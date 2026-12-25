@@ -882,9 +882,8 @@ struct SpaceTasksContent: View {
                         .onSubmit { submit() }
                         .accessibilityIdentifier("space-task-title")
                     Button("Add") { submit() }
-                        .buttonStyle(.borderedProminent)
+                        .ahFilled()
                         .controlSize(.small)
-                        .tint(theme.accent)
                         .disabled(adding || newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("space-task-add")
                 }
@@ -1469,7 +1468,7 @@ private struct SpaceContextSheet: View {
                         Button("Retry") {
                             Task { await portal.loadContext(api: api, space: spaceName) }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .ahFilled()
                     }
                     .padding()
                 } else if let ctx = portal.context {

@@ -233,7 +233,7 @@ private struct DiffPanel: View {
             HStack {
                 Text(scene.hardwareKeyboard ? "⌘↵ sends · esc cancels" : "").font(.ah(.caption2)).foregroundStyle(theme.faint)
                 Spacer()
-                Button("Cancel", action: cancel).buttonStyle(.bordered)
+                Button("Cancel", action: cancel).ahQuiet()
                 Button("Send to agent", action: send)
                     .ahFilled()
                     .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

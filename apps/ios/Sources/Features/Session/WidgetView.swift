@@ -336,7 +336,7 @@ private struct ReplyButton: View {
         if prominent {
             Button(label, action: action).ahFilled().disabled(disabled)
         } else {
-            Button(label, action: action).buttonStyle(.bordered).disabled(disabled)
+            Button(label, action: action).ahQuiet().disabled(disabled)
         }
     }
 }

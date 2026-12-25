@@ -241,12 +241,11 @@ struct SetupView: View {
             ZStack {
                 // The word holds the button's width while a spinner stands in for it.
                 Text("Connect").fontWeight(.semibold).opacity(busy ? 0 : 1)
-                if busy { ProgressView().controlSize(.small).tint(theme.accentInk) }
+                if busy { ProgressView().controlSize(.small).tint(theme.muted) }
             }
             .frame(minWidth: MacSpace.button)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(theme.accentStrong)
+        .ahFilled()
         .keyboardShortcut(.defaultAction)
         .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
         .accessibilityIdentifier("connectHost")
@@ -309,12 +308,12 @@ struct SetupView: View {
                 Task { await enroll() }
             } label: {
                 Group {
-                    if busy { ProgressView().tint(theme.accentInk) } else { Text("Connect").fontWeight(.semibold) }
+                    if busy { ProgressView().tint(theme.muted) } else { Text("Connect").fontWeight(.semibold) }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+            .ahFilled()
             .buttonBorderShape(.capsule)
             .controlSize(.large)
             .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -372,9 +371,8 @@ struct SignInView: View {
                 } label: {
                     Label("Sign in", systemImage: Self.authSymbol).frame(maxWidth: 280)
                 }
-                .buttonStyle(.borderedProminent)
+                .ahFilled()
                 .controlSize(.large)
-                .tint(theme.accentStrong)
                 .keyboardShortcut(.defaultAction)
                 #if targetEnvironment(macCatalyst)
                 if account.origin == LocalHostConfig.defaultOrigin, localHost.state == .installedStopped {
@@ -386,7 +384,7 @@ struct SignInView: View {
                     } label: {
                         Label("Start Local Server & Sign In", systemImage: "play.circle").frame(maxWidth: 280)
                     }
-                    .buttonStyle(.bordered)
+                    .ahQuiet()
                     .controlSize(.large)
                     .disabled(localHost.busy)
                 }
@@ -398,9 +396,8 @@ struct SignInView: View {
                 Button(action: pairAgain) {
                     Label("Pair Again", systemImage: "link").frame(maxWidth: 280)
                 }
-                .buttonStyle(.borderedProminent)
+                .ahFilled()
                 .controlSize(.large)
-                .tint(theme.accentStrong)
                 .keyboardShortcut(.defaultAction)
                 Text("You’ll need a setup code from a device that’s still signed in, or `ah auth code` on the host.")
                     .font(.ah(.footnote))

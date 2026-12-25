@@ -635,7 +635,9 @@ struct JobEditor: View {
                         // Under the thumb on a phone, across it.
                         if thumb {
                             saveButton
-                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).tint(theme.accentStrong)
+                                .ahFilled().buttonBorderShape(.capsule).controlSize(.large)
+                                // Again, out here: the filled style has to know of it.
+                                .disabled(missing != nil || saving)
                                 .padding(.horizontal, 16)
                         }
                     }

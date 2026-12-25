@@ -1552,7 +1552,7 @@ struct CreatingReviewSheet: View {
             Spacer(minLength: 8)
             if failure != nil, let url = URL(string: "https://github.com/\(pull.repo)/pull/\(pull.number)") {
                 Button("Open on GitHub") { scene.sheet = nil; scene.creatingReview = nil; openURL(url) }
-                    .buttonStyle(.bordered)
+                    .ahQuiet()
             }
             Button {
                 if failure != nil { scene.creatingReview = nil }
@@ -1560,7 +1560,7 @@ struct CreatingReviewSheet: View {
             } label: {
                 Text(failure == nil ? "Back to Session" : "Close").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .ahFilled()
             .controlSize(.large)
             .keyboardShortcut(.cancelAction)
         }

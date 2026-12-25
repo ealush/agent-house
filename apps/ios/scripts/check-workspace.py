@@ -205,6 +205,15 @@ def check(port_kit: Path | None) -> list[str]:
             if bare.search(line.split("//")[0]):
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: bare glass has no edge when it isn't drawn; use ahGlass or ahGlassButton (Shared/Floating.swift)")
 
+    # The system's filled button writes in white whatever its fill: 1.55:1 on Monokai's accent.
+    for swift in sorted((ROOT / "Sources").rglob("*.swift")):
+        # ahFilled itself wraps the system's.
+        if swift.name == "AhComponents.swift":
+            continue
+        for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+            if ".borderedProminent" in line.split("//")[0]:
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: the system's filled button can't be read in most palettes; use ahFilled, before disabled (Shared/AhComponents.swift)")
+
     # The system's own heading and note over and under a section are too pale on a light theme's page.
     plain = re.compile(r"(?<![\w.])Section(?: \{|\()")
     for swift in sorted((ROOT / "Sources/Features").rglob("*.swift")):
