@@ -1,0 +1,272 @@
+// Words on this device until the host has them (web/words.ts, web/useDraftSync.ts, web/outbox.ts), without a
+// browser: what's written, who takes over a closed window's words, and what happens where both sides have some.
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const cells = new Map<string, string>();
+let full = false;
+const storage = {
+  get length() { return cells.size; },
+  key: (i: number) => [...cells.keys()][i] ?? null,
+  getItem: (k: string) => cells.get(k) ?? null,
+  setItem: (k: string, v: string) => { if (full) throw new Error('QuotaExceededError'); cells.set(k, v); },
+  removeItem: (k: string) => void cells.delete(k),
+  clear: () => cells.clear(),
+};
+Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+/** The windows open now, by the lock each holds. */
+let held: string[] = [];
+Object.defineProperty(globalThis.navigator, 'locks', {
+  configurable: true,
+  value: {
+    request: async (name: string, how: unknown, then?: () => unknown) => {
+      if (name === 'ah-words') return (how as () => unknown)();
+      if (!then) return undefined; // a window's own, for as long as it lives
+      await new Promise<void>((go) => (held.includes(name) ? asked.push({ name, go }) : go()));
+      return then();
+    },
+    query: async () => ({ held: held.map((name) => ({ name, mode: 'exclusive' })), pending: asked.map(({ name }) => ({ name, mode: 'shared' })) }),
+  },
+});
+/** Who waits for a window to close. */
+const asked: Array<{ name: string; go: () => void }> = [];
+const close = (page: string) => {
+  held = held.filter((name) => name !== `ah-page-${page}`);
+  for (const a of asked.splice(0)) held.includes(a.name) ? asked.push(a) : a.go();
+};
+Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible' } });
+
+const words = await import('../web/words.ts');
+const { bringBack, leaveDraft, meet, settleDrafts } = await import('../web/useDraftSync.ts');
+const outbox = await import('../web/outbox.ts');
+const { api } = await import('../web/api.ts');
+const page = (w: { kind?: string; uid?: string; id?: string; text: string; at?: number; page: string; over?: string; base?: string; on?: string }) =>
+  cells.set(`ah.words.${Math.random()}`, JSON.stringify({ kind: 'draft', base: '', uid: 'u1', id: '', at: Date.now(), ...w }));
+const stored = () => [...cells.values()].map((v) => JSON.parse(v) as { kind: string; uid: string; text: string; page: string });
+
+beforeEach(() => {
+  full = false;
+  held = [];
+  asked.length = 0;
+  words.clearWords();
+  cells.clear();
+});
+
+test('what is kept is on the device in the same step, and let go only when told', () => {
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'fix the log' });
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'fix the login' });
+  assert.deepEqual(stored().map((w) => w.text), ['fix the login'], 'one record a box');
+  words.keepWords({ kind: 'draft', base: '/h/studio', uid: 'u1', text: 'elsewhere' });
+  assert.equal(stored().length, 2, 'a host has its own');
+  words.dropWords('draft', '', 'u1');
+  assert.deepEqual(stored().map((w) => w.text), ['elsewhere']);
+});
+
+test("a window takes a closed window's words, never an open one's, and only once", async () => {
+  page({ text: 'closed', page: 'gone' });
+  page({ uid: 'u2', text: 'still open', page: 'alive' });
+  held = ['ah-page-alive'];
+  assert.deepEqual((await words.takeOver()).map((w) => w.text), ['closed']);
+  assert.deepEqual(await words.takeOver(), [], 'mine now');
+  assert.equal(stored().find((w) => w.text === 'still open')!.page, 'alive');
+  assert.equal(words.wordsOf('draft', '', 'u1')!.text, 'closed');
+});
+
+test('a window still counted as open when the next one starts: its words come as soon as it is gone', async () => {
+  page({ text: 'typed as it crashed', page: 'dying' });
+  held = ['ah-page-dying'];
+  const told: number[] = [];
+  const off = words.onClosed(() => void told.push(1));
+  assert.deepEqual(await words.takeOver(), []);
+  assert.deepEqual(await words.takeOver(), [], 'waiting for it is not it being open, nor asked twice');
+  assert.equal(asked.filter((a) => a.name === 'ah-page-dying').length, 1);
+  assert.equal(told.length, 0);
+  close('dying');
+  await new Promise((r) => setTimeout(r, 20));
+  off();
+  assert.equal(told.length, 1);
+  assert.equal(words.wordsOf('draft', '', 'u1')!.text, 'typed as it crashed', 'and they are back by themselves');
+});
+
+test('two closed windows with words for one box: the newer is in it, the other is kept beside it', async () => {
+  page({ text: 'the older words', at: Date.now() - 5000, page: 'a' });
+  page({ text: 'the newer words', at: Date.now() - 1000, page: 'b' });
+  await words.takeOver();
+  assert.equal(words.wordsOf('draft', '', 'u1')!.text, 'the newer words');
+  assert.deepEqual(words.othersOf('draft', '', 'u1').map((w) => w.text), ['the older words']);
+});
+
+test('what you’re writing here stays in its box, however new a closed window’s words are', async () => {
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'being written here', at: Date.now() - 9000 });
+  page({ text: 'newer, from a closed tab', page: 'a' });
+  assert.deepEqual(await words.takeOver(), []);
+  assert.equal(words.wordsOf('draft', '', 'u1')!.text, 'being written here');
+  assert.deepEqual(words.othersOf('draft', '', 'u1').map((w) => w.text), ['newer, from a closed tab']);
+  // An answer's box has no line for a second one: it waits where it is.
+  words.keepWords({ kind: 'answer', base: '', uid: 'q1', text: 'mine' });
+  page({ kind: 'answer', uid: 'q1', text: 'another', page: 'a' });
+  assert.deepEqual(await words.takeOver(), []);
+  assert.deepEqual(stored().filter((w) => w.kind === 'answer').map((w) => [w.text, w.page === words.WINDOW]), [['mine', true], ['another', false]]);
+});
+
+test('words nobody touched for 30 days go', async () => {
+  page({ text: 'long ago', at: Date.now() - 31 * 86400_000, page: 'a' });
+  page({ uid: 'u2', text: 'a while ago', at: Date.now() - 29 * 86400_000, page: 'a' });
+  assert.deepEqual((await words.takeOver()).map((w) => w.text), ['a while ago']);
+  assert.equal(cells.size, 1);
+});
+
+test('signing out clears every window’s words; removing a machine clears that machine’s', () => {
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'mine' });
+  page({ uid: 'u2', text: 'on studio', on: 'studio', page: 'other' });
+  words.clearWords((w) => w.on === 'studio');
+  assert.deepEqual(stored().map((w) => w.text), ['mine']);
+  words.clearWords();
+  assert.equal(cells.size, 0);
+  assert.equal(words.wordsOf('draft', '', 'u1'), undefined);
+});
+
+test('a full or refused storage: the words are in memory, and it is said once', () => {
+  const told: number[] = [];
+  words.onFull(() => void told.push(1));
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'room' });
+  assert.equal(told.length, 0);
+  words.dropWords('draft', '', 'u1');
+  full = true;
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'no' });
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'no room' });
+  assert.equal(told.length, 1);
+  assert.equal(cells.size, 0);
+  assert.equal(words.wordsOf('draft', '', 'u1')!.text, 'no room');
+});
+
+test('what signing out would delete is counted: every window’s, once each, and nothing where a box is empty', () => {
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'mine' });
+  words.keepWords({ kind: 'draft', base: '', uid: 'u2', text: '', over: 'emptied' });
+  page({ uid: 'u3', text: 'another tab’s', page: 'other' });
+  assert.equal(words.keptCount(), 2);
+});
+
+test('a lost answer is asked for again, but not once the session has asked something', async () => {
+  let tried = 0;
+  const client = { send: async () => { tried++; throw new TypeError('network'); } } as never;
+  assert.equal(await outbox.sendAgain(client, 'u1', 'yes, all of it', 'out-1', 3, 1, () => tried < 1), null);
+  assert.equal(tried, 1);
+  assert.equal(await outbox.sendAgain(client, 'u1', 'yes, all of it', 'out-1', 3, 1), null);
+  assert.equal(tried, 4);
+});
+
+test('both sides have words: who is in the box, and whether the other is kept beside it', () => {
+  const at = 1_000_000;
+  const host = (text: string, later = 1) => ({ text, at: at + later, device: 'iPhone', client: 'phone' });
+  const on = (mine: string, d: ReturnType<typeof host> | null, o: { known?: string; typing?: boolean } = {}) => meet({ text: mine, at }, d, { known: o.known ?? '', typing: o.typing ?? false });
+  assert.deepEqual(on('mine', null), { box: 'mine' }, 'the host has none');
+  assert.deepEqual(on('mine', host('mine')), { box: 'same' });
+  assert.deepEqual(on('mine, more', host('old'), { known: 'old' }), { box: 'mine' }, 'written over what the host has');
+  assert.deepEqual(on('mine', host('theirs')), { box: 'host', other: 'mine' }, 'theirs is newer');
+  assert.deepEqual(on('mine', host('theirs', -1)), { box: 'mine', other: 'host' }, 'mine is newer');
+  assert.deepEqual(on('mine', host('theirs'), { typing: true }), { box: 'mine', other: 'host' }, 'what you type now stays in the box');
+  assert.deepEqual(on('fix the login', host('fix the login page')), { box: 'host' }, 'nothing of mine is missing there');
+  assert.deepEqual(on('fix the login page', host('fix the', -1)), { box: 'mine' });
+  assert.deepEqual(on('', host('theirs')), { box: 'host' }, 'emptied here, written there');
+});
+
+// ---------- with a host
+
+type Said = { role: string; at: number; parts: Array<{ type: string; text: string }> };
+/** A host that keeps drafts, a queue and a conversation, reached or not; every write it was sent. */
+function host(o: { drafts?: Record<string, { text: string; at: number; client?: string }>; queue?: Array<{ id: string; text: string; at: number }>; said?: Said[] } = {}) {
+  const h = { away: false, drafts: o.drafts ?? {}, queue: o.queue ?? [], said: o.said ?? [], puts: [] as string[], posts: [] as string[] };
+  globalThis.fetch = (async (url: string, init: { method?: string; body?: string } = {}) => {
+    if (h.away) throw new TypeError('Failed to fetch');
+    const [, uid, what] = /\/api\/sessions\/([^/]+)\/(\w+)/.exec(String(url)) ?? [];
+    const body = init.body ? JSON.parse(init.body) : {};
+    let out: unknown = {};
+    if (what === 'draft' && init.method === 'PUT') {
+      h.puts.push(body.text);
+      if (body.text) h.drafts[uid] = { text: body.text, at: Date.now(), client: body.client };
+      else delete h.drafts[uid];
+    } else if (what === 'draft') out = { draft: h.drafts[uid] ? { device: 'iPhone', client: 'phone', ...h.drafts[uid] } : null };
+    else if (what === 'queue') out = h.queue;
+    else if (what === 'feed') out = { entries: h.said };
+    else if (init.method === 'POST') h.posts.push(String(url));
+    return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  return h;
+}
+const until = async (ok: () => boolean, why: string) => {
+  for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.ok(ok(), why);
+};
+(globalThis as { window?: unknown }).window ??= Object.assign(new EventTarget(), { setTimeout });
+
+test('words the host never had go to it from the next page, whether their session is opened or not', async () => {
+  const h = host({ drafts: { s1: { text: 'before', at: 1 } } });
+  page({ uid: 's1', text: 'before and after', over: 'before', page: 'gone' });
+  await bringBack();
+  await until(() => h.drafts.s1.text === 'before and after' && cells.size === 0, 'saved, and let go of here');
+});
+
+test('while the host is out of reach they stay on the device', async () => {
+  const h = host();
+  h.away = true;
+  page({ uid: 's2', text: 'no signal', page: 'gone' });
+  await bringBack();
+  assert.equal(await settleDrafts(300), false);
+  assert.deepEqual(stored().map((w) => w.text), ['no signal']);
+});
+
+test('a newer draft on the host stands, and what was written here is kept beside it', async () => {
+  const h = host({ drafts: { s3: { text: 'written on the phone', at: Date.now() + 5000 } } });
+  page({ uid: 's3', text: 'written on the train', page: 'gone' });
+  await bringBack();
+  await until(() => words.othersOf('draft', '', 's3').length === 1, 'beside it');
+  assert.equal(words.othersOf('draft', '', 's3')[0].text, 'written on the train');
+  assert.deepEqual([h.drafts.s3.text, h.puts], ['written on the phone', []], 'never written over');
+});
+
+test('a draft another device sent meanwhile doesn’t come back', async () => {
+  const h = host({ said: [{ role: 'user', at: Date.now(), parts: [{ type: 'text', text: 'ship it' }] }] });
+  page({ uid: 's4', text: 'ship it', at: Date.now() - 2000, page: 'gone' });
+  await bringBack();
+  await until(() => cells.size === 0, 'let go');
+  assert.deepEqual(h.puts, []);
+});
+
+test('a send the page didn’t see answered: found in the conversation it’s gone; found nowhere it waits under its id, never sent by itself', async () => {
+  const h = host({ said: [{ role: 'user', at: Date.now(), parts: [{ type: 'text', text: 'it arrived' }] }] });
+  page({ kind: 'send', uid: 's5', id: 'out-1', text: 'it arrived', at: Date.now() - 1000, page: 'gone', named: true } as never);
+  page({ kind: 'send', uid: 's5', id: 'out-2', text: 'it did not', at: Date.now() - 900, page: 'gone', named: true } as never);
+  await bringBack();
+  await until(() => outbox.failedSends('', 's5').length === 1 && stored().length === 1, 'one found, one not');
+  const [back] = outbox.failedSends('', 's5');
+  assert.deepEqual([back.id, back.text, back.maybe], ['out-2', 'it did not', false]);
+  assert.deepEqual(h.posts, []);
+});
+
+test('a message is on the device from the press of Send until the host has it, also when it fails', () => {
+  const id = outbox.addOutgoing('s6', 'on its way', 'sending', undefined, { base: '', named: true });
+  assert.deepEqual(stored().map((w) => w.text), ['on its way']);
+  outbox.failSend('', 's6', { id, text: 'on its way', named: true });
+  outbox.removeOutgoing([id]);
+  assert.equal(outbox.failedSends('', 's6').length, 1, 'kept with its failure');
+  outbox.dropFailed(outbox.failedSends('', 's6')[0]);
+  outbox.addOutgoing('s6', 'on its way', 'sending', id, { base: '', named: true });
+  outbox.updateOutgoing(id, { state: 'sent', confirmedAt: Date.now() });
+  assert.equal(cells.size, 0, 'the host has it');
+});
+
+test('a message whose file was still uploading is a draft again, and says which file', async () => {
+  host().away = true;
+  page({ kind: 'send', uid: 's7', id: 'out-3', text: 'look at this', lost: ['photo.png'], page: 'gone' } as never);
+  await bringBack();
+  assert.equal(outbox.failedSends('', 's7').length, 0);
+  assert.deepEqual(words.wordsOf('draft', '', 's7')?.lost, ['photo.png']);
+});
+
+test('a message that couldn’t go, its session closed: kept, and with the host', async () => {
+  const h = host();
+  assert.equal(leaveDraft(api, 's8', 'the first message'), true);
+  assert.deepEqual(stored().map((w) => w.text), ['the first message']);
+  await until(() => h.drafts.s8?.text === 'the first message' && cells.size === 0, 'saved');
+});

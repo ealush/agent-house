@@ -1,0 +1,349 @@
+// What you've written is never lost (CON-4): real page → disposable host, the page taken away in the middle of
+// writing or sending, the host out of reach or not. A page "gone" is one the system throws away without a
+// word (a phone's memory, a crash): its process is ended. No production state.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, type Browser, type BrowserContext, type Page, type Route } from 'playwright-core';
+import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { chrome } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const skip = chrome ? false : 'no Chromium';
+/** AH_KEPT_SHOTS=<dir> keeps pictures. */
+const shots = process.env.AH_KEPT_SHOTS;
+let ah: Ah;
+let browser: Browser;
+let scratch: string;
+let uid: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-words-'));
+  if (shots) mkdirSync(shots, { recursive: true });
+  const agent = join(root, 'test/fixtures/transcript-agent.js');
+  const idle = join(scratch, 'idle.mjs');
+  writeFileSync(idle, 'setInterval(() => {}, 1 << 30);\n');
+  // AH_UI_DIST: a page already built (another commit's, to compare), not built again here.
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const saved = process.env.AH_DIST;
+  process.env.AH_DIST = dist;
+  try {
+    ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [
+      { id: 'claude', name: 'Claude Code', command: `exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
+      { id: 'starter', name: 'Starter', command: `${process.execPath} ${idle}`, match: '^never-detected$' },
+    ] });
+  } finally {
+    if (saved === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved;
+  }
+  const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files`, label: 'Fix the login' } });
+  assert.equal(made.status, 201, made.body);
+  uid = made.json().uid;
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.uid === uid && w.harnessId && ['idle', 'attention'].includes(w.status)), 20_000, 'the session ready');
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+const PHONE = { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 852 } };
+const DESKTOP = { viewport: { width: 1280, height: 900 } };
+
+const draft = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? '';
+const leave = async (text: string) => assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text, device: 'iPhone', client: 'another-device' } })).status, 200);
+
+/** A browser with nothing in it yet, the host's draft empty. */
+async function fresh(options = DESKTOP): Promise<BrowserContext> {
+  for (const c of browser.contexts()) await c.close();
+  await leave('');
+  const ctx = await browser.newContext(options);
+  await ctx.addInitScript(() => { localStorage.setItem('ah.view', 'gui'); localStorage.setItem('ah.theme', 'light'); });
+  return ctx;
+}
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+/** Crashed tabs the browser may still hold for open: it lets go of one only once its core dump is written, seconds on a crowded machine. */
+const crashed = new WeakMap<BrowserContext, Array<{ name: string; clientId: string }>>();
+/** Waits until it has let go of them, however long that takes: a page's own time to bring their words back starts there. */
+async function letGoOf(page: Page) {
+  const tabs = crashed.get(page.context());
+  if (!tabs) return;
+  await until(() => page.evaluate(async (t) => !(await navigator.locks.query()).held!.some((l) => t.some((c) => c.name === l.name && c.clientId === l.clientId)), tabs), 40_000, 'the browser lets go of the crashed tab');
+  crashed.delete(page.context());
+}
+async function visit(ctx: BrowserContext, hash = uid) {
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#${hash}`, { waitUntil: 'domcontentloaded' });
+  await box(page).waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(600);
+  await letGoOf(page);
+  return page;
+}
+/** The page's process ended: nothing in it runs again, no pagehide. */
+async function gone(page: Page) {
+  // The lock by which other pages know it's open (web/words.ts).
+  const own = await page.evaluate(() => navigator.locks.request('whose', async () => {
+    const held = (await navigator.locks.query()).held!;
+    const me = held.find((l) => l.name === 'whose')!.clientId;
+    return held.filter((l) => l.clientId === me && l.mode === 'exclusive' && l.name!.startsWith('ah-page-')).map((l) => ({ name: l.name!, clientId: l.clientId! }));
+  }));
+  assert.equal(own.length, 1, 'an open page holds its lock');
+  crashed.set(page.context(), [...(crashed.get(page.context()) ?? []), ...own]);
+  const cdp = await page.context().newCDPSession(page);
+  await Promise.race([cdp.send('Page.crash').catch(() => {}), page.waitForTimeout(400).catch(() => {})]);
+  await Promise.race([page.close().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+}
+/** The host out of reach for what a box saves and sends, until the returned call. */
+async function away(ctx: BrowserContext) {
+  const cut = (r: Route) => r.abort('internetdisconnected');
+  const what = /\/api\/sessions\/[^/]+\/(draft|send|queue)/;
+  await ctx.route(what, cut);
+  return () => ctx.unroute(what, cut);
+}
+const inBox = (page: Page, words: string, why: string) => until(async () => (await box(page).inputValue()) === words, 8000, why);
+const received = async (said: string) => {
+  const id = ((await http(ah, 'GET', '/api/state')).json().windows as Array<{ uid: string; id: string }>).find((w) => w.uid === uid)!.id;
+  return ah.tmux('capture-pane', '-p', '-S', '-400', '-t', id).split(`RECEIVED:${said}`).length - 1;
+};
+const hostHas = async (said: string) => (await received(said)) + ((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>).filter((q) => q.text === said).length;
+const failed = (page: Page) => page.locator('.failed-draft:not(.other-words)');
+const other = (page: Page) => page.locator('.other-words');
+
+for (const [name, options] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
+  test(`${name}: words typed a moment before the page is gone are in the box again`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await fresh(options);
+    let page = await visit(ctx);
+    await box(page).click();
+    await page.keyboard.type('fix the login redirect');
+    await gone(page);
+    page = await visit(ctx);
+    await inBox(page, 'fix the login redirect', 'the words after the page was gone');
+    await until(async () => (await draft()) === 'fix the login redirect', 8000, 'and on the host');
+    await page.keyboard.press('End');
+    await box(page).pressSequentially(' again');
+    await page.reload();
+    await inBox(page, 'fix the login redirect again', 'the words after a reload');
+  });
+}
+
+for (const [name, options] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
+  test(`${name}: typed while the host is out of reach, the page gone or reloaded: back in the box, and on the host once it can be, without opening the session`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await fresh(options);
+    const back = await away(ctx);
+    let page = await visit(ctx);
+    await box(page).fill('words the host never had');
+    await page.waitForTimeout(1500);
+    await gone(page);
+    page = await visit(ctx);
+    await inBox(page, 'words the host never had', 'back in the box, the host still away');
+    await box(page).fill('words the host never had, reloaded at once');
+    await page.reload();
+    await inBox(page, 'words the host never had, reloaded at once', 'back after a reload, the host still away');
+    await gone(page);
+    await back();
+    page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+    await until(async () => (await draft()) === 'words the host never had, reloaded at once', 10_000, 'saved from the Inbox');
+    await until(async () => page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith('ah.words.'))), 5000, 'the device lets go of what the host has');
+  });
+
+  test(`${name}: sent while the host is out of reach, the page gone: it stands as not sent, and Send there sends that same message once`, { skip, timeout: 90_000 }, async () => {
+    const ctx = await fresh(options);
+    const back = await away(ctx);
+    let page = await visit(ctx);
+    const ids: string[] = [];
+    ctx.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) ids.push(r.postDataJSON().id); });
+    const said = `Sent into nothing, ${name}`;
+    await box(page).fill(said);
+    await box(page).press(name === 'phone' ? 'Control+Enter' : 'Enter');
+    await until(async () => ids.length > 0, 5000, 'the send tried');
+    await gone(page);
+    await back();
+    page = await visit(ctx);
+    await failed(page).waitFor({ timeout: 20_000 });
+    await inBox(page, said, 'its words in the box');
+    assert.equal(await hostHas(said), 0, 'never sent by itself');
+    if (shots) await page.locator('form.composer').screenshot({ path: join(shots, `not-sent-${name}.png`) });
+    await failed(page).getByText('Not sent').waitFor();
+    await failed(page).getByRole('button', { name: 'Send' }).click();
+    await until(async () => (await hostHas(said)) === 1, 20_000, 'sent');
+    assert.equal(new Set(ids).size, 1, 'the same message to the host every time');
+    await failed(page).waitFor({ state: 'detached' });
+    await page.reload();
+    await box(page).waitFor();
+    await page.waitForTimeout(2500);
+    assert.equal(await box(page).inputValue(), '', 'nothing comes back');
+    assert.equal(await failed(page).count(), 0);
+  });
+}
+
+test('sent, and the page gone before the answer: the host has it, so it neither comes back nor goes twice', { skip, timeout: 90_000 }, async () => {
+  const ctx = await fresh();
+  let page = await visit(ctx);
+  const said = `Arrived all the same ${Date.now()}`;
+  let arrived = false;
+  await ctx.route('**/api/sessions/*/send', async (r) => { await r.fetch(); arrived = true; /* never answered */ }, { times: 1 });
+  await box(page).fill(said);
+  await box(page).press('Enter');
+  await until(async () => arrived, 15_000, 'the host took it');
+  await gone(page);
+  page = await visit(ctx);
+  await until(async () => page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith('ah.words.'))), 20_000, 'found where it landed, and let go');
+  assert.equal(await box(page).inputValue(), '');
+  assert.equal(await failed(page).count(), 0);
+  // (Between the queue and the agent's screen it's in neither for a moment.)
+  await until(async () => (await hostHas(said)) === 1, 10_000, 'there once');
+  await page.waitForTimeout(3000);
+  assert.equal(await hostHas(said), 1, 'and never a second time');
+});
+
+test('words on both sides: the newer is in the box, the other one line over it, and Use swaps them', { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh(PHONE);
+  const back = await away(ctx);
+  let page = await visit(ctx);
+  await box(page).fill('written here with no signal');
+  await gone(page);
+  await leave('written on the iPhone after that');
+  await back();
+  page = await visit(ctx);
+  await inBox(page, 'written on the iPhone after that', 'the newer');
+  await other(page).getByText('written here with no signal').waitFor();
+  // On a phone its words are readable, and the box's corners don't cut into them.
+  assert.ok(await other(page).locator('bdi').evaluate((e) => e.scrollWidth <= e.clientWidth), 'all of them are there to read');
+  assert.equal(await page.locator('form.composer').evaluate((e) => getComputedStyle(e).borderTopLeftRadius), '24px');
+  // (A picture has no clock in it.)
+  if (shots) await other(page).locator('.hint').evaluate((e) => (e.firstChild!.textContent = 'From this device, 9:41 AM'));
+  if (shots) await page.locator('form.composer').screenshot({ path: join(shots, 'both-sides.png') });
+  await other(page).getByRole('button', { name: 'Use' }).click();
+  await inBox(page, 'written here with no signal', 'swapped');
+  await other(page).getByText('written on the iPhone after that').waitFor();
+  await until(async () => (await draft()) === 'written here with no signal', 8000, 'the box is the draft');
+  await gone(page);
+  page = await visit(ctx);
+  await other(page).getByText('written on the iPhone after that').waitFor();
+  await other(page).getByRole('button', { name: /^Dismiss/ }).click();
+  assert.equal(await other(page).count(), 0);
+});
+
+test('gone to another session with the host away: the newer draft is in the box on coming back, and yours over it', { skip, timeout: 60_000 }, async () => {
+  const second = await http(ah, 'POST', '/api/windows', { body: { preset: 'starter', cwd: `${ah.dir}/files`, label: 'Tide table' } });
+  assert.equal(second.status, 201, second.body);
+  const ctx = await fresh();
+  const page = await visit(ctx);
+  const back = await away(ctx);
+  await box(page).click();
+  await page.keyboard.type('typed with no signal');
+  await page.waitForTimeout(1200);
+  await page.evaluate((u) => void (location.hash = '#' + u), second.json().uid);
+  await page.waitForTimeout(500);
+  await leave('from the iPhone meanwhile');
+  await back();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(1500);
+  await page.evaluate((u) => void (location.hash = '#' + u), uid);
+  await inBox(page, 'from the iPhone meanwhile', 'the newer');
+  await other(page).getByText('typed with no signal').waitFor({ timeout: 8000 });
+  await other(page).getByText(/^From this device, /).waitFor();
+  assert.equal(await draft(), 'from the iPhone meanwhile', 'and never saved over');
+});
+
+// The box fills itself as it opens, while the host is still being asked: that wrote over what was kept.
+for (const [who, first] of [["the other device's is newer", 'mine'], ['this device’s is newer', 'theirs'], ['you type on before the host answers', 'typed']] as const) {
+  test(`a slow host, words left here and another device's draft: ${who}`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await fresh();
+    const back = await away(ctx);
+    let page = await visit(ctx);
+    if (first === 'theirs') await leave('from the other device');
+    await box(page).fill('left on this device');
+    await gone(page);
+    if (first !== 'theirs') await leave('from the other device');
+    await back();
+    let answered = 0;
+    const saved: string[] = [];
+    await ctx.route('**/api/sessions/*/draft', async (r) => {
+      if (r.request().method() === 'GET') { await new Promise((ok) => setTimeout(ok, 4000)); answered++; }
+      else saved.push(`${answered ? 'after' : 'before'}: ${r.request().postDataJSON().text}`);
+      await r.continue();
+    });
+    page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+    await box(page).waitFor({ timeout: 20_000 });
+    await inBox(page, 'left on this device', 'here at once, the host not heard yet');
+    assert.equal(answered, 0, 'the host is still to answer');
+    if (first === 'typed') { await box(page).press('End'); await page.keyboard.type(', and on'); }
+    const [won, lost] = first === 'mine' ? ['from the other device', 'left on this device'] : [first === 'typed' ? 'left on this device, and on' : 'left on this device', 'from the other device'];
+    await other(page).getByText(lost, { exact: true }).waitFor({ timeout: 12_000 });
+    await inBox(page, won, 'the one that wins');
+    await until(async () => (await draft()) === won, 12_000, 'the host has what is in the box');
+    assert.deepEqual(saved.filter((x) => x.startsWith('before')), [], 'nothing saved over a draft not read yet');
+    await page.waitForTimeout(1500);
+    assert.equal(await box(page).inputValue(), won, 'and it stays');
+    assert.equal(await other(page).count(), 1);
+  });
+}
+
+test("another device's draft that arrives while you type isn't written over unseen", { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  await leave('left on the iPhone');
+  // Its first read is slow, and you're quicker.
+  await ctx.route('**/api/sessions/*/draft', async (r) => { if (r.request().method() === 'GET') await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+  const page = await visit(ctx);
+  await box(page).click();
+  await page.keyboard.type('typed at once');
+  await other(page).getByText('left on the iPhone').waitFor({ timeout: 8000 });
+  assert.equal(await box(page).inputValue(), 'typed at once');
+  await until(async () => (await draft()) === 'typed at once', 8000, 'yours saved');
+});
+
+test('two tabs: one never takes what the other is writing, nor brings back what it sent; a closed one leaves its words', { skip, timeout: 90_000 }, async () => {
+  const ctx = await fresh();
+  const back = await away(ctx);
+  const one = await visit(ctx);
+  await box(one).fill('only in the first tab');
+  const two = await visit(ctx);
+  await two.waitForTimeout(800);
+  assert.equal(await box(two).inputValue(), '', 'the first tab has it');
+  await one.close();
+  // Looked for each time the tab is in front again.
+  await until(async () => {
+    await two.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    return (await box(two).inputValue()) === 'only in the first tab';
+  }, 8000, 'left by the closed tab');
+  await back();
+  await two.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(async () => (await draft()) === 'only in the first tab', 10_000, 'saved');
+  const three = await visit(ctx);
+  await inBox(three, 'only in the first tab', 'a new tab has the draft');
+  await box(three).press('Enter');
+  await until(async () => (await hostHas('only in the first tab')) === 1, 15_000, 'sent from there');
+  await until(async () => (await draft()) === '', 5000, 'the draft cleared');
+  await two.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await inBox(two, '', 'the other follows');
+  await two.reload();
+  await box(two).waitFor();
+  await two.waitForTimeout(1500);
+  assert.equal(await box(two).inputValue(), '');
+  assert.equal(await draft(), '');
+});
+
+test("a file still uploading can't be kept: the words come back, and it says which file to attach again", { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  await ctx.route('**/api/upload*', () => {/* never done */});
+  let page = await visit(ctx);
+  await box(page).fill('look at this ');
+  await page.locator('.composer input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('png') });
+  await page.locator('.composer-file').waitFor();
+  await gone(page);
+  page = await visit(ctx);
+  await page.locator('.toast-text', { hasText: "photo.png wasn't uploaded. Attach it again." }).waitFor({ timeout: 8000 });
+  await until(async () => (await box(page).inputValue()).trim() === 'look at this', 5000, 'the words, without its chip');
+});

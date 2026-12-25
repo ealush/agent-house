@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { bring } from './askGuard.ts';
-import { ApiError, CLIENT_ID, deviceName, type Draft, type HostApi } from './api.ts';
+import { ApiError, CLIENT_ID, deviceName, hostApi, type Draft, type HostApi } from './api.ts';
 import { SENDER_UNKNOWN } from './messageFrom.ts';
 import type { DraftPart } from './snippets.ts';
+import { landed, takeBack } from './outbox.ts';
+import { dropWords, holds, keepOther, keepWords, onCleared, onClosed, takeOver, wordsOf, type Words } from './words.ts';
 
 /**
  * Whose words the box was given, when they aren't this device's own: said by the host, never by who
@@ -20,7 +22,58 @@ const synced = new Map<string, string>();
 
 const SAVE_AFTER_MS = 700;
 
-type Save = { client: HostApi; target: string; text: string; parts?: DraftPart[] };
+type Save = { client: HostApi; target: string; text: string; parts?: DraftPart[]; /** When it was written. */ at: number; /** Kept from another page load, or not taken the first time: it may have gone somewhere since. */ again?: boolean };
+
+/**
+ * Sessions whose draft on the host this page has read, or written, since it last couldn't reach it. For
+ * any other, the host's is read before it's written over: another device may have left words there.
+ */
+const looked = new Set<string>();
+/** The windows whose drafts are this one's: itself, and those that closed and left it theirs. */
+const ours = new Set([CLIENT_ID]);
+/** Words a closed window left, not in their box yet. */
+const left = new Set<Words>();
+const isLeft = (base: string, target: string) => {
+  const w = wordsOf('draft', base, target);
+  return !!w && left.has(w);
+};
+/** The boxes on the page, by session. */
+type OpenBox = { text: () => string; writing: () => boolean; show: (text: string, parts?: DraftPart[], from?: string | null) => void; bring: () => void };
+const open = new Map<string, OpenBox>();
+/** The host's words that won while their box was closed: in it when it opens. */
+const theirs = new Map<string, Draft>();
+/** Sessions written to on this page since the host's copy last filled their box. */
+const typed = new Set<string>();
+/** This device lets go of a draft, unless it was typed on since. */
+const letGo = (base: string, target: string, text: string) => wordsOf('draft', base, target)?.text === text && dropWords('draft', base, target);
+
+/**
+ * Both this device and the host may have words for a box: whose are in it, and whose are kept beside it.
+ * Never swapped under your hands: with the caret in it, what you're writing stays; else the newer. Nothing is kept twice: words the other has all of just go. Pure.
+ */
+export function meet(mine: { text: string; at: number }, d: Pick<Draft, 'text' | 'at'> | null, o: { known: string; typing: boolean }): { box: 'mine' | 'host' | 'same'; other?: 'mine' | 'host' } {
+  if (!d || d.text === o.known) return { box: 'mine' };
+  if (d.text === mine.text) return { box: 'same' };
+  const box = o.typing || (mine.text.trim() && mine.at >= d.at) ? 'mine' : 'host';
+  const [won, lost] = box === 'mine' ? [mine.text, d.text] : [d.text, mine.text];
+  return holds(won, lost) ? { box } : { box, other: box === 'mine' ? 'host' : 'mine' };
+}
+
+/** `meet`, done: what lost is beside the box, what won is in it. 'mine' is still to be saved. */
+function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'target'>, d: Draft | null): 'mine' | 'host' | 'same' {
+  theirs.delete(target);
+  const box = open.get(target);
+  // An earlier copy of these same words, saved by the window that wrote them.
+  const known = d && ours.has(d.client) ? d.text : (synced.get(target) ?? '');
+  const v = meet(mine, d, { known, typing: typed.has(target) && !!box?.writing() });
+  const at = { kind: 'draft' as const, base: client.base, uid: target };
+  if (v.other === 'host') keepOther({ ...at, text: d!.text, parts: d!.parts, at: d!.at, from: d!.device });
+  if (v.other === 'mine') keepOther({ ...at, text: mine.text, parts: mine.parts, at: mine.at });
+  synced.set(target, d?.text ?? '');
+  if (v.box !== 'mine') letGo(client.base, target, mine.text);
+  if (v.box === 'host') box ? box.show(d!.text, d!.parts, d!.device) : theirs.set(target, d!);
+  return v.box;
+}
 
 /**
  * Per session: the newest text to save that the host hasn't confirmed yet. Until it has, the
@@ -42,9 +95,30 @@ function save(next: Save) {
     try {
       for (let s = unsaved.get(next.target); s; s = unsaved.get(next.target)) {
         try {
+          if (!looked.has(s.target)) {
+            const d = await s.client.draft(s.target);
+            looked.add(s.target);
+            // Typed on meanwhile: the newest is what meets it.
+            const now = unsaved.get(s.target) ?? s;
+            const sent = !d && now.again && !!now.text.trim() && !!(await landed(s.client, s.target, now, 1));
+            if (sent) {
+              // Its save arrived after all, and another device or tab sent it from there.
+              synced.set(s.target, '');
+              letGo(s.client.base, s.target, now.text);
+              const box = open.get(s.target);
+              if (box?.text() === now.text) box.show('');
+            }
+            if (sent || settle(s.client, s.target, now, d) !== 'mine') {
+              if (unsaved.get(s.target) === now) unsaved.delete(s.target);
+              continue;
+            }
+            if (now !== s) continue;
+          }
           await s.client.saveDraft(s.target, s.text, s.parts);
         } catch (e) {
-          // The host refused it (gone, too long): trying again won't change that. The box keeps it.
+          looked.delete(s.target);
+          s.again = true;
+          // The host refused it (gone, too long): trying again won't change that. The box keeps it, and this device.
           if (e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429) {
             if (unsaved.get(s.target) === s) unsaved.delete(s.target);
             continue;
@@ -57,11 +131,32 @@ function save(next: Save) {
         retries.delete(s.target);
         synced.set(s.target, s.text);
         if (unsaved.get(s.target) === s) unsaved.delete(s.target);
+        letGo(s.client.base, s.target, s.text);
       }
     } finally {
       saving.delete(next.target);
     }
   })();
+}
+
+/** Two copies of one draft, changed on two devices: they begin alike, or one has all of the other. Pure. */
+export function related(a: string, b: string): boolean {
+  if (holds(a, b) || holds(b, a)) return true;
+  let n = 0;
+  while (n < a.length && a[n] === b[n]) n++;
+  return n >= Math.min(12, Math.min(a.length, b.length) / 2);
+}
+
+/**
+ * Words for a session's box, from somewhere else (a message that couldn't go): kept here and on the host,
+ * and in the box as it opens. False where the box is open: it takes them itself.
+ */
+export function leaveDraft(client: HostApi, target: string, text: string, parts?: DraftPart[]): boolean {
+  if (open.has(target)) return false;
+  const w = keepWords({ kind: 'draft', base: client.base, uid: target, text, parts, over: synced.get(target) ?? '' });
+  left.add(w);
+  save({ client, target, text, parts, at: w.at });
+  return true;
 }
 
 /** Tries the failed saves again: one session's, or every one. */
@@ -70,6 +165,38 @@ function retrySaves(target?: string) {
 }
 
 if (typeof window !== 'undefined') window.addEventListener('online', () => retrySaves());
+// Signed out: nothing of it is saved later, by whoever signs in next.
+onCleared(() => {
+  unsaved.clear();
+  synced.clear();
+  looked.clear();
+  left.clear();
+  typed.clear();
+  theirs.clear();
+});
+
+/**
+ * What closed windows left on this device (words.ts), back where it was: a draft in its box and on the host,
+ * its session open or not; a message that was on its way, looked for (outbox.ts). From the page's start, and
+ * each time it's in front again: a tab may have closed meanwhile.
+ */
+export async function bringBack() {
+  const got = await takeOver();
+  for (const w of got) if (w.kind === 'send') takeBack(w, (draft) => got.push(draft), !open.has(w.uid));
+  for (const w of got) {
+    if (w.kind !== 'draft') continue;
+    ours.add(w.by);
+    left.add(w);
+    synced.set(w.uid, w.over ?? '');
+    looked.delete(w.uid);
+    const box = open.get(w.uid);
+    if (box) box.bring();
+    else save({ client: hostApi(w.base), target: w.uid, text: w.text, parts: w.parts, at: w.at, again: true });
+  }
+}
+
+// One in the background looks when it's in front again: the window you're in comes first.
+onClosed(() => void (document.visibilityState === 'visible' && bringBack()));
 
 /**
  * Boxes the page put in focus itself (a session opening on a desktop), not the person: a draft
@@ -112,8 +239,12 @@ export async function settleDrafts(ms = 5000): Promise<boolean> {
  * in it) or once you've typed, tapped or pressed a key in it since it was asked for. Landing
  * between a selection and the typing that replaces it, it took the selection away, and the words
  * went on after it ("Held:Cancelled:").
+ *
+ * Every change is on this device first, in the step that made it (words.ts), and until the host has it.
+ * `lost`: the files named in the text that aren't uploaded: gone with the page, so said when it comes back.
+ * `on`: the machine the session runs on.
  */
-export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>) {
+export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[], lost?: string[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>, lost?: string[], on?: string) {
   const [from, setFrom] = useState<string | null>(null);
   // Each key, tap, word or selection in the box: a pull asked for before one of them doesn't land.
   const acts = useRef(0);
@@ -145,6 +276,10 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
   // A box's chips go with its text (they're in it too, first), for a host that keeps them.
   const partsRef = useRef(parts);
   partsRef.current = parts;
+  const put = useRef(setText);
+  put.current = setText;
+  /** Words from a closed window put in the box: until they're drawn, and whose time they keep. */
+  const brought = useRef<{ before: string; text: string; at: number; acts: number } | null>(null);
 
   const flush = () => {
     const p = pending.current;
@@ -157,6 +292,45 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     return () => void flushes.delete(flush);
   }, []);
 
+  // The box, for words that come for it: from a closed window, or the host's where they win.
+  useEffect(() => {
+    const box: OpenBox = {
+      text: () => textRef.current,
+      writing: inBox,
+      show: (t, p, device) => {
+        pending.current = null;
+        brought.current = null;
+        typed.delete(target);
+        put.current(t, p);
+        setFrom(device && device !== deviceName() ? device : null);
+      },
+      bring: () => {
+        const d = theirs.get(target);
+        if (d) {
+          theirs.delete(target);
+          return box.show(d.text, d.parts, d.device);
+        }
+        const w = wordsOf('draft', client.base, target);
+        if (!w || !left.delete(w)) return;
+        const here = textRef.current;
+        if (here !== w.text) {
+          const b = { before: here, text: w.text, at: w.at, acts: acts.current };
+          brought.current = b;
+          put.current(w.text, w.parts, w.lost);
+          // Nothing to draw after all (only a file that's gone was in it).
+          setTimeout(() => brought.current === b && (brought.current = null), 1000);
+        }
+        save({ client, target, text: w.text, parts: w.parts, at: w.at, again: true });
+      },
+    };
+    open.set(target, box);
+    // Once the box has taken what this page remembers of the session (Composer), which would write over it.
+    queueMicrotask(() => open.get(target) === box && box.bring());
+    return () => {
+      if (open.get(target) === box) open.delete(target);
+    };
+  }, [client, target]);
+
   // Pull: on open, and whenever this device comes back to the foreground.
   useEffect(() => {
     let live = true;
@@ -166,14 +340,28 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
       return client
         .draft(target)
         .then((d) => {
-          if (!live || pending.current || unsaved.has(target)) return;
-          if (acts.current !== since || inBox()) return;
+          // A save under way looks for itself.
+          if (!live || brought.current || isLeft(client.base, target) || theirs.has(target) || saving.has(target)) return;
           const here = textRef.current;
-          if (here !== (synced.get(target) ?? '')) return;
+          if (pending.current || unsaved.has(target) || here !== (synced.get(target) ?? '')) {
+            looked.add(target);
+            const mine = { text: here, parts: partsRef.current, at: wordsOf('draft', client.base, target)?.at ?? Date.now() };
+            if (settle(client, target, mine, d) !== 'mine') {
+              pending.current = null;
+              unsaved.delete(target);
+            }
+            return;
+          }
+          // You're in the box: the host's words don't land in it. They're read again before yours go over them.
+          if (acts.current !== since || inBox()) return void (d && !ours.has(d.client) && d.text !== here ? looked.delete(target) : looked.add(target));
+          looked.add(target);
           // No draft there means it was sent or cleared elsewhere: an untouched box follows.
           const there = !d ? '' : d.client === CLIENT_ID ? null : d.text;
           if (there === null || there === here) return;
+          // Written over from another device by something else altogether: yours is kept beside it.
+          if (there && typed.has(target) && !related(here, there)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current });
           synced.set(target, there);
+          typed.delete(target);
           setText(there, d?.parts);
           setFrom(d ? draftLine(d) : null);
         })
@@ -196,19 +384,44 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     };
   }, [client, target]);
 
-  // Push: shortly after typing stops.
+  // Push: on this device at once, to the host shortly after typing stops.
   useEffect(() => {
+    // A closed window's words are about to be in it (`bring`): it isn't empty because you emptied it.
+    if (isLeft(client.base, target) || theirs.has(target)) return;
+    const b = brought.current;
+    if (b) {
+      // Not drawn yet: what's in the box is still what was there before.
+      if (text === b.before) return;
+      brought.current = null;
+      if (text === b.text) return; // its save is on its way (`bring`)
+    }
+    const known = synced.get(target) ?? '';
     // Typed back to what the host has, over a save it never took: that one must not land later.
-    if (text === (synced.get(target) ?? '') && !pending.current && !unsaved.has(target)) return;
-    if (text !== (synced.get(target) ?? '')) setFrom(null);
-    pending.current = { client, target, text, parts: partsRef.current };
+    if (text === known && !pending.current && !unsaved.has(target)) return dropWords('draft', client.base, target);
+    if (text !== known) setFrom(null);
+    // As the box writes what was brought (its chips, its files), it's as old as it was, and not typed.
+    const asLeft = !!b && acts.current === b.acts;
+    if (!asLeft) typed.add(target);
+    const at = asLeft ? b.at : Date.now();
+    pending.current = { client, target, text, parts: partsRef.current, at };
+    keep(text, at, known);
     const t = setTimeout(flush, SAVE_AFTER_MS);
     return () => clearTimeout(t);
   }, [client, target, text]);
 
+  /** On this device, until the host has it. Nothing in the box over nothing on the host is nothing to keep. */
+  function keep(text: string, at: number, over: string) {
+    if (text || over) keepWords({ kind: 'draft', base: client.base, uid: target, text, at, over, parts: partsRef.current, ...(lost?.length ? { lost } : {}), ...(on ? { on } : {}) });
+    else dropWords('draft', client.base, target);
+  }
+
   /** Sent or cleared: tell the host now, not after the debounce (after any save still under way). */
   const saveNow = (next: string) => {
-    pending.current = { client, target, text: next };
+    const at = Date.now();
+    brought.current = null;
+    typed.delete(target);
+    keep(next, at, synced.get(target) ?? '');
+    pending.current = { client, target, text: next, at };
     flush();
   };
 

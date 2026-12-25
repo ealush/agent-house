@@ -231,6 +231,17 @@ encrypted with a key the server derives from that device's sign-in (`cacheSecret
 stored. Signing out deletes the cache; a revoked or expired sign-in leaves only
 ciphertext nobody can read, and the next sign-in clears it.
 
+What you've written and the host doesn't have yet (drafts, a message on its way) is in the browser's
+`localStorage` (`ah.words.*`), as notes are, and **not encrypted**: it has to be there in the step
+that wrote it, and still be there if the sign-in runs out first. ah removes it as soon as the host has it.
+"Lock now" hands it to the host if it can, then removes it, asking first about what the host doesn't
+have; a sign-in revoked from elsewhere, or expired, leaves it on that device.
+
+**Removed means ah no longer has it, not that it's wiped from the disk.** A browser may keep what a page
+stored and deleted readable in its own files for a while (measured in Chromium), out of ah's reach:
+whoever can read this device's disk may find it there. Encrypt the disk of a device you may lose, or
+write in a private window, whose storage the browser drops when it closes.
+
 ## Hardening checklist
 
 - Limit who can reach the host in your Tailscale policy (admin console → Access controls). Port 443 is

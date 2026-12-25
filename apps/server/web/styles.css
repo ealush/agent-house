@@ -6548,7 +6548,7 @@ ul.queue-items {
     padding: 6px;
   }
 
-  :root .composer:not([data-grown], .composer-like, :has(.composer-files, .composer-snippets, .composer-from)) {
+  :root .composer:not([data-grown], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft)) {
     border-radius: var(--radius-full);
   }
 }

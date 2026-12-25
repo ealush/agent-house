@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { HistoryItem, HostApi, Win } from './api.ts';
 import { age, look, shortModel } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
@@ -12,6 +12,9 @@ import { interruptedLine, wasWord } from './InterruptedCard.tsx';
 import { useReviewFor } from './reviewContext.ts';
 import { machineNote } from './machines.ts';
 import { useClientOf } from './useMachine.ts';
+import { HostFeaturesContext } from './ModelPicker.tsx';
+import { dropFailed, failedSends, sendId } from './outbox.ts';
+import { dropWords, keepWords, onWords, wordsVersion } from './words.ts';
 
 type Props = {
   item: HistoryItem;
@@ -49,7 +52,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const client = useClientOf(hub, item);
-  const draftSync = useDraftSync(hub, item.ref, text, setText, undefined, box);
+  const draftSync = useDraftSync(hub, item.ref, text, setText, undefined, box, undefined, item.runsOn?.id);
   const agent = item.harness === 'shell' ? null : item.harness;
   const name = look(agent).name;
   const Surface = feed ? surfaceFor('gui') : null;
@@ -60,6 +63,34 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
     if (!narrow) offerFocus(box.current, { preventScroll: true });
   }, [item.ref]);
 
+  // Sent as the page closed, and nowhere on the host: in the box again, under the id it had.
+  const again = useRef<{ id: string; text: string } | null>(null);
+  const beside = useSyncExternalStore(onWords, wordsVersion);
+  useEffect(() => {
+    const back = failedSends(hub.base, item.ref)[0];
+    if (!back || (text.trim() && text !== back.text)) return;
+    again.current = { id: back.id, text: back.text };
+    setText(back.text);
+    dropFailed(back);
+  }, [beside, item.ref]);
+  const named = (useContext(HostFeaturesContext)(item.host)?.sendId ?? 0) > 0;
+  /** The message, on this device until the host has it; its draft let go with it, and back if it's refused. */
+  async function deliver(msg: string) {
+    const id = again.current?.text === msg ? again.current.id : sendId();
+    keepWords({ kind: 'send', base: hub.base, uid: item.ref, id, text: msg, named, ...(item.runsOn ? { on: item.runsOn.id } : {}) });
+    draftSync.saveNow('');
+    try {
+      await client.send(item.ref, msg, true, named ? id : undefined);
+      setText('');
+    } catch (e) {
+      again.current = { id, text: msg };
+      draftSync.saveNow(msg);
+      throw e;
+    } finally {
+      dropWords('send', hub.base, item.ref, id);
+    }
+  }
+
   async function go() {
     if (busy || to) return;
     setBusy(true);
@@ -68,18 +99,12 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
       if (item.interrupted) {
         // Restored first (server/interruptions): told where it stopped, then your message after.
         await onResume();
-        if (msg) {
-          await client.send(item.ref, msg, true);
-          setText('');
-          draftSync.saveNow('');
-        }
+        if (msg) await deliver(msg);
         return;
       }
       if (msg) {
         // The send path resumes a dead session first, then delivers.
-        await client.send(item.ref, msg, true);
-        setText('');
-        draftSync.saveNow('');
+        await deliver(msg);
       }
       await onResume();
     } catch (e) {

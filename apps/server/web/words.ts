@@ -1,0 +1,238 @@
+// What you've written, on this device until the host has it (CON-4): a box's words from the key that wrote
+// them, a message from the press that sent it. One record a box and window in localStorage, written in the
+// same step as the key: a page thrown away a moment later (a phone's memory, a crash, a reload) loses nothing.
+//
+// A record is let go only when the host has its words, or you empty or dismiss them, sign out, or remove its
+// machine; or nobody touched it for 30 days.
+//
+// Each window keeps its own. One that closed leaves them to the next window that looks (`takeOver`); an open
+// one's are never taken: it holds a lock by its name for as long as it lives, however it ends.
+// Storage full, or refused: they're in memory, as they always were, and that's said once (`onFull`).
+//
+// No React in here: web/useDraftSync.ts and web/outbox.ts say what's done with them.
+import { CLIENT_ID } from './api.ts';
+import type { DraftPart } from './snippets.ts';
+
+/** `draft`: a message box's. `send`: a message on its way, or that couldn't go. The other boxes name their own. */
+export type WordsKind = 'draft' | 'send' | 'new' | 'side' | 'handoff' | 'comment' | 'review' | 'answer';
+export type Words = {
+  kind: WordsKind;
+  /** The host's address on this page (`HostApi.base`), and the box there: a session, a layer, a question. */
+  base: string;
+  uid: string;
+  /** Which, where a box has more than one: a message's id. */
+  id: string;
+  text: string;
+  at: number;
+  /** The window that keeps it (`WINDOW`). */
+  page: string;
+  /** The window that wrote it: a draft the host has from that one is an earlier copy of this. */
+  by: string;
+  /** Its chips; the host's text it was written over; the files it named that weren't uploaded yet. */
+  parts?: DraftPart[];
+  over?: string;
+  lost?: string[];
+  /** Written elsewhere, on this device. */
+  from?: string;
+  /** The machine its session runs on. */
+  on?: string;
+  /** Not in the box: the words that lost to what is (`othersOf`). */
+  other?: boolean;
+  /** A message: it couldn't go; and its host knows it by its id, so sent again it's never typed twice. */
+  failed?: boolean;
+  named?: boolean;
+  /** It may have arrived, on a host that couldn't tell a second one from the first. */
+  maybe?: boolean;
+  /** What else a box keeps with its words. */
+  data?: unknown;
+};
+type Box = Pick<Words, 'kind' | 'base' | 'uid'> & { id?: string };
+
+const PRE = 'ah.words.';
+const HOLDS = 'ah-page-';
+const KEEP_MS = 30 * 86400_000;
+/** This window, for as long as it's loaded: the name the host has its drafts under, too. */
+export const WINDOW = CLIENT_ID;
+
+/** This window's records, by where each is stored. What's here is what counts; storage follows it. */
+const mine = new Map<string, Words>();
+const listeners = new Set<() => void>();
+let version = 0;
+/** The words beside a box, or a message, changed. (A box's own words change with every key: nobody is told.) */
+function tell() {
+  version++;
+  for (const fn of listeners) fn();
+}
+export const onWords = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
+export const wordsVersion = () => version;
+
+const locks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
+void locks()?.request(HOLDS + WINDOW, () => new Promise(() => {}))?.catch?.(() => {});
+
+let full = false;
+const told = new Set<() => void>();
+/** Told once when this browser doesn't take what's written here: until the host has it, it's only on the page. */
+export function onFull(fn: () => void) {
+  told.add(fn);
+  if (full) fn();
+  return () => void told.delete(fn);
+}
+function write(key: string, w: Words) {
+  mine.set(key, w);
+  try {
+    localStorage.setItem(key, JSON.stringify(w));
+  } catch {
+    if (full || !w.text.trim()) return;
+    full = true;
+    for (const fn of told) fn();
+  }
+}
+function erase(key: string) {
+  mine.delete(key);
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+const same = (w: Words, b: Box) => w.kind === b.kind && w.uid === b.uid && w.base === b.base && w.id === (b.id ?? '');
+const keyOf = (b: Box) => [...mine].find(([, w]) => !w.other && same(w, b))?.[0];
+const newKey = () => `${PRE}${Math.random().toString(36).slice(2, 12)}`;
+
+/** A box's words as they are now, over what it had. */
+export function keepWords(w: Box & Partial<Omit<Words, 'page'>> & { text: string }): Words {
+  const kept = { id: '', at: Date.now(), by: WINDOW, ...w, page: WINDOW } as Words;
+  write(keyOf(w) ?? newKey(), kept);
+  if (w.kind === 'send') tell();
+  return kept;
+}
+export function dropWords(kind: WordsKind, base: string, uid: string, id = '') {
+  const key = keyOf({ kind, base, uid, id });
+  if (!key) return;
+  erase(key);
+  if (kind === 'send') tell();
+}
+export function wordsOf(kind: WordsKind, base: string, uid: string, id = ''): Words | undefined {
+  const key = keyOf({ kind, base, uid, id });
+  return key ? mine.get(key) : undefined;
+}
+/** Every message kept for a session, the oldest first. */
+export const sendsOf = (base: string, uid: string) => [...mine.values()].filter((w) => w.kind === 'send' && w.base === base && w.uid === uid).sort((a, b) => a.at - b.at);
+
+/** Whether `a` has all of `b`: nothing is lost with `b`. */
+export const holds = (a: string, b: string) => a.includes(b.trim());
+
+/** Words that aren't in their box, kept beside it. The same twice is once. */
+export function keepOther(w: Box & Partial<Words> & { text: string }) {
+  if (!w.text.trim() || othersOf(w.kind, w.base, w.uid).some((o) => o.text === w.text)) return;
+  write(newKey(), { id: '', at: Date.now(), by: WINDOW, ...w, other: true, page: WINDOW } as Words);
+  tell();
+}
+/** The words beside a box, the newest first. */
+export const othersOf = (kind: WordsKind, base: string, uid: string) => [...mine.values()].filter((w) => w.other && w.kind === kind && w.base === base && w.uid === uid).sort((a, b) => b.at - a.at);
+export function dropOther(w: Words) {
+  for (const [key, o] of mine) if (o === w) erase(key);
+  tell();
+}
+
+/** The windows open now, or null where the browser can't say (no Web Locks: a page without https). */
+async function open(): Promise<Set<string> | null> {
+  const q = await locks()?.query().catch(() => null);
+  // A shared one is a window waiting for that one to close (`waitFor`).
+  return q ? new Set([...(q.held ?? []), ...(q.pending ?? [])].flatMap((l) => (l.mode !== 'shared' && l.name?.startsWith(HOLDS) ? [l.name.slice(HOLDS.length)] : []))) : null;
+}
+
+const waiting = new Set<string>();
+const closed = new Set<() => void>();
+/** Told when an open window that had words closes: they're anyone's then (`takeOver`). */
+export const onClosed = (fn: () => void) => (closed.add(fn), () => void closed.delete(fn));
+/**
+ * The browser gives this window that one's lock once it's gone, which may be a moment after the page
+ * that replaces it has loaded (a crash): looking once, as it starts, isn't enough.
+ */
+function waitFor(page: string) {
+  if (waiting.has(page)) return;
+  waiting.add(page);
+  const over = () => void waiting.delete(page);
+  void locks()?.request(HOLDS + page, { mode: 'shared' }, over)?.then(() => { for (const fn of closed) fn(); }, over);
+}
+
+/** Boxes with a line over them for words that aren't in them (OtherWords). */
+const HAS_LINE = new Set<WordsKind>(['draft', 'new']);
+
+/**
+ * The words closed windows left, this window's from here on: once, whichever window asks first. What's being
+ * written here stays in its box; of two closed windows' for one box, the newer is in it. The other is beside
+ * it, or where a box has no place for a second, left as it is for a page that opens later. Returns those now
+ * in their boxes, and the messages.
+ */
+export async function takeOver(): Promise<Words[]> {
+  const take = async () => {
+    const alive = await open();
+    const got: Words[] = [];
+    let keys: string[] = [];
+    try {
+      keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k?.startsWith(PRE));
+    } catch {}
+    for (const key of keys) {
+      let w: Words | null = null;
+      try {
+        w = JSON.parse(localStorage.getItem(key) ?? 'null') as Words | null;
+      } catch {}
+      if (!w || typeof w.text !== 'string' || Date.now() - w.at > KEEP_MS) {
+        if (!mine.has(key)) erase(key);
+        continue;
+      }
+      // Who can't say who's open leaves a window's words a minute after their last key.
+      if (w.page === WINDOW) continue;
+      if (alive ? alive.has(w.page) : Date.now() - w.at < 60_000) {
+        if (alive) waitFor(w.page);
+        continue;
+      }
+      const taken = { ...w, page: WINDOW };
+      const at = w.other || w.kind === 'send' ? undefined : keyOf(w);
+      const here = at && mine.get(at);
+      if (here) {
+        const [newer, older] = here.text.trim() && (!got.includes(here) || here.at >= w.at) ? [here, taken] : [taken, here];
+        if (!HAS_LINE.has(w.kind) && older.text.trim() && !holds(newer.text, older.text)) continue;
+        erase(key);
+        write(at, newer);
+        if (!holds(newer.text, older.text)) keepOther(older);
+        if (newer === taken && !got.includes(taken)) got.push(taken);
+        const lost = got.indexOf(older);
+        if (lost >= 0) got.splice(lost, 1);
+      } else {
+        write(key, taken);
+        if (!w.other) got.push(taken);
+      }
+    }
+    if (keys.length) tell();
+    return got;
+  };
+  return (await locks()?.request('ah-words', take)) ?? take();
+}
+
+/** How many boxes and messages have words here, any window's: what signing out would delete. */
+export function keptCount(): number {
+  const kept = new Map<string, Words>();
+  try {
+    for (const key of Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!)) if (key?.startsWith(PRE)) kept.set(key, JSON.parse(localStorage.getItem(key) ?? 'null') as Words);
+  } catch {}
+  for (const [key, w] of mine) kept.set(key, w);
+  return [...kept.values()].filter((w) => w?.text?.trim()).length;
+}
+
+const cleared = new Set<() => void>();
+/** Told when every word here is cleared (signing out): what a box has in memory goes too. */
+export const onCleared = (fn: () => void) => (cleared.add(fn), () => void cleared.delete(fn));
+
+/** Signing out (all), or a machine removed (its own): every window's. */
+export function clearWords(which?: (w: Words) => boolean) {
+  for (const [key, w] of [...mine]) if (!which || which(w)) erase(key);
+  try {
+    for (const key of Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!)) {
+      if (!key?.startsWith(PRE)) continue;
+      if (!which || which(JSON.parse(localStorage.getItem(key) ?? '{}') as Words)) localStorage.removeItem(key);
+    }
+  } catch {}
+  if (!which) for (const fn of cleared) fn();
+  tell();
+}
