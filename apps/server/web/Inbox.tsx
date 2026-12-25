@@ -10,6 +10,7 @@ import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { landing, mayAnswer, useSettling, useMayAnswer } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
+import { useStay } from './stay.ts';
 import { useStill } from './still.ts';
 import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
@@ -287,6 +288,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const steady = useSteadyOrder(asks);
   const openAsks = useOpenNeeds(steady);
   const flip = useFlip<HTMLDivElement>(order);
+  useStay(flip, '.need-open');
   const follow = useFocusFollows(flip, order);
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
@@ -716,6 +718,9 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
   );
 }
 
+/** Which request it is, and which part of it, for what goes by that (stay.ts). */
+const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
+
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
 function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
@@ -733,6 +738,7 @@ function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: strin
       className="need-open"
       ref={box}
       data-need={id}
+      data-asks={asksOf(asks)}
       inert={held || undefined}
       onFocusCapture={() => void (landed.current = landing())}
       onKeyDownCapture={used}

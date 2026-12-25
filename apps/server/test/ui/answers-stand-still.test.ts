@@ -315,6 +315,36 @@ for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', 
   });
 }
 
+for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', INBOX], ['a session', SESSION]] as const) {
+  for (const [what, from, to, line] of movers) test(`${phone ? 'phone' : 'desktop'}, ${where}, ${what}: the answers stay put, in every frame`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors, go } = await open(phone, where === 'a session', from);
+    if (line) await page.locator('.need-line', { hasText: line }).click();
+    await touched(page, phone);
+    await rest(page);
+    const before = await answers(page);
+    assert.ok(before.length >= 3, 'there are answers');
+    await page.evaluate(() => {
+      const t = window as unknown as { far: number };
+      const all = () => new Map([...document.querySelectorAll<HTMLElement>('.ask-option')].map((b) => [`${b.closest('[data-need]')?.getAttribute('data-need')} ${b.innerText.replace(/again for.*/s, '')}`, b.getBoundingClientRect().y]));
+      const first = all();
+      t.far = 0;
+      const look = () => {
+        for (const [k, y] of all()) if (first.has(k) && first.get(k)! < innerHeight) t.far = Math.max(t.far, Math.abs(y - first.get(k)!));
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    go(to);
+    await change(page, to);
+    await page.waitForTimeout(900);
+    const far = await page.evaluate(() => (window as unknown as { far: number }).far);
+    if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/${phone ? 'phone' : 'desktop'}-${where}-${what}.png`.replaceAll(' ', '-') });
+    assert.ok(far <= 2, `moved by ${far} px`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
 const until = async (is: () => boolean, why: string) => {
   for (const end = Date.now() + 5000; !is(); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, why);
 };
@@ -322,6 +352,8 @@ const until = async (is: () => boolean, why: string) => {
 const push = (page: Page, height: number) => page.evaluate(async (height) => {
   const at = document.querySelector('.inbox-lists')!;
   const over = document.querySelector<HTMLElement>('.over') ?? Object.assign(document.createElement('div'), { className: 'over' });
+  // As if by your own hand, or it would be taken back (web/stay.ts).
+  dispatchEvent(new WheelEvent('wheel'));
   over.style.height = `${height}px`;
   if (!over.isConnected) at.before(over);
   await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
@@ -343,7 +375,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what do
     ['it never stops moving, a little', async (page) => {
       const [x, y] = await middle(page, 2);
       await push(page, 0);
-      await page.evaluate(() => void setInterval(() => { const o = document.querySelector<HTMLElement>('.over')!; o.style.height = o.style.height === '0px' ? '8px' : '0px'; }, 60));
+      await page.evaluate(() => void setInterval(() => { dispatchEvent(new WheelEvent('wheel')); const o = document.querySelector<HTMLElement>('.over')!; o.style.height = o.style.height === '0px' ? '8px' : '0px'; }, 60));
       await page.waitForTimeout(1200);
       await press(page, x, y);
       return ['bbe90020 3'];
@@ -463,6 +495,18 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}, a sessi
   await ctx.close();
 });
 
+// Held in place, but not where the first unfinished drawing of the page had it: a session just opened has its request at the end.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a session just opened has its request right over the message box`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open(phone, true, {});
+  await page.waitForTimeout(1000);
+  const gap = await page.evaluate(() => document.querySelector('.composer')!.getBoundingClientRect().y - document.querySelector('.gui .approval')!.getBoundingClientRect().bottom);
+  assert.ok(gap >= 0 && gap < 60, `${Math.round(gap)} px between them`);
+  assert.equal(await page.evaluate(() => document.querySelectorAll('[data-stay-last]').length), 0, 'no empty room under it');
+  await ctx.close();
+});
+
+/** What moves the answers does move them, as it still does while you scroll or type: else they'd be held where they are (web/stay.ts). */
+const letMove = (page: Page) => page.evaluate(() => void setInterval(() => dispatchEvent(new WheelEvent('wheel')), 50));
 /** The answer at a point: 1, 2 or 3, or 0. */
 const AT = `(x, y) => { const b = document.elementFromPoint(x, y)?.closest('.ask-option'); return b ? (/don't ask/.test(b.innerText) ? 2 : /No,/.test(b.innerText) ? 3 : 1) : 0; }`;
 for (const phone of [true, false]) {
@@ -471,6 +515,7 @@ for (const phone of [true, false]) {
     for (let tries = 0; ; tries++) {
       const { ctx, page, sent } = await open(phone, false, {});
       await touched(page, phone);
+      await letMove(page);
       await rest(page);
       const two = (await answers(page)).find((a) => a.says.endsWith(' 2'))!;
       const [x, y] = [two.x + 60, two.y + two.h / 2];
@@ -591,6 +636,7 @@ for (const phone of [true, false]) for (const [what, act] of [
   const start = async () => {
     const on = await open(phone, true, {});
     await touched(on.page, phone);
+    await letMove(on.page);
     await rest(on.page);
     return on;
   };
@@ -631,6 +677,7 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
       const on = await open(phone, true, from);
       await touched(on.page, phone);
       await on.page.getByRole('textbox', { name: 'Message', exact: true }).focus();
+      await letMove(on.page);
       await rest(on.page);
       return on;
     };
@@ -661,11 +708,13 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
       const t = await page.evaluate(() => ({ ...(window as unknown as Times) }));
       if (process.env.AH_UI_SAYS) console.log(`WRITE ${what}: ${p.was} → ${p.is}, down ${Math.round(t.came - t.moved)} ms after, heard ${Math.round(t.down - t.came)} ms late, ${sent.length} sent`);
       // Too late on a slow machine: that one counts for nothing. (What moved after the press isn't what's judged.)
-      if (t.came - t.moved < 380) {
-        assert.deepEqual(sent, [], `pressed ${Math.round(t.came - t.moved)} ms after ${p.is} came where ${p.was} was`);
+      const after = Math.round(t.came - t.moved);
+      // Nor does one that came before the other did, and gave the answer you saw. (A move is noted a frame late.)
+      if (after < 380 && !(after < 0 && String(sent) === p.was)) {
+        assert.deepEqual(sent, [], `pressed ${after} ms after ${p.is} came where ${p.was} was`);
         break;
       }
-      assert.ok(tries < 5, 'pressed in time');
+      assert.ok(tries < 8, 'pressed in time');
     }
     await on.ctx.close();
   });
@@ -677,6 +726,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: another
   const back: string[] = [];
   page.on('request', (r) => void (r.url().endsWith('/restore') && back.push(decodeURIComponent(r.url().split('/').at(-2)!))));
   await touched(page, phone);
+  await letMove(page);
   await page.waitForTimeout(900);
   const b = (await page.locator('.interrupted-list .btn').first().boundingBox())!;
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
@@ -1082,6 +1132,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: under t
 test('phone: a finger that scrolls from an answer that only just moved is told nothing', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, sent, go } = await open(true, true, { queue: ['Then run the tests'] });
   await touched(page, true);
+  await letMove(page);
   await rest(page);
   await page.evaluate(() => {
     const w = window as unknown as { told: number; missed: number; went: number };

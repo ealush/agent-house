@@ -390,6 +390,14 @@ html {
   padding: 18px 16px 24px;
 }
 
+/* Empty room that keeps an open request's answers in place (stay.ts), under everything: to scroll into. */
+[data-stay-last]::after {
+  content: '';
+  display: block;
+  flex: none;
+  height: var(--stay-under);
+}
+
 /* A wide screen keeps lists and settings to a readable measure in the middle: at 1920px
    a session's status sat 1300px from its name. Padding, not a max-width, so the page
    still scrolls from the window's edge. Review's diffs take the width they get. */

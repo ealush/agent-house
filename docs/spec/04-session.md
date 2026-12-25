@@ -303,6 +303,13 @@ sight, and for 400 ms more; under a modal, which dims the whole page, no answer 
 takes the press, so answers that keep moving never lock, and what the agent goes on writing holds nothing back. Who moved
 it isn't asked: an answer you scrolled to takes its press once it has been under that point for 400 ms, like any other. Keys and a screen reader press no point, and work as always.
 
+**An open request stands still**, on the web, in the Inbox and in a conversation. While it's on the screen, nothing
+that comes, goes or grows round it moves its answers: a machine's line, the bar about an older server, a card above
+that ends, its own command or title drawn longer, what the agent goes on writing. What comes over it goes up, and what
+goes leaves its room empty until the request is over. The queue over the message box keeps the height it had, or
+doesn't show until you've answered, unless you queue something yourself. Your own scroll, keys and presses, and the
+keyboard or a turned phone, move it as ever.
+
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description
