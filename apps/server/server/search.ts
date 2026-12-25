@@ -234,6 +234,11 @@ export class SearchIndexer {
    * Kept only here: after a restart each is read once, so nothing that changed meanwhile is missed.
    */
   private asRead = new Map<string, { version: string; sig: string }>();
+  /**
+   * What each conversation is called now, by its ref. A row keeps what held when it was written: a new
+   * title, model or folder is no reason to read a conversation again and write all its rows anew.
+   */
+  private current = new Map<string, Pick<TranscriptSource, 'title' | 'uid' | 'cwd' | 'model'>>();
   private rows: IndexedRows;
   private round: SearchRound;
   building = false;
@@ -340,6 +345,7 @@ export class SearchIndexer {
       try {
         this.partly.all = force || !(await this.db.$queryRaw<unknown[]>`SELECT 1 FROM SearchSource LIMIT 1`).length;
         const sources = await this.listTranscripts();
+        this.current = new Map(sources.map((s) => [s.ref, s]));
         this.sourcesKnown = sources.length + 1; // transcripts + the chat store
         for (const src of sources) await this.indexTranscript(src, force).catch((err) => console.error(`search index ${src.file}:`, err));
         await this.round.write();
@@ -378,20 +384,24 @@ export class SearchIndexer {
     if (!s) return;
     if (this.round.waits(`t:${src.file}`)) await this.round.write();
     const meta = createHash('sha256').update(JSON.stringify([TEXT_VERSION, src.ref, src.uid, src.title, src.cwd, src.model])).digest('hex');
-    // ino:size:mtime:meta, then the byte offset the last pass read up to.
-    const sig = `${s.ino}:${s.size}:${Math.floor(s.mtimeMs)}:${meta}`;
+    // ino:size:mtime:meta, then the byte offset the last pass read up to, and which text its rows hold.
+    const stands = `${s.ino}:${s.size}:${Math.floor(s.mtimeMs)}`;
+    const sigAt = (offset: number) => `${stands}:${meta}:${offset}:${TEXT_VERSION}`;
     const key = `t:${src.file}`;
     const prev = await this.sourceRow(key);
-    const [ino, size, mtime, prevMeta, at] = prev?.sig.split(':') ?? [];
-    if (!force && prev && `${ino}:${size}:${mtime}:${prevMeta}` === sig) return;
+    const [ino, size, mtime, prevMeta, at, text] = prev?.sig.split(':') ?? [];
+    // An older ah didn't note which text: only when title and all are the same too is it surely this one.
+    const goesOn = !force && prev?.ref === src.ref && (text ? Number(text) === TEXT_VERSION : prevMeta === meta);
+    if (goesOn && `${ino}:${size}:${mtime}` === stands) return;
 
     // Appends continue where the last pass stopped, reading only the new bytes (a
     // working agent's transcript runs to hundreds of MB); a shrunk or replaced file
-    // (a /clear, a rotation) starts over and its stale rows are deleted first.
+    // (a /clear, a rotation) starts over and its stale rows are deleted first. One that was only
+    // touched, the same size at another time, has nothing new.
     let fromSeq = 0;
     let kept = 0;
     let fromByte = 0;
-    if (!force && prev && Number(ino) === s.ino && s.size > Number(size) && prev.ref === src.ref && prevMeta === meta) {
+    if (goesOn && prev && Number(ino) === s.ino && s.size >= Number(size)) {
       fromSeq = prev.last_key;
       kept = prev.entries;
       // Rows from before offsets were kept don't say where they stopped: those re-read from the top once.
@@ -406,8 +416,8 @@ export class SearchIndexer {
 
     let lastSeq = fromSeq;
     const rows = this.writer(src);
-    if (!s.size) {
-      return rows.finish({ source: key, sig: `${sig}:0`, last_key: 0, entries: 0 }, () => this.clean.add(key));
+    if (fromByte >= s.size) {
+      return rows.finish({ source: key, sig: sigAt(fromByte), last_key: lastSeq, entries: kept }, () => this.clean.add(key));
     }
     let lineNo = fromByte ? fromSeq : 0;
     const consume = async (line: string) => {
@@ -440,7 +450,7 @@ export class SearchIndexer {
     } finally {
       stream.destroy();
     }
-    await rows.finish({ source: key, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept }, () => this.clean.add(key));
+    await rows.finish({ source: key, sig: sigAt(offset), last_key: lastSeq, entries: kept }, () => this.clean.add(key));
   }
 
   private async indexDocument(src: TranscriptSource, load: (file: string) => Promise<Entry[] | null>, force: boolean): Promise<void> {
@@ -636,7 +646,8 @@ export class SearchIndexer {
     const addRows = (kind: 'transcript' | 'chat', rows: Array<Record<string, unknown>>) => {
       for (const row of rows) {
         const ref = kind === 'transcript' ? String(row.ref) : null;
-        const uid = String(row.uid) || null;
+        const is = ref === null ? undefined : this.current.get(ref);
+        const uid = is ? is.uid : String(row.uid) || null;
         const key = `${kind}:${ref ?? uid}`;
         let hit = hits.get(key);
         if (!hit) {
@@ -647,8 +658,8 @@ export class SearchIndexer {
             uid,
             harness: kind === 'transcript' ? String(row.harness) : null,
             harnessId: kind === 'transcript' ? String(row.harness_id) : null,
-            title: String(row.title),
-            cwd: kind === 'transcript' ? String(row.cwd) : '',
+            title: is?.title ?? String(row.title),
+            cwd: kind === 'transcript' ? (is?.cwd ?? String(row.cwd)) : '',
             at: 0,
             matches: 0,
             excerpts: [],
@@ -680,10 +691,10 @@ export class SearchIndexer {
     if (scope !== 'chats') {
       const filters: Prisma.Sql[] = [Prisma.sql`transcript_fts MATCH ${match}`];
       if (role) filters.push(Prisma.sql`role = ${role}`);
-      if (params.project) filters.push(Prisma.sql`instr(lower(cwd), lower(${params.project})) > 0`);
+      if (params.project) filters.push(this.whose('cwd', params.project));
       if (params.from) filters.push(Prisma.sql`at >= ${params.from}`);
       if (params.to) filters.push(Prisma.sql`at <= ${params.to}`);
-      if (params.model) filters.push(Prisma.sql`instr(lower(model), lower(${params.model})) > 0`);
+      if (params.model) filters.push(this.whose('model', params.model));
       if (params.refs) filters.push(params.refs.length ? Prisma.sql`(ref IN (${Prisma.join(params.refs)}) OR (harness || ':' || harness_id) IN (${Prisma.join(params.refs)}))` : Prisma.sql`0`);
       addRows('transcript', await this.matching(match, filters));
     }
@@ -722,6 +733,15 @@ export class SearchIndexer {
     const page = shown.filter((hit) => hit.excerpts.length).map(({ score, ...hit }) => (params.scored ? { ...hit, score } : hit));
     const total = all.length - (shown.length - page.length);
     return { enabled: true, building, results: page, total, tookMs: Date.now() - t0, notes: [] };
+  }
+
+  /** The conversations whose folder or model has these letters now; by their rows, those not listed (yet, after a start). */
+  private whose(what: 'cwd' | 'model', letters: string): Prisma.Sql {
+    const has: string[] = [];
+    const not: string[] = [];
+    for (const [ref, is] of this.current) ((is[what] ?? '').toLowerCase().includes(letters.toLowerCase()) ? has : not).push(ref);
+    const among = (refs: string[]) => Prisma.sql`ref IN (SELECT value FROM json_each(${JSON.stringify(refs)}))`;
+    return Prisma.sql`(${among(has)} OR (instr(lower(${Prisma.raw(what)}), lower(${letters})) > 0 AND NOT ${among(not)}))`;
   }
 
   /**

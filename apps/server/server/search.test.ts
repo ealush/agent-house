@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import { agyMetaBlob, agyUserStep, writeAgyConversation } from '../test/agy.ts';
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, rename, stat, utimes, writeFile } from 'node:fs/promises';
+import fs from 'node:fs';
+import { appendFile, copyFile, mkdir, mkdtemp, rename, stat, truncate, utimes, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Prisma } from '../generated/prisma/client.ts';
 import { ensureMigrated, getDb } from './db.ts';
+import { parseClaude } from './discovery.ts';
 import { SearchIndexer, buildFtsMatch, combineResponses, entryText, tokenizeQuery, type SearchHit, type TranscriptSource } from './search.ts';
 
 async function freshDb() {
@@ -110,6 +113,12 @@ test('index + search: transcripts and chats, filters, status', async () => {
     assert.ok(Array.isArray(r.results), q);
   }
 });
+
+/** The same words in another file under its name, as when one is written anew: a reason to start over. */
+async function replaced(file: string): Promise<void> {
+  await copyFile(file, `${file}.new`);
+  await rename(`${file}.new`, file);
+}
 
 test('incremental: appended lines become searchable; a replaced file drops stale matches', async () => {
   const { db } = await freshDb();
@@ -465,6 +474,7 @@ test('starting a long conversation over: never twice, never another’s, and who
   const matches = async (q: string) => (await ix.search({ q })).results[0]?.matches ?? 0;
   await ix.refresh();
   assert.deepEqual([await matches('walnut'), await matches('quokka')], [3000, 200]);
+  await replaced(long);
   sources = [src(long, 'long', 'After'), sources[1]!];
   let done = false;
   const over = ix.refresh().finally(() => (done = true));
@@ -500,12 +510,13 @@ test('an ah that stops while a conversation starts over makes it whole when it�
   try {
     await new SearchIndexer(db, async () => from('Before')).refresh();
     for (let nth = 1; ; nth++) {
-      // Another title, or another name for it, and ah stops at its nth write of it.
+      // Another file, title, or name for it, and ah stops at its nth write of it.
+      await replaced(lines);
       const broken = failingAt(db, nth);
       await new SearchIndexer(broken.db, async () => from('After', nth % 2 ? 'renamed-' : '')).refresh().catch(() => {});
       if (broken.writes() < nth) break;
       stopped++;
-      // Back, and by then it is again what it was before: its files and title are what the index had.
+      // Back, and by then its name and title are again what the index had.
       const back = new SearchIndexer(db, async () => from('Before'));
       await back.refresh();
       assert.deepEqual(await found(back), ['1x700', '1x700'], `stopped at write ${nth}`);
@@ -546,6 +557,7 @@ test('search answers while a long conversation starts over, says something is mi
   const whole = await ix.search({ q: 'walnut' });
   assert.deepEqual([whole.total, whole.building], [2, false]);
 
+  await replaced(long);
   sources = [source(long, 'long', 'After'), sources[1]!];
   let over = false;
   const pass = ix.refresh().then(() => (over = true));
@@ -748,4 +760,141 @@ test('a small new conversation doesn’t make a search say that something is mis
   await ix.refresh();
   assert.deepEqual(said, [true], 'a large one says so until its last part is in');
   assert.equal((await ix.search({ q: 'walnut' })).building, false);
+});
+
+// ---------- a conversation's title, model and folder
+
+/** A long conversation as Claude Code writes it, found and named as discovery does, in an index beside another's. */
+async function longOne(t: import('node:test').TestContext) {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-named-'));
+  const at = '2026-10-01T10:00:00Z';
+  const name = (title: string) => JSON.stringify({ type: 'custom-title', customTitle: title });
+  const says = (text: string, model: string) => JSON.stringify({ type: 'assistant', timestamp: at, message: { model, content: [{ type: 'text', text }] } });
+  const file = await writeTranscript(dir, 'long.jsonl', [
+    ...Array.from({ length: 3000 }, (_, i) => userLine(`walnut ${i} ${'and so on '.repeat(60)}`, at)),
+    name('Sign-in rework'),
+    says('an early quokka', 'claude-opus-5-5'),
+  ]);
+  const other = await writeTranscript(dir, 'other.jsonl', [userLine('a walnut of another', at)]);
+  const counted = failingAt(db, Infinity);
+  let extra: Partial<TranscriptSource> = {};
+  const list = async (): Promise<TranscriptSource[]> => {
+    const found = (await parseClaude(file, 1))!;
+    return [
+      { file, harness: 'claude', adapter: 'claude', harnessId: 'long', ref: 'claude:long', uid: null, title: found.title, cwd: found.cwd, model: found.model, ...extra },
+      { file: other, harness: 'claude', adapter: 'claude', harnessId: 'other', ref: 'claude:other', uid: null, title: 'Other', cwd: '/x' },
+    ];
+  };
+  const ix = new SearchIndexer(counted.db, list);
+  await ix.refresh();
+  const rows = async () => (await db.$queryRaw<Array<{ at: string }>>`SELECT CAST(rowid AS TEXT) AS at FROM transcript_fts WHERE ref = 'claude:long' ORDER BY rowid`).map((r) => r.at);
+  /** A pass: how much of the conversation the index read, and which of its rows stayed and came. */
+  const pass = async (by = ix) => {
+    const had = await rows();
+    const streams: fs.ReadStream[] = [];
+    const open = fs.createReadStream;
+    // Discovery's own looks are at the head, with an encoding.
+    const mock = t.mock.method(fs, 'createReadStream', ((path: string, options: { encoding?: string }) => {
+      const s = open(path, options as never);
+      if (path === file && !options?.encoding) streams.push(s);
+      return s;
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      await by.refresh();
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+    const has = new Set(await rows());
+    return { read: streams.reduce((n, s) => n + s.bytesRead, 0), stayed: had.filter((r) => has.delete(r)).length, came: has.size };
+  };
+  const hit = async (q: string, more: object = {}) => (await ix.search({ q, ...more })).results.find((r) => r.ref === 'claude:long');
+  return { db, dir, file, at, name, says, ix, list, pass, hit, set: (o: Partial<TranscriptSource>) => void (extra = o) };
+}
+
+/** A picture or a long tool result: more than the end discovery looks at. */
+const picture = () => JSON.stringify({ type: 'user', isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', content: [{ type: 'image', source: { data: 'A'.repeat(300 * 1024) } }] }] } }) + '\n';
+
+test('a picture at the end of a long conversation: only the picture is read, and it keeps its title and model', async (t) => {
+  const { file, says, pass, hit } = await longOne(t);
+  const size = (await stat(file)).size;
+  assert.ok(size > 1_500_000, `long: ${size}`);
+  await appendFile(file, picture());
+  const grew = (await stat(file)).size - size;
+  const first = await pass();
+  assert.deepEqual([first.read, first.stayed], [grew, 3001]);
+  assert.equal((await hit('walnut'))!.title, 'Sign-in rework');
+  assert.ok(await hit('quokka', { model: 'opus' }), 'found by its model all the same');
+  // The next answer brings the model back in sight: again only what's new.
+  const next = says('a late wombat', 'claude-opus-5-5') + '\n';
+  await appendFile(file, next);
+  assert.deepEqual(await pass(), { read: next.length, stayed: 3001 + first.came, came: 1 });
+  assert.deepEqual([(await hit('walnut'))!.matches, (await hit('quokka'))!.matches, (await hit('wombat'))!.matches], [3000, 1, 1]);
+});
+
+test('another title, model or folder: nothing is read or written again, and a search goes by what holds now', async (t) => {
+  const { file, name, says, ix, list, pass, hit, set, db } = await longOne(t);
+  const more = `${name('Passkeys')}\n${says('a late wombat', 'claude-sonnet-5-6')}\n`;
+  await appendFile(file, more);
+  assert.deepEqual(await pass(), { read: more.length, stayed: 3001, came: 1 });
+  for (const word of ['walnut', 'quokka', 'wombat']) {
+    assert.equal((await hit(word))!.title, 'Passkeys');
+    assert.ok(await hit(word, { model: 'sonnet' }), `${word}: said while it had another model, found by today's, as before`);
+    assert.equal(await hit(word, { model: 'opus' }), undefined);
+  }
+  // Renamed, moved and taken over by a session while nothing is said in it.
+  set({ title: 'Quieter', cwd: '/elsewhere/orbit', uid: 'u1' });
+  assert.deepEqual(await pass(), { read: 0, stayed: 3002, came: 0 });
+  const found = (await hit('walnut', { project: 'orbit' }))!;
+  assert.deepEqual([found.title, found.cwd, found.uid, found.matches], ['Quieter', '/elsewhere/orbit', 'u1', 3000]);
+  assert.equal(await hit('walnut', { project: 'vest' }), undefined, 'not by the folder it was in');
+  // After a start too: nothing is kept in memory only.
+  const back = new SearchIndexer(db, list);
+  assert.deepEqual(await pass(back), { read: 0, stayed: 3002, came: 0 });
+  assert.equal((await back.search({ q: 'quokka', model: 'sonnet' })).results[0]!.title, 'Quieter');
+  void ix;
+});
+
+test('a conversation that was only touched, the same size at another time, isn’t read again', async (t) => {
+  const { file, says, pass, hit } = await longOne(t);
+  await utimes(file, new Date(), new Date(Date.now() + 5000));
+  assert.deepEqual(await pass(), { read: 0, stayed: 3001, came: 0 });
+  const next = says('a late wombat', 'claude-opus-5-5') + '\n';
+  await appendFile(file, next);
+  assert.deepEqual(await pass(), { read: next.length, stayed: 3001, came: 1 });
+  assert.deepEqual([(await hit('walnut'))!.matches, (await hit('wombat'))!.matches], [3000, 1]);
+});
+
+test('another file under its name, or a shorter one, is read anew, title and all', async (t) => {
+  const { file, at, pass, hit } = await longOne(t);
+  await replaced(file);
+  const size = (await stat(file)).size;
+  assert.equal((await pass()).read, size, 'another file');
+  assert.equal((await hit('walnut'))!.matches, 3000);
+  const first = userLine(`walnut 0 ${'and so on '.repeat(60)}`, at).length + 1;
+  await truncate(file, first);
+  assert.equal((await pass()).read, first, 'cut short');
+  assert.deepEqual([(await hit('walnut'))!.matches, await hit('quokka')], [1, undefined]);
+  assert.match((await hit('walnut'))!.title, /^walnut 0/, 'its title went with it');
+});
+
+test('an index from an ah that didn’t note which text its rows hold goes on as it is, and is made anew when it can’t tell', async (t) => {
+  const { db, file, says, pass, hit, set } = await longOne(t);
+  const forget = () => db.$executeRaw`UPDATE SearchSource SET sig = substr(sig, 1, length(sig) - 2) WHERE ref = 'claude:long'`;
+  const sig = async () => (await db.$queryRaw<Array<{ sig: string }>>`SELECT sig FROM SearchSource WHERE ref = 'claude:long'`)[0]!.sig;
+  await forget();
+  assert.equal((await sig()).split(':').length, 5, 'as an older ah wrote it');
+  assert.equal((await pass()).read, 0);
+  const next = says('a late wombat', 'claude-opus-5-5') + '\n';
+  await appendFile(file, next);
+  assert.deepEqual(await pass(), { read: next.length, stayed: 3001, came: 1 });
+  assert.equal((await sig()).split(':').length, 6);
+  await forget();
+  set({ title: 'Quieter' });
+  assert.equal((await pass()).read, (await stat(file)).size, 'its rows may hold an older text: once');
+  set({ title: 'Quieter still' });
+  assert.equal((await pass()).read, 0);
+  assert.equal((await hit('wombat'))!.title, 'Quieter still');
 });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { appendFile, copyFile, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdtemp, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Prisma } from '../generated/prisma/client.ts';
@@ -59,9 +59,10 @@ test('an ah killed at any write of a pass loses nothing and keeps nothing twice'
   const { dir, path, sources } = await host(['a', 'b', 'c']);
   await new SearchIndexer(getDb(path), async () => sources).refresh();
   await getDb(path).$disconnect();
-  // Two go on, one is new, one starts over under another title.
+  // Two go on, one is new, one starts over: another file under its name.
   for (const s of sources.slice(0, 2)) await appendFile(s.file, line('and more walnut'));
-  sources[2]!.title = 'another';
+  await copyFile(sources[2]!.file, `${sources[2]!.file}.new`);
+  await rename(`${sources[2]!.file}.new`, sources[2]!.file);
   const fresh = join(dir, 'd.jsonl');
   await writeFile(fresh, line('walnut of d'));
   sources.push({ ...sources[0]!, file: fresh, harnessId: 'd', ref: 'claude:d', title: 'd' });
