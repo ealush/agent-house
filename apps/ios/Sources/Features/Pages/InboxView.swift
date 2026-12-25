@@ -335,7 +335,7 @@ struct InboxView: View {
                     .cardSection()
                 } else if hub.unreached {
                     Section {
-                        NotConnected()
+                        NotConnected(scene: scene)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
@@ -2561,7 +2561,7 @@ struct SearchResults: View {
                     // Still asking the host: not "nothing yet" for the second that takes.
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 24).listRowBackground(Color.clear)
                 } else if scene.hub?.unreached == true {
-                    NotConnected()
+                    NotConnected(scene: scene)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 } else if !model.statuses.isEmpty || model.query.from != nil || model.query.host != nil {

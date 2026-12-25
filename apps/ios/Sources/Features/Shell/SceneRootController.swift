@@ -416,7 +416,7 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             case .confirmTerminate, .confirmPlan:
                 controller.modalPresentationStyle = .formSheet
                 controller.sheetPresentationController?.detents = [.medium()]
-            case .modelPicker, .effortPicker, .sessionMenu, .fork, .forks, .branch, .lineage, .sessionUsage:
+            case .modelPicker, .effortPicker, .sessionMenu, .fork, .forks, .branch, .lineage, .sessionUsage, .unsent:
                 controller.modalPresentationStyle = .formSheet
                 controller.sheetPresentationController?.detents = [.medium(), .large()]
                 controller.sheetPresentationController?.prefersGrabberVisible = true
