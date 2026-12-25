@@ -5,9 +5,11 @@
 // files somebody else wrote. Nothing is followed on the way: a folder that's a link, or a file
 // where there should be none, stops it. Last it's packed again here, and has to come out the same.
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { link, lstat, mkdir, open, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { beside, blobs, FILES_REF, HEAD_REF, listWork, STAGED_REF, treesOf, type Packed } from './pack.ts';
+import { beside, blobs, FILES_REF, hash, HEAD_REF, listWork, STAGED_REF, treesOf, type Packed } from './pack.ts';
 import { at, entriesOf, line, list, run, sha256, shown, text, WorkError, type Entry, type Run } from './workGit.ts';
 
 const ID = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -108,15 +110,38 @@ export async function openWork(root: string, dir: string, packed: Packed, commit
 
 const hasCommit = (o: Run, id: string) => run(o, 'cat-file', '-e', `${id}^{commit}`).then(() => true, () => false);
 
+/**
+ * What a move is about to put in a checkout: for each file, how it may be found there (`mode id`,
+ * as it's staged or as it's on disk), and the folder half-written ones are in. Written down before
+ * any of it is, so whatever ends the move, its own work can be told from somebody's.
+ */
+export type Placing = { part: string; files: Record<string, string[]> };
+
+/** Which of `paths` (changed or new in the checkout at `root`) aren't as `placing` put them. One that's gone is nobody's work. */
+export async function notPlaced(root: string, placing: Placing, paths: string[]): Promise<string[]> {
+  const theirs: string[] = [];
+  const plain: Array<{ path: string; mode: string }> = [];
+  for (const path of paths) {
+    const may = Object.hasOwn(placing.files, path) ? placing.files[path] : null;
+    const s = await lstat(at(root, path)).catch(() => null);
+    if (!s) continue;
+    if (may && s.isFile()) plain.push({ path, mode: s.mode & 0o100 ? '100755' : '100644' });
+    else if (!may || !s.isSymbolicLink() || !may.includes(`120000 ${await line({ cwd: root, input: await readlink(at(root, path), { encoding: 'buffer' }) }, 'hash-object', '--stdin')}`)) theirs.push(path);
+  }
+  const ids = await hash({ cwd: root }, plain.map((f) => f.path), false);
+  return [...theirs, ...plain.filter((f) => !placing.files[f.path].includes(`${f.mode} ${ids.get(f.path)}`)).map((f) => f.path)];
+}
+
 /** How large a file can be to be read whole on its way to the disk. */
 const WHOLE = 8 * 1024 * 1024;
 
 /**
  * Puts what was opened in the checkout at `root`, which has to be at its commit with nothing changed,
  * and says whether it's the same there: packed again, both trees have to have the same ids. Throws
- * when it can't be, and whoever made the checkout takes it back.
+ * when it can't be, and whoever made the checkout takes it back. `note`: told what's about to be put
+ * there before anything is.
  */
-export async function placeWork(root: string, o: Opened): Promise<void> {
+export async function placeWork(root: string, o: Opened, note: (p: Placing) => Promise<void> = async () => {}): Promise<void> {
   const { packed, git, files } = o;
   const here = { cwd: root };
   if ((await line({ ...here, ok: [1] }, 'rev-parse', '--verify', '-q', 'HEAD')) !== packed.head) throw refused('the checkout isn’t at its commit');
@@ -127,6 +152,29 @@ export async function placeWork(root: string, o: Opened): Promise<void> {
   const want = new Map(files.map((e) => [e.path, e]));
   const had = new Map((await entriesOf(git, packed.head)).map((e) => [e.path, e]));
 
+  const staged = new Map((await entriesOf(git, packed.trees.staged)).map((e) => [e.path, e]));
+  const placing: Placing = { part: `.ah-work-${randomBytes(8).toString('hex')}`, files: {} };
+  for (const path of new Set([...changed, ...(await list(git, 'diff-tree', '-r', '-z', '--name-only', '--no-renames', packed.head, packed.trees.staged))])) placing.files[path] = [...new Set([staged.get(path), want.get(path)].flatMap((e) => (e ? [`${e.mode} ${e.id}`] : [])))];
+  await note(placing);
+  await mkdir(at(root, placing.part), { mode: 0o700 });
+  try {
+    await put(root, o, { changed, want, had }, placing.part);
+  } finally {
+    await rm(at(root, placing.part), { recursive: true, force: true });
+  }
+  if (packed.trees.staged !== (await line(here, 'rev-parse', `${packed.head}^{tree}`))) {
+    // What's staged has to be in this repository for its index to name it.
+    await run({ ...here, ms: 15 * 60_000 }, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', o.dir, STAGED_REF);
+    await run({ ...here }, 'read-tree', packed.trees.staged);
+  }
+  await run({ ...here, ok: [1] }, 'update-index', '-q', '--refresh');
+  await sameWork(root, o);
+}
+
+type Change = { changed: string[]; want: Map<string, Entry>; had: Map<string, Entry> };
+
+/** The files themselves: what goes is taken away, the rest written, and nothing on the way followed. */
+async function put(root: string, { git }: Opened, { changed, want, had }: Change, part: string): Promise<void> {
   /** Folders of the checkout seen to be folders, and no link. */
   const real = new Set<string>(['.']);
   const parent = async (path: string, make: boolean): Promise<boolean> => {
@@ -153,45 +201,49 @@ export async function placeWork(root: string, o: Opened): Promise<void> {
     if (want.has(path)) continue;
     for (let dir = dirname(path); dir !== '.' && (await rmdir(at(root, dir)).then(() => true, () => false)); dir = dirname(dir)) real.delete(dir);
   }
-  const put = changed.map((p) => want.get(p)).filter((e): e is Entry => !!e);
+  const news = changed.map((p) => want.get(p)).filter((e): e is Entry => !!e);
   const taken = (path: string) => (err: NodeJS.ErrnoException) => {
     // On a disk that takes two names for one, the second finds the first there.
     throw err.code === 'EEXIST' ? refused('this disk has something under that name already', [path]) : err;
   };
-  const make = async (e: Entry) => {
+  // Written whole in a folder of the move's own, then given its name: one cut off on the way is never taken for somebody's.
+  const half = `${part}/half`;
+  const make = async (e: Entry, fill: (f: FileHandle) => Promise<unknown>) => {
     await parent(e.path, true);
-    // Only ever a new file: one that's there, or a link, isn't written through.
-    return open(at(root, e.path), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, e.mode === '100755' ? 0o777 : 0o666).catch(taken(e.path));
+    const f = await open(at(root, half), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, e.mode === '100755' ? 0o777 : 0o666);
+    try {
+      await fill(f);
+    } finally {
+      await f.close();
+    }
+    // Only ever a new name: what's there, a link too, isn't written through or over.
+    await link(at(root, half), at(root, e.path)).then(
+      () => unlink(at(root, half)),
+      async (err: NodeJS.ErrnoException) => {
+        if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK'].includes(err.code ?? '')) return taken(e.path)(err);
+        // A disk without hard links.
+        if (await lstat(at(root, e.path)).catch(() => null)) throw refused('this disk has something under that name already', [e.path]);
+        await rename(at(root, half), at(root, e.path));
+      },
+    );
   };
-  const plain = put.filter((e) => e.mode.startsWith('100'));
+  const plain = news.filter((e) => e.mode.startsWith('100'));
   const small = new Map<string, Entry[]>();
   for (const e of plain) if (e.size <= WHOLE) small.set(e.id, [...(small.get(e.id) ?? []), e]);
   for await (const [id, body] of blobs(git, [...small.keys()], WHOLE)) {
-    for (const e of small.get(id)!) {
-      const f = await make(e);
-      await f.writeFile(body).finally(() => f.close());
-    }
+    for (const e of small.get(id)!) await make(e, (f) => f.writeFile(body));
   }
   for (const e of plain) {
-    if (e.size <= WHOLE) continue;
-    const f = await make(e);
-    await run({ ...git, out: f.fd, ms: 15 * 60_000 }, 'cat-file', 'blob', e.id).finally(() => f.close());
+    if (e.size > WHOLE) await make(e, (f) => run({ ...git, out: f.fd, ms: 15 * 60_000 }, 'cat-file', 'blob', e.id));
   }
-  for (const e of put) if (e.mode === '160000' && (await parent(e.path, true))) await mkdir(at(root, e.path)).catch(() => {});
+  for (const e of news) if (e.mode === '160000' && (await parent(e.path, true))) await mkdir(at(root, e.path)).catch(() => {});
   // Links last, so none is there to lead anywhere while files are written. Where one points is its own affair: it's made, never followed.
-  for (const e of put) {
+  for (const e of news) {
     if (e.mode !== '120000') continue;
     await parent(e.path, true);
     await symlink(await run(git, 'cat-file', 'blob', e.id), at(root, e.path)).catch(taken(e.path));
   }
 
-  if (packed.trees.staged !== (await line(here, 'rev-parse', `${packed.head}^{tree}`))) {
-    // What's staged has to be in this repository for its index to name it.
-    await run({ ...here, ms: 15 * 60_000 }, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', o.dir, STAGED_REF);
-    await run({ ...here }, 'read-tree', packed.trees.staged);
-  }
-  await run({ ...here, ok: [1] }, 'update-index', '-q', '--refresh');
-  await sameWork(root, o);
 }
 
 /** Packs the checkout again and compares: throws with the files that differ when it isn't what was sent. */

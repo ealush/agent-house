@@ -132,18 +132,16 @@ export async function beside(root: string, dir: string): Promise<{ git: Run; int
   return { git: { cwd: dir, env: { GIT_DIR: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }, into: { cwd: root, env: { GIT_OBJECT_DIRECTORY: join(dir, 'objects') } }, format, join: see };
 }
 
-/** The ids of `items` as they are on disk, their bytes kept in `into`. */
-async function hash(root: string, into: Run, items: Item[]): Promise<Map<string, string>> {
+/** The ids of the files at `paths` as they are on disk; `keep`: their bytes too, where `into` keeps its objects. */
+export async function hash(into: Run, paths: string[], keep: boolean): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
-  const files = items.filter((i) => i.disk === 'file' && plain(i.path));
+  const w = keep ? ['-w'] : [];
+  const files = paths.filter(plain);
   if (files.length) {
-    const out = (await text({ ...into, ms: 15 * 60_000, input: `${files.map((f) => f.path).join('\n')}\n` }, 'hash-object', '-w', '--no-filters', '--stdin-paths')).trim().split('\n');
-    files.forEach((f, i) => ids.set(f.path, out[i]));
+    const out = (await text({ ...into, ms: 15 * 60_000, input: `${files.join('\n')}\n` }, 'hash-object', ...w, '--no-filters', '--stdin-paths')).trim().split('\n');
+    files.forEach((f, i) => ids.set(f, out[i]));
   }
-  for (const i of items) {
-    if (i.disk === 'link') ids.set(i.path, await line({ ...into, input: await readlink(at(root, i.path), { encoding: 'buffer' }) }, 'hash-object', '-w', '--stdin'));
-    else if (i.disk === 'file' && !plain(i.path)) ids.set(i.path, await line({ ...into, input: { file: at(root, i.path) } }, 'hash-object', '-w', '--stdin'));
-  }
+  for (const p of paths) if (!plain(p)) ids.set(p, await line({ ...into, input: { file: at(into.cwd, p) } }, 'hash-object', ...w, '--stdin'));
   return ids;
 }
 
@@ -166,7 +164,8 @@ export async function treesOf(work: Work, into: Run, index: string, leave: Set<s
   const goes = items.filter((i) => !leave.has(i.path));
   await put(left.filter((i) => i.staged).map((i) => (i.head ? { ...i.head, path: i.path } : gone(i.path))));
   const staged = await line(o, 'write-tree', '--missing-ok');
-  const ids = await hash(root, into, goes);
+  const ids = await hash(into, goes.filter((i) => i.disk === 'file').map((i) => i.path), true);
+  for (const i of goes) if (i.disk === 'link') ids.set(i.path, await line({ ...into, input: await readlink(at(root, i.path), { encoding: 'buffer' }) }, 'hash-object', '-w', '--stdin'));
   await put(goes.map((i) => (i.disk === 'gone' ? gone(i.path) : { mode: i.mode, id: ids.get(i.path)!, path: i.path })));
   const files = await line(o, 'write-tree', '--missing-ok');
   await rm(index, { force: true });
