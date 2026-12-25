@@ -447,7 +447,9 @@ export type ContinuePlan = {
 
 /** Moving a stopped session to another host (server/migrate). */
 /** `state`: a mark of exactly what a warning is about, sent back as accepted (`moveAccepted`); absent from hosts before it. */
-export type MoveRequirement = { code: string; message: string; blocking: boolean; state?: string };
+export type MoveRequirement = { code: string; message: string; blocking: boolean; state?: string; /** Said by `MoveWork`'s two sentences or its list already. */ told?: boolean };
+/** Its unfinished work, as a move would bring it (`moveWork`). `goes`, `stays`: in plain words, absent with nothing unfinished. `secrets`: what looks like one, which stays unless it's ticked; `tick`: whether you may. */
+export type MoveWork = { n: number; goes?: string; stays?: string; secrets: Array<{ path: string }>; tick: boolean };
 export type MovePreview = { preflight: { ok: boolean; destCwd: string | null; resolvedBy: string | null; requirements: MoveRequirement[]; /** What's only said, with nothing to agree to; absent from hosts before it. */ notes?: string[]; existing: string; host: string } };
 export type Migration = { id: string; role: 'outgoing' | 'incoming'; state: string; peer: string; sourceUid: string | null; destUid: string | null; harness: string; title: string; sourceCwd: string; destCwd: string | null; error: string | null; createdAt: number; updatedAt: number };
 

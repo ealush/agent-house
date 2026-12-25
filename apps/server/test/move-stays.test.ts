@@ -107,7 +107,7 @@ test('repositories inside it, and submodules with work of their own', async (t) 
   r.g('worktree', 'add', '-q', '-b', 'ah/side', join(r.dir, 'side'));
   const { stays } = await r.look();
   assert.deepEqual([stays.submodules?.some, stays.nested?.some], [['vendor/lib', 'vendor/quiet'], ['tool/']]);
-  assert.deepEqual(words(stays), ['tool/ is a repository of its own, and stays on desk', 'work in the submodules vendor/lib and vendor/quiet stays on desk: changes, or commits not pushed']);
+  assert.deepEqual(words(stays), ['tool/ is a repository of its own, and stays on desk', 'Work in the submodules vendor/lib and vendor/quiet stays on desk: changes, or commits not pushed']);
 });
 
 test('a change git was told not to show is found, and a flag on an unchanged file isn’t one', async (t) => {
@@ -160,7 +160,7 @@ test('a folder with no git: its files stay, and an empty one has none', async (t
   assert.deepEqual((await survey(dir, null, null)).stays, {});
   writeFileSync(join(dir, 'notes.txt'), 'x');
   const { stays } = await survey(dir, null, null);
-  assert.deepEqual(words(stays), ['the files in /work stay on desk: it isn’t a git repository, and only the conversation moves'.replace('’', "'")]);
+  assert.deepEqual(words(stays), ['The files in /work stay on desk: it isn’t a git repository'.replace('’', "'")]);
 });
 
 test('a folder that can’t be read, or a repository git won’t open, is said to be that; one that’s gone has nothing in it', async (t) => {

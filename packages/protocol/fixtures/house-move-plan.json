@@ -7,7 +7,7 @@
     {
       "code": "uncommitted_changes",
       "blocking": false,
-      "message": "1 uncommitted change on far stays there: only the conversation moves, files move through git",
+      "message": "1 uncommitted change on far stays there",
       "state": "uncommitted_changes:9984bc1a103ce16f"
     }
   ],

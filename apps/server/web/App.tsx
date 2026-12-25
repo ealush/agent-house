@@ -1902,6 +1902,7 @@ export function App({ onLock }: { onLock: () => void }) {
           target={moving}
           hosts={moving.copies ? state.hosts.filter((x) => x.online && x.name !== moving.host).map((x) => x.name) : []}
           machines={machinesOf(hostState(moving.host), MOVE_MACHINE)}
+          brings={(hostState(moving.host)?.features?.moveWork ?? 0) >= 1}
           onClose={() => setMoving(null)}
           onArrived={(name, problem) => {
             setMoving(null);

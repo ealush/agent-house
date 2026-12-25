@@ -119,6 +119,7 @@ const CORE = [
   'hosts/offers.ts',
   'hosts/drift.ts',
   'hosts/operations.ts',
+  'hosts/moveSays.ts',
   'notices/store.ts',
   'heldAlerts.ts',
   'fleet/mailbox.ts',

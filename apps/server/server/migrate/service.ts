@@ -718,7 +718,7 @@ export class MigrationService {
     // `facts`: what it's about, which is what's accepted; the words alone can stay the same.
     const warn = (code: string, message: string, ...facts: unknown[]) => void reqs.push({ code, blocking: false, message, state: stateOf(code, ...facts) });
     const preset = this.deps.presets().find((p) => p.id === m.session.harness);
-    if (!MOVABLE.has(m.session.harness)) reqs.push({ code: 'unsupported_harness', blocking: true, message: `this host can't take ${m.session.harness} conversations` });
+    if (!MOVABLE.has(m.session.harness)) reqs.push({ code: 'unsupported_harness', blocking: true, message: `${this.deps.host()} can't take ${m.session.harness} conversations` });
     else if (!preset) reqs.push({ code: 'missing_harness', blocking: true, message: `${this.deps.host()} has no ${m.session.harness} agent set up: add it there first (Settings → Agents)` });
     else if (!this.deps.available(preset.id)) reqs.push({ code: 'missing_harness', blocking: true, message: `${preset.name} isn't installed on ${this.deps.host()}: install it there first` });
     const dest = await resolveDestination(m, cwd, { home: this.deps.home(), roots: this.deps.roots(), rules: this.deps.rules(), remoteOf: (d) => remoteUrl(d) });
@@ -731,9 +731,9 @@ export class MigrationService {
       // Its commits go with it into a checkout this makes (a clone, or a worktree on a branch it makes), from a source that sends them.
       const travel = m.project.bundles === true && m.project.pushed === false && (offer.kind === 'clone' || (offer.kind === 'worktree' && !(await hasBranch(offer.repo, offer.worktree.branch))));
       if (offer.kind !== 'folder' && m.project.head && !has) {
-        if (travel) warn('commits_travel', `commits on ${m.project.branch ?? 'its branch'} up to ${m.project.head.slice(0, 7)} aren't on ${m.project.remote ?? 'its origin'}: they go with it, from ${m.from.host}, and nothing is pushed`, m.project.head);
+        if (travel) warn('commits_travel', `The commits on ${m.project.branch ?? 'its branch'} that aren't on ${m.project.remote ?? 'its origin'} go with it, and nothing is pushed`, m.project.head);
         // Pushed, and its work goes: fetched before that's put there, or it doesn't move.
-        else if (!(offer.kind === 'worktree' && offer.beside && m.project.pushed)) warn('commit_missing', `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files`, m.project.head);
+        else if (!(offer.kind === 'worktree' && offer.beside && m.project.pushed)) warn('commit_missing', `Commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files`, m.project.head);
       }
       // A worktree is made on its branch as that is here already, wherever that stands (addWorktree).
       if (offer.kind === 'worktree' && m.project.head && has) {
@@ -741,7 +741,7 @@ export class MigrationService {
         if (at && at !== m.project.head) warn('commit_differs', `${offer.worktree.branch} in ${offer.repo} here is at ${await this.apart(offer.repo, m.project.head, at)}`, m.project.head, at);
       }
     } else if (!dest.cwd) {
-      reqs.push({ code: 'missing_project', blocking: true, message: cwd ? `${cwd} isn't a folder inside ${this.deps.host()}'s project folders` : offer ? `no folder for it on ${this.deps.host()} yet: ${described(offer, this.deps.host())}, or name a folder` : `no checkout of ${m.project.remote ?? 'the project'} in ${this.deps.host()}'s project folders (and ${m.session.cwd} isn't there): clone it, or name the folder` });
+      reqs.push({ code: 'missing_project', blocking: true, message: cwd ? `${cwd} isn't a folder inside ${this.deps.host()}'s project folders` : offer ? `No folder for it on ${this.deps.host()} yet: ${described(offer, this.deps.host())}, or name a folder` : `No checkout of ${m.project.remote ?? 'the project'} in ${this.deps.host()}'s project folders (and ${m.session.cwd} isn't there): clone it, or name the folder` });
     } else if (m.project.head || m.project.branch) {
       const root = await toplevel(dest.cwd).catch(() => null);
       if (!root) warn('not_a_repository', `${dest.cwd} isn't a git checkout here; the files won't match what the conversation saw`, dest.cwd);
@@ -751,7 +751,7 @@ export class MigrationService {
         const own = carriesWork() && !!m.project.work && !m.project.work.cant && !!(await this.madeAt(dest.cwd))?.[1].owns;
         // On its way with the conversation, into the checkout this move made: nothing is missing.
         const coming = !has && (m.files.some((f) => f.name === 'commits' || f.name === 'work-commits') || (!!m.project.work && !m.project.work.cant)) && !!(await this.madeAt(dest.cwd))?.[1].owns;
-        if (!has && !coming) warn('commit_missing', `commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files`, m.project.head);
+        if (!has && !coming) warn('commit_missing', `Commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files`, m.project.head);
         const here = await headInfo(root).catch(() => null);
         // Having the commit isn't being at it. A different branch at the very commit the session left
         // is the same files (an ah worktree branch nothing was committed on): nothing to confirm.
@@ -768,7 +768,7 @@ export class MigrationService {
     if (work) {
       if (this.foldsNames() && work.clash) reqs.push({ code: 'work_names_clash', blocking: true, message: `${work.clash[0]} and ${work.clash[1]} are one and the same on ${this.deps.host()}'s disk: rename one, or move without the unfinished work` });
       const max = this.deps.limits().maxBytes;
-      if (work.bytes > max) reqs.push({ code: 'work_too_large', blocking: true, message: `its unfinished work is larger than ${this.deps.host()} takes (${sized(max)})` });
+      if (work.bytes > max) reqs.push({ code: 'work_too_large', blocking: true, message: `Its unfinished work is larger than ${this.deps.host()} takes (${sized(max)})` });
       const free = await this.freeAt(preparing ? offer!.cwd : dest.cwd!);
       // Arriving, opened and in place, it's there three times for a moment.
       if (free !== null && free - 3 * work.bytes < ROOM) reqs.push({ code: 'work_no_room', blocking: true, message: `${this.deps.host()} has ${sized(free)} free: too little to take ${sized(work.bytes)} of unfinished work` });
@@ -779,11 +779,11 @@ export class MigrationService {
       const taken = branchesTaken(names, await this.branchesAt(preparing ? offer! : dest.cwd!), this.foldsNames());
       if (taken.length) warn('branches_there', `${this.deps.host()} has ${taken.length === 1 ? 'a branch' : 'branches'} by the name of ${taken.slice(0, NAMES_SOME).join(', ')}${taken.length > NAMES_SOME ? ` and ${taken.length - NAMES_SOME} more` : ''} already. ${taken.length === 1 ? 'It stays' : 'They stay'} as ${taken.length === 1 ? 'it is' : 'they are'}, and ${m.from.host} keeps its own`, taken);
     }
-    if (m.project.dirty > 0 && !work && !m.project.packed) warn('uncommitted_changes', `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git`, m.project.changes ?? m.project.dirty);
+    if (m.project.dirty > 0 && !work && !m.project.packed) warn('uncommitted_changes', `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there`, m.project.changes ?? m.project.dirty);
     if (m.env.length) {
       const here = new Set(await this.deps.envNames().catch(() => []));
       const missing = m.env.filter((n) => !here.has(n));
-      if (missing.length) warn('env_missing', `session variables set on ${m.from.host} but not here: ${missing.join(', ')} (Settings → Environment; values never travel)`, [...missing].sort());
+      if (missing.length) warn('env_missing', `Variables set on ${m.from.host} but not on ${this.deps.host()}: ${missing.join(', ')}. Set them there in Settings → Environment`, [...missing].sort());
     }
     // Already here: this very migration, restored before (a retry), or something else
     // under that id, which is never overwritten.

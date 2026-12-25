@@ -303,6 +303,13 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
     folder, each named as above. A merge half done, conflicts, or files in Git LFS keep all of it where
     it is (`work_stays`). Another session's changes in the same folder go too, and it's named
     (`work_shared`). Above 200 MB its size is a warning (`work_large`).
+  - **Said in two sentences**, by the plan so that every client says the same: what goes, into which
+    folder by name, and what stays, where and for how long (`work.goes`, `work.stays`). The web's
+    dialog has them over its button, with **Bring its unfinished work** ticked from the start, and
+    under them each file that looks like a secret, unticked. A warning that says no more than those is
+    marked `told`: pressing Move agrees to it. Any other, as a secret in a commit that isn't pushed,
+    is listed and needs **Move it anyway** too. Whoever isn't signed in gets the list without ticks
+    (`work.tick`).
   - Agreed to is the list that was shown. A file or a secret that turns up after it stops the move; a
     listed file that changed further goes as it is then.
   - Refused before anything stops: more than that machine takes, less than 1 GB left free there, or

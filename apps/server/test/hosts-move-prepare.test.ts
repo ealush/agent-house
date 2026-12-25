@@ -94,7 +94,7 @@ test('a move that fails after the clone takes the clone back; one with commits o
     assert.ok(pre.json().requirements, pre.body);
     const travel = pre.json().requirements.find((r: any) => r.code === 'commits_travel');
     assert.ok(travel && !travel.blocking, pre.body);
-    assert.match(travel.message, /aren't on https:\/\/github\.example\/owner\/demo\.git: they go with it, from .*, and nothing is pushed/);
+    assert.match(travel.message, /^The commits on .* that aren't on https:\/\/github\.example\/owner\/demo\.git go with it, and nothing is pushed$/);
     const ask = await move(h, s.uid, { hostId: h.farId, prepare: true });
     assert.equal(ask.json().code, 'needs_confirmation', ask.body);
     assert.equal(existsSync(join(files, 'demo')), false, 'nothing made before it was confirmed');

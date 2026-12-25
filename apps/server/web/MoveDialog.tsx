@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
-import { ApiError, request, type ExecutionHost, type HostApi, type Migration, type MovePreview, type MoveRequirement } from './api.ts';
+import { ApiError, request, type ExecutionHost, type HostApi, type Migration, type MovePreview, type MoveRequirement, type MoveWork } from './api.ts';
 import { showError } from './ask.tsx';
 import { cantStart } from './machines.ts';
 import { toast } from './toast.tsx';
@@ -19,6 +19,8 @@ type Props = {
   hosts: string[];
   /** The machines of its House (docs/spec/20-one-house.md), its own among them: it can go to any other. */
   machines?: ExecutionHost[];
+  /** Its ah can bring a session's unfinished work (`moveWork`). */
+  brings?: boolean;
   onClose: () => void;
   /** Done: the session is on `host` as `uid`, ended and resumable there. */
   onMoved: (host: string, uid: string) => void;
@@ -93,10 +95,13 @@ function Notes({ list = [] }: { list?: string[] }) {
 }
 
 /** `prepare`: what the other machine makes for it first, having no folder for it (`movePrepare`; absent from hubs before it). */
-type MachinePlan = { cwd: string | null; requirements: MoveRequirement[]; notes?: string[]; prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null };
+type MachinePlan = { cwd: string | null; requirements: MoveRequirement[]; notes?: string[]; prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null; work?: MoveWork | null };
+
+/** A file's name as it can be read: nothing in it hides or turns around what's ticked. */
+const shown = (path: string) => path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '�');
 
 /** To a machine of the same House: the same session, stopped here if it runs, going on there. */
-function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrived }: Props & { to: ExecutionHost; from: string; pick: ReactNode; onMoving: (on: boolean) => void }) {
+function ToMachine({ client, target, to, from, brings = false, pick, onMoving, onClose, onArrived }: Props & { to: ExecutionHost; from: string; pick: ReactNode; onMoving: (on: boolean) => void }) {
   const [plan, setPlan] = useState<(MachinePlan & { asked: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -104,12 +109,19 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
   // '' until you type one: the machine picks the project's folder there.
   const [folder, setFolder] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
+  // Its unfinished work goes too, unless you say not; of what looks like a secret, only what you tick.
+  const [bring, setBring] = useState(true);
+  const [ticked, setTicked] = useState<string[]>([]);
+  // It has some to bring there: said by a plan that would, and still so once you've said not to.
+  const [can, setCan] = useState(false);
   // The try that was refused because something new turned up: what it said stays over the new list.
   const refused = useRef(false);
   const asked = (folder ?? '').trim();
   // No folder named: the other machine makes the one it has none for (its checkout, its worktree), as
   // the plan says. A hub from before that doesn't read `prepare`.
-  const move = <T,>(body: Record<string, unknown>) => request<T>('POST', `${client.base}/api/sessions/${encodeURIComponent(target.ref)}/move`, { hostId: to.id, ...(asked ? { cwd: asked } : { prepare: true }), ...body });
+  const move = <T,>(body: Record<string, unknown>) => request<T>('POST', `${client.base}/api/sessions/${encodeURIComponent(target.ref)}/move`, { hostId: to.id, ...(asked ? { cwd: asked } : { prepare: true }), ...(brings && bring ? { bring: { secrets: ticked } } : {}), ...body });
+  // What the plan on screen was asked for: with anything else of it changed, it's asked again.
+  const about = JSON.stringify([asked, bring, ticked]);
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
@@ -124,7 +136,13 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
         refused.current = false;
         setConfirmed(false);
         move<MachinePlan>({ preview: true }).then(
-          (p) => live && setPlan({ cwd: p.cwd, requirements: p.requirements ?? [], notes: p.notes, prepare: p.prepare ?? null, asked }),
+          (p) => {
+            if (!live) return;
+            setPlan({ cwd: p.cwd, requirements: p.requirements ?? [], notes: p.notes, prepare: p.prepare ?? null, work: p.work ?? null, asked: about });
+            if (bring) setCan(!!p.work?.goes);
+            // One that's gone, or went into a commit, isn't ticked any more.
+            if (ticked.some((t) => !p.work?.secrets.some((x) => x.path === t)) && p.work) setTicked(ticked.filter((t) => p.work!.secrets.some((x) => x.path === t)));
+          },
           (e) => live && (setPlan(null), setError(errorText(e))),
         );
       },
@@ -135,11 +153,14 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
       window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asked, again]);
+  }, [about, again]);
 
-  const ready = plan && plan.asked === asked ? plan : null;
+  const ready = plan && plan.asked === about ? plan : null;
   const blocked = plan?.requirements.some((r) => r.blocking) ?? false;
-  const warned = plan?.requirements.some((r) => !r.blocking) ?? false;
+  // Going, and staying: in two sentences, which say all that the warnings marked `told` do.
+  const work = bring && plan?.work?.goes ? plan.work : null;
+  const known = plan?.requirements.some((r) => !r.blocking && r.told) ?? false;
+  const warned = plan?.requirements.some((r) => !r.blocking && !r.told) ?? false;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -150,7 +171,7 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
     // Agreed to is what's on screen: the host stops at anything else it finds on the way.
     const shown = plan?.requirements.flatMap((r) => (r.blocking ? [] : (r.state ?? []))) ?? [];
     try {
-      const { problem } = await move<{ problem?: string }>({ ...(confirmed ? { acceptWarnings: true, ...(shown.length ? { accepted: shown } : {}) } : {}) });
+      const { problem } = await move<{ problem?: string }>({ ...(confirmed || (known && !warned) ? { acceptWarnings: true, ...(shown.length ? { accepted: shown } : {}) } : {}) });
       if (open.current) onArrived?.(to.name, problem);
       else if (problem) void showError(new Error(problem), `“${target.title}” moved to ${to.name}`);
       else toast(`“${target.title}” moved to ${to.name}`);
@@ -189,9 +210,39 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
       )}
       {!moving && plan && (
         <>
-          <Requirements list={plan.requirements} />
-          <Notes list={plan.notes} />
-          {plan.prepare && !blocked && <p className="hint">Nothing is made on {to.name} until you move it, and what's made is taken back if the move doesn't go through. Name a folder to use one that's there.</p>}
+          {can && !asked && (
+            <label className="check">
+              <input type="checkbox" checked={bring} onChange={(e) => setBring(e.target.checked)} />
+              <span>Bring its unfinished work</span>
+            </label>
+          )}
+          {work && (
+            <div className="move-work">
+              <p>{work.goes}</p>
+              <p>{work.stays}</p>
+              {work.secrets.length > 0 && (
+                <fieldset>
+                  <legend>
+                    {work.secrets.length === 1 ? 'This looks like a secret. It stays' : 'These look like secrets. They stay'} on {from}
+                    {work.tick ? ` unless you tick ${work.secrets.length === 1 ? 'it' : 'them'}.` : ': only you, signed in, can send one.'}
+                  </legend>
+                  {work.secrets.map(({ path }) =>
+                    work.tick ? (
+                      <label key={path} className="check">
+                        <input type="checkbox" checked={ticked.includes(path)} onChange={(e) => setTicked(e.target.checked ? [...ticked, path] : ticked.filter((p) => p !== path))} />
+                        <code>{shown(path)}</code>
+                      </label>
+                    ) : (
+                      <code key={path}>{shown(path)}</code>
+                    ),
+                  )}
+                </fieldset>
+              )}
+            </div>
+          )}
+          <Requirements list={plan.requirements.filter((r) => !r.told)} />
+          {!work && <Notes list={plan.notes} />}
+          {plan.prepare && !blocked && !work && <p className="hint">Nothing is made on {to.name} until you move it, and what's made is taken back if the move doesn't go through. Name a folder to use one that's there.</p>}
           {warned && !blocked && (
             <label className="check">
               <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />

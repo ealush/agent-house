@@ -6,16 +6,11 @@ import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { git, gitEnv, onRemote } from '../git.ts';
-import { NAME_LONG, NAMES_SOME, stateOf, validStays, type Manifest, type Names, type Requirement, type Stays } from './manifest.ts';
+import { NAMES_SOME, sayable, stateOf, validStays, type Manifest, type Names, type Requirement, type Stays } from './manifest.ts';
 
 /** Files told to be left alone are read to see whether they changed: not more than these. */
 const HIDDEN_MOST = 500;
 
-/** As it's said: a name with a line break or a control character in it can't pass for something else. */
-const sayable = (s: string) => {
-  const one = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s) ? JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?') : s;
-  return one.length > NAME_LONG ? `…${one.slice(-NAME_LONG)}` : one;
-};
 export const names = (all: string[]): Names | undefined => (all.length ? { n: all.length, some: all.slice(0, NAMES_SOME).map(sayable), mark: stateOf('names', [...all].sort()) } : undefined);
 
 /** A file a person writes and git is told to ignore: settings and secrets, not what a build made. */
@@ -174,15 +169,15 @@ export function staying(m: Pick<Manifest, 'from' | 'session' | 'project'>): { wa
   const on = m.from.host;
   const warn = (code: string, message: string, ...facts: unknown[]) => void warnings.push({ code, blocking: false, message, state: stateOf(code, ...facts) });
   const one = (l: Names, a: string, b: string) => (l.n === 1 ? a : b);
-  if (s.folder) warn('files_stay', `the files in ${m.session.cwd} stay on ${on}: it isn't a git repository, and only the conversation moves`, m.session.cwd);
+  if (s.folder) warn('files_stay', `The files in ${m.session.cwd} stay on ${on}: it isn't a git repository`, m.session.cwd);
   if (s.unread) warn('work_unread', `${on} couldn't read all that's unfinished in ${m.session.cwd}: look there before you move it`, m.session.cwd);
-  if (s.halfway) warn('halfway_stays', `a ${s.halfway} is half done on ${on}, and stays there: finish it first if the agent should go on from it`, s.halfway);
+  if (s.halfway) warn('halfway_stays', `A ${s.halfway} is half done on ${on}, and stays there: finish it first if the agent should go on from it`, s.halfway);
   if (s.settings) warn('settings_stay', `${said(s.settings)} ${one(s.settings, 'stays', 'stay')} on ${on}: git ignores ${one(s.settings, 'it', 'them')}, and the agent may need ${one(s.settings, 'it', 'them')}`, s.settings.mark);
-  if (s.hidden) warn('hidden_changes', `changes in ${said(s.hidden)} stay on ${on}, where git was told not to show them`, s.hidden.mark);
+  if (s.hidden) warn('hidden_changes', `Changes in ${said(s.hidden)} stay on ${on}, where git was told not to show them`, s.hidden.mark);
   if (s.nested) warn('nested_stay', `${said(s.nested)} ${one(s.nested, 'is a repository of its own, and stays', 'are repositories of their own, and stay')} on ${on}`, s.nested.mark);
-  if (s.submodules) warn('submodules_stay', `work in ${one(s.submodules, 'the submodule', 'the submodules')} ${said(s.submodules)} stays on ${on}: changes, or commits not pushed`, s.submodules.mark);
-  if (s.branches) warn('branches_stay', `${one(s.branches, 'the branch', 'the branches')} ${said(s.branches)}, on top of this one's unpushed commits, ${one(s.branches, 'stays', 'stay')} on ${on}`, s.branches.mark);
-  if (s.stashes) warn('stashes_stay', `${s.stashes.n === 1 ? 'a stash' : `${s.stashes.n} stashes`} made on this branch ${one(s.stashes, 'stays', 'stay')} on ${on}`, s.stashes.mark);
+  if (s.submodules) warn('submodules_stay', `Work in ${one(s.submodules, 'the submodule', 'the submodules')} ${said(s.submodules)} stays on ${on}: changes, or commits not pushed`, s.submodules.mark);
+  if (s.branches) warn('branches_stay', `${one(s.branches, 'The branch', 'The branches')} ${said(s.branches)}, on top of this one's unpushed commits, ${one(s.branches, 'stays', 'stay')} on ${on}`, s.branches.mark);
+  if (s.stashes) warn('stashes_stay', `${s.stashes.n === 1 ? 'A stash' : `${s.stashes.n} stashes`} made on this branch ${one(s.stashes, 'stays', 'stay')} on ${on}`, s.stashes.mark);
   if (s.ignored) notes.push(`Ignored by git, so ${one(s.ignored, 'it stays', 'they stay')} on ${on}: ${said(s.ignored)}.`);
   return { warnings, notes };
 }
