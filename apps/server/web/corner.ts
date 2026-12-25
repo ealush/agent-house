@@ -14,6 +14,23 @@ const PRESSED = 'button, a[href], input, textarea, select, summary, label, [role
 /** Where each toast came up, and the title that was at the top then. */
 const cameUnder = new WeakMap<HTMLElement, { title: HTMLElement; end: number | null }>();
 
+/** A session's open request, or its question. */
+const REQUEST = '.approval, .ask-panel:not(.compact)';
+
+/** Whether a toast that met the nudges under a session's header went below them: it stays with that. */
+const wentBelow = new WeakMap<HTMLElement, boolean>();
+
+/**
+ * Where the nudges end that a toast under a session's header goes below, their buttons being
+ * under it otherwise; null where that would put it over the session's own request.
+ */
+function nudgesEnd(el: HTMLElement, cards: DOMRect | undefined): number | null {
+  if (!cards?.height) return wentBelow.delete(el), null;
+  const below = wentBelow.get(el) ?? !covers(el, cards.bottom + GAP, document.documentElement, REQUEST);
+  wentBelow.set(el, below);
+  return below ? cards.bottom : null;
+}
+
 const atTop = (selector: string) =>
   [...document.querySelectorAll<HTMLElement>(selector)]
     .filter((h) => h.checkVisibility?.() !== false)
@@ -22,7 +39,7 @@ const atTop = (selector: string) =>
     .filter(({ r }) => r.height > 0 && r.top < 120);
 
 /** Whether `el`, with its top at `y`, would lie over one of `what` in `page`. */
-function covers(el: HTMLElement, y: number, page: HTMLElement, what: string) {
+function covers(el: HTMLElement, y: number, page: Element, what: string) {
   const box = el.getBoundingClientRect();
   return [...page.querySelectorAll<HTMLElement>(what)].some((e) => {
     const r = e.getBoundingClientRect();
@@ -65,10 +82,11 @@ function headerEnd(el: HTMLElement): number | null {
 /**
  * Where banners show (toast.tsx, Nudges.tsx), told to CSS by `data-corner`: a phone has them
  * under its header; a window wide enough for a sidebar has them in its bottom corner, clear of
- * the composer or whatever else is down there. Toasts sit above the nudges in the same corner.
+ * the composer or whatever else is down there. Toasts sit past the nudges in the same place: above
+ * them in the corner, below them under a session's header where no request is there.
  */
 export function place(el: HTMLElement) {
-  const above = el.matches('.toast-stack') ? document.querySelector<HTMLElement>('.nudge-stack') : null;
+  const cards = el.matches('.toast-stack') ? document.querySelector<HTMLElement>('.nudge-stack')?.getBoundingClientRect() : undefined;
   const narrow = !!document.querySelector('.app.narrow') || window.innerWidth <= 760;
   el.toggleAttribute('data-corner', !narrow);
   const at = (side: 'top' | 'bottom', px: number | null) => {
@@ -79,7 +97,7 @@ export function place(el: HTMLElement) {
   };
   if (narrow) {
     const under = headerEnd(el);
-    return at('top', under === null ? null : under + GAP);
+    return at('top', under === null ? null : (nudgesEnd(el, cards) ?? under) + GAP);
   }
   const left = window.innerWidth - EDGE - 320;
   let bottom = EDGE;
@@ -89,8 +107,7 @@ export function place(el: HTMLElement) {
     // Only what's in the corner itself: a composer in a left-hand pane isn't in the way.
     if (r.height > 0 && r.right > left && r.bottom > window.innerHeight - 160 && r.top > window.innerHeight / 2) bottom = Math.max(bottom, window.innerHeight - r.top + GAP);
   }
-  const other = above?.getBoundingClientRect();
-  if (other?.height) bottom = Math.max(bottom, window.innerHeight - other.top + GAP);
+  if (cards?.height) bottom = Math.max(bottom, window.innerHeight - cards.top + GAP);
   at('bottom', bottom);
 }
 

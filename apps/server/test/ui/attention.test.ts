@@ -181,6 +181,42 @@ test('phone: a toast on the Inbox is never put over a nudge, nor over a waiting 
   }
 });
 
+test('phone: a toast in a session is below its nudges, off their buttons, unless the session’s own request is there', { skip, timeout: 90_000 }, async () => {
+  const idle = await uidOf('zz-idle');
+  const { ctx, page, errors } = await open(`#${idle}`, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const { name } = await asking();
+    const card = nudge(page, name);
+    await card.waitFor({ timeout: 30_000 });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Copied the link' })));
+    const toast = page.locator('.toast', { hasText: 'Copied the link' });
+    await toast.waitFor();
+    await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await shot(page, 'nudge-toast-phone.png');
+    const [cards, said] = [(await page.locator('.nudge-stack').boundingBox())!, (await toast.boundingBox())!];
+    assert.ok(cards.y < 100, `the nudges stay under the header: ${cards.y}`);
+    assert.ok(said.y >= cards.y + cards.height, `the toast is below them: ${said.y}, they end at ${cards.y + cards.height}`);
+    await toast.waitFor({ state: 'detached', timeout: 10_000 });
+    // A session that asks itself, its request up against the nudges (a keyboard up): its answers stay free.
+    const mine = await asking();
+    await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, mine.uid);
+    const request = page.locator('.approval');
+    await request.waitFor({ timeout: 30_000 });
+    await card.waitFor();
+    const end = cards.y + cards.height;
+    await request.evaluate((el, y) => { (el as HTMLElement).style.cssText += `;position:fixed;left:16px;right:16px;top:${y}px`; }, end + 20);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Copied the link' })));
+    await toast.waitFor();
+    await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const [free, there] = [(await request.boundingBox())!, (await toast.boundingBox())!];
+    assert.ok(Math.abs(free.y - end - 20) < 2, `the request is there: ${free.y}`);
+    assert.ok(there.y + there.height <= free.y, `the toast is off the request: ${there.y + there.height}, it starts at ${free.y}`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('the session on screen nudges nothing and makes no notification', { skip, timeout: 90_000 }, async () => {
   const { ctx, page } = await open();
   try {
