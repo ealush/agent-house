@@ -1707,6 +1707,26 @@ struct DemoHost {
         String(decoding: try await read("GET", "/api/sessions/\(try await uid(title))/capture"), as: UTF8.self)
     }
 
+    /// Its terminal's size, as a viewer that looks in and leaves sets it: it keeps the last one's, and a phone's with
+    /// the keyboard up is a few rows, where an agent's longer request loses its beginning.
+    func terminal(_ title: String, columns: Int, rows: Int) async throws {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let window = (state?["windows"] as? [[String: Any]] ?? []).first { $0["title"] as? String == title }
+        guard let id = window?["id"] as? String, var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "no terminal for \(title)"])
+        }
+        parts.scheme = "ws"
+        parts.path = "/ws/\(id)"
+        var request = URLRequest(url: parts.url ?? origin)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
+        let viewer = URLSession.shared.webSocketTask(with: request)
+        viewer.resume()
+        try await viewer.send(.string("{\"t\":\"r\",\"c\":\(columns),\"r\":\(rows)}"))
+        try await Task.sleep(for: .seconds(1))
+        viewer.cancel(with: .normalClosure, reason: nil)
+    }
+
     /// Each line as a message; while the first one's turn runs, the rest wait in the queue.
     func send(_ title: String, _ lines: [String]) async throws {
         let uid = try await uid(title)
