@@ -65,6 +65,26 @@ const chapter = (id, name, body) => `
   <div class="body">${body}</div>
 </section>`;
 
+/** The app's sidebar beside the opening Inbox: a picture of it, so it is hidden from screen readers. */
+const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const sidebar = (logo) => `<div class="bar" aria-hidden="true">
+        <p class="ah">${mark}<b>ah.</b><small>studio-linux</small></p>
+        <p class="find">${icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>')}Search or jump</p>
+        <p class="at">${icon('<path d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z"/>')}Inbox<span class="asks">1</span></p>
+        <p>${icon('<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>')}Review</p>
+        <p>${icon('<path d="M5 3h14v12l-5 6H5zM14 21v-6h5M9 8h6M9 12h4"/>')}Notes</p>
+        <p>${icon('<path d="M4 6h16M4 12h16M4 18h10"/>')}Jobs</p>
+        <p class="in">orbit-api</p>
+        <p>${logo('claude')}Nightly tests<span class="run"></span></p>
+        <p>${logo('claude')}Payments review</p>
+        <p class="in">orbit-infra</p>
+        <p><b>${logo('claude')}Rotate API keys</b><span class="asks badge">Needs you</span></p>
+        <p>${logo('gemini')}Terraform upgrade</p>
+        <p class="in">orbit-web</p>
+        <p><b>${logo('openai')}Search ranking</b><span class="fin"></span></p>
+        <p>${logo('claude')}Welcome flow</p>
+      </div>`;
+
 /** A row of the opening Inbox. */
 const row = (icon, name, text, where, cls = '') => `<li class="${cls}">${icon}<span><b>${name}</b><span>${text}</span></span><small>${where}</small></li>`;
 
@@ -89,8 +109,11 @@ export function page({ shot, logo }) {
       <p class="go"><a class="btn" href="#install">Install Agent House</a><a class="quiet" href="${doc('LICENSE')}">Free and open source</a></p>
     </div>
 
-    <div class="inbox" id="demo">
-      <p class="hint">Go ahead, answer Claude Code. This is a demo, so nothing will run.</p>
+    <p class="hint">Go ahead, answer Claude Code. This is a demo, so nothing will run.</p>
+    <div class="app" id="demo">
+      ${sidebar(logo)}
+      <div class="inbox">
+      <p class="title" aria-hidden="true">Inbox<i>.</i></p>
       <h2 class="label ask-label">Needs you <span>1</span></h2>
       <div class="slot">
         <div class="request" role="group" aria-labelledby="ask-title">
@@ -120,7 +143,25 @@ export function page({ shot, logo }) {
         ${row(logo('claude'), 'Rotate API keys', 'Didn’t run ./keys/rotate.sh', 'orbit-infra', 'not')}
         ${row(logo('openai'), 'Search ranking', 'Exact title matches now rank first. 31 tests pass.', 'orbit-web')}
       </ul>
+      </div>
     </div>
+  </div>
+</section>
+
+<section class="screens">
+  <div class="wrap">
+    <h2>The same sessions on every screen you own</h2>
+    <p>Start something at your desk, answer it from your phone, and pick it up again on the iPad.</p>
+    <div class="devices">
+      ${shot('tiles', 'Agent House on a computer. The sidebar lists every session, and three are open side by side: Welcome flow in Claude Code, Search ranking in Codex, and a shell where 38 tests pass.', { sizes: '(max-width: 700px) 150vw, (max-width: 1240px) 74vw, 912px', cls: 'desk' })}
+      ${shot('ipad', 'Agent House on an iPad: a review of the payments refactor, with two findings and a button that says Fix it.', { sizes: '(max-width: 1240px) 44vw, 520px', cls: 'pad' })}
+      ${shot('iphone', 'Agent House on an iPhone. The Inbox shows three sessions that need you. One asks: Deploy orbit-web to staging? Its buttons are Go Ahead and Stop Here.', { sizes: '(max-width: 700px) 54vw, 220px', cls: 'phone' })}
+    </div>
+    <dl class="clients">
+      <div><dt>iPhone and iPad</dt><dd>A native app, behind Face ID or Touch ID. iOS 26 or later.</dd><dd>${apple}</dd></div>
+      <div><dt>Any browser</dt><dd>The whole of Agent House. Add it to your Home Screen for alerts.</dd><dd><a href="${doc('docs/install.md#any-browser')}">Use it in a browser</a></dd></div>
+      <div><dt>Mac</dt><dd>A native app with panes and shortcuts. You build it with Xcode, for now.</dd><dd><a href="${doc('docs/install.md#the-mac-app')}">Build the Mac app</a></dd></div>
+    </dl>
   </div>
 </section>
 
@@ -135,7 +176,7 @@ ${chapter('needs-you', 'Needs you', `
       <h3>Answer from wherever you are</h3>
       <p>Your phone shows the exact question or command, with buttons. If the agent has moved on by the time you answer, nothing is typed.</p>
     </div>
-    ${shot('ask', 'The Inbox on a phone. Users latency asks where sign-in sessions should be stored: Postgres, Redis, signed cookies or something else. Two more sessions wait below it.', { sizes: '(max-width: 900px) 92vw, 393px', cls: 'native' })}
+    ${shot('ask', 'The Inbox on a phone. Users latency asks where sign-in sessions should be stored: Postgres, Redis, signed cookies or something else. Two more sessions wait below it.', { sizes: '(max-width: 900px) 92vw, 372px', cls: 'native solid' })}
     ${terms([
       ['Notifications', 'Hear when a session needs you or finishes. Choose which alerts each device gets.', features('notifications')],
       ['Voice', 'Dictate your answer, and have the reply read aloud.', features('voice')],
@@ -145,7 +186,7 @@ ${chapter('needs-you', 'Needs you', `
   <div class="part">
     <h3>Some work starts without you</h3>
     <p>Jobs run on a schedule, after another job, or when a session finishes. A job can stop and ask before the part that matters. <a href="${features('jobs')}">What jobs can do</a></p>
-    ${shot('jobs', 'Jobs. One asks: Deploy orbit-web to staging? The nightly tests passed and the release notes are drafted. Its buttons are Go ahead and Stop here. Five more jobs are scheduled.')}
+    ${shot('jobs', 'Jobs. One asks: Deploy orbit-web to staging? The nightly tests passed and the release notes are drafted. Its buttons are Go ahead and Stop here. Five more jobs are scheduled.', { cls: 'mist' })}
   </div>`)}
 ${chapter('working', 'Working', `
   <h3>Watch it work, or take over</h3>
@@ -161,32 +202,33 @@ ${chapter('working', 'Working', `
   <div class="part">
     <h3>Let one agent run the others</h3>
     <p>Tell your <a href="${features('chief-of-staff')}">Chief of Staff</a> what you want. It starts the sessions, gives each its part and passes the results along.</p>
-    ${shot('team1', 'You ask the Chief of Staff to ship saved searches. It starts three sessions: Search API in Claude Code and Search page in Codex on studio-linux, and Announcement in Claude Code on studio. The page waits for the API.', { cls: 'bare' })}
+    ${shot('team1', 'You ask the Chief of Staff to ship saved searches. It starts three sessions: Search API in Claude Code and Search page in Codex on studio-linux, and Announcement in Claude Code on studio. The page waits for the API.', { cls: 'mist' })}
     <p class="between">When the API is ready, its agent says so, and the next one starts.</p>
-    ${shot('team2', 'A message from Search API: the API is ready, 14 tests pass, the page can start. The Chief of Staff runs ah send and reports: I told Search page to start.', { cls: 'bare' })}
+    ${shot('team2', 'A message from Search API: the API is ready, 14 tests pass, the page can start. The Chief of Staff runs ah send and reports: I told Search page to start.', { cls: 'mist' })}
     ${terms([
       ['Messages and mail', 'Any session can talk to another, whatever agent each one runs. You see who said what.', features('agents-working-together')],
       ['Spaces', 'Sessions for one client or product, with shared instructions, memory, files and tasks.', features('spaces')],
     ])}
   </div>
-  <div class="part pair">
-    <div>
+  <div class="part">
       <h3>When Claude Code hits its limit</h3>
       <p>Carry on in Codex, or in most other agents. You see what will come along before you start, and the original stays as it was. <a href="${features('continue-in-another-agent')}">Switch agents</a></p>
       <p>Or let Agent House <a href="${features('recovery')}">wait for the reset</a> and go on by itself. <a href="${features('usage')}">Usage</a> shows how close you are, and what it all costs at list prices.</p>
+    <div class="over">
+      ${shot('usage', 'Usage over 30 days: how much of the Codex limits is used and when they reset, the estimated cost, tokens per day as a bar chart, and each model’s share.')}
+      ${shot('continue', 'Continue in Codex. A new Codex session starts with a record of the conversation, Claude Code’s own memory does not transfer, and the original stays as it is.', { sizes: '(max-width: 700px) 92vw, 500px', cls: 'sheet' })}
     </div>
-    ${shot('continue', 'Continue in Codex. A new Codex session starts with a record of the conversation, Claude Code’s own memory does not transfer, and the original stays as it is.', { sizes: '(max-width: 900px) 92vw, 520px', cls: 'sheet' })}
   </div>
   <div class="part">
     <h3>Put your other computers to work</h3>
     <p>Join another Linux computer or Mac, and pick where each session runs. They all show in the same Inbox. Claude Code, Codex and Muse sessions can <a href="${features('move-a-session')}">move to another computer</a> later, with their unfinished work. <a href="${features('several-computers')}">Use several computers</a></p>
-    ${shot('machine', 'New session: a row of agents to choose from, the project orbit-api, and a menu to run it on studio-linux or studio.', { cls: 'mid' })}
+    ${shot('machine', 'New session: a row of agents to choose from, the project orbit-api, and a menu to run it on studio-linux or studio.', { cls: 'mist' })}
     <a class="btn" href="#install">Install Agent House</a>
   </div>`)}
 ${chapter('finished', 'Finished', `
   <h3>Say what’s wrong, on the line</h3>
   <p>Open the diff, click a line and write. The agent gets your comment with its place in the code.</p>
-  ${shot('comment', 'The diff of src/router.ts, with a comment being written under a changed line: Skip this for people invited to a team. The button says Send to agent.', { cls: 'mid' })}
+  ${shot('comment', 'The diff of src/router.ts, with a comment being written under a changed line: Skip this for people invited to a team. The button says Send to agent.')}
   ${terms([
     ['Checkouts', 'In a git project, each new session gets its own branch and folder, so agents don’t overwrite each other.', features('checkouts')],
     ['Files', 'Browse, upload, download, and open code, pictures and documents.', features('files-diff-and-preview')],
@@ -195,14 +237,14 @@ ${chapter('finished', 'Finished', `
   <div class="part">
     <h3>Review a stack one layer at a time</h3>
     <p>Read pull requests that build on each other, with an AI reviewer if you want one. Send your notes to the agent that wrote the code, then look only at what changed. <a href="${features('review')}">How review works</a></p>
-    ${shot('review', 'Review of a stack of three pull requests. The first, Cache the users query for 30 seconds, is open with its diff, two passing checks and a button to mark it reviewed.')}
+    ${shot('review', 'Review of a stack of three pull requests. The first, Cache the users query for 30 seconds, is open with its diff, two passing checks and a button to mark it reviewed.', { cls: 'mist' })}
   </div>`)}
 ${chapter('quiet', 'Quiet', `
   <h3>Leave in the middle of a sentence</h3>
   <p>Sessions run in <a href="https://github.com/tmux/tmux">tmux</a>, so closing the window stops nothing. Open one on another device and it’s as you left it, down to the message you were writing.</p>
   <div class="drafts">
-    ${shot('draft', 'The message box on a computer, with an unfinished message: Can we keep the onboarding event names consistent with', { sizes: '(max-width: 860px) 92vw, 780px', cls: 'bare', only: true })}
-    ${shot('draft-s', 'The same unfinished message on a phone, marked: Continued from Linux.', { sizes: '(max-width: 440px) 92vw, 393px', cls: 'bare', only: true })}
+    ${shot('draft', 'The message box on a computer, with an unfinished message: Can we keep the onboarding event names consistent with', { sizes: '(max-width: 860px) 92vw, 780px', only: true })}
+    ${shot('draft-s', 'The same unfinished message on a phone, marked: Continued from Linux.', { sizes: '(max-width: 440px) 92vw, 393px', only: true })}
   </div>
   ${terms([
     ['History', 'Search every past session and resume it.', features('sessions')],
@@ -221,11 +263,6 @@ ${chapter('quiet', 'Quiet', `
     <li><b>Your private network</b><span>They connect over your own <a href="https://tailscale.com">Tailscale</a> network. Nothing is open to the internet.</span></li>
     <li><b>Your computer</b><span>Agent House listens only here. Signing in is as powerful as having a shell on it. <a href="${doc('SECURITY.md')}">Security</a></span></li>
   </ol>
-  <dl class="clients">
-    <div><dt>iPhone and iPad</dt><dd>A native app, behind Face ID or Touch ID. iOS 26 or later.</dd><dd>${apple}</dd></div>
-    <div><dt>Any browser</dt><dd>The whole of Agent House. Add it to your Home Screen for alerts.</dd><dd><a href="${doc('docs/install.md#any-browser')}">Use it in a browser</a></dd></div>
-    <div><dt>Mac</dt><dd>A native app with panes and shortcuts. You build it with Xcode, for now.</dd><dd><a href="${doc('docs/install.md#the-mac-app')}">Build the Mac app</a></dd></div>
-  </dl>
 </section>
 
 <section class="install" id="install">

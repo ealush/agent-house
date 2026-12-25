@@ -22,10 +22,12 @@ It goes live from `main` through [`site.yml`](../.github/workflows/site.yml).
 - **Pictures** are the real app on a demo host (`apps/ios/scripts/demo`), with demo names only. A picture is
   `img/<name>-<width>.avif` in a few widths, plus one `img/<name>.webp`. Below 700 px the page shows `<name>-s`,
   captured on a phone, never a shrunken desktop; `only` marks a picture that needs no phone version.
-- **The first screen** is a session asking for permission, pink because something needs you. Answering it takes the
-  pink away. `main.js` sets `data-calm` (the color) and then `data-said` (the words); without JavaScript the answers
-  are links and `:target` does both, so a change to one needs the other. From a keyboard, or with reduced motion, it
-  changes at once.
+- **The first screen** is the app itself, drawn in HTML, with a session asking for permission. It is pink because
+  something needs you, and answering takes the pink away. `main.js` sets `data-calm` (the color) and then
+  `data-said` (the words); without JavaScript the answers are links and `:target` does both, so a change to one
+  needs the other. From a keyboard, or with reduced motion, it changes at once.
+- **Every screenshot stands on a field of color** (`mist`, `solid`, or the pale pink), so it reads as a picture of
+  the app.
 - **The chapters** are the Inbox's own groups, in its order: Needs you, Working, Finished, Quiet. A new feature goes
   in the one where you'd meet it.
 - **Keep Lighthouse at 100** in every category, on mobile and desktop. The page makes no request to any other
