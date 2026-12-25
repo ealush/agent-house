@@ -284,7 +284,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           {canMove ? (
             <button
               type="button"
-              className="queue-grip"
+              className="queue-grip hit"
               title="Drag to reorder (or ↑/↓)"
               aria-label={`Move “${q.text.slice(0, 40)}”, position ${i + 1} of ${items.length}`}
               onPointerDown={(e) => {
