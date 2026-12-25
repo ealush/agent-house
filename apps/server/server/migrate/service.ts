@@ -27,12 +27,13 @@ import { conversationId } from '../portable/extract.ts';
 import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
-import { MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
-import { HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Packed } from './pack.ts';
+import { NAMES_SOME, MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
+import { branchesTaken } from './branchNames.ts';
+import { branchRef, HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Packed } from './pack.ts';
 import { staying, survey } from './stays.ts';
 import { openWork, placeWork } from './unpack.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
-import { applyCommits, branchHead, described, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
+import { addBranches, applyCommits, branchesOf, branchHead, described, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
 
 export class MigrateError extends DomainError {
@@ -761,6 +762,12 @@ export class MigrationService {
       // Arriving, opened and in place, it's there three times for a moment.
       if (free !== null && free - 3 * work.bytes < ROOM) reqs.push({ code: 'work_no_room', blocking: true, message: `${this.deps.host()} has ${sized(free)} free: too little to take ${sized(work.bytes)} of unfinished work` });
     }
+    // By name only where there's none of that name: a branch that's here is never moved.
+    const names = m.project.packed ? (m.project.packed.branches ?? []).map((b) => b.name) : (work?.branches ?? []);
+    if (takes && names.length) {
+      const taken = branchesTaken(names, await this.branchesAt(preparing ? offer! : dest.cwd!), this.foldsNames());
+      if (taken.length) warn('branches_there', `${this.deps.host()} has ${taken.length === 1 ? 'a branch' : 'branches'} by the name of ${taken.slice(0, NAMES_SOME).join(', ')}${taken.length > NAMES_SOME ? ` and ${taken.length - NAMES_SOME} more` : ''} already. ${taken.length === 1 ? 'It stays' : 'They stay'} as ${taken.length === 1 ? 'it is' : 'they are'}, and ${m.from.host} keeps its own`, taken);
+    }
     if (m.project.dirty > 0 && !work && !m.project.packed) warn('uncommitted_changes', `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git`, m.project.changes ?? m.project.dirty);
     if (m.env.length) {
       const here = new Set(await this.deps.envNames().catch(() => []));
@@ -781,6 +788,15 @@ export class MigrationService {
   }
 
   /** Whether this machine's disk takes two spellings of a name for one. */
+  /** The branches where a move's checkout is, or would be made, its own among them. */
+  private async branchesAt(where: string | Prepare): Promise<string[]> {
+    if (typeof where === 'string') return branchesOf(where);
+    if (where.kind === 'worktree') return [...(await branchesOf(where.repo)), where.worktree.branch];
+    // What else a clone comes with is known once it's made.
+    const own = where.kind === 'clone' ? (where.worktree?.branch ?? where.branch?.name) : null;
+    return own ? [own] : [];
+  }
+
   private foldsNames(): boolean {
     return process.platform === 'darwin';
   }
@@ -993,6 +1009,13 @@ export class MigrationService {
     if (commits && !(await hasCommit(made.owns, packed.head)))
       await applyCommits(made, commits.path, packed.head, () => this.noteMade(of, made), HEAD_REF).catch((err) => {
         throw new MigrateError(409, 'commits_failed', `its commits couldn't go with it: ${(err as Error).message}`);
+      });
+    const all = packed.branches ?? [];
+    const taken = new Set(branchesTaken(all.map((b) => b.name), await branchesOf(made.owns), this.foldsNames()));
+    if (commits)
+      await addBranches(made, commits.path, all.map((b, i) => ({ ...b, ref: branchRef(i) })).filter((b) => !taken.has(b.name)), () => this.noteMade(of, made)).catch(() => {
+        // What git says has their names, and an error is written down.
+        throw new MigrateError(409, 'commits_failed', "the branches on its commits couldn't go with it");
       });
     await placeWork(made.owns, opened, async (placing) => {
       made.work = placing;

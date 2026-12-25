@@ -8,8 +8,8 @@ import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { packWork } from './pack.ts';
-import { make, unmake, type Made, type Prepare } from './prepare.ts';
+import { branchRef, packWork } from './pack.ts';
+import { addBranches, make, unmake, type Made, type Prepare } from './prepare.ts';
 import { openWork, placeWork } from './unpack.ts';
 
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
@@ -110,4 +110,34 @@ test('killed while it puts the work there, whenever that is: what a restart find
     assert.equal(b.before(), was);
   };
   for (const set of [[0, 1, 5], [40, 90, 120]]) await Promise.all(set.map(one));
+});
+
+test('branches that came with it go back with it, never one that was there or that somebody worked on', async () => {
+  for (const [what, touch, stays] of [
+    ['nothing', () => {}, false],
+    ['a commit on one', (b) => g(b.repo, 'update-ref', 'refs/heads/below', g(b.repo, 'commit-tree', 'below^{tree}', '-p', 'below', '-m', 'mine')), true],
+    ['one deleted, and made again by hand', (b) => (g(b.repo, 'branch', '-D', 'below'), g(b.repo, 'branch', 'below', 'main')), false],
+  ] as Array<[string, (b: Awaited<ReturnType<typeof bed>>) => void, boolean]>) {
+    const b = await bed();
+    g(b.src, 'commit', '-qam', 'one');
+    g(b.src, 'branch', 'below');
+    writeFileSync(join(b.src, 'a'), 'later\n');
+    g(b.src, 'commit', '-qam', 'two');
+    g(b.src, 'branch', 'same');
+    g(b.repo, 'branch', 'theirs');
+    const was = b.before();
+    const packed = await packWork(b.src, join(b.dir, 'again'), { branches: ['below', 'same'] });
+    const made = await make({ ...b.plan, worktree: { path: b.path, branch: 'side', at: null } } as Prepare, async () => true);
+    const noted: string[][] = [];
+    await addBranches(made, packed.commits!.path, packed.branches!.map((x, i) => ({ ...x, ref: branchRef(i) })), async (m) => void noted.push([...m.branches!, g(b.repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/below')]));
+    assert.deepEqual(noted, [['below', 'same', '']], 'written down before any is made');
+    assert.deepEqual(['below', 'same'].map((x) => g(b.repo, 'rev-parse', x)), packed.branches!.map((x) => x.id));
+    await assert.rejects(addBranches({ ...made }, packed.commits!.path, [{ ...packed.branches![0], name: 'theirs', ref: branchRef(0) }]), 'one that’s there isn’t moved');
+    touch(b);
+    assert.deepEqual(await unmake(made), stays ? [b.path] : [], what);
+    if (what === 'nothing') assert.equal(b.before(), was);
+    assert.equal(g(b.repo, 'rev-parse', 'theirs'), g(b.repo, 'rev-parse', 'main'));
+    assert.equal(g(b.repo, 'branch', '--list', 'below') !== '', what !== 'nothing', what);
+    rmSync(b.dir, { recursive: true, force: true });
+  }
 });

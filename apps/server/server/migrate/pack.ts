@@ -9,9 +9,10 @@
 import { constants, type BigIntStats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, open, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { NAME_LONG, NAMES_SOME, stateOf, type WorkSaid } from './manifest.ts';
+import { stateOf, type WorkSaid } from './manifest.ts';
+import { badBranch } from './branchNames.ts';
 import { clashes } from './names.ts';
-import { halfway } from './stays.ts';
+import { halfway, names } from './stays.ts';
 import { SECRET_READ, secretIn, secretName } from './secrets.ts';
 import { at, line, list, run, sha256, shown, text, WorkError, type Run } from './workGit.ts';
 
@@ -32,7 +33,7 @@ export type Work = { root: string; branch: string | null; head: string; items: I
 export type Trees = { staged: string; files: string };
 export type Bundle = { path: string; size: number; sha256: string };
 /** What was packed, as the other machine is told: `staged` and `files` are the commits of those trees, or the commit before them when there's nothing of that kind. */
-export type Packed = { v: 1; format: string; branch: string | null; head: string; staged: string; files: string; trees: Trees; count: number; bytes: number; commits: Bundle | null; work: Bundle | null };
+export type Packed = { v: 1; format: string; branch: string | null; head: string; staged: string; files: string; trees: Trees; count: number; bytes: number; commits: Bundle | null; work: Bundle | null; branches?: Array<{ name: string; id: string }> };
 
 const NONE = '000000';
 const stampOf = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.mode}`;
@@ -227,13 +228,14 @@ export async function secretsAmong(root: string, items: Item[]): Promise<Looked<
 const pushed = async (o: Run): Promise<string[]> => (await line(o, 'for-each-ref', '--format=%(objectname)', 'refs/remotes')).split('\n').filter(Boolean);
 
 /** The files in the commits origin doesn't have, each with its content's id. */
-export async function filesInCommits(root: string): Promise<Array<{ id: string; path: string }>> {
+export async function filesInCommits(root: string, tip = 'HEAD', known: string[] = []): Promise<Array<{ id: string; path: string }>> {
   const o = { cwd: root };
-  const out = await text({ ...o, input: ['HEAD', ...(await pushed(o)).map((id) => `^${id}`), ''].join('\n') }, 'rev-list', '--objects', '--no-object-names', '--stdin').catch(() => null);
+  const input = [tip, ...[...(await pushed(o)), ...known].map((id) => `^${id}`), ''].join('\n');
+  const out = await text({ ...o, input }, 'rev-list', '--objects', '--no-object-names', '--stdin').catch(() => null);
   if (out === null) throw new WorkError('work_unread', 'its unpushed commits can’t be read');
   const mine = new Set(out.split('\n').filter(Boolean));
   if (!mine.size) return [];
-  const named = await text({ ...o, input: ['HEAD', ...(await pushed(o)).map((id) => `^${id}`), ''].join('\n') }, 'log', '--stdin', '--format=', '--raw', '-z', '--no-abbrev', '--no-renames', '-m', '--root');
+  const named = await text({ ...o, input }, 'log', '--stdin', '--format=', '--raw', '-z', '--no-abbrev', '--no-renames', '-m', '--root');
   const parts = named.split('\0');
   const files = new Map<string, { id: string; path: string }>();
   for (let i = 0; i + 1 < parts.length; i++) {
@@ -246,13 +248,48 @@ export async function filesInCommits(root: string): Promise<Array<{ id: string; 
 }
 
 /** Files in its unpushed commits that look like they hold a secret, also one a later commit took out: these can't be left out. */
-export async function secretsInCommits(root: string): Promise<Looked<{ path: string }>> {
-  const files = await filesInCommits(root);
+export async function secretsInCommits(root: string, tip = 'HEAD', known: string[] = []): Promise<Looked<{ path: string }>> {
+  const files = await filesInCommits(root, tip, known);
   const found = new Set(files.filter((f) => secretName(shown(f.path))).map((f) => f.path));
   const rest = files.filter((f) => !found.has(f.path));
   const { secret, partly } = await lookInto({ cwd: root }, [...new Set(rest.map((f) => f.id))]);
   for (const f of rest) if (secret.has(f.id)) found.add(f.path);
   return { secrets: [...found].sort().map((path) => ({ path })), partly: [...new Set(rest.filter((f) => partly.has(f.id) && !found.has(f.path)).map((f) => f.path))].sort() };
+}
+
+/** Branches past this many stay, and are said to. */
+const BRANCHES_MOST = 50;
+
+/**
+ * The other local branches on the session's unpushed commits: at one of them (a layer below), or
+ * with more on top. What's on top goes when nothing in it looks like a secret, was too long to be
+ * looked through, or is in LFS: nobody ticks what's on a branch the session isn't on. The rest `stay`.
+ */
+export async function stackedOn(root: string, branch: string | null): Promise<{ go: Array<{ name: string; id: string }>; stay: string[] }> {
+  const o = { cwd: root };
+  const go: Array<{ name: string; id: string }> = [];
+  const stay: string[] = [];
+  const mine = (await line({ ...o, input: ['HEAD', ...(await pushed(o)).map((id) => `^${id}`), ''].join('\n') }, 'rev-list', '--parents', '--stdin')).split('\n').filter(Boolean).map((l) => l.split(' '));
+  if (!mine.length) return { go, stay };
+  const at = new Set(mine.map(([id]) => id));
+  const head = mine[0][0];
+  // A branch on any of them has one of the first of them.
+  const first = mine.filter(([, ...parents]) => !parents.some((p) => at.has(p))).map(([id]) => `--contains=${id}`);
+  const all = (await line(o, 'for-each-ref', '--format=%(objectname) %(refname)', ...first, 'refs/heads')).split('\n').filter(Boolean).map((l) => ({ id: l.slice(0, l.indexOf(' ')), raw: l.slice(l.indexOf(' refs/heads/') + 12) }));
+  for (const { id, raw } of all) {
+    if (raw === branch) continue;
+    const name = shown(raw);
+    const below = at.has(id);
+    const clean = async () => {
+      if (below) return true;
+      const { secrets, partly } = await secretsInCommits(root, id, [head]);
+      // A git that can't say how that branch has it (before 2.40) can't say it's all there.
+      return !secrets.length && !partly.length && (await inLfs(o, (await filesInCommits(root, id, [head])).map((f) => f.path), id).then((l) => !l.length, () => false));
+    };
+    if (Buffer.from(name).toString('latin1') !== raw || badBranch(name) || go.length >= BRANCHES_MOST || !(await clean())) stay.push(name);
+    else go.push({ name, id });
+  }
+  return { go, stay };
 }
 
 const AT_ONCE = 64 * 1024 * 1024;
@@ -283,10 +320,10 @@ export async function* blobs(o: Run, ids: string[], most: number): AsyncGenerato
   yield* await read();
 }
 
-/** Which of `paths` git keeps in LFS: a commit or the index has only a pointer to them. */
-async function inLfs(o: Run, paths: string[]): Promise<string[]> {
+/** Which of `paths` git keeps in LFS: a commit or the index has only a pointer to them. `tip`: as that commit has it, not the checkout. */
+async function inLfs(o: Run, paths: string[], tip?: string): Promise<string[]> {
   if (!paths.length) return [];
-  const out = (await text({ ...o, input: `${paths.join('\0')}\0` }, 'check-attr', '-z', '--stdin', 'filter')).split('\0');
+  const out = (await text({ ...o, input: `${paths.join('\0')}\0` }, 'check-attr', '-z', '--stdin', ...(tip ? [`--source=${tip}`] : []), 'filter')).split('\0');
   return paths.filter((_, i) => out[i * 3 + 2] === 'lfs');
 }
 
@@ -303,6 +340,7 @@ export async function sayWork(root: string): Promise<WorkSaid> {
     const pointers = await inLfs({ cwd: root }, [...(await filesInCommits(root)).map((f) => f.path), ...work.items.filter((i) => i.staged && i.disk !== 'gone').map((i) => i.path)]);
     if (pointers.length) throw new WorkError('work_lfs', 'staged files or unpushed commits are in Git LFS, which can’t go along yet: push them first');
     if (here.secrets.length > SECRETS_MOST || commits.secrets.length > SECRETS_MOST) throw new WorkError('work_secrets_many', `more than ${SECRETS_MOST} of its files look like secrets`);
+    const { go, stay } = await stackedOn(root, work.branch);
     const partly = [...new Set([...here.partly, ...commits.partly])].sort().map(shown);
     const tracked = await list({ cwd: root }, 'ls-files', '-z');
     const [clash] = clashes([...new Set([...tracked, ...work.items.filter((i) => i.disk !== 'gone').map((i) => i.path)])].filter((p) => !work.items.some((i) => i.path === p && i.disk === 'gone')));
@@ -313,7 +351,9 @@ export async function sayWork(root: string): Promise<WorkSaid> {
       largest: [...work.items].sort((a, b) => b.size - a.size).slice(0, LARGEST).filter((i) => i.size).map((i) => ({ path: shown(i.path), bytes: i.size })),
       secrets: here.secrets.map((x) => ({ path: shown(x.path), in: x.in })),
       committed: commits.secrets.map((x) => shown(x.path)),
-      ...(partly.length ? { partly: { n: partly.length, some: partly.slice(0, NAMES_SOME).map((p) => (p.length > NAME_LONG ? `…${p.slice(-NAME_LONG)}` : p)), mark: stateOf('names', partly) } } : {}),
+      ...(partly.length ? { partly: names(partly) } : {}),
+      ...(go.length ? { branches: go.map((b) => b.name) } : {}),
+      ...(stay.length ? { branchesStay: names(stay) } : {}),
       ...(clash ? { clash } : {}),
     };
   } catch (err) {
@@ -329,12 +369,14 @@ export type Agreed = {
   secrets?: string[];
   /** Files in its unpushed commits that look like secrets, seen by a person: they go with the commits or nothing does. */
   committed?: string[];
+  /** Other branches on its unpushed commits that go along (`stackedOn`): one that can't any more stops it. */
+  branches?: string[];
   /** What was on the list that was agreed to: a file that wasn't stops it. */
   listed?: string[];
 };
 
 /** What was agreed to for a move: a file that looks like a secret and is in none of these stops it. */
-export type Bring = Pick<Agreed, 'leave' | 'secrets' | 'committed'>;
+export type Bring = Pick<Agreed, 'leave' | 'secrets' | 'committed' | 'branches'>;
 
 const bytesOf = (paths: string[] = []) => new Set(paths.map((p) => Buffer.from(p).toString('latin1')));
 
@@ -371,6 +413,16 @@ async function pack(root: string, dir: string, agreed: Agreed): Promise<Packed> 
   const pointers = await inLfs({ cwd: root }, [...(await filesInCommits(root)).map((f) => f.path), ...goes.filter((i) => i.staged && i.disk !== 'gone').map((i) => i.path)]);
   if (pointers.length) throw new WorkError('work_lfs', 'staged files or unpushed commits are in Git LFS, which can’t go along yet: push them first', [...new Set(pointers)]);
 
+  const branches: Array<{ name: string; id: string }> = [];
+  if (agreed.branches?.length) {
+    const { go } = await stackedOn(root, work.branch);
+    for (const name of agreed.branches) {
+      const b = go.find((x) => x.name === name);
+      if (!b) throw new WorkError('work_branches', 'the branches on its unpushed commits changed since they were listed');
+      branches.push(b);
+    }
+  }
+
   const meta = join(dir, 'git');
   const own = await beside(root, meta);
   const { git, format } = own;
@@ -399,12 +451,14 @@ async function pack(root: string, dir: string, agreed: Agreed): Promise<Packed> 
     await chmod(path, 0o600);
     return { path, size: (await stat(path)).size, sha256: await sha256(path) };
   };
-  const commits = await bundle('commits', { [HEAD_REF]: work.head, ...(staged === work.head ? {} : { [STAGED_REF]: staged }) }, await pushed({ cwd: root }));
+  const commits = await bundle('commits', { [HEAD_REF]: work.head, ...(staged === work.head ? {} : { [STAGED_REF]: staged }), ...Object.fromEntries(branches.map((b, i) => [branchRef(i), b.id])) }, await pushed({ cwd: root }));
   const its = files === staged ? null : await bundle('work', { [FILES_REF]: files }, [staged]);
   await rm(meta, { recursive: true, force: true });
-  return { v: 1, format, branch: work.branch === null ? null : shown(work.branch), head: work.head, staged, files, trees, count: goes.length, bytes: goes.reduce((n, i) => n + i.size, 0), commits, work: its };
+  return { v: 1, format, branch: work.branch === null ? null : shown(work.branch), head: work.head, staged, files, trees, count: goes.length, bytes: goes.reduce((n, i) => n + i.size, 0), commits, work: its, ...(branches.length ? { branches } : {}) };
 }
 
 export const HEAD_REF = 'refs/ah/head';
 export const STAGED_REF = 'refs/ah/staged';
 export const FILES_REF = 'refs/ah/files';
+/** The n-th of the packed branches, under no name of its own until it's checked. */
+export const branchRef = (n: number) => `refs/ah/branches/${n}`;

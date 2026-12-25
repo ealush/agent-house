@@ -50,6 +50,8 @@ export type Made = {
   at?: string[];
   /** The unfinished work it was putting in the checkout it `owns` (unpack.ts): those files as they are there are the move's, any other somebody's. */
   work?: Placing;
+  /** Other branches that came with the session's commits, by name: each carries the mark in its log, as its own branch does. */
+  branches?: string[];
 };
 /** Writes `made` down as it is now. */
 export type Note = (made: Made) => Promise<void>;
@@ -245,9 +247,31 @@ async function isTree(path: string, own: string): Promise<boolean> {
 
 /** Whether its branch is the one this move made: the first line of its log says so, and goes with a branch that's deleted. */
 async function ownBranch(made: Made): Promise<boolean> {
-  const w = made.worktree;
-  if (!w?.branch || !made.mark || !existsSync(w.repo) || !(await hasBranch(w.repo, w.branch))) return false;
-  return (await git(w.repo, ['reflog', 'show', '--format=%gs', `refs/heads/${w.branch}`, '--'])).split('\n').at(-1) === marked(made);
+  return !!made.worktree?.branch && isBranch(made.worktree.repo, made.worktree.branch, made);
+}
+async function isBranch(repo: string, name: string, made: Made): Promise<boolean> {
+  if (!made.mark || !existsSync(repo) || !(await hasBranch(repo, name))) return false;
+  return (await git(repo, ['reflog', 'show', '--format=%gs', `refs/heads/${name}`, '--'])).split('\n').at(-1) === marked(made);
+}
+/** The branches that came with it which are still the move's. In a clone of its own they're the clone's. */
+async function ownBranches(made: Made): Promise<string[]> {
+  const out: string[] = [];
+  if (made.worktree && !made.clone) for (const b of made.branches ?? []) if (await isBranch(made.worktree.repo, b, made)) out.push(b);
+  return out;
+}
+
+export const branchesOf = async (repo: string) => (await git(repo, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads'])).split('\n').filter(Boolean);
+
+/** Makes `branches`, each at its commit from the n-th `refs` of `bundle`, where `made` put the session's: never over one that's there. */
+export async function addBranches(made: Made, bundle: string, branches: Array<{ name: string; id: string; ref: string }>, note: Note = unnoted): Promise<void> {
+  const at = made.owns;
+  if (!at) throw new Error('nothing this move made to put its branches in');
+  if (!branches.length) return;
+  await git(at, ['fetch', '--quiet', '--no-tags', bundle, ...branches.map((b) => b.ref)], CLONE_MS);
+  made.branches = branches.map((b) => b.name);
+  made.at = [...(made.at ?? []), ...branches.map((b) => b.id)];
+  await note(made);
+  for (const b of branches) await git(at, ['update-ref', '--create-reflog', '-m', marked(made), `refs/heads/${b.name}`, b.id, '']);
 }
 
 /** Makes what `p` says if `inside` (given a path as it really is, its links followed) takes it; on failure, takes back what it made and throws. `note`: called before each thing is made. */
@@ -363,7 +387,7 @@ async function isEmpty(dir: string): Promise<boolean> {
 }
 
 /** Which of what's there is this move's own, told by its mark. */
-type Own = { clone: boolean; tree: string | null; branch: boolean };
+type Own = { clone: boolean; tree: string | null; branch: boolean; branches: string[] };
 
 /** Whether nobody has put anything of theirs in what a move made, nor works in it now. */
 async function untouched(made: Made, own: Own): Promise<boolean> {
@@ -375,6 +399,7 @@ async function untouched(made: Made, own: Own): Promise<boolean> {
   }
   // Its branch goes too, whatever became of the folder.
   if (w?.branch && own.branch && !(await nothingNew(w.repo, [`refs/heads/${w.branch}`], at, ['--remotes']))) return false;
+  if (own.branches.length && !(await nothingNew(w!.repo, own.branches.map((b) => `refs/heads/${b}`), at, ['--remotes']))) return false;
   if (c && own.clone) {
     if (!(await noFiles(c.path, made.owns === c.path ? made.work : undefined)) || (await pathInUse(c.path))) return false;
     if (await gitOk(c.path, ['rev-parse', '--verify', '--quiet', 'refs/stash'])) return false;
@@ -407,7 +432,7 @@ export async function unmake(made: Made): Promise<string[]> {
   let own: Own;
   try {
     const tree = await ownTree(made);
-    own = { clone: !!c && (await ownClone(c.path, made)), tree: tree && existsSync(w!.path) && (await isTree(w!.path, tree)) ? tree : null, branch: await ownBranch(made) };
+    own = { clone: !!c && (await ownClone(c.path, made)), tree: tree && existsSync(w!.path) && (await isTree(w!.path, tree)) ? tree : null, branch: await ownBranch(made), branches: await ownBranches(made) };
     if (!(await untouched(made, own))) return there;
   } catch (err) {
     console.warn('what a move made can’t be looked into:', (err as Error).message);
@@ -416,7 +441,7 @@ export async function unmake(made: Made): Promise<string[]> {
   // Twice: git keeps a lock on one it was cut off making.
   if (w && own.tree) await git(w.repo, ['worktree', 'remove', '--force', '--force', '--', w.path]).catch(() => rm(w.path, { recursive: true, force: true }));
   // One somebody has checked out elsewhere git doesn't delete.
-  if (w?.branch && own.branch) await git(w.repo, ['branch', '-D', w.branch]).catch(() => {});
+  for (const b of [...(w?.branch && own.branch ? [w.branch] : []), ...own.branches]) await git(w!.repo, ['branch', '-D', b]).catch(() => {});
   if (c && own.clone) {
     // Out of the way first, then looked at once more: what's deleted is what was looked at.
     await rename(c.path, c.part);

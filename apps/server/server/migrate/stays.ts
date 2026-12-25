@@ -16,7 +16,7 @@ const sayable = (s: string) => {
   const one = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s) ? JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?') : s;
   return one.length > NAME_LONG ? `…${one.slice(-NAME_LONG)}` : one;
 };
-const names = (all: string[]): Names | undefined => (all.length ? { n: all.length, some: all.slice(0, NAMES_SOME).map(sayable), mark: stateOf('names', [...all].sort()) } : undefined);
+export const names = (all: string[]): Names | undefined => (all.length ? { n: all.length, some: all.slice(0, NAMES_SOME).map(sayable), mark: stateOf('names', [...all].sort()) } : undefined);
 
 /** A file a person writes and git is told to ignore: settings and secrets, not what a build made. */
 export function handWritten(path: string): boolean {
