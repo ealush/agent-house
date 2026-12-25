@@ -302,7 +302,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 <span className="chip sm" style={{ '--agent': look(h.harness).color } as React.CSSProperties}>
                   <AgentLogo id={h.harness} size={13} />
                 </span>
-                <span className="grow"><bdi>{h.title}</bdi></span>
+                <span className="grow" dir="auto">{h.title}</span>
                 <span className="when">{[h.project, age(h.at)].filter(Boolean).join(' · ')}</span>
                 <span className="resume-word">Resume</span>
               </button>
@@ -699,7 +699,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
             }}
           >
             <span className="chip">{n.mark}</span>
-            <span className="need-title"><bdi><Coded text={n.title} /></bdi></span>
+            <span className="need-title" dir="auto"><Coded text={n.title} /></span>
             {n.line && <span className="need-ask" dir="auto">{n.line}</span>}
             <span className="card-age">{n.at ? age(n.at) : ''}</span>
           </button>
@@ -939,8 +939,8 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
           {narrow ? (
             <>
               <span className="stack">
-                <span className="name">
-                  <bdi>{w.title}</bdi>
+                <span className="name" dir="auto">
+                  {w.title}
                   {w.supervision?.role === 'chief' && <span className="chief-badge" style={{ marginLeft: 6 }}>Chief</span>}
                 </span>
                 <span className="sub">
@@ -960,7 +960,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
           ) : (
             <>
               <span className="stack">
-                <span className="name"><bdi>{w.title}</bdi></span>
+                <span className="name" dir="auto">{w.title}</span>
                 {(said || manager || w.supervision?.role === 'chief') && (
                   <span className="detail">
                     {w.supervision?.role === 'chief' && <strong>Chief{said ? ' · ' : ''}</strong>}

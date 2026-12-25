@@ -1179,8 +1179,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               }}
             />
           ) : (
-            <button className="name" onClick={startRename} title="Rename">
-              <bdi>{pendingName ?? w.title}</bdi>
+            <button className="name" dir="auto" onClick={startRename} title="Rename">
+              {pendingName ?? w.title}
             </button>
           )}
           {/* How it stands, right after the title; in the terminal, with Stop beside its clock. */}

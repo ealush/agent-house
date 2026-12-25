@@ -220,8 +220,8 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                       <AgentLogo id={r.w.agent} />
                     </span>
                     <span className="stack">
-                      <span className="name">
-                        <bdi>{r.w.title}</bdi>
+                      <span className="name" dir="auto">
+                        {r.w.title}
                         {r.w.fork ? ' ⑂' : ''}
                       </span>
                       <span className="sub">{sessionLine(r.w, { project: true, host: hosts.length > 1 })}</span>
@@ -248,7 +248,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                       <Icon name="note" size={16} />
                     </span>
                     <span className="stack">
-                      <span className="name">{noteTitle(r.n)}</span>
+                      <span className="name" dir="auto">{noteTitle(r.n)}</span>
                       <span className="sub">{['Note', r.n.project?.path.split('/').pop(), ago(r.n.updatedAt)].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>
@@ -273,8 +273,8 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                       <AgentLogo id={r.h.harness} />
                     </span>
                     <span className="stack">
-                      <span className="name">
-                        <bdi>{r.h.title}</bdi>
+                      <span className="name" dir="auto">
+                        {r.h.title}
                         {r.h.fork ? ' ⑂' : ''}
                       </span>
                       <span className="sub">
@@ -303,12 +303,12 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                       <AgentLogo id={hit.harness} />
                     </span>
                     <span className="stack">
-                      <span className="name"><bdi>{hit.title}</bdi></span>
+                      <span className="name" dir="auto">{hit.title}</span>
                       <span className="sub">
                         {[hosts.length > 1 || hit.hostId ? hit.host : null, hit.kind === 'chat' ? 'side chat' : hit.harness, hitDate(hit.at), `${hit.matches} match${hit.matches === 1 ? '' : 'es'}`].filter(Boolean).join(' · ')}
                       </span>
                       {first && (
-                        <span className="excerpt">
+                        <span className="excerpt" dir="auto">
                           <Highlighted snippet={first.snippet} />
                         </span>
                       )}

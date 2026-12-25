@@ -1245,8 +1245,12 @@ button.pill {
 }
 
 /* A name reads from its own side, so a cut one keeps its beginning; it stands where the list's do. */
-:is(.side-label, .side-session, .section-label, .title-pick) :is(.name, .grow, .section-name, .side-space, .title-name, .side-space-btn > span)[dir='auto'] {
-  text-align: match-parent;
+:is(.side-label, .side-session, .section-label, .title-pick) :is(.name, .grow, .section-name, .side-space, .title-name, .side-space-btn > span)[dir='auto'],
+:is(.row, .switch-item, .search-hit-head, .session-title) :is(.name, .excerpt)[dir='auto'],
+.empty-recent-row > .grow[dir='auto'],
+.past-title[dir='auto'],
+.need-title[dir='auto'] {
+  text-align: left;
 }
 
 .section-label .section-name {
