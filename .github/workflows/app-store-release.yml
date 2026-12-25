@@ -97,14 +97,28 @@ jobs:
           fi
           echo "::warning::direct push to main was refused; using a bump pull request instead"
           branch="bump-store-version-$NEXT_VERSION"
-          git push --force-with-lease origin "HEAD:$branch"
-          if [ -z "$(gh pr list --base main --head "$branch" --state open --json number --jq '.[].number')" ]; then
+          existing=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[].number')
+          if [ -z "$existing" ]; then
+            git push --force-with-lease origin "HEAD:$branch"
             gh pr create --base main --head "$branch" \
               --title "Bump store version to $NEXT_VERSION" \
               --body "$VERSION was submitted to the App Store by the app-store-release workflow. This bump keeps TestFlight builds flowing while it is in review and after it goes live."
+          else
+            # Leave the pending commit and its check approvals intact on retry.
+            git fetch origin "refs/heads/$branch"
+            if ! git diff --quiet HEAD FETCH_HEAD --; then
+              echo "::error::pending bump PR #$existing differs from the current bump; review it before merging"
+              exit 1
+            fi
           fi
-          if ! gh pr merge "$branch" --auto --merge; then
+          expected=$(git rev-parse HEAD)
+          if [ -n "$existing" ]; then expected=$(git rev-parse FETCH_HEAD); fi
+          if ! gh pr merge "$branch" --auto --merge --match-head-commit "$expected"; then
             echo "::error::bump pull request for $NEXT_VERSION could not enable auto-merge; merge it by hand or TestFlight builds will bounce once $VERSION is approved"
             exit 1
           fi
-          echo "bump pull request for $NEXT_VERSION is open with auto-merge enabled"
+          if [ "$(gh pr view "$branch" --json state --jq .state)" != MERGED ]; then
+            echo "::error::bump PR pending; GITHUB_TOKEN-created PRs may need workflow approval. Check the PR before the next build."
+            exit 1
+          fi
+          echo "bump pull request for $NEXT_VERSION merged"

@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   bumpPatch, classifyVersion, compareVersions, decide, decodeKeyP8, eligibleBuild,
-  findOwnDraft, sanitizeWhatsNewLine, selectMainBuild, whatsNewFromTitles,
+  sanitizeWhatsNewLine, selectMainBuild, whatsNewFromTitles,
 } from './app-store-release.mjs';
 
 const version = (versionString, state) => ({
@@ -118,17 +123,141 @@ test('only eligible iOS builds count', () => {
   assert.equal(eligibleBuild(build('pr-ios', { expired: true }), preRelease, '1.1.6'), false);
 });
 
-test('only our own single-item draft is resumed', () => {
-  const draft = (id, itemVersionIds, submittedDate = null) => ({
-    submission: { id, attributes: { submittedDate } },
-    items: itemVersionIds.map((v) => ({ relationships: { appStoreVersion: { data: { id: v } } } })),
+test('a draft respects the same cadence as a new version', () => {
+  const input = {
+    repoVersion: '1.1.6', versions: [version('1.1.6', 'READY_FOR_REVIEW')],
+    lastSubmittedAt: 0, now: 12 * 3600000, intervalDays: 3,
+  };
+  assert.equal(decide(input).action, 'skip');
+  assert.equal(decide({ ...input, force: true }).resume, true);
+});
+
+// Each invocation starts a new process and checkout. Only Apple state, the
+// pushed Git notes and successful project.yml changes survive the next tick.
+function sandbox(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-store-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const remote = join(dir, 'origin.git');
+  execFileSync('git', ['init', '--bare', '--quiet', remote]);
+  const state = join(dir, 'apple.json');
+  const fixture = fileURLToPath(new URL('./app-store-release.fixture.mjs', import.meta.url));
+  let project = 'MARKETING_VERSION: 1.1.6\n'.repeat(4);
+  let tick = 0;
+  let apple = { accepted: 0, attempts: [], writes: [] };
+  return {
+    run(options = {}, args = [], armed = true) {
+      const cwd = join(dir, String(tick));
+      const scripts = join(cwd, 'apps/ios/scripts');
+      mkdirSync(scripts, { recursive: true });
+      execFileSync('git', ['init', '--quiet'], { cwd });
+      execFileSync('git', ['remote', 'add', 'origin', remote], { cwd });
+      const script = join(scripts, 'app-store-release.mjs');
+      copyFileSync(new URL('./app-store-release.mjs', import.meta.url), script);
+      const yml = join(cwd, 'apps/ios/project.yml');
+      writeFileSync(yml, project);
+      writeFileSync(state, JSON.stringify({ ...apple, writes: [], tick: tick++, options }));
+      const result = spawnSync(process.execPath, ['--import', fixture, script, ...args], {
+        cwd, encoding: 'utf8',
+        env: { PATH: process.env.PATH, HOME: dir, MOCK_ASC: state, AH_AUTO_RELEASE: armed ? '1' : '' },
+      });
+      project = readFileSync(yml, 'utf8');
+      apple = JSON.parse(readFileSync(state, 'utf8'));
+      return { ...apple, project, status: result.status, log: result.stdout + result.stderr };
+    },
+  };
+}
+
+for (const lostResponse of [false, true]) {
+  test(`503 ${lostResponse ? 'after' : 'before'} acceptance converges on one submission and one bump`, t => {
+    const machine = sandbox(t);
+    const failed = machine.run({ fail: 'submit', lostResponse });
+    assert.equal(failed.status, 1);
+    assert.match(failed.log, /503/);
+    assert.equal(failed.project, 'MARKETING_VERSION: 1.1.6\n'.repeat(4));
+    assert.equal(failed.accepted, Number(lostResponse));
+    const retry = machine.run({ newerBuild: true });
+    assert.equal(retry.status, 0, retry.log);
+    assert.equal(retry.accepted, 1);
+    assert.equal(retry.build, '401');
+    assert.deepEqual(retry.attempts, lostResponse ? ['review'] : ['review', 'review']);
+    assert.deepEqual(retry.writes, lostResponse ? [] : ['PATCH /v1/reviewSubmissions/review']);
+    assert.equal(retry.project, 'MARKETING_VERSION: 1.1.7\n'.repeat(4));
+    const next = machine.run();
+    assert.equal(next.status, 0, next.log);
+    assert.deepEqual(next.writes, []);
+    assert.equal(next.project, retry.project);
   });
-  const submissions = [
-    draft('foreign', ['v-other']),
-    draft('grouped', ['v-1.1.6', 'v-other']),
-    draft('ours', ['v-1.1.6']),
-    draft('done', ['v-1.1.6'], '2026-12-25T00:00:00Z'),
-  ];
-  assert.equal(findOwnDraft(submissions, 'v-1.1.6').id, 'ours');
-  assert.equal(findOwnDraft(submissions.slice(0, 2), 'v-1.1.6'), null);
+}
+
+test('a failure adding the item reuses the empty review submission', t => {
+  const machine = sandbox(t);
+  assert.match(machine.run({ fail: 'item' }).log, /503/);
+  const retry = machine.run();
+  assert.equal(retry.status, 0, retry.log);
+  assert.equal(retry.accepted, 1);
+  assert.ok(!retry.writes.includes('POST /v1/reviewSubmissions'));
+});
+
+for (const change of ['grouped', 'missingLink', 'changedBuild', 'foreignSubmission']) {
+  test(`no Apple writes when a draft has changed: ${change}`, t => {
+    const machine = sandbox(t);
+    assert.match(machine.run({ fail: 'submit' }).log, /503/);
+    const retry = machine.run({ [change]: true });
+    assert.equal(retry.status, 1, retry.log);
+    assert.deepEqual(retry.writes, []);
+    assert.equal(retry.accepted, 0);
+  });
+}
+
+test('a manual draft of the same version is left untouched even when forced', t => {
+  const result = sandbox(t).run({ manual: true }, ['--force']);
+  assert.equal(result.status, 1);
+  assert.match(result.log, /unrecognized store draft/);
+  assert.deepEqual(result.writes, []);
+});
+
+test('a planned phased release is removed before submission', t => {
+  const result = sandbox(t).run({ phased: true });
+  assert.equal(result.status, 0, result.log);
+  assert.equal(result.writes[1], 'DELETE /v1/appStoreVersionPhasedReleases/plan');
+  assert.equal(result.accepted, 1);
+});
+
+test('history with an unresolved version relationship cannot bypass cadence', t => {
+  const result = sandbox(t).run({ missingLink: true });
+  assert.equal(result.status, 1);
+  assert.match(result.log, /cannot verify submission history/);
+  assert.deepEqual(result.writes, []);
+});
+
+test('disarmed force skips and a dry run stays read only', t => {
+  const machine = sandbox(t);
+  const skip = machine.run({}, ['--force'], false);
+  assert.match(skip.log, /AH_AUTO_RELEASE is not 1/);
+  assert.equal(skip.calls, undefined);
+  const dry = machine.run({}, ['--dry-run'], false);
+  assert.equal(dry.status, 0, dry.log);
+  assert.match(dry.log, /would submit 1.1.6 build 401/);
+  assert.deepEqual(dry.writes, []);
+  assert.equal(dry.project, skip.project);
+});
+
+test('an in-review version previews, then bumps all four targets without Apple writes', t => {
+  const machine = sandbox(t);
+  const dry = machine.run({ first: true }, ['--dry-run'], false);
+  assert.equal(dry.status, 0, dry.log);
+  assert.match(dry.log, /would bump project.yml 1\.1\.6 -> 1\.1\.7 \(4 targets\)/);
+  assert.equal(dry.project, 'MARKETING_VERSION: 1.1.6\n'.repeat(4));
+  assert.deepEqual(dry.writes, []);
+  const real = machine.run({ first: true });
+  assert.equal(real.status, 0, real.log);
+  assert.deepEqual(real.writes, []);
+  assert.equal(real.project, 'MARKETING_VERSION: 1.1.7\n'.repeat(4));
+});
+
+test('a successful PATCH alone cannot trigger a bump without confirmation', t => {
+  const result = sandbox(t).run({ unconfirmed: true });
+  assert.equal(result.status, 1);
+  assert.match(result.log, /no submittedDate/);
+  assert.equal(result.project, 'MARKETING_VERSION: 1.1.6\n'.repeat(4));
 });

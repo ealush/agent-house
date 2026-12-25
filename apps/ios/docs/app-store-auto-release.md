@@ -5,36 +5,43 @@
 two-factor code is involved: the script talks to the App Store Connect
 API with an API key.
 
-The version in `apps/ios/project.yml` is always the next release. Each run
-decides from App Store Connect's own state:
+The workflow runs from `main` only. It starts disarmed. Every six hours it
+checks the iOS version in `apps/ios/project.yml` against App Store Connect.
 
-1. If the repo version is already in review or already live, the bump is
-   owed: the script raises the patch version in `project.yml` and the
-   workflow commits it. TestFlight builds then carry the next patch, so
-   they never bounce off a closed train.
-2. If another version is in review, the run skips. Apple reviews one
-   version at a time. A rejected version stops the automation with a
-   failing run: rejection recovery is a human decision.
-3. If the last submission was under three days ago, the run skips.
-4. Otherwise it submits the latest processed, App-Store-eligible iOS
-   build carrying the repo version from a successful Xcode Cloud run
-   on `refs/heads/main` (branch, tag, PR, macOS and internal-only
-   builds never ship), with automatic release on approval and no
-   phased release, then bumps the patch version in the repo in the
-   same run. A run killed mid-submission leaves an unsubmitted draft;
-   the next run resumes that exact draft instead of bumping past it,
-   and the bump only happens after Apple confirms the submission.
+1. A submitted or live repository version needs a patch bump. The workflow
+   commits just that bump, including when the previous push failed.
+2. Another version in review means wait. A rejection, compliance issue or
+   ambiguous state stops the run for investigation.
+3. New submissions and retries wait three days from the latest iOS
+   app-version submission. Missing relationship data or unresolvable
+   history stops the run.
+4. A new release uses the latest eligible, processed, unexpired iOS build
+   from a successful non-PR Xcode Cloud run on `refs/heads/main`. The
+   workflow sets automatic release on approval, cancels any planned phased
+   rollout, checks processed iPhone and iPad screenshots, and writes
+   What's New from `apps/ios` commit subjects. Availability stays unchanged.
+5. The workflow verifies the attached build and single review item, submits
+   the version and checks Apple's submission date before writing the bump.
 
-What's New comes from commit titles since the last submission, stripped
-of PR numbers and forced to plain ASCII (Apple rejects anything else).
-Screenshots and the rest of the listing carry over from the previous
-version; the script counts them and refuses to submit a blank listing.
-Availability is untouched, so China mainland stays excluded.
+## Recovery
 
-Review usually takes a day or two, so the store gets a new version about
-every three to five days. A rejection stops the chain until the interval
-passes, then the current patch version, with whatever fixes landed, is
-submitted. Apple's rejection mail is the signal.
+The workflow records fingerprints of the version, build and review submission
+IDs in Git notes at `refs/notes/ah-app-store` on `origin`. The note key is the
+Git blob ID of the marketing version string. This uses the checkout's existing
+write permission and leaves the branch history unchanged. Leave this ref in
+place between runs. A real local run also writes notes to `origin`.
+
+A retry with a staged review item keeps the selected build and listing, even
+if Xcode Cloud has finished a newer build. If Apple already accepted the
+request, the next run only repairs the bump. A matching version number alone
+doesn't authorize taking over a draft.
+
+If a run stops between Apple creating a version and Git saving its receipt,
+or the draft changes outside the workflow, inspect App Store Connect before
+continuing. A manual draft, grouped submission, or missing receipt needs
+human review. Finish the intended submission manually if appropriate, then
+rerun to pick up the bump. Resolve rejections with Apple before resuming.
+`force` only bypasses the time interval.
 
 ## One-time setup (Evyatar)
 
@@ -55,7 +62,9 @@ submitted. Apple's rejection mail is the signal.
    `ASC_KEY_P8` is base64-encoded because `mac-release.yml` already
    stores it that way; the release script accepts either form.
 3. Run the workflow once by hand (Actions, app-store-release, Run
-   workflow) with dry run on and read the decision it prints.
+   workflow) from main with dry run on. Check the repository version,
+   Apple state, last app-version submission date and decision. For a
+   repository version already in review, expect a bump preview only.
 4. Enable it: set the repository variable `AH_AUTO_RELEASE` to `1`
    (Settings, Secrets and variables, Actions, Variables). Until then
    scheduled runs skip, so merging arms nothing.
@@ -72,7 +81,12 @@ Until the secrets exist, scheduled runs skip with a notice.
   other than `1`, or disable the workflow in the Actions tab.
 - Cadence: `AH_RELEASE_INTERVAL_DAYS` in the workflow environment.
 
-If the bump commit cannot push to main directly (branch protection), the
-workflow opens a bump pull request and enables auto-merge; if that is
-unavailable too, the run fails loudly with the PR link in the log. A red
-run always means something needs a human; skips are green.
+If direct push fails, the workflow opens a bump PR and requests
+auto-merge. GitHub may require approval for checks on a PR opened with
+`GITHUB_TOKEN`. A pending or failed merge makes the run red. Check the
+existing PR and approve the checks or merge it after review. An unchanged
+pending PR keeps its head commit on retries. Fully unattended operation
+assumes direct pushes to main are allowed.
+
+Run the local tests with `node --test apps/ios/scripts/app-store-release.test.mjs`.
+They use temporary Git repositories and a simulated App Store Connect service.

@@ -15,35 +15,14 @@
 // Merging the workflow therefore arms nothing; set the repository
 // variable AH_AUTO_RELEASE to 1 after a dry run looks right.
 //
-// The version in apps/ios/project.yml is always the next release. Each
-// run decides from App Store Connect's own state, and is built to be
-// killed at any point and rerun six hours later, converging on exactly
-// one submission and exactly one repo patch bump:
-//
-//   - Repo version submitted or live: the bump is owed. Bump
-//     MARKETING_VERSION by one patch in project.yml and stop; the
-//     workflow commits it, so TestFlight builds move to the next patch
-//     and never bounce off a closed train.
-//   - Repo version sitting in an unsubmitted draft (a previous run died
-//     after creating it): resume that exact draft, submit it, then bump.
-//     A draft is never mistaken for a submission.
-//   - Another version submitted: skip. Apple reviews one at a time.
-//   - A rejected version anywhere: stop and fail loudly. Rejection
-//     recovery is a human decision, not automation.
-//   - Last app-version submission under AH_RELEASE_INTERVAL_DAYS ago
-//     (default 3): skip. --force skips only this check.
-//   - Otherwise submit the latest processed, App-Store-eligible iOS
-//     build carrying the repo version that a successful Xcode Cloud run
-//     produced from refs/heads/main. Branch, tag, PR, macOS and
-//     internal-only builds never ship. Automatic release on approval,
-//     no phased release, What's New from apps/ios commit titles since
-//     the last submission, screenshots verified per device family.
-//     Then bump the patch version in the repo in the same run.
+// Apple determines whether a bump is owed. Before resuming an unfinished
+// release, match the version, build and submission against our Git note.
+// Ambiguous ownership or incomplete history stops the run. See the runbook.
 //
 // Exit 0 on every skip. Non-zero on a real API, auth or state error, so
 // a red workflow run always means something needs a human.
-import { createPrivateKey, sign } from 'node:crypto';
-import { execSync } from 'node:child_process';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
+import { execFileSync, execSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,19 +102,20 @@ export function classifyVersion(version) {
   const state = version.attributes.appVersionState ?? version.attributes.appStoreState;
   if (['READY_FOR_DISTRIBUTION', 'READY_FOR_SALE'].includes(state)) return 'live';
   if (['WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDING_DEVELOPER_RELEASE',
-    'PENDING_APPLE_RELEASE', 'PROCESSING_FOR_DISTRIBUTION'].includes(state)) return 'submitted';
+    'PENDING_APPLE_RELEASE', 'PROCESSING_FOR_DISTRIBUTION', 'PROCESSING_FOR_APP_STORE', 'ACCEPTED'].includes(state)) return 'submitted';
   if (['READY_FOR_REVIEW', 'PREPARE_FOR_SUBMISSION'].includes(state)) return 'draft';
   if (['REJECTED', 'METADATA_REJECTED', 'DEVELOPER_REJECTED', 'INVALID_BINARY',
     'WAITING_FOR_EXPORT_COMPLIANCE'].includes(state)) return 'blocked';
+  if (state === 'REPLACED_WITH_NEW_VERSION') return 'past';
   return 'unknown';
 }
 
 export function decide({ repoVersion, versions, lastSubmittedAt, now, intervalDays, force }) {
   const byClass = (kind) => versions.filter((v) => classifyVersion(v) === kind);
-  const blocked = byClass('blocked');
+  const blocked = [...byClass('blocked'), ...byClass('unknown')];
   if (blocked.length) {
     const v = blocked[0];
-    return { action: 'stop', reason: `version ${v.attributes.versionString} is ${v.attributes.appVersionState ?? v.attributes.appStoreState}; rejection recovery is a human decision` };
+    return { action: 'stop', reason: `version ${v.attributes.versionString} is ${v.attributes.appVersionState ?? v.attributes.appStoreState}; check App Store Connect before continuing` };
   }
   const mine = versions.find((v) => v.attributes.versionString === repoVersion);
   const mineClass = mine ? classifyVersion(mine) : null;
@@ -146,9 +126,6 @@ export function decide({ repoVersion, versions, lastSubmittedAt, now, intervalDa
   if (otherSubmitted) {
     return { action: 'skip', reason: `${otherSubmitted.attributes.versionString} is still in review` };
   }
-  if (mineClass === 'draft') {
-    return { action: 'submit', resume: true, reason: `${repoVersion} is an unsubmitted draft from an earlier run; resuming it` };
-  }
   const otherDraft = byClass('draft').find((v) => v.attributes.versionString !== repoVersion);
   if (otherDraft) {
     return { action: 'stop', reason: `version ${otherDraft.attributes.versionString} is an unsubmitted draft this automation did not create; leaving it alone` };
@@ -156,6 +133,9 @@ export function decide({ repoVersion, versions, lastSubmittedAt, now, intervalDa
   if (!force && lastSubmittedAt != null && now - lastSubmittedAt < intervalDays * 86400000) {
     const days = ((now - lastSubmittedAt) / 86400000).toFixed(1);
     return { action: 'skip', reason: `last submission was ${days} days ago, under the ${intervalDays} day interval` };
+  }
+  if (mineClass === 'draft') {
+    return { action: 'submit', resume: true, reason: `${repoVersion} is a draft; checking ownership before resuming` };
   }
   return { action: 'submit', resume: false, reason: `nothing in review and the ${intervalDays} day interval has passed` };
 }
@@ -170,7 +150,7 @@ export function decide({ repoVersion, versions, lastSubmittedAt, now, intervalDa
 export function selectMainBuild(candidates, runs, refsById) {
   const mainBuildIds = new Set();
   for (const run of runs) {
-    if (run.attributes?.isPullRequestBuild) continue;
+    if (run.attributes?.isPullRequestBuild !== false) continue;
     if (run.attributes?.executionProgress !== 'COMPLETE') continue;
     if (run.attributes?.completionStatus !== 'SUCCEEDED') continue;
     const ref = refsById.get(run.relationships?.sourceBranchOrTag?.data?.id);
@@ -181,26 +161,57 @@ export function selectMainBuild(candidates, runs, refsById) {
 }
 
 export function eligibleBuild(build, preReleaseById, version) {
-  if (build.attributes.expired) return false;
+  if (build.attributes.expired !== false) return false;
   if (build.attributes.processingState !== 'VALID') return false;
   if (build.attributes.buildAudienceType !== 'APP_STORE_ELIGIBLE') return false;
   const preRelease = preReleaseById.get(build.relationships?.preReleaseVersion?.data?.id);
   return preRelease?.attributes.version === version && preRelease?.attributes.platform === 'IOS';
 }
 
-/**
- * Find the unsubmitted review submission that belongs to this version:
- * exactly one item, and that item is this app version. Anything else
- * is somebody else's draft and is never touched.
- */
-export function findOwnDraft(submissionsWithItems, versionId) {
-  for (const { submission, items } of submissionsWithItems) {
-    if (submission.attributes.submittedDate) continue;
-    if (items.length !== 1) continue;
-    const item = items[0];
-    if (item.relationships?.appStoreVersion?.data?.id === versionId) return submission;
+// Keep a receipt outside main and the working tree. The note key is the
+// version string's Git blob ID, so unrelated commits cannot hide it. Only
+// fingerprints of Apple IDs go to the remote. No additional secrets.
+const notes = 'refs/notes/ah-app-store';
+const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
+const fingerprint = id => createHash('sha256').update(id).digest('hex');
+
+function readReceipt(version) {
+  if (!git('ls-remote', '--refs', 'origin', notes)) return null;
+  git('fetch', '--quiet', 'origin', `+${notes}:${notes}`);
+  const oid = execFileSync('git', ['hash-object', '--stdin'], { cwd: ROOT, input: version, encoding: 'utf8' }).trim();
+  const row = git('notes', `--ref=${notes}`, 'list').split('\n').find(line => line.endsWith(' ' + oid));
+  return row ? JSON.parse(git('cat-file', 'blob', row.split(' ')[0])) : null;
+}
+
+function saveReceipt(version, versionId, buildId, submissionId) {
+  const receipt = { version: fingerprint(versionId), build: fingerprint(buildId),
+    submission: submissionId ? fingerprint(submissionId) : null };
+  const oid = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: ROOT, input: version, encoding: 'utf8' }).trim();
+  git('-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',
+    'notes', `--ref=${notes}`, 'add', '-f', '-m', JSON.stringify(receipt), oid);
+  git('push', 'origin', notes);
+}
+
+function itemVersion(item) {
+  const link = item.relationships?.appStoreVersion;
+  if (link?.data?.id) return link.data.id;
+  if (link?.data === null || Object.values(item.relationships ?? {}).some(rel => rel?.data?.id)) return null;
+  throw new Error('missing appStoreVersion relationship data; cannot verify submission history');
+}
+
+function findOwnDraft(submissions, versionId, receipt) {
+  if (receipt?.version !== fingerprint(versionId)) throw new Error('unrecognized store draft; refusing to modify it');
+  const matches = submissions.filter(({ submission, items }) =>
+    fingerprint(submission.id) === receipt.submission || items.some(item => itemVersion(item) === versionId));
+  if (!matches.length && !receipt.submission) return null;
+  if (matches.length !== 1) throw new Error('missing or ambiguous review draft');
+  const [{ submission, items }] = matches;
+  if (fingerprint(submission.id) !== receipt.submission ||
+      submission.attributes.submittedDate || submission.attributes.state !== 'READY_FOR_REVIEW' ||
+      items.length > 1 || (items.length === 1 && itemVersion(items[0]) !== versionId)) {
+    throw new Error('unexpected or grouped review draft; refusing to modify it');
   }
-  return null;
+  return matches[0];
 }
 
 function repoVersion() {
@@ -215,9 +226,10 @@ function repoVersion() {
 function planBump(from) {
   const to = bumpPatch(from);
   const yml = readFileSync(PROJECT_YML, 'utf8');
-  const next = yml.replaceAll(`MARKETING_VERSION: ${from}`, `MARKETING_VERSION: ${to}`);
-  const count = next.split(`MARKETING_VERSION: ${to}`).length - 1;
-  if (count < 3) throw new Error(`expected at least 3 targets at ${from}, would bump ${count}`);
+  const next = yml.replace(/(MARKETING_VERSION:\s*)(\d+\.\d+(?:\.\d+)?)/g, (_, prefix) => prefix + to);
+  const versions = [...next.matchAll(/MARKETING_VERSION:\s*(\S+)/g)];
+  const count = versions.length;
+  if (count < 4 || versions.some(m => m[1] !== to)) throw new Error('could not bump every marketing version');
   return { to, next, count };
 }
 
@@ -255,7 +267,9 @@ function bearer() {
 }
 
 async function api(method, path, body) {
-  const response = await fetch(path.startsWith('http') ? path : API + path, {
+  const url = new URL(path, API);
+  if (url.origin !== API || (DRY_RUN && method !== 'GET')) throw new Error('unexpected App Store request');
+  const response = await fetch(url.href, {
     method,
     headers: { Authorization: `Bearer ${bearer()}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
@@ -264,7 +278,7 @@ async function api(method, path, body) {
   const json = text ? JSON.parse(text) : {};
   if (!response.ok) {
     const why = (json.errors ?? []).map((e) => `${e.title}: ${e.detail}`).join('; ') || text;
-    throw new Error(`${method} ${path} -> ${response.status} ${why}`);
+    throw Object.assign(new Error(`${method} ${path} -> ${response.status} ${why}`), { status: response.status });
   }
   return json;
 }
@@ -281,10 +295,11 @@ async function all(path) {
   return { items, included };
 }
 
-async function latestBuild(appId, version) {
+async function latestBuild(appId, version, receipt) {
   const buildsPage = await all(`/v1/builds?filter[app]=${appId}&filter[processingState]=VALID&sort=-uploadedDate&limit=200&include=preReleaseVersion`);
   const preReleaseById = new Map(buildsPage.included.map((i) => [i.id, i]));
-  const candidates = buildsPage.items.filter((build) => eligibleBuild(build, preReleaseById, version));
+  const candidates = buildsPage.items.filter((build) => eligibleBuild(build, preReleaseById, version)
+    && (!receipt || fingerprint(build.id) === receipt.build));
   if (!candidates.length) return null;
   const product = (await api('GET', `/v1/apps/${appId}/ciProduct`)).data;
   const runsPage = await all(`/v1/ciProducts/${product.id}/buildRuns?sort=-number&limit=200&include=sourceBranchOrTag,builds`);
@@ -334,24 +349,40 @@ async function enforceReleaseSettings(storeVersion) {
     });
     console.log('release type set to AFTER_APPROVAL');
   }
+  await cancelPlannedRelease(storeVersion.id);
+}
+
+async function cancelPlannedRelease(versionId) {
+  const phased = await optionalResource(`/v1/appStoreVersions/${versionId}/appStoreVersionPhasedRelease`);
+  if (!phased) return;
+  if (phased.attributes.phasedReleaseState !== 'INACTIVE') throw new Error('unexpected phased release state');
+  await api('DELETE', `/v1/appStoreVersionPhasedReleases/${phased.id}`);
+  console.log('cancelled planned phased release');
+}
+
+async function optionalResource(path) {
   try {
-    const phased = (await api('GET', `/v1/appStoreVersions/${storeVersion.id}/appStoreVersionPhasedRelease`)).data;
-    if (phased && phased.attributes.phasedReleaseState === 'ACTIVE') {
-      await api('PATCH', `/v1/appStoreVersionPhasedReleases/${phased.id}`, {
-        data: { type: 'appStoreVersionPhasedReleases', id: phased.id, attributes: { phasedReleaseState: 'INACTIVE' } },
-      });
-      console.log('phased release deactivated');
-    }
+    return (await api('GET', path)).data;
   } catch (error) {
-    if (!String(error.message).includes('404')) throw error;
+    if (error.status !== 404) throw error;
+    return null;
   }
+}
+
+async function reviewItems(id) {
+  const { items } = await all(`/v1/reviewSubmissions/${id}/items?include=appStoreVersion`);
+  return items;
 }
 
 async function submissionsWithItems(appId) {
   const { items: submissions } = await all(`/v1/apps/${appId}/reviewSubmissions?filter[platform]=IOS&limit=50`);
   const result = [];
   for (const submission of submissions) {
-    const { items } = await all(`/v1/reviewSubmissions/${submission.id}/items`);
+    const items = await reviewItems(submission.id);
+    if (!submission.attributes.submittedDate && submission.attributes.state !== 'READY_FOR_REVIEW' &&
+        items.some(item => itemVersion(item))) {
+      throw new Error('app-version review has no submission date; check App Store Connect');
+    }
     result.push({ submission, items });
   }
   return result;
@@ -362,16 +393,16 @@ function lastAppVersionSubmissionAt(submissionsWithItems) {
   let latest = null;
   for (const { submission, items } of submissionsWithItems) {
     if (!submission.attributes.submittedDate) continue;
-    if (!items.some((item) => item.relationships?.appStoreVersion?.data?.id)) continue;
+    if (!items.length) throw new Error('submitted review has no items; cannot establish cadence');
+    if (!items.map(itemVersion).some(Boolean)) continue;
     const at = Date.parse(submission.attributes.submittedDate);
-    if (at && (!latest || at > latest)) latest = at;
+    if (!Number.isFinite(at)) throw new Error('invalid app-version submission date');
+    if (latest === null || at > latest) latest = at;
   }
   return latest;
 }
 
-async function submit(app, version, build, lastSubmittedAt, versions, knownSubmissions) {
-  planBump(version); // validate the repo bump before mutating anything at Apple
-  let storeVersion = versions.find((v) => v.attributes.versionString === version && classifyVersion(v) === 'draft');
+async function submit(app, version, build, lastSubmittedAt, versions, storeVersion, draft) {
   if (!storeVersion) {
     const previous = versions
       .filter((v) => v.attributes.copyright)
@@ -389,39 +420,28 @@ async function submit(app, version, build, lastSubmittedAt, versions, knownSubmi
       },
     });
     storeVersion = created.data;
-    console.log(`created store version ${version} (${storeVersion.id}), automatic release on approval`);
-  } else {
-    console.log(`resuming draft store version ${version} (${storeVersion.id})`);
+    saveReceipt(version, storeVersion.id, build.id);
+    console.log(`created store version ${version}`);
   }
 
+  // Once an item exists, retry only the final submission. The build and
+  // listing are already staged, even if a newer main build has arrived.
   await enforceReleaseSettings(storeVersion);
-  const localizations = await verifyScreenshots(storeVersion.id);
-  const text = whatsNew(lastSubmittedAt);
-  for (const localization of localizations) {
-    await api('PATCH', `/v1/appStoreVersionLocalizations/${localization.id}`, {
-      data: { type: 'appStoreVersionLocalizations', id: localization.id, attributes: { whatsNew: text } },
+  if (!draft?.items.length) {
+    const localizations = await verifyScreenshots(storeVersion.id);
+    const text = whatsNew(lastSubmittedAt);
+    for (const localization of localizations) {
+      await api('PATCH', `/v1/appStoreVersionLocalizations/${localization.id}`, {
+        data: { type: 'appStoreVersionLocalizations', id: localization.id, attributes: { whatsNew: text } },
+      });
+    }
+    await api('PATCH', `/v1/appStoreVersions/${storeVersion.id}/relationships/build`, {
+      data: { type: 'builds', id: build.id },
     });
   }
-  if (!localizations.length) {
-    await api('POST', '/v1/appStoreVersionLocalizations', {
-      data: {
-        type: 'appStoreVersionLocalizations',
-        attributes: { locale: 'en-US', whatsNew: text },
-        relationships: { appStoreVersion: { data: { type: 'appStoreVersions', id: storeVersion.id } } },
-      },
-    });
-  }
-  console.log(`what's new set on ${Math.max(localizations.length, 1)} localization(s) (${text.length} chars)`);
 
-  await api('PATCH', `/v1/appStoreVersions/${storeVersion.id}/relationships/build`, {
-    data: { type: 'builds', id: build.id },
-  });
-  console.log(`attached build ${build.attributes.version} to version ${version}`);
-
-  let submission = findOwnDraft(knownSubmissions, storeVersion.id);
-  if (submission) {
-    console.log(`resuming own unsubmitted draft (${submission.id})`);
-  } else {
+  let submission = draft?.submission;
+  if (!submission) {
     const created = await api('POST', '/v1/reviewSubmissions', {
       data: {
         type: 'reviewSubmissions',
@@ -430,6 +450,9 @@ async function submit(app, version, build, lastSubmittedAt, versions, knownSubmi
       },
     });
     submission = created.data;
+    saveReceipt(version, storeVersion.id, build.id, submission.id);
+  }
+  if (!draft?.items.length) {
     await api('POST', '/v1/reviewSubmissionItems', {
       data: {
         type: 'reviewSubmissionItems',
@@ -440,12 +463,16 @@ async function submit(app, version, build, lastSubmittedAt, versions, knownSubmi
       },
     });
   }
+  const items = await reviewItems(submission.id);
+  if (items.length !== 1 || itemVersion(items[0]) !== storeVersion.id) throw new Error('review items changed before submission');
+  const attached = await optionalResource(`/v1/appStoreVersions/${storeVersion.id}/build`);
+  if (attached?.id !== build.id) throw new Error('selected build changed before submission');
   await api('PATCH', `/v1/reviewSubmissions/${submission.id}`, {
     data: { type: 'reviewSubmissions', id: submission.id, attributes: { submitted: true } },
   });
   // Confirm Apple recorded the submission before the repo bump is owed.
   const confirmed = (await api('GET', `/v1/reviewSubmissions/${submission.id}`)).data;
-  if (!confirmed.attributes.submittedDate) {
+  if (confirmed.id !== submission.id || !Number.isFinite(Date.parse(confirmed.attributes.submittedDate))) {
     throw new Error(`submission ${submission.id} has no submittedDate after submitting; not bumping, next run will resume the draft`);
   }
   console.log(`submitted version ${version} build ${build.attributes.version} for review at ${confirmed.attributes.submittedDate}; it releases automatically on approval`);
@@ -457,6 +484,7 @@ async function main() {
     output('action', 'skip');
     return;
   }
+  if (!Number.isFinite(INTERVAL_DAYS) || INTERVAL_DAYS <= 0) throw new Error('invalid release interval');
   const version = repoVersion();
   planBump(version);
   const [app] = (await api('GET', `/v1/apps?filter[bundleId]=${BUNDLE_ID}`)).data
@@ -471,6 +499,9 @@ async function main() {
     .join(' ');
   console.log(`repo ${version}, store versions [${summary}], last app-version submission ${lastSubmittedAt ? new Date(lastSubmittedAt).toISOString() : 'never'}`);
 
+  if (lastSubmittedAt === null && versions.some(v => ['live', 'submitted', 'past'].includes(classifyVersion(v)))) {
+    throw new Error('no app-version submission date found for an existing release; verify Apple history');
+  }
   const decision = decide({
     repoVersion: version, versions, lastSubmittedAt,
     now: Date.now(), intervalDays: INTERVAL_DAYS, force: FORCE,
@@ -486,22 +517,34 @@ async function main() {
     return;
   }
 
-  const build = await latestBuild(app.id, version);
+  const storeVersion = versions.find(v => v.attributes.versionString === version);
+  const receipt = readReceipt(version);
+  if (!storeVersion && receipt) throw new Error('recorded store draft is missing');
+  const draft = storeVersion ? findOwnDraft(knownSubmissions, storeVersion.id, receipt) : null;
+  if (storeVersion) {
+    const ready = (storeVersion.attributes.appVersionState ?? storeVersion.attributes.appStoreState) === 'READY_FOR_REVIEW';
+    if (ready !== Boolean(draft?.items.length)) throw new Error('inconsistent review draft state');
+    const attached = await optionalResource(`/v1/appStoreVersions/${storeVersion.id}/build`);
+    if (attached ? fingerprint(attached.id) !== receipt.build : ready) throw new Error('draft build changed');
+    if (ready && storeVersion.attributes.releaseType !== 'AFTER_APPROVAL') throw new Error('draft release settings changed');
+  }
+  const build = await latestBuild(app.id, version, receipt);
   if (!build) {
+    if (receipt) throw new Error('the recorded build is no longer eligible');
     console.log(`no eligible main-branch build carries ${version} yet; waiting for the next build`);
     output('action', 'skip');
     return;
   }
-  console.log(`latest eligible main build for ${version}: ${build.attributes.version}, uploaded ${build.attributes.uploadedDate}`);
+  console.log(`selected eligible main build for ${version}: ${build.attributes.version}, uploaded ${build.attributes.uploadedDate}`);
   if (DRY_RUN) {
     const existing = versions.find((v) => v.attributes.versionString === version)
       ?? versions.sort((a, b) => compareVersions(b.attributes.versionString, a.attributes.versionString))[0];
     if (existing) await verifyScreenshots(existing.id);
     console.log(`dry run: would ${decision.resume ? 'resume the draft and submit' : 'submit'} ${version} build ${build.attributes.version}, then bump the repo to ${bumpPatch(version)}`);
-    console.log(`dry run: what's new would be:\n${whatsNew(lastSubmittedAt)}`);
+    if (!draft?.items.length) console.log(`dry run: what's new would be:\n${whatsNew(lastSubmittedAt)}`);
     return;
   }
-  await submit(app, version, build, lastSubmittedAt, versions, knownSubmissions);
+  await submit(app, version, build, lastSubmittedAt, versions, storeVersion, draft);
   output('next_version', bumpRepoVersion(version));
 }
 
