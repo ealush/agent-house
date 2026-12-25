@@ -5,7 +5,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,3 +166,77 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const)
     await row.waitFor();
     await ctx.close();
   });
+
+// A press may end without a click: dragged off, scrolled, held for a menu. What was decided about it ends with it.
+for (const [what, on] of [['the second of a double tap', 'the row'], ['a press handed on to Back', 'Back']] as const)
+  test(`phone: ${what}, dragged off, leaves Enter to the button it's on`, { skip, timeout: 60_000 }, async () => {
+    const { page, ctx } = await open({ ...devices['iPhone 15 Pro'] });
+    const row = page.locator('.row', { hasText: 'alpha' }).first();
+    await row.waitFor();
+    const back = page.locator('[data-back]:visible').first();
+    let at = await middle(row);
+    if (on === 'Back') {
+      await row.tap();
+      await back.waitFor();
+      await settled(page);
+      const there = await middle(back);
+      await back.tap();
+      await row.waitFor();
+      await settled(page);
+      await page.waitForTimeout(400);
+      await page.touchscreen.tap(...(await middle(row)));
+      at = there;
+    } else await page.touchscreen.tap(...at);
+    await isChanging(page);
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: at[0], y, id: 1 }] });
+    await touch('touchStart', at[1]);
+    for (let i = 1; i <= 6; i++) await touch('touchMove', at[1] + i * 20);
+    await touch('touchEnd');
+    await settled(page);
+    const more = page.locator('[aria-label="More"]:visible').first();
+    await more.waitFor();
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.action-sheet').waitFor();
+    await ctx.close();
+  });
+
+test("a control still there under the finger is pressed again; what came in its place isn't, nor what covers it", { skip, timeout: 30_000 }, async () => {
+  const page = await browser.newPage();
+  const code = stripTypeScriptTypes(readFileSync(join(ROOT, 'web/pageChange.ts'), 'utf8')).replaceAll('export ', '');
+  const heard = async (shown: boolean, then: 'stays' | 'goes' | 'is covered') => {
+    await page.setContent('<!doctype html><body style="margin:0"><div class="main" style="height:300px"><button id="next" style="position:absolute;left:20px;top:20px;width:90px;height:40px">Next</button></div>');
+    await page.evaluate(
+      ({ code, shown, then }) => {
+        const w = window as unknown as { heard: string[]; stop?: AbortController };
+        w.heard = [];
+        const { changing } = new Function(`${code}; return { changing };`)() as { changing: (land: () => void, end: (() => void) | null) => () => void };
+        document.addEventListener('click', (e) => w.heard.push((e.target as Element).id));
+        const next = document.querySelector<HTMLElement>('#next')!;
+        next.addEventListener('click', () => {
+          const other = document.createElement('button');
+          other.id = 'other';
+          other.style.cssText = next.style.cssText + ';z-index:1';
+          // As the browser has it while a change is shown: a press reaches nothing on the page.
+          if (shown) document.body.style.pointerEvents = 'none';
+          const over = changing(() => {}, shown ? () => (over(), (document.body.style.pointerEvents = '')) : null);
+          if (then === 'goes') next.replaceWith(other);
+          if (then === 'is covered') next.after(other);
+        });
+      },
+      { code, shown, then },
+    );
+    await page.mouse.click(60, 40);
+    await page.mouse.click(62, 41);
+    const all = await page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+    await page.goto('about:blank');
+    return all.filter(Boolean);
+  };
+  for (const shown of [false, true]) {
+    assert.deepEqual(await heard(shown, 'stays'), ['next', 'next'], `stays, shown: ${shown}`);
+    assert.deepEqual(await heard(shown, 'goes'), ['next'], `goes, shown: ${shown}`);
+    assert.deepEqual(await heard(shown, 'is covered'), ['next'], `is covered, shown: ${shown}`);
+  }
+  await page.close();
+});

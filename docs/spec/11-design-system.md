@@ -138,7 +138,8 @@ motion leaves only a 1 ms scrim fade.
 
 A page that is changing still takes your press: one on what stands through the change (the sidebar, a
 phone's tabs, Back) ends it there and goes where it was aimed, and you're on what you pressed last. The
-second of a double tap reaches nothing on the next page, with the change shown or not.
+second of a double tap reaches nothing on the next page, with the change shown or not; on a control that's
+still there under it, it's pressed again.
 
 ## DS-6 · Components (as built)
 

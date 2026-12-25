@@ -6,7 +6,8 @@
  * once it's there.
  *
  * A second press on the spot that started the change is a double tap: never the next page's, with
- * the change shown or not (Reduce Motion).
+ * the change shown or not (Reduce Motion). On a control that's still there under the finger (the next
+ * layer's button), it's pressed again.
  */
 
 type Point = { x: number; y: number; t: number; on: Element | null };
@@ -30,8 +31,11 @@ const CONTROL = 'button, a[href], input, textarea, select, [role=button], [role=
 let change: Change | null = null;
 let changedAt = 0;
 let last: Point | null = null;
-/** What the press going on now was handed to, or 'nobody'. */
-let given: Element | 'nobody' | null = null;
+/** What the press going on now was handed to, or 'nobody'. Only its own click is kept for it, and it may
+ *  have none: dragged off, scrolled, held for a menu. */
+let given: { to: Element | 'nobody'; id: number } | null = null;
+/** How long after a finger is lifted its click may still come; a mouse's comes with the button. */
+const CLICK_MS = 400;
 
 const holds = (el: Element, x: number, y: number) => {
   const r = el.getBoundingClientRect();
@@ -63,22 +67,28 @@ function down(e: PointerEvent) {
   const inside = !!main && holds(main, x, y);
   const standing = inside ? [...main.querySelectorAll(STANDS)].find((b) => holds(b, x, y)) : null;
   const from = was.from;
+  const nobody = () => {
+    given = { to: 'nobody', id: e.pointerId };
+    e.stopPropagation();
+  };
   // Two of the sidebar's rows, or two tabs, may be that near each other: the other one is no double tap.
   const other = !!from?.on?.isConnected && !holds(from.on, x, y) && (!inside || (from.on.matches(TAB) && !!standing?.matches(TAB)));
-  if (from && !other && Math.hypot(x - from.x, y - from.y) < NEAR) {
-    if (inside) {
-      given = 'nobody';
-      e.stopPropagation();
-    }
-    return;
+  const double = !!from && !other && Math.hypot(x - from.x, y - from.y) < NEAR;
+  if (double) {
+    if (!inside) return;
+    was.land();
+    // Still there: pressed again. What's under the finger can be asked only once no change is shown.
+    if (!from.on?.isConnected || !holds(from.on, x, y) || (!was.end && !from.on.contains(e.target as Node))) return nobody();
+  } else if (was.end) {
+    was.land();
+    if (inside && !standing) return;
   }
   if (!was.end) return;
-  was.land();
-  if (inside && !standing) return;
   was.end();
   const el = document.elementFromPoint(x, y);
+  if (double && !from.on!.contains(el)) return nobody();
   if (!el || el === e.target) return;
-  given = el;
+  given = { to: el, id: e.pointerId };
   e.stopPropagation();
   el.closest<HTMLElement>(CONTROL)?.focus({ preventScroll: true });
   el.dispatchEvent(new PointerEvent('pointerdown', e));
@@ -86,7 +96,10 @@ function down(e: PointerEvent) {
 
 function click(e: MouseEvent) {
   if (!e.isTrusted || !given) return;
-  const to = given;
+  // A key's, a switch's or a screen reader's click has no press; another finger's is its own.
+  const id = (e as PointerEvent).pointerId ?? 0;
+  if (e.detail === 0 || (id > 0 && id !== given.id)) return;
+  const { to } = given;
   given = null;
   if (to !== 'nobody') {
     const control = to.closest(CONTROL) ?? to;
@@ -99,7 +112,16 @@ function click(e: MouseEvent) {
   e.preventDefault();
 }
 
+const drop = () => void (given = null);
+function up(e: PointerEvent) {
+  const mine = given;
+  if (mine?.id === e.pointerId) setTimeout(() => given === mine && drop(), e.pointerType === 'mouse' ? 0 : CLICK_MS);
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('pointerdown', down, true);
   window.addEventListener('click', click, true);
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', drop, true);
+  window.addEventListener('keydown', drop, true);
 }
