@@ -767,7 +767,7 @@ struct CodeBlockView: View {
     @Environment(\.theme) private var theme
     @Environment(\.snippetRun) private var snippetRun
     @Environment(\.selectsAcross) private var selectsAcross
-    @State private var copied = false
+    @State private var copied = Copied()
 
     enum Tone { case plain, command, error }
 
@@ -818,17 +818,13 @@ struct CodeBlockView: View {
                 }
                 Button {
                     UIPasteboard.general.string = code
-                    copied = true
+                    copied.say()
                     Haptics.tap()
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copied = false
-                    }
                 } label: {
-                    glyph(copied ? "checkmark" : "doc.on.doc", tint: copied ? theme.done : theme.muted)
+                    glyph(copied.isShown ? "checkmark" : "doc.on.doc", tint: copied.isShown ? theme.done : theme.muted)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(copied ? "Copied" : "Copy code")
+                .accessibilityLabel(copied.isShown ? "Copied" : "Copy code")
                 // Its mark ends where the words do; its reach goes on into the card's own room.
                 .padding(.trailing, whole ? -12 : 0)
             }

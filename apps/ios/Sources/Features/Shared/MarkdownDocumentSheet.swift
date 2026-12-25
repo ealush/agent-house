@@ -107,7 +107,7 @@ private struct MarkdownDocumentPage: View {
     let fetch: @Sendable (String) async throws -> Data
     @State private var shown: Shown = .loading
     @State private var source = false
-    @State private var copied = false
+    @State private var copied = Copied()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
@@ -140,7 +140,7 @@ private struct MarkdownDocumentPage: View {
                         .tint(.primary)
                         .accessibilityIdentifier("markdown-document-source")
                         Menu {
-                            Button(copied ? "Copied" : "Copy Markdown", systemImage: "doc.on.doc") { copy(text) }
+                            Button(copied.isShown ? "Copied" : "Copy Markdown", systemImage: "doc.on.doc") { copy(text) }
                             ShareLink(item: text, subject: Text(document.name)) { Label("Share…", systemImage: "square.and.arrow.up") }
                             if let extra { Button(extra.title, systemImage: extra.systemImage) { extra.run() } }
                         } label: {
@@ -203,10 +203,6 @@ private struct MarkdownDocumentPage: View {
     private func copy(_ text: String) {
         UIPasteboard.general.string = text
         Haptics.success()
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
+        copied.say()
     }
 }
