@@ -1256,8 +1256,16 @@
   flex: none;
 }
 
-.layer-sub > .branchline {
+/* Out of room, the branches go first; then who opened it ends in dots, never cut mid-word. */
+.layer-sub > .opened-by {
   flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-sub > .branchline {
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
