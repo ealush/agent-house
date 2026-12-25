@@ -203,6 +203,7 @@ private struct DiffPanel: View {
         Haptics.selection()
         commenting = (file, line)
         commentingAt = place
+        model.commenting = true
         comment = ""
         commentFocused = true
     }
@@ -210,6 +211,7 @@ private struct DiffPanel: View {
     private func cancel() {
         commenting = nil
         commentingAt = nil
+        model.commenting = false
         comment = ""
         listFocused = true
     }
@@ -229,6 +231,7 @@ private struct DiffPanel: View {
                 if commenting == nil {
                     commenting = target
                     commentingAt = place
+                    model.commenting = true
                     comment = text
                     commentFocused = true
                 }
