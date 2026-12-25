@@ -2051,13 +2051,15 @@ export class Core {
   async clearQueue(uid: string, itemId?: string, by?: string): Promise<number> {
     const stuck = this.queues.unsent(uid).filter((q) => itemId === undefined || q.id === itemId);
     const removed = this.queues.clear(uid, itemId, by).length;
-    await queueSaved(this.registry, uid);
     const w = stuck.length ? this.state?.windows.find((x) => x.uid === uid) : undefined;
-    if (!w?.agent || (w.status !== 'idle' && w.status !== 'attention')) return removed;
-    await this.withInput(uid, async () => {
-      // A box ah can't read may hold your own typing by now: left alone.
-      for (const q of stuck) if (await this.inputBox(w.id)) await this.emptyOf(w, q.text);
-    }).catch((err) => console.warn(`queue: ${uid}'s unsent message may still be in its box:`, (err as Error).message));
+    if (w?.agent && (w.status === 'idle' || w.status === 'attention')) {
+      await this.withInput(uid, async () => {
+        // A box ah can't read may hold your own typing by now: left alone.
+        for (const q of stuck) if (await this.inputBox(w.id)) await this.emptyOf(w, q.text);
+      }).catch((err) => console.warn(`queue: ${uid}'s unsent message may still be in its box:`, (err as Error).message));
+    }
+    // Last: a disk that refuses doesn't leave the message in the agent's box, to go in with the next.
+    await queueSaved(this.registry, uid);
     return removed;
   }
 
