@@ -23,6 +23,8 @@ export function heldLine(held: QueueHold | null | undefined, now = Date.now() / 
       case 'starting': return 'Sent once its agent has started';
       case 'agent-gone': return 'Its agent isn’t running: resume it to send';
       case 'confirming': return 'Sent once the last one shows in its conversation';
+      case 'box': return 'Sent once the text in its terminal’s box is sent or cleared';
+      case 'covered': return 'Sent once nothing covers its terminal’s box';
       default: return 'Sent one by one when this turn ends';
     }
   })();

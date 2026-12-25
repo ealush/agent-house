@@ -220,8 +220,9 @@ export class Push {
   /**
    * Messages queued for a session that has held them longer than `maxWait` seconds: said once
    * for each time one sticks (its oldest message), never for a session whose question or screen
-   * already alerted "needs you". A queue behind a running turn is that turn's to end: told
-   * only once it has run six times as long, when the turn is more likely stuck than long.
+   * already alerted "needs you". A queue behind a running turn is that turn's to end, and a screen
+   * over the box is mostly a request that alerts by itself: told only once it has waited six times
+   * as long, when either is more likely stuck.
    */
   private stuckQueues(windows: WindowView[], now: number, maxWait: number) {
     for (const w of windows) {
@@ -233,7 +234,7 @@ export class Push {
       }
       // By this machine's clock: another host's may be minutes off.
       const since = w.host ? this.heldHere(w.uid, held.since, now) : held.since;
-      if (now - since < (held.reason === 'working' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
+      if (now - since < (held.reason === 'working' || held.reason === 'covered' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
       this.queueAlerted.set(w.uid, held.since);
       // Learnt, not told, on the first pass: restarting ah must not replay alerts.
       if (!this.primed) continue;

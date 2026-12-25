@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Registry } from './registry.ts';
 import { ensureMigrated } from './db.ts';
-import { QueueManager, boxHolds, type QueueItem, type QueueRuntime } from './queue.ts';
+import { QueueManager, boxHolds, boxHoldsOnly, type QueueItem, type QueueRuntime } from './queue.ts';
 import { PasteError } from './tmux.ts';
 import { wrapMessage, type MessageFrom } from './envelope.ts';
 import { findLanded, markConversation } from './feed/landed.ts';
@@ -643,53 +643,121 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
 });
 
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
-async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean }) {
+async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
+  let clears = 0;
   const typed: string[] = [];
   const turns: string[] = [];
   const env = { box: opts.box === undefined ? '' : opts.box };
-  const { q, win } = await setup(async (_id, text) => void typed.push(text as string), {
+  const { q, win, restart } = await setup(async (_id, text) => void typed.push(text as string), {
     midTurn: () => opts.midTurn ?? true,
+    ...(opts.holding ? { holding: opts.holding } : {}),
     maxWait: () => opts.maxWait ?? 600,
     inputBox: async () => env.box,
     captureTurnStart: async (_uid, text) => void turns.push(text),
     transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
+    clearInput: async () => ((clears++, env.box = ''), true),
     ...(opts.landed ? { landed: each(opts.landed) } : {}),
+    ...(opts.said ? { landed: async (_uid, sought) => sought.map(() => ({ landed: 'no' as const, ...opts.said })) } : {}),
   });
   q.clear('u1');
   const at = Math.floor(Date.now() / 1000) - opts.age;
   q.enqueue('u1', { id: 'a', text: opts.text ?? 'look at the failing check', enter: true, at });
   q.enqueue('u1', { id: 'b', text: 'and then the docs', enter: true, at: at + 1 });
   const busy = () => ({ ...win(), status: 'busy' });
-  return { q, busy, typed, turns, env };
+  return { q, busy, typed, turns, env, restart, cleared: () => clears };
 }
 
 test('a message that waited past maxWait goes into the running turn, for an agent that takes it there', async () => {
-  const { q, busy, typed, turns } = await midTurnSetup({ age: 601 });
+  const { q, busy, typed, turns } = await midTurnSetup({ age: 600 });
   const w = busy();
   await q.deliverDue([w]);
   assert.deepEqual(typed, ['look at the failing check']);
   assert.deepEqual(turns, [], 'no new turn: no turn snapshot');
   assert.deepEqual(q.items('u1').map((i) => i.id), ['b']);
-  assert.deepEqual(w.queueHeld?.reason, 'working', 'the rest waits for the turn');
+  assert.deepEqual(w.queueHeld?.reason, 'working', 'one that hasn’t waited so long waits for the turn');
   assert.equal(w.status, 'busy');
-  // Watched like any delivery: the next waits until that one is seen, not typed in behind it.
-  await q.deliverDue([busy()]);
-  assert.deepEqual(typed, ['look at the failing check']);
-  assert.equal(q.watched('u1')?.id, 'a');
+  assert.equal(q.watched('u1')?.id, 'a', 'watched like any delivery');
 });
 
-test('mid-turn behind the message that started the turn: once that one is in the conversation, the next goes in', async () => {
+test('mid-turn: each that waited too long goes in, whether or not the conversation has the ones before it', async () => {
   const seen = new Set<string>();
-  const { q, busy, typed } = await midTurnSetup({ age: 700, landed: (text) => seen.has(text) });
-  await q.deliverDue([busy()]);
-  assert.deepEqual(typed, ['look at the failing check']);
-  // Still watched (a session's deliveries are settled when its turn ends) and not in yet: waits.
-  await q.deliverDue([busy()]);
-  assert.deepEqual(typed, ['look at the failing check']);
-  seen.add('look at the failing check');
+  const { q, busy, typed, restart } = await midTurnSetup({ age: 700, landed: (text) => seen.has(text) });
   await q.deliverDue([busy()]);
   assert.deepEqual(typed, ['look at the failing check', 'and then the docs']);
-  assert.equal(q.watched('u1')?.id, 'b');
+  assert.deepEqual(q.watchedDelivery('u1')?.sought.map((x) => x.text), ['look at the failing check', 'and then the docs'], 'both owed, in order');
+  // ah restarts: it still knows both.
+  const after = restart();
+  assert.equal(after.watchedDelivery('u1')?.sought.length, 2);
+  // One is there by now: that one is done while the turn runs on, the other stays watched, and one more joins it.
+  seen.add('look at the failing check');
+  after.enqueue('u1', { id: 'c', text: 'and the tests', enter: true, at: 1 });
+  await after.confirmDeliveries([busy()]);
+  assert.deepEqual(after.watchedDelivery('u1')?.sought.map((x) => x.text), ['and then the docs']);
+  await after.deliverDue([{ ...busy(), queued: 1 }]);
+  assert.deepEqual(typed.slice(2), ['and the tests']);
+  // The turn ends without them: both go back in line, in order, once each.
+  await after.confirmDeliveries([{ ...busy(), status: 'idle' }]);
+  assert.deepEqual(after.items('u1').map((i) => i.id), ['b', 'c']);
+  assert.equal(after.watching('u1'), false);
+});
+
+test('mid-turn: one the agent went on without for several tool calls goes back in line, out of its box if it sat there', async () => {
+  const said = { steps: 0, held: false as boolean | undefined };
+  const { q, busy, env, cleared } = await midTurnSetup({ age: 700, said });
+  const waiting = q.items('u1');
+  let cleans = 0;
+  for (const { box, steps, held, back } of [
+    { box: '', steps: 3, back: ['a', 'b'] },
+    { box: '', steps: 2, back: [] },
+    { box: 'look at the failing check', steps: 3, back: ['a', 'b'] },
+    { box: 'somebody’s own words', steps: 3, back: [] },
+    { box: null, steps: 3, back: [] },
+    { box: '', steps: 10, held: true, back: [] },
+  ]) {
+    q.clear('u1');
+    q.forget('u1');
+    for (const item of waiting) q.enqueue('u1', item);
+    Object.assign(said, { steps, held });
+    env.box = '';
+    await q.deliverDue([{ ...busy(), queued: 2 }]);
+    assert.equal(q.items('u1').length, 0, 'typed in');
+    env.box = box;
+    await q.confirmDeliveries([busy()]);
+    assert.deepEqual(q.items('u1').map((i) => i.id), back, JSON.stringify({ box, steps }));
+    assert.equal(q.watching('u1'), !back.length, 'in one place');
+    assert.equal(cleared(), (cleans += box === 'look at the failing check' ? 1 : 0), 'only ah’s own is taken out');
+  }
+});
+
+test('mid-turn: what the agent says it still holds is neither typed again nor given up', async () => {
+  let holding = true;
+  const { q, busy, typed } = await midTurnSetup({ age: 700, landed: () => false, holding: async () => holding });
+  await q.deliverDue([busy()]);
+  for (let i = 0; i < 3; i++) await q.confirmDeliveries([{ ...busy(), status: 'idle' }]);
+  assert.deepEqual([q.items('u1').length, q.unsent('u1').length, typed.length], [0, 0, 2]);
+  holding = false;
+  await q.confirmDeliveries([{ ...busy(), status: 'idle' }]);
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b']);
+});
+
+test('mid-turn: other sessions’ messages behind one that waited too long go in with it; yours that hasn’t keeps its turn', async () => {
+  const { q, busy, typed, env } = await midTurnSetup({ age: 700 });
+  q.clear('u1');
+  const t = Math.floor(Date.now() / 1000);
+  const from = (id: string, at: number): QueueItem => ({ id, text: wrapMessage({ kind: 'message', session: 'c', title: 'Chief', role: 'chief' }, `report ${id}`), enter: true, at });
+  for (const item of [from('c1', t - 700), from('c2', t - 5), { id: 'm', text: 'mine', enter: true, at: t - 4 }, from('c3', t - 3)]) q.enqueue('u1', item);
+  // Text left in its box: nothing goes in, and that's why.
+  env.box = 'half a thought';
+  const w = { ...busy(), queued: 4 };
+  await q.deliverDue([w]);
+  assert.deepEqual([typed, w.queueHeld], [[], { reason: 'box', since: t - 700 }]);
+  env.box = null;
+  await q.deliverDue([w]);
+  assert.deepEqual([typed, w.queueHeld?.reason], [[], 'covered']);
+  env.box = '';
+  await q.deliverDue([w]);
+  assert.deepEqual(typed.map((x) => x.match(/report \w+/)?.[0]), ['report c1', 'report c2']);
+  assert.deepEqual([q.items('u1').map((i) => i.id), w.queueHeld?.reason], [['m', 'c3'], 'working']);
 });
 
 test('mid-turn: never before maxWait, never with maxWait 0, never for an agent that can’t take it', async () => {
@@ -749,6 +817,17 @@ test('drained together only for an agent that takes messages mid-turn, and only 
   const mine = await drainSetup({ firstMine: true });
   await mine.q.deliverDue([mine.win()]);
   assert.deepEqual(mine.said(), ['mine first'], 'your message is its own turn');
+});
+
+test('boxHoldsOnly: ah’s messages handed back together are ah’s; with a word of somebody’s among them they aren’t', () => {
+  const ours = ['report one:\nall green', 'report two'];
+  assert.equal(boxHoldsOnly('report one: all green report two', ours), true);
+  assert.equal(boxHoldsOnly('report two', ours), true);
+  assert.equal(boxHoldsOnly('report one: all green my own words report two', ours), false);
+  assert.equal(boxHoldsOnly('[Pasted text #1 +12 lines] report two', ours), true);
+  assert.equal(boxHoldsOnly('[Pasted text #1 +12 lines] report one: all green report two', ours), false, 'a paste that is none of them');
+  assert.equal(boxHoldsOnly('my own words', ours), false);
+  assert.equal(boxHoldsOnly('my own words', []), false);
 });
 
 test('a box that doesn’t empty in time leaves the rest queued', async () => {
@@ -977,4 +1056,23 @@ test('a turn that could be the message is enough not to type it again, however l
   says("Say what's wrong -> then fix it");
   await ticks(4);
   assert.deepEqual([typed.length, queued(), unsent()], [1, [], ['m']]);
+});
+
+test('all sessions share the time one pass types for: what is left goes in with the next', async () => {
+  const typed: string[] = [];
+  const { q, win, registry } = await setup(async (id, text) => {
+    typed.push(`${id} ${(text as string).match(/report (\w+)/)![1]}`);
+    await new Promise((r) => setTimeout(r, 1500));
+  }, { midTurn: () => true, maxWait: () => 600, transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }) });
+  const at = Math.floor(Date.now() / 1000) - 700;
+  const uids = ['s1', 's2', 's3'];
+  for (const uid of uids) registry.starting(uid, { harness: 'claude', harnessId: uid, cwd: '/tmp', title: uid, tmux: { session: 's', windowId: `@${uid}` } });
+  for (const uid of uids) for (let i = 1; i <= 4; i++) q.enqueue(uid, { id: `${uid}${i}`, text: wrapMessage({ kind: 'message', session: 'c', title: 'Chief', role: 'chief' }, `report ${uid}${i}`), enter: true, at });
+  const views = () => uids.map((uid) => ({ ...win(), uid, id: `@${uid}`, status: 'busy', queued: q.items(uid).length }));
+  const t = Date.now();
+  await q.deliverDue(views());
+  assert.ok(Date.now() - t < 12_000, `one pass took ${Date.now() - t} ms`);
+  assert.deepEqual(uids.map((uid) => typed.some((x) => x.startsWith(`@${uid}`))), [true, true, true], 'each session’s oldest goes in');
+  for (let i = 0; i < 4; i++) await q.deliverDue(views());
+  assert.equal(typed.length, 12);
 });

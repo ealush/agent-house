@@ -44,7 +44,19 @@ export type Sought = {
  *   to have arrived.
  * - `no`: no turn could be it. Only then may it be typed again.
  */
-export type Landing = { landed: 'yes' | 'unsure' | 'no'; /** The turn it's in, for `Sought.taken`. */ turn?: number };
+export type Landing = {
+  landed: 'yes' | 'unsure' | 'no';
+  /** The turn it's in, for `Sought.taken`. */
+  turn?: number;
+  /**
+   * For a `no`: the agent wrote down that it has it and gives it to its model later (Claude Code's
+   * own queue, ENQUEUED). Not in the conversation yet, and a stop can still throw it away; while
+   * its turn runs it's never typed again.
+   */
+  held?: boolean;
+  /** For a `no`: how many times the agent went on after a tool call since. One that takes what it was given at each (Preset.midTurnInput) hasn't got it any more. */
+  steps?: number;
+};
 
 /**
  * Which of `sought` the conversation in `file` has after their marks. Asked for all that's still
@@ -71,7 +83,7 @@ export async function conversationAnswered(file: string, sought: Sought[]): Prom
 type Turn = { key: number; entry: Entry };
 
 async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; found: Landing[] }> {
-  const { turns, since } = await turnsAfter(file, sought.map((s) => s.mark));
+  const { turns, since, queued } = await turnsAfter(file, sought.map((s) => s.mark));
   const found: Array<Landing | null> = sought.map(() => null);
   const messages = sought.map((s) => reading(s.text));
   /** Turns that are none of them, and which each came after. */
@@ -86,7 +98,23 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
     if (!are.length) others.push({ turn, open });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
-  return { turns, found: found.map((f, i) => f ?? { landed: !since[i].whole || held(i) ? 'unsure' : 'no' }) };
+  // All its words, alone or with more around them: what it may have is never typed again.
+  const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text).words.includes(messages[i].words));
+  return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
+}
+
+/** Times the agent went on after its tool calls: answers in `turns` with a result since the one before. */
+function steps(turns: Turn[]): number {
+  let n = 0;
+  let result = false;
+  for (const { entry } of turns) {
+    if (entry.role === 'tool') result = true;
+    else if (entry.role === 'assistant' && result) {
+      n++;
+      result = false;
+    }
+  }
+  return n;
 }
 
 /** The messages of `open` a turn is made of, one after the other with nothing else in it; none when it isn't. */
@@ -113,10 +141,19 @@ function joined(said: Reading, open: number[], messages: Reading[], sought: Soug
 }
 
 /** What came after a mark, by entry; `whole`: all of it could be read (else what isn't found may be there). */
-type Since = { came: (t: Turn) => boolean; whole: boolean };
+type Since = { came: (t: Turn) => boolean; whole: boolean; /** Where in a line transcript its mark is. */ from: number };
+
+/** What an agent wrote down as taken into its own queue, and where. */
+type Queued = { key: number; text: string };
+/**
+ * Claude Code (2.1.358) writes each message it's given during a turn into its transcript the moment
+ * it has it, whole; then a "remove" and the message itself as its model gets it.
+ */
+const ENQUEUED = (d: { type?: unknown; operation?: unknown; content?: unknown }): string | null =>
+  d.type === 'queue-operation' && d.operation === 'enqueue' && typeof d.content === 'string' ? d.content : null;
 
 /** The conversation's entries since the earliest of `marks`, in order, and which came after each. */
-async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ turns: Turn[]; since: Since[] }> {
+async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ turns: Turn[]; since: Since[]; queued: Queued[] }> {
   const { adapter } = marks[0];
   const parse = ADAPTERS[adapter];
   if (!parse) {
@@ -126,30 +163,31 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     // as many new ones. One that ends before the mark was rewritten, so its own clock says
     // what came after.
     const last = entries.at(-1)?.seq ?? 0;
-    const since = marks.map((mark): Since => ({ whole: true, came: mark.file === file && last >= mark.seq ? (t) => t.key > mark.seq : (t) => after(mark)(t.entry) }));
-    return { turns: entries.map((entry) => ({ key: entry.seq, entry })), since };
+    const since = marks.map((mark): Since => ({ whole: true, from: 0, came: mark.file === file && last >= mark.seq ? (t) => t.key > mark.seq : (t) => after(mark)(t.entry) }));
+    return { turns: entries.map((entry) => ({ key: entry.seq, entry })), since, queued: [] };
   }
   const size = (await stat(file).catch(() => null))?.size ?? 0;
   const start = (mark: ConversationMark) => (mark.file === file ? mark.size : 0);
   const turns = new Map<number, Entry>();
+  const queued = new Map<number, string>();
   const ends = new Map<number, number>();
   let read = 0;
   for (const from of [...new Set(marks.map(start))].sort((a, b) => a - b)) {
     // Shrunk below the mark: rewritten, and nobody can tell what came after it.
     if (from > size) continue;
-    if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns);
+    if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns, queued);
     ends.set(from, read);
   }
   const since = marks.map((mark): Since => {
     const from = start(mark);
     const whole = ends.get(from) === size;
-    return { whole, came: !ends.has(from) ? () => false : mark.file === file ? (t) => t.key >= from : (t) => after(mark)(t.entry) };
+    return { whole, from, came: !ends.has(from) ? () => false : mark.file === file ? (t) => t.key >= from : (t) => after(mark)(t.entry) };
   });
-  return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since };
+  return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since, queued: [...queued].map(([key, text]) => ({ key, text })) };
 }
 
 /** The entries of a line transcript between two offsets, each by where its line starts. */
-async function readTurns(file: string, from: number, to: number, parse: Adapter, into: Map<number, Entry>): Promise<void> {
+async function readTurns(file: string, from: number, to: number, parse: Adapter, into: Map<number, Entry>, queued: Map<number, string>): Promise<void> {
   if (to <= from) return;
   const fh = await open(file, 'r');
   try {
@@ -161,8 +199,11 @@ async function readTurns(file: string, from: number, to: number, parse: Adapter,
       const line = buf.toString('utf8', at, end);
       if (line.trim() && !into.has(from + at)) {
         try {
-          const e = parse(JSON.parse(line), into.size + 1);
+          const d = JSON.parse(line);
+          const e = parse(d, into.size + 1);
           if (e) into.set(from + at, e);
+          const held = ENQUEUED(d);
+          if (held !== null) queued.set(from + at, held);
         } catch {}
       }
       at = end + 1;

@@ -476,7 +476,8 @@ const scheduler = new Scheduler(getDb(), {
   },
   inputBox: async (uid) => {
     const w = (await core.current()).windows.find((x) => x.uid === uid);
-    return w ? core.inputBox(w.id) : null;
+    // One that holds messages may hold the very one that's asked about: nobody can tell.
+    return w && !(await t.holding(w.id)) ? core.inputBox(w.id) : null;
   },
   alert: (p) => core.push.alert(p),
   muted: alertsMuted,

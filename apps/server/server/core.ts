@@ -35,7 +35,7 @@ import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, list
 import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
-import { QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
+import { boxHoldsOnly, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
@@ -489,6 +489,7 @@ export class Core {
         return Date.now() - at < WRITING_MS;
       },
       inputBox: (windowId) => this.inputBox(windowId),
+      holding: (windowId) => t.holding(windowId),
       still: (windowId) => screenSettles(windowId, 1200, 3000),
       clearInput: (windowId) => t.clearInput(windowId, 1000, this.boxReader(windowId)),
       press: (windowId) => t.sendKeys(windowId, 'Enter'),
@@ -2963,10 +2964,13 @@ export class Core {
     // cleared below; the answer doesn't.
     let sent = 0;
     let stopping: Promise<string | null> | null = null;
+    // What ah typed that the agent hasn't taken yet, when it says it holds something (HOLDS_HINT).
+    let held: string[] | null = null;
     // Reads the box and sends the keys, once, from whichever path gets there first.
     const stop = () =>
       (stopping ??= (async () => {
         const box = w.agent ? await this.inputBox(w.id) : null;
+        if (box === '' && (await t.holding(w.id))) held = this.queues.watchedDelivery(uid)?.sought.map((s) => s.text) ?? [];
         sent = Math.floor(Date.now() / 1000);
         await t.sendKeys(w.id, ...this.interruptKeys(w));
         return box;
@@ -2981,7 +2985,7 @@ export class Core {
     // The locked turn, taken now: it sends the keys if the lock comes free in time, and
     // either way clears a prompt the Stop handed back before anything else is typed.
     void this.withInput(uid, async () => {
-      if ((await go().catch(() => null)) === '') await this.clearHandedBack(w, 1000);
+      if ((await go().catch(() => null)) === '') await this.clearHandedBack(w, 1000, held);
     }).catch(() => {});
     const late = setTimeout(() => void go().catch(() => {}), STOP_WAIT_MS);
     try {
@@ -3034,8 +3038,20 @@ export class Core {
    * input box again, and what ah typed next was added to it (a queued "1" went in
    * as "…animation1"). It was sent once and shows in the conversation, so what the
    * stop put in a box that was empty before it goes. `ms`: how long to look for it.
+   * `held`: the agent held messages it hadn't taken, these of ah's among them, and hands those
+   * back too. Ah's go back in line (QueueManager.recover); one somebody typed in the terminal is
+   * nowhere else, so then the box is left as it is.
    */
-  private async clearHandedBack(w: WindowView, ms: number): Promise<void> {
+  private async clearHandedBack(w: WindowView, ms: number, held: string[] | null = null): Promise<void> {
+    if (held) {
+      const until = Date.now() + ms;
+      let back = await this.inputBox(w.id);
+      while (!back && Date.now() < until) {
+        await sleep(40);
+        back = await this.inputBox(w.id);
+      }
+      if (!back || !boxHoldsOnly(back, held)) return;
+    }
     if (await t.clearInput(w.id, ms)) console.log(`interrupt: cleared the prompt ${w.id}'s stop handed back`);
   }
 
@@ -3156,6 +3172,8 @@ export class Core {
         // submit and strands this text behind the previous one. Shells
         // clear their own line on Ctrl-C, so they need no settle wait.
         const box = await this.inputBox(live.id);
+        // Held by the agent, not taken yet: ah's own, which go back in line, or typed in its terminal.
+        const held = box === '' && (await t.holding(live.id)) ? (this.queues.watchedDelivery(uid)?.sought.map((s) => s.text) ?? []) : null;
         const owed = this.queues.watched(uid);
         // A message typed in a moment ago, whose turn this stop ends before it's answered: the
         // one the queue moved on to as Send Now was pressed (it still showed queued), or the
@@ -3178,8 +3196,10 @@ export class Core {
         // Stopped before its first word, Claude Code takes that prompt out of the turn (its
         // transcript keeps the line, the model never sees it): cleared, it was lost, pictures
         // and all. It goes in again with the urgent one, as sent when ah has it.
-        const back = box === '' && !requeued ? await this.inputBox(live.id) : null;
-        if (box === '') await this.clearHandedBack(live, 0);
+        // (Held messages somebody typed in the terminal come back too: left where they are, the
+        // urgent one goes in behind them.)
+        const back = box === '' && !held && !requeued ? await this.inputBox(live.id) : null;
+        if (box === '') await this.clearHandedBack(live, 0, held);
         if (back) {
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
           console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in with the urgent message`);
