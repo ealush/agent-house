@@ -67,6 +67,60 @@ func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) as
     #expect(text.bounds.insetBy(dx: 0, dy: -1).contains(end), "\(size): the caret at \(end), in view \(text.bounds)")
 }
 
+/// Under a request, an empty box at the largest text is its line of words alone; tapped, it's whole again.
+/// At the usual sizes it's as it ever was.
+@MainActor
+@Test(arguments: [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge])
+func aMessageBoxGivesWayToARequestAtTheLargestText(_ size: UIContentSizeCategory) async throws {
+    let device = DeviceDescriptor(name: "phone", client: "c")
+    let scene = SceneModel(sceneID: "box", app: AppModel(services: AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: device, allowLoopback: true
+    )))
+    let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: NoHost(), credentials: AccountCredentials(token: "t", onRejected: {}), device: device))
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+    window.frame = CGRect(x: 0, y: 0, width: 366, height: 700)
+    window.traitOverrides.preferredContentSizeCategory = size
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    var height: CGFloat = 0
+    func settle() async throws {
+        for _ in 0..<8 {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+    func words(in view: UIView) -> ComposerTextView? { (view as? ComposerTextView) ?? view.subviews.lazy.compactMap(words).first }
+    func show(givesWay: Bool) async throws -> SessionModel {
+        let session = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
+        window.rootViewController = UIHostingController(rootView: ComposerBox(composer: session.composer, role: .session(session), scene: scene, givesWay: givesWay) { SendStandIn() }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 })
+        try await settle()
+        return session
+    }
+    _ = try await show(givesWay: false)
+    let whole = height
+    let session = try await show(givesWay: true)
+    let given = height
+    guard size.isAccessibilityCategory else {
+        #expect(given == whole, "\(given) of \(whole)")
+        return
+    }
+    let text = try #require(words(in: window)), line = try #require(text.font).lineHeight
+    #expect(given < whole * 0.5 && given >= line + 12, "\(given) of \(whole), a line of \(line)")
+    let hit = try #require(window.hitTest(text.convert(CGPoint(x: text.bounds.midX, y: text.bounds.midY), to: window), with: nil))
+    #expect(hit === text || hit.isDescendant(of: text), "a tap on it is \(hit)")
+    text.becomeFirstResponder()
+    try await settle()
+    #expect(height == whole, "with the keyboard: \(height) of \(whole)")
+    text.resignFirstResponder()
+    try await settle()
+    #expect(height == given, "without it again: \(height) of \(given)")
+    session.composer.text = "Not yet"
+    try await settle()
+    #expect(height == whole, "with a word in it: \(height) of \(whole)")
+}
+
 /// As wide as Send: it grows with the text, as Send does.
 private struct SendStandIn: View {
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
