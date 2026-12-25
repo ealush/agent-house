@@ -86,6 +86,8 @@ private struct Shot {
         let usual = pictures.sorted()[(pictures.count - 1) / 2]
         let layer = window.layer, speed = Float(min(0.5, max(0.02, 1 / (90 * usual))))
         guard abs(speed - layer.speed) > layer.speed * 0.2 else { return }
+        // Slowed here on purpose: a fold may take as long as it does.
+        if let list { CardGrounds.of(list).patience = 60 }
         let now = CACurrentMediaTime(), here = clock
         CATransaction.begin()
         CATransaction.setDisableActions(true)

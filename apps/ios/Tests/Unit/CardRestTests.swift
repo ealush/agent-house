@@ -125,20 +125,32 @@ private struct Page: View {
         #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
     }
 
-    /// A layer above whose clock stops, or goes back, holds what's moving under it at its start, and its end never comes.
-    @Test(arguments: [true, false]) func aCardArrivesThoughTheClockAboveItStops(stops: Bool) async throws {
+    enum Clock: CaseIterable { case stopped, stopsOnTheWay, slowsDown, goesBack }
+
+    /// A layer above whose clock stops, slows down or goes back holds what's moving under it, and its end never comes.
+    @Test(arguments: Clock.allCases) func aCardArrivesThoughTheClockAboveItStops(clock: Clock) async throws {
         let shown = Shown()
         shown.held = ["held"]; shown.working = ["d", "f"]; shown.quiet = ["quiet"]
         let window = try page(shown)
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(600))
         let above = try #require(window.rootViewController?.view.layer)
-        if stops { above.speed = 0; above.timeOffset = CACurrentMediaTime() }
+        func run(at speed: Float) {
+            let now = CACurrentMediaTime()
+            above.timeOffset = now * Double(1 - speed)
+            above.speed = speed
+        }
+        if clock == .stopped { run(at: 0) }
         shown.held = ["held", "one more"]
-        try await Task.sleep(for: .milliseconds(80))
-        if !stops { above.timeOffset = -1000 }
+        try await Task.sleep(for: .milliseconds(60))
+        switch clock {
+        case .stopped: break
+        case .stopsOnTheWay: run(at: 0)
+        case .slowsDown: run(at: 0.01)
+        case .goesBack: above.timeOffset = -1000
+        }
         try await Task.sleep(for: .milliseconds(2200))
-        let bad = try faults(window, stops ? "stopped" : "gone back")
+        let bad = try faults(window, "\(clock)")
         #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
     }
 
