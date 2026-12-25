@@ -26,6 +26,7 @@ import { FindingUndo } from './Findings.tsx';
 import './review.css';
 import { toast } from '../toast.tsx';
 import { errorText } from '../errors.ts';
+import { useStill } from '../still.ts';
 
 const api = reviewApi();
 const STATUS_WORDS: Record<string, string> = { busy: 'working', waiting: 'needs you', attention: 'done', idle: 'idle' };
@@ -230,8 +231,10 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
 }
 
 function UpNext({ next, onOpen, onMerge, onMergeAll }: { next: Next; onOpen: (pr: number) => void; onMerge: () => void; /** Merge the whole stack, beside what's next: on a wide page. */ onMergeAll?: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  useStill(box);
   return (
-    <section className={`up-next ${next.tone}${next.bare ? ' bare' : ''}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
+    <section ref={box} className={`up-next ${next.tone}${next.bare ? ' bare' : ''}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
       <div className="grow">
         <h2>{next.title}</h2>
         {next.body && <p>{next.body}</p>}

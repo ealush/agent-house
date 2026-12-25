@@ -1,11 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { age } from './agents.ts';
 import type { HostApi, NoticesState } from './api.ts';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
+import { useStill } from './still.ts';
 
 /** What agents want you to know (server/notices): there until you dismiss it, on every device. */
 export function Notices({ notices, client, first, onOpen }: { notices: NoticesState; client: HostApi; first: boolean; /** To the session a notice is from, when it's there to open. */ onOpen: (uid: string) => (() => void) | undefined }) {
+  const box = useRef<HTMLElement>(null);
+  useStill(box);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { count } = notices;
@@ -23,7 +26,7 @@ export function Notices({ notices, client, first, onOpen }: { notices: NoticesSt
     }
   };
   return (
-    <section aria-label="Notices">
+    <section ref={box} aria-label="Notices">
       <h2 className={`section-label ${first ? 'first' : ''}`} data-flip="h:notices">
         Notices <span className="count">{count}</span>
         {open.length > 1 && (

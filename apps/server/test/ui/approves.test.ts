@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Locator } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { stood } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -121,6 +122,8 @@ test('more than eight lines says so and opens; a beginning that scrolled away is
   const block = long.page.locator('.ask-command');
   assert.match(await block.innerText(), /--step 5 /);
   const closed = (await block.boundingBox())!.height;
+  // The conversation still comes in over it.
+  await stood(all);
   await all.tap();
   await long.page.getByRole('button', { name: 'Show less' }).waitFor();
   assert.ok((await block.boundingBox())!.height > closed, 'it opened');

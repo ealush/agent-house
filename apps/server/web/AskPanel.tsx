@@ -12,6 +12,7 @@ import { Icon } from './icons.tsx';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
 import { useStanding } from './standing.ts';
+import { useStill } from './still.ts';
 import { useUnsent } from './unsent.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
@@ -187,6 +188,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   }));
   const shown = useAskShown(w);
   const standing = useStanding(w, guarded);
+  // (`guarded`: the card around it does this already.)
+  const nowhere = useRef<HTMLDivElement>(null);
+  useStill(guarded ? nowhere : root, w);
   // When the keyboard came to the panel, and to the choice in it that it's on.
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);

@@ -279,6 +279,14 @@ no press looks taken that wasn't. A sign-in stays the same request while the wor
 choices move. The decisions on the Jobs page hold the same when one moves up. On the web a request stands
 at the end, over the box, however short the conversation: it's often drawn before that has come, which then moves nothing.
 
+**A press is for what stood under it**, on the web, wherever there is something to answer: the Inbox, a conversation,
+under the terminal, a decision, a notice, another session's request, Review's next step, trusting a folder. As a finger
+or the mouse comes down, the answer there must be the one that has been at that point for 400 ms; if something else
+slid it there (a card above that goes, a machine out of reach, the queue, a command drawn longer), the press is
+nobody's: nothing is sent, and it neither looks nor feels pressed. An answer that moved but is still under the finger
+takes the press, so answers that keep moving never lock, and what the agent goes on writing holds nothing back. Your
+own scroll brings answers where you want them. Keys and a screen reader press no point, and work as always.
+
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description

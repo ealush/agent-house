@@ -7,6 +7,7 @@ import { cutText, uncoded } from './codeSpans.ts';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
+import { useStill } from './still.ts';
 
 const until = (at: number) => stamp(at * 1000);
 
@@ -25,6 +26,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
   const field = useId();
   const card = useRef<HTMLElement>(null);
   useAnswerShape(card);
+  useStill(card);
   const question = !!d.options?.length || !!d.freeText;
   const answer = async (said: DecisionAnswer) => {
     setBusy(true);

@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { kit, nudges, type Nudge } from './attention.ts';
 import { keepPlaced, outward, place } from './corner.ts';
 import { Icon } from './icons.tsx';
+import { useStill } from './still.ts';
 
 // Nudges, as the app's (Overlays.swift NudgeStack): a card for a session you aren't
 // looking at that just started needing you or finished, with Open and ×. Up to three, newest
@@ -54,6 +55,7 @@ function NudgeCard({ n }: { n: Nudge }) {
   const { AgentLogo, Pressable, gesture } = kit;
   const { Drag, project, settle } = gesture;
   const el = useRef<HTMLDivElement>(null);
+  useStill(el);
   useEffect(() => {
     if (n.kind !== 'finished') return;
     const t = window.setTimeout(() => nudges.dismiss(n.id), FINISHED_MS);

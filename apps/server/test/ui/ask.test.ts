@@ -12,6 +12,7 @@ import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, startBed, transcriptOf } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
+import { stood } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -123,6 +124,8 @@ test('phone: options and the answer fit; notices are read and dismissed, one or 
   await list.getByRole('button', { name: 'Dismiss all' }).click();
   await list.waitFor({ state: 'detached' });
   assert.equal((await state(ah)).notices.count, 0);
+  // The notices went, and that moved it.
+  await stood(page.locator('.card-decision').getByRole('button', { name: 'Leave them out' }));
   await page.locator('.card-decision').getByRole('button', { name: 'Leave them out' }).click();
   await heard(w.uid, 'Leave them out');
   assert.deepEqual(errors, []);

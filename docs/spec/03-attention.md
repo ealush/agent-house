@@ -101,7 +101,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   opens in place, the keyboard on its title and never on an answer. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
-  one meant for the last card doesn't answer this one. In the iPhone, iPad and Mac app a request is over as soon as the host
+  one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).
+  In the iPhone, iPad and Mac app a request is over as soon as the host
   took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
   comes back if the host still shows the same request 10 s later; another request shows at once. While
