@@ -128,6 +128,19 @@ export function keepOther(w: Box & Partial<Words> & { text: string }) {
 }
 /** The words beside a box, the newest first. */
 export const othersOf = (kind: WordsKind, base: string, uid: string) => [...mine.values()].filter((w) => w.other && w.kind === kind && w.base === base && w.uid === uid).sort((a, b) => b.at - a.at);
+/** Let go of by a press, until it's cleared here: an Undo can still put it back. */
+const pressed = new Set<Words>();
+/** Lets go of a record because you pressed so. Returns what puts the same one back, its id and time included. */
+export function letGo(w: Words): () => void {
+  for (const [key, o] of mine) if (o === w) erase(key);
+  pressed.add(w);
+  tell();
+  return () => {
+    if (!pressed.delete(w)) return;
+    write(newKey(), w);
+    tell();
+  };
+}
 export function dropOther(w: Words) {
   for (const [key, o] of mine) if (o === w) erase(key);
   tell();
@@ -227,6 +240,7 @@ export const onCleared = (fn: () => void) => (cleared.add(fn), () => void cleare
 /** Signing out (all), or a machine removed (its own): every window's. */
 export function clearWords(which?: (w: Words) => boolean) {
   for (const [key, w] of [...mine]) if (!which || which(w)) erase(key);
+  for (const w of [...pressed]) if (!which || which(w)) pressed.delete(w);
   try {
     for (const key of Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!)) {
       if (!key?.startsWith(PRE)) continue;

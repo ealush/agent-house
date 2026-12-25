@@ -174,8 +174,23 @@ for (const [name, options] of [['desktop', DESKTOP], ['phone', PHONE]] as const)
     assert.equal(await hostHas(said), 0, 'never sent by itself');
     if (shots) await page.locator('form.composer').screenshot({ path: join(shots, `not-sent-${name}.png`) });
     await failed(page).getByText('Not sent').waitFor();
-    await failed(page).getByRole('button', { name: 'Send' }).click();
+    // Its words are in the box: the box's own Send is the one, and the line has no second.
+    assert.equal(await failed(page).getByRole('button', { name: 'Send' }).count(), 0);
+    // The cross, and its Undo: the same message, which the page keeps through a reload as before.
+    await failed(page).getByRole('button', { name: 'Delete unsent message' }).click();
+    await failed(page).waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await failed(page).getByText('Not sent').waitFor();
+    // With other words in the box, the line sends it by itself, and leaves them there.
+    if (name === 'desktop') {
+      await box(page).fill('something else by now');
+      await failed(page).getByRole('button', { name: 'Send' }).click();
+    } else await page.locator('form.composer .send-btn').click();
     await until(async () => (await hostHas(said)) === 1, 20_000, 'sent');
+    if (name === 'desktop') {
+      assert.equal(await box(page).inputValue(), 'something else by now');
+      await box(page).fill('');
+    }
     assert.equal(new Set(ids).size, 1, 'the same message to the host every time');
     await failed(page).waitFor({ state: 'detached' });
     await page.reload();
@@ -229,6 +244,10 @@ test('words on both sides: the newer is in the box, the other one line over it, 
   await until(async () => (await draft()) === 'written here with no signal', 8000, 'the box is the draft');
   await gone(page);
   page = await visit(ctx);
+  await other(page).getByText('written on the iPhone after that').waitFor();
+  await other(page).getByRole('button', { name: /^Dismiss/ }).click();
+  assert.equal(await other(page).count(), 0);
+  await page.getByRole('button', { name: 'Undo' }).click();
   await other(page).getByText('written on the iPhone after that').waitFor();
   await other(page).getByRole('button', { name: /^Dismiss/ }).click();
   assert.equal(await other(page).count(), 0);
