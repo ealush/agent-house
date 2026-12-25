@@ -78,6 +78,23 @@ test('review: an approval posted to GitHub names the commit too, and nothing is 
   });
 });
 
+test('review: a comment for GitHub that names a commit never here is refused before it is posted, and its findings stay open', async () => {
+  const t = await layer(null, 'LIMIT = 100\n');
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    const f = await t.svc.addFinding(id, { ownerPr: 1, title: 'Name the unit' });
+    const say = (head?: string) => t.svc.reviewOnGitHub(id, 1, { event: 'COMMENT', body: 'One thing.', findingIds: [f.id], ...(head ? { head } : {}) });
+    const posts = () => (readFileSync(`${t.w.stateFile}.log`, 'utf8').match(/pulls\/1\/reviews/g) ?? []).length;
+    const before = posts();
+    assert.deepEqual(await refusal(say('b'.repeat(40))), { status: 404, code: 'revision_not_found' });
+    assert.equal(posts(), before, 'nothing went out');
+    assert.equal((await t.svc.findings(id)).find((x) => x.id === f.id)!.state, 'open');
+    assert.equal((await say((await t.at()).current!.headSha)).github.posted, true);
+    assert.ok(posts() > before);
+    assert.equal((await t.svc.findings(id)).find((x) => x.id === f.id)!.state, 'sent', 'once');
+  });
+});
+
 test('review: the same commit on another base is another change to read', async () => {
   const t = await layer(null, 'LIMIT = 100\n');
   await withGh(t.w, async () => {

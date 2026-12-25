@@ -1712,7 +1712,6 @@ export class ReviewService {
     return { rerun: runIds };
   }
 
-  /** A layer's revision at the commit a client says it showed (on that base, where it says which; else the latest read of it). */
   /** The revision a client names; one this layer never had here is refused, never taken for the newest. */
   private async heldRevision(stackId: string, pr: number, shown: Shown): Promise<ReviewRevision> {
     const rev = await this.revisionShown(stackId, pr, shown);
@@ -1720,6 +1719,7 @@ export class ReviewService {
     return rev;
   }
 
+  /** A layer's revision at the commit a client says it showed (on that base, where it says which; else the latest read of it). */
   private revisionShown(stackId: string, pr: number, shown: Shown): Promise<ReviewRevision | null> {
     return this.db.reviewRevision.findFirst({ where: { stackId, pr, headSha: shown.head, ...(shown.base ? { baseSha: shown.base } : {}) }, orderBy: { id: 'desc' } });
   }
@@ -2173,6 +2173,8 @@ export class ReviewService {
       throw new ReviewError(409, `GitHub doesn't let you ${input.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request: post it as a comment`);
     if (input.event === 'APPROVE' && !input.head) throw notNamed(pr);
     if (input.event === 'REQUEST_CHANGES' && !input.findingIds.length && !input.body.trim()) throw new ReviewError(400, 'Say what to change: pick findings or write it');
+    // Before anything is posted: what follows the post must not fail, or the findings stay open and go out twice.
+    if (input.head) await this.heldRevision(id, pr, { head: input.head });
     const ids = input.findingIds.length ? (await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: input.findingIds } }, select: { id: true } })).map((f) => f.id) : [];
     const github = await this.postFindings(s, l, ids, input.body, input.event);
     if (!github.posted) return { github, stack: await this.view(id) };

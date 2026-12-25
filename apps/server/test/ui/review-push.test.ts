@@ -55,8 +55,12 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
     await off(main);
     // The reason stands out: in the accent's colour, on both.
     assert.equal(await pill(page).evaluate((e) => getComputedStyle(e).color === getComputedStyle(Object.assign(e.appendChild(document.createElement('i')), { style: 'color: var(--accent)' })).color), true);
+    // Nor by the keys its title promises: nothing is even asked of the host. After Show the same keys mark it.
+    const wrote: string[] = [];
+    page.on('request', (q) => q.method() !== 'GET' && q.url().includes('/api/review/') && wrote.push(q.url()));
     await page.keyboard.press('Control+Enter');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(500);
+    assert.deepEqual(wrote, []);
     assert.deepEqual([(await layer(n)).approved, (await layer(n)).reviewed], [false, null]);
 
     await pill(page).click();
@@ -66,7 +70,8 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
     if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, `${name}-shown.png`) }));
     assert.equal(await main.isEnabled(), true);
     assert.equal(await main.getAttribute('aria-describedby'), null);
-    await main.click();
+    if (name === 'desktop') await page.keyboard.press('Control+Enter');
+    else await main.click();
     await until(async () => (await layer(n)).approved, 10_000, 'reviewed');
     const now = await layer(n);
     assert.notEqual(now.current!.headSha, opened.headSha);

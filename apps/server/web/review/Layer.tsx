@@ -79,9 +79,9 @@ function Seg<T extends string>({ value, options, onChange, label, flat = false }
 }
 
 const SCOPES: [Mode, string][] = [['since', 'Since review'], ['this', 'This PR'], ['cumulative', 'From trunk']];
-/** What the diff can show; the push you asked to see is one of them until you leave the layer. */
 /** Why nothing can be marked or merged while the page shows a commit that isn't the newest. */
 const NEW_PUSH_FIRST = 'A new push came after the code you see. Show it first.';
+/** What the diff can show; the push you asked to see is one of them until you leave the layer. */
 const scopesOf = (pushed: boolean): [Mode, string][] => (pushed ? [['push', 'New push'], ...SCOPES] : SCOPES);
 
 /**
