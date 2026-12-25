@@ -29,6 +29,8 @@ export function settle(shown: number, speed: number): boolean {
  * stays a scroll. Text fields keep their selection. Capture, so the terminal (which
  * keeps every touch for tmux) doesn't take the drag first.
  *
+ * Taken while it moves (arriving, or let go and settling), it goes on from where it is.
+ *
  * Returns whether a drag is showing a closed sidebar: render the sheet while it is.
  * The sheet and scrim are moved by style while the finger is down, never re-rendered.
  */
@@ -50,6 +52,8 @@ export function useSideSwipe(
   const [peek, setPeek] = useState(false);
   // The drag's translateX (px, ≤ 0), painted onto the sheet whenever it is mounted.
   const at = useRef<number | null>(null);
+  // How dim the page was when the finger took it, as a share of what the sidebar's place says.
+  const dim = useRef(1);
 
   const paint = () => {
     const el = sheet.current;
@@ -61,7 +65,7 @@ export function useSideSwipe(
     if (scrim.current) {
       scrim.current.style.animation = 'none';
       scrim.current.style.transition = 'none';
-      scrim.current.style.opacity = String(1 + at.current / w);
+      scrim.current.style.opacity = String(Math.min(1, dim.current * (1 + at.current / w)));
     }
   };
   // The sheet mounts a frame after a drag starts showing it.
@@ -71,18 +75,47 @@ export function useSideSwipe(
     if (!enabled) return;
     let start: Drag | null = null;
     let following = false;
-    // The release still settling the sheet: a new touch finishes it first.
-    let settling: (() => void) | null = null;
+    // Where the sidebar was when the finger took it, and how far the finger had gone by then.
+    let base = 0;
+    let slop = 0;
+    // The release still settling the sheet: a new touch on it takes it over (true), else it's done at once.
+    let settling: ((over: boolean) => void) | null = null;
+    // Where it was going when a finger took it: held and let go, not moved, it goes on there.
+    let bound: boolean | null = null;
+
+    /** The sidebar where it's seen now, moving or not. */
+    const take = (gone: number) => {
+      const el = sheet.current;
+      base = el ? Math.min(0, new DOMMatrix(getComputedStyle(el).transform).m41) : 0;
+      const says = 1 + base / (el?.offsetWidth || 280);
+      dim.current = says < 0.05 ? 1 : Number((scrim.current && getComputedStyle(scrim.current).opacity) || 1) / says;
+      slop = gone;
+    };
 
     const onStart = (e: TouchEvent) => {
       moves.disarm();
       start = null;
       following = false;
-      settling?.();
-      if (e.touches.length !== 1) return;
-      const open = isOpen.current;
+      const was = bound;
+      bound = null;
       const t = e.touches[0];
       const target = e.target as Element | null;
+      if (settling) {
+        const mine = e.touches.length === 1 && (sheet.current?.contains(target) || !!target?.closest('.side-scrim'));
+        if (!mine) settling(false);
+        else {
+          take(0);
+          at.current = base;
+          settling(true);
+          paint();
+          start = new Drag(t.clientX, t.clientY, e.timeStamp);
+          following = true;
+          bound = was;
+          return moves.arm();
+        }
+      }
+      if (e.touches.length !== 1) return;
+      const open = isOpen.current;
       if (target?.closest('input, textarea, select, [contenteditable]')) return;
       // Closed: only from the left edge, unless the screen there has a Back (that swipe is its
       // way back, as in an iPad app's pushed view). Open: anywhere on the sidebar or the dimmed page.
@@ -107,13 +140,18 @@ export function useSideSwipe(
         const far = open ? -x : x;
         if (far < 10 || far < Math.abs(y) * 1.3) return;
         following = true;
-        if (!open) setPeek(true);
+        if (open) take(x);
+        else {
+          base = NaN;
+          dim.current = 1;
+          setPeek(true);
+        }
       }
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
       const w = sheet.current?.offsetWidth ?? 280;
-      // In: the sidebar's edge under the finger. Out: it moves as far as the finger has.
-      at.current = Math.min(0, Math.max(-w, open ? x : t.clientX - w));
+      // In: the sidebar's edge under the finger. Out, or caught on its way: it moves as far as the finger has.
+      at.current = Math.min(0, Math.max(-w, Number.isNaN(base) ? t.clientX - w : base + x - slop));
       paint();
     };
 
@@ -121,15 +159,16 @@ export function useSideSwipe(
       moves.disarm();
       if (!start || !following) return void (start = null);
       const speed = start.velocity(e?.timeStamp).x;
+      const still = Math.abs(start.dx) < 8;
       start = null;
       following = false;
       const el = sheet.current;
       const w = el?.offsetWidth || 280;
       const from = at.current ?? 0;
-      const to = settle(1 + from / w, speed);
+      const to = still && bound !== null ? bound : settle(1 + from / w, speed);
+      bound = to;
       at.current = null;
       const done = () => {
-        settling = null;
         if (to !== isOpen.current) set.current(to);
         isOpen.current = to;
         setPeek(false);
@@ -142,17 +181,17 @@ export function useSideSwipe(
       const end = to ? 0 : -w;
       const moved = settleTo(el, { transform: `translateX(${end}px)` }, { speed: end > from ? speed : -speed, distance: Math.abs(end - from) });
       if (scrim.current) settleTo(scrim.current, { opacity: to ? '1' : '0' });
-      // A new touch while it settles finishes it first, where it was going.
       let fired = false;
-      const once = () => {
+      const once = (over: boolean) => {
         if (fired) return;
         fired = true;
+        settling = null;
         moved.cancel();
         if (scrim.current) scrim.current.getAnimations().forEach((a) => a.cancel());
-        done();
+        if (!over) done();
       };
       settling = once;
-      moved.finished.then(once, once);
+      moved.finished.then(() => once(false), () => once(false));
     };
 
     const onKey = (e: KeyboardEvent) => {
