@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { FileDiff } from '../patch.ts';
 import { Icon } from '../icons.tsx';
+import { alsoUnsent } from '../unsent.ts';
 import type { Finding } from '../reviewApi.ts';
 import { pickedLines, type AskedLines } from './askLines.ts';
 
@@ -59,6 +60,26 @@ export function SeveritySeg({ value, onChange }: { value: Severity; onChange: (s
   );
 }
 
+type Picked = { file: string; i: number; j?: number; writing?: boolean };
+/**
+ * A comment you were writing on a layer's lines, by layer: gone back to look at something, you find it
+ * as you left it. Until it's sent, queued or asked, or the page is loaded again (which waits for it).
+ */
+const kept = new Map<string, { draft: string; sev: Severity; open: (Picked & { text: string[] }) | null }>();
+alsoUnsent(() => [...kept.values()].some((k) => k.open));
+/** The words of the lines picked: what says they're still the same ones. */
+const wordsAt = (files: FileDiff[], at: Picked) => {
+  const lines = files.find((f) => f.path === at.file)?.lines ?? [];
+  return [at.i, at.j ?? at.i].map((i) => (lines[i] ? `${lines[i].kind} ${lines[i].text}` : ''));
+};
+/** Where that comment was, if those lines are still there. */
+function keptAt(id: string, files: FileDiff[]): Picked | null {
+  const was = kept.get(id)?.open;
+  if (!was) return null;
+  const { text, ...at } = was;
+  return wordsAt(files, at).every((t, n) => t === text[n]) ? at : null;
+}
+
 /**
  * A layer's patch with its findings drawn on the lines they're about. Click a
  * line (or Enter on it) to file a finding there, or to ask the reviewer about
@@ -66,6 +87,7 @@ export function SeveritySeg({ value, onChange }: { value: Severity; onChange: (s
  * write is the finding's title. Large files start folded.
  */
 export function ReviewDiff({
+  id,
   files,
   findings,
   onFile,
@@ -79,6 +101,8 @@ export function ReviewDiff({
   viewed,
   onViewed,
 }: {
+  /** The layer it's of: what a comment left half-written is kept by. */
+  id: string;
   /** The patch, read into files (parsePatch). */
   files: FileDiff[];
   findings: Finding[];
@@ -100,9 +124,20 @@ export function ReviewDiff({
   onViewed?: (path: string, on: boolean) => void;
 }) {
   // The line you clicked, and the other end of a Shift+click range.
-  const [open, setOpen] = useState<{ file: string; i: number; j?: number; writing?: boolean } | null>(null);
-  const [draft, setDraft] = useState('');
-  const [sev, setSev] = useState<Severity>('should');
+  const [found] = useState(() => keptAt(id, files));
+  const [open, setOpen] = useState<Picked | null>(found);
+  const [draft, setDraft] = useState(() => kept.get(id)?.draft ?? '');
+  const [sev, setSev] = useState<Severity>(() => kept.get(id)?.sev ?? 'should');
+  useEffect(() => {
+    if (draft.trim()) kept.set(id, { draft, sev, open: open && { ...open, text: wordsAt(files, open) } });
+    else kept.delete(id);
+  }, [id, files, open, draft, sev]);
+  /** It's gone where it was going (said here too: the page may have been left meanwhile). */
+  const written = () => {
+    kept.delete(id);
+    setOpen(null);
+    setDraft('');
+  };
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
   const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
@@ -162,8 +197,7 @@ export function ReviewDiff({
   function ask(lines: FileDiff['lines'], path: string) {
     if (!open || !onAsk) return;
     onAsk(pickedLines(lines, path, open.i, open.j), draft.trim());
-    setOpen(null);
-    setDraft('');
+    written();
   }
 
   async function submit(path: string, lineStart: number, lineEnd: number, sendNow = false) {
@@ -173,8 +207,7 @@ export function ReviewDiff({
     setBusy(sendNow ? 'send' : 'save');
     try {
       await fn({ path, lineStart, lineEnd, title, body, severity: sev });
-      setOpen(null);
-      setDraft('');
+      written();
     } finally {
       setBusy(null);
     }
@@ -194,6 +227,7 @@ export function ReviewDiff({
             isUnfolded={unfolded.has(f.path)}
             full={whole.has(f.path)}
             open={mine ? open : null}
+            asLeft={mine && open === found}
             draft={mine ? draft : ''}
             sev={mine ? sev : 'should'}
             busy={mine ? busy : null}
@@ -254,7 +288,6 @@ export function ReviewDiff({
 /** Lines of a file shown before "Show all": the app's 300. */
 const FIRST_LINES = 300;
 
-type Picked = { file: string; i: number; j?: number; writing?: boolean };
 type Set_<T> = React.Dispatch<React.SetStateAction<T>>;
 /** What a file's block calls back into the diff for, read when it's called (the block itself redraws only when its own props change). */
 type Ctl = {
@@ -277,6 +310,7 @@ const FileBlock = memo(function FileBlock({
   isUnfolded,
   full,
   open,
+  asLeft,
   draft,
   sev,
   busy,
@@ -303,6 +337,8 @@ const FileBlock = memo(function FileBlock({
   isUnfolded: boolean;
   full: boolean;
   open: Picked | null;
+  /** The comment is as you left it, before you went elsewhere: it doesn't take the focus. */
+  asLeft: boolean;
   draft: string;
   sev: Severity;
   busy: 'save' | 'send' | null;
@@ -470,7 +506,7 @@ const FileBlock = memo(function FileBlock({
                   >
                     {open.j !== undefined && <p className="hint range-hint">{(() => { const p = pickedLines(f.lines, f.path, open.i, open.j); return `${p.removed ? 'Removed lines' : 'Lines'} ${p.start}–${p.end}`; })()}</p>}
                     <textarea
-                      autoFocus
+                      autoFocus={!asLeft}
                       value={draft}
                       disabled={busy !== null}
                       onChange={(e) => setDraft(e.target.value)}
