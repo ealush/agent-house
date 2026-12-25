@@ -639,6 +639,33 @@ enum CommandMatcher {
         return score
     }
 
+    /// How plainly something answers what was typed, before `fuzzy` weighs its letters: 2 with every word in its
+    /// name, 1 with them anywhere in `all` (its project, folder, branch …), 0 with the letters alone.
+    /// The web's `closeness` (web/fuzzy.ts).
+    static func closeness(_ query: String, name: String, all: String = "") -> Int {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        func holds(_ text: String) -> Bool {
+            let text = text.lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+        return holds(name) ? 2 : holds(all) ? 1 : 0
+    }
+
+    /// Both, as the lists that find sessions sort: by `near`, then by `score`.
+    struct Rating: Comparable, Sendable {
+        let near: Int
+        let score: Double
+
+        /// Nil when a letter is missing.
+        init?(_ query: String, name: String, all: String) {
+            score = CommandMatcher.fuzzy(query, all)
+            guard score > 0 else { return nil }
+            near = CommandMatcher.closeness(query, name: name, all: all)
+        }
+
+        static func < (a: Self, b: Self) -> Bool { a.near != b.near ? a.near < b.near : a.score < b.score }
+    }
+
     /// The palette's flat command search: catalog order when empty; a query ranks label,
     /// group and binding, with the detail counting only as a whole phrase.
     static func search(_ query: String, active: (CommandID) -> Bool, bindings: KeyBindings = KeyBindings(), mac: Bool = true) -> [Command] {

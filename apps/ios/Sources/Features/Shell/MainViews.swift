@@ -820,9 +820,9 @@ private struct ChooserContent: View {
         let all = scene.sidebarOrder.filter { !visible.contains($0.key) }
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return Array(all.prefix(8)) }
-        return all.map { row in (row, max(CommandMatcher.fuzzy(q, row.title) * 2, CommandMatcher.fuzzy(q, row.dto.project), CommandMatcher.fuzzy(q, row.dto.branch ?? ""))) }
-            .filter { $0.1 > 0 }
-            .sorted { $0.1 > $1.1 }
+        return all.map { row in (row, CommandMatcher.closeness(q, name: row.title, all: "\(row.title) \(row.dto.project) \(row.dto.branch ?? "")"), max(CommandMatcher.fuzzy(q, row.title) * 2, CommandMatcher.fuzzy(q, row.dto.project), CommandMatcher.fuzzy(q, row.dto.branch ?? ""))) }
+            .filter { $0.2 > 0 }
+            .sorted { ($0.1, $0.2) > ($1.1, $1.2) }
             .prefix(8)
             .map(\.0)
     }

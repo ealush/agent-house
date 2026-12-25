@@ -52,7 +52,8 @@ enum SwitcherSearch {
         return (value ?? "").lowercased().contains(wanted)
     }
 
-    /// Live sessions matching the filters, best text match first, then sidebar order.
+    /// Live sessions matching the filters: with the words in the name first, then elsewhere, then by their
+    /// letters alone; the best match of each first, then sidebar order.
     static func live(_ rows: [SessionRow], order: [String], _ query: Query) -> [SessionRow] {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         return rows
@@ -61,10 +62,9 @@ enum SwitcherSearch {
                 return (has(d.agent ?? d.command, query.host) || has(row.host, query.host) || (d.host != nil && has(d.host?.name, query.host))) && has(d.status.rawValue, query.status)
                     && has(d.project, query.project) && has(d.model, query.model)
             }
-            .compactMap { row -> (SessionRow, Double)? in
+            .compactMap { row -> (SessionRow, CommandMatcher.Rating)? in
                 let d = row.dto
-                let score = CommandMatcher.fuzzy(query.text, "\(d.title) \(d.name) \(d.project) \(d.agent ?? d.command) \(d.session) \(d.branch ?? "")")
-                return score > 0 ? (row, score) : nil
+                return CommandMatcher.Rating(query.text, name: d.title, all: "\(d.title) \(d.name) \(d.project) \(d.agent ?? d.command) \(d.session) \(d.branch ?? "")").map { (row, $0) }
             }
             .sorted { a, b in a.1 != b.1 ? a.1 > b.1 : (rank[a.0.key] ?? 0) < (rank[b.0.key] ?? 0) }
             .map(\.0)
@@ -78,9 +78,8 @@ enum SwitcherSearch {
             .filter { row in
                 (has(row.dto.harness, query.host) || has(row.host, query.host) || (row.dto.host != nil && has(row.dto.host?.name, query.host))) && has(row.dto.project, query.project) && has(row.dto.model, query.model)
             }
-            .compactMap { row -> (HistoryRow, Double)? in
-                let score = CommandMatcher.fuzzy(query.text, "\(row.dto.title) \(row.dto.project) \(row.dto.harness)")
-                return score > 0 ? (row, score) : nil
+            .compactMap { row -> (HistoryRow, CommandMatcher.Rating)? in
+                CommandMatcher.Rating(query.text, name: row.dto.title, all: "\(row.dto.title) \(row.dto.project) \(row.dto.harness)").map { (row, $0) }
             }
             .sorted { a, b in a.1 != b.1 ? a.1 > b.1 : a.0.dto.at > b.0.dto.at }
             .map(\.0)
