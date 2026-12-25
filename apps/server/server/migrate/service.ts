@@ -12,8 +12,8 @@
 // Either:    failed (retry resumes) · cancelled (the destination's restore rolled back)
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, join, relative } from 'node:path';
+import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import type { PrismaClient, Migration as Row } from '../../generated/prisma/client.ts';
 import { expandHome, type Preset } from '../config.ts';
 import type { SessionRecord } from '../registry.ts';
@@ -28,7 +28,9 @@ import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
 import { MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
+import { HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Packed } from './pack.ts';
 import { staying, survey } from './stays.ts';
+import { openWork, placeWork } from './unpack.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
 import { applyCommits, branchHead, described, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
@@ -75,6 +77,9 @@ const MADE_MS = 3 * 60 * 60_000;
 const KNOWN_MS = 30 * 24 * 60 * 60_000;
 const MOVE_ID = /^mg-[0-9a-f]{8}$/;
 const MOVABLE = new Set(Object.keys(REHOME));
+/** What stays free on a disk that takes a session's work. */
+const ROOM = 1024 ** 3;
+const sized = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.ceil(n / 1e3)} KB`);
 
 async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
   const h = createHash('sha256');
@@ -189,7 +194,8 @@ export class MigrationService {
 
   /** What moves, and what it needs. Reads only. */
   /** `commits`: with its commits the origin doesn't have, as a git bundle, when there are any (a folder the move makes, #780). */
-  private async manifest(ref: string, id: string, running = false, commits = false): Promise<{ manifest: Manifest; paths: Map<string, string>; r: Resolved }> {
+  /** `bring`: lists its unfinished work; with what a person agreed to, and the session stopped (`commits`, not `running`), packs it. */
+  private async manifest(ref: string, id: string, running = false, commits = false, bring?: Bring): Promise<{ manifest: Manifest; paths: Map<string, string>; r: Resolved }> {
     const r = await this.deps.resolve(ref);
     if (!r) throw new MigrateError(404, 'not_found', 'session not found');
     if (r.harness === 'shell' || !r.harnessId) throw new MigrateError(422, 'no_conversation', 'only an agent session with a conversation can move');
@@ -257,6 +263,18 @@ export class MigrationService {
       lineage,
       env: await this.deps.envNames().catch(() => []),
     };
+    if (bring && root) {
+      manifest.project.work = await sayWork(root);
+      // While it still runs, what's coming is only said: it's packed once it can't change any more.
+      if (commits && running && !manifest.project.work.cant) return { manifest, paths, r };
+      if (commits && !manifest.project.work.cant) {
+        const packed = await this.packed(root, id, bring);
+        const { commits: its, work, ...said } = packed;
+        manifest.project.packed = said;
+        for (const [name, b] of [['work-commits', its], ['work-files', work]] as const) if (b) await add(name, 'work', b.path);
+        return { manifest, paths, r };
+      }
+    }
     // Its commits the origin doesn't have go with it as a bundle; one too large to send stays, and the plan said so.
     if (commits && root && manifest.project.pushed === false) {
       const out = join(this.deps.stateDir, 'outgoing', `${id}.bundle`);
@@ -266,6 +284,23 @@ export class MigrationService {
       else await rm(out, { force: true });
     }
     return { manifest, paths, r };
+  }
+
+  private outgoing(id: string): string {
+    return join(this.deps.stateDir, 'outgoing', `${id}.work`);
+  }
+
+  /** Its unfinished work as two bundles in ah's state, read by this user only; refused when one is larger than what's sent. */
+  private async packed(root: string, id: string, agreed: Agreed): Promise<Packed> {
+    const dir = this.outgoing(id);
+    await mkdir(join(this.deps.stateDir, 'outgoing'), { recursive: true, mode: 0o700 });
+    await rm(dir, { recursive: true, force: true });
+    const packed = await packWork(root, dir, agreed);
+    if ([packed.commits, packed.work].some((b) => b && b.size > this.deps.limits().maxBytes)) {
+      await rm(dir, { recursive: true, force: true });
+      throw new MigrateError(413, 'work_too_large', 'its unfinished work is larger than the upload limit');
+    }
+    return packed;
   }
 
   // ---------- one host's part in a move inside its House (server/hosts/move.ts), which keeps the uid
@@ -278,12 +313,12 @@ export class MigrationService {
   async dropBundle(uid: string): Promise<void> {
     const path = this.bundles.get(uid);
     this.bundles.delete(uid);
-    if (path) await rm(path, { force: true }).catch(() => {});
+    if (path) await rm(path, { recursive: true, force: true }).catch(() => {});
   }
 
   /** What would move, read now. `running`: only to say what it needs; it's read again once stopped. */
-  async offer(uid: string, id: string, running: boolean, commits = false): Promise<Manifest> {
-    const { manifest, paths } = await this.manifest(uid, id, running, commits);
+  async offer(uid: string, id: string, running: boolean, commits = false, bring?: Bring): Promise<Manifest> {
+    const { manifest, paths } = await this.manifest(uid, id, running, commits, bring);
     const meta = this.deps.record(uid)?.meta ?? {};
     const [delivered, unsent, recover] = [meta['ah.delivered'], meta['ah.unsent'], meta['ah.recovery.auto']];
     manifest.session.kept = {
@@ -293,12 +328,13 @@ export class MigrationService {
     };
     this.offers.set(id, paths);
     // One bundle of its commits at a time: the one read last is the one sent.
-    const bundle = paths.get('commits');
+    const bundle = manifest.project.packed ? this.outgoing(id) : paths.get('commits');
     if (bundle) {
       await this.dropBundle(uid);
       this.bundles.set(uid, bundle);
     }
     for (const old of [...this.offers.keys()].slice(0, -20)) {
+      await rm(this.outgoing(old), { recursive: true, force: true }).catch(() => {});
       if (this.offers.get(old)?.has('commits')) await rm(this.offers.get(old)!.get('commits')!, { force: true }).catch(() => {});
       this.offers.delete(old);
     }
@@ -650,7 +686,7 @@ export class MigrationService {
       else {
         const has = !m.project.head || (await hasCommit(root, m.project.head));
         // On its way with the conversation, into the checkout this move made: nothing is missing.
-        const coming = !has && m.files.some((f) => f.name === 'commits') && !!(await this.madeAt(dest.cwd))?.[1].owns;
+        const coming = !has && (m.files.some((f) => f.name === 'commits' || f.name === 'work-commits') || (!!m.project.work && !m.project.work.cant)) && !!(await this.madeAt(dest.cwd))?.[1].owns;
         if (!has && !coming) warn('commit_missing', `commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files`, m.project.head);
         const here = await headInfo(root).catch(() => null);
         // Having the commit isn't being at it. A different branch at the very commit the session left
@@ -661,7 +697,19 @@ export class MigrationService {
         if (here?.dirty) warn('checkout_dirty', `${root} here has ${here.dirty} uncommitted change${here.dirty === 1 ? '' : 's'} the session never saw: the agent will work on top of ${here.dirty === 1 ? 'it' : 'them'}`, root, here.changes);
       }
     }
-    if (m.project.dirty > 0) warn('uncommitted_changes', `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git`, m.project.changes ?? m.project.dirty);
+    // Its unfinished work: with the conversation, into a checkout this makes and nowhere else (unpack.ts).
+    const takes = preparing ? offer!.kind === 'clone' || (offer!.kind === 'worktree' && !(await hasBranch(offer!.repo, offer!.worktree.branch))) : !!dest.cwd && !!(await this.madeAt(dest.cwd))?.[1].owns;
+    const work = m.project.work && !m.project.work.cant && takes ? m.project.work : null;
+    if (m.project.packed && !takes) reqs.push({ code: 'work_no_checkout', blocking: true, message: `${this.deps.host()} takes unfinished work only into a checkout the move makes` });
+    if (work) {
+      if (this.foldsNames() && work.clash) reqs.push({ code: 'work_names_clash', blocking: true, message: `${work.clash[0]} and ${work.clash[1]} are one and the same on ${this.deps.host()}'s disk: rename one, or move without the unfinished work` });
+      const max = this.deps.limits().maxBytes;
+      if (work.bytes > max) reqs.push({ code: 'work_too_large', blocking: true, message: `its unfinished work is larger than ${this.deps.host()} takes (${sized(max)})` });
+      const free = await this.freeAt(preparing ? offer!.cwd : dest.cwd!);
+      // Arriving, opened and in place, it's there three times for a moment.
+      if (free !== null && free - 3 * work.bytes < ROOM) reqs.push({ code: 'work_no_room', blocking: true, message: `${this.deps.host()} has ${sized(free)} free: too little to take ${sized(work.bytes)} of unfinished work` });
+    }
+    if (m.project.dirty > 0 && !work && !m.project.packed) warn('uncommitted_changes', `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git`, m.project.changes ?? m.project.dirty);
     if (m.env.length) {
       const here = new Set(await this.deps.envNames().catch(() => []));
       const missing = m.env.filter((n) => !here.has(n));
@@ -677,7 +725,19 @@ export class MigrationService {
       existing = same?.role === 'incoming' && (same.state === 'committed' || same.state === 'verified') ? 'identical' : 'conflict';
       if (existing === 'conflict') reqs.push({ code: 'conflict', blocking: true, message: `${this.deps.host()} already has this conversation (${found.file}); nothing is overwritten. Remove that copy first to move this one over it.` });
     }
-    return { ok: !reqs.some((r) => r.blocking), destCwd: preparing ? offer!.cwd : dest.cwd, resolvedBy: preparing ? 'prepared' : dest.by, requirements: reqs, existing, host: this.deps.host(), prepare: offer && { kind: offer.kind, cwd: offer.cwd, message: described(offer, this.deps.host()) } };
+    return { ok: !reqs.some((r) => r.blocking), destCwd: preparing ? offer!.cwd : dest.cwd, resolvedBy: preparing ? 'prepared' : dest.by, requirements: reqs, existing, host: this.deps.host(), ...(takes ? { takesWork: true } : {}), prepare: offer && { kind: offer.kind, cwd: offer.cwd, message: described(offer, this.deps.host()) } };
+  }
+
+  /** Whether this machine's disk takes two spellings of a name for one. */
+  private foldsNames(): boolean {
+    return process.platform === 'darwin';
+  }
+
+  /** What's free on the disk `path` is on, or would be; null when it can't be told. */
+  private async freeAt(path: string): Promise<number | null> {
+    let at = path;
+    while (!(await stat(at).catch(() => null)) && dirname(at) !== at) at = dirname(at);
+    return statfs(at).then((s) => s.bavail * s.bsize, () => null);
   }
 
   /** Where a checkout stands against the commit the session left, in words: "abc1234, 2 commits behind def5678, …". */
@@ -779,6 +839,7 @@ export class MigrationService {
         await this.noteMade(of, made);
       }
     }
+    if (m.project.packed) await this.placed(id, m, cwd);
     // Attachments the conversation names by their source path land in this host's uploads.
     const moved: string[] = [];
     let text = await readFile(join(this.staging(id), 'transcript'), 'utf8');
@@ -854,6 +915,29 @@ export class MigrationService {
     return { uid, cwd, file };
   }
 
+  /** Its unfinished work, in the checkout this move made for it, and the same as it was sent. */
+  private async placed(id: string, m: Manifest, cwd: string): Promise<void> {
+    const packed = m.project.packed!;
+    const [of, made] = (await this.madeAt(cwd)) ?? [];
+    if (!of || !made?.owns) throw new MigrateError(409, 'work_no_checkout', 'there is no checkout this move made to put its work in');
+    const bundle = (name: string): Bundle | null => {
+      const f = m.files.find((x) => x.name === name);
+      return f ? { path: join(this.staging(id), name), size: f.bytes, sha256: f.sha256 } : null;
+    };
+    const [commits, work] = [bundle('work-commits'), bundle('work-files')];
+    const opened = await openWork(made.owns, join(this.staging(id), 'opened'), { ...packed, commits, work }, commits?.path ?? null, work?.path ?? null);
+    if (commits && !(await hasCommit(made.owns, packed.head)))
+      await applyCommits(made, commits.path, packed.head, () => this.noteMade(of, made), HEAD_REF).catch((err) => {
+        throw new MigrateError(409, 'commits_failed', `its commits couldn't go with it: ${(err as Error).message}`);
+      });
+    await placeWork(made.owns, opened, async (placing) => {
+      made.work = placing;
+      await this.noteMade(of, made);
+    });
+    made.applied = true;
+    await this.noteMade(of, made);
+  }
+
   /** Can this host resume it? Its own discovery must find the transcript where the restore put it. */
   async verify(id: string): Promise<{ resumable: boolean; uid: string }> {
     const { row } = await this.incoming(id);
@@ -892,6 +976,10 @@ export class MigrationService {
   /** Staging a crash left behind (incoming that never finished), after a day. */
   async sweep(): Promise<void> {
     await this.knowMade();
+    // Packed for a move this ah was stopped in the middle of: nobody asks for it now.
+    const going = new Set([...this.offers.keys()].flatMap((id) => [`${id}.work`, `${id}.bundle`]));
+    const out = join(this.deps.stateDir, 'outgoing');
+    for (const f of await readdir(out).catch(() => [] as string[])) if (!going.has(f)) await rm(join(out, f), { recursive: true, force: true }).catch(() => {});
     // Nobody will ask for it back any more: what's there is the person's.
     for (const [id, x] of [...this.made]) if (x.since < Date.now() - KNOWN_MS) await this.forgetMade(id);
     const stale = await this.db.migration.findMany({ where: { role: 'incoming', state: 'receiving', updatedAt: { lt: now() - 86_400 } } });

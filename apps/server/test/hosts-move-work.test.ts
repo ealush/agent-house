@@ -1,0 +1,213 @@
+// A session's unfinished work goes with it to another machine of its House (#1128): between two real
+// hosts, the same there as it was here, and what's here untouched, whether it moves or not.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { http, signIn, sleep, until } from './helpers.ts';
+import { say } from './fake-agents.ts';
+import { startHouse, type House } from './hosts-bed.ts';
+
+const REMOTE = 'https://github.example/owner/demo.git';
+const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).trim();
+const move = (h: House, uid: string, body: Record<string, unknown>) => http(h.hub, 'POST', `/api/sessions/${uid}/move`, { body: { hostId: h.farId, prepare: true, bring: {}, ...body }, timeout: 120_000 } as any);
+
+const windowOf = async (h: House, uid: string) => ((await http(h.hub, 'GET', '/api/state', { token: h.hub.localToken() })).json().windows as any[]).find((w) => w.uid === uid);
+
+/** Every file under `dirs`, `.git` too: names, modes, times and bytes. */
+function print(...dirs: string[]): string {
+  const h = createHash('sha256');
+  const walk = (d: string) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const s = lstatSync(p, { bigint: true });
+      h.update(`${p} ${s.mode} ${s.mtimeNs} `);
+      if (s.isDirectory()) walk(p);
+      else h.update(s.isSymbolicLink() ? readlinkSync(p) : readFileSync(p));
+    }
+  };
+  dirs.forEach(walk);
+  return h.digest('hex');
+}
+
+/** Two hosts, a session in a worktree of its own on the first with every kind of work in it, and no project on the second. */
+async function bed(auth = false) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ah-forge-')));
+  const bare = join(dir, 'demo.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const on = { AH_MOVE_WORK: '1' };
+  const h = await startHouse({ auth, env: { hub: on, far: { ...on, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } } });
+  git(h.project, 'remote', 'add', 'origin', REMOTE);
+  git(h.project, 'config', `url.${bare}.pushInsteadOf`, REMOTE);
+  git(h.project, 'push', '-q', 'origin', 'main');
+  git(h.project, 'config', 'gc.auto', '0');
+  const r = await http(h.hub, 'POST', '/api/windows', { token: h.hub.localToken(), body: { preset: 'claude', worktree: true, cwd: h.project, label: 'fixer' } });
+  assert.equal(r.status, 201, r.body);
+  const s = await until(async () => { const w = await windowOf(h, r.json().uid); return w?.harnessId && w; }, 20_000, 'up');
+  const cwd = realpathSync(git(h.project, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).at(-1)!.slice(9));
+  writeFileSync(join(cwd, 'fix.txt'), 'fixed\n');
+  git(cwd, 'add', '.');
+  git(cwd, 'commit', '-qm', 'not pushed');
+  writeFileSync(join(cwd, 'fix.txt'), 'fixed\nstaged\n');
+  git(cwd, 'add', '.');
+  writeFileSync(join(cwd, 'fix.txt'), 'fixed\nstaged\nand not\n');
+  mkdirSync(join(cwd, 'new'));
+  writeFileSync(join(cwd, 'new', 'run.sh'), 'x\n');
+  chmodSync(join(cwd, 'new', 'run.sh'), 0o755);
+  symlinkSync('run.sh', join(cwd, 'new', 'link'));
+  if (!auth) await say(h.hub, s.uid, 'The number is forty one');
+  else {
+    assert.equal((await http(h.hub, 'POST', `/api/sessions/${s.uid}/send`, { token: h.hub.localToken(), body: { text: 'The number is forty one' } })).status, 200);
+    // Just sent, it reads as working for five seconds; the answer is there long before.
+    await sleep(6000);
+    await until(async () => ['idle', 'attention'].includes((await windowOf(h, s.uid))?.status), 20_000, 'answered');
+  }
+  const files = realpathSync(join(h.far.dir, 'files'));
+  const clean = () => assert.deepEqual([existsSync(join(files, 'demo')), existsSync(join(files, '.worktrees'))], [false, false], 'nothing of it is left there');
+  const kept = [h.hub, h.far].map((x) => join(x.dir, 'state', 'ah'));
+  return { h, s, cwd, files, clean, kept, there: join(files, '.worktrees', 'demo', cwd.split('/').pop()!), source: () => print(cwd, join(h.project, '.git')) };
+}
+const status = (d: string) => git(d, 'status', '--porcelain=v2', '--untracked-files=all');
+const codes = (r: { body: string; json: () => any }) => (assert.ok(r.json().requirements, r.body), r.json().requirements.map((x: any) => x.code));
+
+test('its unfinished work goes with it: said first, the same there, and still here as it was', { timeout: 150_000 }, async () => {
+  const { h, s, cwd, there, source } = await bed();
+  try {
+    writeFileSync(join(cwd, '.env.local'), 'A=1\n');
+    const plan = await move(h, s.uid, { preview: true });
+    assert.deepEqual(codes(plan), ['will_prepare', 'commits_travel', 'work_travels', 'secrets_stay'], plan.body);
+    assert.deepEqual([plan.json().work.n, plan.json().work.secrets], [4, [{ path: '.env.local', in: 'file' }]]);
+    const before = source();
+    const was = status(cwd);
+    const out = await move(h, s.uid, { acceptWarnings: true, accepted: plan.json().requirements.map((r: any) => r.state) });
+    assert.equal(out.status, 200, out.body);
+    assert.equal(source(), before, 'what it left isn’t written to');
+    assert.equal(status(there), was.split('\n').filter((l) => !l.includes('.env.local')).join('\n'));
+    assert.deepEqual([readFileSync(join(there, 'fix.txt'), 'utf8'), git(there, 'show', ':fix.txt'), readlinkSync(join(there, 'new', 'link'))], ['fixed\nstaged\nand not\n', 'fixed\nstaged', 'run.sh']);
+    assert.equal(git(there, 'rev-parse', 'HEAD'), git(cwd, 'rev-parse', 'HEAD'));
+    await until(async () => (await windowOf(h, s.uid))?.host, 20_000, 'there');
+  } finally {
+    await h.close();
+  }
+});
+
+/** What must hold after a move that didn't happen, whatever stopped it. */
+async function asBefore(b: Awaited<ReturnType<typeof bed>>, before: string, what: string) {
+  await until(async () => { const w = await windowOf(b.h, b.s.uid); return w?.harnessId === b.s.harnessId && !w.host && ['idle', 'attention'].includes(w.status) && w; }, 25_000, `${what}: runs where it was`);
+  assert.equal(b.source(), before, `${what}: what it would have left isn’t written to`);
+  const left = () => b.kept.flatMap((d) => ['outgoing', 'migrations', 'made'].flatMap((x) => (existsSync(join(d, x)) ? readdirSync(join(d, x)).map((f) => `${x}/${f}`) : [])));
+  await until(() => !left().length, 20_000, `${what}: no bundle, nothing staged`).catch((err) => assert.fail(`${err.message}: ${left().join()}`));
+  b.clean();
+}
+const trigger = (ah: { dir: string }, sql: string) => {
+  const db = new DatabaseSync(join(ah.dir, 'state', 'ah', 'ah.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(sql);
+  return () => (db.exec('DROP TRIGGER cut'), db.close());
+};
+
+test('stopped at any step it’s as if nobody had asked: here untouched, there nothing', { timeout: 280_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd, files, kept } = b;
+  try {
+    const before = b.source();
+    const migrations = join(kept[1], 'migrations');
+    const outgoing = join(kept[0], 'outgoing');
+    mkdirSync(migrations, { recursive: true });
+    mkdirSync(outgoing, { recursive: true });
+    const lock = (d: string) => (chmodSync(d, 0o500), () => chmodSync(d, 0o700));
+    const steps: Array<[string, () => () => void]> = [
+      ['it can’t be packed', () => lock(outgoing)],
+      ['it can’t be written down there', () => lock(migrations)],
+      ['it’s in place, and its conversation isn’t', () => trigger(h.far, "CREATE TRIGGER cut BEFORE UPDATE ON Migration WHEN NEW.state = 'committed' BEGIN SELECT RAISE(ABORT, 'cut off'); END")],
+      ['all of it is there, and it can’t be written down here', () => trigger(h.hub, "CREATE TRIGGER cut BEFORE UPDATE ON Session WHEN NEW.hostId IS NOT OLD.hostId BEGIN SELECT RAISE(ABORT, 'cut off'); END")],
+    ];
+    for (const [what, breaks] of steps) {
+      const heal = breaks();
+      const out = await until(async () => { const r = await move(h, s.uid, { acceptWarnings: true }); return r.json().code !== 'session_busy' && r; }, 25_000, 'at rest');
+      heal();
+      assert.ok(out.status >= 400, `${what}: ${out.body}`);
+      assert.match(out.json().error, /wasn't moved.*runs where it was/, `${what}: ${out.body}`);
+      assert.ok(!/run\.sh|fix\.txt/.test(out.json().error), 'no file is named in what’s logged');
+      await asBefore(b, before, what);
+    }
+    // And then it goes.
+    const out = await until(async () => { const r = await move(h, s.uid, { acceptWarnings: true }); return r.json().code !== 'session_busy' && r; }, 25_000, 'at rest');
+    assert.equal(out.status, 200, out.body);
+    assert.equal(status(b.there), status(cwd));
+    assert.ok(existsSync(join(files, 'demo')));
+  } finally {
+    await h.close();
+  }
+});
+
+test('its machine is killed while the files are put in place: it runs on here, and all of it goes once that’s back', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd, there } = b;
+  try {
+    for (let i = 0; i < 1500; i++) writeFileSync(join(cwd, 'new', `f${i}`), `${i}\n`.repeat(5000));
+    const before = b.source();
+    const asked = move(h, s.uid, { acceptWarnings: true });
+    // Looked at all the time: they're put there in a fraction of a second.
+    const end = Date.now() + 60_000;
+    while (!(existsSync(join(there, 'new')) && readdirSync(join(there, 'new')).length > 20) && Date.now() < end) await new Promise((r) => setTimeout(r, 1));
+    h.far.proc.kill('SIGKILL');
+    const out = await asked;
+    assert.ok(out.status >= 500, out.body);
+    const n = readdirSync(join(there, 'new')).length;
+    assert.ok(n > 20 && n < 1502, `cut off in the middle (${n})`);
+    await h.restartFar();
+    await asBefore(b, before, 'killed');
+  } finally {
+    await h.close();
+  }
+});
+
+test('only a signed-in person sends what looks like a secret: not a session, a token, or a list somebody else accepted', { timeout: 150_000 }, async () => {
+  const b = await bed(true);
+  const { h, s, cwd } = b;
+  try {
+    writeFileSync(join(cwd, '.env.local'), 'A=1\n');
+    const cookie = await signIn(h.hub);
+    const body = { hostId: h.farId, prepare: true, bring: { secrets: ['.env.local'] } };
+    const ask = (more: Record<string, unknown>, headers: Record<string, string>) => http(h.hub, 'POST', `/api/sessions/${s.uid}/move`, { body: { ...body, ...more }, headers, timeout: 120_000 } as any);
+    const plan = await ask({ preview: true }, { cookie });
+    assert.deepEqual(codes(plan), ['will_prepare', 'commits_travel', 'work_travels', 'secrets_travel'], plan.body);
+    const accepted = plan.json().requirements.map((r: any) => r.state);
+    const token = h.hub.localToken();
+    const as = async (uid: string) => {
+      const pid = h.hub.tmux('display-message', '-p', '-t', (await windowOf(h, uid)).id, '#{pane_pid}').trim();
+      const env = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((e) => e.startsWith('AH_SESSION_TOKEN='))!;
+      return { 'x-ah-session': uid, 'x-ah-session-token': env.slice(env.indexOf('=') + 1) };
+    };
+    // Its Chief, which may move it.
+    const c = await http(h.hub, 'POST', '/api/windows', { token, body: { preset: 'claude', cwd: h.project, label: 'Chief' } });
+    const chief = c.json().uid as string;
+    await until(async () => (await windowOf(h, chief))?.harnessId, 20_000, 'the Chief up');
+    for (const [uid, role] of [[chief, { role: 'chief' }], [s.uid, { role: 'worker', managedBy: chief }]] as const) assert.equal((await http(h.hub, 'PUT', `/api/sessions/${uid}/supervision`, { token, body: role })).status, 200);
+    // Taken now: the Chief's own start made a worktree in the same repository.
+    const before = b.source();
+    const bearer = { authorization: `Bearer ${token}` };
+    // The very list a person was shown, from whoever got hold of it.
+    const others: Array<[string, Record<string, string>, string]> = [
+      ['this machine’s token', bearer, 'owner_only'],
+      ['its Chief', { ...bearer, ...(await as(chief)) }, 'owner_only'],
+      ['its Chief, with a person’s cookie', { cookie, ...(await as(chief)) }, 'owner_only'],
+      ['the session itself', { ...bearer, ...(await as(s.uid)) }, 'self_control_denied'],
+    ];
+    for (const [who, headers, code] of others) {
+      const no = await ask({ acceptWarnings: true, accepted }, headers);
+      assert.deepEqual([no.status, no.json().code], [403, code], `${who}: ${no.body}`);
+    }
+    await asBefore(b, before, 'refused');
+    const yes = await ask({ acceptWarnings: true, accepted }, { cookie });
+    assert.equal(yes.status, 200, yes.body);
+    assert.equal(readFileSync(join(b.there, '.env.local'), 'utf8'), 'A=1\n');
+  } finally {
+    await h.close();
+  }
+});

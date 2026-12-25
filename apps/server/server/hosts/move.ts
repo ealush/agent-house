@@ -4,8 +4,9 @@
 // its Space, Chief, tasks and mail stay its own. Until the destination has it whole and can
 // resume it, nothing about where it runs changes; a move that fails leaves it where it was.
 import type { Readable } from 'node:stream';
-import { confirmFirst, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement } from '../migrate/manifest.ts';
+import { confirmFirst, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement, type WorkSaid } from '../migrate/manifest.ts';
 import { staying } from '../migrate/stays.ts';
+import type { Bring } from '../migrate/pack.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { DomainError } from '../errors.ts';
@@ -18,7 +19,7 @@ export type End = {
   /** Refused unless the session is at rest, as its own machine finds it now: just before it's stopped. */
   atRest: (uid: string) => Promise<void>;
   /** `commits`: with its commits the origin doesn't have, for a folder the move made (#780). */
-  manifest: (uid: string, id: string, running: boolean, commits?: boolean) => Promise<Manifest>;
+  manifest: (uid: string, id: string, running: boolean, commits?: boolean, bring?: Bring) => Promise<Manifest>;
   read: (id: string, file: string) => Promise<Readable>;
   /** `prepare`: as it will be once what it proposes is made (#780). */
   preflight: (m: Manifest, cwd: string | null, uid: string, prepare?: boolean) => Promise<Preflight>;
@@ -30,7 +31,7 @@ export type End = {
   receive: (m: Manifest, cwd: string | null, accepted?: string[]) => Promise<void>;
   stage: (id: string, file: Manifest['files'][number], body: Readable) => Promise<void>;
   /** The conversation put in its agent's own store there; its folder. Nothing names the session yet. */
-  commit: (id: string, uid: string) => Promise<{ cwd: string }>;
+  commit: (id: string, uid: string, work?: boolean) => Promise<{ cwd: string }>;
   verify: (id: string) => Promise<boolean>;
   /** The session is that host's from here on, ended and resumable. */
   arrive: (id: string) => Promise<void>;
@@ -38,6 +39,8 @@ export type End = {
   cutOff?: (uid: string, at: number) => Promise<void>;
   /** Takes back what a move that failed put there, or had made there for it. */
   undo: (id: string) => Promise<void>;
+  /** A move of it didn't happen: what was packed for that goes. */
+  drop?: (uid: string) => Promise<void>;
   /**
    * It runs elsewhere now: its transcript is put away (kept, out of the agent's own list), so nothing
    * starts it twice. `copy`: which one, by the move that brought it (null: it began there). One that
@@ -83,7 +86,7 @@ export type MoveDeps = {
 };
 
 /** `prepare`: what the other machine would make for it, with no folder named (#780); asked for with `prepare: true`. `notes`: what's only said, with nothing to agree to. */
-export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null };
+export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null; /** Asked to bring its unfinished work: what would go, to tick; null when none can. */ work?: Omit<WorkSaid, 'mark' | 'clash' | 'cant'> | null };
 export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string };
 
 /** A copy a session left behind on a host. */
@@ -109,6 +112,41 @@ const OF_A_FOLDER = new Set(['not_a_repository', 'commit_missing', 'commit_diffe
 /** As long as what a move found in the folder it made is told by the plan of the next. */
 const FOUND_MS = 30 * 60_000;
 
+const said = ({ mark: _m, clash: _c, cant: _x, ...w }: WorkSaid) => w;
+const few = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
+const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
+
+/** What to know of bringing its unfinished work before agreeing to it: each a warning of its own, with a mark of what it names. */
+function bringing(m: Manifest, pre: Preflight, bring: Bring, to: string): Requirement[] {
+  const w = m.project.work;
+  const on = m.from.host;
+  const out: Requirement[] = [];
+  const warn = (code: string, message: string, ...facts: unknown[]) => void out.push({ code, blocking: false, message, state: stateOf(code, ...facts) });
+  const why = !w ? `ah on ${on} is from before it could send it: update it there first` : w.cant ? w.cant.message : !pre.takesWork ? `${to} takes it only into a checkout the move makes, from an ah that can` : null;
+  if (why) {
+    warn('work_stays', `Its unfinished work stays on ${on}: ${why}`, w?.mark ?? null, why);
+    return out;
+  }
+  const going = w!;
+  if (going.n) warn('work_travels', `${files(going.n)} of unfinished work ${going.n === 1 ? 'goes' : 'go'} with it. ${on} keeps its own, as it is`, going.mark);
+  const ticked = new Set(bring.secrets);
+  const stay = going.secrets.filter((x) => !ticked.has(x.path)).map((x) => x.path);
+  const go = going.secrets.filter((x) => ticked.has(x.path)).map((x) => x.path);
+  if (stay.length) warn('secrets_stay', `${few(stay)} ${stay.length === 1 ? 'looks like a secret, and stays' : 'look like secrets, and stay'} on ${on}`, stay);
+  if (go.length) warn('secrets_travel', `${few(go)} ${go.length === 1 ? 'looks like a secret, and goes' : 'look like secrets, and go'} to ${to}: you ticked ${go.length === 1 ? 'it' : 'them'}`, go);
+  if (going.committed.length) warn('secrets_committed', `Commits that aren’t pushed have what looks like a secret in ${few(going.committed)}. It goes with them: it can’t be left out`, going.committed);
+  if (going.partly) warn('work_partly_read', `${files(going.partly.n)} ${going.partly.n === 1 ? 'was' : 'were'} too long to be looked through for secrets to the end: ${few(going.partly.some)}`, going.partly.mark);
+  return out;
+}
+
+/** What may go, of what was on the plan: secrets only when a person ticked them, or agreed to the commits they're in. Anything that turns up later is in none of these, and stops the packing. */
+function agreedTo(w: WorkSaid | undefined, pre: Preflight, ticked: string[], person: boolean): Bring | undefined {
+  if (!w || w.cant || !pre.takesWork) return undefined;
+  const secrets = w.secrets.map((x) => x.path).filter((p) => ticked.includes(p));
+  if (!person && (ticked.length || w.committed.length)) throw new HostError(403, 'only you can send what looks like a secret to another machine: move it from the app or the web page', 'owner_only');
+  return { secrets, leave: w.secrets.map((x) => x.path).filter((p) => !ticked.includes(p)), committed: w.committed };
+}
+
 export class Moves {
   private d: MoveDeps;
   /** Held for a move, until it runs where that left it. */
@@ -132,12 +170,12 @@ export class Moves {
     return this.active.has(uid);
   }
 
-  private async looked(uid: string, hostId: string, cwd: string | null, running: boolean, prepare = false, commits = false): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
+  private async looked(uid: string, hostId: string, cwd: string | null, running: boolean, prepare = false, commits = false, bring?: Bring): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
     const rec = this.d.record(uid);
     if (!rec) throw new HostError(404, 'session not found', 'session_not_found');
     const from = this.d.end(rec.hostId ?? this.d.self());
     const to = this.d.end(hostId, true);
-    const m = await from.manifest(uid, this.d.freshId(), running, commits);
+    const m = await from.manifest(uid, this.d.freshId(), running, commits, bring);
     let pre = await to.preflight(m, cwd, uid, prepare);
     // No folder it can tell is this project: the one it was in there before, or you last used for it there.
     for (const known of [() => this.was(uid)[hostId], () => this.d.folder(rec.cwd, rec.hostId ?? this.d.self(), hostId)]) {
@@ -151,7 +189,8 @@ export class Moves {
     if (found?.hostId === hostId && pre.resolvedBy === 'prepared' && found.at > Date.now() - FOUND_MS) requirements.push(...found.warnings.filter((f) => !requirements.some((r) => r.code === f.code)));
     // What stays where it is, said here: the machine it goes to can be on an ah from before that.
     const { warnings, notes } = staying(m);
-    requirements.push(...warnings);
+    requirements.push(...warnings.filter((r) => !(bring && pre.takesWork && m.project.work && !m.project.work.cant && r.code === 'hidden_changes')));
+    if (bring) requirements.push(...bringing(m, pre, bring, to.name));
     pre = { ...pre, requirements, notes };
     return { from, to, m, pre, cwd };
   }
@@ -161,13 +200,13 @@ export class Moves {
   }
 
   /** `prepare`: as it will be once what the other machine proposes is made. */
-  async preview(uid: string, hostId: string, cwd: string | null, prepare = false): Promise<MovePlan> {
+  async preview(uid: string, hostId: string, cwd: string | null, prepare = false, bring?: Bring): Promise<MovePlan> {
     if (this.active.has(uid)) throw new HostError(409, 'it’s already being moved', 'session_moving');
     if (this.already(uid, hostId)) throw new HostError(400, 'that session already runs there', 'same_host');
-    const { to, pre, cwd: at } = await this.looked(uid, hostId, cwd, true, prepare);
+    const { to, pre, m, cwd: at } = await this.looked(uid, hostId, cwd, true, prepare, false, bring);
     // A folder known from before is used as it is: nothing is made then.
     const offer = at ? null : (pre.prepare ?? null);
-    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements, notes: pre.notes ?? [], prepare: offer };
+    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements, notes: pre.notes ?? [], prepare: offer, ...(bring ? { work: m.project.work && pre.takesWork && !m.project.work.cant ? said(m.project.work) : null } : {}) };
   }
 
   /**
@@ -175,7 +214,7 @@ export class Moves {
    * `accepted`: the warnings that were shown, by their marks. Without it (a client from before it),
    * accepting is taken to be of those there are as it's asked.
    */
-  async move(uid: string, hostId: string, o: { cwd: string | null; acceptWarnings: boolean; accepted?: string[]; prepare?: boolean }): Promise<Moved> {
+  async move(uid: string, hostId: string, o: { cwd: string | null; acceptWarnings: boolean; accepted?: string[]; prepare?: boolean; bring?: { secrets: string[] }; /** A signed-in person asked for it themselves (`byPerson`, http.ts). */ person?: boolean }): Promise<Moved> {
     if (this.active.has(uid)) throw new HostError(409, 'it’s already being moved', 'session_moving');
     this.active.add(uid);
     try {
@@ -196,7 +235,8 @@ export class Moves {
       // A copy it left there the last time goes first: this one is newer.
       await this.putAway(uid, hostId);
       // Everything that can be refused is, before it's stopped.
-      let plan = await this.looked(uid, hostId, o.cwd, !!w, o.prepare === true);
+      let bring: Bring | undefined = o.bring ? { secrets: o.bring.secrets } : undefined;
+      let plan = await this.looked(uid, hostId, o.cwd, !!w, o.prepare === true, false, bring);
       const refuse = (pre: Preflight, to: End) => {
         const no = blocking(pre);
         if (no.length || !pre.ok) throw new HostError(409, no.map((r) => r.message).join(' ') || `${to.name} can't take it`, no[0]?.code ?? 'destination_refused');
@@ -214,6 +254,8 @@ export class Moves {
         if (unseen.length) throw new HostError(409, confirmFirst(unseen), 'needs_confirmation', { requirements: pre.requirements });
       };
       agreed(plan);
+      if (bring && o.prepare) bring = agreedTo(plan.m.project?.work, plan.pre, o.bring!.secrets, o.person === true);
+      else bring = undefined;
       // What the other machine proposed is made now, while it still runs here (#780): a clone can
       // take a while. From here on a move that doesn't happen takes it back.
       let made: { cwd: string; token: string } | null = null;
@@ -235,7 +277,7 @@ export class Moves {
           await this.d.written(uid);
           asked = { hostId, id: m.id };
           made = await to.prepare(m);
-          plan = await this.looked(uid, hostId, made.cwd, !!w, false, true);
+          plan = await this.looked(uid, hostId, made.cwd, !!w, false, true, bring);
           refuse(plan.pre, plan.to);
           const warnings = unaccepted(plan.pre.requirements, accepted).filter((r) => OF_A_FOLDER.has(r.code));
           if (warnings.length) this.found.set(uid, { hostId, at: Date.now(), warnings });
@@ -260,7 +302,7 @@ export class Moves {
           await this.stopped(uid);
         }
         // Read again: it has said its last word where it was.
-        const now = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false, false, !!made);
+        const now = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false, false, !!made, made ? bring : undefined);
         const { from, to, m } = now;
         refuse(now.pre, to);
         agreed(now, !!made);
@@ -271,7 +313,7 @@ export class Moves {
         sent = m.id;
         await to.receive(m, plan.cwd, accepted);
         for (const f of m.files) await to.stage(m.id, f, await from.read(m.id, f.name));
-        ({ cwd } = await to.commit(m.id, uid));
+        ({ cwd } = await to.commit(m.id, uid, !!m.project?.packed));
         if (!(await to.verify(m.id))) throw new HostError(502, `${to.name} has the conversation but can't resume it`, 'move_failed');
         await to.arrive(m.id);
         // From this write on it's the other machine's, so it's the last thing that can fail the
@@ -282,6 +324,7 @@ export class Moves {
         const arriving = this.arriving(uid).filter((a) => a.hostId !== hostId);
         await this.d.place(uid, hostId, cwd, m, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId && l.hostId !== hostId), was], 'ah.moving': arriving.length ? arriving : undefined, [HALTED]: undefined, 'ah.movedIn': m.id, 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
       } catch (err) {
+        if (bring) await plan.from.drop?.(uid).catch((err) => console.warn(`what was packed on ${plan.from.name} is still there:`, (err as Error).message));
         if (sent) await this.takeBack(uid, { hostId, id: sent });
         const left = await unmade();
         const back = w ? await this.backWhereItWas(uid) : '';

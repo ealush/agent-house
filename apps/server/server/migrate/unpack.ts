@@ -10,48 +10,11 @@ import { link, lstat, mkdir, open, readlink, rename, rm, rmdir, symlink, unlink,
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { beside, blobs, FILES_REF, hash, HEAD_REF, listWork, STAGED_REF, treesOf, type Packed } from './pack.ts';
+import { validPacked } from './manifest.ts';
+import { badPath } from './names.ts';
 import { at, entriesOf, line, list, run, sha256, shown, text, WorkError, type Entry, type Run } from './workGit.ts';
 
-const ID = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 const MODES = ['100644', '100755', '120000', '160000'];
-/** Characters a Mac's disk doesn't see in a name, as UTF-8. */
-const UNSEEN = /\u200c|\u200d|\u200e|\u200f|[\u202a-\u202e]|[\u206a-\u206f]|\ufeff/g;
-
-/** Whether `path` could name something outside the checkout, or git's own folder, on any disk. Pure. */
-export function badPath(path: string): boolean {
-  if (!path || path.includes('\0') || path.length > 4096) return true;
-  return path.split('/').some((part) => {
-    if (part === '' || part === '.' || part === '..') return true;
-    // `.GIT`, `.git.`, `.git::$INDEX_ALLOCATION`, `GIT~1` and `.g<unseen>it` are all git's folder somewhere.
-    const seen = shown(part).replace(UNSEEN, '').toLowerCase().split(/[:\\]/)[0].replace(/[. ]+$/, '');
-    return seen === '.git' || seen === 'git~1';
-  });
-}
-
-/** Pairs of `paths` (or folders of theirs) that are one and the same on a disk that reads `A` as `a`, and `é` in either spelling: a Mac's. Pure. */
-export function clashes(paths: string[]): Array<[string, string]> {
-  const seen = new Map<string, string>();
-  const out = new Map<string, [string, string]>();
-  for (const path of paths) {
-    for (let i = path.indexOf('/'); ; i = path.indexOf('/', i + 1)) {
-      const part = i < 0 ? path : path.slice(0, i);
-      const key = shown(part).normalize('NFC').toLowerCase();
-      const other = seen.get(key);
-      if (other === undefined) seen.set(key, part);
-      else if (other !== part && !out.has(`${other}\0${part}`)) out.set(`${other}\0${part}`, [shown(other), shown(part)]);
-      if (i < 0) break;
-    }
-  }
-  return [...out.values()];
-}
-
-/** What another machine says it packed, as far as its shape goes. */
-export function validPacked(p: Packed): boolean {
-  const ids = [p?.head, p?.staged, p?.files, p?.trees?.staged, p?.trees?.files];
-  const bundle = (b: Packed['commits']) => b === null || (typeof b === 'object' && /^[0-9a-f]{64}$/.test(b.sha256) && Number.isSafeInteger(b.size) && b.size > 0);
-  return p?.v === 1 && ids.every((i) => typeof i === 'string' && ID.test(i) && i.length === p.head.length) && (p.format === 'sha1' || p.format === 'sha256') && bundle(p.commits) && bundle(p.work);
-}
-
 export type Opened = { packed: Packed; git: Run; dir: string; /** The files on disk there. */ files: Entry[] };
 
 const refused = (why: string, paths: string[] = []) => new WorkError('work_refused', `what arrived isn’t taken: ${why}`, paths);
@@ -62,7 +25,8 @@ const refused = (why: string, paths: string[] = []) => new WorkError('work_refus
  * nothing in `root`. `dir` is gone again when it throws.
  */
 export async function openWork(root: string, dir: string, packed: Packed, commits: string | null, work: string | null): Promise<Opened> {
-  if (!validPacked(packed)) throw refused('it isn’t described as it should be');
+  const bundle = (b: Packed['commits']) => b === null || (typeof b === 'object' && /^[0-9a-f]{64}$/.test(b.sha256) && Number.isSafeInteger(b.size) && b.size > 0);
+  if (!validPacked(packed) || !bundle(packed.commits) || !bundle(packed.work)) throw refused('it isn’t described as it should be');
   for (const [b, path] of [[packed.commits, commits], [packed.work, work]] as const) {
     if (!b !== !path) throw refused('a part of it is missing');
     if (b && path && (await sha256(path)) !== b.sha256) throw refused('it isn’t what was sent');

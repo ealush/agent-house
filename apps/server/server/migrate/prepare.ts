@@ -305,7 +305,7 @@ export async function make(p: Prepare, inside: (path: string) => Promise<boolean
  * loses nothing to. Prerequisites the bundle names that the checkout lacks are fetched from its origin
  * first. Throws when it can't, and the move doesn't happen.
  */
-export async function applyCommits(made: Made, bundle: string, head: string, note: Note = unnoted): Promise<void> {
+export async function applyCommits(made: Made, bundle: string, head: string, note: Note = unnoted, ref = 'HEAD'): Promise<void> {
   const at = made.owns;
   if (!at || !/^[0-9a-f]{40}$/.test(head)) throw new Error('nothing this move made to put its commits in');
   const own = at === made.clone?.path ? null : await ownTree(made);
@@ -317,7 +317,7 @@ export async function applyCommits(made: Made, bundle: string, head: string, not
       throw new Error(`its commits need ones ${at} doesn't have, nor its origin: ${String((err as { stderr?: string }).stderr ?? '').trim().split('\n').pop()}`);
     });
   }
-  await fromBundle(['fetch', '--quiet', '--no-tags', bundle, 'HEAD']);
+  await fromBundle(['fetch', '--quiet', '--no-tags', bundle, ref]);
   if ((await git(at, ['status', '--porcelain', '--untracked-files=no'])) !== '') throw new Error(`${at} has changes since it was made`);
   made.at = [...(made.at ?? []), head];
   await note(made);
