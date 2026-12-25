@@ -464,9 +464,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }, []);
   useEffect(() => {
     // A screen has no dialog to catch Escape, and focus may be anywhere: listen
-    // on the window, after anything open inside it (a picker) had its turn.
+    // on the window, after anything open inside it (a picker) had its turn. A dialog
+    // over it (New Space, the palette) has its own Escape, and leaves this page be.
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open].sheet-view')) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
       e.preventDefault();
       onClose();
     };

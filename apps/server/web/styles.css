@@ -5601,7 +5601,7 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .sidechat-bubble .md code {
-  font: 0.86em var(--mono);
+  font: max(var(--type-12), 0.86em) var(--mono);
   font-variant-ligatures: none;
   padding: 0.12em 0.36em;
   border-radius: var(--corner-mark);
@@ -7752,6 +7752,11 @@ ul.queue-items {
 
 .mobile-session-chrome > * {
   position: relative;
+}
+
+/* A panel beside the conversation (an iPad) starts under the header that floats over both. */
+.mobile-session-chrome.floating ~ .session-body > .side-panel {
+  padding-top: var(--mobile-header-height, 120px);
 }
 
 .mobile-session-chrome.floating .seg-tabs {
@@ -14064,9 +14069,12 @@ label:has(> input[type='checkbox'][switch]) {
 .subagents-pill.busy {
   color: var(--run);
 }
-.dialog.subagents {
+/* A size of its own on a desktop; on a phone it's a sheet as the others are. */
+.app:not(.narrow) .dialog.subagents {
   width: min(1080px, calc(100vw - 24px));
   height: min(760px, calc(var(--vh) - 24px));
+}
+.dialog.subagents {
   display: none;
   flex-direction: column;
   overflow: hidden;

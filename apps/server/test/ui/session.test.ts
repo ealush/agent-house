@@ -1544,6 +1544,19 @@ test("a session whose folder was deleted says so over its message box, on a phon
   }
 });
 
+test('iPad: a panel beside the conversation starts under the header, its tabs there to press', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Panel');
+  const { ctx, page, errors } = await open(ipad, uid);
+  await page.getByRole('button', { name: 'Toggle panel' }).tap();
+  const panel = page.locator('.side-panel');
+  await panel.getByRole('tab', { name: 'Terminal' }).tap({ timeout: 10_000 });
+  await panel.getByRole('tab', { name: 'Terminal', selected: true }).waitFor();
+  const [head, tabs] = [(await page.locator('.session-head').boundingBox())!, (await panel.getByRole('tablist').boundingBox())!];
+  assert.ok(tabs.y >= head.y + head.height - 1, `under the header: ${JSON.stringify({ head, tabs })}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: the time under the last answer stays as your next message goes in, and the message doesn’t move', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Stays');
   await say(uid, 'First');
