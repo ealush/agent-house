@@ -649,8 +649,7 @@ export async function requestUp(windowId: string): Promise<boolean> {
  * window's shell) is still the last thing on its screen.
  */
 export function notUp(tail: string[], takes: boolean | null, launched?: string): boolean {
-  const line = launched?.trim();
-  return takes === false || (!!line && !!tail.at(-1)?.endsWith(line));
+  return takes === false || (!!launched?.trim() && endsWithLine(tail, launched));
 }
 
 /**
@@ -659,14 +658,31 @@ export function notUp(tail: string[], takes: boolean | null, launched?: string):
  */
 const DRAW_WAIT = 8;
 
+const bare = (x: string) => x.replace(/\s+/g, '');
+
+/**
+ * The screen ends with the line that started the agent (`launched`), however the window wrapped it. Typed
+ * before the shell was ready, it's drawn again at the prompt; where that prompt just filled a row, bash
+ * leaves the line's last letter in one cell of it ("…/fixtureb …6e1b" for "…/fixtures …6e1b"). So one
+ * letter may be wrong, and only by being that one.
+ */
+function endsWithLine(tail: string[], launched: string): boolean {
+  const text = bare(tail.join(''));
+  const line = launched.trim();
+  for (let i = line.length - 1, after = ''; i >= 0 && text.endsWith(after); i--) {
+    if (text.endsWith(line.at(-1) + after) && text.slice(0, -1 - after.length).endsWith(bare(line.slice(0, i)))) return true;
+    after = line[i].trim() + after;
+  }
+  return false;
+}
+
 /**
  * Nothing of the agent's own on its screen yet: it's empty, or ends with the line that started it
- * (`launched`), however the window wrapped that. Loading isn't idle: read by output alone, a slow start
- * was idle after `idleAfter` seconds and working as it drew, with nobody having asked anything.
+ * (`launched`). Loading isn't idle: read by output alone, a slow start was idle after `idleAfter`
+ * seconds and working as it drew, with nobody having asked anything.
  */
 export function undrawn(tail: string[], launched: string): boolean {
-  const bare = (x: string) => x.replace(/\s+/g, '');
-  return bare(tail.join('')).endsWith(bare(launched)) || !tail.some((l) => l.trim());
+  return !tail.some((l) => l.trim()) || endsWithLine(tail, launched);
 }
 
 export function screenAsks(lines: string[], patterns: RegExp[]): boolean {
