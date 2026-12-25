@@ -82,7 +82,9 @@ private struct CutNote: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let terminal {
                 Button(action: terminal) {
-                    Label("Open Terminal", systemImage: "apple.terminal").font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                    // At the largest text it takes two lines: cut, it read "Open Ter…".
+                    Label { Text("Open Terminal").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "apple.terminal") }
+                        .font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
                         .frame(minHeight: MacCheck.on ? 28 : 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

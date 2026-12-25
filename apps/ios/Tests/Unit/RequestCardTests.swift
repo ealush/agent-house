@@ -65,6 +65,19 @@ func theCommandsBandGoesFromEdgeToEdgeOfItsCard(inset: Int, command: String) asy
     #expect(whole > 200 && offered == whole, "\(offered) of \(whole)")
 }
 
+/// The way to the terminal, on a request that isn't whole, is read whole at the largest text too.
+@MainActor
+@Test func theWayToTheTerminalIsReadWholeAtTheLargestText() {
+    var ask = AskDTO(kind: .command, text: "; done && ./keys/rotate.sh\nDo you want to proceed?", questions: nil, options: nil, dialog: nil)
+    ask.cut = true
+    func height(_ terminal: (() -> Void)?) -> CGFloat {
+        UIHostingController(rootView: AskSummaryView(parts: AskParts(ask), showTerminalText: false, terminal: terminal).environment(\.dynamicTypeSize, .accessibility5))
+            .sizeThatFits(in: CGSize(width: 338, height: 10_000)).height
+    }
+    let line = UIFont.preferredFont(forTextStyle: .callout, compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)).lineHeight
+    #expect(height({}) - height(nil) > line * 1.8, "two lines of \(line): \(height({}) - height(nil))")
+}
+
 /// While an answer is on its way, it looks as it did and the others step back: which one it was is seen at a glance.
 @MainActor
 @Test func theAnswerBeingSentStandsOut() async throws {
