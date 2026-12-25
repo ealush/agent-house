@@ -456,8 +456,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
    * frame until it lands, because surfaces are lazy (the GUI may not be loaded yet, the
    * ref empty) and, during a view transition, the session you left still holds focus.
    * Never from a dialog or a field outside the workspace, which someone chose.
+   * `typed`: only once a letter is typed, for a touch screen, where the box in focus brings its keyboard up.
    */
-  function claimKeyboard(ms = 1500): () => void {
+  function claimKeyboard(ms = 1500, typed = false): () => void {
+    let wanted = !typed;
     const until = performance.now() + ms;
     const toAsk = broughtByKey();
     let raf = 0;
@@ -479,6 +481,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       if (live.current.view === 'gui') composer.current?.write();
       else focusSurface();
       acted = landed();
+      wanted ||= acted;
     });
     const act = (e: Event) => {
       if (e instanceof KeyboardEvent && (onlyHeld(e) || ((writes(e) || pastes(e) || copies(e)) && !landed()))) return;
@@ -505,7 +508,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
       const a = document.activeElement as HTMLElement | null;
-      if (!landed(a)) {
+      if (!wanted) {
+        if (acted) return release();
+      } else if (!landed(a)) {
         if (tabbed) return release();
         if (acted && a && a !== document.body && a.isConnected) return release();
         if (chosen(a)) return release();
@@ -684,8 +689,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const touchNow = useRef(touch);
   touchNow.current = touch;
   useEffect(() => {
-    if (!active || touchNow.current) return;
-    return claimKeyboard();
+    if (!active) return;
+    return claimKeyboard(1500, touchNow.current);
   }, [active, w.key]);
   useCommand('toggle-view', () => switchView(view === 'gui' ? 'terminal' : 'gui', true), active && views.length > 1);
   useCommand(
