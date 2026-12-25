@@ -1165,7 +1165,7 @@ a.card-title::after {
 .mobile-composer-dock > .queue-tray {
   margin: 0;
   padding-inline: 16px;
-  background: var(--bg);
+  background: var(--canvas, var(--bg));
   max-height: min(38dvh, 320px);
   scroll-padding-block: 12px;
   padding-bottom: 10px;

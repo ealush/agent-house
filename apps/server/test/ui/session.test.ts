@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -1469,6 +1470,10 @@ test('phone: a queued message has the width for two lines of its words, its butt
   assert.ok(last.share > 0.85 && last.under, `the last: ${JSON.stringify(last)}`);
   assert.ok(!ok.under && ok.high < first.high - 30, `the short one: ${JSON.stringify(ok)}`);
   for (const row of [first, ok, last]) assert.ok(!row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  // The queue stands on the conversation's own ground: no box around it.
+  const box = (await tray.boundingBox())!;
+  const [inside, beside] = await readPixels(page, [{ x: box.x + 4, y: box.y + box.height / 2 }, { x: box.x - 4, y: box.y + box.height / 2 }]);
+  assert.deepEqual(inside, beside, 'one ground');
   // Its handle answers a finger across 44 px, though it's drawn smaller.
   const handle = await tray.locator('.queue-grip').first().evaluate((el) => {
     const r = el.getBoundingClientRect();
