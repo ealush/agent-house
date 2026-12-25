@@ -321,12 +321,22 @@ function Layers({ stack, onOpen }: { stack: Stack; onOpen: (pr: number) => void 
   );
 }
 
+type Plan = { path: string | null; text: string | null };
+/** What each stack is for, as last read: its page has it at once when you come back, and reads it again. */
+const plans = new Map<string, Plan>();
+
 function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerge }: { stack: Stack; alerts: ReviewAlert[]; narrow: boolean; onStack: (s?: Stack) => void; onOpen: (pr: number | null) => void; onOpenSession: (uid: string) => void; onMerge: () => void }) {
-  const [plan, setPlan] = useState<{ path: string | null; text: string | null } | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(() => plans.get(stack.id) ?? null);
   const [reading, setReading] = useState(false);
   const image = useCallback((src: string) => api.imageUrl(stack.id, src), [stack.id]);
   useEffect(() => {
-    api.plan(stack.id).then(setPlan, () => setPlan({ path: stack.planPath, text: null }));
+    api.plan(stack.id).then(
+      (read) => {
+        plans.set(stack.id, read);
+        setPlan(read);
+      },
+      () => setPlan((had) => (had?.path === stack.planPath ? had : { path: stack.planPath, text: null })),
+    );
   }, [stack.id, stack.planPath]);
   const choosePlan = async () => {
     await askText({ title: 'Plan file', body: "A markdown file with the stack's plan. Its owner table labels the layers (H0, F1…); the reviewer reads the rest.", label: 'Path', placeholder: '~/code/feature-plan.md', value: stack.planPath ?? '', confirm: 'Use it', failed: "Couldn't use that plan", save: async (path) => onStack(await api.update(stack.id, { planPath: path })) });
@@ -352,51 +362,54 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
         <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} onMergeAll={narrow ? undefined : mergeAll} />
         {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} />}
       </StackAbout>
-      <details className="stack-details">
-        <summary>Stack details</summary>
-        <SessionRow kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
-        <SessionRow kind="owner" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
-        <SettingRow name="Plan" sub={stack.planPath ? <span title={stack.planPath}>{stack.planPath.split('/').pop()}</span> : plan?.text ? "The first pull request's description" : 'None. A plan names the layers and gives the reviewer your contracts'}>
-          {plan?.text && (
-            <button className="btn small" onClick={() => setReading(true)}>
-              Read
+      {/* After what the stack is for, which it stands under. */}
+      {plan && (
+        <details className="stack-details">
+          <summary>Stack details</summary>
+          <SessionRow kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
+          <SessionRow kind="owner" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
+          <SettingRow name="Plan" sub={stack.planPath ? <span title={stack.planPath}>{stack.planPath.split('/').pop()}</span> : plan?.text ? "The first pull request's description" : 'None. A plan names the layers and gives the reviewer your contracts'}>
+            {plan?.text && (
+              <button className="btn small" onClick={() => setReading(true)}>
+                Read
+              </button>
+            )}
+            <button className="btn small" onClick={choosePlan}>
+              {stack.planPath ? 'Change…' : 'Choose a file…'}
             </button>
+          </SettingRow>
+          <SettingRow name="Decisions" sub={stack.decisions.length ? undefined : 'None. The reviewer and the agent are held to what you pin here'}>
+            <button className="btn small" onClick={addDecision}>
+              Pin a decision…
+            </button>
+          </SettingRow>
+          {stack.decisions.length > 0 && (
+            <ul className="decisions">
+              {stack.decisions.map((d) => (
+                <li key={d.id}>
+                  <span className="grow">{d.text}</span>
+                  <button
+                    className="icon-btn small"
+                    aria-label="Unpin decision"
+                    data-tip="Unpin"
+                    onClick={async () => {
+                      if (!(await askConfirm({ title: 'Unpin this decision?', body: d.text, confirm: 'Unpin' }))) return;
+                      try {
+                        onStack(await api.removeDecision(stack.id, d.id));
+                        toast('Decision unpinned');
+                      } catch (e) {
+                        showError(e, "Couldn't unpin decision");
+                      }
+                    }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-          <button className="btn small" onClick={choosePlan}>
-            {stack.planPath ? 'Change…' : 'Choose a file…'}
-          </button>
-        </SettingRow>
-        <SettingRow name="Decisions" sub={stack.decisions.length ? undefined : 'None. The reviewer and the agent are held to what you pin here'}>
-          <button className="btn small" onClick={addDecision}>
-            Pin a decision…
-          </button>
-        </SettingRow>
-        {stack.decisions.length > 0 && (
-          <ul className="decisions">
-            {stack.decisions.map((d) => (
-              <li key={d.id}>
-                <span className="grow">{d.text}</span>
-                <button
-                  className="icon-btn small"
-                  aria-label="Unpin decision"
-                  data-tip="Unpin"
-                  onClick={async () => {
-                    if (!(await askConfirm({ title: 'Unpin this decision?', body: d.text, confirm: 'Unpin' }))) return;
-                    try {
-                      onStack(await api.removeDecision(stack.id, d.id));
-                      toast('Decision unpinned');
-                    } catch (e) {
-                      showError(e, "Couldn't unpin decision");
-                    }
-                  }}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </details>
+        </details>
+      )}
     </div>
   );
 }
