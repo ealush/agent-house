@@ -16,8 +16,10 @@ decides from App Store Connect's own state:
    version at a time.
 3. If the last submission was under three days ago, the run skips.
 4. Otherwise it submits the latest processed TestFlight build carrying
-   the repo version, with automatic release on approval and no phased
-   release, then bumps the patch version in the repo in the same run.
+   the repo version that Xcode Cloud produced from main (a branch build
+   with the same version never ships), with automatic release on
+   approval and no phased release, then bumps the patch version in the
+   repo in the same run.
 
 What's New comes from commit titles since the last submission, stripped
 of PR numbers and forced to plain ASCII (Apple rejects anything else).
@@ -41,11 +43,13 @@ submitted. Apple's rejection mail is the signal.
    ```sh
    gh secret set ASC_KEY_ID --repo ealush/agent-house
    gh secret set ASC_ISSUER_ID --repo ealush/agent-house
-   gh secret set ASC_KEY_P8 --repo ealush/agent-house < AuthKey_XXXXXXXXXX.p8
+   base64 -i AuthKey_XXXXXXXXXX.p8 | gh secret set ASC_KEY_P8 --repo ealush/agent-house
    ```
 
    The key ID is in the `.p8` file name, the issuer ID is shown above
    the key list in App Store Connect. The key never goes in git.
+   `ASC_KEY_P8` is base64-encoded because `mac-release.yml` already
+   stores it that way; the release script accepts either form.
 3. Run the workflow once by hand (Actions, app-store-release, Run
    workflow) with dry run on, read the decision it prints, then run it
    for real. After that the schedule takes over.
