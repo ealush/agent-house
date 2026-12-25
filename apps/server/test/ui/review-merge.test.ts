@@ -157,6 +157,28 @@ test('desktop: a stack card merges just the next layer, and the rest stays in re
   await ctx.close();
 });
 
+test('a merge that stops partway stays on screen until it is put away: what is merged, where it stopped, what is not', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  await card.hover();
+  await card.getByRole('button', { name: /^Merge / }).click();
+  const dialog = page.locator('dialog.review-merge-stack');
+  await dialog.getByRole('checkbox', { name: /^Mark .* reviewed at the versions? shown/ }).check();
+  // GitHub takes the first of the two left and refuses the next. Nothing lands here: the answer is all the dialog has.
+  await page.route(`**/api/review/stacks/${stackId}/merge`, (r) => r.fulfill({ json: { merged: [2], restack: [], waiting: null, stopped: { pr: 3, why: 'GitHub says a check is required.' }, next: 3 } }));
+  await dialog.getByRole('button', { name: /^Mark reviewed & merge/ }).click();
+  const said = dialog.getByRole('alert');
+  await said.waitFor();
+  assert.equal(await said.innerText(), "Merged #2 into main, then stopped at #3: GitHub says a check is required. #3 isn't merged.");
+  // Longer than a toast stays.
+  await page.waitForTimeout(5000);
+  assert.equal(await said.isVisible(), true);
+  if (shots) await dialog.screenshot({ path: join(shots, 'desktop-dialog-partway.png') });
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('a push while the merge dialog is open: nothing is marked or merged, and the tick is for the heads it named', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await card.hover();

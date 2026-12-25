@@ -62,6 +62,9 @@ export function FindingRow({
   const [busy, setBusy] = useState<string | null>(null);
   // Editing its words: the first line is the title, the rest the body, as when you add one.
   const [editing, setEditing] = useState<string | null>(null);
+  /** Why the edit wasn't saved: the words stay in their box. */
+  const [unsaved, setUnsaved] = useState<string | null>(null);
+  useEffect(() => void (editing === null && setUnsaved(null)), [editing]);
   const owner = layers.find((l) => l.pr === f.ownerPr);
   const set = async (patch: Parameters<ReviewApi['updateFinding']>[2], label = 'Saving…') => {
     setBusy(label);
@@ -87,16 +90,35 @@ export function FindingRow({
   };
   const waive = async () => {
     if (f.severity !== 'blocking') return set({ state: 'wontfix' }, 'Updating…');
-    const note = await askText({ title: 'Waive this blocking finding?', body: 'It stops blocking the merge. The reason stays on the finding.', label: 'Why', value: f.note ?? '', confirm: 'Waive' });
-    if (note?.trim()) await set({ state: 'wontfix', note: note.trim() }, 'Waiving…');
+    await askText({
+      title: 'Waive this blocking finding?',
+      body: 'It stops blocking the merge. The reason stays on the finding.',
+      label: 'Why',
+      value: f.note ?? '',
+      confirm: 'Waive',
+      failed: "Couldn't waive it",
+      save: async (note) => {
+        await api.updateFinding(stackId, f.id, { state: 'wontfix', note });
+        onChanged();
+      },
+    });
   };
   const [resolving, setResolving] = useState(false);
   const image = useCallback((src: string) => api.imageUrl(stackId, src), [api, stackId]);
   const saveEdit = async () => {
     const { title, body } = splitNote(editing ?? '');
     if (!title) return;
-    await set({ title, body }, 'Saving…');
-    setEditing(null);
+    setBusy('Saving…');
+    setUnsaved(null);
+    try {
+      await api.updateFinding(stackId, f.id, { title, body });
+      setEditing(null);
+      onChanged();
+    } catch (e) {
+      setUnsaved(`Couldn't save it: ${errorText(e)}`);
+    } finally {
+      setBusy(null);
+    }
   };
   const editable = f.state === 'open' || f.state === 'proposed';
   const st = standing(f, verdict);
@@ -168,6 +190,7 @@ export function FindingRow({
               }
             }}
           />
+          {unsaved && <p className="form-error" role="alert">{unsaved}</p>}
           <div className="row-actions">
             <span className="spacer" />
             <button type="button" className="btn ghost small" onClick={() => setEditing(null)}>
