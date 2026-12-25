@@ -240,3 +240,12 @@ test("words on a tint of a green or a red are in that colour's tone for it", () 
   assert.deepEqual(plain, []);
   assert.ok(tinted >= 10, `${tinted} found`);
 });
+
+test("the queue's card is off its ground in every theme, and what's written on it reads: its words, greys, reds, and the accent on its own tint", () => {
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars);
+    assert.ok(contrast(t['--queue'], t['--reading']) >= 1.06, `${id}: the card`);
+    for (const [words, ground] of [[vars['--text'], '--queue'], [t['--queue-muted'], '--queue'], [t['--queue-danger'], '--queue'], [t['--queue-ink'], '--queue'], [t['--queue-ink'], '--queue-tint'], [t['--queue-ink'], '--queue-tint-over']])
+      assert.ok(contrast(words, t[ground]) >= 4.5, `${id}: ${words} on ${ground}, ${contrast(words, t[ground])}`);
+  }
+});

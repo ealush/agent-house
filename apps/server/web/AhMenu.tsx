@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.tsx';
 import { steady } from './steadyMenu.ts';
+import { onPressOutside } from './closingPress.ts';
 
 // One menu for every ··· and row menu (A11Y-14): a real menu to a screen reader (menu,
 // menuitem, menuitemcheckbox), arrow keys and typeahead, Escape and focus back to where it
@@ -228,11 +229,7 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
     (level.from ? find(`[data-sub="${level.from}"]`) : (find('[role=menuitemradio][aria-checked=true]') ?? find('[role^=menuitem]:not([aria-disabled=true])')))?.focus({ preventScroll: true });
   }, [placed, level.sub?.id]);
   useEffect(() => {
-    const down = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) close(false);
-    };
-    document.addEventListener('pointerdown', down, true);
-    return () => document.removeEventListener('pointerdown', down, true);
+    return onPressOutside((t) => !!box.current?.contains(t) || !!trigger.current?.contains(t), () => close());
   }, []);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const all = [...(box.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') ?? [])];
