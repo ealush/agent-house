@@ -320,3 +320,34 @@ test('while the index is being brought up to date the page says so, asks again b
   assert.deepEqual(await results.allInnerTexts().then((all) => all.map((t) => t.match(/table (\d)/)?.[1])), ['1', '2']);
   await ctx.close();
 });
+
+test('desktop: a session with what was typed in its name comes first, in Search and in the switcher', { skip, timeout: 120_000 }, async () => {
+  // Opened first, so the least recent; its letters score below those of the one that hasn't the word at all.
+  const elsewhere = join(scratch, 'chief-notes');
+  mkdirSync(elsewhere);
+  await launch(ah, 'claude', ah.project, 'Launch chief');
+  await launch(ah, 'claude', elsewhere, 'Sort the harbour list');
+  const last = await launch(ah, 'claude', ah.project, 'Cache headers in the edge function');
+  await say(ah, last.uid, 'Go on');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('.side-session', { hasText: 'Cache headers' }).first().waitFor();
+  const named = ['Launch chief', 'Sort the harbour list', 'Cache headers in the edge function'];
+  const order = async (rows: string) => (await page.locator(rows).allInnerTexts()).map((t) => named.find((n) => t.includes(n))).filter(Boolean);
+
+  await page.keyboard.press('/');
+  await page.getByLabel('Search sessions and conversations').fill('chief');
+  await until(async () => (await order('.search-lists .rows .row:not(.history-row)')).length === 2, 5000, 'the two with the word');
+  assert.deepEqual(await order('.search-lists .rows .row:not(.history-row)'), named.slice(0, 2), 'Search: in its name, then in its folder');
+  await shot(page, 'search-names-first.png');
+
+  await page.keyboard.press('Control+Shift+K');
+  const dialog = page.locator('dialog[open]');
+  await dialog.waitFor();
+  await page.keyboard.type('chief');
+  await until(async () => (await order('dialog[open] [role="option"]')).length === 3, 5000, 'all three by their letters');
+  assert.deepEqual(await order('dialog[open] [role="option"]'), named, 'the switcher: in its name, elsewhere, its letters alone');
+  await shot(page, 'switcher-names-first.png');
+  await ctx.close();
+});

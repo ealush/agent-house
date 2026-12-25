@@ -40,7 +40,7 @@ type Props = {
 };
 
 export { score } from './fuzzy.ts';
-import { score } from './fuzzy.ts';
+import { rate } from './fuzzy.ts';
 
 export type Filters = { h?: string; s?: string; p?: string; m?: string; in?: string; role?: string };
 
@@ -60,7 +60,7 @@ export function parseQuery(q: string): { text: string; f: Filters } {
 
 const has = (v: string | null | undefined, want?: string) => !want || (v ?? '').toLowerCase().includes(want);
 
-type Row = { kind: 'win'; w: Win; s: number } | { kind: 'note'; n: Note; s: number } | { kind: 'hist'; h: HistoryItem; s: number };
+type Row = { kind: 'win'; w: Win; near: number; s: number } | { kind: 'note'; n: Note; s: number } | { kind: 'hist'; h: HistoryItem; near: number; s: number };
 
 /** Renders a server snippet as plain prose, turning its highlight markers into <mark>. */
 export function Highlighted({ snippet }: { snippet: string }) {
@@ -109,17 +109,17 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     const rank = new Map(sidebarOrder(windows, hosts.length > 1, savedGroups, sort, order).map((w, i) => [w.key, i]));
     const live: Row[] = windows
       .filter((w) => (has(w.agent ?? w.command, f.h) || has(w.host, f.h) || has(w.runsOn?.name ?? null, f.h)) && has(w.status, f.s) && has(w.project, f.p) && has(w.model, f.m))
-      .map((w) => ({ kind: 'win' as const, w, s: score(text, `${w.title} ${w.name} ${w.project} ${w.agent ?? w.command} ${w.session} ${w.branch ?? ''}`) }))
+      .map((w) => ({ kind: 'win' as const, w, ...rate(text, w.title, `${w.title} ${w.name} ${w.project} ${w.agent ?? w.command} ${w.session} ${w.branch ?? ''}`) }))
       .filter((r) => r.s > 0)
-      .sort((a, b) => b.s - a.s || (rank.get(a.w.key) ?? 0) - (rank.get(b.w.key) ?? 0));
+      .sort((a, b) => b.near - a.near || b.s - a.s || (rank.get(a.w.key) ?? 0) - (rank.get(b.w.key) ?? 0));
     // History only joins once you type: the empty switcher is for jumping between live sessions.
     const past: Row[] =
       text || f.h || f.p || f.m
         ? history
             .filter((h) => (has(h.harness, f.h) || has(h.host, f.h) || has(h.runsOn?.name ?? null, f.h)) && has(h.project, f.p) && has(h.model, f.m) && (!f.s || 'ended saved'.includes(f.s)))
-            .map((h) => ({ kind: 'hist' as const, h, s: score(text, `${h.title} ${h.project} ${h.harness}`) }))
+            .map((h) => ({ kind: 'hist' as const, h, ...rate(text, h.title, `${h.title} ${h.project} ${h.harness}`) }))
             .filter((r) => r.s > 0)
-            .sort((a, b) => b.s - a.s || b.h.at - a.h.at)
+            .sort((a, b) => b.near - a.near || b.s - a.s || b.h.at - a.h.at)
         : [];
     // Notes by their words, after the live sessions, as the app's switcher has them (never when tiling a pane).
     const notes: Row[] = onNote && !tile ? searchNotes(book.list(), text, 4).map((n) => ({ kind: 'note' as const, n, s: 0 })) : [];

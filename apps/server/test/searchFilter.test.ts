@@ -3,6 +3,7 @@
 // the when and host chips the lists share with what was said, and notes found by their words.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { closeness, rate, score } from '../web/fuzzy.ts';
 import { filterLive, filterPast, rangeOf, searchNotes, sinceFrom, statusLabel, type SearchFilters } from '../web/searchFilter.ts';
 
 const none: SearchFilters = { statuses: [], scope: 'all', role: '', since: 'any', from: '', to: '', host: null };
@@ -64,3 +65,15 @@ test('a custom range keeps what was active from its first day through its last, 
   assert.deepEqual(rangeOf({ ...none, since: 'any', from: '2026-12-01' }), { from: null, to: null }, 'dates left from a range are off with a preset');
 });
 
+
+test('what was typed is in the name first, then elsewhere, then only its letters, as the app has it', () => {
+  // SwitcherTests.whatYouTypedIsInTheNameFirst (apps/ios) has the same case.
+  const all = { 'Launch chief': 'launch', 'Cache headers in the edge function': 'launch', 'Sort the harbour list': 'chief-notes', 'Write the docs': 'launch' };
+  const near = (q: string) => Object.entries(all).map(([name, project]) => closeness(q, name, `${name} ${project}`));
+  assert.deepEqual(near('chief'), [2, 0, 1, 0]);
+  assert.deepEqual(near('Chief LAUNCH'), [2, 0, 0, 0], 'every word, in any order and case');
+  assert.deepEqual(near(' '), [2, 2, 2, 2], 'nothing typed: all alike');
+  assert.ok(score('chief', 'Cache headers in the edge function') > score('chief', 'Launch chief'), 'letters alone say the opposite: hence the order');
+  const found = Object.entries(all).map(([name, project]) => ({ name, ...rate('chief', name, `${name} ${project}`) })).filter((r) => r.s > 0);
+  assert.deepEqual(found.sort((a, b) => b.near - a.near || b.s - a.s).map((r) => r.name), ['Launch chief', 'Sort the harbour list', 'Cache headers in the edge function']);
+});
