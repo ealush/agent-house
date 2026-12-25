@@ -4,6 +4,7 @@ import { effectiveModel, effortsFor } from './presets.ts';
 import type { CommandId } from './shortcuts.ts';
 import { shortcutTitle, useCommand } from './shortcuts.tsx';
 import { focusFirst } from './rove.ts';
+import { onPressOutside } from './closingPress.ts';
 
 /** The machine joined to a host that something runs on; none when it's the host itself. */
 type On = { id: string } | null;
@@ -107,7 +108,7 @@ export function EffortPicker({ levels, value, onPick, disabled = false, footer }
   );
 }
 
-/** A button that opens a popover; closes on outside click or Escape. */
+/** A button that opens a popover; a press outside it, or Escape, closes it and does nothing else. */
 export function Popover({ label, name, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false, menu }: { label: React.ReactNode; /** What a screen reader calls it, when its label is a value (a branch). */ name?: string; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean; /** A menu of actions (its name): a menu to a screen reader, its buttons role="menuitem". */ menu?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -125,17 +126,16 @@ export function Popover({ label, name, className, children, up = true, align = '
       // nothing: a tap chooses
     } else if (current) current.focus();
     else focusFirst(body.current);
-    const away = (e: Event) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       // Claimed: whatever holds the picker (a screen, a composer) doesn't also close.
       e.preventDefault();
       setOpen(false);
     };
-    document.addEventListener('pointerdown', away);
+    const unpress = onPressOutside((t) => !!ref.current?.contains(t), () => setOpen(false));
     document.addEventListener('keydown', esc);
     return () => {
-      document.removeEventListener('pointerdown', away);
+      unpress();
       document.removeEventListener('keydown', esc);
       // Closed by a choice or Escape: the keyboard goes back where it was (the composer,
       // when the picker came from a shortcut there), or to the button that opened it.
