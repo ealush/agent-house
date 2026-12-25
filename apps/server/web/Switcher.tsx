@@ -91,7 +91,7 @@ const hitDate = (at: number) => (at ? day(at) : '');
 
 export function Switcher({ windows, history, hosts, onSearchContent, onPick, onResume, onContent, onShowAll, onSplit, onNote, onClose, tile = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose, true);
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
   const [content, setContent] = useState<SearchHit[]>([]);

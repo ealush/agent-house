@@ -147,6 +147,11 @@ paint, so what stands under it is where it stays: the height it had last on this
 in `web/states.tsx`; a number, nothing of what it says), or a usual one the first time. A
 placeholder comes after a beat, inside that room, and never adds to it.
 
+**On a computer what takes you somewhere takes 90 ms** (`--dur-go`): the command palette with its
+levels and Search or jump, coming and going, a page's change from the old one to the new, the side
+panel. A computer is a mouse or a trackpad and room (`onComputer` in `web/motion.ts`). A phone and an iPad keep theirs, what a finger
+drags keeps the finger's speed, and Reduce Motion is as it was.
+
 A page that is changing still takes your press: one on what stands through the change (the sidebar, a
 phone's tabs, Back) ends it there and goes where it was aimed, and you're on what you pressed last. The
 second of a double tap reaches nothing on the next page, with the change shown or not; on a control that's
