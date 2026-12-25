@@ -1560,7 +1560,7 @@ test('a queue that loads late hardly moves the conversation, and not at all once
   await ctx.close();
 });
 
-test('phone: a queued message has the width for two lines of its words, its buttons under them; a short one stays on one line; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
+test('phone: a queued message has two lines for its words, its buttons beside them for a finger; a short one is no taller than those; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Queue rows');
   await say(uid, 'SLOW 60000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1572,14 +1572,13 @@ test('phone: a queued message has the width for two lines of its words, its butt
   await tray.getByText('ok', { exact: true }).waitFor();
   const rows = () => tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
     const [row, words, steer, bin] = [el, ...['.queue-text', '.queue-steer', '[aria-label=Remove]'].map((s) => el.querySelector<HTMLElement>(s)!)].map((e) => e.getBoundingClientRect());
-    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), under: steer.top >= words.bottom - 1, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
+    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), beside: steer.left >= words.right && Math.abs(steer.top + steer.height / 2 - row.top - row.height / 2) < 2, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
   }));
   const [first, ok, last] = await rows();
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-rows.png') });
-  assert.ok(first.share > 0.85 && first.lines === 2 && first.under, `the long one: ${JSON.stringify(first)}`);
-  assert.ok(last.share > 0.85 && last.under, `the last: ${JSON.stringify(last)}`);
-  assert.ok(!ok.under && ok.high < first.high - 30, `the short one: ${JSON.stringify(ok)}`);
-  for (const row of [first, ok, last]) assert.ok(!row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  assert.ok(first.share > 0.45 && first.lines === 2 && first.high < 60, `the long one: ${JSON.stringify(first)}`);
+  assert.equal(ok.high, 44, `the short one: ${JSON.stringify(ok)}`);
+  for (const row of [first, ok, last]) assert.ok(row.beside && !row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
   // Its handle answers a finger across 44 px, though it's drawn smaller.
   const handle = await tray.locator('.queue-grip').first().evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -1668,6 +1667,14 @@ test('the queue is a card over the message box, its messages on one edge: a phon
         return Math.round(range.getBoundingClientRect().left);
       }));
       assert.equal(new Set(starts.slice(queued === 2 ? 1 : 0)).size, 1, `${name}, ${queued} queued: one edge, ${starts}`);
+      // And on the box's own: its marks over the plus, its words over the box's.
+      const [mark, plus, words, field0] = await page.evaluate(() => {
+        const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+        const [mark, plus] = ['.queue-mark .icon', '.composer .icon-btn .icon'].map(at).map((r) => r.x + r.width / 2);
+        const box = document.querySelector<HTMLElement>('.composer textarea')!;
+        return [mark, plus, at('.queue-title').x, box.getBoundingClientRect().x + parseFloat(getComputedStyle(box).paddingLeft)];
+      });
+      assert.ok(Math.abs(mark - plus) <= 1 && Math.abs(words - field0) <= 1, `${name}: in line with the message box, ${[mark, plus, words, field0]}`);
       const box = (await tray.boundingBox())!;
       const composer = (await page.getByRole('form', { name: 'Message composer' }).boundingBox())!;
       const gap = composer.y - (box.y + box.height);
@@ -1726,7 +1733,7 @@ test('phone and iPad: the conversation ends over the queue, with none of it betw
   }
 });
 
-test('iPad: beside an open panel a queued message has the column’s width for two lines of its words, its buttons under them', { skip, timeout: 60_000 }, async () => {
+test('iPad: beside an open panel a queued message still has room for its words, its buttons beside them', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Panel');
   await say(uid, 'SLOW 60000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1740,10 +1747,10 @@ test('iPad: beside an open panel a queued message has the column’s width for t
   await page.locator('.side-panel').waitFor();
   const rows = await tray.locator('.queue-row').evaluateAll((els) => els.slice(0, 2).map((el) => {
     const [row, words, steer] = [el, el.querySelector('.queue-text')!, el.querySelector('.queue-steer')!].map((e) => e.getBoundingClientRect());
-    return { share: words.width / row.width, under: steer.top >= words.bottom - 1 };
+    return { share: words.width / row.width, beside: steer.left >= words.right && steer.top < words.bottom };
   }));
   if (shots) await page.screenshot({ path: join(shots, 'ipad-panel-queue.png') });
-  for (const row of rows) assert.ok(row.share > 0.75 && row.under, `its words have the width: ${JSON.stringify(row)}`);
+  for (const row of rows) assert.ok(row.share > 0.45 && row.beside, `its words have room: ${JSON.stringify(row)}`);
   // "2 more" is in sight, not under the box.
   const [more, shown] = [(await tray.getByRole('button', { name: '2 more' }).boundingBox())!, (await tray.boundingBox())!];
   assert.ok(more.y + more.height <= shown.y + shown.height + 1, `in the tray: ${JSON.stringify({ more, shown })}`);
