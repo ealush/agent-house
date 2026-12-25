@@ -857,6 +857,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   return (
     <>
+    {w?.cwdGone && !isShell && !chief && (
+      <p className="folder-gone" role="status">This session's folder is gone. The agent can't read or change files in it.</p>
+    )}
     {w && !chief && (
       <Suspense fallback={!queueSlot && w.queued + w.unsent > 0 ? <QueueRoom uid={w.uid} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
       <QueueTray

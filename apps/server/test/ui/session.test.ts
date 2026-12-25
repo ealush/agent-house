@@ -1413,6 +1413,32 @@ test('phone: a queued message has the width for two lines of its words, its butt
   await ctx.close();
 });
 
+test("a session whose folder was deleted says so over its message box, on a phone and a desktop, until the folder is there again", { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Folder');
+  const folder = `${ah.dir}/files/Folder`;
+  assert.equal((await windowOf(uid)).cwdGone, undefined, 'nothing is said of one that is there');
+  const said = "This session's folder is gone. The agent can't read or change files in it.";
+  for (const [name, options] of [['phone', phone], ['desktop', desktop]] as const) {
+    const { ctx, page, errors } = await open(options, uid);
+    const box = page.getByRole('form', { name: 'Message composer' });
+    await box.waitFor();
+    assert.equal(await page.getByText(said).count(), 0);
+    rmSync(folder, { recursive: true });
+    await page.getByText(said).waitFor({ timeout: 15_000 });
+    const [line, form] = [(await page.getByText(said).boundingBox())!, (await box.boundingBox())!];
+    assert.ok(line.y + line.height <= form.y + 1 && form.y - line.y - line.height < 24, `${name}: right over the box`);
+    if (shots) await page.screenshot({ path: join(shots, `${name}-folder-gone.png`) });
+    // You can still write to it: the agent may be told where to go on.
+    await box.getByRole('textbox').fill('Go on in the main checkout');
+    assert.ok(await box.getByRole('button', { name: 'Send', exact: true }).isEnabled());
+    await box.getByRole('textbox').fill('');
+    mkdirSync(folder, { recursive: true });
+    await page.getByText(said).waitFor({ state: 'detached', timeout: 15_000 });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('desktop: the time under the last answer stays as your next message goes in, and the message doesn’t move', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Stays');
   await say(uid, 'First');
