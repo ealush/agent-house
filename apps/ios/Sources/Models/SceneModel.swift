@@ -38,6 +38,8 @@ final class SceneModel {
     var reviewOverSession: ReviewRoute?
     /// Compact width (iPhone, narrow Stage Manager): tabs and pushes instead of a sidebar and panes.
     var narrow = false
+    /// How wide the page beside the sidebar is, for the Mac window's bar.
+    var pageWidth: CGFloat = 1000
     var search: SearchQuery?
     /// The search's results and its status filter, for the Mac's window bar and its sidebar's field.
     var searchModel: SearchModel?

@@ -37,6 +37,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     private weak var windowScene: UIWindowScene?
     let toolbar: NSToolbar
     private let title: UIViewController
+    private let room: BarTitleRoom
     /// The items made so far, by what they are: kept, so a page left and come back to has its own.
     private var made: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
     /// What each menu last said: set again only when that changes, so an open menu stays put while
@@ -50,7 +51,8 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         self.windowScene = windowScene
         self.scene = scene
         self.toolbar = NSToolbar(identifier: "dev.ealush.ah.native.window.toolbar")
-        let title = root.host(MacBarTitle(scene: scene))
+        room = BarTitleRoom()
+        let title = root.host(MacBarTitle(scene: scene, room: room))
         title.view.backgroundColor = .clear
         title.sizingOptions = .intrinsicContentSize
         // Nothing here clears a title bar: it is in one.
@@ -132,8 +134,22 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             }
         }
         ids += search + [ID.create]
+        let wide = MacBarRoom.title(page: scene.pageWidth, sidebar: scene.workspace.sidebarVisible, beside: ids.compactMap(beside))
+        if room.width != wide { room.width = wide }
         if toolbar.itemIdentifiers != ids { toolbar.itemIdentifiers = ids }
         for id in ids { refresh(id, scene) }
+    }
+
+    /// What an item takes from the title's room; nil for what's over the sidebar, and the title itself.
+    private func beside(_ id: NSToolbarItem.Identifier) -> MacBarRoom.Item? {
+        switch id {
+        case ID.title, ID.sidebar, .flexibleSpace, .primarySidebarTrackingSeparatorItemIdentifier: nil
+        case .space: .space
+        case ID.view: .choice
+        case ID.startReview: .word(112)
+        case ID.cancel, ID.send: .word(66)
+        default: .button
+        }
     }
 
     /// An item's words, state and menu, as they are now.
@@ -536,10 +552,17 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     }
 }
 
+/// The room the bar's buttons leave its title (`MacBarRoom`).
+@MainActor @Observable
+private final class BarTitleRoom {
+    var width: CGFloat = 460
+}
+
 /// What the window shows, in its bar. A page: its name with the brand's full stop. A session: its
 /// agent, its name with its state right after it, and one quiet line saying where it is.
 private struct MacBarTitle: View {
     let scene: SceneModel
+    let room: BarTitleRoom
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -575,7 +598,7 @@ private struct MacBarTitle: View {
             }
         }
         .lineLimit(1)
-        .frame(maxWidth: 460, alignment: .leading)
+        .frame(maxWidth: room.width, alignment: .leading)
         // 20 pt from the divider, with the bar's own inset.
         .padding(.leading, MacSpace.m)
         .accessibilityElement(children: .combine)
