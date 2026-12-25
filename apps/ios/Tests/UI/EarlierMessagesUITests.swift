@@ -85,17 +85,23 @@ final class EarlierMessagesUITests: XCTestCase {
         }
     }
 
-    /// A page takes its time, and comes in under a finger that pulls, or once you've read on.
+    /// A page takes its time, and comes in at the top, or once you've read on.
     func testALatePageMovesNothing() async throws {
         try await open()
-        _ = try await ask("set", ["older": "8000"])
+        _ = try await ask("set", ["older": "hold"])
         toTheTop(loading: true)
         pull()
         try held("with a page on its way")
+        try await movesNothing("a page that came late") {
+            _ = try await ask("set", ["older": "0"])
+        }
         // Up again until the next one is on its way, then on down.
+        _ = try await ask("set", ["older": "hold"])
         toTheTop(loading: true)
         drag(from: 0.7, to: 0.45, velocity: 300)
-        try await movesNothing("a page that came late") {}
+        try await movesNothing("a page that came once you'd read on") {
+            _ = try await ask("set", ["older": "0"])
+        }
     }
 
     /// The page comes in under a finger that has stopped, and rests on the words.

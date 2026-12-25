@@ -5,6 +5,7 @@
 //   node scripts/demo/slow.mjs <demo state dir> [port=47791]      its controls on port + 1:
 //     GET /set?older=0          the pages before go through, after that many milliseconds
 //     GET /set?older=fail       they fail (503)
+//     GET /set?older=hold       they wait until the next /set, and go through then
 //     GET /set?away=1           nobody is there: connections end and new ones are refused; away=0 is back
 //     GET /asked                how many such pages were asked for since the last /set
 //     GET /code                 a setup code of the demo host's
@@ -20,6 +21,7 @@ const host = JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8')).port;
 let older = '0';
 let away = false;
 let asked = 0;
+const held = [];
 const sockets = new Set();
 
 // As they came, `Host` too: what a device signs to pair names the address it was given.
@@ -36,7 +38,9 @@ const server = http.createServer((req, res) => {
   if (!/\/feed\?(.*&)?before=\d/.test(req.url)) return pass(req, res);
   asked++;
   if (older === 'fail') return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"busy"}');
-  setTimeout(() => (res.destroyed ? undefined : pass(req, res)), Number(older));
+  const answer = () => (res.destroyed ? undefined : pass(req, res));
+  if (older === 'hold') return void held.push(answer);
+  setTimeout(answer, Number(older));
 });
 server.on('upgrade', (req, socket, head) => {
   const there = net.connect(host, '127.0.0.1', () => {
@@ -61,6 +65,7 @@ http.createServer((req, res) => {
     if (url.searchParams.has('older')) older = url.searchParams.get('older');
     if (url.searchParams.has('away')) away = url.searchParams.get('away') === '1';
     if (away) for (const socket of sockets) socket.destroy();
+    if (older !== 'hold') held.splice(0).forEach((answer) => answer());
     return res.end('ok');
   }
   if (url.pathname === '/asked') return res.end(String(asked));
