@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bumpPatch, compareVersions, decide, sanitizeWhatsNewLine, whatsNewFromTitles } from './app-store-release.mjs';
+import { bumpPatch, compareVersions, decide, decodeKeyP8, sanitizeWhatsNewLine, selectMainBuild, whatsNewFromTitles } from './app-store-release.mjs';
 
 test('bumpPatch always raises the patch', () => {
   assert.equal(bumpPatch('1.1.5'), '1.1.6');
@@ -48,4 +48,24 @@ test('whats new dedupes, skips bump commits and caps length', () => {
   assert.equal(text, '- Jobs say when a run failed');
   assert.equal(whatsNewFromTitles([]), 'Bug fixes and improvements.');
   assert.ok(whatsNewFromTitles(Array.from({ length: 40 }, (_, i) => `Change number ${i} with a long title to fill space`)).length <= 3500);
+});
+
+test('the shared ASC_KEY_P8 secret may be raw PEM or base64', () => {
+  const pem = '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n';
+  assert.equal(decodeKeyP8(pem), pem.trim());
+  assert.equal(decodeKeyP8(Buffer.from(pem).toString('base64')), pem);
+});
+
+test('only a build produced from main is selected', () => {
+  const candidates = [{ id: 'branch-build' }, { id: 'main-build' }];
+  const refs = new Map([
+    ['ref-main', { attributes: { name: 'main' } }],
+    ['ref-feature', { attributes: { name: 'feature/x' } }],
+  ]);
+  const runs = [
+    { attributes: { isPullRequestBuild: false }, relationships: { sourceBranchOrTag: { data: { id: 'ref-feature' } }, builds: { data: [{ id: 'branch-build' }] } } },
+    { attributes: { isPullRequestBuild: false }, relationships: { sourceBranchOrTag: { data: { id: 'ref-main' } }, builds: { data: [{ id: 'main-build' }] } } },
+  ];
+  assert.equal(selectMainBuild(candidates, runs, refs).id, 'main-build');
+  assert.equal(selectMainBuild([{ id: 'branch-build' }], runs, refs), null);
 });
