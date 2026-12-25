@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { GO_MS } from '../../web/motion.ts';
-import { cleanup, startAh, type Ah } from '../helpers.ts';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -39,6 +39,7 @@ before(async () => {
     else process.env.AH_DIST = saved;
   }
   ah.tmux('new-session', '-d', '-s', 'go', '-n', 'alpha');
+  ah.tmux('new-window', '-t', 'go', '-n', 'bravo');
   browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
 });
 
@@ -80,6 +81,7 @@ async function open(options: BrowserContextOptions) {
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   return { ctx, page };
 }
+const uidOf = (name: string) => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name)?.uid as string | undefined, 15_000, `${name} listed`) as Promise<string>;
 const PALETTE = '.palette-tree';
 const JUMP = '.switcher:not(.palette-tree)';
 
@@ -139,6 +141,104 @@ test('computer: a page\'s change has no empty moment between the old and the new
   assert.deepEqual([seen[0].old, seen[0].new, seen.at(-1)!.old, seen.at(-1)!.new], [1, 0, 0, 1], 'from the old one to the new one');
   assert.deepEqual(seen.filter((s) => s.old + s.new < 0.4), [], 'something is there all the way');
   assert.deepEqual(seen.filter((s) => s.old > 0.5 && s.new > 0.5), [], 'and never two pages');
+  await ctx.close();
+});
+
+/** A page whose motions take a hundred times as long, to be stopped and set by hand. */
+async function slowed(options: BrowserContextOptions = { viewport: { width: 1280, height: 800 } }) {
+  const { ctx, page } = await open(options);
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Animation.enable');
+  const rate = (playbackRate: number) => cdp.send('Animation.setPlaybackRate', { playbackRate });
+  await rate(0.01);
+  return { ctx, page, rate };
+}
+/** What moves in the sidebar now, once something does: `glide transform 90`. */
+const moving = (page: Page) =>
+  page
+    .waitForFunction(
+      () => {
+        const all = document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target?.closest('.sidebar') && Number(a.effect!.getComputedTiming().endTime) !== Infinity);
+        return all.length ? all.map((a) => `${(a.effect as KeyframeEffect).target!.classList[0]} ${(a as CSSTransition).transitionProperty ?? a.id} ${Math.round(Number(a.effect!.getComputedTiming().endTime))}`) : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((h) => h.jsonValue() as Promise<string[]>);
+/** Everything in the sidebar held at `ms`; where its highlight and the row it's for are drawn then. */
+const heldAt = (page: Page, ms: number) =>
+  page.evaluate((at) => {
+    for (const a of document.getAnimations()) {
+      if (!(a.effect as KeyframeEffect).target?.closest('.sidebar')) continue;
+      a.pause();
+      a.currentTime = at;
+    }
+    return drawn();
+    function drawn() {
+      const lit = [...document.querySelectorAll('.sidebar .glide.shown')].at(-1)!;
+      const row = document.querySelector('.sidebar :is(.nav-item, .side-session).on')!;
+      return { lit: lit.getBoundingClientRect().top, row: row.getBoundingClientRect().top };
+    }
+  }, ms);
+const settledOn = (page: Page) =>
+  page.waitForFunction(() => {
+    const lit = [...document.querySelectorAll('.sidebar .glide.shown')].at(-1);
+    const row = document.querySelector('.sidebar :is(.nav-item, .side-session).on');
+    return lit && row && Math.abs(lit.getBoundingClientRect().top - row.getBoundingClientRect().top) < 1;
+  });
+
+test("computer: the sidebar's highlight is part of the page's change, to another page and to a session", { skip, timeout: 60_000 }, async () => {
+  for (const to of ['#jobs', `#${await uidOf('alpha')}`]) {
+    const { ctx, page } = await slowed();
+    await page.evaluate((h) => void (location.hash = h), to);
+    const seen = await moving(page);
+    assert.ok(seen.some((s) => s.startsWith('glide ')), `the highlight moves: ${seen}`);
+    assert.deepEqual(seen.filter((s) => Number(s.split(' ').at(-1)) > GO_MS), [], 'and nothing beside it takes longer');
+    await ctx.close();
+  }
+});
+
+test('computer: another page picked while the highlight slides: it goes on from where it is', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, rate } = await slowed();
+  await page.evaluate(() => void (location.hash = '#jobs'));
+  await moving(page);
+  const before = await heldAt(page, 20);
+  assert.ok(before.row - before.lit > 10, `still on its way: ${JSON.stringify(before)}`);
+  await page.evaluate(() => void (location.hash = '#review'));
+  await page.waitForFunction(() => document.querySelector('.sidebar .nav-item.on')?.textContent?.includes('Review'));
+  const after = await heldAt(page, 0);
+  assert.ok(Math.abs(after.lit - before.lit) < 2, `it leapt from ${before.lit} to ${after.lit}`);
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
+  await rate(1);
+  await settledOn(page);
+  await ctx.close();
+});
+
+test('computer: a list that moves under the highlight takes it along, beside its row', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, rate } = await slowed();
+  await rate(1);
+  await page.evaluate((h) => void (location.hash = h), `#${await uidOf('alpha')}`);
+  await settledOn(page);
+  // The order's standing still (new shells are still changing places), and every row is there.
+  await page.waitForFunction(() => {
+    const w = window as unknown as { stood?: { at: number; as: string } };
+    const names = [...document.querySelectorAll('.sidebar .side-session')].map((e) => e.textContent!.replace(/\d+\w$/, ''));
+    const as = names.join('|');
+    if (w.stood?.as !== as) w.stood = { at: performance.now(), as };
+    return /alpha/.test(as) && /bravo/.test(as) && performance.now() - w.stood.at > 1000;
+  });
+  // What moves the row that's on, wherever it stands: under bravo, it goes to the top itself; over it, bravo goes over it.
+  const names = await page.locator('.sidebar .side-session').allTextContents();
+  const uid = await uidOf(names.findIndex((n) => n.includes('alpha')) > names.findIndex((n) => n.includes('bravo')) ? 'alpha' : 'bravo');
+  await rate(0.01);
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/pin`, { body: { pinned: true } })).status, 200);
+  const seen = await moving(page);
+  assert.ok(seen.includes('glide transform 200'), `the list's time, not the page's: ${seen}`);
+  const half = await heldAt(page, 45);
+  assert.ok(Math.abs(half.lit - half.row) < 8, `beside its row on the way: ${JSON.stringify(half)}`);
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
+  await rate(1);
+  await settledOn(page);
   await ctx.close();
 });
 

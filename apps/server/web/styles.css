@@ -11488,11 +11488,11 @@ select:not([multiple]) {
   pointer-events: none;
   opacity: 0;
   transition:
-    transform var(--dur-2) var(--ease),
-    width var(--dur-2) var(--ease),
-    height var(--dur-2) var(--ease),
+    transform var(--dur-glide, var(--dur-2)) var(--ease),
+    width var(--dur-glide, var(--dur-2)) var(--ease),
+    height var(--dur-glide, var(--dur-2)) var(--ease),
     filter var(--dur-1),
-    opacity var(--dur-1);
+    opacity var(--dur-seen, var(--dur-1));
 }
 
 .glide.shown {
@@ -11500,7 +11500,16 @@ select:not([multiple]) {
 }
 
 .glide.placing {
-  transition: opacity var(--dur-1);
+  transition: opacity var(--dur-seen, var(--dur-1));
+}
+
+/* In the sidebar it's part of the page's change, and takes no longer: to another row, or out of one list and into the next. */
+.sidebar .glide {
+  --dur-seen: min(var(--dur-1), var(--dur-go));
+}
+
+.sidebar .glide.going {
+  --dur-glide: var(--dur-go);
 }
 
 .glide.still {
@@ -11544,6 +11553,11 @@ select:not([multiple]) {
 .glides > button,
 .glides .side-session {
   transition: color var(--dur-2) var(--ease);
+}
+
+.sidebar .glides > button,
+.sidebar .glides .side-session {
+  transition-duration: var(--dur-go);
 }
 
 /* The site theme's active row: a pink wash, and the brand bar for the session on screen. */
