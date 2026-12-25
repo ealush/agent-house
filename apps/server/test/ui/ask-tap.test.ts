@@ -323,8 +323,10 @@ for (const asks of ['rows', 'questions'])
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
     await page.waitForTimeout(900);
-    /** How high a finger finds it, up and down from its middle. */
-    const high = (one: Locator) => one.evaluate((el) => {
+    /** How high a finger finds it, up and down from its middle, once nothing moves: a banner of another session's coming in lies over its edge for a few frames. */
+    const high = (one: Locator) => one.evaluate(async (el) => {
+      const moving = () => document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
+      while (moving().length) await Promise.allSettled(moving().map((a) => a.finished));
       const r = el.getBoundingClientRect();
       const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
       const mine = (at: number) => el.contains(document.elementFromPoint(x, at));
