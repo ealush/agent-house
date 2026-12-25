@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { causeOf, Interruptions, INTERRUPTED, lastStep, noteFor, stepOf, type Interrupted, type InterruptionDeps } from './interruptions.ts';
 import { unwrapMessage } from './envelope.ts';
+import { REVIVES } from './revive.ts';
 import type { QueueItem } from './queue.ts';
 import type { SessionRecord } from './registry.ts';
 
@@ -312,4 +313,20 @@ test("brought back by ah and its agent didn't start: interrupted again as it was
   b.records.set('a', rec('a', { lifecycle: 'ended', status: 'ended' }));
   x.notStarted('a', was, "its agent didn't start");
   assert.deepEqual(x.list().map((s) => [s.uid, s.incident, s.midTurn, s.failed?.error]), [['a', 'tmux_server-5', true, "its agent didn't start"]]);
+});
+
+test('one ah stopped itself for a move that was cut off is yours to restore: told once, never as ended by you, never brought back by ah', () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  x.tick();
+  b.records.set('a', rec('a', { lifecycle: 'ended', status: 'ended', meta: { 'ah.endedBy': 'you' } }));
+  b.records.set('runs', rec('runs'));
+  for (const id of ['a', 'a', 'runs', 'nobody']) x.cutOff(id, 1000);
+  x.tick();
+  const [i, ...more] = x.list();
+  assert.deepEqual([i.uid, i.cause, i.midTurn, i.lastSeenAt, more.length], ['a', 'window', false, 1000, 0]);
+  assert.ok(Date.now() / 1000 - i.at < 60, 'from when it’s told: it’s kept as long as any other');
+  assert.equal(b.records.get('a')!.meta['ah.endedBy'], undefined);
+  assert.equal(b.alerts.length, 1);
+  assert.equal(REVIVES.has(i.cause), false);
 });

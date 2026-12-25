@@ -7,7 +7,7 @@ import { get } from 'node:http';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { http, until } from './helpers.ts';
+import { http, sleep, until } from './helpers.ts';
 import { say, transcriptFile } from './fake-agents.ts';
 import { identityOf, startHouse, state, windowOf, type House } from './hosts-bed.ts';
 
@@ -298,6 +298,132 @@ test('cut off while it’s put there, it’s gone again and can move later; a me
     assert.deepEqual([again.status, again.json().outcome], [200, 'delivered'], again.body);
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal((await feedOf(house, s.uid)).split('Got: Only once please').length, 2);
+  } finally {
+    await house.close();
+  }
+});
+
+/** The hub's own row of a session. */
+function row(house: House, uid: string) {
+  const db = new DatabaseSync(join(house.hub.dir, 'state', 'ah', 'ah.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  const r = db.prepare('SELECT lifecycle, metaJson FROM Session WHERE uid = ?').get(uid) as { lifecycle: string; metaJson: string };
+  return { db, lifecycle: r.lifecycle, meta: JSON.parse(r.metaJson) };
+}
+
+/** Its move, up to where it has been stopped and hasn't gone anywhere yet: the other machine hears each thing two seconds late. */
+async function stoppedFor(house: House, uid: string, to: Record<string, unknown>) {
+  await until(async () => ['idle', 'attention'].includes((await windowOf(house.hub, uid))?.status), 25_000, 'at rest');
+  house.wire.late(2000);
+  void move(house, uid, { ...to, acceptWarnings: true }).catch(() => {});
+  await until(() => { const r = row(house, uid); r.db.close(); return r.lifecycle === 'ended' && r.meta['ah.halted']; }, 40_000, 'stopped for it');
+}
+
+test('ah stopped while a session is on its way: started again where it was, or its person is asked when that was long ago', async () => {
+  const house = await startHouse();
+  try {
+    const { farId } = house;
+    const s = await begin(house);
+    await say(house.hub, s.uid, 'Still here');
+    const to = { hostId: farId, cwd: house.farProject };
+    const cut = async (age: number) => {
+      await stoppedFor(house, s.uid, to);
+      house.hub.proc.kill('SIGKILL');
+      await until(() => house.hub.proc.exitCode !== null || house.hub.proc.signalCode !== null, 5000, 'gone');
+      const r = row(house, s.uid);
+      r.db.prepare('UPDATE Session SET metaJson = ? WHERE uid = ?').run(JSON.stringify({ ...r.meta, 'ah.halted': { at: r.meta['ah.halted'].at - age } }), s.uid);
+      r.db.close();
+      house.wire.late(0);
+      await house.restartHub();
+    };
+    await cut(0);
+    const back = await until(async () => { const w = await windowOf(house.hub, s.uid); return w?.harnessId === s.harnessId && !w.host && w; }, 25_000, 'runs again');
+    assert.equal(back.cwd, s.cwd);
+    assert.equal(row(house, s.uid).meta['ah.halted'], undefined);
+
+    await cut(3 * 86_400);
+    const list = async () => (await http(house.hub, 'GET', '/api/interruptions')).json().interruptions;
+    const said = await until(async () => (await list())[0], 25_000, 'its person is told');
+    assert.deepEqual([said.uid, said.midTurn, (await list()).length], [s.uid, false, 1]);
+    await sleep(3000);
+    assert.equal(await windowOf(house.hub, s.uid), undefined, 'and it isn’t started unasked');
+    const r = await http(house.hub, 'POST', '/api/interruptions/restore', { body: { uids: [s.uid] } });
+    assert.equal(r.status, 200, r.body);
+    await until(async () => (await windowOf(house.hub, s.uid))?.harnessId === s.harnessId, 20_000, 'restored');
+    assert.equal((await list()).length, 0);
+  } finally {
+    await house.close();
+  }
+});
+
+test('its own machine goes away while it’s on its way here: started when that’s back, unless its person deleted it', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'Going there first');
+    const there = await move(house, s.uid, { hostId: farId, cwd: house.farProject, acceptWarnings: true });
+    assert.equal(there.status, 200, there.body);
+    const up = () => until(async () => { const w = await windowOf(hub, s.uid); return w?.host?.id === farId && w.harnessId === s.harnessId && w; }, 25_000, 'runs there');
+    await up();
+    const runs = () => { try { return house.far.tmux('list-windows', '-a', '-F', '#{window_name}').trim().split('\n').filter(Boolean).length; } catch { return 0; } };
+    const were = runs();
+    const lose = async () => {
+      const home = { hostId: await hubId(house), cwd: house.project };
+      await stoppedFor(house, s.uid, home);
+      house.far.proc.kill('SIGKILL');
+      house.wire.late(0);
+      await until(async () => !(await state(hub)).executionHosts.find((h: any) => h.id === farId).online, 25_000, 'away');
+    };
+    await lose();
+    await house.restartFar();
+    await up();
+    assert.equal(runs(), were, 'once');
+
+    await lose();
+    await until(async () => (await http(hub, 'DELETE', `/api/sessions/${s.uid}`)).status === 200, 25_000, 'deleted');
+    await house.restartFar();
+    await until(async () => (await state(hub)).executionHosts.find((h: any) => h.id === farId).online, 25_000, 'back');
+    await sleep(4000);
+    assert.equal(await windowOf(hub, s.uid), undefined);
+    assert.equal(runs(), were - 1, 'nothing starts what its person deleted');
+  } finally {
+    await house.close();
+  }
+});
+
+test('what its person did with it meanwhile settles it: continued, forked or its Space removed, it isn’t started; left alone, it is', async () => {
+  const house = await startHouse();
+  try {
+    const { hub } = house;
+    await http(hub, 'POST', '/api/spaces', { body: { name: 'Alpha' } });
+    const [continued, forked, removed, alone] = await Promise.all([{}, {}, { space: 'Alpha' }, {}].map((o, i) => begin(house, { label: `s${i}`, ...o })));
+    const all = [continued, forked, removed, alone];
+    for (const s of all) await say(hub, s.uid, `Said to ${s.label}`);
+    const at = Math.floor(Date.now() / 1000);
+    for (const s of all) assert.equal((await http(hub, 'DELETE', `/api/windows/${encodeURIComponent(s.id)}`)).status, 200);
+    await until(async () => { const { windows } = await state(hub); return !windows.some((w: any) => all.some((s) => s.uid === w.uid)); }, 20_000, 'ended');
+    const cont = await http(hub, 'POST', `/api/portable/conversations/${continued.uid}/continue`, { body: { to: 'codex' } });
+    assert.ok(cont.status < 300, cont.body);
+    const fork = await http(hub, 'POST', `/api/sessions/${forked.uid}/fork`, { body: {} });
+    assert.equal(fork.status, 201, fork.body);
+    const space = await http(hub, 'POST', '/api/spaces/remove', { body: { name: 'Alpha' } });
+    assert.equal(space.status, 200, space.body);
+    await until(async () => (await state(hub)).windows.some((w: any) => w.continued?.fromUid === continued.uid), 25_000, 'continued');
+    await hub.stop();
+    for (const s of all) {
+      const r = row(house, s.uid);
+      r.db.prepare('UPDATE Session SET metaJson = ? WHERE uid = ?').run(JSON.stringify({ ...r.meta, 'ah.halted': { at } }), s.uid);
+      r.db.close();
+    }
+    await house.restartHub();
+    await until(async () => (await windowOf(house.hub, alone.uid))?.harnessId === alone.harnessId, 25_000, 'left alone: runs again');
+    await sleep(3000);
+    for (const s of [continued, forked, removed]) {
+      assert.equal(await windowOf(house.hub, s.uid), undefined, `${s.label} stays ended`);
+      assert.equal(row(house, s.uid).meta['ah.halted'], undefined);
+    }
+    assert.equal((await http(house.hub, 'GET', '/api/interruptions')).json().interruptions.length, 0);
   } finally {
     await house.close();
   }

@@ -61,7 +61,8 @@ import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
 import { ReviewService, readTextFile, type SessionLite, type Transcript } from './review/service.ts';
 import { reviewApi } from './review/api.ts';
-import { conversationKey } from './registry.ts';
+import { conversationKey, forkMetaOf } from './registry.ts';
+import { continuedOf } from './continued.ts';
 import { PortableService } from './portable/service.ts';
 import { PortableStore } from './portable/store.ts';
 import { portableApi } from './portable/api.ts';
@@ -90,7 +91,7 @@ import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
 import { Places } from './hosts/places.ts';
 import type { Past } from './hosts/protocol.ts';
-import { Moves, mustRest, type End } from './hosts/move.ts';
+import { HALTED, Moves, mustRest, type End } from './hosts/move.ts';
 import { farEnd, localEnd } from './hosts/moveEnds.ts';
 import { decision } from './hosts/decision.ts';
 import { Elsewhere } from './hosts/elsewhere.ts';
@@ -979,7 +980,7 @@ const moveEnd = localEnd(hostTitle(), migrations, async (id) => {
   if (!kept) throw new HttpError(409, 'that session already runs there', 'conflict');
   // The hub takes this answer as kept: it gives the session to this machine on it.
   await core.registry.written(row.destUid!);
-}, async (uid) => mustRest((await core.tick()).windows.find((w) => w.uid === uid), core.queue(uid).length, core.typing(uid)));
+}, async (uid) => mustRest((await core.tick()).windows.find((w) => w.uid === uid), core.queue(uid).length, core.typing(uid)), async (uid, at) => interruptions.cutOff(uid, at));
 /** A joined host lets go of its own record too: it holds only what runs there. */
 const hubEnd: End = {
   ...moveEnd,
@@ -1036,6 +1037,12 @@ const moves = new Moves({
     if (!core.registry.isLocal(rec)) return (await elsewhere.ask(uid, 'resume')) as { id?: string };
     return { id: (await core.resume(uid, { inPlace: true, moved: true })).windowId };
   },
+  taken: (uid, at) =>
+    spaces.removedWith(uid, at) ||
+    core.registry.everywhere().some((r) => {
+      const [c, f] = [continuedOf(r), forkMetaOf(r)];
+      return (c?.fromUid === uid && c.at >= at) || (f?.parentUid === uid && f.forkedAt >= at);
+    }),
   place: async (uid, hostId, cwd, m, meta) => {
     const space = core.spaceOf(uid);
     const h = hosts.get(hostId)!;
@@ -1046,7 +1053,7 @@ const moves = new Moves({
   folder: async (cwd, from, hostId) => (await places.of(shortPath(expandHome(cwd)), from, (id) => id === hostId)).folders[hostId] ?? null,
   setMeta: (uid, k, v) => core.registry.setMeta(uid, k, v),
   written: (uid) => core.registry.written(uid),
-  leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving'] || !!r.meta['ah.moving']),
+  leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving'] || !!r.meta['ah.moving'] || !!r.meta[HALTED]),
   freshId: () => `mg-${randomBytes(4).toString('hex')}`,
 });
 core.moving = (uid) => moves.moving(uid);
@@ -1707,7 +1714,8 @@ await portable.recover().then(
 void migrations.recover().then((n) => n && console.log(`migrations: ${n} resumed`)).catch((err) => console.error('migration recovery failed:', err));
 void migrations.sweep().catch(() => {});
 // A move this ah was stopped right after: its copy here is still to be put away.
-void moves.settle(core.registry.hostId!).catch((err) => console.error('hosts: what moved off this one:', err));
+// Once it's known what runs here: one that was stopped for a move is started again.
+void core.tick().then(() => moves.settle(core.registry.hostId!)).catch((err) => console.error('hosts: what moved off this one:', err));
 core.start();
 checkouts.start();
 review.start();

@@ -719,6 +719,11 @@ export class SpacesService {
     return { file: saved, index };
   }
 
+  /** Whether the Space that held this session or conversation was removed since `at` (seconds). */
+  removedWith(ref: string, at: number): boolean {
+    return this.removed.some((r) => r.removedAt >= at && r.refs.includes(ref));
+  }
+
   async remove(nameIn: unknown): Promise<RemovedView> {
     if (typeof nameIn !== 'string' || !nameIn || nameIn.length > 200) throw new SpaceError(404, 'space_not_found', 'no Space by that name');
     const s = await this.find(nameIn);

@@ -289,6 +289,10 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   It's asked about the one copy, by the move that brought it, so one that came back since stays.
 - Where it's going is written down before anything is sent. A move cut off by the machine, the
   connection or the hub leaves a copy nothing uses: it's taken back when that host is there again.
+- That it was running and is being stopped for the move is written down first. When ah was stopped in
+  between, or the machine it runs on went away, it's started again there once that's back, within an
+  hour. Later it isn't started unasked: it's listed as interrupted, for you to restore. Resumed,
+  moved, continued, forked or deleted meanwhile, or its Space removed: neither.
 - Not brought along: a running terminal's screen, the agent's own child processes, files attached
   before (their text references stay), snapshots and the session's environment variables.
 
