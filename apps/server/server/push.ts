@@ -46,7 +46,6 @@ export class Push {
   /** Each alerting session's title, as its alert named it. */
   private titles = new Map<string, string>();
   /** When each waiting session first entered `waiting` (epoch seconds), for fail-open escalation. */
-  private waitingSince = new Map<string, number>();
   /** Waiting sessions whose direct user alert was muted for their supervisor: fail open if unhandled. */
   private mutedWaiting = new Set<string>();
   /** Per session, the held queue it alerted about (its oldest message's time): one alert each time one sticks. */
@@ -115,21 +114,19 @@ export class Push {
   observe(windows: WindowView[], name: (agent: string) => string = (a) => a, maxWait = 0) {
     const now = Date.now() / 1000;
     const present = new Set<string>(windows.map((w) => w.uid));
-    // Track when each waiting session began waiting (used for muted fail-open escalation).
+    // When each waiting session's request came (for a muted one's escalation): the window's own
+    // word, by this machine's clock.
+    const waitingSince = new Map<string, number>();
     for (const w of windows) {
-      if (w.status === 'waiting') {
-        if (!this.waitingSince.has(w.uid)) this.waitingSince.set(w.uid, now);
-      } else {
-        this.waitingSince.delete(w.uid);
-        this.mutedWaiting.delete(w.uid);
-      }
+      if (w.status === 'waiting') waitingSince.set(w.uid, this.here(`${w.uid}:waiting`, w, w.waitingSince, now));
+      else this.mutedWaiting.delete(w.uid);
     }
     // The app icon's badge (sw.js): how many unmuted sessions need you as of this alert.
     const waiting = String(
       windows.filter(
         (w) =>
           w.status === 'waiting' &&
-          !shouldMuteAlert({ supervision: w.supervision, event: 'waiting', liveUids: present, waitingSince: this.waitingSince.get(w.uid), now }),
+          !shouldMuteAlert({ supervision: w.supervision, event: 'waiting', liveUids: present, waitingSince: waitingSince.get(w.uid), now }),
       ).length,
     );
     // Turns that ended and stayed ended: not every pause between two bursts of work.
@@ -151,7 +148,7 @@ export class Push {
       } else if (w.status === 'waiting' && this.mutedWaiting.has(w.uid)) {
         // Fail-open check: a previously muted waiting session whose supervisor went away or
         // timed out now escalates directly to the user.
-        if (!shouldMuteAlert({ supervision: w.supervision, event: 'waiting', liveUids: present, waitingSince: this.waitingSince.get(w.uid), now })) {
+        if (!shouldMuteAlert({ supervision: w.supervision, event: 'waiting', liveUids: present, waitingSince: waitingSince.get(w.uid), now })) {
           this.mutedWaiting.delete(w.uid);
           event = 'waiting';
           escalated = true;
@@ -160,7 +157,7 @@ export class Push {
       // Its own spacing (Finishes) keeps "finished" apart; this cooldown is for "needs you".
       if (!event && finished.has(w.uid)) event = 'done';
       if (!event || (event === 'waiting' && !escalated && now - (this.lastSent.get(w.uid) ?? 0) < COOLDOWN_S)) continue;
-      if (shouldMuteAlert({ supervision: w.supervision, event, liveUids: present, waitingSince: this.waitingSince.get(w.uid), now })) {
+      if (shouldMuteAlert({ supervision: w.supervision, event, liveUids: present, waitingSince: waitingSince.get(w.uid), now })) {
         if (event === 'waiting') this.mutedWaiting.add(w.uid);
         continue;
       }
@@ -186,19 +183,14 @@ export class Push {
       if (present.has(uid)) continue;
       this.alerted.delete(uid);
       this.last.delete(uid);
-      this.waitingSince.delete(uid);
       this.mutedWaiting.delete(uid);
       this.resolveNative(uid, Number(waiting));
       this.resolveWeb(uid, 'ended', waiting);
     }
     for (const uid of this.titles.keys()) if (!present.has(uid)) this.titles.delete(uid);
-    for (const uid of [...this.waitingSince.keys()]) {
-      if (!present.has(uid)) {
-        this.waitingSince.delete(uid);
-        this.mutedWaiting.delete(uid);
-      }
-    }
+    for (const uid of this.mutedWaiting) if (!present.has(uid)) this.mutedWaiting.delete(uid);
     this.stuckQueues(windows, now, maxWait);
+    for (const [key, seen] of this.seenHere) if (seen.pass !== now) this.seenHere.delete(key);
     this.primed = true;
     // Native badges also follow changes that alert nobody (answered on another device).
     this.apns?.badge(Number(waiting));
@@ -207,14 +199,18 @@ export class Push {
     this.apns?.follow(windows, askLine);
   }
 
-  private heldSeen = new Map<string, { since: number; at: number }>();
+  private seenHere = new Map<string, { since: number | undefined; at: number; pass: number }>();
 
-  /** When a queue that says it's held since then, by its own host's clock, was first seen so here. */
-  private heldHere(uid: string, since: number, now: number): number {
-    const seen = this.heldSeen.get(uid);
-    if (seen?.since === since) return seen.at;
-    this.heldSeen.set(uid, { since, at: now });
-    return now;
+  /**
+   * `since` as the window says it, by this machine's clock. Another host's may be minutes off, and
+   * an older one doesn't say when a request came: theirs count from when this one first saw them.
+   */
+  private here(key: string, w: WindowView, since: number | undefined, now: number): number {
+    if (!w.host && since !== undefined) return since;
+    const seen = this.seenHere.get(key);
+    const at = seen && seen.since === since ? seen.at : now;
+    this.seenHere.set(key, { since, at, pass: now });
+    return at;
   }
 
   /**
@@ -229,11 +225,9 @@ export class Push {
       const held = w.queueHeld;
       if (!held || !maxWait || held.reason === 'prompt' || held.reason === 'gate') {
         this.queueAlerted.delete(w.uid);
-        this.heldSeen.delete(w.uid);
         continue;
       }
-      // By this machine's clock: another host's may be minutes off.
-      const since = w.host ? this.heldHere(w.uid, held.since, now) : held.since;
+      const since = this.here(`${w.uid}:queue`, w, held.since, now);
       if (now - since < (held.reason === 'working' || held.reason === 'covered' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
       this.queueAlerted.set(w.uid, held.since);
       // Learnt, not told, on the first pass: restarting ah must not replay alerts.
@@ -248,7 +242,6 @@ export class Push {
       });
     }
     for (const uid of this.queueAlerted.keys()) if (!windows.some((w) => w.uid === uid)) this.queueAlerted.delete(uid);
-    for (const uid of this.heldSeen.keys()) if (!windows.some((w) => w.uid === uid)) this.heldSeen.delete(uid);
   }
 
   /** A needs-you alert that isn't a session's status (stack review, forwarded prompt): goes where "needs you" goes. */

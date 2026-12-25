@@ -228,6 +228,34 @@ test('supervised worker alerts are muted while supervisor is live and fail open 
   }
 });
 
+test('a muted request counts from when it came, as its window says; another host\'s from when it was seen here', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  try {
+    const now = 1_700_000_000;
+    for (const [host, tells] of [[undefined, 1], [{ id: 'h', name: 'Attic', online: true, lastSeenAt: null }, 0]] as const) {
+      t.mock.timers.setTime(now * 1000);
+      const push = fresh();
+      const sent: string[] = [];
+      (push as any).send = (_: string, p: { title: string }) => sent.push(p.title);
+      const cos = win('cos-1', 'idle');
+      const worker = { ...win('w-1', 'busy'), ...(host ? { host } : {}), supervision: { role: 'worker', managedBy: 'cos-1', escalateAfterSeconds: 60 } } as any;
+      push.observe([cos, worker]);
+      // Asked 70 s ago, by the clock of the machine it runs on: another machine's may be off.
+      const asks = { ...worker, status: 'waiting', waitingSince: now - 70 };
+      push.observe([cos, asks]);
+      assert.equal(sent.length, tells);
+      t.mock.timers.setTime((now + 59) * 1000);
+      push.observe([cos, asks]);
+      assert.equal(sent.length, tells);
+      t.mock.timers.setTime((now + 61) * 1000);
+      push.observe([cos, asks]);
+      assert.deepEqual(sent, ['w-1 needs you']);
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
 const SUB = (n: number) => ({ endpoint: `https://push.example/${n}`, keys: { p256dh: 'p', auth: 'a' } });
 
 /** What Web Push carried to each browser, as sw.js reads it. */

@@ -57,7 +57,7 @@ function byTime(windows: Win[], order: Exclude<SessionOrder, 'manual'>): Win[] {
 /**
  * Row order inside one block. A pin stays at the top of its block. Everything else follows the
  * order asked for: by the latest message (the default), by your latest message, or manually: a
- * drag key, with never-arranged rows in opening order. Status alone never moves a row.
+ * drag key, with never-arranged rows in opening order. A request to you counts as a message.
  */
 export function sortWindows(windows: Win[], order: SessionOrder = 'manual'): Win[] {
   const band = (ws: Win[]) => (order === 'manual' ? arrange(ws) : byTime(ws, order));
@@ -65,12 +65,14 @@ export function sortWindows(windows: Win[], order: SessionOrder = 'manual'): Win
 }
 
 /**
- * When a session last did something, in epoch seconds: its conversation's last message
- * once that has been read, else its terminal's last output. Tmux's output time also ticks
+ * When a session last did something, in epoch seconds. Waiting for you: when it asked, so its
+ * age is how long you've kept it waiting. Else its conversation's last message once that has
+ * been read, or its terminal's last output. Tmux's output time also ticks
  * when an agent's screen merely redraws (a resize, a reattach), which gives every agent
  * the same time at once; a working one is drawing its work, so that time is its own.
  */
-export function lastActive(w: Pick<Win, 'activity' | 'status' | 'reply'>): number {
+export function lastActive(w: Pick<Win, 'activity' | 'status' | 'reply' | 'waitingSince'>): number {
+  if (w.status === 'waiting' && w.waitingSince) return w.waitingSince;
   if (w.status === 'busy' || !w.reply?.at) return w.activity;
   return w.reply.at / 1000;
 }

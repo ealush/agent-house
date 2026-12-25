@@ -104,6 +104,7 @@ const FIELDS: { [K in keyof Required<WindowView>]: Check } = {
   scm: orNull(shape({ dirty: count }, { pull: orNull(shape({ number: count, url: web, state: oneOf('open', 'draft', 'merged', 'closed') }, { checks: orNull(oneOf('pass', 'fail', 'pending')) })) })),
   busySince: orNull(num),
   turnSince: orNull(num),
+  waitingSince: num,
   contentAt: num,
   host: HUBS,
   space: HUBS,
