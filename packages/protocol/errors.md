@@ -106,3 +106,6 @@ row in Version as `hosts[].update.code`:
 | `newer` | That host is already past the hub's commit on `main`: an update never goes back. |
 | `unsupported_on_host` | Its ah is from before House updates: `ah update` there once. |
 | `rolled_back`, `rollback_failed`, `interrupted` | Its new server didn't start and its watchdog went back (or couldn't, or was cut off); `reason` says why. |
+
+Trusted folders (`server/trusted.ts`): `404 not_trusted` (you haven't trusted that folder on this
+machine: refresh the list), `400 invalid_path` (not a whole path).

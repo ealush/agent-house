@@ -65,6 +65,17 @@ the checkbox on. A no doesn't. Plain Approve and Deny are never offered for a tr
 - Known from the start are the projects where this machine's sessions say an agent has worked. A
   shell's folder isn't, nor where an agent that asks never got as far as a conversation.
 - Each machine keeps its own: a session moved to another brings no trust with it.
+- **It's seen when it's used.** Each time ah gives that yes, for a project or for a Space's folder
+  (SPC-4), the session keeps when, for which folder and what you'd trusted, and its conversation has
+  one quiet line: "Agent House trusted this folder: you've trusted it before.", or for a Space's
+  "Agent House trusted the folder of the Space *Shop*: …". It's ah's own, not in
+  the agent's transcript, and no message, unread or notification. It stands before the first thing
+  the conversation has after it.
+- **It can be taken back**: Settings → Security → Trusted folders, or `ah trust forget <path>`. The
+  next time an agent asks there, it's yours; one that runs isn't touched. What an agent itself keeps
+  of a yes is its own: ah doesn't change it, so that agent may not ask again in the same folder. Each entry says since when and from
+  which signed-in device. `GET /api/trust` lists them, `DELETE /api/trust` `{ path, kind? }` takes one
+  back (404 `not_trusted`). No route or command adds one.
 
 ## SES-3 · New folder — shipped
 

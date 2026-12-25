@@ -90,9 +90,11 @@ export function projectsBefore(sessions: readonly SessionRecord[], asks: (agent:
 const SEEDED = 'trust.seeded';
 const now = () => Math.floor(Date.now() / 1000);
 
+export type KnownProject = { project: string; how: string; at: number; by: string | null };
+
 export class KnownProjects {
   private db: PrismaClient;
-  private known = new Set<string>();
+  private known = new Map<string, Omit<KnownProject, 'project'>>();
 
   constructor(db: PrismaClient) {
     this.db = db;
@@ -100,7 +102,7 @@ export class KnownProjects {
 
   /** Reads them at startup; the first time ever, `before` says which there are already. */
   async load(before: () => Set<string>): Promise<void> {
-    for (const r of await this.db.trustedProject.findMany()) this.known.add(r.project);
+    for (const { project, ...r } of await this.db.trustedProject.findMany()) this.known.set(project, r);
     if (await this.db.setting.findUnique({ where: { key: SEEDED } })) return;
     const fresh = [...before()].filter((p) => !this.known.has(p));
     const at = now();
@@ -108,7 +110,7 @@ export class KnownProjects {
       ...fresh.map((project) => this.db.trustedProject.create({ data: { project, how: 'before', at } })),
       this.db.setting.create({ data: { key: SEEDED, value: String(at) } }),
     ]);
-    for (const p of fresh) this.known.add(p);
+    for (const p of fresh) this.known.set(p, { how: 'before', at, by: null });
   }
 
   has(dir: string): boolean {
@@ -116,13 +118,30 @@ export class KnownProjects {
     return !!project && this.known.has(project);
   }
 
-  /** You said yes there. It holds from now on; one that can't be written down is asked again after a restart. */
-  add(dir: string): void {
+  list(): KnownProject[] {
+    return [...this.known].map(([project, r]) => ({ project, ...r }));
+  }
+
+  /** You said yes there, on the device `by`. It holds from now on; one that can't be written down is asked again after a restart. */
+  add(dir: string, by: string | null = null): void {
     const project = projectOfFolder(dir);
-    if (!project || this.known.has(project)) return;
-    this.known.add(project);
+    if (!project || this.known.get(project)?.how === 'yes') return;
+    const r = { how: 'yes', at: now(), by };
+    this.known.set(project, r);
     void this.db.trustedProject
-      .upsert({ where: { project }, create: { project, how: 'yes', at: now() }, update: {} })
+      .upsert({ where: { project }, create: { project, ...r }, update: r })
       .catch((err) => console.error('keeping a trusted project failed:', err));
+  }
+
+  /** Your yes taken back. Throws when that can't be written down, and it's still listed then, to be tried again. */
+  async forget(project: string): Promise<void> {
+    const was = this.known.get(project);
+    this.known.delete(project);
+    try {
+      await this.db.trustedProject.deleteMany({ where: { project } });
+    } catch (err) {
+      if (was && !this.known.has(project)) this.known.set(project, was);
+      throw err;
+    }
   }
 }

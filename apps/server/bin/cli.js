@@ -157,6 +157,8 @@ export const HELP = `usage: ah <command>
   auth password [--remove]                    set the optional master password
   auth token <name>                           token for another host to proxy this one
   auth status                                 passkeys, signed-in devices, recent activity
+  trust [--json]                              folders you've trusted for agents on this machine
+  trust forget <path> [--project|--space]     take that back: agents there ask you again
   peers trust <peer> <token>                  use a token issued by <peer> (on the hub)
   hosts [--json]                              this host and online/offline tailnet peers
   hosts house | pair | rename <host> <name> | drain|undrain|test|revoke <host>
@@ -2260,6 +2262,24 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return;
       }
       fail('usage: ah auth code | password [--remove] | token <name> | status');
+    }
+    case 'trust': {
+      const json = flag(args, '--json');
+      const only = flag(args, '--project') ? 'project' : flag(args, '--space') ? 'space' : undefined;
+      const sub = args.shift();
+      if (sub === 'forget') {
+        const path = args[0] || fail('usage: ah trust forget <path> [--project|--space]');
+        const { forgotten } = await call('DELETE', '/api/trust', { path: resolve(expandHome(path)), ...(only ? { kind: only } : {}) });
+        if (json) return console.log(JSON.stringify(forgotten, null, 2));
+        for (const t of forgotten) console.log(`${t.shortPath} (${t.kind}) isn't trusted any more: the next session there asks you`);
+        return;
+      }
+      if (sub) fail('usage: ah trust [--json] | trust forget <path> [--project|--space]\nA folder is trusted by your own yes when an agent asks, never from here.');
+      const { host, trusted } = await call('GET', '/api/trust');
+      if (json) return console.log(JSON.stringify(trusted, null, 2));
+      if (!trusted.length) return console.log(`nothing is trusted on ${host} yet: say yes when an agent asks, and it's listed here`);
+      for (const t of trusted) console.log(`${t.kind.padEnd(8)} ${t.shortPath}  ${t.how === 'before' ? 'agents had worked there, known since' : 'since'} ${new Date(t.at * 1000).toLocaleString()}${t.by ? ` on ${t.by}` : ''}`);
+      return;
     }
     case 'doctor': {
       const json = flag(args, '--json');

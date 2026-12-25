@@ -191,6 +191,12 @@ export class SpacesService {
     return this.d.fs.exists(join(this.d.root, folder)) && !this.d.isRepo(join(this.d.root, folder)) ? name : null;
   }
 
+  /** What the Space with this id is called now. */
+  nameOf(id: string): string | null {
+    for (const c of this.catalog.values()) if (c.id === id) return c.name;
+    return null;
+  }
+
   /** A Space's id and its own folder, for trust in it (server/knownSpaces.ts). Null for one that's removed or gone, or whose folder is a repository: a project. */
   ownFolder(name: string): { id: string; dir: string } | null {
     const entry = this.catalog.get(this.nameNow(name));

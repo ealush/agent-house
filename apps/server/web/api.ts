@@ -7,6 +7,7 @@ import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } fro
 import { clientLog, messageDetail } from './clientLog.ts';
 import { reachText } from './errors.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
+import type { TrustedView } from '../server/trusted.ts';
 import type { Dictated, VoiceChange, VoiceSettings, VoiceStyle } from './voice.ts';
 
 export type { CheckoutsOverview, CheckoutView, CheckoutsState, GcRunResult };
@@ -1014,6 +1015,9 @@ export function hostApi(base: string, machine = '') {
     removeWorktreesBulk: (paths: string[], force: string[]) => r<{ results: BulkRemoveResult[] }>('POST', on('/api/worktrees/remove-bulk'), { paths, force }),
     prompts: () => r<Array<{ text: string; at: number }>>('GET', '/api/prompts'),
     clearPrompts: () => r('DELETE', '/api/prompts'),
+    /** The folders you've trusted for agents on this machine (server/trusted.ts). */
+    trusted: () => r<{ host: string; trusted: TrustedView[] }>('GET', '/api/trust'),
+    forgetTrusted: (t: Pick<TrustedView, 'path' | 'kind'>) => r('DELETE', '/api/trust', { path: t.path, kind: t.kind }),
     /** Pasted/dropped files land in the host's upload folder. */
     /** `progress`: told how far along it is, 0–1. */
     upload: (file: File, progress?: (fraction: number) => void) => postFile(base + on(`/api/upload?name=${enc(file.name || 'paste.png')}`), file, progress),

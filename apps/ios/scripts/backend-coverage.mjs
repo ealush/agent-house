@@ -61,6 +61,8 @@ const PENDING = {
   'PUT /api/push/relay': 'Alerts through the relay while the app is closed: turned on in Settings, with the notification extension.',
   'POST /api/push/relay/test': 'Alerts through the relay while the app is closed: turned on in Settings, with the notification extension.',
   'DELETE /api/push/relay': 'Alerts through the relay while the app is closed: turned on in Settings, with the notification extension.',
+  'GET /api/trust': 'The folders you\'ve trusted: a list in Settings > Security.',
+  'DELETE /api/trust': 'The folders you\'ve trusted: a list in Settings > Security.',
   'GET /api/migrations': 'Move a session to another host.',
   'GET /api/migrations/(mg-[0-9a-f]{8})': 'Move a session to another host.',
   'POST /api/migrations/preview': 'Move a session to another host.',

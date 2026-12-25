@@ -179,6 +179,13 @@ export function byPerson(req: { headers: Record<string, string | string[] | unde
   return hub ? hub.person === true : caller?.kind === 'session';
 }
 
+/** That person's device, by its name in Settings → Security: what's kept of who said yes. Null when it's no person, or an older hub doesn't say which. */
+export function personDevice(req: { headers: Record<string, string | string[] | undefined> }, caller: Caller | null): string | null {
+  if (!byPerson(req, caller)) return null;
+  const hub = decision.getStore();
+  return hub ? (hub.device ?? null) : caller?.kind === 'session' ? caller.session.label : null;
+}
+
 /** Extracts the per-session launch secret from `X-AH-Session-Token` (when present). */
 export function actorToken(req: { headers: Record<string, string | string[] | undefined> }): string | null {
   const raw = req.headers['x-ah-session-token'];

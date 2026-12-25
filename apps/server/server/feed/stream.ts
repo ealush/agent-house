@@ -46,8 +46,30 @@ export function resumeFrom(feed: AnyFeed, harness: string, resume: Resume | null
   return since.length <= SNAPSHOT ? since : null;
 }
 
+/** A line of ah's own in the conversation, said at `at` (ms): nothing of it is in the agent's transcript. */
+export type Said = { at: number; text: string };
+
+/**
+ * `entries` with ah's own lines: each a notice in front of the first entry of the conversation
+ * (`feed`) written after it. In that entry rather than one of its own, since an entry's place is its
+ * line in the transcript, and every client that reads notices shows it there. One with nothing after
+ * it yet waits for that, and one from before the oldest entry still held isn't shown.
+ */
+export function withSaid(entries: Entry[], { entries: all, floor }: { entries: readonly Entry[]; floor: number }, said: readonly Said[]): Entry[] {
+  if (!said.length) return entries;
+  const before = new Map<number, Said[]>();
+  for (const s of said) {
+    const next = all.find((e) => e.at >= s.at);
+    if (next && !(floor > 0 && next === all[0])) before.set(next.seq, [...(before.get(next.seq) ?? []), s]);
+  }
+  return entries.map((e) => {
+    const lines = before.get(e.seq);
+    return lines ? { ...e, parts: [...lines.map((s) => ({ type: 'notice' as const, kind: 'info' as const, text: s.text })), ...e.parts] } : e;
+  });
+}
+
 /** Runs until `signal` aborts. `send` writes one message to the client. */
-export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => void, signal: AbortSignal, resume: Resume | null = null) {
+export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => void, signal: AbortSignal, resume: Resume | null = null, said: () => Said[] = () => []) {
   let feed: AnyFeed | null = null;
   let harness = '';
   let generation = -1;
@@ -82,7 +104,7 @@ export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => v
         const since = !shown ? resumeFrom(feed, harness, resume) : null;
         if (since) {
           // The viewer's copy carries on: the entries after it, not the newest page.
-          send({ type: 'snapshot', reason: 'resume', harness, entries: since, floor: feed.floor, head: feed.head, hasOlder: true });
+          send({ type: 'snapshot', reason: 'resume', harness, entries: withSaid(since, feed, said()), floor: feed.floor, head: feed.head, hasOlder: true });
           generation = feed.generation;
           head = feed.head;
           if (feed instanceof DocumentFeed) [revision, low] = [feed.revision, since[0]?.seq ?? resume!.after];
@@ -90,7 +112,7 @@ export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => v
         } else if (feed.generation !== generation || (feed instanceof DocumentFeed && feed.revision > revision && feed.changedSince(revision).some((e) => e.seq < low))) {
           const page = feed.page(Infinity, SNAPSHOT);
           const reason = !shown ? 'initial' : generation === -1 ? 'rotated' : 'truncated';
-          send({ type: 'snapshot', reason, harness, entries: page.entries, floor: feed.floor, head: feed.head, hasOlder: page.hasOlder });
+          send({ type: 'snapshot', reason, harness, entries: withSaid(page.entries, feed, said()), floor: feed.floor, head: feed.head, hasOlder: page.hasOlder });
           generation = feed.generation;
           head = feed.head;
           if (feed instanceof DocumentFeed) [revision, low] = [feed.revision, page.hasOlder ? page.entries[0].seq : 0];
@@ -98,13 +120,13 @@ export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => v
         } else if (feed instanceof DocumentFeed) {
           // What was added or rewritten since: a re-sent seq replaces the viewer's copy.
           if (feed.revision > revision) {
-            const entries = feed.changedSince(revision);
+            const entries = withSaid(feed.changedSince(revision), feed, said());
             revision = feed.revision;
             head = feed.head;
             if (entries.length) send({ type: 'append', entries, head });
           }
         } else if (feed.head > head) {
-          const entries = feed.after(head);
+          const entries = withSaid(feed.after(head), feed, said());
           head = feed.head;
           if (entries.length) send({ type: 'append', entries, head });
         }
@@ -116,11 +138,12 @@ export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => v
   }
 }
 
-export async function feedPage(resolve: Resolve, before: number, limit: number): Promise<FeedPage | null> {
+export async function feedPage(resolve: Resolve, before: number, limit: number, said: Said[] = []): Promise<FeedPage | null> {
   const open = await openFeed(resolve, false);
   if ('reason' in open) return null;
   await open.feed.update();
-  return open.feed.page(before, limit);
+  const page = open.feed.page(before, limit);
+  return { ...page, entries: withSaid(page.entries, open.feed, said) };
 }
 
 /** The GUI's rail of your messages needs all of them, not just the pages loaded so far. */

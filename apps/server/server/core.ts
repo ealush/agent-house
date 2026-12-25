@@ -71,7 +71,8 @@ import {
 import { fingerprint } from './env.ts';
 import { features } from './features.ts';
 import type { NoticesState } from './notices/store.ts';
-import type { KnownProjects } from './knownProjects.ts';
+import { projectOfFolder, type KnownProjects } from './knownProjects.ts';
+import { given, givenLine, noted, projectFolder, type Given } from './trusted.ts';
 import { addedFolder, ADDS_FOLDER } from './wholeQuestion.ts';
 import { isSpaceFolder, seenFolder, type KnownSpaces, type SeenFolder, type SpaceFolder } from './knownSpaces.ts';
 import type { NotesState } from './notes/store.ts';
@@ -208,7 +209,7 @@ export type CoreConnections = {
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
-  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true }) => Promise<SendResult>;
+  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
@@ -853,6 +854,26 @@ export class Core {
     return { adapter, harness, file: found?.file ?? null };
   }
 
+  /** ah's own lines in a session's conversation: each folder question it answered for you. */
+  saidIn(ref: string): Array<{ at: number; text: string }> {
+    return given(this.registry.get(this.registry.uidOf(ref) ?? ref)?.meta).map((g) => ({ at: g.at, text: givenLine(g) }));
+  }
+
+  /**
+   * Says a yes of yours for you (`send`), written down with the session first: what the agent writes
+   * on it then has the line in front of it, also for who is looking on. Not sent, it wasn't said.
+   */
+  private async sayYes(uid: string, g: Omit<Given, 'at'>, send: () => Promise<void>): Promise<void> {
+    const mine = { at: Date.now(), ...g };
+    this.registry.setMeta(uid, 'ah.trusted', noted(this.registry.get(uid)?.meta, mine));
+    try {
+      await send();
+    } catch (err) {
+      this.registry.setMeta(uid, 'ah.trusted', given(this.registry.get(uid)?.meta).filter((x) => x.at !== mine.at));
+      throw err;
+    }
+  }
+
   // ---------- launch / resume
 
   async launch(o: {
@@ -1476,7 +1497,7 @@ export class Core {
    * Delivers a prompt to a session wherever it is: typed in now if the agent is idle,
    * queued until its next idle moment if busy, and resumed first if it isn't running.
    */
-  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null; /** A person signed in said it (`choose`). */ person?: boolean } = {}): Promise<SendResult> {
+  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null; /** A person signed in said it, on `device` (`choose`). */ person?: boolean; device?: string | null } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
     const resolvedTarget = this.registry.uidOf(ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
@@ -1513,7 +1534,7 @@ export class Core {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, o.actorUid, undefined, o.person === true && !(o.said ?? o.from));
+      await this.choose(shown!.uid, row.key, o.actorUid, undefined, o.person === true && !(o.said ?? o.from), o.device);
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
     }
@@ -1788,10 +1809,10 @@ export class Core {
    * A message for a session on another host: who it's from is said here, where that's known, and
    * its host types it, queues it or answers the picker with it, as it would one of its own.
    */
-  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; person?: boolean }): Promise<SendResult> {
+  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; person?: boolean; device?: string | null }): Promise<SendResult> {
     const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.published()) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode, ...(o.person && !o.actorUid && !from ? { person: true } : {}) });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode, ...(o.person && !o.actorUid && !from ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : {}) });
     if (o.remember !== false && !from) this.remember(text);
     return out;
   }
@@ -2243,9 +2264,9 @@ export class Core {
    * don't ask again"). The key must be one the fresh screen still offers. `prompt` is the
    * `askId` the caller saw, as in `answer`: most prompts offer a "1", so the key alone can't
    * tell the request it was meant for from the one that replaced it. `person`: a person signed in
-   * said it (`byPerson`, http.ts). Not known to be one, a yes to a trust question isn't yours.
+   * said it (`byPerson`, http.ts), on `device`. Not known to be one, a yes to a trust question isn't yours.
    */
-  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false) {
+  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false, device: string | null = null) {
     this.assertControl(actorUid, uid, 'choose');
     const state = await this.tick();
     const w = state.windows.find((w) => w.uid === uid);
@@ -2284,8 +2305,8 @@ export class Core {
       if (trusting && person && !actorUid && folder && readsAsYes(found.label)) trusted = folder;
       return found;
     });
-    if (trusted) this.projects.add(trusted);
-    if (added) this.trustedSpaces.add(added);
+    if (trusted) this.projects.add(trusted, device);
+    if (added) this.trustedSpaces.add(added, device);
     // The agent records that it asked, not which row: what you picked stays in its
     // conversation (server/feed/picked.ts).
     const at = Date.now();
@@ -2385,9 +2406,10 @@ export class Core {
       void this.withInput(w.uid, async () => {
         const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
         const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
-        if (!picker?.options.some((o) => o.key === accept)) return;
+        const project = projectOfFolder(rec.cwd);
+        if (!picker?.options.some((o) => o.key === accept) || !project || !this.projects.has(rec.cwd)) return;
         this.registry.setMeta(w.uid, 'ah.launch.trust', 'used');
-        await this.pick(w.id, picker, accept, true);
+        await this.sayYes(w.uid, { kind: 'project', folder: rec.cwd, known: projectFolder(project) }, () => this.pick(w.id, picker, accept, true));
       })
         .catch((err) => console.error(`trusting the folder for ${w.id} failed:`, err))
         .finally(() => {
@@ -2435,7 +2457,7 @@ export class Core {
         if (!picker || !yes) return;
         this.registry.setMeta(w.uid, 'ah.launch.space', undefined);
         picked = true;
-        await this.pick(w.id, picker, yes.key, false);
+        await this.sayYes(w.uid, { kind: 'space', folder: space.dir, known: this.spaceOf(w.uid) ?? '' }, () => this.pick(w.id, picker, yes.key, false));
       })
         .catch((err) => console.error(`trusting the Space's folder for ${w.id} failed:`, err))
         .finally(() => {
