@@ -30,6 +30,8 @@ export type ToastOptions = {
   action?: { label: string; run: () => void };
   /** An Undo button with a countdown ring for as long as the toast stays. */
   undo?: () => void;
+  /** Moves the keyboard to Undo: for what a key just deleted, its own row and focus gone with it. */
+  focusUndo?: boolean;
   /** How long it stays (ms); by default four seconds, a failure ten. */
   ms?: number;
 };
@@ -69,7 +71,7 @@ export function toast(t: string | ToastOptions): number {
   if (same) items = items.filter((i) => i !== same);
   items = [...items.filter((i) => !i.leaving), item].slice(-MAX);
   emit();
-  announce(item.detail ? `${item.text}. ${item.detail}` : item.text, item.tone === 'error' ? 'assertive' : 'polite');
+  announce([item.text, item.detail, item.undo && 'You can undo it.'].filter(Boolean).join('. '), item.tone === 'error' ? 'assertive' : 'polite');
   return item.id;
 }
 
@@ -198,6 +200,10 @@ const GLYPH: Record<ToastTone, IconName | null> = { info: null, success: 'check'
 
 function ToastView({ t, paused }: { t: Item; paused: boolean }) {
   const el = useRef<HTMLDivElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (t.focusUndo) undo.current?.focus();
+  }, [t.focusUndo]);
   // Time left, counted only while it isn't paused.
   const left = useRef(t.ms);
   useEffect(() => {
@@ -272,7 +278,7 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
         {t.detail && <span className="toast-detail">{t.detail}</span>}
       </span>
       {t.undo && (
-        <Pressable className="toast-act toast-undo" haptic="tap" style={{ '--ms': `${t.ms}ms`, '--play': paused ? 'paused' : 'running' } as React.CSSProperties} onClick={run(t.undo)}>
+        <Pressable ref={undo} className="toast-act toast-undo" haptic="tap" style={{ '--ms': `${t.ms}ms`, '--play': paused ? 'paused' : 'running' } as React.CSSProperties} onClick={run(t.undo)}>
           Undo
         </Pressable>
       )}

@@ -130,6 +130,8 @@ export const FEATURES: Record<string, number> = {
   spaceChief: 1,
   /** /api/fleet/mailbox and /api/fleet/tasks: durable cross-session async mailbox and fleet task ledger. 2: live `fleet.revision` in SSE state and per-recipient broadcast acks. */
   fleet: 2,
+  /** POST /api/review/stacks/:id/findings/:finding/restore and POST /api/fleet/tasks/:id/restore: Undo for one just deleted, as it was and by the same id; 404 once it's no longer kept (ten minutes, or a restart). */
+  undoDelete: 1,
   /** Windows' `scm`: files uncommitted in the session's checkout, and its branch's pull request (open, draft, merged, closed) with its checks in one word (server/scm.ts). */
   sourceControl: 1,
   /** GET /api/system/version (the checkout's commit, branch, app releases) and POST /api/system/update: move the checkout to GitHub's main when it serves the client's `requires`, build, restart (server/update.ts). 2: the restart is watched, an update that doesn't come up is rolled back, and the version says how the last update went (`lastUpdate`). */

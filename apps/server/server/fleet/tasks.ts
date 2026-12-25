@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient, FleetTask as TaskRow } from '../../generated/prisma/client.ts';
 import { FleetError } from './mailbox.ts';
+import { Removed } from '../removed.ts';
 
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'in_review' | 'done' | 'cancelled';
 export const TASK_STATUSES: readonly TaskStatus[] = ['todo', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
@@ -102,6 +103,7 @@ function checkDepends(val: unknown): string[] {
 export class TaskStore {
   private db: PrismaClient;
   private onChange?: () => void;
+  private removed = new Removed<TaskRow>();
 
   constructor(db: PrismaClient, onChange?: () => void) {
     this.db = db;
@@ -163,7 +165,8 @@ export class TaskStore {
     if (filter.assignedUid) where.assignedUid = filter.assignedUid;
     if (filter.ownerUid) where.ownerUid = filter.ownerUid;
     if (filter.space) where.space = filter.space;
-    const rows = await this.db.fleetTask.findMany({ where, orderBy: [{ priority: 'asc' }, { updatedAt: 'desc' }], take: limit });
+    // By id within a second: one deleted and put back stands where it stood.
+    const rows = await this.db.fleetTask.findMany({ where, orderBy: [{ priority: 'asc' }, { updatedAt: 'desc' }, { id: 'asc' }], take: limit });
     return rows.map(view);
   }
 
@@ -223,7 +226,24 @@ export class TaskStore {
     const existing = await this.db.fleetTask.findUnique({ where: { id } });
     if (!existing) throw new FleetError(404, 'task_not_found', 'no such task');
     await this.db.fleetTask.delete({ where: { id } });
+    this.removed.keep(id, existing);
     this.onChange?.();
+  }
+
+  /** The task deleted as `id`, while an Undo can still have it back. */
+  justRemoved(id: string): TaskView {
+    const row = this.removed.peek(id);
+    if (!row) throw new FleetError(404, 'task_not_found', 'it was deleted too long ago to put back');
+    return view(row);
+  }
+
+  /** Undo: the task as it was, by its own id. */
+  async restore(id: string): Promise<TaskView> {
+    this.justRemoved(id);
+    const row = await this.removed.back(id, (was) => this.db.fleetTask.create({ data: was }));
+    if (!row) throw new FleetError(404, 'task_not_found', 'it was put back already');
+    this.onChange?.();
+    return view(row);
   }
 
   /** A renamed Space's tasks stay its own. */

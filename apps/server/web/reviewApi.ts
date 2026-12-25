@@ -292,6 +292,8 @@ export function reviewApi(base = '') {
       r<Finding>('POST', `${s(id)}/findings`, body),
     updateFinding: (id: string, fid: number, patch: { state?: string; severity?: string; title?: string; body?: string; ownerPr?: number; note?: string | null }) => r<Finding>('PATCH', `${s(id)}/findings/${fid}`, patch),
     deleteFinding: (id: string, fid: number) => r<{ ok: true }>('DELETE', `${s(id)}/findings/${fid}`),
+    /** Undo for it: the same finding, by its number. */
+    restoreFinding: (id: string, fid: number) => r<Finding>('POST', `${s(id)}/findings/${fid}/restore`),
     resolveThread: (id: string, fid: number, body: string) => r<Finding>('POST', `${s(id)}/findings/${fid}/resolve`, { body }),
     addDecision: (id: string, text: string, fromPr: number | null) => r<Stack>('POST', `${s(id)}/decisions`, { text, fromPr }),
     removeDecision: (id: string, did: number) => r<Stack>('DELETE', `${s(id)}/decisions/${did}`),

@@ -4,6 +4,7 @@
 // (sessions, sending, notifications) comes in as narrow callbacks from main.ts.
 import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
+import { Removed } from '../removed.ts';
 import type { PrismaClient, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '../../generated/prisma/client.ts';
 import { mainRepo } from '../git.ts';
 import { expandHome } from '../config.ts';
@@ -436,6 +437,7 @@ export class ReviewService {
   private claims = new Map<string, Promise<unknown>>();
   private syncs = new Map<string, Promise<void>>();
   private jobs = new Set<string>();
+  private removedFindings = new Removed<ReviewFinding>();
   private bodies = new Map<string, string>();
   /** GitHub's context of a layer per head, for a minute: a page opening and the app's refresh share one read. */
   private contexts = new Map<string, { at: number; ctx: PrContext }>();
@@ -1744,7 +1746,21 @@ export class ReviewService {
     const f = await this.db.reviewFinding.findFirst({ where: { id: fid, stackId: id } });
     if (!f) throw new ReviewError(404, 'finding not found');
     await this.db.reviewFinding.delete({ where: { id: fid } });
+    this.removedFindings.keep(`${id}/${fid}`, f);
     await this.refreshState();
+  }
+
+  /** Undo: the finding as it was, by its own number, on a layer that's still there. */
+  async restoreFinding(id: string, fid: number): Promise<FindingView> {
+    const key = `${id}/${fid}`;
+    const gone = () => new ReviewError(404, 'it was deleted too long ago to put back');
+    const was = this.removedFindings.peek(key);
+    if (!was) throw gone();
+    await this.layer(id, was.ownerPr);
+    const f = await this.removedFindings.back(key, (row) => this.db.reviewFinding.create({ data: row }));
+    if (!f) throw gone();
+    await this.refreshState();
+    return findingView(f);
   }
 
   /** GitHub review threads on a layer become findings (once each); resolved ones arrive addressed. */
