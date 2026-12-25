@@ -1,0 +1,207 @@
+// The page's end of many event streams over one connection (server/mux/frames.ts). Each stream
+// is used as an EventSource is: it says `error` when the connection drops and comes back by
+// itself, asking then for what it missed (`path` is read anew each time). It knows nothing of
+// what carries it (`dial`).
+import { readFrame } from '../server/mux/frames.ts';
+
+/** One connection being made: `up`, then `text` for each message, `down` once, however it ends. `refused`: don't try again. */
+export type Heard = { up: () => void; text: (s: string) => void; down: (refused: boolean) => void };
+export type Dial = (heard: Heard) => { send: (s: string) => void; close: () => void };
+
+const CONNECTING = 0;
+const OPEN = 1;
+const CLOSED = 2;
+const RETRY_MS = 1000;
+const RETRY_MOST_MS = 15_000;
+
+/** What subscribe() and useFeed() use of an EventSource, and no more. */
+export class MuxSource extends EventTarget {
+  readyState = CONNECTING;
+  onerror: (() => void) | null = null;
+  path: string | (() => string);
+  private leave: (s: MuxSource) => void;
+
+  constructor(path: string | (() => string), leave: (s: MuxSource) => void) {
+    super();
+    this.path = path;
+    this.leave = leave;
+  }
+
+  close() {
+    if (this.readyState === CLOSED) return;
+    this.readyState = CLOSED;
+    this.leave(this);
+  }
+
+  /** From the connection. */
+  hear(name: string, data: string) {
+    if (this.readyState === CLOSED) return;
+    if (this.readyState === CONNECTING) {
+      this.readyState = OPEN;
+      this.dispatchEvent(new Event('open'));
+    }
+    this.dispatchEvent(new MessageEvent(name, { data }));
+  }
+
+  fail(forGood: boolean) {
+    if (this.readyState === CLOSED) return;
+    this.readyState = forGood ? CLOSED : CONNECTING;
+    this.onerror?.();
+  }
+}
+
+export class MuxClient {
+  private dial: Dial;
+  private line: ReturnType<Dial> | null = null;
+  private isUp = false;
+  private next = 1;
+  private sources = new Map<MuxSource, { id: number; parts: string[]; again?: ReturnType<typeof setTimeout> }>();
+  private byId = new Map<number, MuxSource>();
+  private failures = 0;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private watch: ReturnType<typeof setInterval> | undefined;
+  /** Takes the connection now up for dead. */
+  private lose: (() => void) | null = null;
+  private heardAt = 0;
+  private every = 0;
+  private retryMs: number;
+
+  constructor(dial: Dial, retryMs = RETRY_MS) {
+    this.dial = dial;
+    this.retryMs = retryMs;
+  }
+
+  open(path: string | (() => string)): MuxSource {
+    const s = new MuxSource(path, (s) => this.left(s));
+    this.sources.set(s, { id: 0, parts: [] });
+    if (this.isUp) this.ask(s);
+    // Somebody wants it now: not when the pause after a failure is over.
+    else if (!this.line) this.connect();
+    return s;
+  }
+
+  /** The device woke, or is back online: now, not when the pause is over. */
+  wake() {
+    if (!this.sources.size) return;
+    // Quiet past its next ping: it died in the sleep, and saying so would take the watch longer.
+    if (this.isUp && this.every && Date.now() - this.heardAt > this.every * 1.3) this.lose?.();
+    if (!this.line) this.connect();
+  }
+
+  private connect() {
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    let mine: ReturnType<Dial> | null = null;
+    let over = false;
+    const current = () => !over && (mine === null || this.line === mine);
+    const down = (refused: boolean) => {
+      if (!current()) return;
+      over = true;
+      this.down(refused);
+    };
+    mine = this.dial({
+      up: () => {
+        if (!current()) return;
+        this.isUp = true;
+        this.heardAt = Date.now();
+        this.every = 0;
+        for (const s of this.sources.keys()) this.ask(s);
+      },
+      text: (t) => current() && this.hear(t),
+      down,
+    });
+    if (over) return mine.close();
+    this.line = mine;
+    this.lose = () => {
+      down(false);
+      mine!.close();
+    };
+    clearInterval(this.watch);
+    // A connection can die without a word (a laptop that slept): silent for longer than its pings allow, it's dead.
+    this.watch = setInterval(() => {
+      if (this.isUp && this.every && Date.now() - this.heardAt >= this.every * 2.5) this.lose?.();
+    }, 1000);
+  }
+
+  private down(refused: boolean) {
+    clearInterval(this.watch);
+    this.line = null;
+    this.isUp = false;
+    this.byId.clear();
+    const all = [...this.sources];
+    for (const [s, x] of all) {
+      clearTimeout(x.again);
+      x.id = 0;
+      if (refused) this.sources.delete(s);
+    }
+    if (!refused && this.sources.size) this.later();
+    for (const [s] of all) s.fail(refused);
+  }
+
+  private later() {
+    const pause = Math.min(RETRY_MOST_MS, this.retryMs * 2 ** this.failures++);
+    // Not all of a browser's tabs in the same instant, when a host is back.
+    this.retry = setTimeout(() => {
+      this.retry = undefined;
+      if (this.sources.size) this.connect();
+    }, pause * (0.75 + Math.random() / 2));
+  }
+
+  private ask(s: MuxSource) {
+    const x = this.sources.get(s);
+    if (!x) return;
+    x.id = this.next++;
+    // Half an event from before is none: it comes whole.
+    x.parts = [];
+    this.byId.set(x.id, s);
+    this.line!.send(JSON.stringify({ open: x.id, path: typeof s.path === 'string' ? s.path : s.path() }));
+  }
+
+  private hear(text: string) {
+    this.heardAt = Date.now();
+    const f = readFrame(text);
+    if (!f) return;
+    if (f.id === 0) return this.ping(f.text);
+    const s = this.byId.get(f.id);
+    const x = s && this.sources.get(s);
+    // One closed here a moment ago: what was already on its way.
+    if (!s || !x) return;
+    if (f.mark === 'x') {
+      this.byId.delete(f.id);
+      if (f.text) this.sources.delete(s);
+      else x.again = setTimeout(() => this.isUp && this.sources.has(s) && this.ask(s), this.retryMs);
+      return s.fail(!!f.text);
+    }
+    x.parts.push(f.text);
+    if (f.mark === '+') return;
+    const whole = x.parts.join('');
+    x.parts = [];
+    this.failures = 0;
+    const nl = whole.indexOf('\n');
+    s.hear(whole.slice(0, nl), whole.slice(nl + 1));
+  }
+
+  /** The connection's own. Each stream has its own too: a linked machine's can go silent on a connection that lives. */
+  private ping(text: string) {
+    try {
+      this.every = Number(JSON.parse(text.slice(text.indexOf('\n') + 1)).every) || 0;
+    } catch {}
+  }
+
+  private left(s: MuxSource) {
+    const x = this.sources.get(s);
+    if (!x) return;
+    clearTimeout(x.again);
+    this.sources.delete(s);
+    if (this.byId.delete(x.id) && this.isUp) this.line!.send(JSON.stringify({ close: x.id }));
+    if (this.sources.size) return;
+    // Nobody listens to anything: no connection is kept for it.
+    clearTimeout(this.retry);
+    clearInterval(this.watch);
+    this.retry = undefined;
+    const line = this.line;
+    this.line = null;
+    this.isUp = false;
+    line?.close();
+  }
+}
