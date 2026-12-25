@@ -26,7 +26,7 @@ enum SettingsWindow {
         let open = UIApplication.shared.connectedScenes.first { $0.delegate is SettingsSceneDelegate }
         if let open, let delegate = open.delegate as? SettingsSceneDelegate {
             delegate.show(section: section, origin: origin)
-            UIApplication.shared.requestSceneSessionActivation(open.session, userActivity: nil, options: nil) { _ in }
+            UIApplication.shared.requestSceneSessionActivation(open.session, userActivity: nil, options: nil) { @Sendable _ in }
             return
         }
         let asked = info(section: section, origin: origin)
@@ -41,7 +41,7 @@ enum SettingsWindow {
         activity.userInfo = asked
         let options = UIWindowScene.ActivationRequestOptions()
         options.preferredPresentationStyle = .standard
-        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { _ in
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { @Sendable _ in
             Task { @MainActor in if asking == ask { pending = nil } }
         }
         // One that never connects doesn't hold the next ask forever.

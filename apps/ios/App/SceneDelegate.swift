@@ -297,7 +297,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         activity.userInfo = info
         let options = UIWindowScene.ActivationRequestOptions()
         options.preferredPresentationStyle = .standard
-        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { _ in }
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { @Sendable _ in }
     }
 
     /// From the app delegate (a notification tap): the foreground window, else the most recent.
@@ -310,7 +310,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             var info: [String: Any] = ["link": link.url.absoluteString]
             if let origin { info["origin"] = origin }
             activity.userInfo = info
-            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { _ in }
+            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { @Sendable _ in }
         }
     }
 }

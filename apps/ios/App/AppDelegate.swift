@@ -193,7 +193,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     }
 
     @objc func newWindow(_ sender: Any?) {
-        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { _ in }
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { @Sendable _ in }
     }
 
     @objc func openHelp(_ sender: Any?) {
