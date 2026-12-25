@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -200,11 +201,13 @@ test('the Inbox and the palette: the row the keys are on is the one Enter opens,
 });
 
 test('a note for a session’s box: the session chosen ends, and it waits for another choice', { skip, timeout: 90_000 }, async () => {
-  const made = await http(ah, 'POST', '/api/notes', { body: { markdown: '# Orbit\n\nCheck the orbit figures.' } });
+  const id = randomUUID();
+  const made = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Orbit', markdown: 'Check the orbit figures.', project: null } });
   assert.ok(made.status < 300, made.body);
-  const page = await open(`notes/${made.json().id ?? made.json().note?.id}`);
+  const page = await open();
+  await page.goto(`http://localhost:${ah.port}/#notes/${id}`);
   await page.getByRole('button', { name: 'Send to an agent' }).waitFor({ timeout: 10_000 });
-  await page.locator('.main').getByRole('button', { name: /^More|^Note actions/ }).last().click();
+  await page.locator('.menu-wrap button[aria-label=More]:visible').last().click();
   await page.getByRole('menuitem', { name: "Put in a session's box…" }).click();
   const dialog = page.getByRole('dialog', { name: "Put in a session's box" });
   const to = dialog.getByLabel('Session');
@@ -220,7 +223,7 @@ test('a note for a session’s box: the session chosen ends, and it waits for an
 
 test('New session: an agent whose CLI goes while you write stays the one chosen, where it was', { skip, timeout: 90_000 }, async () => {
   const page = await open();
-  await page.locator('.sidebar').getByRole('button', { name: /^New session/i }).first().click();
+  await page.keyboard.press('Control+Shift+Enter');
   const tiles = page.locator('.ns-tile');
   const chosen = async () => (await page.locator('.ns-tile[aria-checked=true]').allTextContents()).map((t) => t.trim());
   await tiles.filter({ hasText: 'Codex' }).click();
@@ -258,14 +261,14 @@ test('a list that comes up, or changes, under a pointer that hasn’t moved keep
   await page.waitForTimeout(600);
   assert.equal(await rows.nth(0).getAttribute('aria-selected'), 'true', 'the first, not the one it opened under');
   await page.mouse.move(...third);
-  assert.equal(await rows.nth(3).getAttribute('aria-selected'), 'true');
+  await until(async () => (await rows.nth(3).getAttribute('aria-selected')) === 'true', 3000, 'the pointer picks');
   await page.keyboard.press('Escape');
   // The branch picker, as you type: another row comes to be under the pointer.
   await page.getByRole('button', { name: /^Switch branch/ }).click();
   const branches = page.locator('.branch-picker .picker-row');
   await until(async () => (await branches.count()) >= 5, 8000, 'the branches');
   await page.mouse.move(...(await middle(branches.nth(1))));
-  assert.match((await branches.nth(1).getAttribute('class'))!, /\bon\b/);
+  await until(async () => /\bon\b/.test((await branches.nth(1).getAttribute('class'))!), 3000, 'the pointer picks');
   await page.getByPlaceholder('Search or create a branch…').fill('orbit');
   await page.waitForTimeout(600);
   assert.match((await branches.nth(0).getAttribute('class'))!, /\bon\b/, 'the first that matches');
