@@ -27,7 +27,9 @@ let scratch: string;
 let cookie: string;
 let project: string;
 const errors: string[] = [];
-const git = (d: string, ...a: string[]) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' }).trim();
+/** Its own name and settings, and none of this machine's: a runner has none. */
+const git = (d: string, ...a: string[]) =>
+  execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }).trim();
 
 before(async () => {
   if (skip) return;
