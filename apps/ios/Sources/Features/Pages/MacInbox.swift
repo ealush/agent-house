@@ -391,8 +391,11 @@ private struct MacRequestLine: View {
                 if session { AgentMark(agent: agent, size: 16, bare: true).frame(width: 22) } else {
                     Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(theme.text2).frame(width: 22)
                 }
-                AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).layoutPriority(1)
-                if let detail { AskWords.text(detail, theme, style: .callout, oneLine: true).font(.ah(.callout)).foregroundStyle(theme.muted) }
+                MacNamed(spacing: 10) {
+                    AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
+                } detail: {
+                    if let detail { AskWords.text(detail, theme, style: .callout, oneLine: true).font(.ah(.callout)).foregroundStyle(theme.muted) }
+                }
                 Spacer(minLength: MacSpace.m)
                 if let at { Elapsed(seconds: at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
             }
@@ -483,8 +486,9 @@ struct MacInboxRow: View {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22)
                 VStack(alignment: .leading, spacing: MacSpace.line) {
-                    HStack(spacing: 6) {
-                        Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text).layoutPriority(1)
+                    MacNamed(spacing: 6) {
+                        Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+                    } detail: {
                         Text(([words.machine].compactMap { $0 } + words.place).joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
                     if let said { Text(said).font(.ah(.callout)).foregroundStyle(theme.muted) }
@@ -553,6 +557,22 @@ struct MacSearchPlace: ViewModifier {
     }
 }
 
+/// A name on one line, and what tells it from the others (its project, what was asked) in the room it leaves: only
+/// while a few words of that fit. Beside a long name it was one cut letter.
+struct MacNamed<Name: View, Detail: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let name: Name
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: spacing) { name.fixedSize(); detail.frame(idealWidth: 64, alignment: .leading) }
+            // Still there for VoiceOver.
+            HStack(alignment: .firstTextBaseline, spacing: 0) { name; detail.frame(width: 0).clipped() }
+        }
+    }
+}
+
 /// A past conversation or a note on one line, on the same edges as the sessions over it.
 struct MacSearchRow<Mark: View>: View {
     let title: String
@@ -570,8 +590,7 @@ struct MacSearchRow<Mark: View>: View {
             HStack(spacing: 10) {
                 mark.frame(width: 22)
                 if pinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(theme.muted).accessibilityLabel("Pinned") }
-                Text(title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
-                Text(detail).font(.ah(.caption)).foregroundStyle(theme.muted)
+                MacNamed(spacing: 10) { Text(title).font(.ah(.body)).foregroundStyle(theme.text) } detail: { Text(detail).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 Spacer(minLength: MacSpace.m)
                 if let at { Elapsed(seconds: at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
             }
