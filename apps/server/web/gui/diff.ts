@@ -5,32 +5,56 @@ export type DiffLine = { kind: 'add' | 'del' | 'ctx' | 'hunk' | 'file'; text: st
 /**
  * Unified diffs in the shapes agents produce: git patches, Codex's `*** Begin Patch`
  * format, or bare +/- hunks. Line numbers follow the new file where hunks carry them.
+ *
+ * A hunk's head says how many lines it has: until they're through, "--- x" is the line "-- x"
+ * removed (a comment in SQL), not the next file's header. Codex's patches have no such headers.
  */
 export function patchLines(patch: string): DiffLine[] {
   const out: DiffLine[] = [];
   let oldN = 0;
   let newN = 0;
-  for (const raw of patch.split('\n')) {
-    const file = raw.match(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/) ?? raw.match(/^\+\+\+ (?:b\/)?(.+)$/);
+  /** Lines the hunk still has, in the old file and the new; no end to them where it doesn't say. */
+  let left = { old: 0, new: 0 };
+  let codex = false;
+  const raws = patch.split('\n');
+  /** A blank line there is one of the file's, its space trimmed: the hunk has more to come. */
+  const goesOn = (i: number) => {
+    if (left.old !== Infinity) return left.old > 0 && left.new > 0 && i < raws.length - 1;
+    while (raws[i] === '') i++;
+    return /^[ +-]/.test(raws[i] ?? '');
+  };
+  raws.forEach((text, i) => {
+    const raw = text === '' && goesOn(i) ? ' ' : text;
+    const codexFile = raw.match(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/);
+    const inHunk = raw.startsWith('-') ? left.old > 0 : raw.startsWith('+') && left.new > 0;
+    const file = codexFile ?? (inHunk ? null : raw.match(/^\+\+\+ (?:b\/)?(.+)$/));
     if (file) {
+      codex = !!codexFile;
+      left = codexFile ? { old: Infinity, new: Infinity } : { old: 0, new: 0 };
+      oldN = newN = 0;
       out.push({ kind: 'file', text: file[1], n: null });
-    } else if (/^(diff --git |index |--- |\*\*\* (Begin|End) Patch|new file|deleted file|\*\*\* Move to)/.test(raw)) {
-      continue;
+    } else if (!inHunk && /^(diff --git |index |--- |\*\*\* (Begin|End) Patch|new file|deleted file|\*\*\* Move to)/.test(raw)) {
+      return;
     } else if (raw.startsWith('@@')) {
-      const m = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)/);
+      const m = raw.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/);
       oldN = Number(m?.[1] ?? 0);
-      newN = Number(m?.[2] ?? 0);
+      newN = Number(m?.[3] ?? 0);
+      left = m && !codex ? { old: Number(m[2] ?? 1), new: Number(m[4] ?? 1) } : { old: Infinity, new: Infinity };
       const label = raw.replace(/^@@[^@]*@@\s?/, '').replace(/^@@\s?/, '');
       out.push({ kind: 'hunk', text: label ? `… ${label}` : '…', n: null });
     } else if (raw.startsWith('+')) {
       out.push({ kind: 'add', text: raw.slice(1), n: newN ? newN++ : null });
+      left.new--;
     } else if (raw.startsWith('-')) {
       out.push({ kind: 'del', text: raw.slice(1), n: oldN ? oldN++ : null });
+      left.old--;
     } else if (raw.startsWith(' ')) {
       out.push({ kind: 'ctx', text: raw.slice(1), n: newN ? newN++ : null });
       if (oldN) oldN++;
+      left.old--;
+      left.new--;
     }
-  }
+  });
   return out;
 }
 

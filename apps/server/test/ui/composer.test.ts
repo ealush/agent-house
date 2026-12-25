@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, webkit, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
+import { chromium, webkit, devices, type Browser, type BrowserContextOptions, type Locator } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -1051,12 +1051,16 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
   }
 });
 
-test('Stop, come in where the microphone was as the agent starts by itself, ignores the press meant for that; a press once it is there stops the turn', { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, composer, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
-  await composer.locator('.composer-actions .mic-btn').waitFor();
+test("phone: the box keeps its width when the agent starts working: Stop takes the options button's place, the microphone stays, and the options are in the +; a press meant for the options stops nothing", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
+  const at = (el: Locator) => el.evaluate((node) => { const r = node.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; });
+  const mic = composer.locator('.composer-actions .mic-btn');
+  const place = async () => ({ box: await at(input), mic: await at(mic) });
+  const options = await at(composer.locator('.composer-options-btn'));
+  const idle = await place();
+  // A finger on its way to the options as the agent starts: it lands on Stop the moment that is there.
   let stopped = 0;
   await page.route('**/interrupt', (route) => (stopped++, route.fulfill({ json: { ok: true } })));
-  // A finger on its way to the microphone: it lands on Stop the moment that is there.
   await page.evaluate(() => {
     const seen = new MutationObserver(() => {
       const stop = document.querySelector<HTMLElement>('.send-btn.stop');
@@ -1067,15 +1071,23 @@ test('Stop, come in where the microphone was as the agent starts by itself, igno
     });
     seen.observe(document.body, { childList: true, subtree: true });
   });
+  if (shots) await composer.screenshot({ path: join(shots, 'phone-composer-idle.png') });
   ah.tmux('send-keys', '-t', 'it:', '-l', 'BEGIN_COMPOSER_WORK');
   ah.tmux('send-keys', '-t', 'it:', 'Enter');
   const stop = composer.getByRole('button', { name: 'Stop', exact: true });
   await stop.waitFor({ timeout: 15_000 });
+  assert.deepEqual(await place(), idle, 'the box and the microphone are where they were');
+  const now = await at(stop);
+  assert.ok(Math.abs(now.left + now.right - options.left - options.right) <= 4, `Stop is where the options were: ${JSON.stringify({ now, options })}`);
+  if (shots) await composer.screenshot({ path: join(shots, 'phone-composer-working.png') });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.pressed), '1', 'it was pressed as it came in');
   await page.waitForTimeout(400);
   assert.equal(stopped, 0, 'and that press stopped nothing');
   await stop.tap();
   await until(async () => stopped === 1, 3000, 'a press on it once it has been there stops the turn');
+  await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
+  await composer.getByRole('menuitem', { name: 'Session settings', exact: true }).tap();
+  await page.getByRole('dialog', { name: 'Session settings', exact: true }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -85,7 +85,8 @@ test('a message the agent never took shows in the queue tray as not sent, on a p
   for (const [name, options] of sizes) {
     for (const theme of ['light', 'dark'] as const) {
       const page = await open(options, theme);
-      const row = page.locator('.queue-row.unsent');
+      // Read: the empty rows that hold its place meanwhile (QueueRoom) look the same to a selector.
+      const row = page.locator('.queue-tray:not(.waiting) .queue-row.unsent');
       await row.waitFor();
       assert.equal(await row.locator('.queue-text').innerText(), said);
       assert.equal((await row.locator('.queue-unsent').innerText()).trim(), 'This may have arrived. Check the conversation before sending it again.');
