@@ -163,6 +163,7 @@ Test paths are inside [`apps/server`](apps/server).
 | Writes need X-AH + ah's exact Origin (scheme, host and port: another port on the same name is another site) | `authz.test.ts`, `websocket.test.ts` |
 | Host allowlist; Serve requests need the owner's identity; loopback ignores the header | `authz.test.ts`, `websocket.test.ts` |
 | WebSockets: same checks; revoke closes them; oversized frames don't crash ah | `websocket.test.ts` |
+| The event streams' WebSocket (`/ws/live`, that one spelling): a terminal's checks; each subscription answered as its GET is, and only event streams; a sign-in that ends or runs out closes it; malformed frames and floods close it alone | `test/security/live.test.ts`, `server/admission.test.ts` |
 | Native app: writes need X-AH; Origin may be absent only with a native bearer (or on the native sign-in routes) and no cookie; bearer and cookie secrets never substitute for each other | `test/security/native.test.ts` |
 | Native sign-in: code spent only after the key proves possession; signatures bound to purpose/Host/challenge/label; revoking a sign-in or removing a device cuts its streams and terminals | `test/security/native.test.ts` |
 | Native push: only a native sign-in registers an APNs token; signing out, revocation or removing the device drops it; tokens go only to Apple's origins | `test/security/apns.test.ts`, `server/apns.test.ts` |

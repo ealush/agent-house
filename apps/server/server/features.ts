@@ -154,6 +154,8 @@ export const FEATURES: Record<string, number> = {
   trustList: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
+  /** WebSocket /ws/live: a page's event streams (/api/events, a session's /feed/stream, and a linked machine's as `/h/<host>/…`), all over one connection (server/live.ts, frames in server/mux/frames.ts). The same streams stay at their own addresses. */
+  live: 1,
 };
 
 /**
