@@ -32,7 +32,9 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    ones this agent and host have. **Worktree** (own or shared, SES-14; in a repository) and
    **Conversation** (new, or the last one in the folder) change where they stand. The last capsule
    holds the rare ones: Name, tmux session, additional CLI arguments (quoted, never concatenated
-   into a shell string). One you changed has its value heavier. Under them, in words: who already
+   into a shell string). One you changed has its value heavier. What the host still has to say when the page
+   opens moves nothing on the web: its Spaces and a repository known already are drawn at once, and until the host
+   says whether an unknown folder is one, Worktree's room is held. Under them, in words: who already
    writes in a shared checkout, and what the chosen permissions mean. Last, for an agent that asks at
    its start whether to trust the folder, the checkbox **Trust the folder automatically**: on, ah
    says yes to that question for you in a project you've trusted before, and in a new one leaves it

@@ -1737,6 +1737,7 @@ export function App({ onLock }: { onLock: () => void }) {
                 hostState={hostState}
                 clientFor={clientFor}
                 initialCwd={nearPane(path)?.projectPath ?? lastCwd(nearPane(path)?.host ?? state.hostname)}
+                spaces={madeSpaces.lists}
                 onClose={onCancel}
                 onSent={sent}
                 onCreated={async (host, id, uid) => {
@@ -1837,6 +1838,7 @@ export function App({ onLock }: { onLock: () => void }) {
           initialMachine={creating.machine}
           placed={!!(creating.cwd || creating.machine)}
           spaceContext={creating.spaceContext}
+          spaces={madeSpaces.lists}
           onClose={() => setCreating(null)}
           onSent={sent}
           onCreated={async (host, id, uid) => {
