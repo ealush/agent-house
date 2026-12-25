@@ -714,9 +714,16 @@ private struct UnsavedDrafts: HTTPTransport {
     for column in [["p95", "p99"], ["v2"], ["", ""], ["412", "none"], ["ms"], ["3 of 4"], ["2026-12-23"]] { #expect(!TableFit.isNumbers(column), "\(column)") }
 }
 
-@Test func onlyANumberWithoutAUnitNeedsItsColumnsName() {
-    for text in ["412", " 1,204 ", "-3.5", "0"] { #expect(TableFit.isBareNumber(text), "\(text)") }
-    for text in ["412 ms", "12%", "$3", "v2", "", "nan", "inf", "3 of 4"] { #expect(!TableFit.isBareNumber(text), "\(text)") }
+@Test func aStackedCellStandsAfterItsColumnsName() {
+    let names = ["Endpoint", "State", "p95", " ", "What to do"]
+    let row = TableFit.stacked(["Users list", "Slow", "412 ms", "seen twice", "Cache it"], names: names)
+    #expect(row.map(\.column) == [0, 1, 2, 3, 4])
+    // Not the row's heading; and a column with no name has none to say.
+    #expect(row.map(\.name) == [nil, "State", "p95", nil, "What to do"])
+    // An empty cell isn't there, and its column's name doesn't stand alone.
+    #expect(TableFit.stacked(["Sign-in", "", " ", "x"], names: names).map(\.column) == [0, 3])
+    #expect(TableFit.stacked(["Search", "Slow", "1.2 s"], names: []).allSatisfy { $0.name == nil })
+    #expect(TableFit.spoken(["Users list", "Slow", "", "seen twice", "Cache it"], names: names) == "Users list, State: Slow, seen twice, What to do: Cache it")
 }
 
 @Test func focusModeKeepsAQuestionYouAnsweredWithoutTheStepsAroundIt() {

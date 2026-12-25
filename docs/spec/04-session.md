@@ -119,8 +119,9 @@ older pages on demand). Same live session; switching views restarts nothing.
   (`![…](shot.png)`, relative to the session's folder, or a path) draws in the
   message and opens in the viewer; one on the web stays its name.
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
-  full width under them. A column's name is said only before a cell that says nothing without it (a number, a
-  tick); a screen reader has every one.
+  full width under them. The first cell is the row's heading. In the app every other one stands after its column's
+  name: beside it where both fit on a line, else under it. An empty cell isn't there, nor its name. On the web only a
+  cell that says nothing without its column's name (a number, a tick) has it; a screen reader has every one.
 - **Quoting a reply** in the app: a brief tap on a message shows its actions,
   where **Quote in Reply** quotes all of it. A swipe right on an agent's reply
   quotes only the block under the finger (a paragraph, a list's item, a code
