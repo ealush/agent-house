@@ -470,6 +470,30 @@ func aDraftWrittenElsewhereMeanwhileIsntLost(theirsIsNewer: Bool) async throws {
     await eventually("the host is told") { await host.draft("u1") == nil }
 }
 
+@MainActor
+@Test func leavingAHostTakesItsWordsAndPairingAgainKeepsThem() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.set(here: false)
+    let desk = "https://desk.example.ts.net", studio = "https://studio.example.ts.net"
+    for origin in [desk, studio] {
+        try device.app.services.accounts.save(Account(origin: origin, hostname: origin, deviceId: "d", label: "iPhone", enrolledAt: 0, lastUsedAt: 0))
+    }
+    try device.launch()
+    let box = device.box("u1", on: host, origin: desk)
+    box.text = "for the desk"
+    device.box("u1", on: host, origin: studio).text = "for the studio"
+    #expect(device.app.unsentWarning(desk) == "A message you wrote and haven’t sent is deleted too.")
+    await device.app.removeLocally(try #require(device.app.accounts.first { $0.origin == desk }))
+    #expect(device.app.unsentWarning(desk) == nil)
+    box.text = "typed as it closes"
+    await device.app.pairAgain(try #require(device.app.accounts.first { $0.origin == studio }))
+    await aMoment()
+
+    try device.launch()
+    #expect(device.box("u1", on: host, origin: desk).isEmpty, "gone with the host")
+    #expect(device.box("u1", on: host, origin: studio).text == "for the studio", "it's coming back")
+}
+
 // A save that fails isn't typing: words from before another device's stay the older ones.
 @MainActor
 @Test func aSaveThatFailsDoesntMakeOldWordsNew() async throws {
