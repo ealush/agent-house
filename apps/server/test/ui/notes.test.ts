@@ -702,3 +702,26 @@ test('phone: a note says Saving… then Saved, Offline while the host is away, a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+for (const phone of [true, false])
+  test(`${phone ? 'phone' : 'desktop'}: a note's microphone is in the box's right corner`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await browser.newContext(phone ? devices['iPhone 15 Pro'] : { viewport: { width: 1440, height: 900 } });
+    await ctx.addInitScript(() => { (window as unknown as Record<string, unknown>).SpeechRecognition = class { start() {} stop() {} }; });
+    const page = await ctx.newPage();
+    const id = randomUUID();
+    await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: '', markdown: `# Spoken ${phone}` } });
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+    if (phone) await openNotes(page);
+    else await page.locator('.nav-item', { hasText: 'Notes' }).click();
+    // A finger: the touch rules hold only while the last press was one.
+    await page.locator('.note-row', { hasText: `Spoken ${phone}` })[phone ? 'tap' : 'click']();
+    const mic = page.locator('.note-mic');
+    await mic.waitFor();
+    // Where the mark is drawn, not only its button.
+    const [right, bottom] = await mic.evaluate((el) => {
+      const m = el.querySelector('svg')!.getBoundingClientRect(), box = el.closest('.note-box')!.getBoundingClientRect();
+      return [box.right - m.right, box.bottom - m.bottom];
+    });
+    assert.ok(right >= 8 && right <= 28 && bottom >= 8 && bottom <= 28, `${Math.round(right)} px from the right, ${Math.round(bottom)} from the foot`);
+    await ctx.close();
+  });

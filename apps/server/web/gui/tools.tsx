@@ -370,7 +370,7 @@ function displayName(name: string) {
 const worded = (label: string | ((call: ToolCall) => string) | undefined, call: ToolCall) => (typeof label === 'function' ? label(call) : label);
 
 /** How a call stands, in words: its mark has a shape for each, never only a colour. */
-const STATUS = { awaiting: 'Waiting for you', stopped: 'Didn’t finish', running: 'Running', error: 'Failed', done: 'Done' } as const;
+const STATUS = { awaiting: 'Waiting for you', stopped: 'Didn’t finish', refused: 'Refused', running: 'Running', error: 'Failed', done: 'Done' } as const;
 type Status = keyof typeof STATUS;
 const Mark = ({ status }: { status: Status }) => <span className={`tool-dot ${status}`} role="img" aria-label={STATUS[status]} />;
 
@@ -417,7 +417,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
     asked.current = awaiting;
   }, [awaiting, view]);
   const answered = view === Question && answersOf(result).length > 0;
-  const status: Status = awaiting ? 'awaiting' : stopped ? 'stopped' : running ? 'running' : result!.isError ? 'error' : 'done';
+  const status: Status = awaiting ? 'awaiting' : stopped ? 'stopped' : running ? 'running' : result!.refused ? 'refused' : result!.isError ? 'error' : 'done';
   const tests = view === Shell && !call.args.description ? testTarget(command(call)) : null;
   const outcome = tests && status === 'done' ? 'Passed' : STATUS[status];
   // The mark says done, and the words beside it ("Running a command") say running: a word is for the rest.
@@ -433,7 +433,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
     <div className={`tool ${status} ${open ? 'open' : ''} ${folded ? 'folded' : ''}`}>
       <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setOpen(!open); }} aria-expanded={open}>
         <Mark status={status} />
-        <span className="tool-label">{testLabel || (answered && 'Asked:') || worded(status === 'running' ? view.now : awaiting || stopped ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
+        <span className="tool-label">{testLabel || (answered && 'Asked:') || worded(status === 'running' ? view.now : awaiting || stopped || status === 'refused' ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
         <span className={`tool-summary ${answered ? 'answers' : view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
         {state && <span className="tool-state">{state}</span>}
         {result?.truncated && <span className="tool-state">trimmed</span>}
@@ -479,13 +479,17 @@ function tally(calls: ToolCall[]): string {
 function Fold({ steps, results, running = false }: { steps: Step[]; results: Record<string, ToolResult>; running?: boolean }) {
   const [open, setOpen] = useState(false);
   const calls = steps.filter(isCall);
-  const failed = calls.filter((c) => results[c.id]?.isError).length;
+  // What was refused never ran: it's counted by itself, not in what was done nor as a failure.
+  const did = calls.filter((c) => !results[c.id]?.refused);
+  const refused = calls.length - did.length;
+  const failed = did.filter((c) => results[c.id]?.isError).length;
   return (
     <>
       <button className={`tool-fold ${open ? 'open' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Mark status={running ? 'running' : failed ? 'error' : 'done'} />
-        <span className="tool-fold-words">{tally(calls)}</span>
+        <Mark status={running ? 'running' : failed ? 'error' : did.length ? 'done' : 'refused'} />
+        <span className="tool-fold-words">{did.length ? tally(did) : `${refused} step${refused === 1 ? '' : 's'}`}</span>
         {failed > 0 && <span className="tool-fold-failed">{failed} failed</span>}
+        {refused > 0 && <span className="tool-fold-refused">{refused} refused</span>}
         <span className="tool-caret" aria-hidden>
           ›
         </span>

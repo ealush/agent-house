@@ -13730,7 +13730,7 @@ label:has(> input[type='checkbox'][switch]) {
   margin: 8px -12px 24px;
 }
 /* On touch Usage's and Notes' small buttons and a shortcut's keys answer across --hit, around them (.hit). */
-:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn, .keymap-bind, .keymap-actions .btn) {
+:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn:not(.note-mic), .keymap-bind, .keymap-actions .btn) {
   position: relative;
 }
 :root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn, .keymap-bind, .keymap-actions .btn)::after {
@@ -14037,8 +14037,8 @@ label:has(> input[type='checkbox'][switch]) {
   flex: 1;
   flex-direction: column;
 }
-/* Dictation into a note (composerCore.tsx): in the corner, out of the text's way (a phone's icon
-   buttons are position: relative, which had it at the left). */
+/* Dictation into a note (composerCore.tsx): in the corner, out of the text's way. The touch rules that make
+   an icon button position: relative leave it out: that puts it at the left. */
 .note-box .note-mic.icon-btn {
   position: absolute;
   right: 8px;

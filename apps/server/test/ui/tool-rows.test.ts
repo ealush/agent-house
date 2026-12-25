@@ -109,3 +109,41 @@ test('a Codex command is one row in words, from running to done; its time, what 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('a Claude command you said No to reads "Run a command · Refused", never that it ran or failed, alone and among finished ones', { skip, timeout: 60_000 }, async () => {
+  const w = await launch(ah, 'claude', ah.project, 'Refused');
+  await say(ah, w.uid, 'Rotate the keys');
+  const file = transcriptFile(ah, w.harnessId)!;
+  let n = 0;
+  const line = (type: 'assistant' | 'user', content: object[], extra: object = {}) =>
+    appendFileSync(file, `${JSON.stringify({ type, uuid: `refused-${n}`, timestamp: new Date(Date.now() + ++n * 1000).toISOString(), sessionId: w.harnessId, message: { role: type, content }, ...extra })}\n`);
+  const call = (id: string, command: string, result: object, extra: object = {}) => {
+    line('assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command } }]);
+    line('user', [{ type: 'tool_result', tool_use_id: id, ...result }], extra);
+  };
+  call('r1', './keys/rotate.sh', { content: "The user doesn't want to proceed with this tool use.", is_error: true }, { toolDenialKind: 'user-rejected', toolUseResult: 'User rejected tool use' });
+  call('r2', 'false', { content: 'Exit code 1', is_error: true });
+  call('r3', 'echo one', { content: 'one', is_error: false });
+  line('assistant', [{ type: 'text', text: 'I left the keys alone.' }]);
+
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 760 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.goto(`http://localhost:${ah.port}/#${w.uid}`, { waitUntil: 'networkidle' });
+  await page.getByText('I left the keys alone.').waitFor();
+  const row = (command: string) => page.locator('.tool', { hasText: command });
+  const words = async (command: string) => (await row(command).locator('.tool-head').innerText()).replace(/\s+/g, ' ');
+  assert.match(await words('rotate.sh'), /^Run a command .*rotate\.sh Refused/);
+  assert.equal(await row('rotate.sh').locator('.tool-dot').getAttribute('aria-label'), 'Refused');
+  assert.match(await words('false'), /^Ran a command false Failed/, 'one that ran and failed still says so');
+  if (shots) await page.locator('.tool-group').last().screenshot({ path: join(shots, 'tools-refused.png') });
+
+  // With steps hidden the whole run is one line: the refused one is counted by itself.
+  await page.evaluate(() => localStorage.setItem('ah.steps', 'hidden'));
+  await page.reload({ waitUntil: 'networkidle' });
+  const fold = page.locator('.tool-fold').last();
+  await fold.waitFor();
+  assert.match((await fold.innerText()).replace(/\s+/g, ' '), /^Ran 2 commands 1 failed 1 refused/);
+  await ctx.close();
+});

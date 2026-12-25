@@ -25,7 +25,8 @@ Remove and the like show under the pointer or the keyboard, and always on touch.
 - **Hosts that can reach this one**: machine tokens, revoke.
 - **Master password**: whether one is set (set it on the host only).
 - **Prompt history**: Clear prompt history.
-- **Recent activity**: the audit log, readable: the last six, then *Show all*.
+- **Recent activity**: the audit log, readable: the last six, then *Show all*. Every event has words
+  of its own, and what came from this machine says *this host*.
 - **Trusted folders**: the projects and Spaces whose folder question ah answers for you on this
   machine (SES-2, SPC-4), newest first: the path, since when, and the device you said yes on.
   *Remove* asks first; the next session there asks you again. None: one line that says so.
