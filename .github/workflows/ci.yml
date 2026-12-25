@@ -122,7 +122,10 @@ jobs:
       - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* /etc/apt/sources.list.d/azure-cli.*
       - run: sudo apt-get update && sudo apt-get install -y tmux build-essential python3
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir apps/server exec playwright-core install --with-deps chromium
+      # Playwright's browser and what it needs, each with a short limit and a second try; fails when
+      # it doesn't start, as the tests skip without one.
+      - run: scripts/ci-browser.sh
+        timeout-minutes: 12
       - run: pnpm build
       # Every file in exactly one shard (and which, in the log); then this shard's files.
       - run: node scripts/ui-shards.mjs --check 3
