@@ -1053,11 +1053,10 @@ private struct EndedBanner: View {
             } label: {
                 ZStack {
                     Text("Resume").opacity(resuming ? 0 : 1)
-                    if resuming { ProgressView().controlSize(.small).tint(theme.accentInk) }
+                    if resuming { ProgressView().controlSize(.small).tint(theme.muted) }
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.accentStrong)
+            .ahFilled()
             .disabled(resuming || away != nil)
             .accessibilityLabel(resuming ? "Resuming" : "Resume")
         }
