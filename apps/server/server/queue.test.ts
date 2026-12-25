@@ -52,6 +52,36 @@ test('a follow-up whose paste typed nothing stays first in line', async () => {
   assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b']);
 });
 
+test('a message is on disk as being typed before a word of it is, and out of the queue in that same write', async () => {
+  const disk: unknown[] = [];
+  const made = setup(
+    async () => {
+      const { path } = await made;
+      // What a restart would read.
+      const after = new Registry(path);
+      await after.load();
+      const meta = after.get('u1')!.meta as any;
+      disk.push([meta['ah.delivering']?.item.id, (meta['ah.queue'] ?? []).map((i: QueueItem) => i.id)]);
+    },
+    { transcriptMark: async () => ({ file: '/t.jsonl', size: 0 }) as any },
+  );
+  const { q, win, registry } = await made;
+  await registry.load();
+  const writes: string[] = [];
+  const setMetas = registry.setMetas.bind(registry);
+  registry.setMetas = (id, values) => (writes.push(Object.keys(values).sort().join(' ')), setMetas(id, values));
+  await q.deliverDue([win()]);
+  assert.deepEqual(disk, [['a', ['b']]]);
+  assert.deepEqual(writes, ['ah.delivering ah.queue']);
+});
+
+test('ah stopping takes nothing more out of a queue', async () => {
+  const typed: unknown[] = [];
+  const { q, win } = await setup(async (_id, text) => void typed.push(text), { stopping: () => true });
+  await q.deliverDue([win()]);
+  assert.deepEqual([typed, q.items('u1').map((i) => i.id)], [[], ['a', 'b']]);
+});
+
 test('once any text landed, the follow-up counts as delivered (never typed twice)', async () => {
   const { q, win } = await setup(async () => {
     throw new PasteError('Enter failed', true);
@@ -681,10 +711,12 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
 async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
   let clears = 0;
+  let presses = 0;
   const typed: string[] = [];
   const turns: string[] = [];
-  const env = { box: opts.box === undefined ? '' : opts.box };
+  const env = { box: opts.box === undefined ? '' : opts.box, asks: false };
   const { q, win, restart } = await setup(async (_id, text) => void typed.push(text as string), {
+    asks: async () => env.asks,
     midTurn: () => opts.midTurn ?? true,
     ...(opts.holding ? { holding: opts.holding } : {}),
     maxWait: () => opts.maxWait ?? 600,
@@ -692,6 +724,7 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
     captureTurnStart: async (_uid, text) => void turns.push(text),
     transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
     clearInput: async () => ((clears++, env.box = ''), true),
+    press: async () => void presses++,
     ...(opts.landed ? { landed: each(opts.landed) } : {}),
     ...(opts.said ? { landed: async (_uid, sought) => sought.map(() => ({ landed: 'no' as const, ...opts.said })) } : {}),
   });
@@ -700,8 +733,39 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
   q.enqueue('u1', { id: 'a', text: opts.text ?? 'look at the failing check', enter: true, at });
   q.enqueue('u1', { id: 'b', text: 'and then the docs', enter: true, at: at + 1 });
   const busy = () => ({ ...win(), status: 'busy' });
-  return { q, busy, typed, turns, env, restart, cleared: () => clears };
+  return { q, busy, typed, turns, env, restart, cleared: () => clears, pressed: () => presses };
 }
+
+test("left in the box by an ah that stopped before its Enter: the next one presses it, once; not over text of yours", async () => {
+  const { q, busy, typed, env, restart, pressed } = await midTurnSetup({ age: 700 });
+  await q.deliverDue([busy()]);
+  assert.equal(typed.length, 2);
+  env.box = 'look at the failing check';
+  await q.confirmDeliveries([busy()]);
+  assert.equal(pressed(), 0, 'this ah pressed its own');
+  for (const yours of ['look at the failing check, no wait', '[Pasted text #1 +2 lines]', '']) {
+    env.box = yours;
+    await restart().confirmDeliveries([busy()]);
+    assert.equal(pressed(), 0, `yours, or nothing: ${yours}`);
+  }
+  // A request, or a screen over the box, then the box.
+  env.asks = true;
+  env.box = 'look at the failing check';
+  const next = restart();
+  await next.confirmDeliveries([busy()]);
+  assert.equal(pressed(), 0, 'it would answer the request');
+  env.asks = false;
+  const looks = async (box: string | null) => {
+    env.box = box;
+    ((next as any).unconfirmed.get('u1') as any).lookedAt = 0;
+    await next.confirmDeliveries([busy()]);
+    return pressed();
+  };
+  assert.equal(await looks(null), 0);
+  assert.equal(await looks('look at the failing check'), 1);
+  assert.equal(await looks('look at the failing check'), 1, 'once');
+  assert.equal(typed.length, 2, 'and not typed again');
+});
 
 test('a message that waited past maxWait goes into the running turn, for an agent that takes it there', async () => {
   const { q, busy, typed, turns } = await midTurnSetup({ age: 600 });

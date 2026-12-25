@@ -6,7 +6,8 @@
 // the empty box while it holds some stops the turn, as Claude Code's does ("Enter to send them
 // now"): it logs SENT-NOW. --lose=<word>: the first message with that word is taken and never written.
 // --keep=<word>: the message with that word stays in its queue for ten tool calls.
-// --hold=<file>: no tool call ends while the file is there. Esc stops the turn, and what it
+// --hold=<file>: no tool call ends while the file is there. --deaf=<file>: Enter does nothing while
+// the file is there, so what's typed stays in its box. Esc stops the turn, and what it
 // holds goes back in its box.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -19,6 +20,7 @@ let lose = flag('lose');
 const keep = flag('keep');
 let kept = 0;
 const hold = flag('hold');
+const deaf = flag('deaf');
 const id = randomUUID();
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
 mkdirSync(dir, { recursive: true });
@@ -98,7 +100,7 @@ process.stdin.on('data', (chunk) => {
       if (working) { working = false; state('done'); log.push('INTERRUPTED'); }
       if (held.length) input = [...held.splice(0), input].filter(Boolean).join('\n');
     } else if (c === '\x15') input = input.includes('\n') ? input.slice(0, input.lastIndexOf('\n')) : '';
-    else if (c === '\r') submit();
+    else if (c === '\r') { if (!deaf || !existsSync(deaf)) submit(); }
     else input += c;
   }
   draw();
