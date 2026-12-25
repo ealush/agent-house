@@ -6,7 +6,8 @@
 // socket), CONFORMANCE_RESTART (a command that restarts the host), CONFORMANCE_LOG (a JSON line
 // per step), CONFORMANCE_RESULTS (where the results go, as JSON).
 // --only a,b (scenario name prefixes), --agents claude,codex,...
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 
@@ -156,11 +157,23 @@ sc("named: a sender's id is typed once, retried after delivery and while queued"
   }
 });
 
+/** Claude Code's rules in the suite's own project, for one scenario: these commands run unasked. `undo` puts back what was there. */
+function allowing(...allow) {
+  const file = join(ROOT, '.claude', 'settings.local.json');
+  const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  mkdirSync(join(ROOT, '.claude'), { recursive: true });
+  writeFileSync(file, JSON.stringify({ permissions: { allow } }, null, 2));
+  return { undo: () => (before === null ? rmSync(file, { force: true }) : writeFileSync(file, before)) };
+}
+
 // The host waits 45 s (run.mjs's `queue.maxWait`) before a queued message goes into a running turn.
 sc('mid-turn: a message that waited past maxWait goes into the running turn at its next tool call, once', '', ['claude'], async (agent) => {
-  // Its tools run unasked (they only ping itself): a permission prompt would hold the queue instead.
-  const s = await start(agent, { mode: 'dangerous' });
+  // A permission prompt would hold the queue instead, so its project allows these two commands, a
+  // ping to itself, and nothing else: it still asks for everything it would.
+  const allowed = allowing('Bash(ping -c 70 127.0.0.1)', 'Bash(ping -c 3 127.0.0.1)');
+  let s;
   try {
+    s = await start(agent);
     await ready(s.uid);
     const done = `DONE${tag()}`, mid = `MID${tag()}`;
     // One call outlasts the host's wait (45 s): the message goes in during it, and Claude Code hands it over after it.
@@ -189,7 +202,8 @@ sc('mid-turn: a message that waited past maxWait goes into the running turn at i
     check((w.unsent ?? 0) === 0 && (w.queued ?? 0) === 0 && !w.queueHeld, `settled: ${JSON.stringify({ unsent: w.unsent, queued: w.queued, held: w.queueHeld })}`);
     return `in mid-turn ${waited}s after it was queued`;
   } finally {
-    await close(s.uid);
+    if (s) await close(s.uid);
+    allowed.undo();
   }
 });
 
