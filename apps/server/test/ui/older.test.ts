@@ -37,23 +37,26 @@ after(async () => {
 });
 
 const PAGE = 40;
-const HEAD = 400;
+const NEWEST = 400;
 const now = Math.floor(Date.now() / 1000);
 /** Entry `seq`: one of yours, then six of the agent's, of one line to six. A page of 40 begins in the middle of a turn. */
 const entry = (seq: number) => ({ seq, id: `e${seq}`, role: seq % 7 === 1 ? 'user' : 'assistant', step: 'message', at: now - 90_000 + seq * 60, parts: [{ type: 'text', text: `Message ${seq}. ${'Enough words here to take a line or two. '.repeat(1 + (seq % 6))}` }] });
-/** The page of history before `before`, as the host answers it. */
-const pageBefore = (before: number) => {
+/** A step of one long turn: it folds into the turn's one line with the others. */
+const step = (seq: number) => ({ seq, id: `e${seq}`, role: 'assistant', step: 'message', at: now - 90_000 + seq, parts: [{ type: 'tool_call', call: { id: `c${seq}`, name: 'Read', args: { file_path: `src/file${seq}.ts` } } }, { type: 'tool_result', result: { callId: `c${seq}`, text: 'export {}', isError: false } }] });
+/** The page of history before `before`, as the host answers it: up to `steps`, that turn's. */
+const pageBefore = (before: number, steps = 0) => {
   const from = Math.max(1, before - PAGE);
-  return { entries: Array.from({ length: before - from }, (_, i) => entry(from + i)), hasOlder: from > 1 };
+  return { entries: Array.from({ length: before - from }, (_, i) => (from + i <= steps ? step : entry)(from + i)), hasOlder: from > 1 };
 };
-type Answer = { after?: number; status?: number; gone?: boolean };
+type Answer = { after?: number; status?: number; gone?: boolean; held?: Promise<unknown> };
 
-/** A session's conversation, its newest 40 of 400 messages in. `answer` is how the host answers a request for earlier ones, from now on; `place`, the message you were at when you left. */
-async function open(phone: boolean, answer: Answer = {}, place?: number) {
+/** A session's conversation, its newest 40 of 400 messages in. `answer` is how the host answers a request for earlier ones, from now on; `place`, the message you were at when you left; `steps`, how many of one turn come before the last 30 messages. */
+async function open(phone: boolean, answer: Answer = {}, { place, steps = 0 }: { place?: number; steps?: number } = {}) {
+  const HEAD = steps ? steps + 30 : NEWEST;
   const state = fixture('state');
   const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'idle', ask: undefined, uid: 'a1b2c3d4', harnessId: 'a1b2c3d4', id: '@1', name: 'keys', title: 'Rotate API keys', cwd: '/home/me/code/orbit-infra', project: 'orbit-infra', projectPath: '/home/me/code/orbit-infra', branch: 'main', worktree: false, activity: now - 660, createdAt: now - 90_000, contentAt: now - 660 };
   Object.assign(state, { windows: [session], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
-  const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: true, floor: 0, head: HEAD, entries: pageBefore(HEAD + 1).entries };
+  const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: true, floor: 0, head: HEAD, entries: pageBefore(HEAD + 1, steps).entries };
   const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1200, height: 760 }, isMobile: phone, hasTouch: phone });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
@@ -102,11 +105,12 @@ async function open(phone: boolean, answer: Answer = {}, place?: number) {
   const older = async (route: Route, before: number) => {
     asked.push(Date.now());
     out.most = Math.max(out.most, ++out.now);
-    const { after = 0, status = 200, gone = false } = host;
+    const { after = 0, status = 200, gone = false, held } = host;
+    await held;
     if (after) await new Promise((r) => setTimeout(r, after));
     out.now--;
     if (gone) return route.abort('connectionrefused').catch(() => {});
-    return route.fulfill(status === 200 ? { json: pageBefore(before) } : { status, json: { error: 'the host is having trouble' } }).catch(() => {});
+    return route.fulfill(status === 200 ? { json: pageBefore(before, steps) } : { status, json: { error: 'the host is having trouble' } }).catch(() => {});
   };
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -184,7 +188,7 @@ async function open(phone: boolean, answer: Answer = {}, place?: number) {
 }
 type Frame = { t: number; top: number; lines: Record<number, number>; says: string; high: number };
 
-const SAYS = { idle: 'Load earlier', loading: 'Loading…', failed: "Couldn't load earlier messages. Try again" };
+const SAYS = { idle: 'Earlier messages', loading: 'Loading…', failed: "Couldn't load earlier messages. Try again" };
 /** Every line that was in the middle of the screen is where it was. */
 const still = (a: Frame, b: Frame) => {
   for (const [seq, y] of Object.entries(a.lines)) {
@@ -293,10 +297,38 @@ for (const phone of [true, false]) {
 }
 
 test('going back to a place further up doesn\'t ask a failing host again and again', { skip, timeout: 60_000 }, async () => {
-  const o = await open(false, { status: 500 }, 200);
+  const o = await open(false, { status: 500 }, { place: 200 });
   await o.page.waitForTimeout(1500);
   assert.ok(o.asked.length >= 1 && o.asked.length <= 2, `${o.asked.length} requests in about 2 s`);
   o.host.status = 200;
   await o.page.getByText('Message 200.').waitFor({ timeout: 15_000 });
   await o.ctx.close();
 });
+
+for (const phone of [true, false]) {
+  test(`${phone ? 'phone' : 'desktop'}: a turn of 2,000 folded steps comes in four pages at most without a gesture`, { skip, timeout: 60_000 }, async () => {
+    const come = Promise.withResolvers<void>();
+    const o = await open(phone, { held: come.promise }, { steps: 2000 });
+    await o.toTop();
+    await until(() => o.asked.length === 1, 5000, 'the first is asked for');
+    const before = await o.rest();
+    come.resolve();
+    const settled = async () => {
+      let n = -1;
+      while (n !== o.asked.length || o.out.now) {
+        n = o.asked.length;
+        await o.page.waitForTimeout(700);
+      }
+      return n;
+    };
+    assert.equal(await settled(), 4, 'four pages, then it waits for you');
+    still(before, await o.rest());
+    // The next gesture goes on from there, four more at most.
+    await o.up(-60);
+    await o.up(200);
+    const more = await settled();
+    assert.ok(more > 4 && more <= 12, `${more} after another gesture or two`);
+    assert.equal(o.out.most, 1, 'one request at a time');
+    await o.ctx.close();
+  });
+}

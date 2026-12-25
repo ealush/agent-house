@@ -73,11 +73,14 @@ type Place = { seq: number; at: number };
 type Anchor = Place & { near: { part: string; at: number }[]; end: number };
 /** Closer to the top than this, earlier messages are read. */
 const OLDER_NEAR = 200;
+/** A long turn's steps fold into a line, and pages of them leave the view where it is, near the top: this many go in,
+ *  not the whole conversation, and your next gesture asks for more (the app's). */
+const OLDER_FEW = 4;
 /** A wheel that rested this long starts another gesture. */
 const GESTURE_MS = 300;
 /** A jump gives up on a message further back after this many failures. */
 const JUMP_FAILURES = 5;
-const OLDER_SAYS: Record<Older, string> = { idle: 'Load earlier', loading: 'Loading…', failed: "Couldn't load earlier messages. Try again" };
+const OLDER_SAYS: Record<Older, string> = { idle: 'Earlier messages', loading: 'Loading…', failed: "Couldn't load earlier messages. Try again" };
 const PLACES = 'ah.places';
 const places: Map<string, Place> = (() => {
   try {
@@ -970,11 +973,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       if (older === 'idle' && jumpTries.current < 60) {
         if (state.status !== 'live') return;
         jumpTries.current++;
-        void loadOlder('jump');
+        loadOlder('jump');
       } else if (older === 'failed' && state.status === 'live' && jumpFailures.current < JUMP_FAILURES) {
         const t = setTimeout(() => {
           jumpFailures.current++;
-          void loadOlder('jump');
+          loadOlder('jump');
         }, Math.max(0, olderFrom - performance.now()) + 20);
         return () => clearTimeout(t);
       }
@@ -1046,9 +1049,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // gesture (a finger's drag with its momentum, a run of the wheel), and the feed keeps a pause besides.
   const gesture = useRef(0);
   const failedIn = useRef(-1);
+  // The pages asked for by themselves since the view was last away from the top, or you last did something.
+  const atTop = useRef({ gesture: 0, asked: 0 });
   function olderAtTop(by: 'scroll' | 'back') {
     const el = scroller.current;
-    if (el && el.scrollTop < OLDER_NEAR && allShown && state.hasOlder && !stick.current) void loadOlder(by);
+    if (!el || !allShown || stick.current) return;
+    if (el.scrollTop >= OLDER_NEAR || atTop.current.gesture !== gesture.current) atTop.current = { gesture: gesture.current, asked: 0 };
+    if (el.scrollTop < OLDER_NEAR && atTop.current.asked < OLDER_FEW && loadOlder(by)) atTop.current.asked++;
   }
   useEffect(() => {
     if (older === 'failed') failedIn.current = gesture.current;
@@ -1063,6 +1070,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (live && !wasLive.current) olderAtTop('back');
     wasLive.current = live;
   }, [state.status]);
+
+  // Without a connection pressing wouldn't help: it loads by itself once that's back.
+  const olderSays = older === 'failed' && state.status !== 'live' ? 'idle' : older;
 
   const waiting = w.status === 'waiting' && w.ask;
   const askHeld = useRef(false);
@@ -1265,9 +1275,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             }}
           >
             {state.hasOlder && allShown && (
-              <button type="button" className="btn ghost small gui-older" onClick={() => void loadOlder('press')} aria-disabled={older === 'loading' || undefined}>
+              <button type="button" className="btn ghost small gui-older" onClick={() => loadOlder('press')} aria-disabled={older === 'loading' || undefined}>
                 {/* As high whatever it says: each of its lines has its room. */}
-                {(Object.keys(OLDER_SAYS) as Older[]).map((k) => <span key={k} aria-hidden={k !== older || undefined}>{OLDER_SAYS[k]}</span>)}
+                {(Object.keys(OLDER_SAYS) as Older[]).map((k) => <span key={k} aria-hidden={k !== olderSays || undefined}>{OLDER_SAYS[k]}</span>)}
               </button>
             )}
 

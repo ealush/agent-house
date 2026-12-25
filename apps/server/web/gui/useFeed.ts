@@ -88,6 +88,32 @@ function dispatch(f: Feed, a: Action) {
   }
 }
 
+async function askOlder(f: Feed, oldest: number) {
+  const asking = (f.asking = new AbortController());
+  const { epoch } = f.state;
+  f.older = 'loading';
+  changed(f);
+  const late = setTimeout(() => asking.abort(), OLDER_GIVE_UP_MS);
+  try {
+    const page = await f.client.feedPage(f.ref, oldest, undefined, asking.signal);
+    if (f.asking !== asking) return;
+    f.asking = null;
+    f.older = 'idle';
+    f.olderFailures = f.olderFrom = 0;
+    // Only in front of what it was asked for: a conversation begun again meanwhile has another start.
+    if (f.state.epoch === epoch && f.state.entries[0]?.seq === oldest) dispatch(f, { type: 'older', ...page });
+    if (f.view.older !== 'idle') changed(f);
+  } catch {
+    if (f.asking !== asking) return;
+    f.asking = null;
+    f.older = 'failed';
+    f.olderFrom = performance.now() + olderPause(++f.olderFailures);
+    changed(f);
+  } finally {
+    clearTimeout(late);
+  }
+}
+
 function open(f: Feed) {
   if (f.retry) clearTimeout(f.retry);
   f.retry = null;
@@ -187,36 +213,15 @@ export function useFeed(client: HostApi, ref: string) {
   );
   const { state, older, olderFrom } = useSyncExternalStore(subscribe, () => feed.view);
 
-  /** One request at a time. By itself the page asks only while connected, and after a failure not before its pause is over. */
-  const loadOlder = useCallback(async (by: OlderBy) => {
+  /** One request at a time. By itself the page asks only while connected, and after a failure not before its pause is over. True: one went out. */
+  const loadOlder = useCallback((by: OlderBy): boolean => {
     const f = feed;
     const oldest = f.state.entries[0]?.seq;
-    if (f.asking || oldest === undefined || !f.state.hasOlder) return;
-    if (by !== 'press' && f.state.status !== 'live') return;
-    if ((by === 'scroll' || by === 'jump') && performance.now() < f.olderFrom) return;
-    const asking = (f.asking = new AbortController());
-    const { epoch } = f.state;
-    f.older = 'loading';
-    changed(f);
-    const late = setTimeout(() => asking.abort(), OLDER_GIVE_UP_MS);
-    try {
-      const page = await f.client.feedPage(f.ref, oldest, undefined, asking.signal);
-      if (f.asking !== asking) return;
-      f.asking = null;
-      f.older = 'idle';
-      f.olderFailures = f.olderFrom = 0;
-      // Only in front of what it was asked for: a conversation begun again meanwhile has another start.
-      if (f.state.epoch === epoch && f.state.entries[0]?.seq === oldest) dispatch(f, { type: 'older', ...page });
-      if (f.view.older !== 'idle') changed(f);
-    } catch {
-      if (f.asking !== asking) return;
-      f.asking = null;
-      f.older = 'failed';
-      f.olderFrom = performance.now() + olderPause(++f.olderFailures);
-      changed(f);
-    } finally {
-      clearTimeout(late);
-    }
+    if (f.asking || oldest === undefined || !f.state.hasOlder) return false;
+    if (by !== 'press' && f.state.status !== 'live') return false;
+    if ((by === 'scroll' || by === 'jump') && performance.now() < f.olderFrom) return false;
+    void askOlder(f, oldest);
+    return true;
   }, [feed]);
 
   return { state, loadOlder, older, olderFrom };
