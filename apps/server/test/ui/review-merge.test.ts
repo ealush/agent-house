@@ -179,6 +179,50 @@ test('a merge that stops partway stays on screen until it is put away: what is m
   await ctx.close();
 });
 
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', { viewport: { width: 1280, height: 860 } }]] as const)
+  test(`${name}: while it merges, the dialog shows what you confirmed, not the stack as the merge changes it`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await open(options);
+    const api = `/api/review/stacks/${stackId}`;
+    // The stack's own page, which reads the stack again at each change of it.
+    await page.goto(`http://localhost:${ah.port}/#review/${stackId}`);
+    await page.getByRole('button', { name: 'Merge the stack…' }).click();
+    const dialog = page.locator('dialog.review-merge-stack');
+    const optIn = dialog.getByRole('checkbox', { name: /^Mark .* reviewed at the versions? shown/ });
+    await optIn.check();
+    await dialog.getByRole('radio', { name: 'Just #2' }).click();
+    // A merge begins by marking its layers reviewed, then waits for GitHub: here until it's let go. Nothing lands.
+    let letGo!: () => void;
+    const held = new Promise<void>((done) => (letGo = done));
+    await page.route(`**${api}/merge`, async (r) => {
+      await held;
+      await r.fulfill({ json: { merged: [], restack: [], waiting: null, stopped: { pr: 2, why: 'GitHub says a check is required.' }, next: 2 } });
+    });
+    const shown = () => dialog.evaluate((el) => [el.querySelector('.stack-land')!.textContent, el.querySelector('.mark-opt')?.textContent, el.querySelector('.merge-note')?.textContent ?? null, (el as HTMLElement).offsetHeight]);
+    await page.waitForTimeout(500);
+    const confirmed = await shown();
+    await dialog.getByRole('button', { name: /^Mark reviewed & merge #2/ }).click();
+    await dialog.getByRole('button', { name: 'Merging…' }).waitFor();
+    // The page has the marked stack once it asked for it and got it.
+    const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(api) && r.ok());
+    assert.equal((await http(ah, 'POST', `${api}/layers/2/approve`, { body: {} })).status, 200);
+    await (await reread).finished();
+    await page.waitForTimeout(500);
+    try {
+      assert.deepEqual(await shown(), confirmed);
+      assert.equal(await optIn.isChecked(), true);
+      if (shots) await page.screenshot({ path: join(shots, `${name}-dialog-merging.png`) });
+      // Refused: now it's the stack as it is, which can be asked for again.
+      letGo();
+      await dialog.getByRole('alert').filter({ hasText: 'Nothing merged: it stopped at #2' }).waitFor();
+      assert.match(await dialog.locator('.land-row').filter({ hasText: '#2' }).innerText(), /Ready/);
+    } finally {
+      letGo();
+      await http(ah, 'POST', `${api}/layers/2/approve`, { body: { approved: false } });
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('a push while the merge dialog is open: nothing is marked or merged, and the tick is for the heads it named', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await card.hover();
