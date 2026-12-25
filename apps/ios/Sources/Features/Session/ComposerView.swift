@@ -2203,6 +2203,13 @@ class ComposerTextView: UITextView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func layoutSubviews() {
+        // Every line laid out, not only those in sight: UIKit takes the others for 20 points high where
+        // they're drawn 26, held a long message for shorter than it is, and wouldn't scroll to the line
+        // being typed. Up to a hundred lines, about 4 ms a key; past that, and in a note, it's as UIKit has it.
+        if sizesAsBox, textStorage.length <= 10_000, let manager = textLayoutManager,
+           textStorage.string.utf8.count(where: { $0 == 10 }) < 100 {
+            manager.ensureLayout(for: manager.documentRange)
+        }
         super.layoutSubviews()
         if sizesAsBox {
             // The box grows a line after the text does, and the caret's scroll from the line before
