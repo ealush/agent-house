@@ -13,6 +13,7 @@ review it as one, and run both sides' checks (CI does, for any change under `pac
 | [`versions.json`](versions.json) | `API_VERSION` and every feature's version, as the server announces them | `apps/server/test/protocol.test.ts` (`AH_UPDATE_CONTRACT=1`) | that test (server); [`check-app.mjs`](check-app.mjs) and `ProtocolFixtureTests.swift` (app) |
 | `AppProtocol.requires` (in the app) | What this app needs of a host: its feature gates | `node packages/protocol/check-app.mjs --write` | `check-app.mjs`; `ProtocolFixtureTests.swift` (this checkout's server serves it) |
 | [`keymap.json`](keymap.json) | Every keyboard command's default chords, for both clients: `"ctrl+alt+shift+meta+key"` (that order; `Space` for the space bar; a two-key chord's steps spaced, `"ctrl+k ctrl+s"`). `browserTakes`: chords a browser keeps for itself (⌘N a new window, ⌘⌥I the inspector, ⌘F find in the page), which the web leaves out. `only`: a command one client has; `mac`: the Mac app's own (Mac Catalyst builds only); `macChords`: the Mac app's chords where they differ (⌘[ is Back there, so the previous session is ⇧⌘[), written in `Commands.swift` as `chords: onMac ? [the Mac's] : [the others']` | by hand | `apps/server/test/keymap.test.ts` (the web reads it; the app's `Commands.swift` holds the same chords, in order, and no chord runs two commands); `apps/ios/Tests/Core/KeymapTests.swift` (the app's catalog against it) |
+| [`push.json`](push.json), [`push.mjs`](push.mjs) | [Alerts through the relay](#alerts-through-the-relay): a ticket and boxes both sides must read, and bad ones they must refuse, with reference code for the side each lacks. Its keys are public test values | `node packages/protocol/push.mjs --write` | `apps/relay/test/ticket.test.ts` (opens the ticket); `apps/server/test/push-box.test.ts` (seals the same boxes, byte for byte). The app's side isn't written yet |
 | [`fixtures/`](fixtures) | The real answers the manifest was read from (hello, auth status, state, capabilities, create, send, queue, errors) and the `?delta=1` state stream the app subscribes to: a snapshot, then a patch. `house-*.json`: what's only there once another machine joined, pinned as `House …`. Machine paths, names and ports scrubbed | `contract.test.ts` (`AH_UPDATE_CONTRACT=1`) | `protocol.test.ts` (they hold exactly the pinned shapes); `apps/ios/Tests/Core/ProtocolFixtureTests.swift` (the app's own decoders, parser and reducer read them) |
 
 What isn't pinned here is covered live: the transcript feed, terminal WebSocket frames and
@@ -20,6 +21,48 @@ close codes, device enrollment and sign-in signatures, revocation, uploads and d
 the app's integration suite against a disposable host built from this checkout
 (`apps/ios/Tests/Integration`, `mise run integration`). The transport itself is described in
 [`apps/ios/docs/native/TRANSPORT.md`](../../apps/ios/docs/native/TRANSPORT.md).
+
+## Alerts through the relay
+
+For the App Store app, which only its developer's Apple key may alert. The host seals the words for
+the app; the app seals its device token for the relay ([`apps/relay`](../../apps/relay/README.md)).
+Neither the relay nor Apple can read the words, and the host never learns the token. base64url has no
+padding; keys are the 65 bytes `04 ‖ x ‖ y`.
+
+**The ticket**, app → host → relay: `t1.<kid>.<base64url(enc ‖ ciphertext)>`.
+
+- HPKE base mode (RFC 9180), DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM: CryptoKit's
+  `HPKE.Ciphersuite.P256_SHA256_AES_GCM_256`. `info` is `agent-house push ticket v1`, the
+  authenticated data is `kid`, `enc` the 65 bytes of `encapsulatedKey`.
+- Inside, JSON: `{ "v": 1, "token": <hex, lowercase>, "env": "sandbox" | "production", "sender": <what the host gave>, "iat": <seconds> }`.
+- `sender` is the SHA-256 of a 32-byte key the host makes for that sign-in and proves to the relay
+  on each send, so a ticket is no use to anyone else.
+- `kid` names the relay's key. The app has two public keys built in, the one in use and the next, and
+  takes none from a host: a bad host could hand it one of its own and read the token. When the
+  relay refuses a ticket it seals to the other; when both are refused, Settings says the app needs
+  an update.
+- A ticket ends after 90 days. The app makes a new one as it connects, once the last is a week old.
+
+**The box**, host → relay → Apple → app: `base64url(nonce(12) ‖ AES-256-GCM ‖ tag(16))`.
+
+- The secret is 32 random bytes the app makes for that sign-in and gives the host with the ticket.
+  The key is HKDF-SHA256 of it, no salt, `info` `agent-house push box v1`; the authenticated data is
+  `ah-push/1/alert` or `ah-push/1/quiet`.
+- Inside, always 2048 bytes: the JSON's length (2 bytes, big-endian), the JSON, zeros.
+- The JSON is `{ "v": 1, "at": <seconds>, "aps": …, "ah": … }`: the payload a host with an Apple key
+  of its own sends Apple (`apps/server/server/apns.ts`). The app applies `aps` itself (title, body,
+  badge, `thread-id`, `interruption-level`, `category`) and takes the older alert with the same
+  `thread-id` away.
+- The app takes no box for new whose `at` is over an hour old; the placeholder stays.
+
+**What Apple delivers:** `{ "aps": …, "ah": { "v": 2, "box": … } }`, with the words "Agent House:
+Something needs a look" and `mutable-content` for an alert, `content-available` alone for a quiet one.
+
+**On the phone** the extension runs with the screen locked: the secret is in the Keychain group it
+shares with the app, readable after the first unlock and on this device only
+(`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), so in no backup. Before the first unlock after a
+restart it can't be read, and the placeholder stays. A box names no host: the app tries the secret
+of each, and only the right one opens it.
 
 ## Rules
 

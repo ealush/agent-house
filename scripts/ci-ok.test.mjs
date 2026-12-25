@@ -95,6 +95,7 @@ test('what scripts/ci-changes.sh says of a real change: docs alone pass with the
     assert.equal(skipping('apps/server/x.ts'), 'server, server-ui, security-regression, integration');
     assert.equal(skipping('apps/ios/x.swift'), 'swift, integration, apple');
     assert.equal(skipping('apps/relay/x.ts'), 'relay');
+    assert.equal(skipping('packages/protocol/push.json'), 'server, server-ui, security-regression, swift, integration, apple, relay');
     assert.equal(skipping('.github/workflows/x.yml'), 'server, server-ui, security-regression, swift, integration, apple, relay');
     // An app file the server's tests read runs them too: broken there, it showed up on main alone.
     const tests = join(here, '..', 'apps', 'server', 'test');

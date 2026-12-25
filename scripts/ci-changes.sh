@@ -9,8 +9,8 @@
 # the simulator and Mac Catalyst on macOS). relay: the relay's (apps/relay), a package of its
 # own that neither of them needs. The app-against-server integration runs for
 # either. A change to the contract (packages/protocol) or to anything both sides build with
-# (the workspace, the CI itself) is both. When unsure — no base, an unreadable diff — it's
-# both: a missed check costs more than a long run.
+# (the workspace, the CI itself) is all three. When unsure — no base, an unreadable diff — it's
+# all of them: a missed check costs more than a long run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 base=${1:-}
@@ -39,7 +39,7 @@ while IFS= read -r f; do
     apps/ios/Sources/Domain/Theme.swift|apps/ios/Sources/Domain/BuiltinPalettes.swift|apps/ios/Sources/Platform/Style.swift|apps/ios/Sources/Keyboard/Commands.swift|apps/ios/scripts/demo/gh.mjs)
       both; why="app, read by the server's tests: both" ;;
     apps/ios/*) ios=true; why="app" ;;
-    packages/protocol/*) both; why="contract: both" ;;
+    packages/protocol/*) both; relay=true; why="contract: everything" ;;
     bin/*) server=true; why="server (its root entry points)" ;;
     .github/*|mise.toml|scripts/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml) both; relay=true; why="workspace: everything" ;;
     *) why="neither (docs)" ;;
