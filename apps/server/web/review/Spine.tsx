@@ -14,8 +14,9 @@ export function layerLine(l: Layer): string {
   if (l.status === 'skipped') return "Skipped · won't merge";
   if (l.status === 'fixing' && d?.kind === 'github') return 'Changes requested · waiting on its author';
   if (l.status === 'fixing' && d && !atWork(d)) {
-    const who = d.targetAgent ? look(d.targetAgent).name : 'The agent';
-    return d.asks ? `${who} needs your answer` : `${d.phase === 'queued' ? 'Queued for' : 'Sent to'} ${who === 'The agent' ? 'the agent' : who}`;
+    // The rail is narrow, and the words that matter come first: whose question it is stands in the layer's band.
+    if (d.asks) return 'Needs your answer';
+    return `${d.phase === 'queued' ? 'Queued for' : 'Sent to'} ${d.targetAgent ? look(d.targetAgent).name : 'the agent'}`;
   }
   if (l.status === 'fixing') return `${d?.targetAgent ? look(d.targetAgent).name : 'The agent'} is ${d?.kind === 'merge' ? 'merging up to here' : `fixing${d?.findings.length ? ` ${d.findings.length}` : ''}`}`;
   if (l.status === 'rereview') return l.open ? `Came back · ${l.open} open` : 'Came back';

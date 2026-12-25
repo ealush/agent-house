@@ -29,11 +29,11 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
       await r.fulfill({ response: res, json: stack });
     });
     for (const [is, says, rail] of [
-      [{ state: 'sent', phase: 'queued', asks: true }, 'queued until you answer it', 'Claude Code needs your answer'],
+      [{ state: 'sent', phase: 'queued', asks: true }, 'queued until you answer it', 'Needs your answer'],
       [{ state: 'sent', phase: 'queued' }, 'queued', 'Queued for Claude Code'],
       [{ state: 'sent', phase: 'delivered' }, 'delivered', 'Sent to Claude Code'],
       [{ state: 'working', phase: 'working' }, 'working on it', 'Claude Code is fixing 2'],
-      [{ state: 'working', phase: 'working', asks: true }, 'waiting for your answer', 'Claude Code needs your answer'],
+      [{ state: 'working', phase: 'working', asks: true }, 'waiting for your answer', 'Needs your answer'],
       [{ state: 'working' }, 'working on it', 'Claude Code is fixing 2'], // a host that says no more
     ] as const) {
       dispatch = is;
@@ -45,6 +45,7 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
       assert.ok(line.startsWith(`2 findings with Claude Code · ${says} · sent `), line);
       // The stack beside it says the same.
       if (name === 'desktop') assert.ok((await page.locator('.rail-row.on').innerText()).includes(rail), await page.locator('.rail-row.on').innerText());
+      if (name === 'desktop' && 'asks' in is) assert.equal(await page.locator('.rail-row.on .rail-facts').evaluate((e) => [e, ...e.querySelectorAll('span')].some((x) => x.scrollWidth > x.clientWidth && getComputedStyle(x).textOverflow === 'ellipsis')), false, 'whole, not cut');
       if (shots && 'asks' in is) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, `${name}-${is.phase}-asks.png`) }));
     }
     assert.deepEqual(errors, []);
