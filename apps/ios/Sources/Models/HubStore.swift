@@ -340,7 +340,10 @@ final class HubStore {
     var showingCached: Bool { hub.state == nil && cachedState != nil }
     /// Nothing known yet: the host hasn't answered and there's no list from last time. A page
     /// says it's still asking, rather than that there are no sessions.
-    var awaitingState: Bool { shownState == nil && hub.phase == .connecting }
+    var awaitingState: Bool { shownState == nil && !hub.phase.isLost }
+    /// Nothing known, and the host can't be asked: what's missing is the connection. A page says
+    /// that, and never that there are no sessions.
+    var unreached: Bool { shownState == nil && hub.phase.isLost }
 
     // MARK: Reading
 

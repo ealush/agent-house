@@ -333,6 +333,12 @@ struct InboxView: View {
                         ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).inboxRow(CardPlace(index, of: 3, on: "coming"), air: 8) }
                     }
                     .cardSection()
+                } else if hub.unreached {
+                    Section {
+                        NotConnected()
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
                 } else if rows.isEmpty {
                     Section {
                         EmptyState(symbol: "tray", title: project.map { $0.isOutside ? "Nothing Running Outside a Space" : "Nothing Running in \($0.name)" } ?? "No Sessions Running", message: "Start one, or pick up where you left off.", action: ("New Session", { scene.perform("new-session") }))
@@ -1458,7 +1464,7 @@ struct SessionListView: View {
             SessionBlocks(scene: scene, hub: hub, sections: sections, sidebar: true, openKey: selected)
             if hub.awaitingState {
                 ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).ahRow(false) }
-            } else if hub.rows.isEmpty && scene.notes.summaries.isEmpty {
+            } else if !hub.unreached && hub.rows.isEmpty && scene.notes.summaries.isEmpty {
                 EmptyState(symbol: "terminal", title: "No Sessions", message: "The sessions you start show up here, grouped by Space.", action: ("New Session", { scene.perform("new-session") }))
                     .listRowBackground(Color.clear)
             }
@@ -2554,6 +2560,11 @@ struct SearchResults: View {
                 if scene.hub?.awaitingState == true {
                     // Still asking the host: not "nothing yet" for the second that takes.
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 24).listRowBackground(Color.clear)
+                } else if scene.hub?.unreached == true {
+                    NotConnected()
+                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 } else if !model.statuses.isEmpty || model.query.from != nil || model.query.host != nil {
                     // There are sessions; the filters left none of them (nothing interrupted, say).
                     EmptyState(symbol: "line.3.horizontal.decrease", title: "No Matching Sessions", message: "No session or past conversation matches these filters.", action: ("Clear Filters", {

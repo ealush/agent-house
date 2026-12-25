@@ -1308,6 +1308,14 @@ struct EmptyState: View {
     }
 }
 
+/// Where sessions would be, with nothing read yet and no host to ask (`HubStore.unreached`). Retry
+/// stands in the banner over it.
+struct NotConnected: View {
+    var body: some View {
+        EmptyState(symbol: "wifi.slash", title: "Not Connected", message: "Your sessions show here once your host answers.")
+    }
+}
+
 /// A search snippet with its matched words picked out (the host marks them \u{1}…\u{2}).
 struct HighlightedSnippet: View {
     let snippet: String
