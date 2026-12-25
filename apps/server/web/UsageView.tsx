@@ -7,6 +7,7 @@ import { look } from './agents.ts';
 import { errorText } from './errors.ts';
 import { whenWords } from './jobWords.ts';
 import { ReadFailed } from './review/ReadFailed.tsx';
+import { Loading, useRoom } from './states.tsx';
 import { modelName, short, usd } from './usageWords.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
@@ -80,6 +81,12 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
   const known = (uid: string) => state.history.some((h) => h.ref === uid) || state.windows.some((w) => w.uid === uid);
   const titleOf = (uid: string) => state.history.find((h) => h.ref === uid)?.title ?? state.windows.find((w) => w.uid === uid)?.title ?? uid;
   const read = byModel !== null;
+  // What stands under a part still being read keeps its place (states.tsx): this machine's own heights.
+  const here = other?.id ?? '';
+  const anyLimits = !!limits && (limits.windows.length > 0 || limits.cooldowns.length > 0);
+  const limitsRoom = useRoom<HTMLElement>(`usage.limits.${here}`, limits && (anyLimits ? limits : 'none'), [0, 0]);
+  const chartRoom = useRoom(`usage.chart.${here}`, byDay && (asTable ? false : byDay), [181, 213]);
+  const restRoom = useRoom(`usage.rest.${here}`, bySession, [0, 0]);
   const grouped = group === 'model' ? byModel : byProvider;
 
   const sum = useMemo(() => {
@@ -115,8 +122,13 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
       {error && <ReadFailed what="Couldn't read the usage." error={error} stale={read} onRetry={() => setReads((n) => n + 1)} />}
 
       {/* First: what decides whether you can go on now. */}
-      {limits && (limits.windows.length > 0 || limits.cooldowns.length > 0) && (
-        <section className="usage-section">
+      {!limits && !error && limitsRoom.height > 0 && (
+        <div className="usage-section usage-wait" style={{ height: limitsRoom.height }}>
+          <Loading />
+        </div>
+      )}
+      {limits && anyLimits && (
+        <section className="usage-section" ref={limitsRoom.ref}>
           <SectionLabel first>Limits</SectionLabel>
           <ul className="usage-limits">
             {limits.windows.map((w) => {
@@ -165,76 +177,81 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
         >
           Tokens per day
         </SectionLabel>
-        {byDay && (asTable ? <DayTable rows={byDay.rows} /> : <DayChart rows={byDay.rows} from={day(days - 1)} days={days} />)}
+        <div ref={chartRoom.ref} className={chartRoom.waiting ? 'usage-chart-wait' : undefined} style={chartRoom.style}>
+          {byDay && (asTable ? <DayTable rows={byDay.rows} /> : <DayChart rows={byDay.rows} from={day(days - 1)} days={days} />)}
+        </div>
       </section>}
 
-      {grouped && (byModel?.rows.length ?? 0) > 0 && (
-        <section className="usage-section">
-          <div className="usage-section-head">
-            <h2 className="sr-only">Breakdown</h2>
-            <div className="seg" role="radiogroup" aria-label="Group by">
-              {(['model', 'provider'] as const).map((g) => (
-                <button key={g} role="radio" aria-checked={group === g} className={group === g ? 'on' : ''} onClick={() => setGroup(g)}>
-                  {g === 'model' ? 'By model' : 'By provider'}
-                </button>
-              ))}
-            </div>
-          </div>
-          <table className="usage-table">
-            <thead>
-              <tr>
-                <th>{group === 'model' ? 'Model' : 'Provider'}</th>
-                <th>In</th>
-                <th>Out</th>
-                <th>Cache reads</th>
-                <th>Sessions</th>
-                <th>Cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {grouped.rows.map((r) => (
-                <tr key={r.key}>
-                  <td className="usage-key" title={r.key}>{group === 'model' ? modelName(r.key) : r.key}</td>
-                  <td data-label="In">{short(r.tokens.input + r.tokens.cacheWrite)}</td>
-                  <td data-label="Out">{short(r.tokens.output)}</td>
-                  <td data-label="Cache reads">{short(r.tokens.cacheRead)}</td>
-                  <td data-label="Sessions">{r.sessions}</td>
-                  <td data-label="Cost" title={r.cost.basis ? `${r.cost.basis === 'configured' ? 'Your price' : 'List price'}; billing: ${r.cost.billing}` : 'No price is known for this model'}>{r.cost.estimateUsd === null ? '–' : usd(r.cost.estimateUsd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      {bySession && bySession.rows.length > 0 && (
-        <section className="usage-section">
-          <SectionLabel>Busiest conversations</SectionLabel>
-          <ul className="usage-sessions">
-            {bySession.rows.slice(0, 8).map((r) => (
-              <li key={r.key}>
-                {r.uid && (!other || known(r.uid)) ? (
-                  <button className="usage-open" dir="auto" onClick={() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: r.uid, host: state.hostname, title: titleOf(r.uid!) } }))}>
-                    {titleOf(r.uid)}
+      <div ref={restRoom.ref}>
+        {grouped && (byModel?.rows.length ?? 0) > 0 && (
+          <section className="usage-section">
+            <div className="usage-section-head">
+              <h2 className="sr-only">Breakdown</h2>
+              <div className="seg" role="radiogroup" aria-label="Group by">
+                {(['model', 'provider'] as const).map((g) => (
+                  <button key={g} role="radio" aria-checked={group === g} className={group === g ? 'on' : ''} onClick={() => setGroup(g)}>
+                    {g === 'model' ? 'By model' : 'By provider'}
                   </button>
-                ) : (
-                  <span>{r.key}</span>
-                )}
-                <span className="usage-number">{short(total(r))}</span>
-                <span className="usage-number">{usd(r.cost.estimateUsd)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+                ))}
+              </div>
+            </div>
+            <table className="usage-table">
+              <thead>
+                <tr>
+                  <th>{group === 'model' ? 'Model' : 'Provider'}</th>
+                  <th>In</th>
+                  <th>Out</th>
+                  <th>Cache reads</th>
+                  <th>Sessions</th>
+                  <th>Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grouped.rows.map((r) => (
+                  <tr key={r.key}>
+                    <td className="usage-key" title={r.key}>{group === 'model' ? modelName(r.key) : r.key}</td>
+                    <td data-label="In">{short(r.tokens.input + r.tokens.cacheWrite)}</td>
+                    <td data-label="Out">{short(r.tokens.output)}</td>
+                    <td data-label="Cache reads">{short(r.tokens.cacheRead)}</td>
+                    <td data-label="Sessions">{r.sessions}</td>
+                    <td data-label="Cost" title={r.cost.basis ? `${r.cost.basis === 'configured' ? 'Your price' : 'List price'}; billing: ${r.cost.billing}` : 'No price is known for this model'}>{r.cost.estimateUsd === null ? '–' : usd(r.cost.estimateUsd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
 
-      {byModel && (
-        <p className="hint usage-basis">
-          Read from {machine}'s own transcripts. Costs are estimates at list price, not your bill{sum.billing.includes('subscription') ? ': your plan bills differently' : ''}.
-          {sum.unpriced > 0 && ` ${short(sum.unpriced)} tokens have no price set.`}
-          {unmetered.length > 0 && ` Running here without usage records: ${unmetered.join(', ')}.`}
-        </p>
-      )}
+        {bySession && bySession.rows.length > 0 && (
+          <section className="usage-section">
+            <SectionLabel>Busiest conversations</SectionLabel>
+            <ul className="usage-sessions">
+              {bySession.rows.slice(0, 8).map((r) => (
+                <li key={r.key}>
+                  {r.uid && (!other || known(r.uid)) ? (
+                    <button className="usage-open" dir="auto" onClick={() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: r.uid, host: state.hostname, title: titleOf(r.uid!) } }))}>
+                      {titleOf(r.uid)}
+                    </button>
+                  ) : (
+                    <span>{r.key}</span>
+                  )}
+                  <span className="usage-number">{short(total(r))}</span>
+                  <span className="usage-number">{usd(r.cost.estimateUsd)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {byModel && (
+          <p className="hint usage-basis">
+            Read from {machine}'s own transcripts. Costs are estimates at list price, not your bill{sum.billing.includes('subscription') ? ': your plan bills differently' : ''}.
+            {sum.unpriced > 0 && ` ${short(sum.unpriced)} tokens have no price set.`}
+            {unmetered.length > 0 && ` Running here without usage records: ${unmetered.join(', ')}.`}
+          </p>
+        )}
+        {!read && !error && restRoom.height > 0 && <p className="hint usage-basis" style={{ height: restRoom.height }} />}
+      </div>
       {(read || !error) && <div className="usage-foot">
         <button className="btn small ghost" disabled={reading} onClick={() => void readAgain()}>
           {reading ? 'Reading…' : 'Read again'}

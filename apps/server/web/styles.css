@@ -1053,6 +1053,30 @@ kbd {
   padding: 6px 0;
 }
 
+/* The rest of a card's room (useRoom) while its middle is read: it takes what's left, and never adds to it. */
+.room-wait {
+  position: relative;
+  flex: 1 0 0;
+  align-self: stretch;
+  margin-top: -10px;
+  overflow: hidden;
+}
+
+.room-wait > .loading {
+  position: absolute;
+  inset: 10px 0 auto;
+}
+
+/* The same, where a whole section stands. */
+.usage-wait {
+  overflow: hidden;
+}
+
+/* The chart's own margin, which it brings with it. */
+.usage-chart-wait {
+  margin-top: 8px;
+}
+
 /* As wide as the text it stands for, even in a centred panel that would shrink it to nothing. */
 .skeleton {
   display: grid;
