@@ -29,7 +29,8 @@ struct AnswerShape: InsettableShape {
 enum AnswerLayout {
     /// Between two of them: one group.
     static let apart: CGFloat = 8
-    /// Across a phone's card; on anything wider a column, so none is a bar from edge to edge.
+    /// Across a phone's card; on anything wider a column, so none is a bar from edge to edge. A request's answers
+    /// fill it alike, the filled one too, and two beside each other share it evenly.
     static let column: CGFloat = 480
     static let side: CGFloat = MacCheck.on ? 14 : 16
     static let air: CGFloat = MacCheck.on ? 6 : 12

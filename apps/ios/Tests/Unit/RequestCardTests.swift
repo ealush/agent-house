@@ -126,11 +126,97 @@ func theCommandsBandGoesFromEdgeToEdgeOfItsCard(inset: Int, command: String) asy
     }
 }
 
+/// A request's answers are equally wide wherever there's room for more than a phone's: the filled one was as wide as
+/// its word, over two of a whole column. Measured on what's drawn.
+@MainActor
+@Test(arguments: ["choices", "approve", "go-ahead"])
+func aRequestsAnswersAreEquallyWide(_ kind: String) async throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "phone", client: "test"))
+    let answers: AnyView
+    if kind == "go-ahead" {
+        answers = AnyView(JobDecisionCard(decision: JobsStateDTO.Waiting(id: "jb-1", name: "Deploy", runId: "jr-1", title: "Deploy to staging?", body: ""), model: JobsModel(api: api)))
+    } else {
+        let object: [String: Any] = ["id": "%1", "uid": "u1", "name": "u1", "title": "u1", "statusSource": "screen", "project": "app", "projectPath": "/app", "status": "waiting", "command": "node", "agent": "claude", "answerable": kind == "approve", "activity": 1]
+        var dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
+        dto.ask = AskDTO(kind: .screen, text: "Do you want to proceed?", questions: nil, options: kind == "approve" ? nil : [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again"), .init(key: "3", label: "No")], dialog: nil)
+        answers = AnyView(AskPanelView(target: AskTarget(row: SessionRow(key: "u1", host: "box", isLocal: true, dto: dto), hub: HubStore(api: api)) { _, _ in }))
+    }
+    let theme = Theme(palette: .light, followsSystem: false), window = UIWindow(windowScene: scene)
+    window.overrideUserInterfaceStyle = .light
+    window.frame = CGRect(x: 0, y: 0, width: 700, height: 420)
+    window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+        answers.padding(.horizontal, 20).padding(.top, 80)
+        Spacer(minLength: 0)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.surface).ignoresSafeArea().environment(\.theme, theme))
+    window.isHidden = false
+    defer { window.isHidden = true }
+    try await Task.sleep(for: .milliseconds(500))
+    // At the screen's own three pixels a point: an outline on half a point is whole there.
+    let scale = 3, drawn = try pixels(of: window, scale: scale), ground = drawn.color(2, 300 * scale)
+    func isGround(_ x: Int, _ y: Int) -> Bool { apart(drawn.color(x, y), ground) <= 12 }
+    // Every stretch of one color that isn't the ground, right under the ground: an outline's own top, or its foot.
+    var outlines: [(x: Int, y: Int, width: Int)] = []
+    for y in (81 * scale)..<drawn.height {
+        var x = 0
+        while x < drawn.width {
+            if isGround(x, y) { x += 1; continue }
+            let color = drawn.color(x, y); var end = x + 1
+            while end < drawn.width, apart(drawn.color(end, y), color) <= 6 { end += 1 }
+            if end - x > 30 * scale, isGround((x + end) / 2, y - 1) { outlines.append((x / scale, y / scale, (end - x) / scale)) }
+            x = end
+        }
+    }
+    Attachment.record(UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }, named: "equal-\(kind).png")
+    // Each answer by its top: without the card's own foot, the lowest, and the answers' own, under their tops.
+    let foot = outlines.map(\.y).max() ?? 0
+    let tops = outlines.reduce(into: [(x: Int, y: Int, width: Int)]()) { tops, line in
+        if line.y < foot - 1, !tops.contains(where: { abs($0.x - line.x) < 25 && line.y - $0.y < 52 }) { tops.append(line) }
+    }
+    // From edge to edge, 8 points under its top: over its words, and the same on any screen.
+    let widths = tops.map { top -> Int in
+        let y = (top.y + 8) * scale, middle = (top.x + top.width / 2) * scale, inside = isGround(middle, y)
+        var left = middle, right = middle
+        while left > 0, isGround(left, y) == inside { left -= 1 }
+        while right < drawn.width - 1, isGround(right, y) == inside { right += 1 }
+        // A plain one is the card's ground inside: through its outline too, to where a filled one ends.
+        if inside {
+            while left > 0, !isGround(left, y) { left -= 1 }
+            while right < drawn.width - 1, !isGround(right, y) { right += 1 }
+        }
+        return (right - left) / scale
+    }
+    let told = Comment(rawValue: "\(kind): \(widths) wide, \(tops) of \(outlines)")
+    try #require(tops.count == (kind == "choices" ? 3 : 2), told)
+    #expect(widths.max()! - widths.min()! <= 3, told)
+    #expect(widths.min()! > (kind == "choices" ? 450 : 200), told)
+}
+
 private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1) }.reduce(0, +) }
 
 private func rgb(_ hex: String) -> [Int] {
     let value = Int(hex.dropFirst(), radix: 16) ?? -1
     return [value >> 16, value >> 8 & 0xff, value & 0xff]
+}
+
+/// What the window shows, pixel by pixel.
+private struct Pixels {
+    let width: Int, height: Int
+    var bytes: [UInt8]
+    func color(_ x: Int, _ y: Int) -> [Int] { (0..<3).map { Int(bytes[(y * width + x) * 4 + $0]) } }
+}
+
+@MainActor private func pixels(of window: UIWindow, scale: Int) throws -> Pixels {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = CGFloat(scale)
+    format.preferredRange = .standard
+    let image = try #require(UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }.cgImage)
+    var pixels = Pixels(width: image.width, height: image.height, bytes: [UInt8](repeating: 0, count: image.width * image.height * 4))
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(CGContext(data: &pixels.bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return pixels
 }
 
 /// The colors down one point-wide column of what the window shows.

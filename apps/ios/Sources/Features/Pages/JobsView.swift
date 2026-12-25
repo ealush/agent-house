@@ -372,11 +372,9 @@ struct JobDecisionCard: View {
     }
 
     @ViewBuilder private var yesAndNo: some View {
-        // Across a phone's card, as wide as their words beside a sidebar.
-        let phone = UIDevice.current.userInterfaceIdiom == .phone
-        Button { answer(.approve(true)) } label: { Text("Go Ahead").fontWeight(.semibold).lineLimit(1).frame(maxWidth: phone ? .infinity : nil) }
+        Button { answer(.approve(true)) } label: { Text("Go Ahead").fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity) }
             .buttonStyle(AnswerStyle(look: .filled, centered: true))
-        Button { answer(.approve(false)) } label: { Text("Stop Here").lineLimit(1).frame(maxWidth: phone ? .infinity : nil) }
+        Button { answer(.approve(false)) } label: { Text("Stop Here").lineLimit(1).frame(maxWidth: .infinity) }
             .buttonStyle(AnswerStyle(centered: true))
     }
 }
