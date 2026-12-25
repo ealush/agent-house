@@ -35,20 +35,13 @@ const images = readdirSync(join(assets, 'img'));
 const srcset = (name) => images.map((f) => f.match(new RegExp(`^${name}-(\\d+)\\.avif$`))).filter(Boolean)
   .map((m) => [Number(m[1]), m[0]]).sort((a, b) => a[0] - b[0]).map(([w, f]) => `assets/img/${f} ${w}w`).join(', ');
 
-/** A picture: AVIF in several widths, a WebP for old browsers, and its phone version when there is one. `first` is for the one on screen at load. */
-function shot(name, alt, { sizes = '(max-width: 1240px) 92vw, 1160px', cls = '', first = false } = {}) {
+/** A picture: AVIF in several widths, a WebP for old browsers, and its phone version when there is one, unless it's the `only` one wanted. */
+function shot(name, alt, { sizes = '(max-width: 1000px) 92vw, 912px', cls = '', only = false } = {}) {
   const [w, h] = webpSize(join(assets, `img/${name}.webp`));
-  const small = images.includes(`${name}-s.webp`) ? webpSize(join(assets, `img/${name}-s.webp`)) : null;
+  const small = !only && images.includes(`${name}-s.webp`) ? webpSize(join(assets, `img/${name}-s.webp`)) : null;
   const narrow = small ? `<source media="(max-width: 700px)" type="image/avif" srcset="${srcset(`${name}-s`)}" sizes="92vw" width="${small[0]}" height="${small[1]}"><source media="(max-width: 700px)" srcset="assets/img/${name}-s.webp" width="${small[0]}" height="${small[1]}">` : '';
-  const picture = `<picture>${narrow}<source type="image/avif" srcset="${srcset(name)}" sizes="${sizes}"><img src="assets/img/${name}.webp" width="${w}" height="${h}" alt="${alt}" ${first ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"'}></picture>`;
+  const picture = `<picture>${narrow}<source type="image/avif" srcset="${srcset(name)}" sizes="${sizes}"><img src="assets/img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async"></picture>`;
   return `<div class="shot ${cls}">${picture}</div>`;
-}
-
-/** A silent clip: its last frame as a picture, which main.js covers with the video when it's on screen. */
-function clip(name, alt, cls = '') {
-  const small = existsSync(join(assets, `video/${name}-s.mp4`));
-  const sizes = cls === 'phone' ? '300px' : undefined;
-  return shot(name, alt, { cls: `clip ${cls}`, sizes }).replace(/<\/div>$/, `<button type="button" class="play" data-clip="assets/video/${name}.mp4"${small ? ` data-small="assets/video/${name}-s.mp4"` : ''} aria-label="Play the clip"></button></div>`);
 }
 
 /** An agent's logo, inline. One-color marks are drawn white for dark grounds: here they take the text's color. */
@@ -77,7 +70,7 @@ const about = {
   image: `${URL_BASE}assets/og.png`, downloadUrl: `${URL_BASE}#install`, installUrl: APP_STORE, sameAs: [REPO, APP_STORE],
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, author: { '@type': 'Person', name: 'Evyatar Alush', url: 'https://ealush.com' },
 };
-const body = page({ shot, clip, logo }).trim();
+const body = page({ shot, logo }).trim();
 const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -86,10 +79,10 @@ const html = `<!doctype html>
 <title>${TITLE}</title>
 <meta name="description" content="${DESCRIPTION}">
 <link rel="canonical" href="${URL_BASE}">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#d81b60">
 <meta property="og:type" content="website"><meta property="og:url" content="${URL_BASE}"><meta property="og:site_name" content="Agent House">
 <meta property="og:title" content="${TITLE}"><meta property="og:description" content="${DESCRIPTION}">
-<meta property="og:image" content="${URL_BASE}assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="One Inbox for all your coding agents: the Agent House Inbox on a computer and a phone.">
+<meta property="og:image" content="${URL_BASE}assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="One Inbox for all your coding agents: Claude Code asks to run a command, with three answers to choose from.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="apple-itunes-app" content="app-id=6834570872">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -136,7 +129,7 @@ writeFileSync(join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 console.log(`built site/dist: index.html ${(html.length / 1024).toFixed(0)} KB, ${(gzipSync(html).length / 1024).toFixed(0)} KB gzipped, ${files.length} assets, ${createHash('sha256').update(html).digest('hex').slice(0, 8)}`);
 
 if (process.argv.includes('--serve')) {
-  const types = { html: 'text/html; charset=utf-8', avif: 'image/avif', webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', mp4: 'video/mp4', xml: 'application/xml' };
+  const types = { html: 'text/html; charset=utf-8', avif: 'image/avif', webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', xml: 'application/xml' };
   const port = Number(process.env.PORT ?? 4173);
   http.createServer((req, res) => {
     let path;
