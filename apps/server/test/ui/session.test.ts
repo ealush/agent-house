@@ -1075,6 +1075,41 @@ test('phone: a finger swiping a reply’s paragraph to the right quotes that par
   await ctx.close();
 });
 
+test('desktop: Quote and React stay while a hand gets to them, on words and on code, and go once it leaves', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Reaching');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const acts = page.locator('.block-acts');
+  const reply = page.locator('.gui-feed > .msg.agent .md');
+  /** As a hand does: onto the block, across to the button, and a moment there before the press. */
+  const reach = async (block: import('playwright-core').Locator, name: string) => {
+    await block.scrollIntoViewIfNeeded();
+    await block.hover({ position: { x: 20, y: 6 } });
+    await acts.waitFor({ timeout: 3000 });
+    const to = (await acts.getByRole('button', { name }).boundingBox())!;
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await page.waitForTimeout(700);
+    assert.equal(await acts.count(), 1, `${name}: still there under the pointer`);
+  };
+  await reach(reply.locator('p').last(), 'Quote in Reply');
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.locator('.snippet.quote').waitFor({ timeout: 3000 });
+  await page.locator('.snippet.quote').getByRole('button', { name: /^Remove/ }).click();
+  await reach(reply.locator('pre').last(), 'React');
+  await page.mouse.down();
+  await page.mouse.up();
+  const bar = page.getByRole('toolbar', { name: 'React' });
+  await bar.waitFor({ timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await bar.waitFor({ state: 'detached' });
+  // Away from them, onto what's no block: they go.
+  await reach(reply.locator('p').last(), 'React');
+  await page.mouse.move(5, 5);
+  await acts.waitFor({ state: 'detached', timeout: 3000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: a pointer on a reply’s paragraph shows Quote and React at its end; a reaction sends that paragraph quoted, the box left as it was', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Reactions');
   const { ctx, page, errors } = await open(desktop, uid);

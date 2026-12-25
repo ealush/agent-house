@@ -223,6 +223,8 @@ export class SearchIndexer {
   private asRead = new Map<string, { version: string; sig: string }>();
   private rows: IndexedRows;
   building = false;
+  /** What search can't find whole just now: conversations being made again, or everything (a first build, a rebuild). */
+  private partly = { all: false, sources: new Set<string>() };
   private lastBuiltAt = 0;
   private sourcesKnown = 0;
   private mutations: Promise<unknown> = Promise.resolve();
@@ -321,6 +323,7 @@ export class SearchIndexer {
     this.running ??= (async () => {
       this.building = true;
       try {
+        this.partly.all = force || !(await this.db.$queryRaw<unknown[]>`SELECT 1 FROM SearchSource LIMIT 1`).length;
         const sources = await this.listTranscripts();
         this.sourcesKnown = sources.length + 1; // transcripts + the chat store
         for (const src of sources) await this.indexTranscript(src, force).catch((err) => console.error(`search index ${src.file}:`, err));
@@ -329,6 +332,7 @@ export class SearchIndexer {
         this.lastBuiltAt = Date.now();
       } finally {
         this.building = false;
+        this.partly = { all: false, sources: new Set() };
       }
     })().finally(() => (this.running = null));
     return this.running;
@@ -393,6 +397,7 @@ export class SearchIndexer {
     if (!s.size) {
       await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:0`, last_key: 0, entries: 0 });
       this.clean.add(key);
+      this.partly.sources.delete(key);
       return;
     }
     let lineNo = fromByte ? fromSeq : 0;
@@ -429,6 +434,7 @@ export class SearchIndexer {
     await rows.flush();
     await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept + rows.written() });
     this.clean.add(key);
+    this.partly.sources.delete(key);
   }
 
   private async indexDocument(src: TranscriptSource, load: (file: string) => Promise<Entry[] | null>, force: boolean): Promise<void> {
@@ -450,6 +456,7 @@ export class SearchIndexer {
     for (const e of entries) await rows.add(e);
     await rows.flush();
     await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig, last_key: entries.at(-1)?.seq ?? 0, entries: rows.written() });
+    this.partly.sources.delete(key);
     read();
   }
 
@@ -458,6 +465,7 @@ export class SearchIndexer {
    * an ah that stops halfway makes it whole when it's back, whatever its file is like by then.
    */
   private async startOver(key: string, src: TranscriptSource, prev: SourceRow | null): Promise<void> {
+    this.partly.sources.add(key);
     const unfinished = (ref: string) => this.saveSource({ source: key, kind: 'transcript', ref, sig: '', last_key: 0, entries: 0 });
     if (prev) await unfinished(prev.ref);
     if (prev && prev.ref !== src.ref) {
@@ -564,13 +572,30 @@ export class SearchIndexer {
 
   // ---------- query
 
-  search(params: SearchParams): Promise<SearchResponse> {
-    return this.serialize(() => this.query(params));
+  /**
+   * Answers at once, also while the index is being brought up to date: that can take half a minute,
+   * and `building` says when something is missing for now. The tables can be gone, though: search is
+   * just being turned off (then it says so), or on, or never ran here yet.
+   */
+  async search(params: SearchParams): Promise<SearchResponse> {
+    try {
+      return await this.query(params);
+    } catch (err) {
+      if (!/no such table/.test(String((err as Error)?.message))) throw err;
+      return this.serialize(async () => {
+        if (await this.enabled()) await this.ensureTables();
+        return this.query(params);
+      });
+    }
+  }
+
+  private partial(): boolean {
+    return this.partly.all || this.partly.sources.size > 0;
   }
 
   private async query(params: SearchParams): Promise<SearchResponse> {
     const t0 = Date.now();
-    const empty: SearchResponse = { enabled: true, building: this.building, results: [], total: 0, tookMs: 0, notes: [] };
+    const empty: SearchResponse = { enabled: true, building: this.partial(), results: [], total: 0, tookMs: 0, notes: [] };
     if (!(await this.enabled())) return { ...empty, enabled: false };
     const match = buildFtsMatch(params.q ?? '');
     if (!match) return { ...empty, tookMs: Date.now() - t0 };
@@ -579,6 +604,7 @@ export class SearchIndexer {
     const offset = Math.max(0, params.offset ?? 0);
     const role = params.role === 'agent' ? 'assistant' : params.role === 'user' ? 'user' : null;
     const scope = params.scope ?? 'all';
+    let building = this.partial(); // asked again at the end: either way something may be missing
     const { terms, phrases } = tokenizeQuery(params.q);
     const needles = [...terms, ...phrases];
     const hits = new Map<string, SearchHit & { score: number }>();
@@ -669,9 +695,10 @@ export class SearchIndexer {
       addRows('chat', rows);
     }
 
+    building ||= this.partial();
     const all = [...hits.values()].sort((a, b) => (params.order === 'recent' ? 0 : b.score - a.score) || b.at - a.at || (a.ref ?? a.uid ?? '').localeCompare(b.ref ?? b.uid ?? ''));
     const page = all.slice(offset, offset + limit).map(({ score, ...hit }) => (params.scored ? { ...hit, score } : hit));
-    return { enabled: true, building: this.building, results: page, total: all.length, tookMs: Date.now() - t0, notes: [] };
+    return { enabled: true, building, results: page, total: all.length, tookMs: Date.now() - t0, notes: [] };
   }
 
   async status(): Promise<SearchStatus> {
