@@ -103,11 +103,16 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
         setHover(block);
       } else leave();
     };
+    // The buttons are drawn outside the feed: onto them is out of it, but not away from them. Said
+    // after their own `onEnter`, a leave here took them away as they were reached.
+    const out = (e: PointerEvent) => {
+      if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('.block-acts'))) leave();
+    };
     el.addEventListener('pointermove', move, { passive: true });
-    el.addEventListener('pointerleave', leave, { passive: true });
+    el.addEventListener('pointerleave', out, { passive: true });
     return () => {
       el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerleave', leave);
+      el.removeEventListener('pointerleave', out);
       clearTimeout(leaving.current);
     };
   }, [scroller]);
