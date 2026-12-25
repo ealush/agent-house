@@ -163,6 +163,10 @@ PUT    ^\/api\/push\/apns$
 PUT    ^\/api\/push\/apns\/activity$
 DELETE ^\/api\/push\/apns\/activity\/([^/]+)$
 DELETE ^\/api\/push\/apns$
+GET    ^\/api\/push\/relay$
+PUT    ^\/api\/push\/relay$
+POST   ^\/api\/push\/relay\/test$
+DELETE ^\/api\/push\/relay$
 POST   ^\/api\/push\/status$
 GET    ^\/api\/notices$
 POST   ^\/api\/notices$

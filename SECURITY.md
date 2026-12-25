@@ -112,6 +112,7 @@ Test paths are inside [`apps/server`](apps/server).
 | Native app: writes need X-AH; Origin may be absent only with a native bearer (or on the native sign-in routes) and no cookie; bearer and cookie secrets never substitute for each other | `test/security/native.test.ts` |
 | Native sign-in: code spent only after the key proves possession; signatures bound to purpose/Host/challenge/label; revoking a sign-in or removing a device cuts its streams and terminals | `test/security/native.test.ts` |
 | Native push: only a native sign-in registers an APNs token; signing out, revocation or removing the device drops it; tokens go only to Apple's origins | `test/security/apns.test.ts`, `server/apns.test.ts` |
+| Alerts through a relay (`pushRelay`, off until set): only a native sign-in turns them on, for itself; the relay gets a sealed box and a ticket, never a word, a name or an id; the ticket and secret go with the sign-in; they're sent to the relay set and nowhere it points | `test/security/push-relay.test.ts`, `test/push-relay.test.ts`, `apps/relay/test` |
 | Hub never forwards cookies, never follows redirects, never uses plain-http LAN peers | `peers.test.ts` |
 | A joined host is trusted with its own sessions only: what it says it runs is type-checked and bounded, its answers are never served as a page, its conversations never stand for local ones; revoking or re-joining ends its connection at once; its sessions can't make its own ah act | `server/hostStreams.test.ts`, `server/hostLinks.test.ts`, `test/hosts.test.ts` |
 | A session on a joined host asks the hub only for what's listed, only as itself: its own ah checks its secret, the hub checks it runs on that host and applies supervision; no shell on another machine, no sign-ins, hosts, files or settings (`server/hosts/asks.ts`) | `test/hosts-coordination.test.ts` |
@@ -142,6 +143,7 @@ All under `~/.local/state/ah/` (mode 0700 directory, 0600 files):
 | `server.lock` | nothing: the running server holds a lock on it, so a second one on this folder is refused |
 | `push.json`, `vapid.json` | Web Push subscriptions and keys |
 | `apns.json` | the native app's APNs device tokens, each tied to the native sign-in that registered it (dropped when that sign-in ends). The APNs signing key itself is wherever `apns.keyFile` points |
+| `push-relay.json` | only with `pushRelay` set: each app sign-in's sealed ticket (this host can't read the device token in it), the secret its alerts are sealed with, and the key this host proves itself to the relay with |
 | `runner.json` | on a joined host only: its hub's address, and this machine's token for it |
 | `backups/` | copies of `ah.db` from before migrations. They hold the same secrets |
 | `logs/` | the developer log, off by default: requests and the words of messages you send. Kept 3 days |

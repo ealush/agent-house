@@ -53,6 +53,8 @@ export const FEATURES: Record<string, number> = {
   usage: 1,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */
   activityPush: 1,
+  /** GET/PUT/DELETE /api/push/relay, POST /api/push/relay/test: alerts for the App Store app while it's closed, sealed for the phone and passed on by a relay (server/pushRelay.ts). Off until the host sets one: `configured`. */
+  pushRelay: 1,
   /**
    * Sessions cut off by a tmux server stop, a host restart or a closed window: history's `interrupted`, state `interruptions`, /api/interruptions (server/interruptions).
    * 2: ah brings the first two causes back by itself (server/revive.ts); one it couldn't carries `interrupted.failed` ({ at, error }).

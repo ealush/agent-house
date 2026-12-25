@@ -11,6 +11,7 @@ import { hostName } from './host.ts';
 import { dirname, join } from 'node:path';
 import type { WindowView } from './sessions.ts';
 import { lastSaid, type Apns } from './apns.ts';
+import type { PushRelay } from './pushRelay.ts';
 import { shouldMuteAlert } from './supervision.ts';
 import { Finishes } from './finishes.ts';
 import { holdWords } from './queue.ts';
@@ -57,6 +58,8 @@ export class Push {
   private writing: Promise<unknown> = Promise.resolve();
   /** Native app delivery (server/apns.ts), beside Web Push; main.ts wires it. */
   apns: Apns | null = null;
+  /** The same through a relay (server/pushRelay.ts), for a host without an Apple key: one of the two is ever on. */
+  relay: PushRelay | null = null;
 
   constructor() {
     if (existsSync(KEYS_FILE)) {
@@ -141,7 +144,7 @@ export class Push {
       if (prev !== w.status) {
         // It alerted "needs you" and has moved on: devices take that alert down.
         if (prev === 'waiting' && this.alerted.delete(w.uid)) {
-          void this.apns?.resolved({ route: w.uid, host: hostName(), tag: w.uid, waiting: Number(waiting) });
+          this.resolveNative(w.uid, Number(waiting));
           this.resolveWeb(w.uid, 'answered elsewhere', waiting);
         }
         if (w.status === 'waiting') event = 'waiting';
@@ -185,7 +188,7 @@ export class Push {
       this.last.delete(uid);
       this.waitingSince.delete(uid);
       this.mutedWaiting.delete(uid);
-      void this.apns?.resolved({ route: uid, host: hostName(), tag: uid, waiting: Number(waiting) });
+      this.resolveNative(uid, Number(waiting));
       this.resolveWeb(uid, 'ended', waiting);
     }
     for (const uid of this.titles.keys()) if (!present.has(uid)) this.titles.delete(uid);
@@ -199,6 +202,7 @@ export class Push {
     this.primed = true;
     // Native badges also follow changes that alert nobody (answered on another device).
     this.apns?.badge(Number(waiting));
+    this.relay?.badge(Number(waiting));
     // Live Activities follow every tick, not only alerting transitions: what it's doing changes too.
     this.apns?.follow(windows, askLine);
   }
@@ -252,10 +256,17 @@ export class Push {
     this.send('waiting', rest, answerable, prompt);
   }
 
+  /** The app takes its alert for a session down, on every phone that had it. */
+  private resolveNative(uid: string, waiting: number) {
+    const r = { route: uid, host: hostName(), tag: uid, waiting };
+    void this.apns?.resolved(r);
+    void this.relay?.resolved(r);
+  }
+
   /** `answerable`: one-tap Approve/Deny is safe for this alert (native notification actions). */
   private send(event: keyof PushEvents, payload: Record<string, string>, answerable = false, prompt: string | null = null) {
-    if (this.apns) {
-      void this.apns.send(event, {
+    if (this.apns || this.relay) {
+      const alert = {
         title: payload.title,
         body: payload.body,
         tag: payload.tag,
@@ -264,7 +275,9 @@ export class Push {
         badge: Number(payload.badge ?? this.lastWaiting()),
         answerable,
         prompt,
-      });
+      };
+      void this.apns?.send(event, alert);
+      void this.relay?.send(event, alert);
     }
     // For sw.js: which event it is (a needs-you alert closes once the session moves on), and for a
     // prompt Deny can answer, its session and the ask it was about (a stale Deny never answers a newer one).

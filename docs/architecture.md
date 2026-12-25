@@ -140,7 +140,7 @@ running session's back.
 | Files & uploads | Rooted file access, streamed uploads | `files.ts`, `uploads.ts` | `safePath`, `receive` |
 | Voice, side chats, subscriptions | Provider calls through your subscriptions | `voice.ts`, `sidechat.ts` | `VoiceService`, `SideChatStore` |
 | Updates | Moving the checkout to GitHub's main, rebuild, watched restart and going back, on every machine of the House | `update.ts`, `updateWatchdog.ts`, `houseUpdate.ts` | `/api/system/version`, `/api/system/update` |
-| Attention | Web Push, APNs, Live Activities | `push.ts`, `apns.ts` | `Push.alert` |
+| Attention | Web Push, APNs, Live Activities, alerts through a relay | `push.ts`, `apns.ts`, `pushRelay.ts` | `Push.alert` |
 | Supervision & fleet | Cross-session roles/ownership, fail-open alert muting, external approval guardrails, durable async mailbox & task ledger, pure CLI helpers | `supervision.ts` (pure), `cliHelpers.ts` (pure), `fleet/` (`mailbox.ts`, `tasks.ts`, `api.ts`) | `Core.setSupervision`, `MailboxStore`, `TaskStore`, `/api/fleet/*` |
 | Reaching you | What agents ask you and tell you: questions are decisions (`jobs/question.ts` (pure), `Scheduler.ask`), notices their own store; a muted session's push held until its supervisor has had its time, then told together | `notices/store.ts`, `heldAlerts.ts` | `NoticeDeps`, `HeldAlerts` sources, `/api/notices`, `/api/jobs/ask` |
 | Usage | Tokens and limits from transcripts | `usage/` | `UsageDeps` |

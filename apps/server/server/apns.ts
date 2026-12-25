@@ -419,7 +419,8 @@ export class Apns {
         this.deliver(d, apnsPayload(alert, event, d.preview), {
           'apns-push-type': 'alert',
           'apns-priority': event === 'waiting' ? '10' : '5',
-          'apns-expiration': String(Math.floor(Date.now() / 1000) + 600),
+          // A phone that was off for a while still hears that a session needs you.
+          'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600),
           // A newer alert for the same session replaces the older one on the device.
           'apns-collapse-id': alert.tag.slice(0, 64),
         }),

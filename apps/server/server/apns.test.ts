@@ -120,6 +120,7 @@ test('delivers over HTTP/2 with the provider token, honors events, and forgets d
     const first = apple.seen.find((s) => s.path === `/3/device/${TOKEN}`)!;
     assert.equal(first.headers['apns-topic'], config.topic);
     assert.equal(first.headers['apns-push-type'], 'alert');
+    assert.ok(Math.abs(Number(first.headers['apns-expiration']) - Date.now() / 1000 - 3600) < 30, 'an hour, for a phone that was off');
     assert.equal(first.headers['apns-collapse-id'], 'u1');
     const jwt = first.headers.authorization.replace(/^bearer /, '');
     const [h, c, s] = jwt.split('.');
@@ -425,6 +426,7 @@ test('a session that stops waiting wakes the app quietly to take its alert down'
   assert.equal(seen[0].token, TOKEN);
   assert.equal(seen[0].headers['apns-push-type'], 'background');
   assert.equal(seen[0].headers['apns-priority'], '5');
+  assert.ok(Math.abs(Number(seen[0].headers['apns-expiration']) - Date.now() / 1000 - 600) < 30);
   assert.deepEqual(seen[0].body, resolvedPayload({ route: 'u1', host: 'box', tag: 'u1', waiting: 0 }));
   assert.deepEqual(seen[0].body, { aps: { 'content-available': 1 }, ah: { v: 1, host: 'box', route: 'u1', event: 'resolved', waiting: 0 } }, 'no alert, sound or badge of its own');
 });
