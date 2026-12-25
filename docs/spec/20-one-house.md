@@ -221,7 +221,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 
 ## HSE-8 Moving a session
 
-- `POST /api/sessions/:uid/move` `{ hostId, cwd?, prepare? }`, `ah move <target> --to <host> [--make]`. Claude Code,
+- `POST /api/sessions/:uid/move` `{ hostId, cwd?, prepare?, bring? }`, `ah move <target> --to <host> [--make] [--bring]`. Claude Code,
   Codex and Muse sessions, running or ended, between the hub and a joined host or between two
   joined hosts. The session keeps its uid, so its Space, Chief, mail, tasks and place in the list
   stay as they are; its agent resumes the same conversation there.
@@ -239,8 +239,9 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   reason to ask. The same files changed further aren't told apart. A client that names none (from
   before this) is taken to have seen what there was as it asked. What only the folder a move made
   could show (its commit isn't at the origin after all) is said by the next plan.
-- Only the conversation moves. Uncommitted changes, branches and worktrees stay where they are,
-  and the preview says so. ah never commits or pushes to bring them along.
+- Unless it's asked to bring its unfinished work (below), only the conversation moves. Uncommitted
+  changes, branches and worktrees stay where they are, and the preview says so. ah never commits to
+  your branches or pushes to bring them along.
 - All that stays is named (`server/migrate/stays.ts`), each a warning to accept: uncommitted files,
   every one counted; the files of a folder that isn't a repository (`files_stay`); ignored files
   somebody wrote, `.env`
@@ -272,6 +273,49 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   anything else in it (a file changed, new or ignored, a commit its origin doesn't have, a stash,
   another worktree, a process at work there), or when git can't say. The answer names what stays.
   After 30 days nothing is taken back any more.
+- **Its unfinished work goes with it** when that's asked for (`bring`, `prepare: true`, `ah move
+  --bring`; `moveWork` 1): the commits its origin doesn't have, what's staged, and its files as they
+  are on disk, new ones and half-staged ones too. There it's the same to the byte: both machines
+  work out the same two git trees, or it doesn't move. `AH_MOVE_WORK=0` turns it off on a machine,
+  which then doesn't announce `moveWork` and answers as an ah from before it.
+  - **What it leaves isn't written to**: not its files, its index, its branches or `.git`. It's
+    packed as two git bundles in ah's own state, readable by this user only. The folder stays until
+    you remove it.
+  - **It never goes on top of anything.** It goes into a checkout the move makes: a clone, or a new
+    worktree when that machine has the project, on the session's branch, or `<branch>-2` when there's
+    one by that name (`will_prepare` says where). So a session that comes back does so to a new
+    folder too, and the one it left first stays as it was left: there and back is two folders. A
+    folder you name takes no work, nor does another repository by the same path (`work_stays`, with
+    where it stays and why). A repository there that's behind is fetched first.
+  - **Files that look like secrets stay**, by their name or by what's in them, and are named
+    (`secrets_stay`), until a person signed in ticks each (`bring.secrets`, `secrets_travel`). Anybody
+    else who asks for one is refused (`owner_only`): a session, the CLI, an API token. One in a commit
+    that isn't pushed can't be left out, so only a person can bring such work (`secrets_committed`). The
+    look can miss some, and a file too long to be read whole is said to be that (`work_partly_read`).
+  - **An agent may move a session with its work**, one it may move at all (its workers', for a Chief),
+    and never with a secret in it. Every move is in the audit log of the machine the House is on
+    (`session.move` in `audit.log`): who asked, where it went, and as `brought` how many files went
+    and how many of them look like a secret. Never a name.
+  - Local branches on the same unpushed commits go along by name (`branches_travel`), never over one
+    that's there (`branches_there`). One with more on top that looks like it has a secret, or is in
+    Git LFS, stays (`branches_stay`).
+  - What git ignores stays, and so do stashes, submodules' own changes and repositories inside the
+    folder, each named as above. A merge half done, conflicts, or files in Git LFS keep all of it where
+    it is (`work_stays`). Another session's changes in the same folder go too, and it's named
+    (`work_shared`). Above 200 MB its size is a warning (`work_large`).
+  - Agreed to is the list that was shown. A file or a secret that turns up after it stops the move; a
+    listed file that changed further goes as it is then.
+  - Refused before anything stops: more than that machine takes, less than 1 GB left free there, or
+    two names that are one on its disk (`Readme` and `README` on a Mac).
+  - What arrives isn't trusted: a path that leaves the checkout or goes into `.git`, and anything that
+    isn't what it's said to be, is refused. Links are made and never followed, and none of the
+    repository's hooks or filters are run on it.
+  - Stopped anywhere on the way, by either machine or the connection, it's as if nobody had asked:
+    what was packed and what was put there goes, and never anybody's work.
+  - **A copy stays for 30 days** on the machine it left (`kept/` in ah's state), without the secrets
+    that were ticked. One in a commit you agreed to is in it. `ah kept` (`GET /api/kept`) lists the
+    copies of every machine of the House, says what's in one and how to get it back, and removes it
+    for good. They're yours: a session is refused.
 - A session that's working, waiting for an answer, or has messages queued isn't moved
   (`session_busy`), as its own machine finds it. An idle one is stopped, moved and resumed. Until it
   runs again it takes no messages and no other move (`session_moving`).

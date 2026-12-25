@@ -72,6 +72,11 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `move_failed` | 502, 504 | It wasn't moved; the message says whether it runs where it was. | Show the message. |
 | `prepare_failed` | 502 | With `prepare`: the other machine couldn't make the folder it proposed (a clone it couldn't reach, say). Nothing was moved, and nothing it made stays. | Show the message; name a folder instead. |
 | `nothing_to_prepare` | 409 | With `prepare`: what the plan proposed isn't needed any more (the folder is there now). | Ask for the preview again. |
+| `work_too_large` | 413 | With `bring`: its unfinished work is larger than that machine takes. Nothing was moved. | Show the message; move without `bring`. |
+| `disk_full` | 507 | With `bring`: a machine has no room left for its work. It runs where it was. | Show the message; make room there. |
+| `commits_failed` | 409 | Its commits couldn't go with it: they build on ones that machine and its origin don't have. It runs where it was. | Show the message. |
+| `work_new_files`, `work_secret`, `work_secret_committed`, `work_branches`, `work_moving` | 409 | With `bring`: something turned up or changed after the list was shown. It runs where it was. | Ask for the preview again, and show the new list. |
+| `work_refused`, `work_differs`, `work_not_empty`, `work_no_checkout` | 409 | With `bring`: what arrived there isn't what was sent, or can't be put in place. It runs where it was. | Show the message. |
 | `unsupported_on_host` | 501 | It can't be done yet for a session on another host. | Hide it, with the reason. |
 | `already_a_hub` | 409 | `ah join` on a machine whose state directory has an ah of its own. | Join from another state directory. |
 
@@ -94,7 +99,7 @@ Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`
 | `fetch_failed` | 502 | GitHub couldn't be reached. | Offer to try again. |
 | `not_a_checkout` | 409 | ah isn't running from a git checkout. | Hide the update. |
 | `build_failed` | 500 | The new server didn't build; the checkout went back to what runs. `error` is the build's log. | Show the log; nothing restarted. |
-| `owner_only` | 403 | A House update (`house: true`, feature `houseUpdate`) asked by a session: only you update the House. | Not offered to sessions. |
+| `owner_only` | 403 | Only you do this, not a session: a House update (`house: true`, feature `houseUpdate`), bringing what looks like a secret with a move (`bring`, `moveWork`: signed in, so not the CLI or an API token either), or the copies at `/api/kept`. | Not offered to sessions. |
 
 What a joined host answers its hub's House update with (`server/houseUpdate.ts`), shown on its
 row in Version as `hosts[].update.code`:

@@ -1027,6 +1027,7 @@ const moves = new Moves({
   window: (uid) => core.windowAnywhere(uid),
   queued: (uid) => core.queue(uid).length,
   unanswered: (uid) => scheduler.unanswered(uid),
+  sharing: (uid, hostId, root) => core.registry.everywhere().filter((r) => r.id !== uid && r.lifecycle === 'live' && (r.hostId ?? core.registry.hostId) === hostId && (r.cwd === root || r.cwd.startsWith(`${root}/`))).map((r) => r.title || r.id).sort(),
   stop: async (uid) => {
     const rec = core.registry.get(uid)!;
     if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate'));

@@ -52,7 +52,8 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `continue <target> --in AGENT [--fork] [--worktree] [--name] [--preview] [--json]` | carry the conversation into another agent, with lineage (CND-2) | Continue in… |
 | `portable <target> [--out FILE]` | the conversation as a portable document | — |
 | `lineage <target> [--json]` | where the conversation came from and what came from it | the ↪ pill |
-| `move <target> --to HOST [--cwd DIR] [--make] [--preview] [--yes] [--json]` | continue a session on another machine: one of your House's as itself, running or ended ([HSE-8](20-one-house.md#hse-8-moving-a-session)); `--make`: that machine clones its project and makes its worktree, or its folder, if it has none, or a stopped one on a peer as a new session (CND-3) | Move |
+| `kept [show <id> \| rm <id> --yes] [--json]` | the unfinished work kept for 30 days where a moved session left it, on every machine of the House: list, what's in one and how to get it back, remove ([HSE-8](20-one-house.md#hse-8-moving-a-session)) | — |
+| `move <target> --to HOST [--cwd DIR] [--make] [--bring] [--preview] [--yes] [--json]` | continue a session on another machine: one of your House's as itself, running or ended ([HSE-8](20-one-house.md#hse-8-moving-a-session)); `--make`: that machine clones its project and makes its worktree, or its folder, if it has none; `--bring`: with its unfinished work, in a new folder there; or a stopped one on a peer as a new session (CND-3) | Move |
 | `migrations [--json]`, `migrations retry\|cancel <id>` | moves between hosts and how far they got | the Move dialog |
 | `jobs [--json]` | scheduled work: next, running, waiting on you | Jobs |
 | `usage [target] [--days N] [--by …] [--json]`, `usage limits`, `usage export [--json]` | host usage, per-session usage (`usage <target>`), estimates and limit windows (CND-6) | Usage |

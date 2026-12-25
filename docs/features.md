@@ -194,7 +194,9 @@ A session can stop on one computer and go on in the same conversation on another
 in its menu, or `ah move <session> --to <computer>`. You first see what will happen.
 
 - In one House, this works for Claude Code, Codex and Muse.
-- The conversation moves. Uncommitted changes stay behind, so commit them first.
+- The conversation moves. Uncommitted changes stay behind, unless you add `--bring`: then they go too, with
+  commits you haven't pushed, into a new folder there. Files that look like secrets stay.
+- What it left stays as it was, and a copy of that work for 30 days: `ah kept`.
 - If the project isn't there yet, Agent House can clone it.
 
 ## Notes

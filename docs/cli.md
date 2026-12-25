@@ -85,7 +85,7 @@ ah notify "The release is out"                      # tells you, and needs no an
 | `ah auth password` | sets an optional master password |
 | `ah hooks install` | connects Claude Code and Codex |
 | `ah hosts` | other computers. `ah hosts pair` adds one |
-| `ah move <target> --to HOST` | moves a session to another computer |
+| `ah move <target> --to HOST` | moves a session to another computer. `--bring`: with its unfinished work |
 | `ah kept` | unfinished work kept for 30 days where a moved session left it. `ah kept rm` removes one |
 | `ah checkouts` | branches and folders agents are using, and their size |
 | `ah recovery`, `ah restore` | sessions that hit a limit or were cut off |

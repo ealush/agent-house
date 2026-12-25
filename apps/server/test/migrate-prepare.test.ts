@@ -68,6 +68,9 @@ test('what would be made: a clone into the first place sessions start, the sessi
     // Something else under that name already: the next free one.
     mkdirSync(join(f.root, 'demo'));
     assert.equal((await propose(manifest({}), { cwd: null, repoRoot: null, branch: null }, { roots: [f.root], home: '/x' }))?.cwd, join(f.root, 'demo-2'));
+    // On no branch, with work to bring: one of its own, so that the clone's own isn't moved.
+    const loose = await propose(manifest({ branch: null, head: f.head, pushed: false, work: { n: 0 } as any }), { cwd: null, repoRoot: null, branch: null }, { roots: [f.root], home: '/x' });
+    assert.deepEqual(loose?.kind === 'clone' && loose.branch, { name: `ah/moved-${f.head.slice(0, 7)}`, at: f.head });
     // A checkout of it there, on another branch: only the worktree.
     const there = await propose(manifest(wt), { cwd: join(f.root, 'demo'), repoRoot: join(f.root, 'demo'), branch: 'main' }, { roots: [f.root], home: '/x' });
     assert.deepEqual([there?.kind, there?.cwd], ['worktree', join(f.root, '.worktrees', 'demo', 'fix-1a2b', 'sub')], 'beside the checkout, as ah keeps its worktrees');
@@ -450,7 +453,7 @@ test('an ah that starts again knows what moves had made, takes back the one it�
   }
 });
 
-test('unfinished work is nothing to an ah it isn’t switched on for: the same answers as to a move without it', async () => {
+test('unfinished work is nothing to an ah it’s switched off on: the same answers as to a move without it', async () => {
   const f = forge();
   const was = process.env.AH_MOVE_WORK;
   try {
@@ -462,9 +465,9 @@ test('unfinished work is nothing to an ah it isn’t switched on for: the same a
     const id = 'b'.repeat(40);
     const packed = { v: 1, format: 'sha1', branch: null, head: id, staged: id, files: id, trees: { staged: id, files: id }, count: 2, bytes: 5 };
     const ask = (x: object) => s.preflight(x, null, [], { prepare: true });
-    process.env.AH_MOVE_WORK = '1';
-    assert.deepEqual([(await ask(m({ work }))).takesWork, (await ask(m({ work, packed }, file('work-files', 'work')))).takesWork], [true, true]);
     delete process.env.AH_MOVE_WORK;
+    assert.deepEqual([(await ask(m({ work }))).takesWork, (await ask(m({ work, packed }, file('work-files', 'work')))).takesWork], [true, true]);
+    process.env.AH_MOVE_WORK = '0';
     assert.deepEqual(await ask(m({ work, packed })), await ask(m()));
     assert.equal((await ask(m({ work }))).takesWork, undefined);
     await assert.rejects(ask(m({ work, packed }, file('work-files', 'work'))), { code: 'invalid_manifest', message: 'invalid manifest: file name work-files' });
@@ -479,7 +482,7 @@ test('unfinished work is nothing to an ah it isn’t switched on for: the same a
 test('unfinished work that can’t go there is refused before anything is stopped, and only then', async () => {
   const f = forge();
   const was = process.env.AH_MOVE_WORK;
-  process.env.AH_MOVE_WORK = '1';
+  delete process.env.AH_MOVE_WORK;
   try {
     const k = await kinds(f);
     let max = 10_000_000;

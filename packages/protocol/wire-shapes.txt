@@ -39,6 +39,7 @@ GET /api/capabilities.features.messageFrom: number
 GET /api/capabilities.features.migration: number
 GET /api/capabilities.features.moveAccepted: number
 GET /api/capabilities.features.movePrepare: number
+GET /api/capabilities.features.moveWork: number
 GET /api/capabilities.features.multiHostExecution: number
 GET /api/capabilities.features.notes: number
 GET /api/capabilities.features.notices: number
@@ -135,6 +136,7 @@ GET /api/hello.features.messageFrom: number
 GET /api/hello.features.migration: number
 GET /api/hello.features.moveAccepted: number
 GET /api/hello.features.movePrepare: number
+GET /api/hello.features.moveWork: number
 GET /api/hello.features.multiHostExecution: number
 GET /api/hello.features.notes: number
 GET /api/hello.features.notices: number
@@ -272,6 +274,7 @@ GET /api/state.features.messageFrom: number
 GET /api/state.features.migration: number
 GET /api/state.features.moveAccepted: number
 GET /api/state.features.movePrepare: number
+GET /api/state.features.moveWork: number
 GET /api/state.features.multiHostExecution: number
 GET /api/state.features.notes: number
 GET /api/state.features.notices: number
@@ -623,6 +626,7 @@ House GET /api/state.features.messageFrom: number
 House GET /api/state.features.migration: number
 House GET /api/state.features.moveAccepted: number
 House GET /api/state.features.movePrepare: number
+House GET /api/state.features.moveWork: number
 House GET /api/state.features.multiHostExecution: number
 House GET /api/state.features.notes: number
 House GET /api/state.features.notices: number
@@ -1022,6 +1026,7 @@ SSE /api/events state.features.messageFrom: number
 SSE /api/events state.features.migration: number
 SSE /api/events state.features.moveAccepted: number
 SSE /api/events state.features.movePrepare: number
+SSE /api/events state.features.moveWork: number
 SSE /api/events state.features.multiHostExecution: number
 SSE /api/events state.features.notes: number
 SSE /api/events state.features.notices: number
