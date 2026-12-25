@@ -700,7 +700,7 @@ struct ApproveDenyView: View {
                         if let chord = hints?.approve { AnswerKeys(chord: chord) }
                     }
                     .fontWeight(.semibold)
-                    .frame(maxWidth: MacCheck.on ? nil : .infinity)
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(AnswerStyle(look: .filled, ring: keys.focused && cursor.index == 0, centered: true))
                 .modifier(StepsBack(on: sent != nil && sent != "approve"))
@@ -711,7 +711,7 @@ struct ApproveDenyView: View {
                         AnswerLabel("Deny", symbol: "xmark", sending: sent == "deny", ink: theme.text)
                         if let chord = hints?.deny { AnswerKeys(chord: chord) }
                     }
-                    .frame(maxWidth: MacCheck.on ? nil : .infinity)
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(AnswerStyle(ring: keys.focused && cursor.index == 1, centered: true))
                 .modifier(StepsBack(on: sent != nil && sent != "deny"))
@@ -823,27 +823,21 @@ struct ScreenChoiceRow: View {
                 if let description { AskWords.text(description, theme, film: primary ? theme.answer(\.filledPressed) : nil, style: .footnote).font(.ah(.footnote)).foregroundStyle(quiet) }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: hugs ? nil : .infinity, minHeight: AnswerLayout.words(described: description != nil), alignment: .leading)
-            // Beside its words on an answer that hugs them, there's no room kept for a key it hasn't.
-            if !hugs || key != nil || sending {
-                Text(key ?? "")
-                    .font(.ahMono(.caption).weight(.semibold))
-                    .foregroundStyle(quiet)
-                    .opacity(sending ? 0 : 1)
-                    // Square at any text size: a fixed 22 points cut the digit at the largest.
-                    .frame(minWidth: keycap, minHeight: keycap)
-                    .overlay {
-                        if sending {
-                            ProgressView().controlSize(.small).tint(primary ? theme.accentInk : theme.text).accessibilityHidden(true)
-                        }
+            .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: description != nil), alignment: .leading)
+            Text(key ?? "")
+                .font(.ahMono(.caption).weight(.semibold))
+                .foregroundStyle(quiet)
+                .opacity(sending ? 0 : 1)
+                // Square at any text size: a fixed 22 points cut the digit at the largest.
+                .frame(minWidth: keycap, minHeight: keycap)
+                .overlay {
+                    if sending {
+                        ProgressView().controlSize(.small).tint(primary ? theme.accentInk : theme.text).accessibilityHidden(true)
                     }
-                    .accessibilityHidden(true)
-            }
+                }
+                .accessibilityHidden(true)
         }
     }
-
-    /// The filled answer is as wide as its words; on a phone, as its column.
-    private var hugs: Bool { primary && UIDevice.current.userInterfaceIdiom != .phone }
 }
 
 /// A permission picker's rows as buttons; digits (or a row's own hotkey) pick, arrows move.
