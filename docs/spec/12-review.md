@@ -229,12 +229,15 @@ squash, rebase: the stack keeps it). It stops at the first layer you haven't
 marked reviewed at its current head, in both clients, and lands what's below
 it. On the web, marking them as it merges is an explicit choice in the same
 dialog (*Mark these reviewed and merge them*), which lists each layer and the
-head it would mark; only then does the button read *Mark reviewed & merge*. The
+head it would mark; only then does the button read *Mark reviewed & merge*.
+Where the next layer is reviewed already, the choice is for those above it, and
+takes them in. The
 merge sends the list as it was shown (`plan`: each pull request that lands, in
 order, at its head). If another has joined it, one has left, the order is
 different or a head has moved on, nothing is marked or merged: the dialog says
 what changed, shows the stack as it is now with what's new in it named, takes
-the tick off and asks again. It holds to that list between its steps too: what
+the tick off and asks again. While it merges, the dialog keeps showing what you
+confirmed. It holds to that list between its steps too: what
 GitHub would land with a layer is read again just before each step, and one
 that wasn't confirmed stops the merge there, with what landed so far. Merging
 one layer sends its list the same way: itself and the layers GitHub lands under

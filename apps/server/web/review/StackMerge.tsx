@@ -59,7 +59,7 @@ const words = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and 
 
 export function StackMergeDialog({
   api,
-  stack,
+  stack: now,
   onClose,
   onMerged,
   onRefused,
@@ -76,8 +76,12 @@ export function StackMergeDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
+  // While it merges, the stack you said yes to: the merge marks and lands its layers one after another,
+  // and the list under *Merging…* isn't to turn into another question.
+  const [confirmed, setConfirmed] = useState<Stack | null>(null);
+  const stack = confirmed ?? now;
+  const busy = !!confirmed;
   const [method, setMethod] = useState<Method>(stack.mergeMethod);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** What was confirmed when the host said the stack had changed: what's new since is marked in the list. */
   const [refused, setRefused] = useState<number[] | null>(null);
@@ -96,13 +100,15 @@ export function StackMergeDialog({
   const full = mark ? marking : held;
   const plan = scope === 'next' && full.lands.length > 1 ? mergeUpTo(full, full.lands[0].pr) : full;
   // The heads marking would mark, as far as it would go.
-  const marks = (scope === 'next' && marking.lands.length > 1 ? mergeUpTo(marking, marking.lands[0].pr) : marking).review;
+  const inScope = (scope === 'next' && marking.lands.length > 1 ? mergeUpTo(marking, marking.lands[0].pr) : marking).review;
+  // The next one is reviewed already: the tick is for those above it, and takes them in.
+  const marks = inScope.length || mark ? inScope : marking.review;
   const name = (pr: number) => {
     const l = stack.layers.find((x) => x.pr === pr);
     return l ? l.role || `#${l.pr}` : `#${pr}`;
   };
   /** The heads the tick is for, each named on its own row. */
-  const asks = held.unreviewed.length > 0 || mark;
+  const asks = marks.length > 0 && (held.unreviewed.length > 0 || mark);
   const headOf = new Map(asks ? marks.map((l) => [l.pr, l.current?.headSha.slice(0, 7) ?? 'its head']) : []);
   const listed = words(marks.map((l) => name(l.pr)));
   const unread = !plan.upTo && plan.stop?.state === 'unreviewed' ? plan.stop.layer.pr : null;
@@ -120,7 +126,7 @@ export function StackMergeDialog({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!plan.upTo) return;
-    setBusy(true);
+    setConfirmed(stack);
     setError(null);
     setPartly(null);
     try {
@@ -131,7 +137,7 @@ export function StackMergeDialog({
         // The list under it is what's left, which can be asked for again from here.
         await onRefused().catch(() => {});
         setRefused(null);
-        setBusy(false);
+        setConfirmed(null);
         return;
       }
       const landed = out.merged.length === 1 ? name(out.merged[0]) : `${out.merged.length} layers`;
@@ -149,7 +155,7 @@ export function StackMergeDialog({
       await onRefused().catch(() => {});
       setRefused(changed ? plan.lands.map((l) => l.pr) : null);
       setError(changed ? `Nothing merged: ${why}. This is the stack as it is now. Check it, then merge again.` : why);
-      setBusy(false);
+      setConfirmed(null);
     }
   }
 
@@ -228,7 +234,14 @@ export function StackMergeDialog({
         </ol>
         {asks && (
           <label className="mark-opt">
-            <input type="checkbox" checked={mark} onChange={(e) => setMarked(e.target.checked ? asShown : null)} />
+            <input
+              type="checkbox"
+              checked={mark}
+              onChange={(e) => {
+                setMarked(e.target.checked ? asShown : null);
+                if (e.target.checked && !inScope.length) setScope('all');
+              }}
+            />
             <span>
               Mark {listed} reviewed at the version{marks.length === 1 ? '' : 's'} shown, and merge {marks.length === 1 ? 'it' : 'them'}
             </span>
