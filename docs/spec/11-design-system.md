@@ -238,7 +238,8 @@ How the web draws some of them:
 - **Sheets**: on a phone a sheet's title is in its bar, beside its close button, and nowhere
   else. A dialog that gives `SheetBar` no title has its own heading shown there.
 - **Menus**: drawn on the page, or inside the dialog their button is in (a modal dialog leaves
-  nothing outside it to press).
+  nothing outside it to press). The press that closes a menu, with a mouse, a finger or a pen,
+  does nothing else: not what it lands on, nor the focus. A finger that goes on to scroll scrolls.
 - **Forms**: a dialog's form stacks its fields. A field with its button beside it, inside a
   dialog, is an `.inline-form` and stays a row.
 
