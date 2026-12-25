@@ -1,5 +1,5 @@
 import { noFilesFor, REVIEW_THERE } from './machines.ts';
-import { answersAsk, mayAnswer, useAskShown } from './askGuard.ts';
+import { answersAsk, mayAnswerFromAfar, useAskShown } from './askGuard.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
@@ -541,7 +541,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const sentSnippets = aside?.snippets ?? (resend === undefined ? snippets : []);
     if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy) return;
     // Written before the agent asked something, it's a message, not the answer it would now be taken for.
-    if (w?.ask && resend === undefined && !aside && !mayAnswer(askSince) && answersAsk(w.ask, typed)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
+    if (w?.ask && resend === undefined && !aside && !mayAnswerFromAfar(askSince) && answersAsk(w.ask, typed)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
     haptic('tap');
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with
     // their progress, and goes once they're on the host, their paths where their chips were.
@@ -858,7 +858,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   return (
     <>
     {w && !chief && (
-      <Suspense fallback={!queueSlot && w.queued + w.unsent > 0 ? <QueueRoom queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
+      <Suspense fallback={!queueSlot && w.queued + w.unsent > 0 ? <QueueRoom uid={w.uid} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
       <QueueTray
         key={target}
         ref={tray}

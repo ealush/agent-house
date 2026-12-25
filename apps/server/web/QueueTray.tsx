@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
@@ -7,10 +7,11 @@ import { pendingQueue, misplaced, removeOutgoing, uploadWords, useOutbox } from 
 import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
-import { placeOf } from './requeue.ts';
+import { dropAt, placeOf } from './requeue.ts';
 import { ahLabel, fromPeek, fromWhat } from './messageFrom.ts';
 import { heldLine } from './queueHeld.ts';
-import { keepQueueFolded, QUEUE_SHOWN, queueFolded, QueueRoom, queueTrimmed, UnsentNote } from './QueueRoom.tsx';
+import { calm, DUR, EASE } from './motion.ts';
+import { keepQueueFolded, keepRowHeights, QUEUE_SHOWN, queueFolded, QueueRoom, queueTrimmed, roomStood, UnsentNote } from './QueueRoom.tsx';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way
@@ -31,6 +32,9 @@ export type QueueTrayHandle = {
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
 type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+
+/** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
+const OPENING_MS = 300;
 
 /** Each session's queue as it was when you left it, while this page is open: there at once when you come back. */
 const left = new Map<string, QueueItem[]>();
@@ -58,8 +62,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const mine = outbox.filter((o) => o.state === 'queued');
   const waiting = mine.length > 0;
   const live = useRef(true);
-  // A drag in progress: which row, where it started, and the slot it would land in.
-  const [drag, setDrag] = useState<{ id: string; from: number; to: number; dy: number; rowH: number; startY: number } | null>(null);
+  // A drag in progress: which row, where it started, how tall each row is, and the slot it would land in.
+  const [drag, setDrag] = useState<{ id: string; from: number; to: number; dy: number; rows: number[]; startY: number } | null>(null);
   const dragging = useRef(false);
   dragging.current = !!drag;
 
@@ -145,12 +149,12 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const canMove = items.filter((q) => !q.from).length > 1;
   // While dragging, rows keep their place in the page (moving the node would drop
   // the pointer capture); the dragged one follows the pointer, the ones it passes
-  // slide over by a row.
+  // slide over by its height.
   const offset = (i: number) => {
     if (!drag) return 0;
     if (i === drag.from) return drag.dy;
-    if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.rowH;
-    if (drag.to < drag.from && i >= drag.to && i < drag.from) return drag.rowH;
+    if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.rows[drag.from];
+    if (drag.to < drag.from && i >= drag.to && i < drag.from) return drag.rows[drag.from];
     return 0;
   };
 
@@ -165,11 +169,27 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const [all, setAll] = useState(false);
   // The panel expands the same live tray, preserving its polls, pending sends and actions.
   const folded = !slot && collapsed;
+  // From its place (QueueRoom), as tall as this device last saw its rows, to its own height: at once as the page
+  // opens, and in one short move when the messages come later than that.
+  const room = useRef<HTMLDivElement>(null);
+  const place = useRef<HTMLUListElement>(null);
+  const kept = useRef(0);
+  useLayoutEffect(() => {
+    if (room.current) return void (kept.current = room.current.offsetHeight);
+    const el = place.current;
+    if (!el || slot) return;
+    if (!folded && !all && !drag && !pendingRows.length) keepRowHeights(uid, [...el.querySelectorAll<HTMLElement>('.queue-row')].map((row) => Math.round(row.getBoundingClientRect().height * 100) / 100));
+    const by = kept.current && kept.current - el.offsetHeight;
+    kept.current = 0;
+    if (!by || calm() || roomStood(uid) < OPENING_MS) return;
+    const over = parseFloat(getComputedStyle(el).marginTop);
+    el.animate([{ marginTop: `${over + by}px` }, { marginTop: `${over}px` }], { duration: DUR.move, easing: EASE });
+  });
   if (!listed.length && !pendingRows.length) {
     const retry = readFailed && <button type="button" className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button>;
     if (slot) return createPortal(<div className="queue-placeholder" role="status">{!queued ? 'Nothing queued.' : retry || 'Loading queue…'}</div>, slot);
     if (!queued) return null;
-    return <QueueRoom queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince}>{retry}</QueueRoom>;
+    return <QueueRoom ref={room} uid={uid} queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince}>{retry}</QueueRoom>;
   }
   const count = items.length + pendingRows.length;
   const next = items.find((q) => !sending.current.has(q.id));
@@ -178,7 +198,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   const tray = (
-    <ul className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
+    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
       {title && (
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">
@@ -239,16 +259,18 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             </span>
             <span className="queue-text" dir="auto" title={q.text}>{fromPeek(q.from, q.text)}</span>
           </span>
-          {sending.current.has(q.id) ? (
-            <span className="queue-state">Sending…</span>
-          ) : (
-            <button type="button" className="queue-steer" title="Stop the current turn and send this now" onClick={() => steer(q)}>
-              <Icon name="reply" size={14} /> Steer
+          <span className="queue-acts">
+            {sending.current.has(q.id) ? (
+              <span className="queue-state">Sending…</span>
+            ) : (
+              <button type="button" className="queue-steer" title="Stop the current turn and send this now" onClick={() => steer(q)}>
+                <Icon name="reply" size={14} /> Steer
+              </button>
+            )}
+            <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => act(() => client.clearQueue(uid, q.id), 'remove it')}>
+              <Icon name="trash" size={15} />
             </button>
-          )}
-          <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => act(() => client.clearQueue(uid, q.id), 'remove it')}>
-            <Icon name="trash" size={15} />
-          </button>
+          </span>
         </li>
       ) : (
         <li
@@ -266,14 +288,13 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
                 if (e.button !== 0) return;
                 e.preventDefault();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                const rowH = e.currentTarget.closest('li')?.getBoundingClientRect().height ?? 32;
-                setDrag({ id: q.id, from: i, to: i, dy: 0, rowH, startY: e.clientY });
+                const rows = [...e.currentTarget.closest('ul')!.querySelectorAll('.queue-row:not(.unsent, .pending)')].map((row) => row.getBoundingClientRect().height);
+                setDrag({ id: q.id, from: i, to: i, dy: 0, rows, startY: e.clientY });
               }}
               onPointerMove={(e) => {
                 if (!drag || drag.id !== q.id) return;
                 const dy = e.clientY - drag.startY;
-                const to = Math.max(0, Math.min(items.length - 1, drag.from + Math.round(dy / drag.rowH)));
-                setDrag({ ...drag, dy, to });
+                setDrag({ ...drag, dy, to: dropAt(drag.rows, drag.from, dy) });
               }}
               onPointerUp={() => {
                 if (!drag) return;
@@ -298,31 +319,33 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             <span className="queue-grip-slot" />
           )}
           <span className="queue-text" dir="auto" title={q.text}>{uploadSummary(q.text)}</span>
-          {sending.current.has(q.id) ? (
-            <span className="queue-state">Sending…</span>
-          ) : (
-            <button type="button" className="queue-steer" title={shortcutTitle('Stop the current turn and send this now', 'send-now')} onClick={() => steer(q)}>
-              <Icon name="reply" size={14} /> Steer
+          <span className="queue-acts">
+            {sending.current.has(q.id) ? (
+              <span className="queue-state">Sending…</span>
+            ) : (
+              <button type="button" className="queue-steer" title={shortcutTitle('Stop the current turn and send this now', 'send-now')} onClick={() => steer(q)}>
+                <Icon name="reply" size={14} /> Steer
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn small"
+              title="Edit: take it out of the queue and back into the box"
+              aria-label="Edit"
+              onClick={() =>
+                act(async () => {
+                  const before = placeOf(items, q.id);
+                  await client.clearQueue(uid, q.id);
+                  onEdit(q.text, before);
+                }, 'edit it')
+              }
+            >
+              <Icon name="edit" size={15} />
             </button>
-          )}
-          <button
-            type="button"
-            className="icon-btn small"
-            title="Edit: take it out of the queue and back into the box"
-            aria-label="Edit"
-            onClick={() =>
-              act(async () => {
-                const before = placeOf(items, q.id);
-                await client.clearQueue(uid, q.id);
-                onEdit(q.text, before);
-              }, 'edit it')
-            }
-          >
-            <Icon name="edit" size={15} />
-          </button>
-          <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => act(() => client.clearQueue(uid, q.id), 'remove it')}>
-            <Icon name="trash" size={15} />
-          </button>
+            <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => act(() => client.clearQueue(uid, q.id), 'remove it')}>
+              <Icon name="trash" size={15} />
+            </button>
+          </span>
         </li>
       ))}
       {trimmed ? (

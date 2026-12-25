@@ -23,7 +23,7 @@ import {
   type State,
   type Win,
 } from './api.ts';
-import { askConfirm } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerUndo } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
@@ -413,6 +413,7 @@ export function SpacePortal({
           error={taskError}
           sessions={windows}
           client={client}
+          undoes={canUndoDelete(effectiveHostState.features)}
           onChanged={loadTasks}
           onOpen={(w) => (close(), onOpen(w))}
         />
@@ -747,6 +748,7 @@ function SpaceTasksPane({
   error,
   sessions,
   client,
+  undoes,
   onChanged,
   onOpen,
 }: {
@@ -756,6 +758,8 @@ function SpaceTasksPane({
   error?: string | null;
   sessions: Win[];
   client: HostApi;
+  /** The Space's machine can put a deleted task back. */
+  undoes: boolean;
   onChanged: () => void;
   onOpen: (w: Win) => void;
 }) {
@@ -804,6 +808,7 @@ function SpaceTasksPane({
     try {
       await client.deleteFleetTask(t.id);
       onChanged();
+      if (undoes) offerUndo('Task deleted', () => client.restoreFleetTask(t.id).then(onChanged));
     } catch (err) {
       toast(errorText(err));
     }
@@ -1312,7 +1317,7 @@ function StartChiefDialog({
         {error && <p className="form-error" role="alert">{error}</p>}
 
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
           <ConfirmButton type="submit" className="btn primary" disabled={busy || !presetId || !place || !!(on && cantStart(on))}>

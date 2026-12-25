@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
 import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
-import { askConfirm, askText, showError } from '../ask.tsx';
+import { askConfirm, askText, canUndoDelete, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
 import { ListRow } from '../ListRow.tsx';
@@ -22,6 +22,7 @@ import { StackMergeDialog } from './StackMerge.tsx';
 import { ReviewerSheet } from './ReviewerSheet.tsx';
 import { planStackMerge, type Method } from './stackMerge.ts';
 import { ReadFailed, failed } from './ReadFailed.tsx';
+import { FindingUndo } from './Findings.tsx';
 import './review.css';
 import { toast } from '../toast.tsx';
 import { errorText } from '../errors.ts';
@@ -974,5 +975,9 @@ export default function ReviewPage({ client, state, narrow, onOpenSession }: { c
   const { stack, pr, pick, go } = useRoute();
   if (!stack && pick) return <Compose stack={null} narrow={narrow} onBack={() => go(null, null, { replace: true })} onDone={(s) => go(s.id, null, { replace: true })} />;
   if (!stack) return <StackList state={state} narrow={narrow} onOpen={(id, p) => go(id, p ?? null)} onPick={() => go(null, null, { pick: true })} onOpenSession={onOpenSession} />;
-  return <StackScreen key={stack} client={client} state={state} id={stack} pr={pr} pick={pick} narrow={narrow} go={go} onOpenSession={onOpenSession} />;
+  return (
+    <FindingUndo.Provider value={canUndoDelete(state.features)}>
+      <StackScreen key={stack} client={client} state={state} id={stack} pr={pr} pick={pick} narrow={narrow} go={go} onOpenSession={onOpenSession} />
+    </FindingUndo.Provider>
+  );
 }

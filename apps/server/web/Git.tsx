@@ -581,7 +581,7 @@ function CheckoutsDialog({
       <div className="capture-head">
         <h2>Worktrees</h2>
         {pick}
-        <button className="btn ghost small desk-close" onClick={onClose}>
+        <button className="btn ghost small desk-close" onClick={dismiss}>
           Close
         </button>
       </div>
@@ -862,7 +862,7 @@ function LegacyWorktreesDialog({ client, pick, onClose, onShell }: { client: Hos
       <div className="capture-head">
         <h2>Worktrees</h2>
         {pick}
-        <button className="btn ghost small desk-close" onClick={onClose}>
+        <button className="btn ghost small desk-close" onClick={dismiss}>
           Close
         </button>
       </div>

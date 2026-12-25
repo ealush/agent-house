@@ -89,6 +89,8 @@ final class ConversationController: UIViewController {
     /// once SwiftUI has moved what's in it (`dockMeasured`); the transcript goes by this.
     private var dockContent: CGFloat = 0
     private var dockCatchUp: DispatchWorkItem?
+    /// On screen: until then the dock takes its height at once.
+    private var appeared = false
     /// The dock's content just changed height: the next layout moves the transcript's end in a spring.
     private var insetsFollow = false
     /// Eligible short outgoing message waiting for its transcript cell to be placed.
@@ -202,6 +204,11 @@ final class ConversationController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // As tall as its content is now. SwiftUI doesn't always say (`dockMeasured`): the box got its
+        // width, and with it its real height, in the first layout on screen, and the word came only as
+        // the session was left. Its frame stayed as tall as a box with no width, and what floats on
+        // it stood 39 points over the box.
+        dockMeasured(dock.view.intrinsicContentSize.height)
         // The transcript's scroll view exists once its SwiftUI host has made it.
         if let scrollView = scroll.controller?.scrollView {
             for edge in [dockEdge, floatEdge] where edge.scrollView !== scrollView { edge.scrollView = scrollView }
@@ -300,8 +307,8 @@ final class ConversationController: UIViewController {
     /// box. Kept as it is until then, the frame holds still and the content, standing on its
     /// bottom edge, grows or folds in place.
     private func dockMeasured(_ height: CGFloat) {
-        guard abs(dockContent - height) > 0.5 else { return }
-        let animated = view.window != nil && dockContent > 0 && !UIAccessibility.isReduceMotionEnabled
+        guard height >= 0, abs(dockContent - height) > 0.5 else { return }
+        let animated = appeared && dockContent > 0 && !UIAccessibility.isReduceMotionEnabled
         dockContent = height
         dockCatchUp?.cancel()
         guard animated else {
@@ -321,6 +328,11 @@ final class ConversationController: UIViewController {
     private func floatMeasured(_ height: CGFloat) {
         guard abs(floatHeight.constant - height) > 0.5 else { return }
         floatHeight.constant = height
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        appeared = true
     }
 
     override func viewWillDisappear(_ animated: Bool) {

@@ -1306,7 +1306,7 @@ test('desktop: while the agent works, Working shows what it is at, and the box k
   }
 });
 
-test('a queue that loads late leaves the conversation where it is, on a phone and a desktop; one that can’t be read says so in its place', { skip, timeout: 90_000 }, async () => {
+test('a queue that loads late hardly moves the conversation, and not at all once this device has seen it; no hole stays over it; one that can’t be read says so in its place', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Queue');
   // Enough of a conversation to scroll in a low window: its end is what the queue used to push up.
   for (const text of ['One', 'Two', 'Three', 'Four']) {
@@ -1315,9 +1315,10 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
   }
   await say(uid, 'SLOW 120000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
-  for (const text of ['Then run the whole test suite', 'Then the docs', 'ok']) await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text, enter: true } });
+  // Three as low as a row is: the furthest from what its place takes them for.
+  for (const text of ['ok', 'yes', 'go on']) await say(uid, text);
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
-  for (const [name, options] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }]] as const) {
+  for (const [name, options, first] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }, 61], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }, 1]] as const) {
     const ctx = await browser.newContext(options);
     const page = await ctx.newPage();
     // The queue's messages, and the code that shows them, come well after the conversation.
@@ -1326,35 +1327,39 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
     await page.route(/QueueTray-[^/]*\.js/, late);
     // Where the last message ends, on every frame from the first that has the queue's place or its messages.
     await page.addInitScript(() => {
-      const w = window as unknown as { __ends: string[] };
+      const w = window as unknown as { __ends: number[] };
       w.__ends = [];
       const look = () => {
         const last = [...document.querySelectorAll('.gui-feed > .msg')].at(-1);
-        const working = document.querySelector('.gui-feed .working, .working');
-        if (last && working) {
-          const at = `${Math.round(last.getBoundingClientRect().bottom)}`;
-          if (w.__ends.at(-1) !== at) w.__ends.push(at);
-        }
+        if (last && document.querySelector('.working')) w.__ends.push(Math.round(last.getBoundingClientRect().bottom));
         requestAnimationFrame(look);
       };
       look();
     });
+    const opened = async () => {
+      await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor();
+      await page.waitForTimeout(500);
+      const ends = await page.evaluate(() => (window as unknown as { __ends: number[] }).__ends);
+      return { moved: Math.max(...ends) - Math.min(...ends), jump: Math.max(...ends.slice(1).map((y, i) => Math.abs(y - ends[i]))), hole: await page.evaluate(() => { const tray = document.querySelector('.queue-tray')!; const dock = tray.closest('.mobile-composer-dock'); return dock ? tray.getBoundingClientRect().top - dock.getBoundingClientRect().top - parseFloat(getComputedStyle(dock).paddingTop) : 0; }) };
+    };
     await page.goto(`http://localhost:${ah.port}/#${uid}?view=gui`);
-    if (shots) await page.locator('.queue-tray.waiting').waitFor();
-    if (shots) await page.screenshot({ path: join(shots, `${name}-queue-room.png`) });
-    await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor();
-    await page.waitForTimeout(300);
+    const one = await opened();
+    if (shots) await page.screenshot({ path: join(shots, `${name}-queue-late.png`) });
+    // Never seen here: by what its rows differ from a middling one, in a short move.
+    assert.ok(one.moved <= first, `${name}: the first time: ${JSON.stringify(one)}`);
+    assert.ok(one.hole <= 1, `${name}: nothing empty is left over it: ${JSON.stringify(one)}`);
+    await page.reload();
+    const again = await opened();
+    // A pixel of rounding, as the page's last line settles.
+    assert.ok(again.moved <= 1 && again.hole <= 1, `${name}: seen before: ${JSON.stringify(again)}`);
     assert.equal((await windowOf(uid)).queued, 3, 'the same three, all along');
-    const ends = await page.evaluate(() => (window as unknown as { __ends: string[] }).__ends.map(Number));
-    // A pixel of rounding, as the page's last line settles; the queue itself is over a hundred.
-    assert.ok(ends.length && Math.max(...ends) - Math.min(...ends) <= 1, `${name}: the last message stays where it was: ${ends.join(', ')}`);
     // Left and opened again, it's there before the host answers.
     await page.unroute('**/queue?unsent=1');
     await page.route('**/queue?unsent=1', () => {});
     await page.evaluate(() => { location.hash = '#settings/appearance'; });
     await page.locator('.queue-tray').waitFor({ state: 'detached' });
     await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, uid);
-    await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor({ timeout: 8000 });
+    await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor({ timeout: 8000 });
     await ctx.close();
   }
   const { ctx, page } = await open(desktop, uid);
@@ -1364,7 +1369,39 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
   if (shots) await page.screenshot({ path: join(shots, 'desktop-queue-unread.png') });
   await page.unroute('**/queue?unsent=1');
   await page.getByRole('button', { name: /Couldn’t load the queue/ }).click();
-  await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor();
+  await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor();
+  await ctx.close();
+});
+
+test('phone: a queued message has the width for two lines of its words, its buttons under them; a short one stays on one line; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Queue rows');
+  await say(uid, 'SLOW 60000');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  const long = 'When that is done, run the whole test suite again and tell me which of the tests are slow, and why, one line each';
+  for (const text of [long, 'ok', 'Then the docs, all of them']) await say(uid, text);
+  await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
+  const { ctx, page, errors } = await open(phone, uid);
+  const tray = page.getByRole('list', { name: 'Queued messages' });
+  await tray.getByText('ok', { exact: true }).waitFor();
+  const rows = () => tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
+    const [row, words, steer, bin] = [el, ...['.queue-text', '.queue-steer', '[aria-label=Remove]'].map((s) => el.querySelector<HTMLElement>(s)!)].map((e) => e.getBoundingClientRect());
+    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), under: steer.top >= words.bottom - 1, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
+  }));
+  const [first, ok, last] = await rows();
+  if (shots) await page.screenshot({ path: join(shots, 'phone-queue-rows.png') });
+  assert.ok(first.share > 0.85 && first.lines === 2 && first.under, `the long one: ${JSON.stringify(first)}`);
+  assert.ok(last.share > 0.85 && last.under, `the last: ${JSON.stringify(last)}`);
+  assert.ok(!ok.under && ok.high < first.high - 30, `the short one: ${JSON.stringify(ok)}`);
+  for (const row of [first, ok, last]) assert.ok(!row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  // The long one down by a little more than half of 'ok': past that, and not past the last.
+  const grip = (await tray.locator('.queue-grip').first().boundingBox())!;
+  const [x, y] = [grip.x + grip.width / 2, grip.y + grip.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + ok.high / 2 + 8, { steps: 4 });
+  await page.mouse.up();
+  await until(async () => (await (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json()).map((q: { text: string }) => q.text.slice(0, 4)).join() === 'ok,When,Then', 5000, 'one place down');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 

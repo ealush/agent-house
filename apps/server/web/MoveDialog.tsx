@@ -66,7 +66,7 @@ export function MoveDialog(props: Props) {
   return (
     <dialog ref={dialog} className="dialog new-session" {...dialogProps}>
       <SheetBar onClose={dismiss} />
-      {machine ? <ToMachine key={to} {...props} to={machine} from={machines.find((m) => (target.on ? m.id === target.on : m.kind === 'local'))?.name ?? target.host} pick={pick} onMoving={setMoving} /> : <ToPeer key={to} {...props} to={peer} pick={pick} onMoving={setMoving} />}
+      {machine ? <ToMachine key={to} {...props} onClose={dismiss} to={machine} from={machines.find((m) => (target.on ? m.id === target.on : m.kind === 'local'))?.name ?? target.host} pick={pick} onMoving={setMoving} /> : <ToPeer key={to} {...props} onClose={dismiss} to={peer} pick={pick} onMoving={setMoving} />}
     </dialog>
   );
 }

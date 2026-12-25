@@ -658,6 +658,45 @@ test('desktop: a note opens on its text, named by its first line, and takes a ti
   await ctx.close();
 });
 
+test("a long title is shown whole, on a phone and a desktop, also where the browser can't size a field by its text; it stays one line of words", { skip, timeout: 90_000 }, async () => {
+  const id = randomUUID();
+  const long = 'Fix the invoice renderer timing out for customers with more than 1,284 lines, and what the northwind-industries-holdings.example.com people said about it on the call';
+  const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: long, markdown: 'Ask for the slowest file.', project: null, createdAt: Math.floor(Date.now() / 1000) } });
+  assert.equal(put.status, 201, put.body);
+  for (const [name, options] of [['phone', { ...devices['iPhone 15'], defaultBrowserType: undefined }], ['desktop', { viewport: { width: 1280, height: 800 } }]] as const) for (const old of [false, true]) {
+    const at = `${name}${old ? ', an older browser' : ''}`;
+    const ctx = await browser.newContext(options as Parameters<Browser['newContext']>[0]);
+    const page = await ctx.newPage();
+    if (old) await page.addInitScript(() => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = ((what: string, value?: string) => what !== 'field-sizing' && (value === undefined ? supports(what) : supports(what, value))) as typeof CSS.supports;
+      document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.note-title { field-sizing: fixed !important; }' })));
+    });
+    await page.goto(`http://localhost:${ah.port}/#notes/${id}`, { waitUntil: 'domcontentloaded' });
+    const title = page.locator('.note-editor').getByRole('textbox', { name: 'Title' });
+    await title.waitFor();
+    assert.equal(await title.inputValue(), long);
+    const room = () => title.evaluate((el) => ({ hidden: Math.max(el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth), high: el.clientHeight, size: parseFloat(getComputedStyle(el).fontSize) }));
+    const whole = await room();
+    if (!old) await shot(page, `notes-title-${name}.png`);
+    assert.ok(whole.hidden <= 1, `${at}: nothing of it is cut: ${JSON.stringify(whole)}`);
+    assert.ok(whole.high > whole.size * 2, `${at}: on more than one line: ${JSON.stringify(whole)}`);
+    // Shorter, its box is one line again; pasted lines are words of it; Enter goes on to the text.
+    await title.fill('Invoices');
+    const one = await room();
+    assert.ok(one.hidden <= 1 && one.high < one.size * 2.2, `${at}: one line: ${JSON.stringify(one)}`);
+    await title.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+    await page.keyboard.insertText('Slow\nold\n');
+    assert.equal(await title.inputValue(), 'Slow old Invoices', at);
+    assert.equal(await title.evaluate((el: HTMLTextAreaElement) => el.selectionStart), 9, `${at}: the caret is after what went in`);
+    await page.keyboard.press('Enter');
+    assert.ok(await page.getByRole('textbox', { name: 'Note', exact: true }).evaluate((el) => el === document.activeElement), `${at}: Enter goes on to the text`);
+    await title.fill(long);
+    await until(async () => (await hostNotes()).find((n) => n.id === id)?.title === long, 10_000, 'the title on the host');
+    await ctx.close();
+  }
+});
+
 test('phone: a note says Saving… then Saved, Offline while the host is away, and Back sends it at once', { skip, timeout: 90_000 }, async () => {
   const id = randomUUID();
   const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Packing list', markdown: '- passport', project: null, createdAt: Math.floor(Date.now() / 1000) } });

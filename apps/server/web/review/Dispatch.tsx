@@ -286,7 +286,7 @@ export function DispatchDialog({
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
           <ConfirmButton type="submit" className="btn primary" disabled={busy || loading || uploading || !text.trim() || !target || mic.listening || mic.writing}>

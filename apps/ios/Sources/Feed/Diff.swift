@@ -15,27 +15,56 @@ enum DiffParser {
         var out: [DiffLine] = []
         var oldN = 0
         var newN = 0
-        for raw in patch.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
-            if let file = fileName(raw) {
+        // How many old and new lines the hunk still has, as its head says: until they're through, "--- x"
+        // is the line "-- x" removed (a comment in SQL), not a header. Codex's patches have no such
+        // headers: its files go on to the next "***", a new one with no hunk, and what numbers it gives
+        // can be wrong.
+        let endless = (old: Int.max, new: Int.max)
+        var left = (old: 0, new: 0)
+        var counted = false
+        var codex = false
+        let raws = patch.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for (index, text) in raws.enumerated() {
+            // An empty line of the file is a space in a patch, which editors trim and agents leave out,
+            // if the hunk goes on after it. The last one is only the end of the patch.
+            var trimmed = false
+            if text.isEmpty, left.old > 0, left.new > 0 {
+                trimmed = counted ? index < raws.count - 1
+                    : raws[index...].first { !$0.isEmpty }.map { " +-".contains($0.prefix(1)) } ?? false
+            }
+            let raw = trimmed ? " " : text
+            let inHunk = raw.hasPrefix("-") ? left.old > 0 : raw.hasPrefix("+") && left.new > 0
+            if !inHunk, let file = fileName(raw) {
+                codex = raw.hasPrefix("***")
+                left = codex ? endless : (0, 0)
+                counted = false
+                (oldN, newN) = (0, 0)
                 out.append(DiffLine(kind: .file, text: file, number: nil))
-            } else if isPreamble(raw) {
+            } else if !inHunk, isPreamble(raw) {
+                left = (0, 0)
                 continue
             } else if raw.hasPrefix("@@") {
                 let numbers = hunkStarts(raw)
                 oldN = numbers.old
                 newN = numbers.new
+                let lengths = codex ? nil : hunkLengths(raw)
+                left = lengths ?? endless
+                counted = lengths != nil
                 let label = hunkLabel(raw)
                 out.append(DiffLine(kind: .hunk, text: label.isEmpty ? "…" : "… \(label)", number: nil))
             } else if raw.hasPrefix("+") {
                 out.append(DiffLine(kind: .add, text: String(raw.dropFirst()), number: newN != 0 ? newN : nil))
                 if newN != 0 { newN += 1 }
+                left.new -= 1
             } else if raw.hasPrefix("-") {
                 out.append(DiffLine(kind: .del, text: String(raw.dropFirst()), number: oldN != 0 ? oldN : nil))
                 if oldN != 0 { oldN += 1 }
+                left.old -= 1
             } else if raw.hasPrefix(" ") {
                 out.append(DiffLine(kind: .ctx, text: String(raw.dropFirst()), number: newN != 0 ? newN : nil))
                 if newN != 0 { newN += 1 }
                 if oldN != 0 { oldN += 1 }
+                left = (left.old - 1, left.new - 1)
             }
         }
         return out
@@ -46,15 +75,44 @@ enum DiffParser {
             return String(raw.dropFirst(prefix.count))
         }
         if raw.hasPrefix("+++ ") {
-            var name = String(raw.dropFirst(4))
+            var name = unquoted(String(raw.dropFirst(4)))
             if name.hasPrefix("b/") { name.removeFirst(2) }
             return name
         }
         return nil
     }
 
+    /// A name with a quote, a backslash or a tab in it, which git puts in quotes with those escaped.
+    static func unquoted(_ name: String) -> String {
+        guard name.count > 1, name.hasPrefix("\""), name.hasSuffix("\"") else { return name }
+        var out = "", escaped = false
+        for c in name.dropFirst().dropLast() {
+            if escaped {
+                out.append(c == "t" ? "\t" : c == "n" ? "\n" : c)
+                escaped = false
+            } else if c == "\\" {
+                escaped = true
+            } else {
+                out.append(c)
+            }
+        }
+        return out
+    }
+
     private static func isPreamble(_ raw: String) -> Bool {
         ["diff --git ", "index ", "--- ", "*** Begin Patch", "*** End Patch", "new file", "deleted file", "*** Move to"].contains { raw.hasPrefix($0) }
+    }
+
+    /// `@@ -12,3 +14,5 @@` → (3, 5), a length not given being 1; nil without numbers.
+    private static func hunkLengths(_ raw: String) -> (old: Int, new: Int)? {
+        func length(after marker: String) -> Int? {
+            guard let at = raw.range(of: marker) else { return nil }
+            let parts = raw[at.upperBound...].prefix { $0.isNumber || $0 == "," }.split(separator: ",")
+            guard let first = parts.first, Int(first) != nil else { return nil }
+            return parts.count > 1 ? Int(parts[1]) ?? 1 : 1
+        }
+        guard let old = length(after: " -"), let new = length(after: " +") else { return nil }
+        return (old, new)
     }
 
     /// `@@ -12,3 +14,5 @@` → (12, 14); zeros when absent.
@@ -173,7 +231,8 @@ struct FileDiff: Equatable, Sendable, Identifiable {
             if line.hasPrefix("diff --git ") {
                 flush()
                 current = []
-                path = line.components(separatedBy: " b/").last ?? line
+                path = line.range(of: " \"b/").map { DiffParser.unquoted("\"" + line[$0.upperBound...]) }
+                    ?? line.components(separatedBy: " b/").last ?? line
             }
             current.append(line)
         }

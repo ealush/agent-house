@@ -1287,6 +1287,64 @@ final class ConversationLayoutUITests: XCTestCase {
         clearDraft()
     }
 
+    /// 45. The settings chips, and the / suggestions in their place, stand right on the box: in both
+    /// widths of an iPad, in the next session too, and after a queue that came and went. (They floated
+    /// 39 points too high, over the working line.)
+    func test45ChipsStandOnTheBox() async throws {
+        if !isPhone { XCUIDevice.shared.orientation = .landscapeLeft }
+        try await host.send(Self.main, ["/long 6"])
+        open(Self.main)
+        openSettings()
+        assertChipsOnTheBox("chips open")
+        if isPhone { back() }
+        open(Self.other)
+        openSettings()
+        assertChipsOnTheBox("chips in the next session")
+        for sign in ["/", "@"] {
+            focusComposer()
+            composer.typeText(sign)
+            let list = app.descendants(matching: .any)["suggestions"]
+            XCTAssertTrue(list.waitForExistence(timeout: 10), "no suggestions for \(sign)")
+            settle(1)
+            let gap = dock.frame.minY - list.frame.maxY
+            XCTAssertTrue(gap >= 0 && gap <= 14, "the suggestions for \(sign) stand \(gap) pt over the box")
+            keep("suggestions \(sign == "/" ? "commands" : "files")")
+            clearDraft()
+        }
+        if !isPhone {
+            XCUIDevice.shared.orientation = .portrait
+            settle(1.5)
+            openSettings()
+            assertChipsOnTheBox("chips in portrait")
+        }
+
+        if isPhone { back() }
+        open(Self.main)
+        try await host.send(Self.main, ["/stream 400", "One more thing for later."])
+        XCTAssertTrue(tray.waitForExistence(timeout: 15), "no queue")
+        openSettings()
+        settle(1)
+        XCTAssertLessThanOrEqual(modelChip.frame.maxY, tray.frame.minY + 1, "the chips lie over the queue")
+        XCTAssertGreaterThanOrEqual(modelChip.frame.maxY, tray.frame.minY - 14, "the chips float over the queue")
+        let uid = try await host.uid(Self.main)
+        try await host.emptyQueue(uid)
+        XCTAssertTrue(tray.waitForNonExistence(timeout: 15), "the queue is still there")
+        settle(1)
+        openSettings()
+        assertChipsOnTheBox("chips after the queue")
+    }
+
+    private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
+
+    private func assertChipsOnTheBox(_ when: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(modelChip.waitForExistence(timeout: 5), "\(when): no chips", file: file, line: line)
+        settle(1)
+        let gap = dock.frame.minY - modelChip.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 0, "\(when): the chips lie over the box", file: file, line: line)
+        XCTAssertLessThanOrEqual(gap, 14, "\(when): the chips float \(gap) pt over the box", file: file, line: line)
+        keep(when)
+    }
+
     // MARK: Elements
 
     private var subagentsChip: XCUIElement { app.buttons["subagents-chip"].firstMatch }
@@ -1707,6 +1765,26 @@ struct DemoHost {
         String(decoding: try await read("GET", "/api/sessions/\(try await uid(title))/capture"), as: UTF8.self)
     }
 
+    /// Its terminal's size, as a viewer that looks in and leaves sets it: it keeps the last one's, and a phone's with
+    /// the keyboard up is a few rows, where an agent's longer request loses its beginning.
+    func terminal(_ title: String, columns: Int, rows: Int) async throws {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let window = (state?["windows"] as? [[String: Any]] ?? []).first { $0["title"] as? String == title }
+        guard let id = window?["id"] as? String, var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "no terminal for \(title)"])
+        }
+        parts.scheme = "ws"
+        parts.path = "/ws/\(id)"
+        var request = URLRequest(url: parts.url ?? origin)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
+        let viewer = URLSession.shared.webSocketTask(with: request)
+        viewer.resume()
+        try await viewer.send(.string("{\"t\":\"r\",\"c\":\(columns),\"r\":\(rows)}"))
+        try await Task.sleep(for: .seconds(1))
+        viewer.cancel(with: .normalClosure, reason: nil)
+    }
+
     /// Each line as a message; while the first one's turn runs, the rest wait in the queue.
     func send(_ title: String, _ lines: [String]) async throws {
         let uid = try await uid(title)
@@ -1764,6 +1842,8 @@ struct DemoHost {
     func dismiss(_ run: String) async throws {
         _ = try await call("POST", "/api/jobs/runs/\(run)/decide", ["approve": false])
     }
+
+    func emptyQueue(_ uid: String) async throws { _ = try await call("DELETE", "/api/sessions/\(uid)/queue") }
 
     /// Nothing running and nothing queued.
     func reset(_ title: String) async throws {

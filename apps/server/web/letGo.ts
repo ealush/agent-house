@@ -1,11 +1,11 @@
 /**
  * A dialog on its way out stays to be seen, not to be typed into: focus is back where it was at
- * once, so what you type right after Escape lands there, while the dialog's motion goes on over the
- * page. As a modal it would keep the page behind it inert, and the keys, until the motion's end.
+ * once, so what you type right after Escape lands there, and a click reaches the page, while the
+ * dialog's motion goes on over it. As a modal it would keep the page behind it inert until the motion's end.
  *
  * It goes on as a popover, still above everything and with its dim. Another Escape in that time is
  * nobody's, as before: it was meant for the dialog, not for what's behind it (in a terminal it would
- * interrupt the agent).
+ * interrupt the agent). So is the second of a double click: that one was meant for the dialog too.
  *
  * Returns what makes it a modal dialog again (its owner kept it), or null when it can't let go
  * (not a modal dialog, or a browser without popovers): then it leaves as it did.
@@ -33,8 +33,18 @@ export function letGo(el: HTMLElement, opener: Element | null): { back: () => vo
     e.preventDefault();
     e.stopImmediatePropagation();
   };
+  const again = (e: MouseEvent) => {
+    if (e.detail < 2) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const CLICKS = ['mousedown', 'click', 'dblclick'] as const;
   addEventListener('keydown', swallow, true);
-  const gone = () => removeEventListener('keydown', swallow, true);
+  for (const t of CLICKS) addEventListener(t, again, true);
+  const gone = () => {
+    removeEventListener('keydown', swallow, true);
+    for (const t of CLICKS) removeEventListener(t, again, true);
+  };
 
   const back = () => {
     gone();
@@ -54,6 +64,9 @@ export function letGo(el: HTMLElement, opener: Element | null): { back: () => vo
   };
   return { back, gone };
 }
+
+/** Whether the dialog `selector` finds is on its way out: its key pressed again opens it anew. */
+export const onItsWayOut = (selector: string) => !!document.querySelector(`${selector}[data-leaving]`);
 
 /** Whether a dialog's `close` is only that, not its end. */
 export const lettingGo = (el: HTMLElement) => 'leaving' in el.dataset;

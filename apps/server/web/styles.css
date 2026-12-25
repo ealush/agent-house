@@ -6910,6 +6910,14 @@ ul.queue-items {
   vertical-align: -2px;
 }
 
+/* What to do with it: one thing, however a row wraps. */
+.queue-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .queue-steer,
 .queue-state {
   flex: none;
@@ -14178,15 +14186,27 @@ label:has(> input[type='checkbox'][switch]) {
 .note-bar > .grow {
   flex: 1;
 }
+/* Whole, on as many lines as it takes. */
 .note-title {
+  flex: none;
   width: 100%;
   padding: 4px 8px;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  field-sizing: content;
   border: 0;
   border-radius: var(--corner-field);
   background: none;
   font-size: var(--type-20);
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+/* A finger's fields are all 16px (html, above), which this is over already. */
+@media (pointer: coarse) {
+  textarea.note-title {
+    font-size: var(--type-20) !important;
+  }
 }
 .note-title::placeholder {
   color: var(--faint);

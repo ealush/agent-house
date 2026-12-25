@@ -224,6 +224,37 @@ for (const [what, key, plain] of [['Enter', 'Enter'], ['Space', ' '], ['1', '1']
     await page.context().close();
   });
 
+// Closed with the mouse, it gives the keyboard back as soon. And a shortcut, or "1" sent from the message
+// box, needs no keyboard on the question at all: behind a dialog still going, the question wasn't on top.
+for (const [how, plain] of [['1 and Enter on the question after a click beside the dialog', false], ['Enter on Approve after a click beside the dialog', true], ['1 sent from the message box after Escape', false]] as const)
+  test(`${how}: no answer while the dialog goes`, { skip, timeout: 60_000 }, async () => {
+    const words = how.includes('message box');
+    const { page, answers } = await asking(`zz-going-${words ? 'words' : plain ? 'plain' : 'keys'}`, plain ? { view: 'terminal', plain } : {});
+    const yes = plain ? page.locator('.ask-banner').getByRole('button', { name: 'Approve' }) : on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    // The question takes the keyboard as it comes: only then is it ours to put.
+    if (!plain) await page.waitForFunction(() => document.activeElement?.classList.contains('ask-panel'), null, { timeout: 10_000 });
+    if (words) await box.click();
+    else await yes.focus();
+    await page.waitForTimeout(PAUSE_MS + 100);
+    await page.keyboard.press('Control+Shift+P');
+    const dialog = page.locator('dialog.switcher[open]');
+    await dialog.waitFor();
+    await page.waitForTimeout(PAUSE_MS + 100);
+    if (words) await page.keyboard.press('Escape');
+    else await page.mouse.click(1420, 880);
+    if (words || !plain) await page.keyboard.press('1');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    await page.waitForTimeout(PAUSE_MS + 200);
+    assert.deepEqual(answers(), [], 'not answered');
+    if (words) assert.equal(await box.inputValue(), '1', 'it was written in the box, and stays there');
+    await page.keyboard.press(words || plain ? 'Enter' : '1');
+    await until(async () => answers().length > 0, 5000, 'the answer after a pause');
+    await page.context().close();
+  });
+
 test('an answer names the request it was drawn for; refused because that one has gone, it says nothing', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-named');
   const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });

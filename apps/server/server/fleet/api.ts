@@ -298,9 +298,11 @@ export async function fleetApi(
     o.audit(req, 'fleet.task.update', { id: task.id, status: task.status, assigned: task.assignedUid });
     return send(res, 200, task);
   }
-  if ((m = route('DELETE', `/tasks/${TASK}`))) {
+  // Deleting a task, and its Undo: whoever may do the one may do the other.
+  const restoring = route('POST', `/tasks/${TASK}/restore`);
+  if ((m = restoring ?? route('DELETE', `/tasks/${TASK}`))) {
     if (actor) {
-      const existing = await o.tasks.get(m[1]);
+      const existing = restoring ? o.tasks.justRemoved(m[1]) : await o.tasks.get(m[1]);
       const g = supGraph();
       const actorSup = g.get(actor);
       const canDelete =
@@ -308,8 +310,13 @@ export async function fleetApi(
         (existing.ownerUid !== null && isAncestor(actor, existing.ownerUid, g)) ||
         (actorSup?.role === 'chief' && (!actorSup.space || existing.space === actorSup.space) && existing.ownerUid === null);
       if (!canDelete) {
-        throw new HttpError(403, `unidirectional control: session ${actor} cannot delete task ${existing.id}`, 'upward_control_denied');
+        throw new HttpError(403, `unidirectional control: session ${actor} cannot ${restoring ? 'restore' : 'delete'} task ${existing.id}`, 'upward_control_denied');
       }
+    }
+    if (restoring) {
+      const task = await o.tasks.restore(m[1]);
+      o.audit(req, 'fleet.task.restore', { id: m[1] });
+      return send(res, 200, task);
     }
     await o.tasks.remove(m[1]);
     o.audit(req, 'fleet.task.delete', { id: m[1] });

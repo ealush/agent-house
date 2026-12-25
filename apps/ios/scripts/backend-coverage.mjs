@@ -59,6 +59,8 @@ const PENDING = {
   'POST /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'GET /api/trust': 'The folders you\'ve trusted: a list in Settings > Security.',
   'DELETE /api/trust': 'The folders you\'ve trusted: a list in Settings > Security.',
+  'POST /api/review/stacks/([\\w-]{4,40})/findings/(\\d{1,9})/restore': 'Undo after deleting: on the web, a finding and a Space\'s task.',
+  'POST /api/fleet/tasks/(tk-[0-9a-f]{8})/restore': 'Undo after deleting: on the web, a finding and a Space\'s task.',
   'GET /api/kept': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
   'GET /api/kept/([\\w-]{1,40})/([\\w-]{1,40})': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
   'DELETE /api/kept/([\\w-]{1,40})/([\\w-]{1,40})': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',

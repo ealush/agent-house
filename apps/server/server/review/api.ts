@@ -381,6 +381,10 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     return send(res, 200, { ok: true });
   }
 
+  if ((m = route('POST', `/stacks/${ID}/findings/(\\d{1,9})/restore`))) {
+    return send(res, 200, await svc.restoreFinding(m[1], Number(m[2])));
+  }
+
   if ((m = route('POST', `/stacks/${ID}/findings/(\\d{1,9})/resolve`))) {
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const out = await svc.resolveThread(m[1], Number(m[2]), body.body === undefined ? '' : str(body.body, 'body', 4000));
