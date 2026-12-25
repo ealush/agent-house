@@ -3,6 +3,7 @@ import { triggerAt, type Trigger } from './Suggest.tsx';
 import { clipboardFiles } from './clipboard.ts';
 import { useDictation, type Levels, type MicBox, type VoiceHost } from './dictation.ts';
 import { Icon } from './icons.tsx';
+import { useHeldPick } from './heldPick.ts';
 import { haptic } from './haptic.ts';
 import { lazyRetry } from './hostReach.ts';
 import { isLargePaste } from './snippets.ts';
@@ -53,10 +54,10 @@ export function useCompletion(role: ComposerRole, text: string, caret: number) {
  * Tab or Enter take it, Escape puts the list away and leaves the text as typed. `onKey`
  * returns whether it took the key, so the box's own keys come after.
  */
-export function useCompletionPicker<T>(completion: ReturnType<typeof useCompletion>, items: T[], accept: (item: T, trigger: Trigger) => void) {
+export function useCompletionPicker<T extends { value: string }>(completion: ReturnType<typeof useCompletion>, items: T[], accept: (item: T, trigger: Trigger) => void) {
   const { trigger } = completion;
-  const [index, setIndex] = useState(0);
-  useEffect(() => setIndex(0), [trigger?.kind, trigger?.query]);
+  // The first until you move, as the host's answer may still be coming; then the one you moved to, wherever it goes.
+  const { index, step } = useHeldPick(items.map((it) => it.value), trigger ? `${trigger.kind} ${trigger.query}` : '', { loose: true });
   const suggesting = !!trigger && items.length > 0;
   const base = useId();
   const listId = `${base}list`;
@@ -71,10 +72,11 @@ export function useCompletionPicker<T>(completion: ReturnType<typeof useCompleti
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return false;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length);
+      step(e.key === 'ArrowDown' ? 1 : -1, true);
       return true;
     }
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+      // The one you were on is gone: the key is still the list's, and takes nothing.
       e.preventDefault();
       take(index);
       return true;
@@ -88,14 +90,14 @@ export function useCompletionPicker<T>(completion: ReturnType<typeof useCompleti
   };
   return {
     suggesting,
-    index: Math.min(index, Math.max(0, items.length - 1)),
+    index,
     take,
     onKey,
     /** For the text box: what it completes, and the choice current now. */
     field: {
       'aria-autocomplete': 'list' as const,
       'aria-controls': suggesting ? listId : undefined,
-      'aria-activedescendant': suggesting ? optionId(Math.min(index, items.length - 1)) : undefined,
+      'aria-activedescendant': suggesting && index >= 0 ? optionId(index) : undefined,
     },
     /** For SuggestList: its id, and each option's. */
     list: { id: listId, optionId },
