@@ -7749,6 +7749,11 @@ ul.queue-items {
   position: relative;
 }
 
+/* A panel beside the conversation (an iPad) starts under the header that floats over both. */
+.mobile-session-chrome.floating ~ .session-body > .side-panel {
+  padding-top: var(--mobile-header-height, 120px);
+}
+
 .mobile-session-chrome.floating .seg-tabs {
   background: color-mix(in srgb, var(--text) 5%, transparent);
   -webkit-backdrop-filter: none;
