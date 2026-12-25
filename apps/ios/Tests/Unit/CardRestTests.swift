@@ -100,7 +100,7 @@ private struct Page: View {
     /// each where it had come from: "Working" stood its heading's height over its rows for good.
     @Test(arguments: [false, true]) func aCardArrivesThoughTheListsAnimationNeverEnds(leaving: Bool) async throws {
         let shown = Shown()
-        shown.held = ["web"]; shown.working = ["d", "f"]; shown.quiet = ["design"]
+        shown.held = ["held"]; shown.working = ["d", "f"]; shown.quiet = ["quiet"]
         let window = try page(shown)
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(600))
@@ -114,7 +114,7 @@ private struct Page: View {
         endless.fillMode = .both
         endless.isRemovedOnCompletion = false
         for cell in list.visibleCells { cell.layer.add(endless, forKey: "endless") }
-        shown.held = ["web", "one more"]
+        shown.held = ["held", "one more"]
         try await Task.sleep(for: .milliseconds(leaving ? 200 : 2200))
         if leaving {
             NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -125,16 +125,45 @@ private struct Page: View {
         #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
     }
 
+    enum Clock: CaseIterable { case stopped, stopsOnTheWay, slowsDown, goesBack }
+
+    /// A layer above whose clock stops, slows down or goes back holds what's moving under it, and its end never comes.
+    @Test(arguments: Clock.allCases) func aCardArrivesThoughTheClockAboveItStops(clock: Clock) async throws {
+        let shown = Shown()
+        shown.held = ["held"]; shown.working = ["d", "f"]; shown.quiet = ["quiet"]
+        let window = try page(shown)
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(600))
+        let above = try #require(window.rootViewController?.view.layer)
+        func run(at speed: Float) {
+            let now = CACurrentMediaTime()
+            above.timeOffset = now * Double(1 - speed)
+            above.speed = speed
+        }
+        if clock == .stopped { run(at: 0) }
+        shown.held = ["held", "one more"]
+        try await Task.sleep(for: .milliseconds(60))
+        switch clock {
+        case .stopped: break
+        case .stopsOnTheWay: run(at: 0)
+        case .slowsDown: run(at: 0.01)
+        case .goesBack: above.timeOffset = -1000
+        }
+        try await Task.sleep(for: .milliseconds(2200))
+        let bad = try faults(window, "\(clock)")
+        #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
+    }
+
     @Test(arguments: [900, 60]) func cardsLieUnderTheirRowsWhateverSpaceIsShown(pause: Int) async throws {
         let shown = Shown()
-        shown.held = ["web"]; shown.working = ["d", "f", "g"]; shown.quiet = ["design"]
+        shown.held = ["held"]; shown.working = ["d", "f", "g"]; shown.quiet = ["quiet"]
         let window = try page(shown)
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(600))
         var bad = try faults(window, "at first")
         let steps: [(String?, [String], [String], [String])] = [
-            ("Ah", ["web"], ["ios", "mac"], ["design"]), ("Vest", [], ["vest"], []), (nil, ["web"], ["d", "f", "g", "vest"], ["design"]),
-            ("emoji", ["chief"], ["d", "f", "g"], []), ("emoji", [], ["chief", "d", "f", "g"], []), (nil, [], ["chief", "d", "f", "g", "vest"], ["design"]),
+            ("Elm", ["held"], ["one", "two"], ["quiet"]), ("Birch", [], ["pine"], []), (nil, ["held"], ["d", "f", "g", "pine"], ["quiet"]),
+            ("Boats", ["chief"], ["d", "f", "g"], []), ("Boats", [], ["chief", "d", "f", "g"], []), (nil, [], ["chief", "d", "f", "g", "pine"], ["quiet"]),
         ]
         for (index, step) in steps.enumerated() {
             (shown.space, shown.held, shown.working, shown.quiet) = step
@@ -147,16 +176,16 @@ private struct Page: View {
     }
 }
 
-/// The title is there at once, its chevron after it: on "Home" it stood where "Ah" had it.
+/// The title is there at once, its chevron after it: on "Meadow" it stood where "Elm" had it.
 @Suite(.serialized, .enabled(if: !MacCheck.on)) @MainActor struct InboxTitleTests {
-    @Observable final class Chosen { var space: String? = "Ah" }
+    @Observable final class Chosen { var space: String? = "Elm" }
 
     private struct Title: View {
         let chosen: Chosen, scene: SceneModel, hub: HubStore
         var body: some View {
             List {
                 HStack(spacing: 12) {
-                    InboxTitle(scene: scene, hub: hub, project: chosen.space.map { InboxProject(host: "box", name: $0) }, summary: chosen.space == "Home" ? "" : "Nothing needs you.")
+                    InboxTitle(scene: scene, hub: hub, project: chosen.space.map { InboxProject(host: "box", name: $0) }, summary: chosen.space == "Meadow" ? "" : "Nothing needs you.")
                     InboxListSwitch(showsNotes: .constant(false))
                 }
                 .listRowBackground(Color.clear)
@@ -183,14 +212,14 @@ private struct Page: View {
         func ink() throws -> (word: Int, chevron: Int) {
             try ends(UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) })
         }
-        let names = ["Home", "Vest", "emoji-picker", "Ah", "Home"]
+        let names = ["Meadow", "Birch", "paper-boats", "Elm", "Meadow"]
         var rests: [String: (word: Int, chevron: Int)] = [:]
         for name in names {
             chosen.space = name
             try await Task.sleep(for: .milliseconds(400))
             rests[name] = try ink()
         }
-        chosen.space = "Vest"
+        chosen.space = "Birch"
         try await Task.sleep(for: .milliseconds(400))
         for name in names {
             // The list takes three seconds over it here: whatever it moves is still near its start.
