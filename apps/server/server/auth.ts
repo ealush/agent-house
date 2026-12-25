@@ -137,6 +137,8 @@ export class Auth {
     mkdirSync(DIR, { recursive: true, mode: 0o700 });
     writeFileSync(LOCAL_TOKEN_FILE, this.localToken, { mode: 0o600 });
     this.save();
+    // Until ah ended them with their passkey, removing one left its sign-ins standing: a lost laptop's.
+    for (const s of this.store.sessions.filter((s) => (s.via === 'passkey' || s.via.startsWith('passkey:')) && !this.makers(s).length)) this.endSession(s.id, 'passkey removed earlier');
   }
 
   get enabled() {
