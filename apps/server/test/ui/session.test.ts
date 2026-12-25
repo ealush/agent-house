@@ -945,9 +945,9 @@ test('desktop: the branch list, the changes and the worktrees are fetched while 
   const git = () => page.evaluate(() => performance.getEntriesByType('resource').find((r) => /\/assets\/Git-[^/]+\.js$/.test(r.name))?.name ?? '');
   await until(async () => !!(await git()), 20_000, 'their code, with nothing opened');
   await page.evaluate((url) => import(url), await git());
-  // From here on the page's files can't be had.
+  // From here on that file can't be had. Only that one: the page may still be fetching others.
   const asked: string[] = [];
-  await page.route('**/assets/**', (route) => {
+  await page.route('**/assets/Git-*.js', (route) => {
     asked.push(route.request().url());
     return route.abort();
   });
@@ -957,6 +957,7 @@ test('desktop: the branch list, the changes and the worktrees are fetched while 
   await page.keyboard.press('Escape');
   const command = async (words: string, name: string) => {
     await page.keyboard.press('Control+Shift+P');
+    await page.locator('.palette-tree input:focus').waitFor({ timeout: 10_000 });
     await page.keyboard.type(words);
     await page.locator('.palette-tree').getByText(name, { exact: true }).first().waitFor({ timeout: 10_000 });
     await page.keyboard.press('Enter');
@@ -965,7 +966,7 @@ test('desktop: the branch list, the changes and the worktrees are fetched while 
   await page.getByText('Working tree clean on main.').waitFor({ timeout: 10_000 });
   await command('worktrees', 'Worktrees');
   await page.locator('dialog.worktrees-dialog[open]').waitFor({ timeout: 10_000 });
-  assert.deepEqual(asked.filter((u) => u.endsWith('.js')), []);
+  assert.deepEqual(asked, []);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
