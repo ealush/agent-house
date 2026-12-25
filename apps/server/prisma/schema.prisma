@@ -705,3 +705,14 @@ model TrustedProject {
   how     String
   at      Int    @default(0)
 }
+
+// A Space whose own folder you said yes to when Claude Code asked about it (server/knownSpaces.ts):
+// ah answers that question in its later sessions. This machine's own; it doesn't travel.
+model TrustedSpace {
+  /// The Space's id (spaces.json), which a rename keeps.
+  space  String @id
+  /// Its folder, links followed, and that folder's inode and birth: another one there isn't it.
+  folder String
+  stamp  String
+  at     Int    @default(0)
+}

@@ -74,6 +74,7 @@ import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { NoticesStore } from './notices/store.ts';
 import { KnownProjects, projectsBefore } from './knownProjects.ts';
+import { KnownSpaces } from './knownSpaces.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
 import { notesApi } from './notes/api.ts';
 import { MailboxStore } from './fleet/mailbox.ts';
@@ -194,6 +195,7 @@ const HUB_CALL = randomBytes(24).toString('base64url');
 setEnvelopeKey(auth.hostKey('ah-message'));
 const core = new Core(config, viewers);
 const knownProjects = new KnownProjects(getDb());
+const knownSpaces = new KnownSpaces(getDb());
 // Checkouts (server/checkouts, docs/spec/18-checkouts.md): automatic worktree isolation,
 // atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, GC.
 const unanswered = new Unanswered();
@@ -557,6 +559,7 @@ const spaces = new SpacesService({
     await core.tick();
   },
   refsIn: (name) => core.historyRefs(name),
+  forgetTrust: (id) => knownSpaces.forget(id),
   notesIn: async (spaceAbsPath, spaceNameIn, roots) => {
     const pathSet = new Set<string>();
     if (spaceAbsPath) pathSet.add(spaceAbsPath.replace(/\/+$/, ''));
@@ -1082,10 +1085,12 @@ core.connect({
     hasSpace: (name) => spaces.has(name),
     spaceNameNow: (name) => spaces.nameNow(name),
     ownSpace: (projectPath) => spaces.ownSpace(projectPath),
+    spaceFolder: (name) => spaces.ownFolder(name),
     interruptions: () => interruptions.state(),
     recoveryOf: (s) => recovery.viewOf(s),
   },
   projects: knownProjects,
+  trustedSpaces: knownSpaces,
   checkouts: {
     acquireForLaunch: (input) => checkouts.acquireForLaunch(input),
     ensureForResume: (input) => checkouts.ensureForResume(input),
@@ -1677,6 +1682,7 @@ await hosts.load();
 await knownProjects
   .load(() => projectsBefore(core.registry.all(), (agent) => !!config.presets.find((p) => p.id === agent)?.trust))
   .catch((err) => console.error('trusted projects: reading them failed:', err));
+await knownSpaces.load().catch((err) => console.error('trusted Spaces: reading them failed:', err));
 await core.loadPrompts();
 await elsewhere.load();
 await notes.load().catch((err) => console.error('notes: reading the cursor failed:', err));
