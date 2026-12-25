@@ -19,7 +19,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -37,7 +37,7 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
     ...(status === 'waiting' && more.since ? { waitingSince: more.since } : {}),
     askId: status === 'waiting' ? askId(title) : null,
-    ask: status !== 'waiting' ? null : more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: more.choices ?? [{ key: '1', label: 'Postgres' }] },
+    ask: status !== 'waiting' ? null : more.requests?.[title] ?? (more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: more.choices ?? [{ key: '1', label: 'Postgres' }] }),
   }));
   return state;
 }
@@ -284,6 +284,25 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     assert.doesNotMatch(await page.locator('.card-needs .card-from').innerText(), /Claude/);
     for (const m of ['.card-head .chip img', '.rows .row .chip img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
     await ctx.close();
+  });
+
+  await t.test("a request's line says what waits, not the question every request ends in; one whose beginning has scrolled off says where to read it", async () => {
+    const requests: Record<string, Ask> = {
+      Tool: { kind: 'tool', cut: false, text: 'Tool use\n  github - create_issue(title: "Rounding")\nDo you want to proceed?' },
+      Command: { kind: 'command', cut: false, text: 'Bash command\n  ./keys/rotate.sh --all\n  Rotate the API signing keys\nDo you want to proceed?' },
+      Long: { kind: 'tool', cut: true, text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  psql --file verify.sql\n  rm -rf ./dist\nDo you want to proceed?' },
+    };
+    for (const size of [desktop, { width: 393, height: 852 }]) {
+      const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests });
+      await reads(page, ['Needs you', 'First', 'Tool', 'Command', 'Long'], 'four');
+      if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-lines-${size.width}.png`) });
+      const line = (name: string) => named(page, '.need-line', name).locator('.need-ask').innerText();
+      assert.equal(await line('Tool'), 'github - create_issue(title: "Rounding")');
+      assert.equal(await line('Command'), 'Wants to run ./keys/rotate.sh --all');
+      assert.equal(await line('Long'), 'Wants your permission: read it in the terminal', 'never a piece of it, which would read as all of it');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
   });
 
   await t.test('phone: the last row scrolls clear of the tab bar', async () => {

@@ -77,6 +77,21 @@ function reviewed(lines: string[]): AskParts['review'] | null {
   return out.length && out.every((r) => r.answer) ? (out as NonNullable<AskParts['review']>) : null;
 }
 
+/** A request some of which has scrolled off the agent's screen, in one line (the app's words): never a piece of it, which would read as all of it. */
+export const CUT_LINE = 'Wants your permission: read it in the terminal';
+
+/**
+ * Pure: a request in a list's one line, when its question is the same for every request ("Do you want to proceed?"):
+ * the first line of what an answer approves, past a heading set over it ("Tool use"). Null when its own question says it.
+ */
+export function gist(a: AskParts): string | null {
+  if (!a.approves || (a.question && !GENERIC.test(a.question))) return null;
+  const lines = a.approves.split('\n').filter((l) => l.trim());
+  if (!lines.length) return null;
+  const under = lines.length > 1 && /^\S/.test(lines[0]) && /^\s/.test(lines[1]);
+  return lines[under ? 1 : 0].trim();
+}
+
 export function readAsk(ask: Ask, detail?: string | null): AskParts {
   const text = ask.cut ? (ask.text ?? '').split('\n').filter((l) => !CUT_NOTE.test(l)).join('\n') : (ask.text ?? '');
   if (ask.kind === 'choice') return { kind: KIND_LABEL.choice, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
