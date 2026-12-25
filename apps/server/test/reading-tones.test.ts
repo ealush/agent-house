@@ -189,3 +189,54 @@ test("grey words read at 4.5:1 in your bubble, in another session's card and in 
   // Only ah's own light and GitHub's greys were never too faint on one.
   assert.deepEqual(themes.map((th) => th.id).filter((id) => !moved.has(id)), ['ah light', 'github-dark']);
 });
+
+test("the words an empty box shows read at 4.5:1 on it, with the caret in it and without, in every theme, on a phone and a desktop", () => {
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars);
+    for (const where of ['--read', '--phone']) for (const box of [`${where}-box`, `${where}-box-focus`]) {
+      const is = contrast(t[`${where}-box-hint`], t[box]);
+      assert.ok(is >= 4.5, `${id}: ${where}-box-hint ${t[`${where}-box-hint`]} on ${box} ${t[box]} is ${is.toFixed(2)}`);
+      assert.ok(contrast(vars['--text'], t[box]) > is, `${id}: quieter than what you type`);
+    }
+  }
+});
+
+test('a green and a red read at 4.5:1 on the page, on a request and on a tint of their own, and keep their hue, in every theme', () => {
+  const hue = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const most = Math.max(r, g, b), span = most - Math.min(r, g, b);
+    return (60 * (most === r ? (g - b) / span : most === g ? 2 + (b - r) / span : 4 + (r - g) / span) + 360) % 360;
+  };
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars);
+    for (const name of ['--done', '--danger'] as const) {
+      const reads = (tone: string, ground: string, least: number) => assert.ok(contrast(tone, ground) >= least, `${id}: ${name} ${tone} on ${ground} is ${contrast(tone, ground).toFixed(2)}`);
+      for (const ground of [vars['--bg'], vars['--surface'], t['--ask']]) {
+        reads(t[name], ground, 4.5);
+        for (const part of [0.08, 0.09, 0.12, 0.13, 0.15]) reads(t[`${name}-tinted`], mix(ground, t[name], part), 4.5);
+        // A changed line's + or −, a mark beside the code.
+        reads(t[name], mix(ground, t[name], 0.12), 3);
+      }
+      for (const tone of [t[name], t[`${name}-tinted`]]) {
+        const turned = Math.abs(((hue(tone) - hue(vars[name]) + 540) % 360) - 180);
+        assert.ok(turned <= 4, `${id}: ${name} turned ${turned.toFixed(1)} degrees, from ${vars[name]} to ${tone}`);
+      }
+      if (id === 'ah dark' || id === 'ah light') assert.equal(t[name], vars[name], `${id}: ${name} is as it was`);
+    }
+  }
+});
+
+test("words on a tint of a green or a red are in that colour's tone for it", () => {
+  const plain: string[] = [];
+  let tinted = 0;
+  for (const file of ['styles.css', 'site-theme.css', 'gui/gui.css', 'review/review.css']) {
+    for (const [, selector, body] of read(`../web/${file}`).replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const colour = body.match(/background(?:-color)?:[^;]*var\(--(done|danger)\) \d+%/)?.[1];
+      if (!colour) continue;
+      if (new RegExp(`(^|[\\s;])color: var\\(--${colour}\\)`).test(body)) plain.push(`${file}: ${selector.trim()}`);
+      if (body.includes(`color: var(--${colour}-tinted)`)) tinted++;
+    }
+  }
+  assert.deepEqual(plain, []);
+  assert.ok(tinted >= 10, `${tinted} found`);
+});

@@ -278,11 +278,11 @@ body,
 }
 .tag.attention {
   background: color-mix(in srgb, var(--done) 12%, transparent);
-  color: var(--done);
+  color: var(--done-tinted);
 }
 .tag.danger {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
+  color: var(--danger-tinted);
 }
 
 /* Status pills (the design system's StatusPill): the status in its word, in the
@@ -310,7 +310,7 @@ body,
 .pill.attention {
   background: color-mix(in srgb, var(--done) 12%, transparent);
   border-color: transparent;
-  color: var(--done);
+  color: var(--done-tinted);
 }
 .pill.idle,
 .pill.ended {

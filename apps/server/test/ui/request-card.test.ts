@@ -47,22 +47,23 @@ const ASKS = {
   approve: { ask: run('./keys/rotate.sh', 'Rotate the API signing keys'), detail: './keys/rotate.sh' },
   picker: { ask: { ...run('./keys/rotate.sh', 'Rotate the API signing keys'), options: YES }, detail: './keys/rotate.sh' },
   long: { ask: run(LONG, 'Rotate the API signing keys'), detail: LONG },
-  question: { ask: { kind: 'choice', text: 'Where should sessions live?', questions: [{ question: 'Where should sessions live?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite', description: 'One file beside the others' }, { label: 'Redis', description: 'Shared by every host' }] }] }, detail: undefined },
+  question: { ask: { kind: 'choice', text: 'Where should sessions live?', questions: [{ question: 'Where should sessions live?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite (Recommended)', description: 'One file beside the others' }, { label: 'Redis', description: 'Shared by every host' }] }] }, detail: undefined },
 } as const;
 type Kind = keyof typeof ASKS;
 
 /** The page with one session that waits with `kind`, in its Inbox, its conversation or its terminal. */
-async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind) {
+async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind, slow = 0) {
   const state = fixture('state');
   const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'waiting', answerable: true, askId: 'q1', ...ASKS[kind], uid: 'a1b2c3d4', harnessId: 'a1b2c3d4', id: '@1', name: 'keys', title: 'Rotate API keys', cwd: '/home/me/code/orbit-infra', project: 'orbit-infra', projectPath: '/home/me/code/orbit-infra', branch: 'main', worktree: false, activity: now - 660, createdAt: now - 4000, contentAt: now - 660 };
   Object.assign(state, { windows: [session], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
   const said = (seq: number, role: string, text: string) => ({ seq, id: String(seq), role, step: 'message', at: now - 700 + seq * 10, parts: [{ type: 'text', text }] });
-  const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [said(1, 'user', 'The signing keys are a year old. Please rotate them.'), said(2, 'assistant', 'The script makes a new pair and keeps the old one for a day, so nothing signed today breaks.')] };
+  const long = slow ? Array.from({ length: 24 }, (_, i) => said(i - 30, i % 2 ? 'assistant' : 'user', 'Enough words here to take a line or two, on a phone at least. '.repeat(3))) : [];
+  const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [...long, said(1, 'user', 'The signing keys are a year old. Please rotate them.'), said(2, 'assistant', 'The script makes a new pair and keeps the old one for a day, so nothing signed today breaks.')] };
   const palette = palettes.find((p) => p.id === theme);
   const ctx = await browser.newContext({ viewport: desktop ? { width: 1200, height: 760 } : { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: palette?.mode ?? (theme as 'light' | 'dark') });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
-  await page.addInitScript(({ state, feed, theme, palette, view }) => {
+  await page.addInitScript(({ state, feed, theme, palette, view, slow }) => {
     localStorage.setItem('ah.view', view);
     localStorage.setItem('ah.theme', palette ? 'palette' : theme);
     if (palette) localStorage.setItem('ah.palette', JSON.stringify(palette));
@@ -75,12 +76,12 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
         setTimeout(() => {
           this.dispatchEvent(new Event('open'));
           this.dispatchEvent(new MessageEvent(transcript ? 'snapshot' : 'state', { data: JSON.stringify(transcript ? feed : state) }));
-        }, 30);
+        }, transcript && slow ? slow : 30);
       }
       close() { this.readyState = 2; }
     }
     window.EventSource = Events as unknown as typeof EventSource;
-  }, { state, feed, theme, palette, view: where === 'terminal' ? 'terminal' : 'gui' });
+  }, { state, feed, theme, palette, view: where === 'terminal' ? 'terminal' : 'gui', slow });
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
@@ -97,7 +98,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   await card.waitFor();
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity), null, { timeout: 5000 });
   // In a conversation the card is drawn at once, under the line that says it's loading, and goes under the messages as they come.
-  if (where === 'gui') await page.locator('.gui .gui-feed .msg.agent').waitFor();
+  if (where === 'gui' && !slow) await page.locator('.gui .gui-feed .msg.agent').waitFor();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where}-${kind}-${desktop ? 'desktop' : 'phone'}-${theme}.png`) });
   return { ctx, page, card };
 }
@@ -134,8 +135,9 @@ for (const theme of themes) {
       // One text edge: the command starts where the description does.
       const start = (s: string) => card.locator(s).first().evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().x; });
       assert.ok(Math.abs((await start('.ask-command')) - (await start('.ask-desc'))) <= 1, `${at}: one text edge`);
-      if (desktop) assert.ok(approve.width < 160 && deny.width < 160 && deny.x - approve.x - approve.width <= 12, `${at}: compact and together (${approve.width}, ${deny.width})`);
-      else assert.ok(Math.abs(approve.width - deny.width) <= 1 && approve.width + deny.width >= box.width - 48, `${at}: equally wide (${approve.width}, ${deny.width} in ${box.width})`);
+      assert.ok(Math.abs(approve.width - deny.width) <= 1 && Math.abs(deny.x - approve.x - approve.width - 8) <= 1, `${at}: equally wide, beside each other (${approve.width}, ${deny.width})`);
+      const both = deny.x + deny.width - approve.x;
+      assert.ok(desktop ? Math.abs(both - 480) <= 1 : both >= box.width - 48, `${at}: ${both} px for the two, in ${box.width}`);
       await ctx.close();
     }
   });
@@ -167,5 +169,53 @@ for (const [theme, kind] of [['dark', 'picker'], ['light', 'question'], ['dark',
       assert.deepEqual(marks, [kind === 'question' ? 'Where should sessions live?' : 'Wants to run a command'], at);
       await ctx.close();
     }
+  });
+}
+
+// The owner's pick for this card: equal buttons. Measured where a pane is wide and where it's narrow.
+for (const theme of ['light', 'dark']) {
+  test(`${theme}: every answer is as wide as the others, its words and its key on the same lines; only the fill says which is first`, { skip, timeout: 60_000 }, async () => {
+    for (const [width, desktop] of [[1200, true], [340, true], [390, false]] as const) for (const where of ['inbox', 'gui', 'terminal'] as const) for (const kind of ['picker', 'question', 'approve'] as const) {
+      // Over a terminal a mouse answers a question in the terminal itself.
+      if (where === 'terminal' && kind === 'question') continue;
+      const at = `${theme}, ${width}, ${where}, ${kind}`;
+      const { ctx, card } = await open(theme, desktop, where, kind);
+      // A pane beside another one: the wide page's layout, in little room.
+      if (desktop && width < 480) await card.evaluate((el, w) => Object.assign((el as HTMLElement).style, { boxSizing: 'border-box', width: `${w}px` }), width);
+      const answers = await card.locator(kind === 'approve' ? ':is(.actions, .card-foot) > .btn' : '.ask-option, .ask-row').evaluateAll((all) => all.map((el) => {
+        const box = el.getBoundingClientRect(), words = document.createRange();
+        const label = el.querySelector('.ask-label');
+        words.selectNodeContents(label ?? el);
+        return { x: box.x, y: box.y, width: box.width, words: words.getBoundingClientRect().x, key: el.querySelector('kbd')?.getBoundingClientRect().right ?? null, own: el.matches('.ask-other'), fill: getComputedStyle(el).backgroundColor };
+      }));
+      assert.ok(answers.length >= 2, `${at}: ${answers.length} answers`);
+      const [first, ...rest] = answers;
+      for (const [i, a] of rest.entries()) {
+        assert.ok(Math.abs(a.width - first.width) <= 1, `${at}: answer ${i + 2} is ${a.width} wide, the first ${first.width}`);
+        if (kind === 'approve') {
+          assert.ok(Math.abs(a.y - first.y) <= 1, `${at}: beside each other`);
+          continue;
+        }
+        assert.ok(Math.abs(a.x - first.x) <= 1, `${at}: answer ${i + 2} starts at ${a.x}, the first at ${first.x}`);
+        // "Something else…" has its key in its own button.
+        if (!a.own) assert.ok(Math.abs(a.words - first.words) <= 1 && Math.abs(a.key! - first.key!) <= 1, `${at}: answer ${i + 2}'s words start at ${a.words} and its key ends at ${a.key}, the first's at ${first.words} and ${first.key}`);
+      }
+      if (kind !== 'approve') assert.ok(Math.abs(first.words - first.x - 16) <= 1, `${at}: its words start ${first.words - first.x} in`);
+      assert.equal(new Set(answers.map((a) => a.fill)).size, kind === 'question' ? 1 : 2, `${at}: ${kind === 'question' ? 'none' : 'only the first'} is filled`);
+      await ctx.close();
+    }
+  });
+}
+
+for (const desktop of [false, true]) {
+  test(`${desktop ? 'desktop' : 'phone'}: a request drawn before its conversation has come stays where it is as the messages do`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, card } = await open('dark', desktop, 'gui', 'picker', 1500);
+    assert.equal(await page.locator('.gui .gui-feed .msg').count(), 0, 'the messages are still on their way');
+    const early = await size(card);
+    await page.locator('.gui .gui-feed .msg.agent').first().waitFor();
+    await page.waitForTimeout(400);
+    const settled = await size(card);
+    assert.ok(Math.abs(settled.y - early.y) <= 1 && Math.abs(settled.height - early.height) <= 1, `it was at ${early.y}, ${early.height} high, and is at ${settled.y}, ${settled.height} high`);
+    await ctx.close();
   });
 }

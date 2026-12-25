@@ -102,7 +102,7 @@
 }
 
 .tone-pill.ready {
-  color: var(--done);
+  color: var(--done-tinted);
   background: color-mix(in srgb, var(--done) 12%, transparent);
 }
 
@@ -256,7 +256,7 @@
   padding: 8px 10px;
   border-radius: var(--corner-block);
   background: color-mix(in srgb, var(--done) 12%, transparent);
-  color: var(--done);
+  color: var(--done-tinted);
   font-size: var(--type-13);
 }
 
@@ -1448,7 +1448,7 @@
 }
 
 .verdicts .v-addressed {
-  color: var(--done);
+  color: var(--done-tinted);
   background: color-mix(in srgb, var(--done) 12%, transparent);
 }
 
@@ -1459,7 +1459,7 @@
 }
 
 .verdicts .v-not {
-  color: var(--danger);
+  color: var(--danger-tinted);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
@@ -4157,7 +4157,7 @@ button.findings-label {
 
 .thread-state.ok {
   background: color-mix(in srgb, var(--done) 15%, transparent);
-  color: var(--done);
+  color: var(--done-tinted);
 }
 
 .who {

@@ -87,9 +87,10 @@ async function stands(card: Locator, name: string, where: string) {
   assert.equal(await block.evaluate((el) => !!el.closest('details')), false, 'not folded');
   const [b, yes] = [(await block.boundingBox())!, (await card.locator('.ask-option').first().boundingBox())!];
   assert.ok(b.y + b.height <= yes.y, `${name}, ${where}: above the answers`);
-  // A column, and a Yes as wide as its word: never a bar across the card.
+  // A column, never a bar across the card, and every answer as wide as it, the Yes too.
   const wide = await card.locator('.ask-options').evaluate((el) => el.getBoundingClientRect().width);
-  assert.ok(wide <= 480 && yes.width <= 120, `${name}, ${where}: ${wide} px of answers, Yes ${yes.width}`);
+  const widths = await card.locator('.ask-option').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width));
+  assert.ok(wide <= 480 && widths.every((w) => Math.abs(w - wide) <= 1), `${name}, ${where}: ${wide} px of answers, each ${widths.join(', ')}`);
   // The rest of the screen is under the answers, folded: nothing stands between them and what they approve.
   const rest = card.locator('.ask-raw summary');
   if (await rest.count()) assert.ok((await rest.boundingBox())!.y > yes.y, `${name}, ${where}: the terminal text is below`);

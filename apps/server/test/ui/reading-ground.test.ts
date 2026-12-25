@@ -209,6 +209,13 @@ for (const theme of ['dark', 'light', 'gruvbox-light', 'solarized-light', 'solar
     await page.evaluate((uid) => (location.hash = uid), chat.uid);
     await page.locator('.gui .from-card .md a.file-chip').waitFor();
     const field = page.getByRole('textbox', { name: 'Message', exact: true });
+    // What the empty box says, on the box as it's painted: beside the words, in their line.
+    const inBox = (await field.boundingBox())!;
+    const [boxed] = await readPixels(page, [{ x: inBox.x + inBox.width - 4, y: inBox.y + inBox.height / 2 }]);
+    const hint = await field.evaluate((el) => getComputedStyle(el, '::placeholder').color);
+    assert.match(hint, /^rgb\(/, 'solid, so what is under it is the box alone');
+    const hinted = contrast(hint.match(/\d+/g)!.map(Number), boxed);
+    assert.ok(hinted >= 4.5, `what the empty box says: ${hint} on ${boxed} is ${hinted.toFixed(2)}:1`);
     await field.fill('Look at @login.ts once more');
     const typed = page.locator('.composer .mention-chip');
     await typed.waitFor();

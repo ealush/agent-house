@@ -2213,6 +2213,15 @@
   }
 }
 
+/* A request drawn before the messages have come stands at the end from the start, where they leave it. */
+.gui .gui-feed:has(> .gui-empty.loading ~ .approval) {
+  min-height: 100%;
+}
+
+.gui .gui-empty.loading ~ .approval {
+  margin-top: auto;
+}
+
 /* A new session: centred in the space above the composer, the project's recent sessions under it. */
 .gui .gui-scroll:has(.gui-blank) {
   display: flex;
