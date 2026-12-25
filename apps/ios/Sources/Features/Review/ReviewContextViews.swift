@@ -582,7 +582,7 @@ struct ReviewWhatChanged: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(ReviewBox())
             if folders.count > 4 {
-                Button(all ? "Fewer folders" : "All \(folders.count) folders") { withAnimation(.snappy) { all.toggle() } }
+                Button(all ? "Fewer folders" : "All \(folders.count) folders") { withAnimation(.moves(.snappy)) { all.toggle() } }
                     .font(.ah(.caption).weight(.semibold))
                     .foregroundStyle(theme.accent)
             }

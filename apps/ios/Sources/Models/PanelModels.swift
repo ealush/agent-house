@@ -303,6 +303,8 @@ final class SearchModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Bumped by each new search: a page asked for under an older one is dropped.
     @ObservationIgnored private var generation = 0
+    /// What the shown answer was asked with.
+    @ObservationIgnored private var answered: SearchQuery?
     /// A next page on its way (More Results shows it).
     private(set) var loadingMore = false
 
@@ -329,6 +331,7 @@ final class SearchModel {
                 let result = try await api.search(request, allHosts: allHosts)
                 guard !Task.isCancelled else { return }
                 self?.response = result
+                self?.answered = q
                 self?.error = nil
             } catch {
                 guard !Task.isCancelled else { return }
@@ -350,10 +353,29 @@ final class SearchModel {
         do {
             let page = try await api.search(request, allHosts: allHosts)
             guard asked == generation, response == current else { return }
-            response = SearchResponse(enabled: page.enabled, building: page.building, results: current.results + page.results, total: page.total, tookMs: page.tookMs, notes: page.notes)
+            // The pages before this one may still miss something, whatever this one says.
+            response = SearchResponse(enabled: page.enabled, building: current.building || page.building, results: current.results + page.results, total: page.total, tookMs: page.tookMs, notes: page.notes)
         } catch {
             guard asked == generation else { return }
             self.error = APIError.wrap(error).message
+        }
+    }
+
+    /// While the host is still bringing its index up to date, what's shown may miss something: the same is asked
+    /// again, quietly, until it doesn't. It runs as long as the page is in view, one ask at a time.
+    func askAgain(every pace: Duration = SearchResponse.askAgainPace) async {
+        while response?.building == true {
+            guard (try? await Task.sleep(for: pace)) != nil else { return }
+            guard !loadingMore, query == answered, let shown = response, shown.building else { continue }
+            let asked = generation
+            var request = query
+            // All the pages shown, as far as a host gives in one.
+            request.limit = min(50, max(request.limit ?? 20, shown.results.count))
+            let fresh = try? await api.search(request, allHosts: allHosts)
+            guard !Task.isCancelled else { return }
+            guard let fresh, asked == generation, !loadingMore, response == shown else { continue }
+            let next = shown.broughtUpToDate(by: fresh)
+            if next != shown { response = next }
         }
     }
 

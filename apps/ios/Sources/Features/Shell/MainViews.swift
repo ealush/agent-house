@@ -424,7 +424,7 @@ private struct ScratchpadView: View {
         .padding(.horizontal, 40)
         .padding(.vertical, 60)
         .shadow(radius: 30)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.moves(.move(edge: .top).combined(with: .opacity)))
     }
 }
 
@@ -496,7 +496,7 @@ struct WorkspaceView: View {
                         .opacity(hidden ? 0 : 1)
                         .allowsHitTesting(!hidden)
                         .accessibilityHidden(hidden)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
+                        .transition(.moves(.scale(scale: 0.97).combined(with: .opacity)))
                 }
                 if !single {
                     // A divider on the fold stays there while the device is folded.
@@ -618,7 +618,7 @@ private struct DropZoneHighlight: View {
                 .offset(x: rect.minX + 4, y: rect.minY + 4)
         }
         .allowsHitTesting(false)
-        .animation(.snappy(duration: 0.12), value: zone)
+        .animation(.moves(.snappy(duration: 0.12)), value: zone)
     }
 }
 
@@ -1024,7 +1024,7 @@ struct OverlayLayer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, lift)
                     .offset(x: shift)
-                    .animation(.snappy(duration: 0.25), value: lift)
+                    .animation(.moves(.snappy(duration: 0.25)), value: lift)
             }
             NudgeStack(scene: scene, targets: targets).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: scene.narrow ? .top : .topTrailing)
         }

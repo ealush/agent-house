@@ -12,6 +12,14 @@ enum ConnectionPhase: Equatable, Sendable {
     /// The host no longer accepts this device's sign-in (expired, revoked, signed out).
     case signedOut
 
+    /// Nobody answers, or not to this device. (While the stream only reconnects, polling asks.)
+    var isLost: Bool {
+        switch self {
+        case .offline, .signedOut: true
+        case .connecting, .live, .polling: false
+        }
+    }
+
     var isUsable: Bool {
         switch self {
         case .live, .polling: return true

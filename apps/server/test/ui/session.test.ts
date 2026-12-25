@@ -1676,6 +1676,32 @@ test('iPad: beside an open panel a queued message has the column’s width for t
   await ctx.close();
 });
 
+test('Files opens with its bar as it stays: the path has its width before the host has answered', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Files bar');
+  for (const [name, options] of [['desktop', desktop], ['iPad', ipad]] as const) {
+    const { ctx, page, errors } = await open(options, uid);
+    let answer = () => {};
+    const asked = new Promise<void>((done) => { answer = done; });
+    await page.route('**/api/fs/list?*', async (route) => {
+      await asked;
+      await route.continue();
+    });
+    await page.getByRole('button', { name: 'Toggle panel' }).click();
+    await page.locator('.side-panel').getByRole('tab', { name: 'Files', exact: true }).click();
+    const path = page.locator('.side-panel').getByRole('navigation', { name: 'Path' });
+    await path.waitFor();
+    await page.waitForTimeout(400);
+    const before = (await path.boundingBox())!;
+    assert.equal(await page.getByRole('button', { name: 'Go to…' }).count(), 0, 'nothing to press yet');
+    answer();
+    await page.getByRole('button', { name: 'Go to…' }).waitFor();
+    const after = (await path.boundingBox())!;
+    assert.deepEqual([after.x, after.width], [before.x, before.width], `${name}: the path stands where it stood`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('iPad: a file opened in the panel says its name whole, its folder cut before it', { skip, timeout: 60_000 }, async () => {
   const uid = await session('A folder with quite a long name of its own');
   const { cwd } = await windowOf(uid);

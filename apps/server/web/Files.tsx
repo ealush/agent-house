@@ -165,6 +165,8 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
             </span>
           ))}
         </nav>
+        {/* Its room until the host has said where you can go: the path doesn't move aside for it. */}
+        {!rootList.length && !listing && <span className="icon-btn small fs-room" aria-hidden="true" />}
         {rootList.length > 0 && (
           <Popover className="icon-btn small" title="Go to…" label={<Icon name="files" size={15} />} up={false} align="right" menu="Browsable folders">
             {(close) => (

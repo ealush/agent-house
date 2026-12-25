@@ -663,7 +663,7 @@ private struct KeyCapStyle: ButtonStyle {
             // touch takes the gutter too, so a key is a finger's 44.
             .contentShape(Rectangle().inset(by: -4))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(.moves(.spring(response: 0.2, dampingFraction: 0.7)), value: configuration.isPressed)
     }
 }
 

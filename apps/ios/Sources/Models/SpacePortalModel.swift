@@ -182,6 +182,8 @@ enum SpacePortalLogic {
 final class SpacePortalModel {
     private(set) var tasks: [FleetTaskDTO] = []
     private(set) var loadingTasks = false
+    /// The host has listed them once: only then is an empty list that there are none.
+    private(set) var tasksRead = false
     private(set) var taskError: String?
     private(set) var context: SpaceContextDTO?
     private(set) var loadingContext = false
@@ -195,6 +197,7 @@ final class SpacePortalModel {
         loadNonce += 1
         tasks = []
         loadingTasks = false
+        tasksRead = false
         taskError = nil
         context = nil
         loadingContext = false
@@ -232,6 +235,7 @@ final class SpacePortalModel {
             let fetched = try await api.fleetTasks(space: space)
             guard loadNonce == nonce else { return }
             tasks = fetched
+            tasksRead = true
             taskError = nil
         } catch {
             guard loadNonce == nonce else { return }

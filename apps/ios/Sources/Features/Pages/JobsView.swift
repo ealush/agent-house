@@ -307,7 +307,7 @@ struct JobDecisionCard: View {
                         .frame(maxWidth: 740, alignment: .leading)
                         .textSelection(.enabled)
                     if decision.body.count > 600 {
-                        Button(expanded ? "Show Less" : "Show All") { withAnimation(.snappy) { expanded.toggle() } }
+                        Button(expanded ? "Show Less" : "Show All") { withAnimation(.moves(.snappy)) { expanded.toggle() } }
                             .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                     }
                 }
@@ -364,10 +364,10 @@ struct JobDecisionCard: View {
                     if !said.isEmpty {
                         Button { answer(.text(said)) } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
                             .buttonStyle(AnswerStyle(look: .filled, centered: true))
-                            .transition(.opacity)
+                            .transition(.moves(.opacity))
                     }
                 }
-                .animation(.snappy(duration: 0.18), value: said.isEmpty)
+                .animation(.moves(.snappy(duration: 0.18)), value: said.isEmpty)
             }
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)

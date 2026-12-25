@@ -57,7 +57,7 @@ struct GateTextView: View {
 private struct GateCodeView: View {
     let code: String
     @Environment(\.theme) private var theme
-    @State private var copied = false
+    @State private var copied = Copied()
 
     var body: some View {
         HStack(spacing: 10) {
@@ -67,10 +67,10 @@ private struct GateCodeView: View {
                 .foregroundStyle(theme.text)
                 .textSelection(.enabled)
                 .accessibilityLabel("One-time code \(code.map(String.init).joined(separator: " "))")
-            Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+            Button(copied.isShown ? "Copied" : "Copy", systemImage: copied.isShown ? "checkmark" : "doc.on.doc") {
                 UIPasteboard.general.string = code
                 Haptics.selection()
-                copied = true
+                copied.say()
             }
             .labelStyle(.titleAndIcon)
             .font(.ah(.footnote).weight(.medium))
@@ -80,11 +80,6 @@ private struct GateCodeView: View {
         .padding(.horizontal, 12)
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.line, lineWidth: 0.5))
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
     }
 }
 

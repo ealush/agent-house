@@ -333,6 +333,12 @@ struct InboxView: View {
                         ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).inboxRow(CardPlace(index, of: 3, on: "coming"), air: 8) }
                     }
                     .cardSection()
+                } else if hub.unreached {
+                    Section {
+                        NotConnected()
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
                 } else if rows.isEmpty {
                     Section {
                         EmptyState(symbol: "tray", title: project.map { $0.isOutside ? "Nothing Running Outside a Space" : "Nothing Running in \($0.name)" } ?? "No Sessions Running", message: "Start one, or pick up where you left off.", action: ("New Session", { scene.perform("new-session") }))
@@ -353,6 +359,7 @@ struct InboxView: View {
             }
         }
         .modifier(FlatListStyle())
+        .modifier(AsksAgain(scene: scene, model: search, on: searching))
         #if targetEnvironment(macCatalyst)
         .modifier(MacListColumn())
         #endif
@@ -396,7 +403,7 @@ struct InboxView: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if showingNotes && !searching {
                 NoteComposerBar(scene: scene, hub: hub, space: space)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
         .onChange(of: project) { tuckPending = true }
@@ -1342,8 +1349,8 @@ private struct GroupHeader: View {
                 }
                 Button("New Session Here", systemImage: "plus") { scene.beginNewSession(newHere) }
                 Divider()
-                Button("Move Up", systemImage: "arrow.up") { withAnimation(.snappy) { scene.moveGroup(section.id, by: -1) } }.disabled(first)
-                Button("Move Down", systemImage: "arrow.down") { withAnimation(.snappy) { scene.moveGroup(section.id, by: 1) } }.disabled(last)
+                Button("Move Up", systemImage: "arrow.up") { withAnimation(.moves(.snappy)) { scene.moveGroup(section.id, by: -1) } }.disabled(first)
+                Button("Move Down", systemImage: "arrow.down") { withAnimation(.moves(.snappy)) { scene.moveGroup(section.id, by: 1) } }.disabled(last)
             } label: {
                 // A finger's worth to hit (it was the 12-point glyph), its glyph where it was.
                 Image(systemName: "plus")
@@ -1382,7 +1389,7 @@ private struct GroupHeader: View {
         }
         .dropDestination(for: GroupDrag.self) { items, _ in
             guard let dragged = items.first, dragged.id != section.id else { return false }
-            withAnimation(.snappy) { scene.moveGroup(dragged.id, to: section.id, after: false) }
+            withAnimation(.moves(.snappy)) { scene.moveGroup(dragged.id, to: section.id, after: false) }
             return true
         } isTargeted: { targeted = $0 }
         .accessibilityElement(children: .contain)
@@ -1457,7 +1464,7 @@ struct SessionListView: View {
             SessionBlocks(scene: scene, hub: hub, sections: sections, sidebar: true, openKey: selected)
             if hub.awaitingState {
                 ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).ahRow(false) }
-            } else if hub.rows.isEmpty && scene.notes.summaries.isEmpty {
+            } else if !hub.unreached && hub.rows.isEmpty && scene.notes.summaries.isEmpty {
                 EmptyState(symbol: "terminal", title: "No Sessions", message: "The sessions you start show up here, grouped by Space.", action: ("New Session", { scene.perform("new-session") }))
                     .listRowBackground(Color.clear)
             }
@@ -2093,6 +2100,19 @@ private struct ResultsMore: ViewModifier {
     }
 }
 
+/// Search, asked again quietly while its answer may miss something (`SearchModel.askAgain`): only while the page
+/// is in view and the app in front.
+struct AsksAgain: ViewModifier {
+    let scene: SceneModel
+    let model: SearchModel
+    var on = true
+
+    func body(content: Content) -> some View {
+        let asks = on && model.response?.building == true && !scene.inBackground
+        content.task(id: asks) { if asks { await model.askAgain() } }
+    }
+}
+
 struct SearchResults: View {
     let scene: SceneModel
     @Bindable var model: SearchModel
@@ -2494,7 +2514,7 @@ struct SearchResults: View {
                     Banner(text: "Search is off on this host. Turn it on in Settings → Search.", tone: .warning)
                         .listRowBackground(Color.clear)
                 } else if response.building {
-                    Banner(text: "The index is still building; results may be incomplete.", tone: .info)
+                    Banner(text: "Indexing conversations; results may still be partial…", tone: .info)
                         .listRowBackground(Color.clear)
                 }
                 ForEach(response.notes, id: \.self) { note in
@@ -2540,6 +2560,11 @@ struct SearchResults: View {
                 if scene.hub?.awaitingState == true {
                     // Still asking the host: not "nothing yet" for the second that takes.
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 24).listRowBackground(Color.clear)
+                } else if scene.hub?.unreached == true {
+                    NotConnected()
+                        .frame(maxWidth: MacCheck.on ? .infinity : nil)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 } else if !model.statuses.isEmpty || model.query.from != nil || model.query.host != nil {
                     // There are sessions; the filters left none of them (nothing interrupted, say).
                     EmptyState(symbol: "line.3.horizontal.decrease", title: "No Matching Sessions", message: "No session or past conversation matches these filters.", action: ("Clear Filters", {

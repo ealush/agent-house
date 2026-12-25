@@ -40,7 +40,7 @@ struct ReviewHomeView: View {
                     ForEach(0..<2, id: \.self) { index in StackPlaceholder().modifier(InboxTextEdge()).inboxRow(CardPlace(index, of: 2, on: CardName(group: "loading"), line: .edge)) }
                 }
                 .flatSection()
-            } else if model.stacks.isEmpty && !model.loading.contains("stacks") {
+            } else if model.stacks.isEmpty && model.listRead && !model.loading.contains("stacks") {
                 EmptyState(symbol: "square.stack.3d.up", title: "No Stacks in Review", message: "Start from a PR chain, a GitHub stack, or PRs you pick — or jump straight from a session.", action: ("Start a Review", { starting = true }))
                     .listRowBackground(Color.clear)
             }
@@ -1244,7 +1244,7 @@ struct LayerView: View {
                 .onChange(of: contextSection) { _, _ in
                     selectedLines = nil
                     #if !targetEnvironment(macCatalyst)
-                    withAnimation(.snappy) { proxy.scrollTo("layer-sections", anchor: .top) }
+                    withAnimation(.moves(.snappy)) { proxy.scrollTo("layer-sections", anchor: .top) }
                     #endif
                 }
                 // Another layer opens at its top, not wherever the last one was read to.
@@ -1260,17 +1260,17 @@ struct LayerView: View {
                         if case .offline = scene.hub?.phase {
                             Banner(text: "Can’t reach your host: this is the review as it was last read.", tone: .warning)
                                 .padding(.horizontal)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
                                 .accessibilityIdentifier("review-offline")
                         } else if let error = model.error {
                             Banner(text: error, tone: .error, action: ("Dismiss", { model.clearError() }))
                                 .padding(.horizontal)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
                         }
                         bar(layer, confidence, proxy)
                     }
-                    .animation(.snappy, value: model.error)
-                    .animation(.snappy, value: scene.hub?.phase)
+                    .animation(.moves(.snappy), value: model.error)
+                    .animation(.moves(.snappy), value: scene.hub?.phase)
                 }
             }
             .animation(.smooth(duration: 0.2), value: layer.pr)
@@ -1366,7 +1366,7 @@ struct LayerView: View {
         contextSection = .changes
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
-            withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(Self.fileID(path), anchor: .top) }
+            withAnimation(.moves(.smooth(duration: 0.35))) { proxy.scrollTo(Self.fileID(path), anchor: .top) }
         }
     }
 
@@ -1461,11 +1461,11 @@ struct LayerView: View {
                             contextSection = .changes
                             // The page is lazy: past a long diff the first scroll lands on an
                             // estimate while sections materialize; stepping settles right on Findings.
-                            withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
+                            withAnimation(.moves(.snappy)) { proxy.scrollTo("challenge", anchor: .top) }
                             Task {
                                 for delay in [180, 280] {
                                     try? await Task.sleep(for: .milliseconds(delay))
-                                    withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
+                                    withAnimation(.moves(.snappy)) { proxy.scrollTo("challenge", anchor: .top) }
                                 }
                             }
                         } label: {
@@ -1555,7 +1555,7 @@ struct LayerView: View {
                     MarkdownView(summary, compact: true)
                 }
                 .modifier(ReviewBox())
-                .transition(.opacity)
+                .transition(.moves(.opacity))
             } else if model.summarizing {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -1566,7 +1566,7 @@ struct LayerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(ReviewBox(elsewhere: .init()))
-                .transition(.opacity)
+                .transition(.moves(.opacity))
             } else if let blocked = model.briefingBlocked {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(blocked, systemImage: "text.bubble").font(.ah(.callout)).foregroundStyle(theme.muted)
@@ -1625,7 +1625,7 @@ struct LayerView: View {
                     let seen = files.filter { model.viewed.contains($0.path) }.count
                     ProgressView(value: Double(seen), total: Double(files.count))
                         .tint(seen == files.count ? theme.done : theme.accentStrong)
-                        .animation(.snappy(duration: 0.3), value: seen)
+                        .animation(.moves(.snappy(duration: 0.3)), value: seen)
                         .accessibilityHidden(true)
                 }
                 Text("\(diff.from.prefix(7))…\(diff.to.prefix(7))\(diff.kind == "range" ? " · range-diff" : "")")
@@ -1652,7 +1652,7 @@ struct LayerView: View {
             ForEach(files) { file in
                 Button {
                     Haptics.selection()
-                    withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(Self.fileID(file.path), anchor: .top) }
+                    withAnimation(.moves(.smooth(duration: 0.35))) { proxy.scrollTo(Self.fileID(file.path), anchor: .top) }
                 } label: {
                     Label {
                         Text(names[file.path] ?? file.path)
@@ -1706,7 +1706,7 @@ struct LayerView: View {
                         #else
                         .padding(.bottom, 14)
                         #endif
-                        .transition(.opacity)
+                        .transition(.moves(.opacity))
                     } else {
                         Color.clear.frame(height: 6)
                     }
@@ -1740,7 +1740,7 @@ struct LayerView: View {
     /// been and landed somewhere in the files after.
     private func toggleFold(_ path: String, _ proxy: ScrollViewProxy? = nil) {
         let shutting = !isShut(path)
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.moves(.snappy(duration: 0.25))) {
             if folded.contains(path) { folded.remove(path) } else { folded.insert(path) }
         }
         if shutting { settle(on: path, proxy) }
@@ -1750,7 +1750,7 @@ struct LayerView: View {
     private func settle(on path: String, _ proxy: ScrollViewProxy?) {
         guard let proxy else { return }
         Task {
-            withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(Self.fileID(path), anchor: .top) }
+            withAnimation(.moves(.snappy(duration: 0.25))) { proxy.scrollTo(Self.fileID(path), anchor: .top) }
         }
     }
 
@@ -1758,7 +1758,7 @@ struct LayerView: View {
     private func toggleViewed(_ path: String, _ proxy: ScrollViewProxy? = nil) {
         let on = !model.viewed.contains(path)
         if on { Haptics.tap() } else { Haptics.selection() }
-        withAnimation(.snappy(duration: 0.28)) {
+        withAnimation(.moves(.snappy(duration: 0.28))) {
             model.setViewed(path, on)
             folded.remove(path)
             if selectedLines?.path == path { selectedLines = nil }
@@ -1861,7 +1861,7 @@ struct LayerView: View {
     private func show(_ evidence: ArchitectureOverview.Evidence, _ proxy: ScrollViewProxy) {
         guard let file = model.diffFiles.first(where: { $0.path == evidence.path }), file.lines.indices.contains(evidence.index) else { return }
         Haptics.selection()
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.moves(.snappy(duration: 0.25))) {
             if isShut(file.path) { toggleFold(file.path) }
             if evidence.index >= 300 { whole.insert(file.path) }
             selectedLines = (file.path, evidence.index, [file.lines[evidence.index]])
@@ -1869,7 +1869,7 @@ struct LayerView: View {
         }
         Task {
             try? await Task.sleep(for: .milliseconds(280))
-            withAnimation(.smooth(duration: 0.4)) { proxy.scrollTo("\(file.path):\(evidence.index)", anchor: .center) }
+            withAnimation(.moves(.smooth(duration: 0.4))) { proxy.scrollTo("\(file.path):\(evidence.index)", anchor: .center) }
         }
     }
 
@@ -1887,7 +1887,7 @@ struct LayerView: View {
     private func show(_ finding: Finding, _ proxy: ScrollViewProxy) {
         guard let (file, index) = place(of: finding) else { return }
         Haptics.selection()
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.moves(.snappy(duration: 0.25))) {
             if isShut(file.path) { toggleFold(file.path) }
             if file.lines.indices.contains(index), file.lines[index].number != nil {
                 selectedLines = (file.path, index, [file.lines[index]])
@@ -1897,7 +1897,7 @@ struct LayerView: View {
         }
         Task {
             try? await Task.sleep(for: .milliseconds(280))
-            withAnimation(.smooth(duration: 0.4)) { proxy.scrollTo("\(file.path):\(index)", anchor: .center) }
+            withAnimation(.moves(.smooth(duration: 0.4))) { proxy.scrollTo("\(file.path):\(index)", anchor: .center) }
         }
     }
 
@@ -1905,7 +1905,7 @@ struct LayerView: View {
     private func pick(_ path: String, _ index: Int, _ line: DiffLine) {
         guard line.number != nil else { return }
         Haptics.selection()
-        withAnimation(.snappy(duration: 0.2)) {
+        withAnimation(.moves(.snappy(duration: 0.2))) {
             if selectedLines?.path == path && selectedLines?.index == index {
                 selectedLines = nil
             } else {
@@ -2087,10 +2087,10 @@ struct LayerView: View {
         ZStack {
             if let selected = selectedLines, let line = selected.lines.first, let number = line.number {
                 lineBar(layer, selected.path, number, line)
-                    .transition(.blurReplace)
+                    .transition(.moves(AnyTransition(.blurReplace)))
             } else {
                 decisionBar(layer, confidence)
-                    .transition(.blurReplace)
+                    .transition(.moves(AnyTransition(.blurReplace)))
             }
         }
         #if targetEnvironment(macCatalyst)
@@ -2104,8 +2104,8 @@ struct LayerView: View {
         .padding(.top, 6)
         .padding(.bottom, 8)
         #endif
-        .animation(.snappy(duration: 0.25), value: selectedLines?.index)
-        .animation(.snappy(duration: 0.3), value: confidence)
+        .animation(.moves(.snappy(duration: 0.25)), value: selectedLines?.index)
+        .animation(.moves(.snappy(duration: 0.3)), value: confidence)
     }
 
     /// A line picked in the diff: ask the reviewer about it, queue a finding on it, or send it to
@@ -2623,7 +2623,7 @@ extension LayerView {
             let names = ReviewDiffPlaces.names(files.map(\.path))
             MacBarMenu(title: "Files · \(files.filter { model.viewed.contains($0.path) }.count)/\(files.count)", help: "Go to a file; how many you’ve marked viewed") {
                 ForEach(files) { file in
-                    Button { withAnimation(.smooth(duration: 0.2)) { proxy.scrollTo(Self.fileID(file.path), anchor: .top) } } label: {
+                    Button { withAnimation(.moves(.smooth(duration: 0.2))) { proxy.scrollTo(Self.fileID(file.path), anchor: .top) } } label: {
                         Text(names[file.path] ?? file.path)
                         Text("+\(file.additions) −\(file.deletions) · \((file.path as NSString).deletingLastPathComponent)")
                         Image(systemName: model.viewed.contains(file.path) ? "checkmark.circle.fill" : "circle")
@@ -2721,7 +2721,7 @@ extension LayerView {
         Task {
             for delay in [0, 180, 280] {
                 try? await Task.sleep(for: .milliseconds(delay))
-                withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo("challenge", anchor: .top) }
+                withAnimation(.moves(.snappy(duration: 0.2))) { proxy.scrollTo("challenge", anchor: .top) }
             }
         }
     }
@@ -2837,7 +2837,7 @@ private struct ReviewerQuestionField: View {
         .buttonStyle(.ahPress)
         .disabled(busy || dictation.isWriting)
         .keyboardShortcut(.return, modifiers: .command)
-        .transition(.scale(scale: 0.6).combined(with: .opacity))
+        .transition(.moves(.scale(scale: 0.6).combined(with: .opacity)))
         .accessibilityLabel(busy ? "Asking reviewer" : "Ask")
     }
 
@@ -3983,11 +3983,11 @@ private struct ReviewerChatSheet: View {
                     // An answer opens at its start (a long one opened at its end, half a sheet
                     // under its first words); what you asked, at the bottom.
                     .onChange(of: visibleMessages.count) { _, _ in
-                        withAnimation(.smooth(duration: 0.25)) { toLatest(proxy) }
+                        withAnimation(.moves(.smooth(duration: 0.25))) { toLatest(proxy) }
                     }
                     .onAppear { toLatest(proxy) }
                     .onChange(of: busy) { _, nowBusy in
-                        if nowBusy { withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo("thinking", anchor: .bottom) } }
+                        if nowBusy { withAnimation(.moves(.smooth(duration: 0.25))) { proxy.scrollTo("thinking", anchor: .bottom) } }
                     }
                 }
 
@@ -4000,7 +4000,7 @@ private struct ReviewerChatSheet: View {
                                 ForEach(model.attachments, id: \.key) { context in
                                     Button {
                                         Haptics.selection()
-                                        withAnimation(.snappy) { model.attachments.removeAll { $0.key == context.key } }
+                                        withAnimation(.moves(.snappy)) { model.attachments.removeAll { $0.key == context.key } }
                                     } label: {
                                         Label(Self.contextLabel(context), systemImage: "xmark")
                                             .font(.ah(.caption2).weight(.medium))

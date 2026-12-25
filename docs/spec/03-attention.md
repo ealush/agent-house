@@ -206,7 +206,10 @@ Its own filters sit with it, labelled fields like every other form:
 In (transcripts and chats / transcripts / chats), Who (any / you / agent),
 From, To; on a phone they open from "Filter what was said". The switcher's
 "See all results" opens the Inbox searching for its words; the palette's
-Search and ⌃⇧5 show the Inbox with the keyboard in the field. Content
+Search and ⌃⇧5 show the Inbox with the keyboard in the field. While the
+host's index is being brought up to date a search says so, and is asked
+again every 2 s, unseen, until it is; in the app what that adds comes after
+the rows shown, which stay where they are. Content
 search can be switched off (drops the index) in Settings → Search; the
 lists stay.
 
