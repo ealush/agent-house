@@ -218,6 +218,27 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(ToolKind(name: "read_url_content") == .web)
 }
 
+@Test func aRefusedStepNeverRanAndNeverFailed() throws {
+    let sent = { (refused: String) in
+        try JSONDecoder().decode(ToolResult.self, from: Data(#"{"callId":"c1","text":"no","isError":true,"ms":68000\#(refused)}"#.utf8))
+    }
+    let no = try sent(#","refused":true"#), failed = try sent("")
+    let view = ToolPresentation(call: call, result: no)
+    #expect(view.label == "Run a command" && view.status == .refused && view.state == "Refused", "and no time: it took none")
+    let tests = ToolCall(id: "c1", name: "Bash", args: ["command": .string("pnpm test")])
+    #expect(ToolPresentation(call: tests, result: no).label == "Run a command", "not that the tests ran")
+    #expect(ToolPresentation(call: tests, result: failed).label == "Ran tests")
+    // A host that doesn't say so: as before.
+    let old = ToolPresentation(call: call, result: failed)
+    #expect(old.label == "Ran a command" && old.status == .error && old.state == "Failed after 1m 8s")
+    // Folded, it's counted by itself, and among finished steps it keeps its own row.
+    let calls = ["c1", "c2", "c3"].map { ToolCall(id: $0, name: "Bash", args: ["command": .string("ls")]) }
+    let group = ToolGroupSummary(calls: calls, results: ["c1": no, "c2": failed, "c3": result], awaitingCall: nil, turnLive: false)
+    #expect(group.failed == 1 && group.refused == 1)
+    #expect(group.foldedLabel == "3 steps · 1 failed · 1 refused")
+    #expect(ToolGroupSummary.steps(calls, results: ["c1": no, "c2": result, "c3": result], awaitingCall: nil) == [.one(calls[0]), .finished([calls[1], calls[2]])])
+}
+
 @Test func toolGroupsFoldButNeverHideAQuestion() {
     let question = ToolCall(id: "q", name: "AskUserQuestion", args: ["questions": .array([.object(["question": .string("Which?")])])])
     let group = ToolGroupSummary(calls: [call, question], results: ["c1": result], awaitingCall: nil, turnLive: true)

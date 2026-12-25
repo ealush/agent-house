@@ -195,6 +195,8 @@ struct ToolResult: Codable, Equatable, Sendable {
     var running: Bool? = nil
     /// From the call to this result, in milliseconds, where the host's transcript says.
     var ms: Double? = nil
+    /// The agent's record says this was refused, by you or by its rules: it never ran. `isError` is true beside it.
+    var refused: Bool? = nil
 }
 
 extension [String: ToolResult] {

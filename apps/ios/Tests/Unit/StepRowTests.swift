@@ -45,4 +45,30 @@ import UIKit
     let line = Int(UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).lineHeight * 2)
     #expect(foot - top < line, "ink from \(top) to \(foot), a line is \(line)")
 }
+
+/// A job due again whose last run failed says so, on the Mac's row as on the others.
+@MainActor
+@Test func aJobsRowSaysItsLastRunFailed() throws {
+    let job = { (last: String) in
+        try JSONDecoder().decode(JobDTO.self, from: Data(#"{"id":"jb-1","name":"Morning triage","state":"scheduled","action":{"kind":"launch","agent":"claude","prompt":"x"},"trigger":{"kind":"file","path":"/x"},"policy":{},"nextRunAt":1794990000,"runCount":1,"createdAt":1,"updatedAt":1,"lastRun":{"id":"jr-1","jobId":"jb-1","seq":1,"state":"\#(last)","triggeredBy":"schedule","scheduledFor":1,"attempt":1,"delivery":{},"outcome":{},"createdAt":1}}"#.utf8))
+    }
+    let red = { (last: String) throws -> Int in
+        let row = JobRow(job: try job(last), jobs: [], presets: [], machines: []).environment(\.theme, Theme(palette: .light, followsSystem: false))
+        let renderer = ImageRenderer(content: row.padding(12).frame(width: 700).background(.white))
+        renderer.scale = 2
+        let image = try #require(renderer.cgImage)
+        if let folder = ProcessInfo.processInfo.environment["AH_CARD_SHOTS"] {
+            try? UIImage(cgImage: image).pngData()?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("job-\(MacCheck.on ? "mac" : "touch")-\(last).png"))
+        }
+        var pixels = [UInt8](repeating: 255, count: image.width * image.height * 4)
+        let context = try #require(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return stride(from: 0, to: pixels.count, by: 4).count { at in
+            let r = Int(pixels[at]), g = Int(pixels[at + 1]), b = Int(pixels[at + 2])
+            return r > 150 && r - g > 80 && r - b > 80
+        }
+    }
+    #expect(try red("succeeded") == 0)
+    #expect(try red("failed") > 100)
+}
 #endif

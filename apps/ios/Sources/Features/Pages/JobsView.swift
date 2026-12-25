@@ -200,14 +200,19 @@ struct JobRow: View {
             } else if job.state != "scheduled" {
                 Text(JobsModel.stateWord(job.state)).font(.ah(.caption).weight(.rests)).foregroundStyle(job.state == "failed" ? theme.danger : theme.muted)
             } else if let next = job.nextRunAt {
-                Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.muted)
+                nextRun(next).font(.ah(.caption)).foregroundStyle(theme.muted)
             }
         }
         .frame(minHeight: 32)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(job.name), \(JobsModel.stateWord(job.state)), \(JobsModel.triggerWords(job.trigger, jobs: jobs))")
+        .accessibilityLabel("\(job.name), \(JobsModel.stateWord(job.state)), \(JobsModel.triggerWords(job.trigger, jobs: jobs))\(job.lastRunFailed ? ", last run failed" : "")")
     }
     #endif
+
+    /// When it runs next. Due again says nothing of how the last one went, so a failure is said beside it.
+    private func nextRun(_ at: Double) -> Text {
+        Text("Next \(JobsModel.when(at))") + Text(job.lastRunFailed ? " · Last run failed" : "").foregroundStyle(theme.danger)
+    }
 
     private var touchBody: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -217,9 +222,7 @@ struct JobRow: View {
                 Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets, machines: machines))")
                     .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
                 if let next = job.nextRunAt, job.state == "scheduled" {
-                    // Due again says nothing of how the last one went.
-                    (Text("Next \(JobsModel.when(next))") + Text(job.lastRunFailed ? " · Last run failed" : "").foregroundStyle(theme.danger))
-                        .font(.ah(.caption)).foregroundStyle(theme.faint)
+                    nextRun(next).font(.ah(.caption)).foregroundStyle(theme.faint)
                 } else if let last = job.lastRun, !asked {
                     Text("Last: \(JobsModel.runWord(last.state).lowercased())\(last.startedAt.map { ", \(JobsModel.ago($0))" } ?? "")").font(.ah(.caption)).foregroundStyle(theme.faint)
                 }
