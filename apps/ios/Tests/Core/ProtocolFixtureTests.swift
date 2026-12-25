@@ -63,6 +63,22 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(AppProtocol.missing(from: nil).count == AppProtocol.requires.count)
 }
 
+/// A new gate needs a name beside it: without one the app can only say "some newer parts".
+@Test func everyFeatureThisAppNeedsHasAName() {
+    #expect(Set(AppProtocol.names.keys) == Set(AppProtocol.requires.keys))
+    #expect(!AppProtocol.names.values.contains(""))
+    #expect(Set(AppProtocol.names.values).count == AppProtocol.names.count, "two features by one name")
+}
+
+@Test func whatAHostLacksIsSaidInPeoplesWords() {
+    #expect(AppProtocol.inWords(["reviewMergePlan 1"]) == "safer merging of a whole stack")
+    #expect(AppProtocol.inWords(["reviewMergePlan 1", "trustOnce 1"]) == "safer merging of a whole stack and asking about a folder only once")
+    #expect(AppProtocol.inWords(["reviewMergePlan 1", "trustOnce 1", "usage 1", "voice 2", "jobs 1"]) == "safer merging of a whole stack, asking about a folder only once and 3 more")
+    // One nobody named yet: counted, never by its id.
+    #expect(AppProtocol.inWords(["somethingNew 1"]) == "some newer parts")
+    #expect(AppProtocol.inWords(["api 9", "voice 2"]) == "reading aloud and 1 more")
+}
+
 @Test func theServersStateDecodesWithEverySessionAndAsk() throws {
     let state = try decode(HubStateDTO.self, "state.json")
     try state.validate()
