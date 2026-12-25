@@ -835,7 +835,7 @@ private struct ToolGroupView: View {
                 let steps = calls.filter { ToolKind(name: $0.name) != .question }
                 let folded = ToolGroupSummary(calls: steps, results: results, awaitingCall: awaiting, turnLive: turnLive)
                 if !steps.isEmpty {
-                    fold("steps", folded.foldedLabel, running: folded.running, failed: folded.failed > 0)
+                    fold("steps", folded.foldedLabel, running: folded.running, failed: folded.failed > 0, refused: folded.refused == folded.count)
                     if unfolded.contains("steps") { rows(steps, awaiting, turnLive, results) }
                 }
                 rows(said, awaiting, turnLive, results)
@@ -853,7 +853,7 @@ private struct ToolGroupView: View {
         }
     }
 
-    private func fold(_ id: String, _ words: String, running: Bool, failed: Bool) -> some View {
+    private func fold(_ id: String, _ words: String, running: Bool, failed: Bool, refused: Bool = false) -> some View {
         let open = unfolded.contains(id)
         return Button {
             rowWillResize?()
@@ -861,7 +861,9 @@ private struct ToolGroupView: View {
         } label: {
             HStack(spacing: 8) {
                 Group {
-                    if running { ProgressView().controlSize(.mini) } else {
+                    if running { ProgressView().controlSize(.mini) } else if refused {
+                        Circle().strokeBorder(theme.faint, lineWidth: 1.5).frame(width: StepMark.side(8, scale), height: StepMark.side(8, scale))
+                    } else {
                         Image(systemName: failed ? "xmark" : "checkmark").font(.system(size: StepMark.side(9, scale), weight: .bold)).foregroundStyle(failed ? theme.danger : theme.faint)
                     }
                 }
@@ -1016,14 +1018,14 @@ struct ToolRowView: View {
     }
 
     /// The row's state as a shape of its own: a green check done, a cyan ring running, pink waiting on you, red
-    /// failed, an empty ring when it ended without a result.
+    /// failed, an empty ring when it ended without a result or never ran.
     @ViewBuilder
     private var statusMark: some View {
         Group {
             switch view.status {
             case .running: Circle().strokeBorder(theme.run, lineWidth: 2).overlay { PulseRing(color: theme.run) }
             case .awaiting: if MacCheck.on { Circle().strokeBorder(theme.muted, lineWidth: 1.5) } else { Circle().fill(theme.brand) }
-            case .stopped: Circle().strokeBorder(theme.faint, lineWidth: 1.5)
+            case .stopped, .refused: Circle().strokeBorder(theme.faint, lineWidth: 1.5)
             // Failed has a shape of its own: red against green is the pair color blindness
             // takes away.
             case .error: Image(systemName: "xmark").font(.system(size: StepMark.side(7, scale), weight: .black)).foregroundStyle(theme.danger).frame(width: StepMark.side(8, scale), height: StepMark.side(8, scale))

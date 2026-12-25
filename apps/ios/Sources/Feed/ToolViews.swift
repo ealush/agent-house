@@ -93,12 +93,15 @@ enum ToolStatus: String, Equatable, Sendable {
     case awaiting
     /// No result, and the turn is over: denied or interrupted.
     case stopped
+    /// You said no, or the agent's own rules did: it never ran, which is no failure.
+    case refused
     case running, error, done
 
     var accessibilityLabel: String {
         switch self {
         case .awaiting: return "Waiting for you"
         case .stopped: return "Didn’t finish"
+        case .refused: return "Refused"
         case .running: return "Running"
         case .error: return "Failed"
         case .done: return "Done"
@@ -184,12 +187,13 @@ struct ToolPresentation: Equatable, Sendable {
         self.kind = kind
         // A command that handed back what it had so far is still going.
         let running = result == nil || result?.running == true
+        let refused = !running && result?.refused == true
         let verbs = kind.verbs
         let going = !awaiting && turnLive
-        let shown = (running ? (going ? verbs.now : verbs.ask) : nil) ?? verbs.done
+        let shown = (running ? (going ? verbs.now : verbs.ask) : refused ? verbs.ask : nil) ?? verbs.done
         let tests = kind == .shell && call["description"].text.isEmpty
             ? Self.testTarget((call["command"] ?? call["cmd"]).text) : nil
-        if tests != nil && (!running || going) {
+        if tests != nil && !refused && (!running || going) {
             label = running ? "Testing" : "Ran tests"
         } else {
             label = shown.isEmpty ? ToolPresentation.displayName(call.name) : kind == .shell ? "\(shown) \(ToolPresentation.runs(call))" : shown
@@ -199,7 +203,7 @@ struct ToolPresentation: Equatable, Sendable {
         if running {
             status = awaiting ? .awaiting : (turnLive ? .running : .stopped)
         } else {
-            status = result?.isError == true ? .error : .done
+            status = refused ? .refused : result?.isError == true ? .error : .done
         }
         // Under a tenth of a second is no time at all (a task handed off and answered for at once).
         let took = result?.ms.flatMap { $0 < 100 ? nil : Self.took($0) }
@@ -363,21 +367,25 @@ struct ToolGroupSummary: Equatable, Sendable {
     let count: Int
     let running: Bool
     let failed: Int
+    /// Counted by themselves: they never ran, so none of them failed.
+    let refused: Int
     let asking: Bool
 
     init(calls: [ToolCall], results: [String: ToolResult], awaitingCall: String?, turnLive: Bool) {
         count = calls.count
         running = turnLive && calls.contains { !results.finished($0.id) }
-        failed = calls.count { results[$0.id]?.isError == true }
+        failed = calls.count { results[$0.id]?.isError == true && results[$0.id]?.refused != true }
+        refused = calls.count { results[$0.id]?.refused == true }
         asking = calls.contains { call in
             call.id == awaitingCall || (ToolKind(name: call.name) == .question && results[call.id] == nil && turnLive)
         }
     }
 
-    /// "4 steps · 1 failed".
+    /// "4 steps · 1 failed · 1 refused".
     var foldedLabel: String {
         var text = "\(count) step\(count == 1 ? "" : "s")"
         if failed > 0 { text += " · \(failed) failed" }
+        if refused > 0 { text += " · \(refused) refused" }
         return text
     }
 

@@ -865,7 +865,7 @@ struct NeedsYouRow<Mark: View>: View {
                 mark
                 VStack(alignment: .leading, spacing: 3) {
                     AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    AskWords.text(line, theme, style: .footnote, oneLine: true).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    AskWords.text(line, theme, style: .footnote, oneLine: true, keepsPaths: !typeSize.isAccessibilitySize).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     // Under the words there, as every row's: beside them it broke the name inside a word.
                     if typeSize.isAccessibilitySize { time }
                 }

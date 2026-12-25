@@ -714,7 +714,7 @@ function answer(yes, always = false) {
     process.stdout.write(`${accent('⏺')} Rotated: k_2026_10_25 is active, 2 old keys revoked.\n`);
     if (always) process.stdout.write(`${dim('  ⎿  ./keys commands won’t ask again.')}\n`);
   } else {
-    line('user', [{ type: 'tool_result', tool_use_id: call, content: 'The user doesn\'t want to proceed with this tool use.', is_error: true }], {}, 3);
+    line('user', [{ type: 'tool_result', tool_use_id: call, content: 'The user doesn\'t want to proceed with this tool use.', is_error: true }], { toolDenialKind: 'user-rejected' }, 3);
     line('user', '[Request interrupted by user for tool use]', {}, 1);
     process.stdout.write(`${dim('  ⎿  Declined. Tell me what to do instead.')}\n`);
   }
@@ -901,7 +901,7 @@ function closePicker(outcome) {
       say(outcome === 1 ? 'Plan approved; edits will go through without asking. Starting with the table.' : 'Plan approved; I’ll ask before each edit. Starting with the table.', 3);
       process.stdout.write(`${accent('⏺')} Plan approved.\n`);
     } else {
-      line('user', [{ type: 'tool_result', tool_use_id: call, content: "The user doesn't want to proceed with this tool use. The tool use was rejected.", is_error: true }], {}, 2);
+      line('user', [{ type: 'tool_result', tool_use_id: call, content: "The user doesn't want to proceed with this tool use. The tool use was rejected.", is_error: true }], { toolDenialKind: 'user-rejected' }, 2);
       process.stdout.write(`${dim('  ⎿  Still planning. Tell me what to change.')}\n`);
     }
   } else if (p.kind === 'folder') {

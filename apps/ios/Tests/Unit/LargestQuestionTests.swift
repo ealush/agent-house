@@ -108,6 +108,18 @@ private func answered(described: String?) throws -> some View {
     #expect(drawn(row("Rotate"), "waiting-row-usual", size: .large, width: 338).height == InboxView.waitingRow)
 }
 
+/// "./keys/rotate.sh" was held together where no line has room for it: it broke inside "rotate", not after a slash.
+@MainActor
+@Test(.enabled(if: !MacCheck.on)) func aWaitingRequestsPathBreaksAfterASlashAtTheLargestTextSize() throws {
+    let row = { (line: String, size: DynamicTypeSize) throws -> Data in
+        let words = NeedsYouRow(title: "Rotate", line: line, open: {}) { Color.clear.frame(width: InboxView.rowMark, height: InboxView.rowMark) }
+        let renderer = ImageRenderer(content: words.environment(\.dynamicTypeSize, size).frame(width: 338))
+        return try #require(renderer.uiImage?.pngData())
+    }
+    // Broken by hand where it should break by itself.
+    #expect(try row("Wants to run ./keys/rotate.sh", .accessibility5) == row("Wants to\u{2028}run ./keys/\u{2028}rotate.sh", .accessibility5))
+}
+
 /// A list first offers a card little height, and an answer took it: "Stop Here" hung out of its button.
 @MainActor
 @Test func anAnswerIsAsTallAsItsWordsHoweverLittleItsOffered() {
