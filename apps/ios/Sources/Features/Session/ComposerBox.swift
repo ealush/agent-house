@@ -209,7 +209,8 @@ struct ComposerBox<Action: View>: View {
     /// width. By the width and the text size alone, so nothing moves as Send comes and goes.
     private var narrow: Bool {
         let controls = control * (role.dictation == nil ? 2 : 3)
-        return width > 0 && width - controls < line * 4
+        // Narrower than one of them, it has no width of its own yet: measured then, it had the line too.
+        return width > control && width - controls < line * 4
     }
     /// Where the words have a line of their own, an empty box under a request is that line alone, so the answers
     /// have the room. + and the microphone are back with the keyboard, a tap away.
