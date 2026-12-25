@@ -55,7 +55,7 @@ export type Verdict = { items: { id: number; verdict: 'addressed' | 'partly' | '
 export type RevView = { id: number; baseSha: string; headSha: string; patchId: string; files: number; additions: number; deletions: number; summary: string | null; verdict: Verdict | null };
 export type LayerStatus = 'unreviewed' | 'changes' | 'fixing' | 'rereview' | 'approved' | 'merged' | 'closed' | 'skipped';
 export type Gate = { key: 'reviewed' | 'findings' | 'checks' | 'mergeable' | 'base' | 'below' | 'order'; ok: boolean; label: string; detail?: string };
-export type DispatchView = { id: number; pr: number; kind: string; state: string; targetUid: string; targetTitle: string | null; targetAgent: string | null; sentAt: number; doneAt: number | null; findings: number[]; text: string };
+export type DispatchView = { id: number; pr: number; kind: string; state: string; targetUid: string; targetTitle: string | null; targetAgent: string | null; sentAt: number; doneAt: number | null; findings: number[]; text: string; phase?: 'queued' | 'delivered' | 'working'; asks?: true };
 export type Finding = {
   id: number;
   ownerPr: number;
@@ -196,6 +196,13 @@ export type AskContext = { kind: 'finding'; id: number } | { kind: 'lines'; pr: 
 /** Something you're about to ask the reviewer about: what goes to the server, its chip's label, and a key to keep it once. */
 export type Attachment = { ctx: AskContext; label: string; key: string };
 export const attachKey = (c: AskContext) => (c.kind === 'finding' ? `f${c.id}` : c.kind === 'file' ? `p${c.pr}:${c.path}` : `l${c.pr}:${c.path}:${c.start}-${c.end}`);
+/** Where findings sent to an agent are, in words: by the message itself, and by its state alone from a host that says no more. */
+export function sentLine(d: DispatchView): string {
+  const phase = d.phase ?? (d.state === 'working' ? 'working' : 'queued');
+  if (d.asks) return phase === 'queued' ? 'queued until you answer it' : 'waiting for your answer';
+  return phase === 'queued' ? 'queued' : phase === 'working' ? 'working on it' : 'delivered';
+}
+
 /** An attachment as the thread keeps it, with a label for its chip. */
 export type SavedContext = { kind: 'finding'; id: number; pr: number; label: string } | { kind: 'lines'; pr: number; path: string; start: number; end: number; label: string } | { kind: 'file'; pr: number; path: string; label: string };
 /** A message of the stack's one conversation: the layer it was asked on (null: the whole stack), and what was attached. */

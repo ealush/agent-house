@@ -53,6 +53,8 @@ export const FEATURES: Record<string, number> = {
   reviewShownCommit: 1,
   /** GET /api/review/stacks/:id/layers/:pr/diff says every file it changes, by git's own list: `files` `[{ path, from?, additions, deletions, binary, shown }]`. One not `shown` didn't fit in `text` (400 KB, whole files) and comes on its own with `&path=` (up to 8 MB; still not `shown`: longer than that). Absent for a `range`. */
   reviewDiffFiles: 1,
+  /** A layer's `dispatch` (and `review.fixing[]` in the state) says where its message is: `phase` queued | delivered | working, by the message itself, and `asks` while the agent waits for your answer. `state` "unsent": you took it out of the queue. */
+  reviewMessagePhase: 1,
   /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
   usage: 1,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */
