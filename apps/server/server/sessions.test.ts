@@ -742,6 +742,21 @@ test('a started agent has drawn nothing while its screen is empty or ends with t
   assert.equal(undrawn(['$ ' + line], line), true);
   // A narrow window wraps the line, also right at a space.
   assert.equal(undrawn(['$ exec claude --resume 2c06', '21cc --model', 'deep'], line), true);
+  // Typed before the shell was ready, it's drawn twice; and bash may leave its last letter where a row wraps.
+  assert.equal(undrawn(['exec claude --resume 2c0', '621cc --model deep$', 'exec claude --resume 2c0', '621cc --model deep'], line), true);
+  assert.equal(undrawn(['exec claude --resume 2c0', '621cc --model deep$', 'exec claude --resume 2cp', '621cc --model deep'], line), true);
+  assert.equal(undrawn(['exec claude --resume p', '2c0621cc --model deep'], line), true, 'in place of a space');
+  assert.equal(undrawn(['~/proj $ exec claude -p', 'resume 2c0621cc --mo', 'del deep'], line), true);
+  assert.equal(undrawn(['$ exec claude --resume 2c0621cc --modep', ' deep'], line), true, 'the space on the next row');
+  const [drawn, again] = ['exec claude --resume 2c0621cc --model deep', 'exec claude --resume 2c0621cp --model deep'];
+  assert.equal(undrawn([`${drawn}$ ${again}`], line), true, 'as the server reads it, its rows joined');
+  assert.equal(notUp([`${drawn}$ ${again}`], null, line), true, 'nor is it ready for a message');
+  // One letter, and only that one: any other difference is something the agent drew.
+  assert.equal(undrawn(['$ exec claude --resump 2c0621cp --model deep'], line), false);
+  assert.equal(undrawn(['$ exec claude --resume 2c0', '621cc --model deeper'], line), false);
+  assert.equal(undrawn(['$ exec claude --resume 2x0', '621cc --model deep'], line), false);
+  assert.equal(undrawn(['$ exec claude --resume 2c0', '621cc --model deep', 'p'], line), false);
+  assert.equal(undrawn(['› Ask anything', 'deep'], line), false);
   assert.equal(undrawn(['$ ' + line, 'READY'], line), false);
   assert.equal(undrawn(['› Ask anything'], line), false);
 });
