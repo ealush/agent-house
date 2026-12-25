@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listWork, packWork, secretsAmong, secretsInCommits, type Agreed, type Packed } from './pack.ts';
 import { secretIn, secretName } from './secrets.ts';
-import { badPath, clashes, openWork, placeWork } from './unpack.ts';
+import { badPath, clashes } from './names.ts';
+import { openWork, placeWork } from './unpack.ts';
 import type { WorkError } from './workGit.ts';
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };

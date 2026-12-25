@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { WebSocket } from 'ws';
 import { DomainError } from '../errors.ts';
 import { acceptedOf, type Manifest, type Preflight } from '../migrate/manifest.ts';
+import type { Bring } from '../migrate/pack.ts';
 import { HOUSE, type MigrationService } from '../migrate/service.ts';
 import type { HostLinks } from './hub.ts';
 import type { End } from './move.ts';
@@ -16,12 +17,14 @@ import { HostError } from './store.ts';
 const STEP_MS = 120_000;
 /** A clone of a large repository over a slow link. */
 const PREPARE_MS = 15 * 60_000;
+/** Hashing, bundling or placing a few gigabytes on a busy machine. */
+const WORK_MS = 15 * 60_000;
 
 export function localEnd(name: string, s: MigrationService, arrive: End['arrive'], atRest: End['atRest']): End {
   return {
     name,
     atRest,
-    manifest: (uid, id, running, commits) => s.offer(uid, id, running, commits),
+    manifest: (uid, id, running, commits, bring) => s.offer(uid, id, running, commits, bring),
     read: async (id, file) => createReadStream(s.offered(id, file)),
     preflight: (m, cwd, uid, prepare) => s.preflightFor(m, cwd, uid, prepare),
     prepare: (m) => s.prepare(m),
@@ -32,6 +35,7 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     verify: async (id) => (await s.verify(id)).resumable,
     arrive,
     undo: (id) => s.undo(id),
+    drop: (uid) => s.dropBundle(uid),
     leave: async (uid, harness, harnessId, copy) => {
       await s.dropBundle(uid);
       await s.putAway(harness, harnessId, copy);
@@ -45,8 +49,8 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
     const { error, code, ...more } = (r.body ?? {}) as { error?: string; code?: string };
     return new HostError(r.status, error ?? `${name} refused`, code, more);
   };
-  const ask = async <T>(step: string, args: Record<string, unknown>): Promise<T> => {
-    const r = await links.call(hostId, 'move', { step, ...args }, STEP_MS);
+  const ask = async <T>(step: string, args: Record<string, unknown>, ms = STEP_MS): Promise<T> => {
+    const r = await links.call(hostId, 'move', { step, ...args }, ms);
     if (r.status !== 200) throw refusal(r);
     return r.body as T;
   };
@@ -58,7 +62,8 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
   return {
     name,
     atRest: async (uid) => void (await ask('atRest', { uid })),
-    manifest: (uid, id, running, commits) => ask<Manifest>('manifest', { uid, id, running, ...(commits ? { commits: true } : {}) }),
+    // Packing, and putting it in place there, take as long as there is work.
+    manifest: (uid, id, running, commits, bring) => ask<Manifest>('manifest', { uid, id, running, ...(commits ? { commits: true } : {}), ...(bring ? { bring } : {}) }, bring ? WORK_MS : STEP_MS),
     read: async (id, file) => drawn(await socket({ dir: 'out', id, file })),
     preflight: (m, cwd, uid, prepare) => ask<Preflight>('preflight', { manifest: m, cwd, uid, ...(prepare ? { prepare: true } : {}) }),
     // Making a clone can take as long as the network does.
@@ -79,12 +84,21 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
       if (!r) throw new HostError(504, `${name} stopped answering`, 'host_lost');
       if (r.status !== 200) throw refusal(r);
     },
-    commit: (id, uid) => ask('commit', { id, uid }),
+    commit: (id, uid, work) => ask('commit', { id, uid }, work ? WORK_MS : STEP_MS),
     verify: async (id) => (await ask<{ ok: boolean }>('verify', { id })).ok,
     arrive: async (id) => void (await ask('arrive', { id })),
     undo: async (id) => void (await ask('undo', { id })),
+    drop: async (uid) => void (await ask('drop', { uid })),
     leave: async (uid, harness, harnessId, copy) => void (await ask('leave', { uid, harness, harnessId, copy })),
   };
+}
+
+/** What a move was asked to bring, as it's written in a request; undefined when it wasn't. */
+export function bringOf(v: unknown): Bring | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const b = v as Record<string, unknown>;
+  const paths = (x: unknown) => (Array.isArray(x) ? x.filter((p): p is string => typeof p === 'string' && p.length > 0 && p.length <= 4096).slice(0, 500) : []);
+  return { leave: paths(b.leave), secrets: paths(b.secrets), committed: paths(b.committed) };
 }
 
 /** A joined host's side: the same steps on its own stores, inside the folders it was given. */
@@ -102,7 +116,7 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
   return async (a) => {
     switch (a.step) {
       case 'atRest': return ok(await end.atRest(text(a.uid)));
-      case 'manifest': return ok(await end.manifest(text(a.uid), text(a.id), a.running === true, a.commits === true));
+      case 'manifest': return ok(await end.manifest(text(a.uid), text(a.id), a.running === true, a.commits === true, bringOf(a.bring)));
       case 'preflight': return ok(await end.preflight(a.manifest as Manifest, await folder(a.cwd), text(a.uid), a.prepare === true));
       case 'prepare': {
         const made = await end.prepare(a.manifest as Manifest);
@@ -117,6 +131,7 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
       case 'commit': return ok(await end.commit(text(a.id), text(a.uid)));
       case 'verify': return ok({ ok: await end.verify(text(a.id)) });
       case 'arrive': return ok(await end.arrive(text(a.id)));
+      case 'drop': return ok(await end.drop?.(text(a.uid)));
       case 'undo': return ok(await end.undo(text(a.id)));
       case 'leave': return ok(await end.leave(text(a.uid), text(a.harness), text(a.harnessId), typeof a.copy === 'string' ? a.copy : null));
       default: throw new HostError(400, 'that host got a request it can’t read');

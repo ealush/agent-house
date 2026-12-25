@@ -6,11 +6,12 @@ import { expandHome } from '../config.ts';
 import { defaultName, resolveDir } from '../core.ts';
 import { DomainError } from '../errors.ts';
 import { acceptedOf } from '../migrate/manifest.ts';
+import { bringOf } from '../hosts/moveEnds.ts';
 import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
-import { actorUid, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
+import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
 import { buildLaunch, resolvePermissionMode } from '../launch.ts';
 import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
 import { houseRole, resolveSpawnSupervision } from '../supervision.ts';
@@ -362,7 +363,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       return send(res, 201, await launches.once({ requestId: `fork:${m[1]}:${requestId}`, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, once, settleHere));
     }),
     // To another host of this House, under its own uid (server/hosts/move.ts).
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/move$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/move$/, async ({ req, res, m, caller }) => {
       core.assertControl(actorUid(req), m[1], 'move');
       const body = await readJson(req);
       const hostId = str(body.hostId, 'hostId', 64).trim();
@@ -370,8 +371,11 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       // `prepare`: the other machine makes the folder it proposed for it (movePrepare).
       // `accepted`: the warnings that were shown, by their `state` (moveAccepted).
       const prepare = body.prepare === true;
-      if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd, prepare));
-      const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true, accepted: acceptedOf(body.accepted), prepare });
+      // `bring`: with its unfinished work, and of what looks like a secret only the files `secrets`
+      // names. Off until all of it is in (docs/spec/20-one-house.md): no client asks for it yet.
+      const asked = process.env.AH_MOVE_WORK === '1' && body.bring && typeof body.bring === 'object' ? { secrets: bringOf(body.bring)!.secrets ?? [] } : undefined;
+      if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd, prepare, asked));
+      const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true, accepted: acceptedOf(body.accepted), prepare, bring: asked, person: byPerson(req, caller) });
       audit(req, 'session.move', { uid: m[1], host: hostId, cwd: out.cwd, resumed: out.resumed });
       return send(res, 200, out);
     }),

@@ -9,6 +9,8 @@
 import { constants, type BigIntStats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, open, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { NAME_LONG, NAMES_SOME, stateOf, type WorkSaid } from './manifest.ts';
+import { clashes } from './names.ts';
 import { halfway } from './stays.ts';
 import { SECRET_READ, secretIn, secretName } from './secrets.ts';
 import { at, line, list, run, sha256, shown, text, WorkError, type Run } from './workGit.ts';
@@ -288,6 +290,38 @@ async function inLfs(o: Run, paths: string[]): Promise<string[]> {
   return paths.filter((_, i) => out[i * 3 + 2] === 'lfs');
 }
 
+/** How many files are named by size, and how many that look like secrets: past these a person can't tick each. */
+const LARGEST = 5;
+const SECRETS_MOST = 200;
+
+/** The work in the checkout at `root` as a person decides on it. Reads only. What can't go is said, not thrown. */
+export async function sayWork(root: string): Promise<WorkSaid> {
+  const none: WorkSaid = { n: 0, bytes: 0, mark: stateOf('work', []), largest: [], secrets: [], committed: [] };
+  try {
+    const work = await listWork(root);
+    const [here, commits] = [await secretsAmong(root, work.items), await secretsInCommits(root)];
+    const pointers = await inLfs({ cwd: root }, [...(await filesInCommits(root)).map((f) => f.path), ...work.items.filter((i) => i.staged && i.disk !== 'gone').map((i) => i.path)]);
+    if (pointers.length) throw new WorkError('work_lfs', 'staged files or unpushed commits are in Git LFS, which can’t go along yet: push them first');
+    if (here.secrets.length > SECRETS_MOST || commits.secrets.length > SECRETS_MOST) throw new WorkError('work_secrets_many', `more than ${SECRETS_MOST} of its files look like secrets`);
+    const partly = [...new Set([...here.partly, ...commits.partly])].sort().map(shown);
+    const tracked = await list({ cwd: root }, 'ls-files', '-z');
+    const [clash] = clashes([...new Set([...tracked, ...work.items.filter((i) => i.disk !== 'gone').map((i) => i.path)])].filter((p) => !work.items.some((i) => i.path === p && i.disk === 'gone')));
+    return {
+      n: work.items.length,
+      bytes: work.items.reduce((n, i) => n + i.size, 0),
+      mark: stateOf('work', work.items.map((i) => i.path)),
+      largest: [...work.items].sort((a, b) => b.size - a.size).slice(0, LARGEST).filter((i) => i.size).map((i) => ({ path: shown(i.path), bytes: i.size })),
+      secrets: here.secrets.map((x) => ({ path: shown(x.path), in: x.in })),
+      committed: commits.secrets.map((x) => shown(x.path)),
+      ...(partly.length ? { partly: { n: partly.length, some: partly.slice(0, NAMES_SOME).map((p) => (p.length > NAME_LONG ? `…${p.slice(-NAME_LONG)}` : p)), mark: stateOf('names', partly) } } : {}),
+      ...(clash ? { clash } : {}),
+    };
+  } catch (err) {
+    if (!(err instanceof WorkError)) throw err;
+    return { ...none, cant: { code: err.code!, message: err.message } };
+  }
+}
+
 export type Agreed = {
   /** Files that stay where they are. */
   leave?: string[];
@@ -298,6 +332,9 @@ export type Agreed = {
   /** What was on the list that was agreed to: a file that wasn't stops it. */
   listed?: string[];
 };
+
+/** What was agreed to for a move: a file that looks like a secret and is in none of these stops it. */
+export type Bring = Pick<Agreed, 'leave' | 'secrets' | 'committed'>;
 
 const bytesOf = (paths: string[] = []) => new Set(paths.map((p) => Buffer.from(p).toString('latin1')));
 

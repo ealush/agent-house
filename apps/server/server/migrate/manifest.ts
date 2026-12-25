@@ -11,7 +11,7 @@ export type ManifestFile = {
   /** transcript | doc | att-<n> | ldoc-<linkId>: the destination decides where each goes. */
   name: string;
   /** `commits`: a git bundle of the session's commits its origin doesn't have, for a folder the move made (#780). */
-  role: 'transcript' | 'doc' | 'attachment' | 'lineage-doc' | 'commits';
+  role: 'transcript' | 'doc' | 'attachment' | 'lineage-doc' | 'commits' | 'work';
   bytes: number;
   sha256: string;
   /** For an attachment: the path the conversation names it by on the source (rewritten on arrival). */
@@ -69,6 +69,27 @@ export type Stays = {
   halfway?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect';
 };
 
+/** The unfinished work a move could bring, as the machine it's on lists it (pack.ts). Names are for whoever decides, and never logged. */
+export type WorkSaid = {
+  n: number;
+  bytes: number;
+  /** A mark of which files. */
+  mark: string;
+  largest: Array<{ path: string; bytes: number }>;
+  /** Files that look like secrets: they stay unless a person ticks each. */
+  secrets: Array<{ path: string; in: 'file' | 'staged' | 'both' }>;
+  /** Files in its unpushed commits that do: they can't be left out. */
+  committed: string[];
+  /** Files too long to be read to the end for it. */
+  partly?: Names;
+  /** Two names that are one on a Mac's disk. */
+  clash?: [string, string];
+  /** Why it can't be packed as it is. */
+  cant?: { code: string; message: string };
+};
+/** What was packed: the commits and trees both machines have to come to. */
+export type PackedSaid = { v: 1; format: string; branch: string | null; head: string; staged: string; files: string; trees: { staged: string; files: string }; count: number; bytes: number };
+
 export type Manifest = {
   version: typeof MANIFEST_VERSION;
   id: string;
@@ -87,7 +108,7 @@ export type Manifest = {
     kept?: { delivered?: string[]; unsent?: unknown[]; recover?: boolean };
   };
   /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). `bundles`: the source sends the commits that aren't, for a folder the move makes. `changes`: a mark of which files are uncommitted. `stays`: what else a move leaves there (stays.ts). */
-  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null; bundles?: boolean; changes?: string; stays?: Stays };
+  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null; bundles?: boolean; changes?: string; stays?: Stays; /** Read when it's asked to bring its work. */ work?: WorkSaid; /** With `work-commits` and `work-files` among the files: what they come to. */ packed?: PackedSaid };
   /** The source transcript's file name (Codex names rollouts by time). */
   transcriptName: string;
   files: ManifestFile[];
@@ -127,6 +148,8 @@ export type Preflight = {
   /** `identical`: already here, byte for byte (a retry); `conflict`: something else holds the id. */
   existing: 'none' | 'identical' | 'conflict';
   host: string;
+  /** It can take a session's unfinished work, into a checkout it makes. Absent from hosts before that. */
+  takesWork?: boolean;
   /** What this host would make for it, with no folder named (#780): its checkout, its worktree, or a folder. Absent from hosts before that. */
   prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null;
 };
@@ -146,9 +169,33 @@ export function validStays(v: unknown): v is Stays {
 }
 
 const HEX64 = /^[0-9a-f]{64}$/;
-const FILE_NAME = /^(transcript|doc|commits|att-\d{1,3}|ldoc-lk-[0-9a-f]{8})$/;
+const FILE_NAME = /^(transcript|doc|commits|work-commits|work-files|att-\d{1,3}|ldoc-lk-[0-9a-f]{8})$/;
 const ID = /^mg-[0-9a-f]{8}$/;
 const HARNESS_ID = /^[\w.-]{1,80}$/;
+
+const GIT_ID = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
+/** What another machine says it packed, as far as its shape goes. */
+export function validPacked(v: unknown): v is PackedSaid {
+  const p = v as PackedSaid;
+  const ids = [p?.head, p?.staged, p?.files, p?.trees?.staged, p?.trees?.files];
+  return p?.v === 1 && (p.format === 'sha1' || p.format === 'sha256') && ids.every((i) => typeof i === 'string' && GIT_ID.test(i) && i.length === p.head.length) && Number.isSafeInteger(p.count) && Number.isSafeInteger(p.bytes) && p.bytes >= 0;
+}
+
+const MOST_NAMED = 200;
+export function validWork(v: unknown): v is WorkSaid {
+  const w = v as WorkSaid;
+  const path = (p: unknown) => typeof p === 'string' && p.length > 0 && p.length <= 4096;
+  const few = (l: unknown): l is unknown[] => Array.isArray(l) && l.length <= MOST_NAMED;
+  return (
+    !!w && Number.isSafeInteger(w.n) && w.n >= 0 && Number.isSafeInteger(w.bytes) && w.bytes >= 0 && typeof w.mark === 'string' && w.mark.length <= 100 &&
+    few(w.largest) && w.largest.every((f) => path(f?.path) && Number.isSafeInteger(f.bytes)) &&
+    few(w.secrets) && w.secrets.every((x) => path(x?.path) && ['file', 'staged', 'both'].includes(x.in)) &&
+    few(w.committed) && w.committed.every(path) &&
+    (w.partly === undefined || validStays({ settings: w.partly })) &&
+    (w.clash === undefined || (Array.isArray(w.clash) && w.clash.length === 2 && w.clash.every(path))) &&
+    (w.cant === undefined || (typeof w.cant?.code === 'string' && typeof w.cant.message === 'string' && w.cant.message.length <= 300))
+  );
+}
 
 export class ManifestError extends Error {}
 
@@ -178,6 +225,8 @@ export function validManifest(m: unknown, maxBytes: number): Manifest {
   if (v.project?.bundles !== undefined && typeof v.project.bundles !== 'boolean') fail('project.bundles');
   if (v.project?.changes !== undefined && (typeof v.project.changes !== 'string' || v.project.changes.length > 100)) fail('project.changes');
   if (v.project?.stays !== undefined && !validStays(v.project.stays)) fail('project.stays');
+  if (v.project?.work !== undefined && !validWork(v.project.work)) fail('project.work');
+  if (v.project?.packed !== undefined && !validPacked(v.project.packed)) fail('project.packed');
   if (!Array.isArray(v.files) || v.files.length > 200) fail('files');
   const names = new Set<string>();
   for (const f of v.files) {
@@ -187,6 +236,7 @@ export function validManifest(m: unknown, maxBytes: number): Manifest {
     if (!Number.isSafeInteger(f.bytes) || f.bytes < 0 || f.bytes > maxBytes) fail(`${f.name} size`);
   }
   if (!v.files.some((f) => f.name === 'transcript')) fail('no transcript');
+  if (!v.project?.packed && v.files.some((f) => f.role === 'work' || f.name.startsWith('work-'))) fail('work without what it comes to');
   if (!Array.isArray(v.lineage) || v.lineage.length > 500) fail('lineage');
   for (const l of v.lineage) if (!/^lk-[0-9a-f]{8}$/.test(String(l?.id))) fail('lineage id');
   if (!Array.isArray(v.env) || v.env.some((n) => typeof n !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(n))) fail('env');
