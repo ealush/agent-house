@@ -36,11 +36,6 @@ struct SealedAlert {
     /// The host's sessions waiting on you, as of this push.
     var count: Int? { Self.number(ah?["waiting"]) ?? Self.number(aps["badge"]) }
 
-    /// The same push as it would have come from the host itself, and which host that was.
-    var userInfo: [String: Any]? {
-        ah.map { ah in ["ah": ah.filter { $0.key != "origin" }.merging(["origin": origin]) { $1 }] }
-    }
-
     private static func number(_ value: Any?) -> Int? { (value as? Int) ?? (value as? NSNumber)?.intValue }
 }
 
@@ -57,7 +52,8 @@ struct AlertWords {
     /// The actions under it; only the app's own.
     let category: String
     let timeSensitive: Bool
-    /// What a tap, Approve, Deny and Reply read, as from a host's own push.
+    /// What stays on it: the box, which the app opens again for a tap, Approve, Deny and Reply. What's written
+    /// beside it only says which older alert a newer one replaces.
     let userInfo: [String: Any]
     let origin: String
     /// This host's part of the badge.
@@ -66,7 +62,7 @@ struct AlertWords {
     static let categories: Set<String> = ["AH_APPROVAL", "AH_REPLY"]
 
     init?(_ userInfo: [AnyHashable: Any], signIns: [String: PushSignIn], counts: [String: Int], now: Date = Date()) {
-        guard let alert = SealedAlert(userInfo, as: .alert, signIns: signIns), alert.isNews(at: now), let inside = alert.userInfo,
+        guard let alert = SealedAlert(userInfo, as: .alert, signIns: signIns), alert.isNews(at: now), let box = SealedAlert.box(userInfo), let ah = alert.ah,
               let words = alert.aps["alert"] as? [String: Any], let title = words["title"] as? String, !title.isEmpty else { return nil }
         self.title = title
         body = words["body"] as? String ?? ""
@@ -78,7 +74,7 @@ struct AlertWords {
         let category = alert.aps["category"] as? String ?? ""
         self.category = Self.categories.contains(category) ? category : ""
         timeSensitive = alert.aps["interruption-level"] as? String == "time-sensitive"
-        self.userInfo = inside
+        self.userInfo = ["ah": ah.merging(["v": 2, "box": box, "origin": alert.origin]) { $1 }]
     }
 
     /// An alert in Notification Center, as the extension finds it.

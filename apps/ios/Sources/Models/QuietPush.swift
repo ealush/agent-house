@@ -11,21 +11,22 @@ struct QuietPush: Equatable, Sendable {
 
     /// Nil: nothing of ours, or nothing to go by any more.
     init?(_ userInfo: [AnyHashable: Any], signIns: [String: PushSignIn], accounts: [NotifiedAccount], now: Date = Date()) {
-        var userInfo = userInfo
-        if SealedAlert.box(userInfo) != nil {
-            guard let sealed = SealedAlert(userInfo, as: .quiet, signIns: signIns), sealed.isNews(at: now) else { return nil }
-            origin = sealed.origin
-            waiting = sealed.count
-            // A count alone has nothing else in it.
-            guard let inside = sealed.userInfo else {
-                if waiting == nil { return nil }
-                return
-            }
-            userInfo = inside
+        guard SealedAlert.box(userInfo) != nil else {
+            guard let payload = PushPayload(userInfo) else { return nil }
+            let from = NotificationResponses.account(for: payload, in: accounts)?.origin
+            // One whose pushes come sealed didn't send this.
+            if let from, signIns[from]?.sealed != nil { return nil }
+            origin = from
+            waiting = payload.waiting
+            resolved = payload.event == "resolved" ? payload.link : nil
+            return
         }
-        guard let payload = PushPayload(userInfo) else { return nil }
-        origin = NotificationResponses.account(for: payload, in: accounts)?.origin
-        waiting = payload.waiting
-        resolved = payload.event == "resolved" ? payload.link : nil
+        guard let push = SealedAlert(userInfo, as: .quiet, signIns: signIns), push.isNews(at: now) else { return nil }
+        let payload = push.ah.flatMap { PushPayload(["ah": $0], from: .box(origin: push.origin)) }
+        // A count alone has nothing else in it.
+        guard payload != nil || push.count != nil else { return nil }
+        origin = push.origin
+        waiting = push.count
+        resolved = payload?.event == "resolved" ? payload?.link : nil
     }
 }

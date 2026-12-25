@@ -44,8 +44,9 @@ private func waiting(_ change: (inout [String: Any], inout [String: Any]) -> Voi
     #expect(words.badge == 5, "this host's new count and the other's last one")
     #expect(words.origin == box && words.count == 2)
     #expect(words.thread == "u1" && words.category == "AH_APPROVAL" && words.timeSensitive && words.sound)
-    // What's left on it reads as a host's own push does: the box is out of it.
-    let payload = try #require(PushPayload(words.userInfo) { [:] })
+    // The box stays on it, and is what the app goes by.
+    #expect(PushPayload(words.userInfo, pushed: true) { [:] } == nil)
+    let payload = try #require(PushPayload(words.userInfo, pushed: true) { signIns })
     #expect(payload.link == .session(host: "box", uid: "u1") && payload.prompt == "f00d" && payload.origin == box)
     #expect(NotificationResponses.plan(payload, action: NotificationResponses.approveAction, reply: nil, accounts: accounts) == .answer(origin: box, key: "u1", approve: true, prompt: "f00d"))
 }
@@ -88,20 +89,63 @@ private func waiting(_ change: (inout [String: Any], inout [String: Any]) -> Voi
 
 @Test func aTapOnAPlaceholderStillOpensItsSession() throws {
     let alert = try pushed(waiting(), at: now - 7200)
-    let payload = try #require(PushPayload(alert) { signIns })
+    let payload = try #require(PushPayload(alert, pushed: true) { signIns })
     #expect(NotificationResponses.plan(payload, action: NotificationResponses.defaultAction, reply: nil, accounts: accounts) == .open(.session(host: "box", uid: "u1"), origin: box))
-    #expect(PushPayload(alert) { [:] } == nil)
+    #expect(PushPayload(alert, pushed: true) { [:] } == nil)
     // A host's own push asks for no secret.
-    #expect(PushPayload(waiting()) { Issue.record("read the secrets for nothing"); return [:] }?.event == "waiting")
+    #expect(PushPayload(waiting(), pushed: true) { Issue.record("read the secrets for nothing"); return [:] }?.event == "waiting")
 }
 
 @Test func anAlertIsAnsweredOnlyWhereItsBoxCameFrom() throws {
     // A host that names another one: its box opened with its own secret, so it stays with it.
-    let payload = try #require(PushPayload(try pushed(waiting { _, ah in ah["origin"] = desk }, secret: boxSecret)) { signIns })
+    let payload = try #require(PushPayload(try pushed(waiting { _, ah in ah["origin"] = desk }), pushed: true) { signIns })
     #expect(payload.origin == box)
-    let named = try #require(PushPayload(try pushed(waiting { _, ah in ah["host"] = "desk" })) { signIns })
+    let named = try #require(PushPayload(try pushed(waiting { _, ah in ah["host"] = "desk" }), pushed: true) { signIns })
     #expect(NotificationResponses.account(for: named, in: accounts)?.origin == box)
     #expect(NotificationResponses.account(for: named, in: [accounts[0]]) == nil, "signed out of it since")
+}
+
+@Test func whatAPushSaysOfItsOriginCountsForNothing() throws {
+    let approve = { (payload: PushPayload) in NotificationResponses.plan(payload, action: NotificationResponses.approveAction, reply: nil, accounts: accounts) }
+    // No box: the host it names, as ever, and not the account it claims.
+    let bare = try #require(PushPayload(waiting { _, ah in ah["origin"] = desk }, pushed: true) { signIns })
+    #expect(bare.origin == nil && approve(bare) == .answer(origin: box, key: "u1", approve: true, prompt: "f00d"))
+    // A box that doesn't open, with words beside it as the extension leaves them: not read at all.
+    var spoilt = try pushed(waiting(), secret: PushBox.newSecret())
+    spoilt["ah"] = (spoilt["ah"] as? [String: Any])?.merging(["host": "desk", "route": "u9", "event": "waiting", "prompt": "beef", "origin": desk]) { $1 }
+    #expect(PushPayload(spoilt, pushed: true) { signIns } == nil)
+    // One that opens, with other words beside it: the box's.
+    var beside = try pushed(waiting())
+    beside["ah"] = (beside["ah"] as? [String: Any])?.merging(["host": "desk", "route": "u9", "event": "waiting", "prompt": "beef", "origin": desk]) { $1 }
+    let opened = try #require(PushPayload(beside, pushed: true) { signIns })
+    #expect(approve(opened) == .answer(origin: box, key: "u1", approve: true, prompt: "f00d"))
+}
+
+@Test func anUnsealedAlertForAHostWhoseAlertsComeSealedOpensAndAnswersNothing() throws {
+    // The relay, or whoever has its key, with words and buttons of its own.
+    let forged = try #require(PushPayload(waiting(), pushed: true) { signIns })
+    let plan = { (payload: PushPayload, action: String, reply: String?) in
+        NotificationResponses.plan(payload, action: action, reply: reply, accounts: accounts, sealed: { $0 == box })
+    }
+    let session = DeepLink.session(host: "box", uid: "u1")
+    for (action, reply) in [(NotificationResponses.approveAction, nil), (NotificationResponses.denyAction, nil), (NotificationResponses.replyAction, "ship it")] {
+        let planned = plan(forged, action, reply)
+        #expect(planned == .openInstead(session, origin: box), "\(action)")
+        #expect(NotificationResponses.failure(planned, error: nil, hostname: "box")?.title == "Nothing was sent", "\(action)")
+    }
+    #expect(plan(forged, NotificationResponses.defaultAction, nil) == .open(session, origin: box))
+    // A machine reached through that host is asked through it, too.
+    let peer = try #require(PushPayload(waiting { _, ah in ah["host"] = "mac" }, pushed: true) { signIns })
+    #expect(plan(peer, NotificationResponses.approveAction, nil) == .openInstead(.session(host: "mac", uid: "u1"), origin: box))
+    // Sealed, it's answered. So is the app's own, posted here while the relay can't be used.
+    let sealed = try #require(PushPayload(try pushed(waiting()), pushed: true) { signIns })
+    #expect(plan(sealed, NotificationResponses.approveAction, nil) == .answer(origin: box, key: "u1", approve: true, prompt: "f00d"))
+    let own = try #require(PushPayload(PushPayload.userInfo(host: "box", route: "u1", event: "waiting", prompt: "f00d"), pushed: false) { signIns })
+    #expect(plan(own, NotificationResponses.approveAction, nil) == .answer(origin: box, key: "u1", approve: true, prompt: "f00d"))
+    // A host with an Apple key of its own: as before.
+    let desks = try #require(PushPayload(waiting { _, ah in ah["host"] = "desk" }, pushed: true) { signIns })
+    #expect(plan(desks, NotificationResponses.approveAction, nil) == .answer(origin: desk, key: "u1", approve: true, prompt: "f00d"))
+    #expect(plan(desks, NotificationResponses.replyAction, "ship it") == .reply(origin: desk, key: "u1", text: "ship it"))
 }
 
 @Test func aQuietPushTakesAnAlertDownOrOnlyCounts() throws {
@@ -114,6 +158,9 @@ private func waiting(_ change: (inout [String: Any], inout [String: Any]) -> Voi
     #expect(count.origin == desk && count.waiting == 4 && count.resolved == nil)
     #expect(QuietPush(try pushed(resolved, kind: .quiet), signIns: signIns, accounts: accounts, now: now + 3601) == nil, "late: it may be waiting again")
     #expect(QuietPush(try pushed(resolved), signIns: signIns, accounts: accounts, now: now) == nil, "an alert sent as a quiet one")
+    var relayed = signIns
+    relayed[box]?.sealed = .init(kid: "k1", at: now, token: Data())
+    #expect(QuietPush(resolved, signIns: relayed, accounts: accounts, now: now) == nil, "unsealed, for a host whose pushes come sealed")
     #expect(QuietPush(["aps": ["content-available": 1]], signIns: signIns, accounts: accounts, now: now) == nil)
 }
 

@@ -102,7 +102,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // A tap that opened the app (an action never opens a window); the app delegate hears
         // the same response and leaves it to this window.
         if let response = options.notificationResponse, response.actionIdentifier == NotificationResponses.defaultAction,
-           let payload = SealedAlerts.payload(response.notification.request.content.userInfo), NotificationClaims.claim(NotificationClaims.id(response)) {
+           let payload = SealedAlerts.payload(response.notification.request), NotificationClaims.claim(NotificationClaims.id(response)) {
             open(payload.link, origin: payload.origin)
             if let draft = payload.draft, let key = payload.link.sessionKey(localHost: model.account?.hostname) { Self.draft(draft, into: key) }
         }

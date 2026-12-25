@@ -13,30 +13,46 @@ struct PushPayload: Equatable, Sendable {
     let prompt: String?
     /// The sending host's count of sessions waiting on you, as of this push.
     let waiting: Int?
-    /// A reply that couldn't be sent from a notification, kept for the session's composer.
+    /// A reply that couldn't be sent from a notification, kept for the session's composer. The app's own only.
     let draft: String?
-    /// The account it came from, where that's known for certain: its box opened with that sign-in's secret.
-    let origin: String?
+    let source: Source
 
-    init?(_ userInfo: [AnyHashable: Any]) {
+    /// Who can have written it.
+    enum Source: Equatable, Sendable {
+        /// This app, on this device.
+        case app
+        /// Whoever may push to it: a host with an Apple key of its own, or the relay.
+        case push
+        /// The account whose secret opened its box: nobody else has it.
+        case box(origin: String)
+    }
+
+    /// The account it came from, where that's known for certain. Never from what a push says of itself.
+    var origin: String? {
+        if case .box(let origin) = source { return origin }
+        return nil
+    }
+
+    init?(_ userInfo: [AnyHashable: Any], from source: Source = .push) {
         guard let ah = userInfo["ah"] as? [String: Any], let route = ah["route"] as? String else { return nil }
         link = DeepLink(route: route, host: ah["host"] as? String)
         event = ah["event"] as? String ?? ""
         prompt = (ah["prompt"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
         waiting = (ah["waiting"] as? Int) ?? (ah["waiting"] as? NSNumber)?.intValue
-        draft = ah["draft"] as? String
-        origin = ah["origin"] as? String
+        draft = source == .app ? ah["draft"] as? String : nil
+        self.source = source
     }
 
-    /// An alert as it stands in Notification Center. One whose words couldn't be put in as it came (the
-    /// phone hadn't been unlocked since it restarted) still opens its session: its box is read now, however old.
-    init?(_ userInfo: [AnyHashable: Any], signIns: () -> [String: PushSignIn]) {
-        guard SealedAlert.box(userInfo) != nil else {
-            self.init(userInfo)
+    /// An alert as it stands in Notification Center. One with a box is read from the box, and from nothing
+    /// written beside it: opened again here, whether or not the extension could as it came, and however old.
+    /// - Parameter pushed: iOS says it came as a push; else the app posted it.
+    init?(_ userInfo: [AnyHashable: Any], pushed: Bool, signIns: () -> [String: PushSignIn]) {
+        guard pushed, SealedAlert.box(userInfo) != nil else {
+            self.init(userInfo, from: pushed ? .push : .app)
             return
         }
-        guard let inside = SealedAlert(userInfo, as: .alert, signIns: signIns())?.userInfo else { return nil }
-        self.init(inside)
+        guard let alert = SealedAlert(userInfo, as: .alert, signIns: signIns()), let ah = alert.ah else { return nil }
+        self.init(["ah": ah], from: .box(origin: alert.origin))
     }
 
     /// The `userInfo` of an alert the app posts itself, shaped like a host's.
@@ -70,6 +86,9 @@ enum NotificationPlan: Equatable, Sendable {
     case open(DeepLink, origin: String?)
     case answer(origin: String, key: String, approve: Bool, prompt: String?)
     case reply(origin: String, key: String, text: String)
+    /// Answered on an alert that anyone who may push could have written, for a host whose alerts come
+    /// sealed: nothing is sent, and its session is opened to see what is really asked.
+    case openInstead(DeepLink, origin: String)
     /// Nothing can be sent: the host it's from isn't signed in here.
     case notSignedIn(host: String?)
     case nothing
@@ -93,8 +112,12 @@ enum NotificationResponses {
         return accounts.count == 1 ? accounts.first : nil
     }
 
-    static func plan(_ payload: PushPayload, action: String, reply: String?, accounts: [NotifiedAccount]) -> NotificationPlan {
+    /// - Parameter sealed: whether an account's alerts come through the relay, so that a push without a box isn't its host's.
+    static func plan(_ payload: PushPayload, action: String, reply: String?, accounts: [NotifiedAccount], sealed: (String) -> Bool = { _ in false }) -> NotificationPlan {
         let account = account(for: payload, in: accounts)
+        if action != defaultAction, action != dismissAction, payload.source == .push, let account, sealed(account.origin) {
+            return .openInstead(payload.link, origin: account.origin)
+        }
         switch action {
         case dismissAction:
             return .nothing
@@ -149,6 +172,8 @@ enum NotificationResponses {
             default:
                 return Failure(title: "Reply not sent", body: "\(error.message) Your words are kept: tap to open it.")
             }
+        case .openInstead:
+            return Failure(title: "Nothing was sent", body: "This alert wasn’t sealed by \(host), so it can’t be answered from here. Open it to see what’s asked.")
         case .open, .nothing:
             return nil
         }
