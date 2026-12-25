@@ -6,6 +6,7 @@ import { api, deviceName, platformName, setDeviceName } from './api.ts';
 import { copyText } from './selection.ts';
 import { SettingRow } from './SettingRow.tsx';
 import { eventText, inARow, whose } from './auditRuns.ts';
+import { useBriefly } from './useBriefly.ts';
 import type { TrustedView } from '../server/trusted.ts';
 
 const sec = (ms: number) => Math.floor(ms / 1000);
@@ -75,7 +76,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
   const [name, setName] = useState(deviceName);
   // The only address another device can use: ah answers on loopback and its ts.net name, nothing else.
   const address = o?.address ?? (location.hostname.endsWith('.ts.net') ? location.origin : null);
-  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  const [copied, setCopied] = useBriefly<string>(2000);
 
   return (
     <div className="security">
@@ -252,14 +253,9 @@ export function Security({ onLocked }: { onLocked: () => void }) {
             <button
               className="btn"
               aria-label="Copy the address"
-              onClick={() =>
-                void copyText(address).then((ok) => {
-                  setCopied(ok ? 'yes' : 'no');
-                  setTimeout(() => setCopied(null), 2000);
-                })
-              }
+              onClick={() => void copyText(address).then((ok) => setCopied(ok ? 'Copied' : "Couldn't copy"))}
             >
-              {copied === 'yes' ? 'Copied' : copied === 'no' ? "Couldn't copy" : 'Copy'}
+              {copied ?? 'Copy'}
             </button>
           </div>
         ) : (

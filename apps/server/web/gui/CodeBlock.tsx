@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { showNotice } from '../ask.tsx';
 import { Icon } from '../icons.tsx';
 import { copyText } from '../selection.ts';
+import { useBriefly } from '../useBriefly.ts';
 import { useGui } from './context.ts';
 
 /**
@@ -10,13 +11,8 @@ import { useGui } from './context.ts';
  */
 export function CodeBlock({ children, className, text, runnable, dir = 'ltr' }: { children?: ReactNode; className?: string; text?: string; runnable?: boolean; dir?: string }) {
   const pre = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useBriefly<true>(1200);
   const { snippetRun } = useGui();
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1200);
-    return () => clearTimeout(t);
-  }, [copied]);
   // A passed string wins (a shell line drops the "$ " prompt). Otherwise the
   // rendered text, minus the newline a markdown fence leaves on the last line.
   const source = () => (text ?? pre.current?.innerText ?? '').replace(/\n$/, '');

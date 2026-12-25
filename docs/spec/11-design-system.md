@@ -65,7 +65,7 @@ ground, pink cursor) use the same values.
   place with the numbers, from the tab bar up to the key hints); a scrim is one under its panel.
   Parts of one component order themselves with plain numbers under 10.
 - **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
-  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44. `--control` (32 / 44) is a control's height,
+  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44, or as far as its neighbour, the room between them shared. `--control` (32 / 44) is a control's height,
   `--row` (36 / 60) a list row's: by the pointer, not the window's width.
 - **Case**: sentence case. No ALL CAPS and no underlined headings.
 
@@ -180,12 +180,14 @@ The parts every page is made of, one component each:
   text box then has its caret, and is ringed only when Tab brought the keyboard. In an open
   menu and a list you type into, the lit row is where the keyboard is.
 - **List row** (`ListRow`): one line and actions on hover or focus for a pointer; two
-  lines and a ··· for a finger. Selected is a neutral tint.
+  lines and a ··· for a finger. A note's title and a job's name have two lines there. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
   pressed, until the pointer leaves it.
 - **The same words never stack** (in the app): a toast said again while it's up stays, and its time starts over; one
   with an undo is its own.
+- **A word on the button** (web, `useBriefly.ts`): "Copied" stands in Copy's place for a second or two. Pressed
+  again, its time starts over, and the button is as wide as its longer word all along.
 - **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
   wide in the bottom corner, above the composer, its queue or any page action there (`corner.ts`); on
   a phone, under the header. A toast goes under a session's bar, or the bar a page's title settles
@@ -472,8 +474,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
-  width. In the app each but the row's heading stands after its column's name, which is quieter than it; VoiceOver
-  reads the same. Only a table
+  width. Each but the row's heading stands after its column's name, which is quieter than it; a screen reader
+  says the same. Only a table
   of pictures, and code, scroll sideways. What an answer approves doesn't: a request's command wraps, inside a
   long word if it must, eight lines of it in sight; past that it fades out at the foot over **Show all**.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says

@@ -49,7 +49,8 @@ next only once none above it is unread, so a stack is reviewed through before an
 line and its button, never a tinted card, with *Merge the stack…* beside it (on a phone it's by how
 far the stack is); and what the stack is for. What holds a layer (failing or
 running checks, findings, a draft) is on its row in the rail, and nowhere else on the page. On a
-phone, which has no rail beside it, the rail is in the page, under Up next. The rest
+phone, which has no rail beside it, the rail is in the page, under Up next. Where a layer's
+title doesn't fit on a line beside its button, the button is under it. The rest
 folds into **Stack details**: **Made in** (the session that built the stack), **Fixes go to**,
 **Plan** (a plan file, else the first PR's description) and **Decisions** (pinned statements the
 reviewer and agent are held to). While layers are drafts on GitHub, the stack's ··· offers *Ready

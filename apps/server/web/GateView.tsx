@@ -3,6 +3,7 @@ import type { Gate, HostApi, Win } from './api.ts';
 import { showError } from './ask.tsx';
 import { cleanScreen } from './screenText.ts';
 import { copyText } from './selection.ts';
+import { useBriefly } from './useBriefly.ts';
 
 // A screen an agent draws in front of its own prompt (its folder-trust question, a
 // sign-in, setup), shown off the terminal: its words with their links and its code
@@ -71,19 +72,17 @@ function linked(line: string) {
 }
 
 function CodeChip({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useBriefly<'Copied'>(1500);
   return (
     <div className="gate-code">
       <code aria-label="One-time code">{code}</code>
       <button
         type="button"
         className="btn ghost small"
-        onClick={async () => {
-          setCopied(await copyText(code));
-          setTimeout(() => setCopied(false), 1500);
-        }}
+        data-room="Copied"
+        onClick={async () => setCopied((await copyText(code)) ? 'Copied' : null)}
       >
-        {copied ? 'Copied' : 'Copy'}
+        {copied ?? 'Copy'}
       </button>
     </div>
   );

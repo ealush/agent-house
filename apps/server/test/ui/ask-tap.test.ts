@@ -323,8 +323,10 @@ for (const asks of ['rows', 'questions'])
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
     await page.waitForTimeout(900);
-    /** How high a finger finds it, up and down from its middle. */
-    const high = (one: Locator) => one.evaluate((el) => {
+    /** How high a finger finds it, up and down from its middle, once nothing moves: a banner of another session's coming in lies over its edge for a few frames. */
+    const high = (one: Locator) => one.evaluate(async (el) => {
+      const moving = () => document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
+      while (moving().length) await Promise.allSettled(moving().map((a) => a.finished));
       const r = el.getBoundingClientRect();
       const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
       const mine = (at: number) => el.contains(document.elementFromPoint(x, at));
@@ -335,8 +337,42 @@ for (const asks of ['rows', 'questions'])
     });
     const title = await high(card.locator('a.card-title'));
     assert.ok(title >= 43, `the card's title: ${title}`);
-    await page.evaluate(() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0; });
+    // At the top of its page, where it stays: scrolled, the screen's edge would cut it.
+    const down = await page.evaluate(async () => {
+      for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0;
+      const inbox = document.querySelector('.page.mission-inbox')!;
+      const seen = new Set<number>();
+      for (let i = 0; i < 10; i++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.add(inbox.scrollTop);
+      }
+      return [...seen];
+    });
+    assert.deepEqual(down, [0], 'the page stays where it was put');
     const own = await high(page.locator('.title-pick'));
-    assert.ok(own >= 43, `the page's title: ${own}`);
+    assert.ok(own >= 43, `the page's title: ${own}, the page at ${await page.locator('.page.mission-inbox').evaluate((e) => e.scrollTop)}`);
+    await page.context().close();
+  });
+
+for (const width of [820, 1440])
+  test(`${width} wide: the bar over a scrolled Inbox covers a request's card from edge to edge`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-bar-${width}`;
+    const { page } = await asking(name);
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate(() => { location.hash = ''; });
+    const card = page.locator('.card-needs').first();
+    await card.waitFor({ timeout: 20_000 });
+    const [bar, box] = await card.evaluate((e) => {
+      const at = e.closest('.page')!;
+      const r = at.getBoundingClientRect();
+      const [own, before] = [getComputedStyle(at), getComputedStyle(at, '::before')];
+      const c = e.getBoundingClientRect();
+      const px = parseFloat;
+      return [
+        [r.left + px(own.paddingLeft) + px(before.marginLeft), r.left + at.clientWidth - px(own.paddingRight) - px(before.marginRight)],
+        [c.left, c.right],
+      ];
+    });
+    assert.ok(bar[0] <= box[0] && bar[1] >= box[1], `the bar ${bar.map(Math.round)}, the card ${box.map(Math.round)}`);
     await page.context().close();
   });

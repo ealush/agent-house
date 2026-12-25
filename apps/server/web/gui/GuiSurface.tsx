@@ -40,6 +40,7 @@ import { FilePreview } from '../FilePreview.tsx';
 import { HostFeaturesContext } from '../ModelPicker.tsx';
 import { HOST_FILES, SESSION_THERE } from '../machines.ts';
 import { useWorks } from '../useMachine.ts';
+import { useBriefly } from '../useBriefly.ts';
 import { readingId, toggleReading } from '../readAloud.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { reviewLabel, type ReviewRef } from '../reviewLinks.ts';
@@ -123,12 +124,7 @@ const ASK_SLACK = 48;
 /** Hover-only copy action below a message. The row is always laid out (see
  *  gui.css: visibility, not display), so appearing never shifts the feed. */
 function MsgCopy({ text, bare = false }: { text: string; bare?: boolean }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1200);
-    return () => clearTimeout(t);
-  }, [copied]);
+  const [copied, setCopied] = useBriefly<true>(1200);
   if (!text) return null;
   const button = (
       <button

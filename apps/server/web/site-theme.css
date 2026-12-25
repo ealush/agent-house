@@ -225,6 +225,14 @@ body,
   .list-row-title {
     font-size: var(--type-16);
   }
+  /* A note is its title: two lines of it, as a session's. */
+  .note-row .list-row-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .list-row-sub {
     flex: none;
     font-size: var(--type-14);
@@ -1038,6 +1046,8 @@ a.card-title::after {
   padding: 0;
   max-height: none;
   border: none;
+  border-radius: 0;
+  background: none;
 }
 .queue-dock .queue-text {
   white-space: pre-wrap;
@@ -1161,14 +1171,10 @@ a.card-title::after {
 
 .message-box .send-btn { animation: none; }
 .message-box .send-btn:active { opacity: 0.75; }
-/* Over the conversation, on the page's own ground: the words that scroll under it don't show through. */
 .mobile-composer-dock > .queue-tray {
-  margin: 0;
-  padding-inline: 16px;
-  background: var(--bg);
+  margin: 0 0 8px;
   max-height: min(38dvh, 320px);
   scroll-padding-block: 12px;
-  padding-bottom: 10px;
 }
 .queue-tray .queue-steer { justify-content: center; }
 

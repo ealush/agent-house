@@ -8,6 +8,7 @@ import { CodeBlock } from './gui/CodeBlock.tsx';
 import { folderOf, isMarkdownPath, linkedPathIn, mediaKind, type MediaKind } from './media.ts';
 import { Loading } from './states.tsx';
 import { calm, EASE_SHEET } from './motion.ts';
+import { PathName } from './PathName.tsx';
 
 // A file on the session's host, read where you are: an @mention's chip in the composer or
 // the feed opens it here, and so does a link to a file on the host. Text and images show, a
@@ -84,7 +85,7 @@ export function FilePreview({ fs, path: first, title, media, from, onClose }: { 
             Back
           </button>
         )}
-        <span className="file-preview-path mono" title={path}>{path}</span>
+        <span className="file-preview-path mono"><PathName path={path} /></span>
         {markdown && (
           <button type="button" className="btn ghost small" aria-pressed={source} onClick={() => setSource((s) => !s)}>
             {source ? 'Rendered' : 'Source'}

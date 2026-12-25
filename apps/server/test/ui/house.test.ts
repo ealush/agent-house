@@ -1261,6 +1261,12 @@ test('a session elsewhere, below what its ah can do: no subagents, no terminal i
   await now.locator('.app.narrow').waitFor();
   const sheet = () => now.getByRole('dialog', { name: 'Subagents' }).evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.bottom].map(Math.round).join(); });
   await until(async () => (await sheet()) === '0,390,844', 5000, 'edge to edge');
+  // There the pill is its mark and a number, so the title has the room; its name says the rest.
+  const pill = now.locator('.subagents-pill');
+  assert.equal((await pill.innerText()).replace(/\s+/g, ' ').trim(), '⑃ 1');
+  assert.equal(await pill.getAttribute('aria-label'), 'Subagents, 1 active');
+  const title = await now.locator('.session-head .name').evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  assert.ok(title[0] <= title[1], `its title is whole: ${title}`);
   await now.context().close();
 });
 

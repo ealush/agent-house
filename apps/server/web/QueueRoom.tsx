@@ -100,7 +100,7 @@ export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, chi
     </div>
   );
   return (
-    <div ref={ref} className={`queue-tray waiting ${folded ? 'folded' : ''}`} role="status">
+    <div ref={ref} className={`queue-tray waiting ${folded ? 'folded' : ''} ${queued > 1 ? 'grips' : ''}`} role="status">
       <span className="sr-only">{children ? '' : 'Loading the queue…'}</span>
       {queued > 0 && (
         <div className="queue-head" aria-hidden="true">
