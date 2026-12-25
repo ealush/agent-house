@@ -47,7 +47,11 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
 
   const [bySession, setBySession] = useState<UsageReport | null>(null);
   const [limits, setLimits] = useState<UsageLimits | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** The parts that couldn't be read, and why. The rest are shown all the same. */
+  const [failed, setFailed] = useState<{ parts: string[]; why: string } | null>(null);
+  const error = failed?.why ?? null;
+  /** The period on show. */
+  const shown = useRef<number | null>(null);
   const [asTable, setAsTable] = useState(false);
   // Nothing of the last machine's under another's name.
   useEffect(() => {
@@ -57,9 +61,25 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
   useEffect(() => {
     let live = true;
     const from = day(days - 1);
-    Promise.all([client.usage({ by: 'day', from }), client.usage({ by: 'model', from }), client.usage({ by: 'session', from }), client.usageLimits(), client.usage({ by: 'provider', from })])
-      .then(([d, m, s, l, p]) => live && (setByDay(d), setByModel(m), setBySession(s), setLimits(l), setByProvider(p), setError(null)))
-      .catch((e) => live && setError(errorText(e)));
+    void Promise.allSettled([client.usageLimits(), client.usage({ by: 'day', from }), client.usage({ by: 'model', from }), client.usage({ by: 'provider', from }), client.usage({ by: 'session', from })]).then((all) => {
+      if (!live) return;
+      const [l, d, m, p, s] = all;
+      // With nothing new, what was there stays, whole. Beside parts of another period it would be taken for theirs.
+      const keep = shown.current === days || all.every((x) => x.status === 'rejected');
+      if (!keep) shown.current = days;
+      const missed: { part: string; why: string }[] = [];
+      const take = <T,>(part: string, read: PromiseSettledResult<T>, set: (v: T | null) => void) => {
+        if (read.status === 'fulfilled') return set(read.value);
+        missed.push({ part, why: errorText(read.reason) });
+        if (!keep) set(null);
+      };
+      take('the limits', l, setLimits);
+      take('the days', d, setByDay);
+      take('the models', m, setByModel);
+      take('the providers', p, setByProvider);
+      take('the conversations', s, setBySession);
+      setFailed(missed.length ? { parts: missed.map((x) => x.part), why: missed[0].why } : null);
+    });
     return () => {
       live = false;
     };
@@ -119,7 +139,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
         </div>
       </PageHead>
       {/* A read that failed is said as one, never as no tokens at all. */}
-      {error && <ReadFailed what="Couldn't read the usage." error={error} stale={read} onRetry={() => setReads((n) => n + 1)} />}
+      {failed && <ReadFailed what={failed.parts.length === 5 ? "Couldn't read the usage." : `Couldn't read ${inWords(failed.parts)}.`} error={failed.why} stale={!!limits && !!byDay && !!byModel && !!byProvider && !!bySession} onRetry={() => setReads((n) => n + 1)} />}
 
       {/* First: what decides whether you can go on now. */}
       {!limits && !error && limitsRoom.height > 0 && (
@@ -167,7 +187,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
         </dl>
       )}
 
-      {(read || !error) && <section className="usage-section">
+      {(byDay || !error) && <section className="usage-section">
         <SectionLabel
           action={
             <button className="btn small ghost" onClick={() => setAsTable(!asTable)} aria-pressed={asTable}>
@@ -183,7 +203,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
       </section>}
 
       <div ref={restRoom.ref}>
-        {grouped && (byModel?.rows.length ?? 0) > 0 && (
+        {(byModel ?? byProvider) && ((byModel ?? byProvider)?.rows.length ?? 0) > 0 && (
           <section className="usage-section">
             <div className="usage-section-head">
               <h2 className="sr-only">Breakdown</h2>
@@ -207,7 +227,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {grouped.rows.map((r) => (
+                {grouped?.rows.map((r) => (
                   <tr key={r.key}>
                     <td className="usage-key" title={r.key}>{group === 'model' ? modelName(r.key) : r.key}</td>
                     <td data-label="In">{short(r.tokens.input + r.tokens.cacheWrite)}</td>
@@ -252,7 +272,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
         )}
         {!read && !error && restRoom.height > 0 && <p className="hint usage-basis" style={{ height: restRoom.height }} />}
       </div>
-      {(read || !error) && <div className="usage-foot">
+      {(read || byDay || !error) && <div className="usage-foot">
         <button className="btn small ghost" disabled={reading} onClick={() => void readAgain()}>
           {reading ? 'Reading…' : 'Read again'}
         </button>
@@ -262,6 +282,9 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
     </div>
   );
 }
+
+/** "the limits", "the limits and the days", "the limits, the days and the models". */
+const inWords = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /**
  * Export as a file to the device's share sheet (Files, Mail, AirDrop…), as the app's Share; a

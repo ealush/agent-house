@@ -14,6 +14,8 @@ import { age } from '../agents.ts';
 import { copyText } from '../selection.ts';
 import { toast } from '../toast.tsx';
 import { Icon } from '../icons.tsx';
+import { ReadFailed } from './ReadFailed.tsx';
+import { errorText } from '../errors.ts';
 
 const api = reviewApi();
 const SHORT: Record<string, string> = { unreviewed: 'To review', changes: 'To send', fixing: 'Agent fixing', rereview: 'Came back', approved: 'Reviewed', merged: 'Merged', closed: 'Closed', skipped: 'Skipped' };
@@ -48,6 +50,7 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
   const [commits, setCommits] = useState<Awaited<ReturnType<typeof api.sessionCommits>>['commits']>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reads, setReads] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -55,17 +58,17 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
       void api.sessionCommits(uid).then((c) => live && setCommits(c.commits), () => {});
       return api.sessionStack(uid).then(
         (d) => live && (setData(d), setError(null)),
-        (e) => live && setError(e.message),
+        (e) => live && setError(errorText(e)),
       );
     };
-    load();
+    void load();
     // PRs appear as the agent opens them.
     const stop = every(10_000, load);
     return () => {
       live = false;
       stop();
     };
-  }, [uid]);
+  }, [uid, reads]);
 
   const start = async () => {
     if (!data?.start) return;
@@ -93,12 +96,15 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
     }
   };
 
-  if (error) return <div className="panel-body"><p className="panel-msg">{error}</p></div>;
+  // One look that failed (there's one every ten seconds) leaves what the last one found.
+  const failed = error && <ReadFailed what="Couldn't look for this session's branches." error={error} stale={!!data} onRetry={() => setReads((n) => n + 1)} />;
+  if (!data && failed) return <div className="panel-body">{failed}</div>;
   if (!data) return <div className="panel-body"><p className="panel-msg">Looking…</p></div>;
-  if (!data.repo) return <div className="panel-body"><p className="panel-msg">Not a GitHub repository, or gh isn't signed in here.</p></div>;
+  if (!data.repo) return <div className="panel-body">{failed}<p className="panel-msg">Not a GitHub repository, or gh isn't signed in here.</p></div>;
   if (!data.branches.length && !commits.length)
     return (
       <div className="panel-body">
+        {failed}
         <p className="panel-msg">No stacked branches yet.</p>
       </div>
     );
@@ -106,6 +112,7 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
   const prs = data.branches.filter((b) => b.pr).length;
   return (
     <div className="panel-body session-stack">
+      {failed}
       <header className="ss-head">
         <span className="section-label first">Stack</span>
         <span className="hint">

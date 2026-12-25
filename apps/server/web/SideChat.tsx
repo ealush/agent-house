@@ -5,6 +5,8 @@ import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
 import { webHref } from './webHref.ts';
 import { SubscriptionPicker } from './SubscriptionPicker.tsx';
+import { ReadFailed } from './review/ReadFailed.tsx';
+import { errorText } from './errors.ts';
 
 // Side chat: talk about the session's change without polluting the agent's
 // context. The server answers with the working diff, branch and PR attached.
@@ -41,6 +43,14 @@ function Thinking({ since }: { since: number }) {
 export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSent: (r: SendResult) => void }) {
   const [messages, setMessages] = useState<Row[]>([]);
   const [subs, setSubs] = useState<Subscription[] | null>(null);
+  /** Why the subscriptions couldn't be read: that's not having none. */
+  const [subsError, setSubsError] = useState<string | null>(null);
+  const readSubs = () => {
+    client.subscriptions().then(
+      (s) => (setSubs(s), setSubsError(null)),
+      (e) => setSubsError(errorText(e)),
+    );
+  };
   const [subId, setSubId] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +94,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
         setSubId(r.subscriptionId ?? undefined);
       })
       .catch((e) => setError(e.message));
-    client.subscriptions().then(setSubs).catch(() => setSubs([]));
+    readSubs();
   }, [w.uid, w.key, client]);
 
   // Keep new arrivals readable from their top: at the bottom (or first load)
@@ -243,6 +253,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
           No chat subscription yet. <a href="#settings/subscriptions">Add one under Settings → Subscriptions</a>.
         </p>
       )}
+      {subsError && <ReadFailed what="Couldn't read the chat subscriptions." error={subsError} stale={subs !== null} onRetry={readSubs} />}
       {error && <p className="panel-msg">{error}</p>}
 
       <div

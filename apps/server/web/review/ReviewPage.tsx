@@ -24,6 +24,7 @@ import { planStackMerge, type Method } from './stackMerge.ts';
 import { ReadFailed, failed } from './ReadFailed.tsx';
 import './review.css';
 import { toast } from '../toast.tsx';
+import { errorText } from '../errors.ts';
 
 const api = reviewApi();
 const STATUS_WORDS: Record<string, string> = { busy: 'working', waiting: 'needs you', attention: 'done', idle: 'idle' };
@@ -63,21 +64,44 @@ function ownerWhy(s: OwnerSuggestion, owner = true): string {
   return s.origin && owner ? 'the review was opened from it' : !s.live ? 'ended' : s.reason === 'branch' ? `on ${s.branch}` : 'in this repository';
 }
 
+/** The sessions a stack's fixes could go to, and what a menu says while there's none to pick: looking, none, or that they couldn't be read. */
+function useOwners(stackId: string, key?: string) {
+  const [opts, setOpts] = useState<OwnerSuggestion[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    api.owners(stackId).then(
+      (found) => live && setOpts(found),
+      (e) => live && setError(errorText(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [stackId, key, reads]);
+  const none = opts?.length ? null : error ? (
+    <>
+      <p className="hint pad" role="alert">Couldn't look for agents: {error}</p>
+      <button role="menuitem" onClick={() => setReads((n) => n + 1)}>Try again</button>
+    </>
+  ) : (
+    <p className="hint pad">{opts ? 'No agent works in this repository.' : 'Looking…'}</p>
+  );
+  return { opts, none };
+}
+
 /**
  * Who the stack's findings go to, chosen from the stack's menu as well as its card: on a layer
  * there's no card, and a review opened from a session that can't fix anything (one in plan
  * mode, say) had no way there to send its fixes elsewhere.
  */
 function OwnerItems({ stack, close, onStack }: { stack: Stack; close: () => void; onStack: (s: Stack) => void }) {
-  const [opts, setOpts] = useState<OwnerSuggestion[] | null>(null);
-  useEffect(() => {
-    api.owners(stack.id).then(setOpts, () => setOpts([]));
-  }, [stack.id]);
+  const { opts, none } = useOwners(stack.id);
   return (
     <div role="group" aria-label="Fixes go to">
       <p className="hint pad">Fixes go to</p>
-      {opts === null && <p className="hint pad">Looking…</p>}
-      {opts?.length === 0 && <p className="hint pad">No agent works in this repository.</p>}
+      {none}
       {opts?.map((s) => (
         <button
           key={s.uid}
@@ -104,10 +128,7 @@ function OwnerItems({ stack, close, onStack }: { stack: Stack; close: () => void
 }
 
 function SessionRow({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 'origin'; stack: Stack; onStack: (s: Stack) => void; onOpenSession: (uid: string) => void }) {
-  const [opts, setOpts] = useState<OwnerSuggestion[] | null>(null);
-  useEffect(() => {
-    api.owners(stack.id).then(setOpts, () => setOpts([]));
-  }, [stack.id, stack.origin?.key]);
+  const { opts, none } = useOwners(stack.id, stack.origin?.key);
   const o = kind === 'owner' ? stack.owner : stack.origin;
   const agent = o && look(o.agent).name;
   const sub = o
@@ -125,8 +146,7 @@ function SessionRow({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | '
         <Popover label="Change…" className="btn small" align="right" up={false} menu={kind === 'owner' ? 'Change the owner' : 'Change where it came from'}>
           {(close) => (
             <div className="review-menu">
-              {opts === null && <p className="hint pad">Looking…</p>}
-              {opts?.length === 0 && <p className="hint pad">No agent works in this repository.</p>}
+              {none}
               {opts?.map((s) => (
                 <button
                   key={s.uid}
