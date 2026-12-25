@@ -13,13 +13,17 @@ decides from App Store Connect's own state:
    workflow commits it. TestFlight builds then carry the next patch, so
    they never bounce off a closed train.
 2. If another version is in review, the run skips. Apple reviews one
-   version at a time.
+   version at a time. A rejected version stops the automation with a
+   failing run: rejection recovery is a human decision.
 3. If the last submission was under three days ago, the run skips.
-4. Otherwise it submits the latest processed TestFlight build carrying
-   the repo version that Xcode Cloud produced from main (a branch build
-   with the same version never ships), with automatic release on
-   approval and no phased release, then bumps the patch version in the
-   repo in the same run.
+4. Otherwise it submits the latest processed, App-Store-eligible iOS
+   build carrying the repo version from a successful Xcode Cloud run
+   on `refs/heads/main` (branch, tag, PR, macOS and internal-only
+   builds never ship), with automatic release on approval and no
+   phased release, then bumps the patch version in the repo in the
+   same run. A run killed mid-submission leaves an unsubmitted draft;
+   the next run resumes that exact draft instead of bumping past it,
+   and the bump only happens after Apple confirms the submission.
 
 What's New comes from commit titles since the last submission, stripped
 of PR numbers and forced to plain ASCII (Apple rejects anything else).
@@ -51,8 +55,10 @@ submitted. Apple's rejection mail is the signal.
    `ASC_KEY_P8` is base64-encoded because `mac-release.yml` already
    stores it that way; the release script accepts either form.
 3. Run the workflow once by hand (Actions, app-store-release, Run
-   workflow) with dry run on, read the decision it prints, then run it
-   for real. After that the schedule takes over.
+   workflow) with dry run on and read the decision it prints.
+4. Enable it: set the repository variable `AH_AUTO_RELEASE` to `1`
+   (Settings, Secrets and variables, Actions, Variables). Until then
+   scheduled runs skip, so merging arms nothing.
 
 Until the secrets exist, scheduled runs skip with a notice.
 
@@ -62,9 +68,8 @@ Until the secrets exist, scheduled runs skip with a notice.
   --dry-run` locally with the three environment variables set. Read only.
 - Submit now: workflow input `force`, or `--force`. Skips the three day
   interval, never an in-review version.
-- Pause: disable the workflow in the Actions tab, or set the repository
-  variable `AH_AUTO_RELEASE` to `0` (Settings, Secrets and variables,
-  Actions, Variables).
+- Pause: set the repository variable `AH_AUTO_RELEASE` to anything
+  other than `1`, or disable the workflow in the Actions tab.
 - Cadence: `AH_RELEASE_INTERVAL_DAYS` in the workflow environment.
 
 If the bump commit cannot push to main directly (branch protection), the
