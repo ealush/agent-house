@@ -1528,6 +1528,51 @@ test('the queue is a card over the message box, its messages on one edge: a phon
   }
 });
 
+test('phone and iPad: the conversation ends over the queue, with none of it between the queue and the message box or at their corners', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Under the queue');
+  await say(uid, 'SLOW 60000');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  for (const text of ['Then the tests', 'Then the docs']) await say(uid, text);
+  await until(async () => (await windowOf(uid))?.queued === 2, 10_000, 'two waiting');
+  const pad = { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } };
+  for (const [name, options, theme] of [['phone', phone, 'light'], ['phone', phone, 'dark'], ['iPad', pad, 'light'], ['iPad', pad, 'dark']] as const) {
+    const { ctx, page, errors } = await open(options, uid, theme);
+    const tray = page.locator('.queue-tray:not(.waiting)');
+    await until(async () => (await tray.locator('.queue-row').count()) === 2, 10_000, `${name}: its rows`);
+    const column = (await page.locator('.gui-feed').boundingBox())!;
+    const [ground] = await readPixels(page, [{ x: column.x - 4, y: 500 }]);
+    // Where the conversation is, told by its colour: down behind both and past their sides, as when a wide line of it has scrolled there.
+    await page.addStyleTag({ content: '.gui-feed { background: rgb(255 0 0) !important; box-shadow: -12px 0 rgb(255 0 0), 12px 0 rgb(255 0 0); padding-bottom: 80vh !important; }' });
+    // Read back a little; a page still going to the end as it opens would take it there again.
+    await until(async () => {
+      await page.locator('.gui-scroll').evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 0.4 * innerHeight; });
+      await page.waitForTimeout(200);
+      return page.locator('.gui-latest').isVisible();
+    }, 10_000, `${name}: read back`);
+    for (const folded of [false, true]) {
+      if (folded) await tray.locator('[aria-expanded="true"]').first().tap();
+      await until(async () => (await tray.evaluate((el) => el.classList.contains('folded'))) === folded, 5_000, `${name}: folded ${folded}`);
+      await page.waitForTimeout(400);
+      if (shots) await page.screenshot({ path: join(shots, `${name}-${theme}-under-queue${folded ? '-folded' : ''}.png`) });
+      const [card, box] = [(await tray.boundingBox())!, (await page.getByRole('form', { name: 'Message composer' }).boundingBox())!];
+      const [end, right, middle] = [card.y + card.height, card.x + card.width, card.x + card.width / 2];
+      assert.ok(await page.locator('.gui-feed').evaluate((el, y) => el.getBoundingClientRect().bottom > y, box.y + box.height), `${name}: it is behind them`);
+      const [left, wide, over, ...places] = await readPixels(page, [
+        { x: card.x + 1, y: card.y - 130 }, { x: right - 2, y: card.y - 130 }, { x: middle, y: card.y - 4 },
+        // Between them, at the card's corners and at the box's upper ones.
+        { x: middle, y: (end + box.y) / 2 }, { x: card.x + 1, y: card.y + 1 }, { x: right - 2, y: card.y + 1 },
+        { x: card.x + 1, y: end - 2 }, { x: right - 2, y: end - 2 }, { x: box.x + 1, y: box.y + 1 }, { x: box.x + box.width - 2, y: box.y + 1 },
+      ]);
+      const where = `${name} ${theme}${folded ? ' folded' : ''}`;
+      for (const conversation of [left, wide]) assert.deepEqual(conversation.slice(0, 3), [255, 0, 0], `${where}: the conversation, over its corners`);
+      assert.deepEqual(over, ground, `${where}: faded out before the queue`);
+      places.forEach((place, i) => assert.deepEqual(place, ground, `${where}: place ${i}, the page's ground`));
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('iPad: beside an open panel a queued message has the column’s width for two lines of its words, its buttons under them', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Panel');
   await say(uid, 'SLOW 60000');
