@@ -125,6 +125,8 @@ final class HubStore {
     private(set) var reviewBranches: [ReviewStateDTO.Branch]?
     private(set) var supportsReviewLinks = false
     private(set) var supportsKnownPulls = false
+    /// The host can alert through a relay; whether it has one it says itself (`RelayStatus.configured`).
+    private(set) var supportsPushRelay = false
 
     func sessionChipLabels(forHost host: String?) -> [String: String] {
         sessionLabelsByHost[host ?? ""] ?? [:]
@@ -160,6 +162,8 @@ final class HubStore {
         if links != supportsReviewLinks { supportsReviewLinks = links }
         let pulls = hub.state?.supports("reviewKnownPulls") == true
         if pulls != supportsKnownPulls { supportsKnownPulls = pulls }
+        let relay = hub.state?.supports("pushRelay") == true
+        if relay != supportsPushRelay { supportsPushRelay = relay }
     }
 
     @ObservationIgnored private var stateCache: StateCache?
