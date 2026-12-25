@@ -107,6 +107,17 @@ private struct TabTitleWord: ViewModifier {
     }
 }
 
+/// Words beside their icon at every text size. In a list the system's own runs them round the icon at
+/// the largest sizes, and cuts the first line off where the label isn't as wide as the row.
+struct BesideLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            configuration.icon
+            configuration.title.multilineTextAlignment(.leading)
+        }
+    }
+}
+
 /// A list section's heading: small, semibold and quiet, with a count.
 struct AhSectionHeader: View {
     let title: String

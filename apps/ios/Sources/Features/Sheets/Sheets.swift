@@ -1134,6 +1134,35 @@ struct BranchSheet: View {
 
 // MARK: Worktrees
 
+/// What a worktree has that isn't safe yet, and the sessions in it: in one line where they fit, or in more.
+struct WorktreeMarks: View {
+    let tree: WorktreeInfo
+    let open: (String) -> Void
+    @Environment(\.theme.inRow) private var theme
+
+    var body: some View {
+        // On the Mac they stand at the row's end, in one line.
+        let layout = MacCheck.on ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(FlowLayout())
+        layout {
+            if tree.dirty > 0 { StatusTag(text: "\(tree.dirty) uncommitted", color: theme.limited) }
+            if tree.ahead > 0 { StatusTag(text: "\(tree.ahead) unpushed", color: theme.limited) }
+            if tree.orphan { StatusTag(text: "orphaned", color: theme.faint) }
+            ForEach(tree.live, id: \.id) { live in
+                Button { open(live.id) } label: {
+                    if MacCheck.on {
+                        Text(live.name).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
+                    } else {
+                        Label(live.name, systemImage: "arrow.up.right.square").labelStyle(BesideLabel())
+                            .font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.run)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help("Open \(live.name)")
+            }
+        }
+    }
+}
+
 struct WorktreesView: View {
     @State var model: WorktreesModel
     let scene: SceneModel
@@ -1285,24 +1314,7 @@ struct WorktreesView: View {
         if MacCheck.on { AhSectionHeader(title: title) } else { Text(title) }
     }
 
-    private func marks(_ tree: WorktreeInfo) -> some View {
-        HStack(spacing: MacCheck.on ? 12 : 6) {
-            if tree.dirty > 0 { StatusTag(text: "\(tree.dirty) uncommitted", color: theme.limited) }
-            if tree.ahead > 0 { StatusTag(text: "\(tree.ahead) unpushed", color: theme.limited) }
-            if tree.orphan { StatusTag(text: "orphaned", color: theme.faint) }
-            ForEach(tree.live, id: \.id) { live in
-                Button { open(live.id) } label: {
-                    if MacCheck.on {
-                        Text(live.name).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
-                    } else {
-                        Label(live.name, systemImage: "arrow.up.right.square").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.run)
-                    }
-                }
-                .buttonStyle(.borderless)
-                .help("Open \(live.name)")
-            }
-        }
-    }
+    private func marks(_ tree: WorktreeInfo) -> some View { WorktreeMarks(tree: tree) { open($0) } }
 
     private var cleanupBar: some View {
         HStack {

@@ -41,6 +41,36 @@ struct PanelList: ViewModifier {
 
 // MARK: Diff
 
+/// The branch and what changed on it. A count is never broken over two lines; at the largest text the
+/// two stand under the branch.
+struct DiffHead: View {
+    let branch: String
+    let add: Int
+    let del: Int
+    @Environment(\.theme.inRow) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        layout {
+            #if targetEnvironment(macCatalyst)
+            Text(branch).foregroundStyle(theme.text2).lineLimit(1).truncationMode(.middle)
+            #else
+            Label(branch, systemImage: "arrow.triangle.branch").labelStyle(BesideLabel())
+            #endif
+            if !stacked { Spacer() }
+            FlowLayout(spacing: 8) {
+                Text("+\(add)").foregroundStyle(theme.done).lineLimit(1)
+                Text("−\(del)").foregroundStyle(theme.danger).lineLimit(1)
+            }
+            // Beside a long branch, it's the branch that gives way.
+            .fixedSize(horizontal: !stacked, vertical: false)
+        }
+        .font(.ah(.callout).monospacedDigit())
+    }
+}
+
 private struct DiffPanel: View {
     @State var model: DiffModel
     let session: SessionModel
@@ -67,17 +97,7 @@ private struct DiffPanel: View {
                         .listRowSeparator(.hidden)
                 } else if let changes = model.changes {
                     Section {
-                        HStack {
-                            #if targetEnvironment(macCatalyst)
-                            Text(changes.branch).foregroundStyle(theme.text2).lineLimit(1).truncationMode(.middle)
-                            #else
-                            Label(changes.branch, systemImage: "arrow.triangle.branch")
-                            #endif
-                            Spacer()
-                            Text("+\(model.totals.add)").foregroundStyle(theme.done)
-                            Text("−\(model.totals.del)").foregroundStyle(theme.danger)
-                        }
-                        .font(.ah(.callout).monospacedDigit())
+                        DiffHead(branch: changes.branch, add: model.totals.add, del: model.totals.del)
                         if changes.truncated { Text("The diff is long; showing the start.").font(.ah(.caption)).foregroundStyle(theme.limited) }
                         if commentable {
                             Text(scene.hardwareKeyboard ? "↑↓ walk the lines; Return comments for the agent." : "Tap a line to comment for the agent.").font(.ah(.caption)).foregroundStyle(theme.muted)
