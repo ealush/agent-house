@@ -1579,7 +1579,9 @@ struct LayerView: View {
                     }
                 }
             } else {
+                // Gone at once: fading, it stood where it was while the text over it came in and moved the page on.
                 Button("Brief Me on This Layer", systemImage: "text.bubble") { Task { await model.brief() } }.buttonStyle(.bordered)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
             if !hostContext || model.context.entry(stack: model.stack?.id ?? "", pr: layer.pr)?.value?.github == nil, let description = model.description, !description.body.isEmpty {
                 DisclosureGroup("The PR’s description") {
