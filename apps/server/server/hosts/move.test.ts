@@ -235,7 +235,7 @@ function making() {
     self: () => 'hub', end, record: () => rec, queued: () => 0, told: [], folder: async () => null, freshId: () => 'm', written: async () => {}, leaving: () => [rec],
     window: async () => (rec.lifecycle === 'live' ? { uid: 's', status: 'idle', queued: 0 } : undefined),
     stop: async () => void (rec.lifecycle = 'ended'),
-    resume: async () => ((rec.lifecycle = 'live'), { id: '@1' }),
+    resume: async () => (at('resume'), (rec.lifecycle = 'live'), { id: '@1' }),
     place: async (_u: string, hostId: string, cwd: string, _m: unknown, meta: Record<string, unknown>) => void Object.assign(rec, { hostId, cwd, meta }),
     setMeta: (_u: string, k: string, v: unknown) => void (v === undefined ? delete rec.meta[k] : (rec.meta[k] = v)),
   } as unknown as MoveDeps);
@@ -273,4 +273,40 @@ test('a folder that stays, for what somebody put in it, is said in the answer', 
   w.down.add('receive');
   await assert.rejects(w.go(), { code: 'host_lost', message: /It runs where it was\. On mac, \/made stays: it may hold somebody's work\./ });
   assert.equal(w.rec.meta['ah.moving'], undefined, 'and it isn’t asked for again');
+});
+
+test('one that was stopped for a move that was cut off is started again where it was, once', async () => {
+  // This ah was stopped after it had ended it: that's what's written down.
+  const w = making();
+  Object.assign(w.rec, { lifecycle: 'ended', meta: { 'ah.halted': true, 'ah.moving': [{ hostId: 'mac', id: 'm1' }] } });
+  await w.moves.settle('mac');
+  assert.equal(w.rec.lifecycle, 'ended', 'the machine it was going to is back: that’s not where it runs');
+  await w.moves.settle('hub');
+  assert.deepEqual([w.rec.lifecycle, w.rec.meta['ah.halted']], ['live', undefined]);
+  w.rec.lifecycle = 'ended';
+  await w.moves.settle('hub');
+  assert.equal(w.rec.lifecycle, 'ended', 'ended by its person since: it stays ended');
+
+  // Its own machine went away in the middle of it: started when that's back.
+  const x = making();
+  x.down.add('receive').add('resume');
+  await assert.rejects(x.go(), { message: /couldn't be started again yet: mac stopped answering/ });
+  assert.deepEqual([x.rec.lifecycle, x.rec.meta['ah.halted']], ['ended', true]);
+  x.down.clear();
+  await x.moves.settle('hub');
+  assert.deepEqual([x.rec.lifecycle, x.rec.meta['ah.halted']], ['live', undefined]);
+
+  // Moved, and moved while it had ended: nothing of it is left to start.
+  const y = making();
+  await y.go();
+  assert.equal(y.rec.meta['ah.halted'], undefined);
+});
+
+test('while it’s being started again it can’t be moved as one that had ended', async () => {
+  const w = making();
+  Object.assign(w.rec, { lifecycle: 'ended', meta: { 'ah.halted': true } });
+  const settling = w.moves.settle('hub');
+  await assert.rejects(w.go(), { code: 'session_moving' });
+  await settling;
+  assert.equal((await w.go()).hostId, 'mac');
 });

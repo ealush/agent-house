@@ -258,7 +258,7 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
   }
 });
 
-test('ah here is killed once its work is packed: nothing packed is left when it’s back', { timeout: 200_000 }, async () => {
+test('ah here is killed once its work is packed: it runs again when it’s back, and nothing packed is left', { timeout: 200_000 }, async () => {
   const b = await bed();
   const { h, s } = b;
   try {
@@ -272,8 +272,8 @@ test('ah here is killed once its work is packed: nothing packed is left when it�
     assert.equal(readdirSync(out).length, 1, 'packed, and not sent off');
     await h.restartHub();
     await until(async () => (await http(h.hub, 'GET', '/api/state')).json().executionHosts.find((x: any) => x.id === h.farId)?.online, 25_000, 'the other one is back');
-    await until(() => !readdirSync(out).length, 20_000, 'what was packed is gone');
-    assert.equal(b.source(), before);
+    // Stopped for the move, and nobody was left to start it again but this.
+    await asBefore(b, before, 'killed here');
     assert.ok(!existsSync(join(b.kept[0], 'kept')), 'it hasn’t moved: nothing to keep');
   } finally {
     await h.close();

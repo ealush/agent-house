@@ -47,6 +47,9 @@ export type End = {
   leave: (uid: string, harness: string, harnessId: string, copy: string | null) => Promise<void>;
 };
 
+/** It was running, and was stopped for a move that isn't over: what's written of it meanwhile. */
+export const HALTED = 'ah.halted';
+
 export type MoveDeps = {
   self: () => string;
   /** `to`: it's asked to take a session, which one that's draining doesn't. */
@@ -63,7 +66,7 @@ export type MoveDeps = {
    * Writes down that it runs on `hostId` now, in `cwd`, and `meta` in the same write: which copies
    * are still to be put away, and the folder it was in on each host. Resolves once it's in the database; rejects with nothing changed.
    */
-  place: (uid: string, hostId: string, cwd: string, m: Manifest, meta: { 'ah.leaving': Left[]; 'ah.moving': Arriving[] | undefined; 'ah.movedIn': string; 'ah.was': Record<string, string> }) => Promise<void>;
+  place: (uid: string, hostId: string, cwd: string, m: Manifest, meta: { 'ah.leaving': Left[]; 'ah.moving': Arriving[] | undefined; 'ah.halted': undefined; 'ah.movedIn': string; 'ah.was': Record<string, string> }) => Promise<void>;
   /** What's told once it has moved (the list, the pages reading it): each on its own, and none of them can undo the move. */
   told: Array<(uid: string) => unknown>;
   /** Where the project at `cwd` on host `from` was last on another, when that one can't tell by itself. */
@@ -283,7 +286,12 @@ export class Moves {
       let cwd: string;
       let sent: string | null = null;
       try {
-        if (w) await this.stopped(uid);
+        if (w) {
+          // Written down before it's stopped: an ah stopped from here on starts it again when it's back.
+          this.d.setMeta(uid, HALTED, true);
+          await this.d.written(uid);
+          await this.stopped(uid);
+        }
         // Read again: it has said its last word where it was.
         const now = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false, false, !!made, made ? bring : undefined);
         const { from, to, m } = now;
@@ -305,7 +313,7 @@ export class Moves {
         // to be put away is written with it.
         const was = { hostId: rec.hostId ?? this.d.self(), harness: plan.m.session.harness, harnessId: plan.m.session.harnessId, copy: this.copy(uid) };
         const arriving = this.arriving(uid).filter((a) => a.hostId !== hostId);
-        await this.d.place(uid, hostId, cwd, m, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId && l.hostId !== hostId), was], 'ah.moving': arriving.length ? arriving : undefined, 'ah.movedIn': m.id, 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
+        await this.d.place(uid, hostId, cwd, m, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId && l.hostId !== hostId), was], 'ah.moving': arriving.length ? arriving : undefined, [HALTED]: undefined, 'ah.movedIn': m.id, 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
       } catch (err) {
         if (bring) await this.drop(uid);
         if (sent) await this.takeBack(uid, { hostId, id: sent });
@@ -330,11 +338,15 @@ export class Moves {
         (err) => ({ uid, hostId, cwd, resumed: false, problem: `It moved, and didn't start there: ${(err as Error).message}. Resume it from its menu.` }),
       );
     } finally {
-      this.active.delete(uid);
-      const back = this.later.get(uid);
-      this.later.delete(uid);
-      for (const host of back ?? []) void this.tidy(uid, host);
+      this.release(uid);
     }
+  }
+
+  private release(uid: string): void {
+    this.active.delete(uid);
+    const back = this.later.get(uid);
+    this.later.delete(uid);
+    for (const host of back ?? []) void this.tidy(uid, host);
   }
 
   private async stopped(uid: string): Promise<void> {
@@ -347,7 +359,15 @@ export class Moves {
   }
 
   private async backWhereItWas(uid: string): Promise<string> {
-    return this.d.resume(uid).then(() => ' It runs where it was.', (err) => ` It may have stopped where it was, and couldn't be started again: ${(err as Error).message}`);
+    return this.d.resume(uid).then(
+      () => (this.d.setMeta(uid, HALTED, undefined), ' It runs where it was.'),
+      (err) => {
+        // Its machine doesn't answer: it's started once that's back. Anything else is said, and not tried again.
+        const lost = [503, 504].includes((err as HostError).status);
+        if (!lost) this.d.setMeta(uid, HALTED, undefined);
+        return ` It may have stopped where it was, and couldn't be started again${lost ? ' yet' : ''}: ${(err as Error).message}`;
+      },
+    );
   }
 
   /** Which copy it runs from now: the move that brought it, or null for the one it began as. */
@@ -408,8 +428,17 @@ export class Moves {
   /** A host is back: the copies of what moved off it while it couldn't be told, and of moves there that never finished. */
   async settle(hostId: string): Promise<void> {
     for (const r of this.d.leaving()) {
-      // A move of it from there was cut off with this ah, before it was the other machine's: what was packed for it goes.
-      if (this.arriving(r.id).length && !this.active.has(r.id) && this.already(r.id, hostId)) await this.drop(r.id);
+      // A move of it from there was cut off before it was the other machine's: it runs there again.
+      if ((r.meta[HALTED] || this.arriving(r.id).length) && !this.active.has(r.id) && this.already(r.id, hostId)) {
+        // Held meanwhile: a move that started now would take it for one that had ended.
+        this.active.add(r.id);
+        try {
+          await this.drop(r.id);
+          if (r.meta[HALTED]) console.log(`${r.id}: its move was cut off.${await this.backWhereItWas(r.id)}`);
+        } finally {
+          this.release(r.id);
+        }
+      }
       if (!this.left(r.id).some((l) => l.hostId === hostId) && !this.arriving(r.id).some((a) => a.hostId === hostId)) continue;
       if (this.active.has(r.id)) this.later.set(r.id, (this.later.get(r.id) ?? new Set()).add(hostId));
       else await this.tidy(r.id, hostId);

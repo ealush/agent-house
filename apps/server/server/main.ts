@@ -90,7 +90,7 @@ import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
 import { Places } from './hosts/places.ts';
 import type { Past } from './hosts/protocol.ts';
-import { Moves, mustRest, type End } from './hosts/move.ts';
+import { HALTED, Moves, mustRest, type End } from './hosts/move.ts';
 import { farEnd, localEnd } from './hosts/moveEnds.ts';
 import { decision } from './hosts/decision.ts';
 import { Elsewhere } from './hosts/elsewhere.ts';
@@ -1046,7 +1046,7 @@ const moves = new Moves({
   folder: async (cwd, from, hostId) => (await places.of(shortPath(expandHome(cwd)), from, (id) => id === hostId)).folders[hostId] ?? null,
   setMeta: (uid, k, v) => core.registry.setMeta(uid, k, v),
   written: (uid) => core.registry.written(uid),
-  leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving'] || !!r.meta['ah.moving']),
+  leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving'] || !!r.meta['ah.moving'] || !!r.meta[HALTED]),
   freshId: () => `mg-${randomBytes(4).toString('hex')}`,
 });
 core.moving = (uid) => moves.moving(uid);
