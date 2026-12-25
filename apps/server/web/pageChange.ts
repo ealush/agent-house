@@ -112,6 +112,11 @@ function click(e: MouseEvent) {
   e.preventDefault();
 }
 
+/** What the press going on now is for, on `target` as the browser has it: null when it's nobody's. For a click ah makes itself (edges.ts). */
+export function aimedAt(target: Element): Element | null {
+  return !given ? target : given.to === 'nobody' ? null : given.to;
+}
+
 const drop = () => void (given = null);
 function up(e: PointerEvent) {
   const mine = given;

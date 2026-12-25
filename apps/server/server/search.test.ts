@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { appendFile, mkdir, mkdtemp, rename, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Prisma } from '../generated/prisma/client.ts';
 import { ensureMigrated, getDb } from './db.ts';
 import { SearchIndexer, buildFtsMatch, combineResponses, entryText, tokenizeQuery, type SearchHit, type TranscriptSource } from './search.ts';
 
@@ -442,8 +443,8 @@ function failingAt(db: Awaited<ReturnType<typeof freshDb>>['db'], nth: number) {
       const real = Reflect.get(target, name);
       if (typeof real !== 'function') return real;
       if (name !== '$executeRaw') return real.bind(target);
-      return (strings: TemplateStringsArray, ...values: unknown[]) => {
-        if (/transcript_fts/.test(strings[0]!) && ++n >= nth) throw new Error('ah stopped here');
+      return (strings: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+        if (/transcript_fts/.test('sql' in strings ? strings.sql : strings[0]!) && ++n >= nth) throw new Error('ah stopped here');
         return (real as Function).call(target, strings, ...values);
       };
     },
@@ -620,17 +621,131 @@ test('search answers while the index is looked through after a start', async () 
       if (typeof real !== 'function') return real;
       if (name !== '$queryRaw') return real.bind(target);
       return (q: TemplateStringsArray, ...values: unknown[]) => {
-        if (/MIN\(rowid\)/.test(q.join('')) && ++looking === 2) during = ix.search({ q: 'walnut' }).then((r) => ({ ...r, pieces: looking }));
+        const ask = () => (real as Function).call(target, q, ...values);
+        if (!/MIN\(rowid\)/.test(q.join(''))) return ask();
+        looking++;
+        if (looking === 2) during = ix.search({ q: 'walnut' });
+        if (looking !== 3) return ask();
+        // The look goes no further until the search has answered: one that waited for the look would never.
+        const late = new Promise<never>((_, no) => setTimeout(() => no(new Error('the search waited for the look')), 20_000).unref());
+        return Promise.race([during!, late]).then(ask);
+      };
+    },
+  });
+  let during: Promise<{ total: number }> | undefined;
+  const ix = new SearchIndexer(seen, async () => sources);
+  await ix.refresh();
+  assert.ok(looking > 3, `looked in ${looking} pieces`);
+  assert.equal((await during!).total, 1, 'what was there before the start');
+  assert.equal((await ix.search({ q: 'walnut' })).total, 2);
+});
+
+test('excerpts are cut for the results that are shown, not for every match, and one whose row is gone is left out', async () => {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-shown-'));
+  const sources: TranscriptSource[] = [];
+  for (let i = 0; i < 12; i++) {
+    const file = await writeTranscript(dir, `c${i}.jsonl`, Array.from({ length: 10 }, (_, k) => userLine(`walnut ${k} of ${i}`, `2026-10-01T10:${10 + i}:00Z`)));
+    sources.push({ file, harness: 'claude', adapter: 'claude', harnessId: `c${i}`, ref: `claude:c${i}`, uid: null, title: `C${i}`, cwd: '/x' });
+  }
+  const asked: string[] = [];
+  let gone: string | null = null;
+  const seen = new Proxy(db, {
+    get(target, name) {
+      const real = Reflect.get(target, name);
+      if (typeof real !== 'function') return real;
+      if (name !== '$queryRaw') return real.bind(target);
+      return async (q: TemplateStringsArray, ...values: unknown[]) => {
+        const text = q.join('?');
+        asked.push(text);
+        if (gone && /snippet\(/.test(text)) {
+          await target.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${gone}`;
+          gone = null;
+        }
         return (real as Function).call(target, q, ...values);
       };
     },
   });
-  let during: Promise<{ total: number; pieces: number }> | undefined;
   const ix = new SearchIndexer(seen, async () => sources);
   await ix.refresh();
-  assert.ok(looking > 3, `looked in ${looking} pieces`);
-  const got = await during!;
-  assert.equal(got.total, 1, 'what was there before the start');
-  assert.ok(got.pieces < looking, 'answered before the look was over');
-  assert.equal((await ix.search({ q: 'walnut' })).total, 2);
+  asked.length = 0;
+  const page = await ix.search({ q: 'walnut', limit: 4 });
+  assert.deepEqual([page.total, page.results.length], [12, 4]);
+  for (const r of page.results) {
+    assert.equal(r.matches, 10);
+    assert.equal(r.excerpts.length, 3);
+    for (const e of r.excerpts) assert.equal(e.snippet, `\u0001walnut\u0002 ${e.seq! - 1} of ${r.title.slice(1)}`);
+  }
+  const cutting = asked.filter((q) => /snippet\(/.test(q));
+  assert.equal(cutting.length, 12, 'three for each of the four shown');
+  assert.ok(cutting.every((q) => /rowid = /.test(q)), 'each for one row');
+
+  gone = page.results[2]!.ref;
+  const less = await ix.search({ q: 'walnut', limit: 4 });
+  assert.equal(less.total, 11, 'and not counted');
+  assert.deepEqual(less.results.map((r) => r.ref), page.results.filter((_, i) => i !== 2).map((r) => r.ref), 'never a result without its words');
+});
+
+test('a word in thousands of entries: searched in pieces, and found as in one', async () => {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-pieces-'));
+  const sources: TranscriptSource[] = [];
+  // Written in turns, so that each conversation's entries lie in many pieces, the best ones anywhere.
+  for (let i = 0; i < 5; i++) {
+    const file = await writeTranscript(dir, `c${i}.jsonl`, [userLine('walnut', '2026-10-01T10:00:00Z')]);
+    sources.push({ file, harness: 'claude', adapter: 'claude', harnessId: `c${i}`, ref: `claude:c${i}`, uid: null, title: `C${i}`, cwd: i % 2 ? '/x/odd' : '/x/even' });
+  }
+  const ix = new SearchIndexer(db, async () => sources);
+  await ix.refresh();
+  for (let turn = 1; turn <= 3; turn++) {
+    for (const [i, s] of sources.entries()) {
+      const lines = Array.from({ length: 400 }, (_, k) => userLine(`${'walnut '.repeat(1 + ((k * 7 + i + turn) % 11))} number ${k} ${'and so on '.repeat((k * 13 + turn) % 17)}`, `2026-10-01T1${turn}:00:00Z`));
+      await appendFile(s.file, lines.join('\n') + '\n');
+    }
+    await ix.refresh();
+  }
+  for (const more of [{}, { project: 'odd' }, { from: Date.parse('2026-10-01T12:00:00Z') }]) {
+    const rows = await db.$queryRaw<Array<{ ref: string; seq: string; n: string; cwd: string }>>`
+      SELECT ref, CAST(seq AS TEXT) AS seq, CAST(n AS TEXT) AS n, cwd FROM (
+        SELECT *, COUNT(*) OVER (PARTITION BY ref) AS n, ROW_NUMBER() OVER (PARTITION BY ref ORDER BY rank, seq) AS place FROM (
+          SELECT ref, seq, cwd, bm25(transcript_fts) AS rank FROM transcript_fts
+          WHERE transcript_fts MATCH '"walnut"*' AND cwd LIKE ${'project' in more ? '%odd' : '%'} AND at >= ${'from' in more ? more.from : 0} LIMIT -1))
+      WHERE place <= 3 ORDER BY ref, place`;
+    const got = await ix.search({ q: 'walnut', ...more });
+    const flat = got.results.sort((a, b) => a.ref!.localeCompare(b.ref!)).flatMap((r) => r.excerpts.map((e) => `${r.ref} ${e.seq} of ${r.matches}`));
+    assert.deepEqual(flat, rows.map((r) => `${r.ref} ${Number(r.seq)} of ${r.n}`), JSON.stringify(more));
+    assert.ok(flat.length >= 6);
+  }
+});
+
+test('a small new conversation doesn’t make a search say that something is missing', async () => {
+  const { db } = await freshDb();
+  const dir = await mkdtemp(join(tmpdir(), 'ah-search-blink-'));
+  const at = '2026-10-01T10:00:00Z';
+  const sources: TranscriptSource[] = [];
+  const add = async (id: string, n: number) =>
+    sources.push({ file: await writeTranscript(dir, `${id}.jsonl`, Array.from({ length: n }, (_, i) => userLine(`walnut ${i} ${'and so on '.repeat(600)}`, at))), harness: 'claude', adapter: 'claude', harnessId: id, ref: `claude:${id}`, uid: null, title: id, cwd: '/x' });
+  await add('first', 1);
+  await new SearchIndexer(db, async () => sources).refresh();
+  const said: boolean[] = [];
+  const seen = new Proxy(db, {
+    get(target, name) {
+      const real = Reflect.get(target, name);
+      if (typeof real !== 'function') return real;
+      if (name !== '$transaction') return real.bind(target);
+      return async (...round: unknown[]) => {
+        said.push((await ix.search({ q: 'walnut' })).building);
+        return (real as Function).apply(target, round);
+      };
+    },
+  });
+  const ix = new SearchIndexer(seen, async () => sources);
+  await add('small', 20);
+  await ix.refresh();
+  assert.deepEqual(said, [false], 'asked just as it goes in');
+  said.length = 0;
+  await add('large', 1600); // some 10 MB
+  await ix.refresh();
+  assert.deepEqual(said, [true], 'a large one says so until its last part is in');
+  assert.equal((await ix.search({ q: 'walnut' })).building, false);
 });

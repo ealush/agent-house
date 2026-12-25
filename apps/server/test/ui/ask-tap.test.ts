@@ -353,3 +353,26 @@ for (const asks of ['rows', 'questions'])
     assert.ok(own >= 43, `the page's title: ${own}, the page at ${await page.locator('.page.mission-inbox').evaluate((e) => e.scrollTop)}`);
     await page.context().close();
   });
+
+for (const width of [820, 1440])
+  test(`${width} wide: the bar over a scrolled Inbox covers a request's card from edge to edge`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-bar-${width}`;
+    const { page } = await asking(name);
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate(() => { location.hash = ''; });
+    const card = page.locator('.card-needs').first();
+    await card.waitFor({ timeout: 20_000 });
+    const [bar, box] = await card.evaluate((e) => {
+      const at = e.closest('.page')!;
+      const r = at.getBoundingClientRect();
+      const [own, before] = [getComputedStyle(at), getComputedStyle(at, '::before')];
+      const c = e.getBoundingClientRect();
+      const px = parseFloat;
+      return [
+        [r.left + px(own.paddingLeft) + px(before.marginLeft), r.left + at.clientWidth - px(own.paddingRight) - px(before.marginRight)],
+        [c.left, c.right],
+      ];
+    });
+    assert.ok(bar[0] <= box[0] && bar[1] >= box[1], `the bar ${bar.map(Math.round)}, the card ${box.map(Math.round)}`);
+    await page.context().close();
+  });

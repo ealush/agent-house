@@ -606,6 +606,30 @@ test("desktop: a session's mark says its status in words, and it's working that 
   await ctx.close();
 });
 
+test('desktop: Worktrees opens at its height, and its list comes into it', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const { page, errors } = await open(ctx, '#inbox');
+  let come = () => {};
+  const held = new Promise<void>((done) => { come = done; });
+  await page.route('**/api/checkouts**', async (route) => { await held; await route.continue(); });
+  await page.locator('.side-foot').getByRole('button', { name: 'Worktrees' }).click();
+  const dialog = page.locator('.worktrees-dialog[open]');
+  await dialog.waitFor();
+  const height = () => dialog.evaluate(async (e) => {
+    await Promise.allSettled(e.getAnimations().map((a) => a.finished));
+    return (e as HTMLElement).offsetHeight;
+  });
+  const before = await height();
+  const came = page.waitForResponse((r) => r.url().includes('/api/checkouts'));
+  come();
+  await (await came).finished();
+  await dialog.locator('.wt-body section, .wt-body .empty-state').first().waitFor();
+  assert.equal(await height(), before);
+  assert.ok(before > 600, `${before} high`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: something loading shows nothing for a beat, then its shape, not a word', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
@@ -780,6 +804,25 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   await page.keyboard.press('Escape');
   await tip.waitFor({ state: 'hidden' });
   assert.equal(await more.getAttribute('title'), 'More', 'its title back');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('iPad: the sidebar opened with a finger shows no tooltip, with a key it does', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } });
+  const { page, errors } = await open(ctx);
+  const tip = page.locator('.tooltip[role="tooltip"]');
+  const inside = () => page.waitForFunction(() => !!document.activeElement?.closest('.sidebar'));
+  await page.getByRole('button', { name: 'Show sidebar' }).tap();
+  await inside();
+  assert.equal(await tip.isVisible(), false, 'a finger');
+  await page.keyboard.press('Escape');
+  const show = page.getByRole('button', { name: 'Show sidebar' });
+  await show.waitFor();
+  await show.focus();
+  await page.keyboard.press('Enter');
+  await inside();
+  await tip.waitFor({ timeout: 5000 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });
