@@ -266,9 +266,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   chevron) and says how long it took in its details. A finding, a table and a verdict are
   headings, words and a small button on the page's ground; a verdict's tone is a dot before
   its title. A turn has one quiet time under it, with how long it took in the tooltip.
-- **Answers.** The filled "Yes" is a 36 pt button as wide as its word. The others are rows,
-  36 pt or 48 with a description, 8 apart, in a column at most 480 pt wide with their keys
-  at its end. The terminal and talking it over are under "More ways to answer". The ring is
+- **Answers.** They're equally wide, the filled "Yes" too: 36 pt, or 48 with a description,
+  8 apart, in a column at most 480 pt wide with their keys at its end. The terminal and talking it over are under "More ways to answer". The ring is
   on the answer the keys are on.
 - **Needs you is said once.** While the request is on screen the session's header leaves it
   out; scrolled away, the round button at the foot says "Question" and goes there. In the
