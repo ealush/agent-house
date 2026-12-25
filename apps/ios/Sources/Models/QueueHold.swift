@@ -21,6 +21,8 @@ enum QueueHold {
         case "starting": why = "Sent once its agent has started"
         case "agent-gone": why = "Its agent isn’t running: resume it to send"
         case "confirming": why = "Sent once the last one shows in its conversation"
+        case "box": why = "Sent once the text in its terminal’s box is sent or cleared"
+        case "covered": why = "Sent once nothing covers its terminal’s box"
         default: why = theirs ? "Sent when this turn ends" : "Sent one by one when this turn ends"
         }
         let age = now.timeIntervalSince1970 - held.since
