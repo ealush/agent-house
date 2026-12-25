@@ -344,7 +344,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   Contrast). Approve and Deny share a phone's width evenly; on a wide screen they're as wide as their
   words, side by side. Words on the card and the band read at 4.5:1, the greys too.
 - **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme.
-  One that can't be pressed now is neutral, and its words can still be read (3:1).
+  One that can't be pressed now is neutral, and its words can still be read (3:1). Every filled button in a
+  page is this one (`ahFilled`; a static check holds it), and the other answers beside it are `ahQuiet`: the
+  same height and corners. A toolbar's is the system's glass, which picks its own ink.
 
 ## DS-12 · The app's Inbox: what wants attention — shipped
 

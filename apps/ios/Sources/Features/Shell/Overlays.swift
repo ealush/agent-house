@@ -909,7 +909,7 @@ struct NudgeStack: View {
             }
             Spacer(minLength: 12)
             Button("Open") { scene.openNudge(nudge) }
-                .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                .ahFilled()
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
             Button { dismissWithUndo(nudge) } label: { Image(systemName: "xmark").font(.ah(.caption).weight(.semibold)) }

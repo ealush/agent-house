@@ -298,7 +298,7 @@ private struct StartReviewView: View {
                             .keyboardType(.URL)
                             .onSubmit { openPullLink() }
                         Button("Open") { openPullLink() }
-                            .buttonStyle(.borderedProminent)
+                            .ahFilled()
                             .controlSize(.small)
                             .disabled(creating || ReviewPullLink.parse(pullLink) == nil)
                     }
@@ -376,14 +376,13 @@ private struct StartReviewView: View {
                     // The one action here, said with its count, and only once there's a pick.
                     Button { start(.manual(picked)) } label: {
                         HStack(spacing: 8) {
-                            if creating { ProgressView().controlSize(.small).tint(theme.background) }
+                            if creating { ProgressView().controlSize(.small).tint(theme.muted) }
                             Text(creating ? "Starting review…" : picked.isEmpty ? "Pick PRs to review" : "Review \(picked.count) PR\(picked.count == 1 ? "" : "s")").fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .ahFilled()
                     .buttonBorderShape(.capsule)
-                    .tint(theme.accentStrong)
                     .disabled(creating || picked.isEmpty)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))

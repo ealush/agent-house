@@ -747,10 +747,9 @@ private struct ShortcutsSection: View {
                         HStack {
                             if let holder = problem.holder {
                                 Button("Use it for \(CommandCatalog.label(problem.id)) instead of \(CommandCatalog.label(holder))") { takeOver(problem) }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(theme.accentStrong)
+                                    .ahFilled()
                             }
-                            Button("Cancel") { self.problem = nil }.buttonStyle(.bordered)
+                            Button("Cancel") { self.problem = nil }.ahQuiet()
                         }
                         .controlSize(.small)
                     }
@@ -1816,11 +1815,9 @@ private struct NewTokenCard: View {
                     Haptics.success()
                     scene.toast("Copied. It clears from the clipboard in 2 minutes.")
                 }
-                .buttonStyle(.borderedProminent)
-                // The strong accent, as every filled button: white on the light one barely read.
-                .tint(theme.accentStrong)
+                .ahFilled()
                 Spacer()
-                Button("Done", action: done).buttonStyle(.bordered)
+                Button("Done", action: done).ahQuiet()
             }
         }
         .padding(.vertical, 4)

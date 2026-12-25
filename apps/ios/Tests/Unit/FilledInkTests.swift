@@ -101,4 +101,16 @@ func aFilledButtonsWordsAreReadOnItsFill(_ index: Int) async throws {
     let off = try await drawnContrast(card().disabled(true), palette, "\(name)-card-off")
     #expect(off >= 3, "\(name): the card's answer, not to be pressed, is at \(off)")
 }
+
+/// Setup's Connect, a job's Schedule: wide, in a capsule. They wrote in white on every accent.
+@MainActor
+@Test(arguments: palettes.indices)
+func aWideFilledButtonsWordsAreReadOnItsFill(_ index: Int) async throws {
+    let (name, palette) = palettes[index]
+    let wide = Button {} label: { Text("Connect").frame(maxWidth: 300) }.ahFilled().buttonBorderShape(.capsule).controlSize(.large)
+    let on = try await drawnContrast(wide, palette, "\(name)-wide")
+    #expect(on >= AnswerTones.reads, "\(name): \(on)")
+    let off = try await drawnContrast(wide.disabled(true), palette, "\(name)-wide-off")
+    #expect(off >= 3, "\(name), not to be pressed: \(off)")
+}
 #endif
