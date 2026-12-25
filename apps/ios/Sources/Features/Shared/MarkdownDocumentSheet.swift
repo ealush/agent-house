@@ -133,7 +133,7 @@ private struct MarkdownDocumentPage: View {
                 if case .read(let text, _) = shown {
                     ToolbarItemGroup(placement: .ahActions) {
                         Button {
-                            withAnimation(.snappy) { source.toggle() }
+                            withAnimation(.moves(.snappy)) { source.toggle() }
                         } label: {
                             Label(source ? "Show Formatted" : "Show Source", systemImage: source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
                         }

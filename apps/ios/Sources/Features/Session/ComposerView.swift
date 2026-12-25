@@ -366,7 +366,7 @@ struct ComposerView: View {
         } else if session.dictation.isWriting {
             // What was said is being written down: Send, a ring turning around it, goes once it's in.
             WaitingSend(size: control - 12, dictation: session.dictation, send: send)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
         } else if composer.showsStop(working: session.working) {
             Button {
                 Task { await composer.stop() }
@@ -380,7 +380,7 @@ struct ComposerView: View {
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
             .accessibilityLabel("Stop the turn")
         } else if (session.isShell && !composer.isEmpty) || (session.working && composer.canSend) {
             // While it works a message waits its turn: the button says so, and holding it (or
@@ -412,7 +412,7 @@ struct ComposerView: View {
             }
             .accessibilityLabel(queues ? "Queue" : "Run")
             .accessibilityHint(queues ? "Sends when this turn ends. Hold to send now." : "")
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
         } else if !composer.isEmpty {
             // Folded away while there's nothing to send: it comes up with the first letter.
             Button {
@@ -425,12 +425,12 @@ struct ComposerView: View {
                     .frame(width: control - 12, height: control - 12)
                     .background(theme.accentStrong, in: Circle())
                     .opacity(composer.canSend ? 1 : 0.45)
-                    .animation(.snappy(duration: 0.2), value: composer.canSend)
+                    .animation(.fades(.snappy(duration: 0.2)), value: composer.canSend)
                     .ahShake(trigger: blockedSendShake, cornerRadius: (control - 12) / 2)
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
             .accessibilityLabel("Send")
             .accessibilityHint(composer.isUploading ? "Goes once the attachment is up" : "")
         }
@@ -525,7 +525,7 @@ struct DictationMic: View {
                 DictationLockPill(progress: lockProgress, locked: holdMode == .locked)
                     .fixedSize()
                     .offset(y: -64)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.moves(.scale(scale: 0.85).combined(with: .opacity)))
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -533,7 +533,7 @@ struct DictationMic: View {
                 DictationCancelPill(progress: cancelProgress)
                     .fixedSize()
                     .offset(x: -54, y: -58)
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .trailing).combined(with: .opacity)))
             }
         }
         .highPriorityGesture(holdAndTapGesture)
@@ -724,10 +724,10 @@ struct ComposerFloat: View {
                 // Up to the bars at most, with the gap it has to the box: it covered the session's name on an
                 // iPad on its side, the keyboard up.
                 SuggestionList(items: composer.suggestions, index: composer.suggestionIndex, pick: { composer.accept($0) }, room: room.overDock - 16)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             } else if DictationCard.shows(session.dictation) {
                 DictationCard(dictation: session.dictation, composer: composer)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             } else if Self.hasTray(session) {
                 // Out from behind the box and back under it: a slide alone, no fade. Slid, not
                 // removed: a view on its way out is laid out no more, so chips folding while the
@@ -2623,7 +2623,7 @@ struct QueueTrayView: View {
                 // Another session's keeps its place in the queue, and its own look.
                 if item.from != nil { theirRow(index: index, item: item) } else { row(index: index, item: item) }
             }
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .scale(scale: 0.9).combined(with: .opacity)))
+                .transition(.comes(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .scale(scale: 0.9).combined(with: .opacity))))
         }
     }
 
@@ -3014,7 +3014,7 @@ struct AttachmentTiles: View {
                     .overlay(alignment: .topTrailing) {
                         Button {
                             Haptics.tap()
-                            withAnimation(.snappy(duration: 0.2)) { composer.removeAttachment(file.id) }
+                            withAnimation(.moves(.snappy(duration: 0.2))) { composer.removeAttachment(file.id) }
                             onRemoved?(file)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -3033,14 +3033,14 @@ struct AttachmentTiles: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(file.path == nil ? "Uploading \(file.name)" : file.name)
                     .accessibilityHint(file.path == nil || hostFiles?.open == nil ? "" : "Opens it")
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    .transition(.comes(.scale(scale: 0.8).combined(with: .opacity)))
                 }
             }
             // Inset alike from the box's top and side, so a tile's corner sits concentric in
             // the box's (its 22 less this 10).
             .padding(.top, 2)
         }
-        .animation(.snappy(duration: 0.25), value: composer.attachments.map(\.id))
+        .animation(.moves(.snappy(duration: 0.25)), value: composer.attachments.map(\.id))
     }
 
     /// An upload with no picture of its own here that can be drawn from the host's copy: a
@@ -3076,7 +3076,7 @@ struct SnippetChips: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(quotes) { quote in
                             card(quote)
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.95, anchor: .bottom).combined(with: .opacity))
+                                .transition(.comes(.scale(scale: 0.95, anchor: .bottom).combined(with: .opacity)))
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { quotesHeight = $0 }
@@ -3222,7 +3222,7 @@ struct SnippetChips: View {
                     .padding(.vertical, 6)
                     .background(theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.line, lineWidth: 0.75))
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.comes(.scale(scale: 0.85).combined(with: .opacity)))
                 }
             }
             .padding(.horizontal, 2)
@@ -3456,7 +3456,7 @@ struct UploadRing: View {
                     .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: size, height: size)
-                    .animation(.spring(duration: 0.35, bounce: 0), value: fraction)
+                    .animation(.moves(.spring(duration: 0.35, bounce: 0)), value: fraction)
             }
         }
         .accessibilityHidden(true)

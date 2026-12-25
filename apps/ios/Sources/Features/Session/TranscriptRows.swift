@@ -362,7 +362,7 @@ struct UploadBar: View {
                 .contentTransition(.numericText())
             RadialTransferRing(fraction: fraction)
         }
-        .animation(.spring(duration: 0.35, bounce: 0), value: fraction)
+        .animation(.moves(.spring(duration: 0.35, bounce: 0)), value: fraction)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(fraction >= 0.995 ? "Finishing upload" : "Uploading \(count == 1 ? "attachment" : "\(count) attachments")")
         .accessibilityValue("\(percent) percent")
@@ -454,7 +454,7 @@ struct FromCard: View {
                     .font(.ah(.caption))
                     .foregroundStyle(theme.muted)
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
-                    .animation(.snappy, value: isOpen)
+                    .animation(.moves(.snappy), value: isOpen)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
@@ -591,7 +591,7 @@ struct AhSays: View {
             // As tall as the first line.
             AhGlyph(size: Self.mark).hidden()
             Text(from.ahLabel).font(.ah(.subheadline)).lineLimit(1).hidden()
-            mark.rotationEffect(.degrees(open ? 180 : 0)).animation(.snappy, value: open)
+            mark.rotationEffect(.degrees(open ? 180 : 0)).animation(.moves(.snappy), value: open)
         }
         .padding(.vertical, answer ? 0 : 8)
         // A line alone is centred in its row, as its words are.
@@ -769,7 +769,7 @@ private struct PartView: View {
                         // As a step's fold does: the list moves with the row as it grows,
                         // instead of the rows under it jumping to the new height at once.
                         rowWillResize?()
-                        withAnimation(.snappy) { showReasoning.toggle() }
+                        withAnimation(.moves(.snappy)) { showReasoning.toggle() }
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "brain").foregroundStyle(theme.faint)
@@ -794,7 +794,7 @@ private struct PartView: View {
                         MarkdownView(text, compact: true).foregroundStyle(theme.muted)
                             .padding(.leading, 12)
                             .overlay(alignment: .leading) { Rectangle().fill(theme.faint.opacity(0.3)).frame(width: 2) }
-                            .transition(.opacity)
+                            .transition(.moves(.opacity))
                     }
                 }
             }
@@ -857,7 +857,7 @@ private struct ToolGroupView: View {
         let open = unfolded.contains(id)
         return Button {
             rowWillResize?()
-            withAnimation(.snappy) { _ = open ? unfolded.remove(id) : unfolded.insert(id).memberAfterInsert }
+            withAnimation(.moves(.snappy)) { _ = open ? unfolded.remove(id) : unfolded.insert(id).memberAfterInsert }
         } label: {
             HStack(spacing: 8) {
                 Group {
@@ -1299,7 +1299,7 @@ struct WorkingRow: View {
         }
         // A quiet line in the agent's column, not a card: the pulse and the clock say enough.
         .padding(.vertical, 6)
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .transition(.moves(.opacity.combined(with: .move(edge: .bottom))))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The agent is working. \(detail ?? "")")
     }

@@ -1223,10 +1223,10 @@ struct QuestionFormView: View {
                     Button { model.tapAnswer() } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
                         .buttonStyle(AnswerStyle(look: .filled, centered: true))
                         .disabled(model.phase == .sending)
-                        .transition(.opacity)
+                        .transition(.moves(.opacity))
                 }
             }
-            .animation(.snappy(duration: 0.18), value: model.form.complete)
+            .animation(.moves(.snappy(duration: 0.18)), value: model.form.complete)
         } else {
             // One more choice, drawn as the others are: its own glyph where their circles are.
             Button { model.openOther(qi) } label: {

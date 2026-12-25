@@ -270,7 +270,7 @@ struct ComposerBox<Action: View>: View {
                 DictationPending(dictation: dictation)
                     .padding(.leading, attachSize.width + 8)
                     .padding(.trailing, 8)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
             // The row the words stand over: ✕, the waves and ✓, or + and Send (in the corners, below).
             if ownLine { Color.clear.frame(height: least - 12).accessibilityHidden(true) }
@@ -294,7 +294,7 @@ struct ComposerBox<Action: View>: View {
                     .padding(.trailing, 6 + sendSize.width + 8)
                     .padding(.bottom, 6)
                     .allowsHitTesting(false)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
         }
         .animation(DictationBoxLayout.motion(dictating: listening), value: listening)
@@ -339,7 +339,7 @@ struct ComposerBox<Action: View>: View {
             // Send fading out under the box, the microphone sliding back up to it).
             .transaction(value: composer.justSent) { $0.animation = nil }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { sendSize = $0 }
-            .animation(.snappy(duration: 0.22), value: composer.isEmpty)
+            .animation(.moves(.snappy(duration: 0.22)), value: composer.isEmpty)
             .padding(.horizontal, 6)
             .padding(.bottom, cornerInset(for: sendSize.height))
             .modifier(FoldedAway(on: folded))
@@ -351,11 +351,11 @@ struct ComposerBox<Action: View>: View {
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(theme.accent, lineWidth: 2)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
         }
-        .animation(.snappy(duration: 0.15), value: dropTargeted)
-        .animation(.snappy(duration: 0.2), value: outgrown)
+        .animation(.fades(.snappy(duration: 0.15)), value: dropTargeted)
+        .animation(.moves(.snappy(duration: 0.2)), value: outgrown)
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted) { providers in
             guard role.takesFiles, role.editable else { return false }
             return AttachDrop.attach(providers, to: composer)
@@ -425,7 +425,7 @@ struct ComposerBox<Action: View>: View {
                     .touchTarget()
             }
             .buttonStyle(.plain)
-            .transition(.opacity)
+            .transition(.moves(.opacity))
             .accessibilityLabel("Open the message in a larger editor")
         }
     }
