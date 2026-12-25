@@ -21,8 +21,9 @@ const exec = promisify(execFile);
  */
 const gitEnvironment = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
 
+/** A file's name comes as it's written, in any script: git's default spells out 請 as "\350\253\213". */
 export async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await exec('git', ['-C', cwd, ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, env: gitEnvironment() });
+  const { stdout } = await exec('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, env: gitEnvironment() });
   return stdout;
 }
 
@@ -549,13 +550,19 @@ export async function changes(dir: string): Promise<Changes> {
   // Canonical prefixes: the caller's diff.mnemonicprefix (c/ w/) would
   // otherwise leak into the Diff view and every patch parser downstream.
   const [status, stat, patch] = await Promise.all([
-    git(root, 'status', '--porcelain=v1', '-b', '--untracked-files=all'),
+    git(root, 'status', '--porcelain=v1', '-b', '-z', '--untracked-files=all'),
     git(root, 'diff', 'HEAD', '--stat=120').catch(() => ''),
     git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff').catch(() => ''),
   ]);
-  const lines = status.split('\n').filter(Boolean);
-  const branch = (lines[0] ?? '').replace(/^## /, '').split('...')[0];
-  const files = lines.slice(1).map((l) => ({ code: l.slice(0, 2).trim() || '?', path: l.slice(3) }));
+  const [head = '', ...entries] = status.split('\0').filter(Boolean);
+  const branch = head.replace(/^## /, '').split('...')[0];
+  const files: Changes['files'] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const code = entries[i].slice(0, 2);
+    const path = entries[i].slice(3);
+    // A renamed or copied file is followed by the name it had.
+    files.push({ code: code.trim() || '?', path: /[RC]/.test(code) ? `${entries[++i]} -> ${path}` : path });
+  }
   return {
     root,
     branch,

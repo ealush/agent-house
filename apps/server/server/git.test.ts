@@ -176,6 +176,22 @@ test('worktree lifecycle: create, detect, list, refuse dirty removal, force', as
   await assert.rejects(removeWorktree(dir, true), /not an ah-managed worktree/);
 });
 
+test('changes: names come as written, in any script and with spaces, and a renamed file says what it was', async () => {
+  const dir = await repo();
+  const names = ['src/請求書/明細.ts', 'src/חשבונית.ts', 'notes — draft.md', 'two words.txt'];
+  await mkdir(join(dir, 'src/請求書'), { recursive: true });
+  for (const name of names) await writeFile(join(dir, name), 'one\n');
+  execFileSync('git', ['-C', dir, 'add', '-A']);
+  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'names']);
+  for (const name of names) await writeFile(join(dir, name), 'two\n');
+  await writeFile(join(dir, 'חדש.txt'), 'new\n');
+  execFileSync('git', ['-C', dir, 'mv', 'a.txt', 'שם.txt']);
+  const c = await changes(dir);
+  assert.deepEqual(c.files.map((f) => `${f.code} ${f.path}`).sort(), [...names.map((n) => `M ${n}`), 'R a.txt -> שם.txt', '?? חדש.txt'].sort());
+  for (const name of names) assert.ok(c.patch.includes(`+++ b/${name}`), `${name} in the patch`);
+  assert.match(c.branch, /^\w+$/);
+});
+
 test('worktree sizes: cold list reports nulls, warm list carries measured bytes', async () => {
   const dir = await repo();
   const wt = await createWorktree(dir, 'Sized');

@@ -8,13 +8,19 @@ export function parsePatch(patch: string): FileDiff[] {
   let f: FileDiff | null = null;
   let oldN = 0;
   let newN = 0;
+  // A file's header lines come before its first hunk: after it, "--- x" is the line "-- x", removed.
+  let header = true;
   for (const raw of patch.split('\n')) {
     if (raw.startsWith('diff --git ')) {
-      f = { path: raw.split(' b/').slice(1).join(' b/') || raw, add: 0, del: 0, lines: [] };
+      // A name with a quote, a backslash or a tab in it comes in quotes, with those escaped.
+      const quoted = raw.match(/ "b\/((?:[^"\\]|\\.)*)"$/)?.[1].replace(/\\(.)/g, (_, c: string) => ({ t: '\t', n: '\n' })[c] ?? c);
+      f = { path: quoted ?? (raw.split(' b/').slice(1).join(' b/') || raw), add: 0, del: 0, lines: [] };
       files.push(f);
-    } else if (!f || raw.startsWith('index ') || raw.startsWith('--- ') || raw.startsWith('+++ ') || raw.startsWith('new file') || raw.startsWith('deleted file') || raw.startsWith('similarity') || raw.startsWith('rename ')) {
+      header = true;
+    } else if (!f || (header && !raw.startsWith('@@'))) {
       continue;
     } else if (raw.startsWith('@@')) {
+      header = false;
       const m = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)/);
       oldN = Number(m?.[1] ?? 0);
       newN = Number(m?.[2] ?? 0);
