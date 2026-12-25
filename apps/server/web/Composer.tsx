@@ -42,6 +42,8 @@ import { reactionMessage, type Reaction } from './reactions.ts';
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
 /** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
+/** How long Stop has been there before a finger or a pointer can have been aiming at it. */
+const STOP_SETTLES_MS = 350;
 const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ default: m.QueueTray })));
 
 /** A file an attachment opens: on the first open. */
@@ -766,7 +768,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // What the box says while empty: who gets it, or that it waits its turn. One line at every size; the model is
   // in the options, the keys in the buttons' tooltips.
   const placeholder = isShell ? 'Type a command…' : chief ? `Message ${chiefName}` : queues ? 'Add to the queue' : `Message ${launch.preset?.name ?? 'the agent'}`;
-  const onStop = useCallback(() => void latest.current.stop(), []);
+  // Stop comes in where another button was: a press that soon was meant for that one, not for it.
+  const stopSince = useRef(0);
+  useLayoutEffect(() => {
+    if (showStop) stopSince.current = performance.now();
+  }, [showStop]);
+  const onStop = useCallback((e: { detail: number }) => {
+    if (e.detail > 0 && performance.now() - stopSince.current < STOP_SETTLES_MS) return;
+    void latest.current.stop();
+  }, []);
   // Read in this ah's own checkouts (server/review): what a session on a joined host has pushed is there too.
   const commits = useCommits(client, !chief && !isShell && w && works(REVIEW_THERE) && review ? w.uid : undefined, working);
   const openCommits = useCallback(() => window.dispatchEvent(new CustomEvent('ah:open-panel', { detail: { uid: target, panel: 'stack' } })), [target]);
@@ -786,7 +796,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             touch={touchOnly}
             noFiles={noFiles}
             bare={bare}
-            onOptions={hasOptions && compact && !bare ? () => openOptions.current?.() : undefined}
+            onOptions={hasOptions && compact && (!bare || showStop) ? () => openOptions.current?.() : undefined}
             recalled={cursor.current >= 0}
             recent={() => recent.current}
             onFiles={() => (noFiles ? onNotice(noFiles) : fileInput.current?.click())}
@@ -802,7 +812,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         )}
       </Popover>
     ),
-    [isShell, chief, touchOnly, noFiles, bare, target, hasOptions, compact],
+    [isShell, chief, touchOnly, noFiles, bare, showStop, target, hasOptions, compact],
   );
   // The same element while what it shows is the same: typing doesn't draw it again.
   const sendButton = useMemo(
@@ -866,6 +876,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       ref={form}
       className={`composer ${!isShell && !chief ? 'message-box' : ''} ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''} ${working && !isShell ? 'thinking' : ''}`}
       data-writing={text ? '' : undefined}
+      data-stop={showStop ? '' : undefined}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();

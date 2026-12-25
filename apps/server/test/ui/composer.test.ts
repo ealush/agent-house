@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, webkit, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
+import { chromium, webkit, devices, type Browser, type BrowserContextOptions, type Locator } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -1051,10 +1051,53 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
   }
 });
 
-test('phone: a working agent offers Queue, and the follow-up really enters its queue', { skip, timeout: 60_000 }, async () => {
-  // Start actual output in the fixture; the follow-up itself must go through the UI/API.
+test("phone: the box keeps its width when the agent starts working: Stop takes the options button's place, the microphone stays, and the options are in the +", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
+  const at = (el: Locator) => el.evaluate((node) => { const r = node.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; });
+  const mic = composer.locator('.composer-actions .mic-btn');
+  const place = async () => ({ box: await at(input), mic: await at(mic) });
+  const options = await at(composer.locator('.composer-options-btn'));
+  const idle = await place();
+  // A finger on its way to the options as the agent starts: it lands on Stop the moment that is there.
+  let stopped = 0;
+  await page.route('**/interrupt', (route) => (stopped++, route.fulfill({ json: { ok: true } })));
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      const stop = document.querySelector<HTMLElement>('.send-btn.stop');
+      if (!stop) return;
+      seen.disconnect();
+      stop.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      document.documentElement.dataset.pressed = '1';
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  });
+  if (shots) await composer.screenshot({ path: join(shots, 'phone-composer-idle.png') });
   ah.tmux('send-keys', '-t', 'it:', '-l', 'BEGIN_COMPOSER_WORK');
   ah.tmux('send-keys', '-t', 'it:', 'Enter');
+  const stop = composer.getByRole('button', { name: 'Stop', exact: true });
+  await stop.waitFor({ timeout: 15_000 });
+  assert.deepEqual(await place(), idle, 'the box and the microphone are where they were');
+  const now = await at(stop);
+  assert.ok(Math.abs(now.left + now.right - options.left - options.right) <= 4, `Stop is where the options were: ${JSON.stringify({ now, options })}`);
+  if (shots) await composer.screenshot({ path: join(shots, 'phone-composer-working.png') });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.pressed), '1', 'it was pressed as it came in');
+  assert.equal(stopped, 0, 'and that press stopped nothing');
+  await page.waitForTimeout(400);
+  await stop.tap();
+  await until(async () => stopped === 1, 3000, 'a press on it once it has been there stops the turn');
+  await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
+  await composer.getByRole('menuitem', { name: 'Session settings', exact: true }).tap();
+  await page.getByRole('dialog', { name: 'Session settings', exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a working agent offers Queue, and the follow-up really enters its queue', { skip, timeout: 60_000 }, async () => {
+  // Actual output in the fixture, started by the test before; the follow-up itself must go through the UI/API.
+  if (!ah.tmux('capture-pane', '-p', '-t', 'it:').includes('Working')) {
+    ah.tmux('send-keys', '-t', 'it:', '-l', 'BEGIN_COMPOSER_WORK');
+    ah.tmux('send-keys', '-t', 'it:', 'Enter');
+  }
   await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.uid === uid && w.status === 'busy') && ah.tmux('capture-pane', '-p', '-t', 'it:').includes('Working'), 8000, 'working transcript fixture');
   assert.equal((await http(ah, 'DELETE', `/api/sessions/${uid}/queue`)).status, 200);
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
