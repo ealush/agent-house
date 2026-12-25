@@ -478,8 +478,45 @@ test('an agent is told by its executable or the script its interpreter runs', ()
   // Gemini CLI 0.64: flags before the bundled script, which carries an extension.
   assert.deepEqual(processNames(['/m/node/26.8.1/bin/node', '--max-old-space-size=14440', '/m/gemini/latest/bundle/gemini.js']), ['node', 'gemini']);
   assert.deepEqual(processNames(['node', '/usr/lib/node_modules/@anthropic-ai/claude-code/cli.mjs']), ['node', 'cli']);
-  // Only an interpreter's script loses its extension: an editor opening gemini.js is not Gemini.
-  assert.deepEqual(processNames(['vim', 'gemini.js']), ['vim', 'gemini.js']);
+  // Only an interpreter's script loses its extension.
+  assert.deepEqual(processNames(['bash', '/p/claude.sh']), ['bash', 'claude.sh']);
+});
+
+/** Which agent a command line is, by the agents ah comes with. */
+const agentIs = (line: string) => {
+  const names = processNames(line.split(' '));
+  return loadConfig().presets.find((p) => p.command && p.match && names.some((n) => new RegExp(p.match!).test(n)))?.id ?? null;
+};
+
+test('every way an agent really starts names it', () => {
+  for (const [line, id] of [
+    // As its own program.
+    ['claude --resume 1', 'claude'], ['/home/u/.local/share/mise/installs/codex/latest/bin/codex', 'codex'], ['/opt/codex-x86_64-unknown-linux-musl resume', 'codex'],
+    ['/opt/codex-aarch64-apple-darwin', 'codex'], ['/m/@opencode/cli/bin/opencode.exe serve', 'opencode'], ['goose session', 'goose'], ['agy', 'gemini'], ['pi', 'pi'],
+    // A #! script is its interpreter's to run: how Muse, Hermes, Kimi and Cursor's wrappers start.
+    ['bash /home/u/.local/bin/muse', 'muse'], ['/bin/sh /home/u/.local/bin/hermes', 'hermes'], ['/bin/bash /home/u/.local/bin/kimi', 'kimi'], ['bash /m/dist-package/cursor-agent --resume', 'cursor'],
+    ['-zsh /home/u/bin/claude', 'claude'], ['bash --norc -o pipefail /home/u/bin/claude', 'claude'],
+    // Its bundle, in a JavaScript runtime or Python.
+    ['node /home/u/.npm-global/bin/claude --model opus', 'claude'], ['node --max-old-space-size=8192 /m/codex.js', 'codex'], ['node --require /m/hook.js /m/bin/qwen', 'qwen'], ['node -r ./x.cjs --import tsx /m/copilot.mjs', 'copilot'],
+    ['bun /m/bin/claude', 'claude'], ['bun run /m/bin/claude', 'claude'], ['deno run -A /m/opencode.ts', 'opencode'], ['node22 /m/claude', 'claude'],
+    ['python3 /m/bin/hermes', 'hermes'], ['python3.12 -X dev -m hermes --tui', 'hermes'], ['python -um hermes.cli', 'hermes'],
+    // One of your own may be written in anything.
+    ['ruby -I lib /m/bin/pi', 'pi'], ['perl -w /m/bin/droid', 'droid'], ['php /m/bin/vibe', 'vibe'],
+    // Through something that runs a program it's given.
+    ['env FOO=1 -u BAR claude', 'claude'], ['/usr/bin/env node /m/bin/claude', 'claude'], ['npx claude', 'claude'], ['npx -y @openai/codex@latest', 'codex'], ['bunx @openai/codex', 'codex'], ['node /m/bin/npx @openai/codex', 'codex'],
+    ['sudo -u dev claude', 'claude'], ['sudo -E -u dev -- node /m/bin/claude', 'claude'], ['nice -n 10 codex', 'codex'], ['nohup codex exec x', 'codex'], ['/run/rosetta/rosetta /m/bin/claude', 'claude'],
+  ] as const) assert.equal(agentIs(line), id, line);
+});
+
+test("a command that only mentions an agent isn't one", () => {
+  for (const line of [
+    'tail codex-notes.md -f', 'tail -f codex-notes.md', 'vim claude', 'vim claude.md', 'less gemini.txt', 'less codex', 'git log claude', 'git log codex', 'man claude', 'cd codex', 'ls pi', 'cat goose', 'grep muse', 'ssh hermes',
+    'rm droid', 'mkdir opencode', 'which claude', 'pkill claude', 'sudo tail codex -f', 'env vim claude', 'nice less codex', 'npx prettier claude',
+    // Codex's own helpers run beside a session, and are none.
+    '/m/codex/latest/bin/codex-code-mode-host', '/m/codex/latest/bin/codex-exec-server', '/m/codex-resources/voice/bin/codex-voice-host', 'codex-notes',
+    // Code and options aren't the script.
+    'bash -c claude', 'bash -lc codex', 'sh -c claude x', 'node -e claude', 'node -p codex', 'python -c hermes', 'perl -ne claude', 'ruby -e codex', 'bash -s claude', 'node --require claude /m/x.js', 'python -m http.server hermes', 'bash', 'node', 'env', 'sudo', 'npx',
+  ]) assert.equal(agentIs(line), null, line);
 });
 
 test('a folder that becomes a repository (git init) is seen as one within seconds', () => {
@@ -705,6 +742,21 @@ test('a started agent has drawn nothing while its screen is empty or ends with t
   assert.equal(undrawn(['$ ' + line], line), true);
   // A narrow window wraps the line, also right at a space.
   assert.equal(undrawn(['$ exec claude --resume 2c06', '21cc --model', 'deep'], line), true);
+  // Typed before the shell was ready, it's drawn twice; and bash may leave its last letter where a row wraps.
+  assert.equal(undrawn(['exec claude --resume 2c0', '621cc --model deep$', 'exec claude --resume 2c0', '621cc --model deep'], line), true);
+  assert.equal(undrawn(['exec claude --resume 2c0', '621cc --model deep$', 'exec claude --resume 2cp', '621cc --model deep'], line), true);
+  assert.equal(undrawn(['exec claude --resume p', '2c0621cc --model deep'], line), true, 'in place of a space');
+  assert.equal(undrawn(['~/proj $ exec claude -p', 'resume 2c0621cc --mo', 'del deep'], line), true);
+  assert.equal(undrawn(['$ exec claude --resume 2c0621cc --modep', ' deep'], line), true, 'the space on the next row');
+  const [drawn, again] = ['exec claude --resume 2c0621cc --model deep', 'exec claude --resume 2c0621cp --model deep'];
+  assert.equal(undrawn([`${drawn}$ ${again}`], line), true, 'as the server reads it, its rows joined');
+  assert.equal(notUp([`${drawn}$ ${again}`], null, line), true, 'nor is it ready for a message');
+  // One letter, and only that one: any other difference is something the agent drew.
+  assert.equal(undrawn(['$ exec claude --resump 2c0621cp --model deep'], line), false);
+  assert.equal(undrawn(['$ exec claude --resume 2c0', '621cc --model deeper'], line), false);
+  assert.equal(undrawn(['$ exec claude --resume 2x0', '621cc --model deep'], line), false);
+  assert.equal(undrawn(['$ exec claude --resume 2c0', '621cc --model deep', 'p'], line), false);
+  assert.equal(undrawn(['› Ask anything', 'deep'], line), false);
   assert.equal(undrawn(['$ ' + line, 'READY'], line), false);
   assert.equal(undrawn(['› Ask anything'], line), false);
 });

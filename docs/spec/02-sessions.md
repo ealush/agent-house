@@ -5,6 +5,11 @@ Everything you can do *to* a session. The CLI's names for them are in [09](09-cl
 ## SES-1 · Agents and shells — shipped
 
 A session is an **agent** (a preset with an agent command) or a **shell**.
+
+What runs in a window says which agent it is: its program's name, the script an interpreter runs
+(`node …/claude`) or the program it was given to run (`sudo -u dev claude`), never a word it was only
+told (`vim claude`). A shell in which an agent was typed is that agent's session while it runs, and
+stays so if it had a conversation. If it had none, it's a shell again once the agent is gone.
 Shells never offer agent-only actions: Fork, Continue in, Send to's agent
 side, Queue, Snapshots, GUI, model / effort / permissions. They are absent, not
 disabled.

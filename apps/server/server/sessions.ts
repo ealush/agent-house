@@ -445,17 +445,72 @@ function escape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** What runs a script it's given: the options that take a word of their own, and those after which there's code or nothing instead of a script. */
+type Runner = { is: RegExp; takes: RegExp; none: RegExp };
+const INTERPRETERS: Runner[] = [
+  { is: /^(ba|z|da|fi|k|mk|a)?sh$/, takes: /^([-+]o|--rcfile|--init-file|--init-command)$/, none: /^-[a-zA-Z]*[cs]$/ },
+  { is: /^(node(js)?[\d.]*|bun|deno)$/, takes: /^(-r|--require|--import|--(experimental-)?loader|-C|--conditions|--env-file)$/, none: /^(-e|--eval|-p|-pe|--print)$/ },
+  { is: /^(python|pypy)[\d.]*$/, takes: /^-[WX]$/, none: /^-[a-zA-Z]*c$/ },
+  { is: /^(ruby|perl|php|lua)[\d.]*$/, takes: /^-[Ird]$/, none: /^-[a-zA-Z]*[eE]$/ },
+];
+/** What runs a program it's given, with that program's own words after it. */
+const LAUNCHERS: Runner[] = [
+  { is: /^env$/, takes: /^(-u|--unset|-C|--chdir)$/, none: /^$/ },
+  { is: /^(sudo|doas)$/, takes: /^(-[ughpCrtTUDR]|--(user|group|host|prompt|chdir|chroot|role|type|other-user|close-from|command-timeout))$/, none: /^(-[lveK]|--(list|validate|edit))$/ },
+  { is: /^nice$/, takes: /^(-n|--adjustment)$/, none: /^$/ },
+  { is: /^(npx|bunx|uvx)$/, takes: /^(-p|--package|--from|--with)$/, none: /^(-c|--call)$/ },
+  // An emulator, or the system's own loader.
+  { is: /^(nohup|setsid|rosetta|qemu-[\w-]+|ld-(linux|musl)[\w.-]*)$/, takes: /^$/, none: /^$/ },
+];
+/** The words from the first that's no option on. */
+const past = (r: Runner, words: string[]): string[] => {
+  for (let i = 0; i < words.length; i++) {
+    if (r.none.test(words[i])) return [];
+    if (r.takes.test(words[i])) i++;
+    else if (words[i] === '--') return words.slice(i + 1);
+    else if (!/^[-+]/.test(words[i])) return words.slice(i);
+  }
+  return [];
+};
+
 /**
- * The names a process goes by, for telling which agent it is: its executable and
- * the program it runs. An interpreter's flags come before its script
- * ("node --max-old-space-size=14440 …/bundle/gemini.js", Gemini CLI 0.64), and a
- * script it runs answers to its name without the extension.
+ * The names a process goes by, for telling which agent it is: its program, and what it runs when
+ * that's an interpreter's script ("node --max-old-space-size=14440 …/bundle/gemini.js", Gemini CLI
+ * 0.64; it answers to its name without the extension) or a program it was given ("sudo -u dev
+ * claude"). Any other word it was given is only a word: `vim claude` is no agent.
  */
 export function processNames(argv: string[]): string[] {
   const exe = basename(argv[0] ?? '');
-  if (!/^(node|bun|deno)$/.test(exe)) return [exe, ...(argv[1] ? [basename(argv[1])] : [])];
-  const script = argv.slice(1).find((a) => !a.startsWith('-'));
-  return [exe, ...(script ? [basename(script).replace(/\.[cm]?js$/, '')] : [])];
+  const by = exe.replace(/^-/, '');
+  const interpreter = INTERPRETERS.find((r) => r.is.test(by));
+  if (interpreter) {
+    let words = argv.slice(1);
+    const module = /^py/.test(by) ? words.findIndex((x) => /^-[a-zA-Z]*m$/.test(x)) : -1;
+    // `python -m hermes.cli`, unless a script comes before it: then it's that script's option.
+    if (module >= 0 && !past(interpreter, words.slice(0, module)).length) return [exe, ...(words[module + 1] ? [words[module + 1].split('.')[0]] : [])];
+    words = past(interpreter, words);
+    if (/^(bun|deno)$/.test(by) && /^(run|x)$/.test(words[0] ?? '')) words = past(interpreter, words.slice(1));
+    if (!words.length) return [exe];
+    const script = basename(words[0]).replace(/^(node|bun|deno)/.test(by) ? /\.[cm]?[jt]s$/ : /$^/, '');
+    // npx is itself a script.
+    return [exe, ...(LAUNCHERS.some((r) => r.is.test(script)) ? processNames([script, ...words.slice(1)]) : [script])];
+  }
+  const launcher = LAUNCHERS.find((r) => r.is.test(by));
+  if (!launcher) return [exe];
+  let words = past(launcher, argv.slice(1));
+  while (/^\w+=/.test(words[0] ?? '')) words = past(launcher, words.slice(1));
+  // A package by its name, without its scope and its version.
+  if (/^(npx|bunx|uvx)$/.test(by) && words[0]) words = [words[0].replace(/(?<=.)@[^/@]*$/, ''), ...words.slice(1)];
+  return words.length ? [exe, ...processNames(words)] : [exe];
+}
+
+/**
+ * A window started as a shell, whose last agent is gone (its prompt is back) and never had a
+ * conversation: one typed and left at its first screen, or a command taken for one. It's a shell
+ * again, for all that goes by its record (Fork, a session kept away from another machine's shells).
+ */
+function shellAgain(w: RawWindow, prev: SessionRecord | undefined): boolean {
+  return !!prev && !prev.harnessId && (w.agentTag || prev.meta['ah.launchedAs']) === 'shell' && shellPromptCommand(w.command);
 }
 
 function detectAgent(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, matchers: Array<[string, RegExp]>) {
@@ -594,8 +649,7 @@ export async function requestUp(windowId: string): Promise<boolean> {
  * window's shell) is still the last thing on its screen.
  */
 export function notUp(tail: string[], takes: boolean | null, launched?: string): boolean {
-  const line = launched?.trim();
-  return takes === false || (!!line && !!tail.at(-1)?.endsWith(line));
+  return takes === false || (!!launched?.trim() && endsWithLine(tail, launched));
 }
 
 /**
@@ -604,14 +658,31 @@ export function notUp(tail: string[], takes: boolean | null, launched?: string):
  */
 const DRAW_WAIT = 8;
 
+const bare = (x: string) => x.replace(/\s+/g, '');
+
+/**
+ * The screen ends with the line that started the agent (`launched`), however the window wrapped it. Typed
+ * before the shell was ready, it's drawn again at the prompt; where that prompt just filled a row, bash
+ * leaves the line's last letter in one cell of it ("…/fixtureb …6e1b" for "…/fixtures …6e1b"). So one
+ * letter may be wrong, and only by being that one.
+ */
+function endsWithLine(tail: string[], launched: string): boolean {
+  const text = bare(tail.join(''));
+  const line = launched.trim();
+  for (let i = line.length - 1, after = ''; i >= 0 && text.endsWith(after); i--) {
+    if (text.endsWith(line.at(-1) + after) && text.slice(0, -1 - after.length).endsWith(bare(line.slice(0, i)))) return true;
+    after = line[i].trim() + after;
+  }
+  return false;
+}
+
 /**
  * Nothing of the agent's own on its screen yet: it's empty, or ends with the line that started it
- * (`launched`), however the window wrapped that. Loading isn't idle: read by output alone, a slow start
- * was idle after `idleAfter` seconds and working as it drew, with nobody having asked anything.
+ * (`launched`). Loading isn't idle: read by output alone, a slow start was idle after `idleAfter`
+ * seconds and working as it drew, with nobody having asked anything.
  */
 export function undrawn(tail: string[], launched: string): boolean {
-  const bare = (x: string) => x.replace(/\s+/g, '');
-  return bare(tail.join('')).endsWith(bare(launched)) || !tail.some((l) => l.trim());
+  return !tail.some((l) => l.trim()) || endsWithLine(tail, launched);
 }
 
 export function screenAsks(lines: string[], patterns: RegExp[]): boolean {
@@ -943,7 +1014,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       }
       alive.add(uid);
       const prev = registry.get(uid);
-      const harness = agent ?? (w.harness || prev?.harness || (w.agentTag && w.agentTag !== 'shell' ? w.agentTag : 'shell'));
+      const harness = agent ?? (w.harness || (shellAgain(w, prev) ? 'shell' : prev?.harness) || (w.agentTag && w.agentTag !== 'shell' ? w.agentTag : 'shell'));
       const harnessId = w.harness === harness && w.harnessId ? w.harnessId : prev?.harness === harness ? prev?.harnessId : undefined;
       const model = w.harness === harness && w.model ? w.model : undefined;
       registry.live(uid, {

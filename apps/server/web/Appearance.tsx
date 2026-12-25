@@ -6,7 +6,7 @@ import { getOmarchyPalette, getPalette, setOmarchyPalette, setPalette, setThemeM
 import palettes from '../../../packages/design/palettes.json' with { type: 'json' };
 import { useTheme } from './useTheme.ts';
 import { SettingRow } from './SettingRow.tsx';
-import { THEMES } from './settingsMenu.ts';
+import { THEMES } from './settingsNodes.ts';
 import { setWindowControls, useWindowControls, type WindowControlsMode } from './windowControls.ts';
 import { setPictureLook, usePictureLook, type PictureLook } from './gui/pictureLook.ts';
 import { setSessionOrder, setSessionSort, useSessionOrder, useSessionSort } from './groupOrder.ts';

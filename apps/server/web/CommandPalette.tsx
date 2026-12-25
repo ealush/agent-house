@@ -28,6 +28,8 @@ import {
   type CommandId,
   type Overrides,
 } from './shortcuts.ts';
+// What the palette offers of Settings comes with it (App.tsx registers it).
+export { settingsNodes } from './settingsNodes.ts';
 import { Keycaps, useShortcutRevision } from './shortcuts.tsx';
 import { PHONE, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';

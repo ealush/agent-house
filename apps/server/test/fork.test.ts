@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { atPrompt, startAh, cleanup, http, until } from './helpers.ts';
+import { atPrompt, echoAgent, startAh, cleanup, http, until } from './helpers.ts';
 import { conversationId } from '../server/portable/extract.ts';
 import { launch, say, startBed, transcriptFile, transcriptOf, windows as windowsOf } from './fake-agents.ts';
 
@@ -45,12 +45,13 @@ test('fork end to end: copied transcript, own worktree, lineage, honest refusals
     ].join('\n'),
   );
 
+  const claude = echoAgent(dir, 'claude');
   const ah = await startAh(
     {
       auth: { mode: 'off' },
       idleAfter: 1,
       presets: [
-        { id: 'claude', name: 'Claude Code', command: 'cat', resume: 'cat', resumeId: 'cat', feed: 'claude', match: '^cat$' },
+        { id: 'claude', name: 'Claude Code', command: claude, resume: claude, resumeId: claude, feed: 'claude', match: '^claude$' },
         { id: 'shell', name: 'Shell', command: '' },
       ],
     },
@@ -80,7 +81,7 @@ test('fork end to end: copied transcript, own worktree, lineage, honest refusals
     assert.equal(git(repo, 'worktree', 'list', '--porcelain'), worktreesBefore, 'invalid launch selection leaves no worktree');
 
     // Resuming starts a real process; fork only after startup has become quiet.
-    // A fast runner can otherwise reach this request while cat is still starting.
+    // A fast runner can otherwise reach this request while the agent is still starting.
     await until(async () => {
       const state = (await http(ah, 'GET', '/api/state')).json();
       const parent = state.windows.find((w: any) => w.uid === parentUid);

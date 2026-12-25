@@ -8,7 +8,6 @@ import { ListRow } from './ListRow.tsx';
 import { SectionLabel } from './PageHead.tsx';
 import { askConfirm, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { Popover } from './ModelPicker.tsx';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
@@ -172,35 +171,11 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
   );
 }
 
-// ---------- branch picker: the header pill opens a dropdown of recent local
+// ---------- branch picker: the header pill (Branch.tsx) opens a dropdown of recent local
 // branches plus remote-tracking ones; typing filters them, and a name that
 // matches nothing is offered as a new branch to create.
 
-export function BranchPicker({ client, uid, current, onSwitched }: { client: HostApi; uid: string; current: string; onSwitched: () => void }) {
-  const [dirty, setDirty] = useState(0);
-  useEffect(() => {
-    let dead = false;
-    const load = () => {
-      client.branches(uid).then((l) => {
-        if (!dead) setDirty(l.dirty ?? 0);
-      }).catch(() => {});
-    };
-    load();
-    const stop = every(10_000, load);
-    return () => {
-      dead = true;
-      stop();
-    };
-  }, [client, uid, current]);
-  const title = dirty > 0 ? `Switch branch · ${dirty.toLocaleString()} uncommitted change${dirty === 1 ? '' : 's'}` : 'Switch branch';
-  return (
-    <Popover up={false} className="pill mono" title={title} name={`Switch branch, now ${current}`} label={<><Icon name="branch" size={13} /> <span className="branch-name">{current}</span>{dirty > 0 && <span className="dirty-marker" aria-hidden="true" title={`${dirty.toLocaleString()} uncommitted change${dirty === 1 ? '' : 's'}`}>*</span>}</>}>
-      {(close) => <BranchMenu client={client} uid={uid} close={close} onSwitched={onSwitched} />}
-    </Popover>
-  );
-}
-
-function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi; uid: string; close: () => void; onSwitched: () => void }) {
+export function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi; uid: string; close: () => void; onSwitched: () => void }) {
   const [list, setList] = useState<BranchList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -349,25 +324,6 @@ export function BranchSheet({ client, uid, branch, onSwitched, onClose }: { clie
       <BranchMenu client={client} uid={uid} close={dismiss} onSwitched={onSwitched} />
     </dialog>
   );
-}
-
-/** PR number for the session's branch when one exists: its review here on a click, and GitHub beside it. Otherwise nothing. */
-/** The pull request of a session's branch, once the host has found one. */
-export function usePull(client: HostApi, uid: string, branch: string | null | undefined): { number: number; url: string } | null {
-  const [pr, setPr] = useState<{ number: number; url: string } | null>(null);
-  useEffect(() => {
-    setPr(null);
-    if (!branch) return;
-    let live = true;
-    client
-      .pull(uid)
-      .then((p) => live && setPr(p.number && p.url ? { number: p.number, url: p.url } : null))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [client, uid, branch]);
-  return pr;
 }
 
 // ---------- managed worktrees (F30)
