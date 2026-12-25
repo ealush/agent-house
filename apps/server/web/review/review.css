@@ -1802,6 +1802,8 @@
   font-weight: 400;
 }
 
+/* On a desktop too: it's the reason the main button is off, to be found at a glance. */
+.layer-tools .new-push,
 .layer.phone > .layer-verdict-bar .came-back {
   color: var(--accent);
 }

@@ -53,6 +53,8 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
 
     // It would only be refused: off, in its place, and it says why. So are its likes in the menu.
     await off(main);
+    // The reason stands out: in the accent's colour, on both.
+    assert.equal(await pill(page).evaluate((e) => getComputedStyle(e).color === getComputedStyle(Object.assign(e.appendChild(document.createElement('i')), { style: 'color: var(--accent)' })).color), true);
     await page.keyboard.press('Control+Enter');
     await page.waitForTimeout(300);
     assert.deepEqual([(await layer(n)).approved, (await layer(n)).reviewed], [false, null]);
