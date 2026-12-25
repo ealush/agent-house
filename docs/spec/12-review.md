@@ -229,7 +229,9 @@ squash, rebase: the stack keeps it). It stops at the first layer you haven't
 marked reviewed at its current head, in both clients, and lands what's below
 it. On the web, marking them as it merges is an explicit choice in the same
 dialog (*Mark these reviewed and merge them*), which lists each layer and the
-head it would mark; only then does the button read *Mark reviewed & merge*. The
+head it would mark; only then does the button read *Mark reviewed & merge*.
+Where the next layer is reviewed already, the choice is for those above it, and
+takes them in. The
 merge sends the list as it was shown (`plan`: each pull request that lands, in
 order, at its head). If another has joined it, one has left, the order is
 different or a head has moved on, nothing is marked or merged: the dialog says

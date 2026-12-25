@@ -100,13 +100,15 @@ export function StackMergeDialog({
   const full = mark ? marking : held;
   const plan = scope === 'next' && full.lands.length > 1 ? mergeUpTo(full, full.lands[0].pr) : full;
   // The heads marking would mark, as far as it would go.
-  const marks = (scope === 'next' && marking.lands.length > 1 ? mergeUpTo(marking, marking.lands[0].pr) : marking).review;
+  const inScope = (scope === 'next' && marking.lands.length > 1 ? mergeUpTo(marking, marking.lands[0].pr) : marking).review;
+  // The next one is reviewed already: the tick is for those above it, and takes them in.
+  const marks = inScope.length || mark ? inScope : marking.review;
   const name = (pr: number) => {
     const l = stack.layers.find((x) => x.pr === pr);
     return l ? l.role || `#${l.pr}` : `#${pr}`;
   };
   /** The heads the tick is for, each named on its own row. */
-  const asks = held.unreviewed.length > 0 || mark;
+  const asks = marks.length > 0 && (held.unreviewed.length > 0 || mark);
   const headOf = new Map(asks ? marks.map((l) => [l.pr, l.current?.headSha.slice(0, 7) ?? 'its head']) : []);
   const listed = words(marks.map((l) => name(l.pr)));
   const unread = !plan.upTo && plan.stop?.state === 'unreviewed' ? plan.stop.layer.pr : null;
@@ -232,7 +234,14 @@ export function StackMergeDialog({
         </ol>
         {asks && (
           <label className="mark-opt">
-            <input type="checkbox" checked={mark} onChange={(e) => setMarked(e.target.checked ? asShown : null)} />
+            <input
+              type="checkbox"
+              checked={mark}
+              onChange={(e) => {
+                setMarked(e.target.checked ? asShown : null);
+                if (e.target.checked && !inScope.length) setScope('all');
+              }}
+            />
             <span>
               Mark {listed} reviewed at the version{marks.length === 1 ? '' : 's'} shown, and merge {marks.length === 1 ? 'it' : 'them'}
             </span>
