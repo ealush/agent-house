@@ -11,7 +11,7 @@ import { errorText } from './errors.ts';
 import { CHECK_THERE, joinCommand, osName, sessionsOn } from './machines.ts';
 import { copyText } from './selection.ts';
 import { SheetBar } from './sheet.tsx';
-import { Loading } from './states.tsx';
+import { Loading, RoomWait, useRoom } from './states.tsx';
 
 /** What GET /api/hosts leaves out for the ah itself, which never introduced itself to anyone. */
 type Here = { version: string | null; roots: string[] };
@@ -25,6 +25,10 @@ export function HostsPanel({ state }: { state: State }) {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [kept, setKept] = useState<KeptWork[]>([]);
+  // A row says things from four answers: its room is kept until the last of them.
+  const [read, setRead] = useState(0);
+  const [hereRead, setHereRead] = useState(false);
+  const room = useRoom<HTMLElement>('settings.hosts', hosts && read && hereRead ? hosts : null, [161, 146]);
   // An ah from before it kept any has none to show.
   const loadKept = () => api.kept().then((r) => setKept(r.kept), () => {});
 
@@ -39,19 +43,20 @@ export function HostsPanel({ state }: { state: State }) {
     );
   // One that joins, goes away, or connects again (`connection`: maybe as another version) says so in the state.
   const said = JSON.stringify(state.executionHosts ?? null);
-  useEffect(() => void (load(), loadKept()), [said]);
+  useEffect(() => void Promise.all([load(), loadKept()]).then(() => setRead((n) => n + 1)), [said]);
   useEffect(() => {
     const keep = (part: Partial<Here>) => setHere((h) => ({ ...h, ...part }));
-    api.hostVersion().then((v) => keep({ version: v.commit.slice(0, 8) }), () => {});
-    api.dir('~').then((d) => keep({ roots: [d.root] }), () => {});
+    void Promise.all([
+      api.hostVersion().then((v) => keep({ version: v.commit.slice(0, 8) }), () => {}),
+      api.dir('~').then((d) => keep({ roots: [d.root] }), () => {}),
+    ]).then(() => setHereRead(true));
   }, []);
 
   return (
     <div className="system-panels">
-      <section className="sec-card">
+      <section className="sec-card" ref={room.ref} style={room.style}>
         <h2 className="sr-only">Hosts</h2>
         {error && <p className="form-error" role="alert">{error}</p>}
-        {!hosts && !error && <Loading />}
         {summary && (
           <p className={`house-summary ${summary.attention ? 'needs' : ''}`} role="status">
             {summary.text}
@@ -64,6 +69,7 @@ export function HostsPanel({ state }: { state: State }) {
             ))}
           </ul>
         )}
+        {room.waiting && <RoomWait quiet={!!(hosts || error)} />}
         <button className="btn" onClick={() => setAdding(true)}>
           Add a machine…
         </button>

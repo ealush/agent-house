@@ -1,8 +1,8 @@
 // Spaces in the web client (docs/spec/17-spaces.md): each host's list, read again when the
 // hub says its list changed (state `spaces.revision`) or the hosts do. A host without the
 // `spaces` feature (an older one) has no list; its projects still come from its sessions.
-import { useCallback, useEffect, useState } from 'react';
-import type { HostApi, SpaceView, SpacesList, State } from './api.ts';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { hubSpaces, type HostApi, type SpaceView, type SpacesList, type State } from './api.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 
 /** Opens New Space (App.tsx), from a project when one's given: the one form there is, wherever it's asked for. */
@@ -10,18 +10,28 @@ export const newSpace = (from: { project?: string; host?: string } = {}) => wind
 
 export type HostSpaces = { host: string; list: SpacesList };
 
-/** Every host's Spaces list that answered, and a way to read them again now. */
-export function useSpaces(state: State | null, clientFor: (host: string) => HostApi): { lists: HostSpaces[]; reload: () => void } {
-  const [lists, setLists] = useState<HostSpaces[]>([]);
+/** Every host's Spaces list that answered (`read`: any has, so an empty one means none), and a way to read them again now. */
+export function useSpaces(state: State | null, clientFor: (host: string) => HostApi): { lists: HostSpaces[]; read: boolean; reload: () => void } {
+  const [answered, setLists] = useState<HostSpaces[] | null>(null);
+  // Until then, this host's own as the page read it last, or asked for it while it loaded.
+  const [, early] = useState(false);
+  useEffect(() => void hubSpaces.asked?.then(() => early(true)), []);
+  const hub = state?.hostname;
+  const lists = useMemo(() => answered ?? (hub && hubSpaces.list ? [{ host: hub, list: hubSpaces.list }] : []), [answered, hub, hubSpaces.list]);
   const [bump, setBump] = useState(0);
   const hosts = (state?.hosts ?? []).filter((h) => h.online).map((h) => h.name);
   // The hub's own list is offered only when it says it has one; a peer is asked and may not.
   const asked = hosts.filter((h) => h !== state?.hostname || (state.features?.spaces ?? 0) > 0);
-  const key = `${state?.spaces?.revision ?? ''}|${asked.join(',')}|${bump}`;
+  const key = `${hub ?? ''}|${state?.spaces?.revision ?? ''}|${asked.join(',')}|${bump}`;
   useEffect(() => {
+    // Before the first state nobody is asked: that isn't an answer of no Spaces.
+    if (!hub) return;
     let live = true;
     void Promise.all(asked.map((host) => clientFor(host).spaces().then((list) => ({ host, list }), () => null))).then((got) => {
-      if (live) setLists(got.filter((x): x is HostSpaces => !!x));
+      if (!live) return;
+      const answers = got.filter((x): x is HostSpaces => !!x);
+      hubSpaces.list = answers.find((x) => x.host === hub)?.list ?? null;
+      setLists(answers);
     });
     return () => {
       live = false;
@@ -29,7 +39,7 @@ export function useSpaces(state: State | null, clientFor: (host: string) => Host
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const reload = useCallback(() => setBump((n) => n + 1), []);
-  return { lists, reload };
+  return { lists, read: !!(answered ?? (hub && hubSpaces.list)), reload };
 }
 
 /** The plain Spaces, as the Inbox's menu places them: empty ones are Spaces too. */

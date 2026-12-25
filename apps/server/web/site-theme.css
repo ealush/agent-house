@@ -260,7 +260,7 @@ body,
   font-size: var(--type-12);
   font-weight: 500;
   white-space: nowrap;
-  transition: all var(--dur-2);
+  transition: color var(--dur-2), background-color var(--dur-2), border-color var(--dur-2);
 }
 :where(:root:not([data-touch])) a.tag:hover,
 :where(:root:not([data-touch])) button.tag:hover {

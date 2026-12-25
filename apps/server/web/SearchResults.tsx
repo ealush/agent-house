@@ -16,6 +16,7 @@ import { Rows } from './Inbox.tsx';
 import { HistoryRows } from './HistoryRows.tsx';
 import type { InboxProject } from './inboxProject.ts';
 import { lastActive } from './sessionOrder.ts';
+import { ReadFailed } from './review/ReadFailed.tsx';
 
 /** Every word typed is somewhere in the row: its title, project, agent, model, host or folder. */
 const matches = (words: string[], fields: (string | null | undefined)[]) => {
@@ -135,7 +136,9 @@ export function SearchResults({
   // The chips left no session (nothing interrupted, say), whatever was typed.
   const chipsLeftNone = filtersOn > 0 && !nothingYet && !live.length && !past.length && !notes.length;
   // Nothing in either list, and nothing said either (or too short a query to look).
-  const noMatches = !chipsLeftNone && !!words.length && !live.length && !past.length && !notes.length && (!content || (!!resp && !busy && !hits.length));
+  const noMatches = !chipsLeftNone && !!words.length && !live.length && !past.length && !notes.length && (!content || (!!resp && !busy && !error && !hits.length));
+  // Why there may be more than what's shown: said with "No matches" too, which it can be the reason for.
+  const untold = !!error || (!!resp && (!resp.enabled || resp.building || resp.notes.length > 0));
 
   const chips = (
     <div className="search-chips" role="group" aria-label="Filters">
@@ -292,13 +295,13 @@ export function SearchResults({
         )}
       </div>
 
-      {/* With nothing found anywhere, "No matches" says it once; the content filters stay while one is on, to undo it. */}
-      {content && (!noMatches || filtersOn > 0) && (
+      {/* With nothing found anywhere, "No matches" says it once; this stays while a content filter is on, to undo it, or something couldn't be searched. */}
+      {content && (!noMatches || filtersOn > 0 || untold) && (
         <section className="search-content">
           <h2 className={`section-label ${live.length || past.length || notes.length ? '' : 'first'}`}>
             In conversations {!!resp?.enabled && resp.total > 0 && <span className="count">{resp.total}</span>}
           </h2>
-          {error && <p className="panel-msg">{error}</p>}
+          {error && <ReadFailed what="Couldn't search the conversations." error={error} onRetry={() => void run(0)} busy={busy} />}
           {resp && !resp.enabled && <p className="panel-msg">Content search is off. Turn it on in Settings → Search.</p>}
           {resp?.building && <p className="panel-msg">Indexing conversations; results may still be partial…</p>}
           {resp?.notes.map((n) => (

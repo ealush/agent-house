@@ -44,6 +44,7 @@ import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts
 import { MachineSelect } from './MachineSelect.tsx';
 import { Presses, folderOn, lastPlace, onMachine, type LastPlace } from './newPlace.ts';
 import { EmptyState, Loading, StatusDot } from './states.tsx';
+import { ReadFailed } from './review/ReadFailed.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
 const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
@@ -810,7 +811,7 @@ function SpaceTasksPane({
 
   return (
     <div className="space-pane space-tasks-pane">
-      {error && <p className="err">{error}</p>}
+      {error && <ReadFailed what="Couldn't read the tasks." error={error} stale={tasks.length > 0} onRetry={onChanged} />}
       <form className="inline-form space-task-form" onSubmit={(e) => void addTask(e)}>
         <input
           ref={field}
@@ -855,7 +856,7 @@ function SpaceTasksPane({
 
       {!loaded ? (
         <Loading label="Loading tasks" />
-      ) : tasks.length === 0 ? (
+      ) : error && !tasks.length ? null : tasks.length === 0 ? (
         <EmptyState icon="queue" title="No tasks yet" detail="What's to be done here. The Chief of Staff sees them, takes them on and ticks them off." />
       ) : (
         <ul className="space-task-list">

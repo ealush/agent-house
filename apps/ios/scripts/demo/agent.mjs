@@ -191,7 +191,26 @@ function approve(what = ROTATE) {
   pending = call;
 }
 
-({ onboarding, api, review, approve })[scenario]?.();
+// DEMO_WORST's folders say what to play (scripts/demo/worst.mjs).
+const worstFile = join(cwd.split('/.worktrees/')[0], '.git', 'demo-worst.json');
+const worst = !resumed && existsSync(worstFile) ? JSON.parse(readFileSync(worstFile, 'utf8')) : null;
+function playWorst() {
+  for (const t of worst.turns) {
+    if (t.user) user(t.user, 5);
+    if (t.think) think(t.think);
+    if (t.say) say(t.say);
+    if (t.read) read(t.read);
+    if (t.edit) edit(t.edit, '  for (const row of rows) measure(row);', '  const heights = measureAll(rows, { strategy: "measure-once", tenant: "northwind-industries-holdings" });');
+    if (t.bash) bash(t.bash.command, t.bash.description, t.bash.output, t.isError);
+  }
+  if (worst.permission) {
+    wanted = worst.permission;
+    pending = `toolu_${id.slice(0, 6)}_${++calls}`;
+    line('assistant', [{ type: 'tool_use', id: pending, name: 'Bash', input: { command: wanted.command, description: wanted.about } }], {}, 2);
+  }
+}
+if (worst) playWorst();
+else ({ onboarding, api, review, approve })[scenario]?.();
 // The deaf folder's opening exchange, so ah has a conversation to look for the next message in.
 if (deaf && !resumed) {
   user('Plan concurrent workspaces for ah: worktrees, ownership, cleanup.', 2);
@@ -232,7 +251,7 @@ const box = () => {
 };
 process.stdout.write(`${accent('✻')} Welcome to the demo agent\n\n${dim(`  cwd: ${cwd}`)}\n${dim(`  scenario: ${scenario}`)}\n`);
 if (pending) process.stdout.write(promptLines().join('\n') + '\n');
-else box();
+else if (!worst?.questions) box();
 
 let busy = false;
 const queue = [];
@@ -868,7 +887,7 @@ function closePicker(outcome) {
   const p = picker;
   picker = null;
   clock = Math.max(clock, Date.now());
-  if (p.kind === 'design') hook('SessionEnd');
+  if (p.kind === 'design' || p.kind === 'worst') hook('SessionEnd');
   process.stdout.write('\x1b[2J\x1b[H');
   if (p.qs) {
     const QUESTIONS = p.qs;
@@ -1062,3 +1081,10 @@ function keys(chunk) {
 
 // Last, once the picker's state exists: a folder not yet trusted asks before anything else.
 if (!resumed && existsSync(join(cwd, '.demo-untrusted'))) openPicker('trust');
+
+// Its questions, asked as `/design` asks: through the hook, with the dialog drawn on the screen.
+if (worst?.questions) setTimeout(() => {
+  hook('PreToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: worst.questions } });
+  picker = { kind: 'worst', q: 0, cursor: 1, picked: new Set(), other: '', typing: false, notes: '', answers: [], notes_: [], qs: worst.questions };
+  drawPicker();
+}, 1500);

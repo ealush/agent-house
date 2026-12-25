@@ -253,3 +253,28 @@ test("desktop: When's Custom range… asks for From and To; the range narrows th
   await ctx.close();
 });
 
+
+test('a side chat found by its words opens as Past chat: its name, its messages, and nothing else', { skip, timeout: 60_000 }, async () => {
+  const state = await http(ah, 'GET', '/api/state');
+  for (const [kind, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15 Pro']]] as const) {
+    const ctx = await browser.newContext({ ...opts, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    // The chat of a session that's gone: only its answers are needed.
+    const excerpts = [{ seq: null, msgId: 1, role: 'user', at: 1, snippet: 'Which tide table is it?' }];
+    const hit = { kind: 'chat', host: (state.json() as { hostname: string }).hostname, ref: null, uid: 'gone', harness: null, harnessId: null, title: 'Tides', cwd: '/', at: 1, matches: 1, excerpts };
+    await page.route((u) => ['/api/search', '/api/search/all'].includes(u.pathname), (route) =>
+      route.fulfill({ json: { enabled: true, building: false, results: [hit], total: 1, tookMs: 1, notes: [] } }),
+    );
+    await page.route((u) => u.pathname.startsWith('/api/chats'), (route) =>
+      route.fulfill({ json: new URL(route.request().url()).pathname === '/api/chats' ? [] : { messages: [{ id: 1, role: 'user', text: 'Which tide table is it?', at: 1 }] } }),
+    );
+    await page.goto(`http://localhost:${ah.port}/#search`);
+    await page.getByLabel('Search sessions and conversations').fill('tide');
+    await page.locator('.search-excerpt', { hasText: 'Which tide table is it?' }).click({ timeout: 10_000 });
+    const dialog = page.locator('dialog.dialog', { hasText: 'Past chat' });
+    await dialog.waitFor();
+    const loose = await dialog.evaluate((d) => [...d.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent));
+    assert.deepEqual(loose, [], `${kind}: words standing loose in the dialog`);
+    await ctx.close();
+  }
+});

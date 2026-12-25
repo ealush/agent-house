@@ -27,18 +27,23 @@ function measure(box: HTMLElement): Spots {
  * Nothing is measured unless the order changed: the old places are read
  * during that render (the page still shows them, mid-move included, so an
  * interrupted move carries on from where it is), the new ones after it.
+ *
+ * `whole`: every part of the list has been read. The change that completes it is the page loading,
+ * not something moving, so it's drawn in place at once.
  */
-export function useFlip<T extends HTMLElement>(order: string) {
+export function useFlip<T extends HTMLElement>(order: string, whole = true) {
   const ref = useRef<T>(null);
   const shown = useRef<string | null>(null);
   const before = useRef<Spots | null>(null);
-  if (shown.current !== null && shown.current !== order && ref.current && !before.current && !calm() && !document.hidden) {
+  const wasWhole = useRef(whole);
+  if (wasWhole.current && shown.current !== null && shown.current !== order && ref.current && !before.current && !calm() && !document.hidden) {
     before.current = measure(ref.current);
   }
   useLayoutEffect(() => {
     const box = ref.current;
     const from = before.current;
     before.current = null;
+    wasWhole.current = whole;
     if (shown.current === order) return;
     shown.current = order;
     if (!box || !from) return;
@@ -59,6 +64,6 @@ export function useFlip<T extends HTMLElement>(order: string) {
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { id: 'flip', duration: DUR.tile, easing: EASE });
     }
-  }, [order]);
+  }, [order, whole]);
   return ref;
 }

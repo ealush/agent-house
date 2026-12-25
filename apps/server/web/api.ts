@@ -1204,6 +1204,12 @@ export function shareState(prev: State | null, next: State): State {
 let early: { es: EventSource; events: MessageEvent[]; keep: (e: Event) => void } | null = null;
 /** This device's stream worked last time (it is signed in, or the host asks no sign-in). */
 const STREAM_OK = 'ah.streamOk';
+/**
+ * This host's Spaces as this page read them last (spaces.ts), the first time beside the early
+ * stream: they're here with the first state, so the sidebar draws once. Never stored, so no Space
+ * from an earlier visit that has gone, and dropped when the sign-in is (main.tsx).
+ */
+export const hubSpaces: { list: SpacesList | null; asked: Promise<void> | null } = { list: null, asked: null };
 const streamOk = (ok: boolean) => {
   try {
     if (ok) localStorage.setItem(STREAM_OK, '1');
@@ -1230,6 +1236,7 @@ export function openStateEarly() {
     if (early?.es === es) early = null;
   };
   early = { es, events, keep };
+  hubSpaces.asked = api.spaces().then((list) => void (hubSpaces.list ??= list), () => {});
   setTimeout(() => {
     if (early?.es !== es) return;
     es.close();

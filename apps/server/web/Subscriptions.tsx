@@ -10,7 +10,7 @@ import { blank, OTHER, PROVIDERS, providerFor, switchProvider, type Form } from 
 import { reviewApi } from './reviewApi.ts';
 import { radioGridMove } from './rove.ts';
 import { SubscriptionMark } from './SubscriptionPicker.tsx';
-import { Loading } from './states.tsx';
+import { RoomWait, useRoom } from './states.tsx';
 
 const review = reviewApi();
 
@@ -69,6 +69,8 @@ export function SubscriptionsPanel() {
     }
   }
 
+  const room = useRoom('settings.subscriptions', list, [116, 116]);
+
   async function makeDefault(s: Subscription) {
     try {
       await api.defaultSubscription(s.id);
@@ -79,12 +81,12 @@ export function SubscriptionsPanel() {
   }
 
   return (
-    <div className="sec-card" data-confirm>
+    <div className="sec-card" ref={room.ref} style={room.style} data-confirm>
       <h2 className="sr-only">Subscriptions</h2>
       {list && !list.length && !form && <p className="hint">Side chat and Review’s reviewer answer with one of these: Claude, OpenAI, Gemini, or any OpenAI-compatible API. Its key stays on this host.</p>}
       {list && list.length > 1 && <p className="hint">The active one answers wherever you haven’t picked another.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {!list && !error && <Loading />}
+      {!list && <RoomWait quiet={!!error} />}
       {list && list.length > 0 && (
         <ul className="worktrees subs" role={list.length > 1 ? 'radiogroup' : undefined} aria-label="Active subscription">
           {list.map((s) => (

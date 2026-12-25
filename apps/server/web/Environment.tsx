@@ -4,7 +4,7 @@ import { look } from './agents.ts';
 import { api, type EnvState, type EnvVar } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { errorText } from './errors.ts';
-import { Loading } from './states.tsx';
+import { RoomWait, useRoom } from './states.tsx';
 
 // Session environment (server/env.ts): variables every session window starts
 // with, and chat subscriptions whose key sessions get too. A running process
@@ -80,15 +80,16 @@ export function EnvironmentPanel() {
     for (const uid of uids) await restart(uid);
   }
 
+  const room = useRoom('settings.environment', state, [79, 61]);
   const empty = state && !state.vars.length && !state.exports.length;
   const ready = state?.stale.filter((s) => !s.restart) ?? [];
 
   return (
     <div className="env-panels">
-      <div className="sec-card" data-confirm>
+      <div className="sec-card" ref={room.ref} style={room.style} data-confirm>
         <h2 className="sr-only">Environment</h2>
         {error && <p className="form-error" role="alert">{error}</p>}
-        {!state && !error && <Loading />}
+        {!state && <RoomWait quiet={!!error} />}
         {empty && !form && <p className="hint">Variables every session starts with, like a key for a CLI your agents run. Secrets stay on this host.</p>}
         {state && !empty && (
           <ul className="worktrees">
