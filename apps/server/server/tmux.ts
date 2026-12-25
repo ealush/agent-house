@@ -683,7 +683,7 @@ export class PasteError extends Error {
 
 /**
  * What sits unsent in an agent's input box. Claude Code draws the box between two
- * rules, "❯ " first: '' when it is empty (or shows its "Try …" hint), null when
+ * rules, "❯ " first: '' when it is empty (or shows one of its hints, HINT), null when
  * the screen has no such box (a shell, a dialog, another TUI): then nobody knows.
  */
 export function pendingInput(screen: string): string | null {
@@ -695,8 +695,27 @@ export function pendingInput(screen: string): string | null {
   // them. A box can start with "1." too: a message that's a numbered list, typed or handed back.
   if (!box.length || !/^❯(\s|$)/.test(box[0]) || lines.slice(rules[rules.length - 1] + 1).some((l) => PICKER_HINT.test(l))) return null;
   const text = [box[0].slice(1), ...box.slice(1)].map((l) => l.trim()).join(' ').trim();
-  return /^Try ".*"$/.test(text) ? '' : text;
+  return HINT.test(text) || HOLDS_HINT.test(text) ? '' : text;
 }
+
+/**
+ * What Claude Code (2.1.358) writes in its empty box itself, in exactly these words. Its third
+ * hint, "Message @name…", is left as text: that box is one of its teammates', not the session's.
+ */
+const HINT = /^Try ".*"$/;
+/** It holds messages typed during its turn, and takes them at its next tool call. */
+const HOLDS_HINT = /^Press up to edit queued messages(, Enter to send them now)?$/;
+
+/** Claude Code holds messages it was given during its turn: its empty box says so (HOLDS_HINT). Pure. */
+export function holdsMessages(screen: string): boolean {
+  const lines = screen.split('\n');
+  const rules = lines.flatMap((l, i) => (/^\s*─{8,}\s*$/.test(l) ? [i] : []));
+  if (rules.length < 2) return false;
+  const box = lines.slice(rules[rules.length - 2] + 1, rules[rules.length - 1]).map((l) => l.trim()).join(' ');
+  return box.startsWith('❯') && HOLDS_HINT.test(box.slice(1).trim());
+}
+/** Whether the agent in the window holds messages it hasn't taken yet (see holdsMessages). */
+export const holding = (target: string) => tmux('capture-pane', '-p', '-t', target).then(holdsMessages, () => false);
 
 /** The line under a picker that says how to answer it (Claude Code's question dialog, a trust prompt). */
 const PICKER_HINT = /Enter to (select|confirm)|to navigate|Esc to cancel/;

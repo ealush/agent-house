@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { livePath, codexInput, pendingInput, allRows, wholeRows, END, SEP } from './tmux.ts';
+import { livePath, codexInput, pendingInput, holdsMessages, allRows, wholeRows, END, SEP } from './tmux.ts';
 
 const dialogs = fileURLToPath(new URL('./fixtures/question-dialog', import.meta.url));
 
@@ -48,6 +48,18 @@ test("pendingInput reads what's typed but not sent in Claude Code's input box", 
   assert.equal(pendingInput(claude(['❯ '])), '');
   assert.equal(pendingInput(claude(['❯'])), '');
   assert.equal(pendingInput(claude(['❯ Try "edit core.ts to..."'])), '', 'the hint is not input');
+  // The owner's, 2026-12-25 (2.1.358): 37 messages waited hours, this hint read as somebody's text.
+  for (const hint of [['❯ Press up to edit queued messages'], ['❯\u00a0Press up to edit queued messages, Enter to send them now'], ['❯ Press up to edit', '  queued messages']]) {
+    assert.equal(pendingInput(claude(hint)), '', hint.join('|'));
+    assert.equal(holdsMessages(claude(hint)), true, hint.join('|'));
+  }
+  // Somebody's own words, however close.
+  for (const own of ['Press up to edit queued messages please', 'press up to edit queued messages', 'why "Press up to edit queued messages"?']) {
+    assert.equal(pendingInput(claude([`❯ ${own}`])), own);
+    assert.equal(holdsMessages(claude([`❯ ${own}`])), false, own);
+  }
+  assert.equal(pendingInput(claude(['❯ Message @reviewer…'])), 'Message @reviewer…', "a teammate's box isn't the session's");
+  assert.equal(holdsMessages(claude(['❯ '])), false);
   assert.equal(pendingInput(claude(['❯ fix the bug'])), 'fix the bug');
   assert.equal(pendingInput(claude(['❯ Reply with just the word PONG.[Pasted text #1 +89 lines]'])), 'Reply with just the word PONG.[Pasted text #1 +89 lines]');
   assert.equal(pendingInput(claude(['❯ first line', '  second line'])), 'first line second line');

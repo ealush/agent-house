@@ -29,7 +29,7 @@ variables are in **Settings**.
 | `idleAfter` | `4` | Seconds without output before a session without hooks counts as idle |
 | `promptHistory` | `60` | Recent prompts to remember. `0` keeps none |
 | `sourceControl` | `true` | Show git changes and pull requests in session lists |
-| `queue.maxWait` | `600` | Seconds a queued message waits before you're told. `0` waits forever |
+| `queue.maxWait` | `600` | Seconds a queued message waits for the turn to end. Then it goes into the running turn, for an agent that takes it there (Claude Code); otherwise you're told. `0` waits forever |
 | `spaces.root` | `"~/spaces"` | Where [Spaces](features.md#spaces) are made |
 
 ## Sign-in

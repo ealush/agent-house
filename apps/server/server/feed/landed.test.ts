@@ -179,6 +179,9 @@ test('a message typed into a running turn has landed once Claude Code hands it t
     // Queued while it worked: the queue's own bookkeeping says nothing of the model having it.
     appendFileSync(file, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), content: said }) + '\n');
     assert.equal(await conversationHas(mark, file, said), false);
+    assert.equal((await findLanded(file, [{ mark, text: said }]))[0].held, true, 'but that Claude Code has it');
+    assert.equal((await findLanded(file, [{ mark, text: 'and the build logs' }]))[0].held, undefined);
+    assert.equal((await findLanded(file, [{ mark: await markConversation('claude', file), text: said }]))[0].held, undefined, 'the same words typed after it');
     const queued = { type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt: `<pasted_content id="1">\n${said}\n</pasted_content>`, commandMode: 'prompt', origin: { kind: 'human' } } };
     appendFileSync(file, JSON.stringify(queued) + '\n');
     assert.equal(await conversationHas(mark, file, said), true);
@@ -328,5 +331,24 @@ test('a turn that could be the message, changed on the way, is never "not there"
     } finally {
       end();
     }
+  }
+});
+
+test('how often the agent went on after a tool call without a message says it has lost it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    const line = (type: string, content: unknown) => JSON.stringify({ type, timestamp: new Date().toISOString(), message: { role: type, content } }) + '\n';
+    const step = (n: number) => line('user', [{ type: 'tool_result', tool_use_id: `t${n}`, content: 'ok' }]) + line('assistant', [{ type: 'text', text: 'On.' }]) + line('assistant', [{ type: 'tool_use', id: `t${n + 1}`, name: 'Bash', input: { command: 'true' } }]);
+    writeFileSync(file, step(0));
+    const mark = await markConversation('claude', file);
+    const look = async (text: string) => (await findLanded(file, [{ mark, text }]))[0];
+    assert.deepEqual(await look('look at the build'), { landed: 'no', steps: 0 }, 'what came before it was typed says nothing');
+    appendFileSync(file, step(1) + step(2));
+    assert.deepEqual(await look('look at the build'), { landed: 'no', steps: 2 });
+    appendFileSync(file, user('look at the build') + step(3));
+    assert.equal((await look('look at the build')).landed, 'yes');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

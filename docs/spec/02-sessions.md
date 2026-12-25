@@ -152,15 +152,25 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   whatever its footer says (its update offer takes Enter as "Update now"). The
   message stays queued and goes in once the agent is at its prompt.
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`,
-  `starting`, `agent-gone`, `confirming`) and since when its oldest was queued;
+  `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that
+  takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:
+  a screen over that box) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. Held past
   `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
   never when a question or screen already alerted "needs you", and behind a
-  running turn only after six times as long.
+  running turn or a covered box only after six times as long.
 - Past `queue.maxWait`, for an agent that takes a message into its running turn
   (preset `midTurnInput`: Claude Code, at its next tool call), the oldest goes in
-  then: only into an empty prompt box (never over your typing, never into a
-  dialog), never a slash command or a model switch, watched like any delivery.
+  then, and the other sessions' messages behind it with it, as often as that
+  happens in one turn: only into an empty prompt box (never over your typing,
+  never into a dialog), never a slash command or a model switch. The box is empty
+  when it shows only Claude Code's own hint ("Try …", "Press up to edit queued
+  messages": it holds what it was given until its next tool call, and none of
+  that is typed again). Each is watched like any delivery, with those before it,
+  across ah restarting; its conversation is looked in now and then while the turn
+  runs. One that isn't there once it stops goes back in line, and so does one
+  the agent went past three tool calls without, unless the agent wrote down that
+  it has it (Claude Code's `queue-operation` lines).
   Claude Code keeps it as a `queued_command` attachment, read as your message.
 - Other sessions' messages queued straight behind one of theirs go in right
   after it, each as sent, for an agent that takes them mid-turn: a Chief's ten
