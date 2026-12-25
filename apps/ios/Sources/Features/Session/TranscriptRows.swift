@@ -997,8 +997,9 @@ struct ToolRowView: View {
         .clipped()
     }
 
+    /// Its room comes first: the summary beside it is the one to be cut.
     private var label: some View {
-        Text(view.label).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text2)
+        Text(view.label).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text2).layoutPriority(1)
     }
 
     private var summary: some View {
