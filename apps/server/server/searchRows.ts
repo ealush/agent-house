@@ -13,7 +13,7 @@ const PIECE_MS = 25;
 const PIECE = { first: 500, least: 100, most: 2000 };
 
 /** Whole numbers, said so: a number of ours arrives as a decimal, and the index then ignores the limit and goes through everything. */
-const between = (from: number, to: number) => Prisma.sql`rowid >= CAST(${from} AS INTEGER) AND rowid < CAST(${to} AS INTEGER)`;
+export const between = (from: number, to: number) => Prisma.sql`rowid >= CAST(${from} AS INTEGER) AND rowid < CAST(${to} AS INTEGER)`;
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** Lets whatever waits run before more is written. */
