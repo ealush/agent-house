@@ -601,9 +601,9 @@ final class SessionModel: Identifiable {
     }
 
     @discardableResult
-    func loadOlder() async -> Bool {
-        guard let stream = feedStream else { return false }
-        return (try? await stream.loadOlder()) ?? false
+    func loadOlder() async -> OlderPages.Answer {
+        guard let stream = feedStream else { return .notAsked }
+        return (try? await stream.loadOlder()) ?? .failed
     }
 
     /// Load older pages until the turn `seq` is in the transcript (a search hit's turn), up
@@ -611,7 +611,7 @@ final class SessionModel: Identifiable {
     func reveal(seq: Int, pages: Int = 20) async -> Bool {
         for _ in 0..<pages {
             if feed.entries.contains(where: { $0.seq == seq }) { return true }
-            guard let oldest = feed.entries.first?.seq, oldest > seq, await loadOlder() else { break }
+            guard let oldest = feed.entries.first?.seq, oldest > seq, await loadOlder() == .added else { break }
         }
         return feed.entries.contains { $0.seq == seq }
     }

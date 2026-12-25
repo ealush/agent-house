@@ -376,4 +376,74 @@ extension Reader {
     #expect(abs(try reader.sits(controller, row: 1).top - before.top) < 1)
     #expect(!controller.scroll.atBottom, "folding while reading back doesn't take you to the end")
 }
+
+enum Past: CaseIterable, Sendable {
+    /// Pulled down at the top, or up at the end, of a conversation taller than the screen; or of one shorter.
+    case top, end, topOfAShortOne, endOfAShortOne
+}
+
+/// The transcript is told something (the connection goes, the agent sets to work) while a finger has it past an
+/// edge, or while it springs back: the words stay where they are.
+@MainActor
+@Test(arguments: Past.allCases, [TranscriptController.Finger.dragging, .gone])
+func whatComesInPastAnEdgeMovesNothing(_ past: Past, _ finger: TranscriptController.Finger) async throws {
+    let short = past == .topOfAShortOne || past == .endOfAShortOne, up = past == .end || past == .endOfAShortOne
+    let reader = try Reader((1...(short ? 1 : 12)).map { said($0, paragraphs: 2) })
+    let controller = try await reader.open(), list = try reader.view(controller)
+    controller.hold(finger)
+    let top = -list.contentInset.top, end = max(top, list.contentSize.height + list.contentInset.bottom - list.bounds.height)
+    for edge in stride(from: CGFloat(4), through: 160, by: 12) {
+        let at = up ? end + edge : top - edge
+        list.contentOffset.y = at
+        list.layoutIfNeeded()
+        for n in 0..<4 {
+            var content = TranscriptContent(blocks: reader.blocks)
+            content.live = n % 2 == 0
+            if n > 1 { content.working = .init(since: 1, queued: 0, hardwareKeyboard: false, steps: nil) }
+            controller.update(content)
+            list.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            list.layoutIfNeeded()
+            #expect(abs(list.contentOffset.y - at) <= 0.5, "\(Int(edge)) past: update \(n) moved it by \(list.contentOffset.y - at)")
+        }
+        controller.update(TranscriptContent(blocks: reader.blocks))
+        list.layoutIfNeeded()
+    }
+    controller.hold(nil)
+}
+
+/// The page before comes in under a finger, in a conversation that's hardly taller than the screen: its end is in
+/// reach all the while, and what's under the finger stays there all the same.
+@MainActor
+@Test(arguments: [TranscriptController.Finger.resting, .dragging, .gone], [1, 3, 4])
+func aPageGoingInAboveAConversationAsTallAsTheScreenMovesNothing(_ finger: TranscriptController.Finger, _ messages: Int) async throws {
+    let reader = try Reader((11..<(11 + messages)).map { said($0, paragraphs: 4) })
+    let controller = try await reader.open(), list = try reader.view(controller)
+    func content(_ blocks: [FeedBlock]) -> TranscriptContent {
+        var content = TranscriptContent(blocks: blocks)
+        content.hasOlder = true
+        return content
+    }
+    controller.update(content(reader.blocks))
+    try await reader.settle()
+    func last(_ blocks: Int) throws -> CGFloat {
+        try #require(list.layoutAttributesForItem(at: IndexPath(item: blocks, section: 0))).frame.minY - list.contentOffset.y
+    }
+    controller.hold(finger)
+    if finger != .resting {
+        let from = list.contentOffset.y
+        for step in 1...8 { list.contentOffset.y = from - CGFloat(step) * 4; list.layoutIfNeeded() }
+    }
+    let was = try last(messages)
+    let blocks = (1...6).map { said($0, paragraphs: 5) } + reader.blocks
+    controller.update(content(blocks))
+    var most: CGFloat = 0
+    for _ in 0..<12 {
+        list.layoutIfNeeded()
+        most = max(most, abs(try last(blocks.count) - was))
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(most <= 0.5, "\(messages) messages: the last one moved by \(most); \(controller.diagnostics.map { "\($0)" } ?? "")")
+    controller.hold(nil)
+}
 #endif

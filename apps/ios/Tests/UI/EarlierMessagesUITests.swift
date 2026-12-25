@@ -1,0 +1,159 @@
+import XCTest
+
+/// Reading back into a long conversation on a host that's slow, fails, or goes away: the words stay under the
+/// finger, and the host is asked once. Against a demo host with a slow road to it (scripts/demo/slow.mjs):
+///
+///     node scripts/demo/slow.mjs /tmp/ah-demo 47791
+///     TEST_RUNNER_AH_SLOW_ORIGIN=http://127.0.0.1:47791 TEST_RUNNER_AH_SLOW_CONTROL=http://127.0.0.1:47792 \
+///     TEST_RUNNER_AH_DEMO_ORIGIN=… TEST_RUNNER_AH_DEMO_TOKEN=… xcodebuild test … \
+///     -only-testing:AgentHubNativeUITests/EarlierMessagesUITests
+@MainActor
+final class EarlierMessagesUITests: XCTestCase {
+    private let environment = ProcessInfo.processInfo.environment
+    private var app: XCUIApplication!
+    private var control: URL!
+    private static let session = "Users latency"
+
+    override func setUp() async throws {
+        guard let origin = environment["AH_SLOW_ORIGIN"], let control = environment["AH_SLOW_CONTROL"].flatMap(URL.init(string:)),
+              let demo = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)), let token = environment["AH_DEMO_TOKEN"] else {
+            throw XCTSkip("Set TEST_RUNNER_AH_SLOW_ORIGIN and TEST_RUNNER_AH_SLOW_CONTROL (scripts/demo/slow.mjs) and a demo host.")
+        }
+        continueAfterFailure = false
+        self.control = control
+        _ = try await ask("set", ["older": "0", "away": "0"])
+        let host = DemoHost(origin: demo, token: token)
+        try await host.reset(Self.session)
+        try await host.send(Self.session, ["/long 120"])
+        app = XCUIApplication()
+        app.launchEnvironment["AH_EPHEMERAL"] = "1"
+        app.launchArguments += ["-AHFreshWindow", "-AHTouchOnly", "-AHLayoutProbe"]
+        app.launch()
+        let address = app.textFields["hostAddress"]
+        XCTAssertTrue(address.waitForExistence(timeout: 15), "nothing to pair")
+        address.tap()
+        address.typeText(origin)
+        app.textFields["setupCode"].tap()
+        app.textFields["setupCode"].typeText(try await ask("code"))
+        app.buttons["connectHost"].tap()
+        XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing over the slow road")
+        let row = app.descendants(matching: .any).matching(identifier: "session:\(Self.session)").firstMatch
+        app.reach(row, unfolding: true)
+        row.tap()
+        XCTAssertTrue(transcript.waitForExistence(timeout: 15), "no transcript")
+        try await Task.sleep(for: .seconds(2))
+    }
+
+    override func tearDown() async throws {
+        if control != nil { _ = try? await ask("set", ["older": "0", "away": "0"]) }
+    }
+
+    /// Every page fails: one request a drag, the words under the finger all the way, and a button that says so.
+    func testAHostThatFailsIsAskedOnceADrag() async throws {
+        _ = try await ask("set", ["older": "fail"])
+        toTheTop()
+        XCTAssertTrue(pill("Couldn’t load earlier messages. Try again").waitForExistence(timeout: 10), "it doesn't say it failed")
+        try await Task.sleep(for: .seconds(5))
+        _ = try await ask("set", ["older": "fail"])
+        pull()
+        let asked = try await ask("asked")
+        try held("while pages fail")
+        XCTAssertLessThanOrEqual(Int(asked) ?? .max, 1, "asked \(asked) times under one finger")
+        // Pressed, with the host well again.
+        _ = try await ask("set", ["older": "0"])
+        try await movesNothing("a page asked for by hand") {
+            pill("Couldn’t load earlier messages. Try again").tap()
+        }
+    }
+
+    /// The host goes away while you read the oldest messages there are: nothing pretends to load, and once it's
+    /// back the page before is there without being asked for.
+    func testAHostThatGoesAwayIsNotAsked() async throws {
+        _ = try await ask("set", ["older": "fail"])
+        toTheTop()
+        _ = try await ask("set", ["older": "0", "away": "1"])
+        XCTAssertTrue(pill("Earlier messages").waitForExistence(timeout: 20), "it doesn't say it's only waiting")
+        pull()
+        try held("while nobody is there")
+        XCTAssertTrue(pill("Earlier messages").exists, "it says something else without a connection")
+        try await movesNothing("the page that comes with the connection") {
+            _ = try await ask("set", ["older": "0", "away": "0"])
+        }
+    }
+
+    /// A page takes its time, and comes in under a finger that pulls, or once you've read on.
+    func testALatePageMovesNothing() async throws {
+        _ = try await ask("set", ["older": "6000"])
+        toTheTop()
+        XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "it doesn't say it loads")
+        pull()
+        try held("with a page on its way")
+        // Up again until the next one is on its way, then on down.
+        for _ in 0..<12 where !pill("Loading…").exists { transcript.swipeDown(velocity: .fast) }
+        XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "no other page on its way")
+        drag(from: 0.7, to: 0.45, velocity: 300)
+        try await movesNothing("a page that came late") {}
+    }
+
+    // MARK: Steps
+
+    private var transcript: XCUIElement { app.collectionViews["transcript"] }
+    private func pill(_ words: String) -> XCUIElement { transcript.buttons[words].firstMatch }
+
+    private func ask(_ path: String, _ query: [String: String] = [:]) async throws -> String {
+        var parts = try XCTUnwrap(URLComponents(url: control.appendingPathComponent(path), resolvingAgainstBaseURL: false))
+        parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return String(decoding: try await URLSession.shared.data(from: try XCTUnwrap(parts.url)).0, as: UTF8.self)
+    }
+
+    private func toTheTop() {
+        let pills = transcript.buttons.matching(NSPredicate(format: "label IN %@", ["Earlier messages", "Loading…", "Couldn’t load earlier messages. Try again"])).firstMatch
+        for _ in 0..<60 where !(pills.exists && pills.isHittable) { transcript.swipeDown(velocity: 6000) }
+        XCTAssertTrue(pills.exists, "never got to the top")
+    }
+
+    private func drag(from: CGFloat, to: CGFloat, velocity: CGFloat) {
+        let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+        start.press(forDuration: 0.05, thenDragTo: transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)), withVelocity: XCUIGestureVelocity(velocity), thenHoldForDuration: 1)
+    }
+
+    /// Slowly down at the top, for seven seconds or so: past the edge nearly all the way.
+    private func pull() { drag(from: 0.3, to: 0.7, velocity: 50) }
+
+    /// What the app saw of the last drag, frame by frame: the words never went against the finger.
+    private func held(_ when: String) throws {
+        let element = app.descendants(matching: .any)["layout-probe"]
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data((element.value as? String ?? "").utf8)) as? [String: Any], "no layout probe")
+        let pull = try XCTUnwrap((json["transcript"] as? [String: Any])?["pull"] as? [String: Any], "no drag seen")
+        let note = XCTAttachment(string: "\(when): \(pull)")
+        note.lifetime = .keepAlways
+        add(note)
+        print("PULL \(when): \(pull)")
+        XCTAssertGreaterThan(pull["frames"] as? Int ?? 0, 60, "\(when): too few frames seen to say")
+        XCTAssertEqual(pull["back"] as? Int, 0, "\(when): the words jumped back under the finger, \(pull)")
+    }
+
+    /// After `what` a page comes in above: the message in the middle of the screen stays where it is.
+    private func movesNothing(_ name: String, within seconds: Double = 12, _ what: () async throws -> Void) async throws {
+        let height = contentHeight(), middle = app.windows.firstMatch.frame.midY
+        let line = try XCTUnwrap(transcript.staticTexts.allElementsBoundByIndex.filter { $0.frame.height > 0 && !$0.label.isEmpty }.min { abs($0.frame.midY - middle) < abs($1.frame.midY - middle) })
+        let words = line.label, was = line.frame.minY
+        try await what()
+        let end = Date(timeIntervalSinceNow: seconds)
+        var most: CGFloat = 0
+        while Date() < end {
+            let now = transcript.staticTexts.matching(NSPredicate(format: "label == %@", words)).allElementsBoundByIndex.map(\.frame.minY).min { abs($0 - was) < abs($1 - was) }
+            most = max(most, abs((now ?? .infinity) - was))
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        print("PAGE \(name): content \(height), then \(contentHeight()); the line at \(was) moved \(most) at most")
+        XCTAssertGreaterThan(contentHeight(), height + 100, "\(name): no page came in")
+        XCTAssertLessThanOrEqual(most, 1, "\(name) moved what was being read by \(most)")
+    }
+
+    private func contentHeight() -> Double {
+        let text = app.descendants(matching: .any)["layout-probe"].value as? String ?? ""
+        let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+        return (json?["transcript"] as? [String: Any])?["contentHeight"] as? Double ?? 0
+    }
+}
