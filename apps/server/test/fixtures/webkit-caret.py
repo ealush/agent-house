@@ -41,6 +41,26 @@ def run(js, ms=150):
     wait(ms)
 
 
+# Until the page has all of `text`, and has drawn it: on a busy machine that is long after the last letter.
+DRAWN = '''(() => { const a = document.querySelector('textarea'); const look = () => a.value.length === %d
+  ? requestAnimationFrame(() => requestAnimationFrame(() => { document.title = %s; })) : setTimeout(look, 10); look(); })()'''
+
+
+def drawn(name, text):
+    view.run_javascript(DRAWN % (len(text), json.dumps(name)), None, None)
+    for _ in range(400):
+        if view.get_title() == name:
+            break
+        wait(25)
+    else:
+        sys.exit('the page never had all of %r' % text)
+    # The caret's place comes on its own after that: where it is once it stops moving.
+    area = None
+    while area != typing.area:
+        area = typing.area
+        wait(200)
+
+
 def focus(widget):
     event = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE)
     event.focus_change.window = window.get_window()
@@ -60,7 +80,9 @@ for name, text, back in CASES:
     for letter in text:
         typing.emit('committed', letter)
         wait(15)
+    drawn(name, text)
     if back:
         run("{const a=document.querySelector('textarea');const n=a.value.length-%d;a.setSelectionRange(n,n)}" % back)
+        drawn(name + ', moved', text)
     wait(200)
     print(json.dumps({'name': name, 'x': typing.area[0] if typing.area else None}), flush=True)
