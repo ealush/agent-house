@@ -79,6 +79,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
       const json = api.endsWith('/queue') ? queue : api.endsWith('/state') ? state :
         api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') :
         api === '/api/prompts' ? [] : api.endsWith('/prompts') ? { prompts: [] } :
+        api.endsWith('/fs/list') ? { path: url.searchParams.get('path'), parent: null, entries: [] } :
         api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {};
       return route.fulfill({ json });
     });
