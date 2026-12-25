@@ -1518,6 +1518,32 @@ test('iPad: beside an open panel a queued message has the column’s width for t
   await ctx.close();
 });
 
+test('iPad: a file opened in the panel says its name whole, its folder cut before it', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('A folder with quite a long name of its own');
+  const { cwd } = await windowOf(uid);
+  writeFileSync(join(cwd, 'package.json'), '{ "name": "orbit" }');
+  const { ctx, page, errors } = await open(ipad, uid);
+  await page.getByRole('button', { name: 'Toggle panel' }).tap();
+  await page.locator('.side-panel').getByRole('tab', { name: 'Files' }).tap();
+  await page.locator('.side-panel').getByRole('button', { name: /package\.json/ }).first().tap();
+  const card = page.locator('.fs-preview-card');
+  await card.getByText('"orbit"').waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'ipad-panel-file.png') });
+  const name = card.getByText('package.json');
+  assert.equal(await name.count(), 1, 'said once');
+  const said = await name.evaluate((el) => {
+    const range = document.createRange();
+    const words = el.firstChild!;
+    range.setStart(words, words.textContent!.indexOf('package.json'));
+    range.setEnd(words, words.textContent!.length);
+    const [at, head] = [range.getBoundingClientRect(), el.closest('h2')!.getBoundingClientRect()];
+    return { shown: el.scrollWidth <= el.clientWidth, over: Math.round(at.right - head.right) };
+  });
+  assert.deepEqual({ shown: said.shown, over: said.over <= 0 }, { shown: true, over: true }, JSON.stringify(said));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("a session whose folder was deleted says so over its message box, on a phone and a desktop, until the folder is there again", { skip, timeout: 60_000 }, async () => {
   const uid = await session('Folder');
   const folder = `${ah.dir}/files/Folder`;
