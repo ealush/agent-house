@@ -24,7 +24,8 @@ header doesn't repeat them.
 ### VIEW-2 · Phone header — shipped
 
 56 px. Back (a flat circle, 44) · the title, then how it stands (or, with nothing to say, what its review
-waits for), over one line with its project and branch alone · one flat capsule: the view you aren't in
+waits for), over one line with its project and branch alone · while it has subagents, their mark and how many
+work (all of them once none does), which opens them · one flat capsule: the view you aren't in
 (chat or terminal), and ···. Below it, the session's **tabs** pick what you look at:
 Session, Diff, Files, Chat, Queue, Snapshots, Preview (and Stack while the
 branch is in review), as icons with the open one named, so they all fit.
@@ -105,9 +106,8 @@ older pages on demand). Same live session; switching views restarts nothing.
   message offers (copy, more, restore, its time) shows in the gap under it on a
   pointer's rest or the keyboard's focus, so nothing moves; a finger has it, and the
   time, in the message's menu. A turn ends with when it did; how long it took is in the message's menu.
-- **Tables** wrap; one still too wide scrolls inside itself. On a phone, one whose
-  columns don't fit side by side is stacked: each row a block, each cell with its
-  column's name (`TableBox.tsx`), so no column is ever cut off. Where the names stand over their
+- **Tables** wrap; one still too wide scrolls inside itself, and on a phone it's stacked (below,
+  `TableBox.tsx`), so no column is ever cut off. Where the names stand over their
   cells, a row's first cell is its heading, and its column is named once.
 - **Steps** are quiet lines with no box. Opened, one keeps its line, with how long it took at its end, and what it
   did stands under it on one ground: no boxes in it, and Copy and Run are plain marks.
@@ -119,9 +119,9 @@ older pages on demand). Same live session; switching views restarts nothing.
   (`![…](shot.png)`, relative to the session's folder, or a path) draws in the
   message and opens in the viewer; one on the web stays its name.
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
-  full width under them. The first cell is the row's heading. In the app every other one stands after its column's
-  name: beside it where both fit on a line, else under it. An empty cell isn't there, nor its name. On the web only a
-  cell that says nothing without its column's name (a number, a tick) has it; a screen reader has every one.
+  full width under them. The first cell is the row's heading. Every other one stands after its column's name: beside
+  it where both fit on a line, else under it. An empty cell isn't there, nor its name, and a column without a name has
+  only its values. A screen reader says each name once.
 - **Quoting a reply** in the app: a brief tap on a message shows its actions,
   where **Quote in Reply** quotes all of it. A swipe right on an agent's reply
   quotes only the block under the finger (a paragraph, a list's item, a code

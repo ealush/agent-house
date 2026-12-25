@@ -18,12 +18,13 @@ export function subagentsLabel(s: SubagentSummary): string {
   return parts.join(' · ') || String(s.total);
 }
 
-export function SubagentsPill({ w, onOpen }: { w: Win; onOpen: () => void }) {
+/** On a phone (`short`) it's the mark and one number, how many work or, with none at it, how many there were: the room is the title's. */
+export function SubagentsPill({ w, short, onOpen }: { w: Win; short?: boolean; onOpen: () => void }) {
   const s = w.subagents;
   if (!s?.total) return null;
   return (
     <button className={`pill subagents-pill${s.active ? ' busy' : ''}`} onClick={onOpen} title="Show the agents it spawned" aria-label={`Subagents, ${subagentsLabel(s)}`}>
-      <span aria-hidden>⑃</span> Subagents · {subagentsLabel(s)}
+      <span aria-hidden>⑃</span> {short ? s.active || s.total : `Subagents · ${subagentsLabel(s)}`}
     </button>
   );
 }

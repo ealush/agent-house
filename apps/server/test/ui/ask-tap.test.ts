@@ -337,8 +337,19 @@ for (const asks of ['rows', 'questions'])
     });
     const title = await high(card.locator('a.card-title'));
     assert.ok(title >= 43, `the card's title: ${title}`);
-    await page.evaluate(() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0; });
+    // At the top of its page, where it stays: 18 px down, the screen's edge leaves it 41 (seen once, on GitHub).
+    const down = await page.evaluate(async () => {
+      for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0;
+      const inbox = document.querySelector('.page.mission-inbox')!;
+      const seen = new Set<number>();
+      for (let i = 0; i < 10; i++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.add(inbox.scrollTop);
+      }
+      return [...seen];
+    });
+    assert.deepEqual(down, [0], 'the page stays where it was put');
     const own = await high(page.locator('.title-pick'));
-    assert.ok(own >= 43, `the page's title: ${own}`);
+    assert.ok(own >= 43, `the page's title: ${own}, the page at ${await page.locator('.page.mission-inbox').evaluate((e) => e.scrollTop)}`);
     await page.context().close();
   });

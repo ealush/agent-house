@@ -1212,7 +1212,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           )}
         </div>
         {narrow ? (
-          there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />
+          there && <SubagentsPill w={w} short onOpen={() => setSubagents({})} />
         ) : (
           // One quiet line under the title: where it works, and nothing else.
           <div className="session-meta">

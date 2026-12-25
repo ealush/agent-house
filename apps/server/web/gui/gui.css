@@ -1091,8 +1091,8 @@
 }
 
 /* A phone's table whose columns don't fit (TableBox.tsx): a row is a block, its first two cells on one line
-   and the rest under them at full width. The heads stay for a screen reader, and before a cell that says
-   nothing without one (a number, a tick). */
+   and the rest under them at full width, each but the first after its column's name: beside it where both
+   fit on a line, else under it. The heads stay for a screen reader, which so hears a name once. */
 .gui .md-table.stacked {
   overflow: visible;
   mask-image: none;
@@ -1148,20 +1148,30 @@
 }
 
 .gui .md-table.stacked td:nth-child(2) {
-  color: var(--muted);
   font-size: var(--type-13);
+}
+
+.gui .md-table.stacked td:not(:first-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
 }
 
 .gui .md-table.stacked td:empty {
   display: none;
 }
 
-.gui .md-table.stacked td.bare::before {
+.gui .md-table.stacked td:not(:first-child, [data-label=''])::before {
   content: attr(data-label);
-  margin-inline-end: 6px;
+  content: attr(data-label) / '';
+  min-width: 0;
   color: var(--muted);
   font-size: var(--type-13);
-  font-weight: 400;
+}
+
+.gui .md-table.stacked .cell {
+  min-width: 0;
 }
 
 .gui .md-img {

@@ -29,6 +29,27 @@ after(async () => {
 const finding = async (o: Record<string, unknown>) => (await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/findings`, { body: { ownerPr: 2, severity: 'should', ...o } })).json() as { id: number };
 const findings = async () => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}/findings`)).json() as { id: number; title: string; body: string; state: string }[];
 
+test("a stack's next layer: a long title has the width, its button under it; a short one has it beside", { skip, timeout: 120_000 }, async () => {
+  for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['iPad', { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } }]] as const) {
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}`);
+    const next = page.locator('section.up-next');
+    await next.getByRole('button', { name: /^Review / }).waitFor({ timeout: 20_000 });
+    // What's next is a pull request by its title, whatever this stack's own is; only the room is asked about here.
+    const at = (title: string) => next.evaluate((el, title) => {
+      el.className = 'up-next todo';
+      el.querySelector('h2')!.textContent = title;
+      const [words, button, page] = [el.querySelector('.grow')!, el.querySelector('.btn')!, el].map((e) => e.getBoundingClientRect());
+      return { under: button.top >= words.bottom, beside: button.top < words.bottom && button.left >= words.right, share: words.width / page.width, buttons: new Set([...el.querySelectorAll('.btn')].map((b) => Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2))).size };
+    }, title);
+    const short = await at('Add b');
+    assert.ok(short.beside && short.buttons === 1, `${name}, short: ${JSON.stringify(short)}`);
+    const long = await at('Cache the users query for thirty seconds, drop it when a team changes, and measure what that saves for tenants with many members');
+    assert.ok(long.under && long.share > 0.8 && long.buttons === 1, `${name}, long: ${JSON.stringify(long)}`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('desktop: CI checks put failures first and mute skipped and neutral runs', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
   await page.route('**/layers/2/checks', (route) => route.fulfill({
