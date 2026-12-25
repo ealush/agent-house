@@ -250,6 +250,69 @@ test('on a phone with a keyboard, letters right behind a tap are in that message
   assert.deepEqual(wrong, []);
 });
 
+test('a picture pasted right behind a click is attached there, not in the session left', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 8;
+    c.getContext('2d')!.fillRect(0, 0, 8, 8);
+    const png = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/png'));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  });
+  const wrong: string[] = [];
+  for (const [at, hold] of [[1, 0], [2, 150]]) {
+    await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
+    await box(page).click();
+    const had = await draft(at - 1);
+    await row(page, at).click();
+    await page.keyboard.press('Control+v');
+    await page.waitForTimeout(2500);
+    const there = await box(page).inputValue();
+    const left = await draft(at - 1);
+    if (!/^@\S+ $/.test(there) || left !== had) wrong.push(`held ${hold}: "${there}" there, "${left}" in the one left, "${had}" before`);
+  }
+  await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
+test("another device's draft and what you type before it's read: neither is lost, and nothing is saved over it unread", { skip, timeout: 90_000 }, async () => {
+  const { ctx: first, page: phone } = await open();
+  const { ctx, page } = await open();
+  const wrong: string[] = [];
+  for (const [i, wait] of [[1, 0], [2, 600]]) {
+    // Written in a box of its own, on the other device.
+    await row(phone, i).click();
+    await until(async () => (await shown(phone)) === uids[i], 5000, 'the session, on the other device');
+    // The address changes before the page does: until then the box is still the last session's.
+    await phone.waitForTimeout(600);
+    assert.equal(await box(phone).inputValue(), '', "the session's own box");
+    await box(phone).fill('Check the tides');
+    await until(async () => (await draft(i)) === 'Check the tides', 8000, "the other device's draft on the host");
+    let read = false;
+    const unread: string[] = [];
+    await page.route('**/api/sessions/*/draft', async (r) => {
+      if (r.request().method() === 'GET') await new Promise((ok) => setTimeout(ok, 1500));
+      else if (!read) unread.push(r.request().postDataJSON().text);
+      await r.continue();
+      if (r.request().method() === 'GET') read = true;
+    });
+    await row(page, i).click();
+    await page.waitForTimeout(wait);
+    await page.keyboard.type('hello', { delay: 40 });
+    await page.waitForTimeout(5000);
+    const there = await box(page).inputValue();
+    const over = (await page.locator('.session-body').innerText()).includes('Check the tides');
+    const host = await draft(i);
+    if (!there.includes('hello') || unread.length || !(over || there.includes('Check the tides') || host.includes('Check the tides')))
+      wrong.push(`typed ${wait} ms after the click: "${there}" in the box, "${host}" on the host, the draft ${over ? 'over the box' : 'nowhere on the page'}, saved before it was read: ${JSON.stringify(unread)}`);
+    await page.unroute('**/api/sessions/*/draft');
+  }
+  await first.close();
+  await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open();
   await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 150));
