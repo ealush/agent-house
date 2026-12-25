@@ -28,6 +28,8 @@ enum DebugHooks {
     static func install(app: AppModel) {
         let environment = ProcessInfo.processInfo.environment
         trace("install: \(app.accounts.count) hosts, pair \(environment["AH_DEBUG_PAIR"] ?? "-")")
+        // A UI test starts from nothing: not from the words the one before it was ended with.
+        if ProcessInfo.processInfo.arguments.contains("-AHFreshWindow") { app.outbox.unsent.empty() }
         if let pair = environment["AH_DEBUG_PAIR"], app.accounts.isEmpty {
             let parts = pair.split(whereSeparator: { $0 == "|" || $0 == " " }).map(String.init)
             if parts.count == 2 {

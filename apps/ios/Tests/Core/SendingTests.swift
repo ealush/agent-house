@@ -180,7 +180,7 @@ private struct RecordingHost: HTTPTransport {
 @MainActor
 @Test func aMessageThatCouldntGoAfterItsBoxWasLeftComesBackToTheNextOne() {
     let outbox = Outbox()
-    outbox.returnToBox(key: "u1", text: "the plan", reason: "Couldn’t send: offline")
+    outbox.unsent.put(UnsentWords(id: "m1", origin: "https://desk.example.ts.net", key: "u1", kind: .failed, words: "the plan", text: "the plan", reason: "offline"))
     let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let composer = ComposerModel(api: api, outbox: outbox, key: "u1", uid: "u1", isShell: false, draftDebounce: .seconds(3600))
     #expect(composer.text == "the plan")
@@ -188,7 +188,7 @@ private struct RecordingHost: HTTPTransport {
     composer.dismissFailure()
     #expect(composer.failedMessage == nil && composer.text == "the plan")
     #expect(composer.takeEvents() == [.failed("Couldn’t send: offline")])
-    #expect(outbox.takeReturned("u1") == nil, "taken once")
+    #expect(outbox.unsent.shown.isEmpty, "taken once")
 }
 
 @MainActor

@@ -63,6 +63,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
 
     static func wrap(_ error: any Error) -> APIError {
         if let api = error as? APIError { return api }
+        if let never = error as? NeverSent { return never.error }
         if error is CancellationError { return .cancelled }
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return .cancelled }
@@ -106,5 +107,18 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
         case .server(let status, _): return status >= 500
         default: return false
         }
+    }
+}
+
+/// A request that surely never reached the host: there was no connection to send it on.
+struct NeverSent: Error {
+    let error: APIError
+
+    /// Nil when the host may have had it (a connection that dropped, a timeout).
+    init?(_ error: any Error) {
+        let ns = error as NSError
+        let codes = [NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff]
+        guard ns.domain == NSURLErrorDomain, codes.contains(ns.code) else { return nil }
+        self.error = .wrap(error)
     }
 }

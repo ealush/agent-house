@@ -1,0 +1,751 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Testing
+#if SWIFT_PACKAGE
+@testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
+
+/// A host that keeps drafts and what's typed into its sessions, and can go away. `answers` false: it takes a
+/// message and its answer never comes (the app is ended meanwhile).
+actor WordsHost {
+    struct Sent: Equatable { let session: String, text: String, id: String? }
+    private(set) var drafts: [String: (text: String, at: Double, device: String, client: String)] = [:]
+    /// What the agent was given; a message asked again under its id is answered, not typed twice (`sendId`).
+    private(set) var typed: [Sent] = []
+    private var times: [Date] = []
+    /// How many ids it remembers of each session (`DELIVERED_KEEP`), a restart of its own or not.
+    static let remembered = 64
+    private(set) var uploads: [String] = []
+    private(set) var sends = 0
+    var here = true
+    var answers = true
+    var takes = true
+    /// The host's queue and conversation tell of what arrived.
+    var tells = true
+    var refuses = false
+    /// What its queue holds: a message sent is answered as queued, and dies with it (`restart`) unless it's written.
+    private var waiting: [Sent] = []
+    var queues = false
+    func queue(_ on: Bool) { queues = on }
+    func restart() { waiting = [] }
+
+    private func type(_ sent: Sent) {
+        typed.append(sent)
+        times.append(.now)
+    }
+
+    /// As many messages from another device.
+    func hear(_ count: Int, in session: String) { for i in 0..<count { type(Sent(session: session, text: "Another one, \(i)", id: UUID().uuidString)) } }
+    func refuse(_ on: Bool) { refuses = on }
+
+    func set(here: Bool? = nil, answers: Bool? = nil, takes: Bool? = nil, tells: Bool? = nil) {
+        if let here { self.here = here }
+        if let answers { self.answers = answers }
+        if let takes { self.takes = takes }
+        if let tells { self.tells = tells }
+    }
+
+    func write(_ text: String, in session: String, device: String, at: Date = .now) {
+        drafts[session] = (text, at.timeIntervalSince1970 * 1000, device, "elsewhere")
+    }
+
+    func draft(_ session: String) -> String? { drafts[session]?.text }
+
+    func answer(_ request: URLRequest) async throws -> Data {
+        guard here else { throw URLError(.cannotConnectToHost) }
+        let path = request.url!.path, parts = path.split(separator: "/").map(String.init)
+        let session = parts.firstIndex(of: "sessions").flatMap { parts.indices.contains($0 + 1) ? parts[$0 + 1] : nil } ?? ""
+        let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
+        if path.hasSuffix("/draft") {
+            if request.httpMethod == "PUT" {
+                let text = body?["text"] as? String ?? ""
+                drafts[session] = text.isEmpty ? nil : (text, Date().timeIntervalSince1970 * 1000, body?["device"] as? String ?? "", body?["client"] as? String ?? "")
+            }
+            guard let d = drafts[session] else { return Data(#"{"draft":null}"#.utf8) }
+            return try JSONSerialization.data(withJSONObject: ["draft": ["text": d.text, "at": d.at, "device": d.device, "client": d.client]])
+        }
+        if path.hasSuffix("/send") {
+            sends += 1
+            let sent = Sent(session: session, text: body?["text"] as? String ?? "", id: body?["id"] as? String)
+            if refuses { throw APIError.conflict("its agent isn’t running") }
+            if queues {
+                waiting.append(sent)
+                return Data(#"{"outcome":"queued","windowId":"@1","resumed":false,"queued":1,"queueId":"\#(sent.id ?? "x")"}"#.utf8)
+            }
+            if takes, sent.id == nil || !typed.filter({ $0.session == session }).suffix(Self.remembered).contains(where: { $0.id == sent.id }) { type(sent) }
+            // As the request of an app that has ended: never answered, and never failed either.
+            while !answers { try? await Task.sleep(for: .seconds(30)) }
+            return Data(#"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"#.utf8)
+        }
+        if path.hasSuffix("/queue") {
+            return try JSONSerialization.data(withJSONObject: waiting.filter { $0.session == session }.map { ["id": $0.id ?? "x", "text": $0.text, "enter": true, "at": Date().timeIntervalSince1970] as [String: Any] })
+        }
+        if path.hasSuffix("/feed") {
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let before = query.first { $0.name == "before" }?.value.flatMap(Int.init) ?? .max, limit = query.first { $0.name == "limit" }?.value.flatMap(Int.init) ?? 200
+            let all: [[String: Any]] = tells ? typed.indices.filter { typed[$0].session == session && $0 + 1 < before }.map { i in
+                ["seq": i + 1, "id": "\(i + 1)", "role": "user", "step": "message", "at": times[i].timeIntervalSince1970 * 1000, "parts": [["type": "text", "text": typed[i].text]]]
+            } : []
+            let entries = all.suffix(limit)
+            return try JSONSerialization.data(withJSONObject: ["entries": Array(entries), "hasOlder": entries.count < all.count])
+        }
+        return Data("[]".utf8)
+    }
+
+    private(set) var uploading = 0
+    private var held = false
+    func hold(_ on: Bool) { held = on }
+
+    func upload(_ name: String) async throws -> Data {
+        uploading += 1
+        while held { try? await Task.sleep(for: .milliseconds(20)) }
+        guard here else { throw URLError(.cannotConnectToHost) }
+        uploads.append(name)
+        return Data(#"{"path":"/home/me/.local/state/ah/uploads/1-\#(name)"}"#.utf8)
+    }
+}
+
+private struct ToWordsHost: HTTPTransport {
+    let host: WordsHost
+    private func ok(_ request: URLRequest) -> HTTPURLResponse { HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)! }
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { (try await host.answer(request), ok(request)) }
+    func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
+        let name = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "name" }?.value ?? "photo.png"
+        return (try await host.upload(name), ok(request))
+    }
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { throw URLError(.cannotConnectToHost) }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+}
+
+/// This device: what it wrote down outlives the app, which is `launch`ed as often as it's ended.
+@MainActor
+final class WordsDevice {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("unsent-\(UUID().uuidString)")
+    private(set) var app: AppModel!
+
+    init() throws { try launch() }
+
+    /// The app is started, the one before it ended where it was: nothing of it is asked to save or to stop.
+    func launch() throws {
+        let secrets = MemorySecretStore()
+        app = AppModel(services: AppServices(
+            database: try AppDatabase(directory: directory), vault: CredentialVault(store: secrets), keys: MemoryDeviceKeyStore(),
+            transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPhone", client: UUID().uuidString), allowLoopback: true
+        ))
+    }
+
+    func box(_ session: String, on host: WordsHost, uid: String? = nil, origin: String = "https://desk.example.ts.net") -> ComposerModel {
+        let api = APIClient(origin: URL(string: origin)!, transport: ToWordsHost(host: host), credentials: AccountCredentials(token: "t", onRejected: {}), device: app.services.device)
+        return ComposerModel(api: api, outbox: app.outbox, key: session, uid: uid ?? (session == "new" ? "" : session), isShell: false, draftDebounce: .milliseconds(20))
+    }
+}
+
+@MainActor
+func eventually(_ what: Comment, _ done: () async -> Bool) async {
+    for _ in 0..<600 {
+        if await done() { return }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    Issue.record(what)
+}
+
+/// Long enough for what's typed to be written down, far less than a save to the host waits.
+private func aMoment() async { try? await Task.sleep(for: .milliseconds(120)) }
+
+// Team B's report (2026-12-25): typed while the host was away, the app then ended by iOS; the half sentence the host
+// had came back in its place, and nothing said so.
+@MainActor
+@Test func wordsTypedWhileTheHostIsAwayOutliveTheApp() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.text = "Before you deploy, keep the"
+    await eventually("the half sentence is on the host") { await host.draft("u1") == "Before you deploy, keep the" }
+    await host.set(here: false)
+    box.text = "Before you deploy, keep the old index until Friday"
+    await aMoment()
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    #expect(again.text == "Before you deploy, keep the old index until Friday", "there before the host answers")
+    await again.open()
+    #expect(again.text == "Before you deploy, keep the old index until Friday", "and while it's away")
+    await host.set(here: true)
+    await again.foreground()
+    #expect(again.text == "Before you deploy, keep the old index until Friday", "the host's older half doesn't take its place")
+    await eventually("the host has them all") { await host.draft("u1") == "Before you deploy, keep the old index until Friday" }
+}
+
+@MainActor
+@Test func aMessageThatCouldntGoOutlivesTheApp() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.text = "Before you deploy, keep the"
+    await eventually("the half sentence is on the host") { await host.draft("u1") != nil }
+    await host.set(here: false)
+    box.text = "Offline send: please run the import check first"
+    box.submit(working: false)
+    await box.settle()
+    #expect(box.text == "Offline send: please run the import check first" && box.failedMessage != nil)
+    await aMoment()
+
+    try device.launch()
+    await host.set(here: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    #expect(again.text == "Offline send: please run the import check first")
+    #expect(again.failedMessage == "Offline send: please run the import check first", "and it says it didn't go")
+    #expect(await host.typed.isEmpty)
+    again.submit(working: false)
+    await again.settle()
+    #expect(await host.typed.map(\.text) == ["Offline send: please run the import check first"])
+    #expect(again.failedMessage == nil)
+}
+
+// Two sent while the host is away: the second's failure took the first one's place.
+@MainActor
+@Test func everyMessageThatCouldntGoComesBack() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.set(here: false)
+    let box = device.box("u1", on: host)
+    for words in ["one", "two", "three"] {
+        box.text = words
+        box.submit(working: false)
+    }
+    await box.settle()
+    await aMoment()
+
+    try device.launch()
+    await host.set(here: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    // Each sent again from where it says it failed.
+    for _ in 0..<3 {
+        if again.isEmpty == false { again.submit(working: false) }
+        await again.settle()
+        if let failed = again.failedMessage { again.text = failed; again.dismissFailure() }
+    }
+    #expect(Set(await host.typed.map(\.text)) == ["one", "two", "three"])
+}
+
+@MainActor
+@Test func aMessageThatArrivedAsTheAppEndedIsntBackInTheBox() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(answers: false)
+    box.text = "run the migration"
+    box.submit(working: false)
+    await eventually("the host has it") { await host.typed.count == 1 }
+
+    try device.launch()
+    await host.set(answers: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.isEmpty && again.failedMessage == nil, "it's in the conversation")
+    #expect(device.app.outbox.items(for: "u1").isEmpty)
+    #expect(await host.typed.count == 1)
+}
+
+// Opened with the host still away, nobody can say whether it arrived: back in the box, until the host can.
+@MainActor
+@Test func aMessageThatArrivedLeavesTheBoxOnceTheHostCanSay() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(answers: false)
+    box.text = "run the migration"
+    box.submit(working: false)
+    await eventually("the host has it") { await host.typed.count == 1 }
+
+    try device.launch()
+    await host.set(here: false, answers: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.text == "run the migration" && again.failedMessage != nil)
+    await host.set(here: true)
+    await again.foreground()
+    #expect(again.isEmpty && again.failedMessage == nil, "it's in the conversation")
+    #expect(await host.typed.count == 1)
+    await eventually("nor is it a draft") { await host.draft("u1") == nil }
+}
+
+@MainActor
+@Test func aMessageThatNeverArrivedAsTheAppEndedIsBackInTheBox() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(answers: false, takes: false)
+    box.text = "run the migration"
+    box.submit(working: false)
+    // On its way, not later: the host would take it then.
+    await eventually("the host was asked") { await host.sends == 1 }
+
+    try device.launch()
+    await host.set(answers: true, takes: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.text == "run the migration" && again.failedMessage != nil)
+    again.submit(working: false)
+    await again.settle()
+    #expect(await host.typed.map(\.text) == ["run the migration"])
+}
+
+@MainActor
+@Test func wordsStayWithTheirSessionAndTheirHost() async throws {
+    let desk = WordsHost(), studio = WordsHost(), device = try WordsDevice()
+    await desk.set(here: false)
+    await studio.set(here: false)
+    device.box("u1", on: desk).text = "desk, first"
+    device.box("u2", on: desk).text = "desk, second"
+    device.box("u1", on: studio, origin: "https://studio.example.ts.net").text = "studio, first"
+    await aMoment()
+
+    try device.launch()
+    #expect(device.box("u1", on: desk).text == "desk, first")
+    #expect(device.box("u2", on: desk).text == "desk, second")
+    #expect(device.box("u1", on: studio, origin: "https://studio.example.ts.net").text == "studio, first")
+    #expect(device.box("u3", on: desk).text.isEmpty)
+}
+
+@MainActor
+@Test func whatWasSentIsntAWordLeftBehind() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.text = "ship it"
+    await eventually("a draft first") { await host.draft("u1") == "ship it" }
+    box.submit(working: false)
+    await box.settle()
+    await eventually("the host's draft is cleared") { await host.draft("u1") == nil }
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    await again.open()
+    #expect(again.isEmpty && again.failedMessage == nil)
+}
+
+@MainActor
+@Test func aNotesBoxAndAReviewsAreNotWrittenDown() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    device.box("note:\(UUID().uuidString.lowercased())", on: host, uid: "").text = "a note's own words"
+    device.box("reviewer", on: host, uid: "").text = "for the reviewer"
+    await aMoment()
+    #expect(try UnsentRepository(database: device.app.services.database).all().words.isEmpty)
+}
+
+// Both sides have words the other hasn't seen: the newer in the box, the other over it.
+@MainActor
+@Test(arguments: [true, false])
+func aDraftWrittenElsewhereMeanwhileIsntLost(theirsIsNewer: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.text = "Before you deploy"
+    await eventually("on the host") { await host.draft("u1") == "Before you deploy" }
+    await host.set(here: false)
+    box.text = "Before you deploy, keep the old index"
+    await aMoment()
+    await host.write("Written on the iPad", in: "u1", device: "iPad", at: .now.addingTimeInterval(theirsIsNewer ? 60 : -60))
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    await host.set(here: true)
+    await again.open()
+    let mine = "Before you deploy, keep the old index", theirs = "Written on the iPad"
+    #expect(again.text == (theirsIsNewer ? theirs : mine))
+    #expect(again.aside.map(\.words) == [theirsIsNewer ? mine : theirs])
+    #expect(again.aside.map(\.device) == [theirsIsNewer ? nil : "iPad"])
+    await eventually("the host has what's in the box") { await host.draft("u1") == again.text }
+    // Still there after another end, and one tap away; the box's own words then wait in turn.
+    try device.launch()
+    let third = device.box("u1", on: host)
+    await third.open()
+    let other = try #require(third.aside.first)
+    third.swap(other)
+    #expect(third.text == (theirsIsNewer ? mine : theirs))
+    #expect(third.aside.map(\.words) == [theirsIsNewer ? theirs : mine])
+    third.letGo(try #require(third.aside.first))
+    #expect(third.aside.isEmpty)
+}
+
+// The host has the message, its answer was lost, and its conversation doesn't say so yet: sent again, it's the same one.
+@MainActor
+@Test func aMessageThatMayHaveArrivedIsntTypedTwice() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(answers: false, tells: false)
+    box.text = "run the migration"
+    box.submit(working: false)
+    await eventually("the host has it") { await host.typed.count == 1 }
+
+    try device.launch()
+    await host.set(answers: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.text == "run the migration" && again.failedMessage != nil)
+    again.submit(working: false)
+    await again.settle()
+    #expect(await host.typed.map(\.text) == ["run the migration"], "asked again under its id")
+    // Changed, it's another message.
+    again.text = "run the migration twice"
+    again.submit(working: false)
+    await again.settle()
+    #expect(await host.typed.map(\.text) == ["run the migration", "run the migration twice"])
+    #expect(Set(await host.typed.map(\.id)).count == 2)
+}
+
+@MainActor
+@Test func whatWasAttachedWhileTheHostIsAwayOutlivesTheApp() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.set(here: false)
+    let box = device.box("u1", on: host)
+    box.text = "look at "
+    box.caret = 8
+    await box.attach(name: "photo.png", data: Data([1, 2, 3]), image: true)
+    #expect(box.attachments.map(\.name) == ["photo.png"], "kept, though it can't go up")
+    box.submit(working: false)
+    await box.settle()
+    await aMoment()
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    #expect(again.text == "look at @photo.png " && again.attachments.map(\.token) == ["photo.png"])
+    await host.set(here: true)
+    await again.open()
+    again.submit(working: false)
+    await again.settle()
+    #expect(await host.uploads == ["photo.png"])
+    let typed = await host.typed.map(\.text)
+    #expect(typed == ["look at /home/me/.local/state/ah/uploads/1-photo.png "], "its path where its chip was")
+    await device.app.outbox.unsent.written()
+    let folder = device.directory.appendingPathComponent("unsent")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty, "the host has it: no copy stays here")
+    #expect(try UnsentRepository(database: device.app.services.database).all().words.allSatisfy(\.isEmpty))
+}
+
+// Emptied while the host was away: what it still has isn't a draft any more.
+@MainActor
+@Test func aBoxEmptiedWhileTheHostIsAwayStaysEmpty() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.text = "never mind"
+    await eventually("on the host") { await host.draft("u1") != nil }
+    await host.set(here: false)
+    box.text = ""
+    await aMoment()
+
+    try device.launch()
+    await host.set(here: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    #expect(again.isEmpty && again.aside.isEmpty)
+    await eventually("the host is told") { await host.draft("u1") == nil }
+}
+
+// A save that fails isn't typing: words from before another device's stay the older ones.
+@MainActor
+@Test func aSaveThatFailsDoesntMakeOldWordsNew() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.set(here: false)
+    let box = device.box("u1", on: host)
+    box.text = "typed first"
+    // After the typing and before the save that fails sets out (20 ms later).
+    await host.write("Written on the iPad", in: "u1", device: "iPad", at: .now.addingTimeInterval(0.01))
+    try await Task.sleep(for: .milliseconds(300))
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    await host.set(here: true)
+    await again.open()
+    #expect(again.text == "Written on the iPad" && again.aside.map(\.words) == ["typed first"])
+}
+
+// The host remembers a session's last 64 ids: a 65th message later it can't say, but its conversation can.
+@MainActor
+@Test func aMessageIsFoundBehindMoreThanTheHostRemembers() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(answers: false)
+    box.text = "run the migration"
+    box.submit(working: false)
+    await eventually("the host has it") { await host.typed.count == 1 }
+    await host.hear(300, in: "u1")
+
+    try device.launch()
+    await host.set(answers: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.isEmpty && again.failures.isEmpty)
+    #expect(await host.typed.count { $0.text == "run the migration" } == 1)
+}
+
+// Nobody can say: it's told so, and nothing goes until it's pressed.
+@MainActor
+@Test func aMessageNobodyCanTellOfWaitsAndSaysSo() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(answers: false, tells: false)
+    box.text = "ok, do it"
+    box.submit(working: false)
+    await eventually("the host has it") { await host.typed.count == 1 }
+    await host.hear(70, in: "u1")
+
+    try device.launch()
+    await host.set(answers: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.foreground()
+    await again.settle()
+    #expect(again.failures.map(\.asked) == [true], "it may have been sent")
+    #expect(await host.typed.count { $0.text == "ok, do it" } == 1, "not sent again by itself")
+    // Its conversation can say by the time it's pressed: still not twice.
+    await host.set(tells: true)
+    again.submit(working: false)
+    await again.settle()
+    #expect(await host.typed.count { $0.text == "ok, do it" } == 1)
+    #expect(again.isEmpty && again.failures.isEmpty)
+}
+
+// Never out of the device, or refused: it wasn't sent, and that's what it says.
+@MainActor
+@Test(arguments: [true, false])
+func aMessageThatSurelyDidntGoSaysSo(offline: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(here: !offline)
+    await host.refuse(true)
+    box.text = "ok, do it"
+    box.submit(working: false)
+    await box.settle()
+    #expect(box.failures.map(\.asked) == [false])
+
+    try device.launch()
+    await host.refuse(false)
+    await host.set(here: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.foreground()
+    await again.settle()
+    #expect(again.text == "ok, do it" && again.failures.map(\.asked) == [false])
+    #expect(await host.typed.isEmpty, "however long ago, it waits to be pressed")
+}
+
+// "2" to a question on screen is an answer to that question and to no other: it isn't kept.
+@MainActor
+@Test func aChoiceThatCouldntGoIsntKept() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.choosing = { $0 == "2" }
+    await host.set(here: false)
+    box.text = "2"
+    box.submit(working: false)
+    await box.settle()
+    #expect(box.failures.isEmpty && box.isEmpty)
+    #expect(box.takeEvents().contains { if case .failed = $0 { true } else { false } }, "it says it didn't go")
+    await box.background()
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    #expect(again.isEmpty && again.failures.isEmpty && device.app.outbox.unsent.count(origin: "https://desk.example.ts.net") == 0)
+}
+
+@Test func aKeyPicksARowAsTheHostTakesIt() throws {
+    let ask = try JSONDecoder().decode(AskDTO.self, from: Data(#"{"kind":"command","text":"Run it?","options":[{"key":"1","label":"Yes"},{"key":"n","label":"No"},{"key":"nav:2","label":"Other"}]}"#.utf8))
+    #expect(ask.picks("1") && ask.picks(" N ") && ask.picks("3"))
+    #expect(!ask.picks("2") && !ask.picks("yes") && !ask.picks("12") && !ask.picks(""))
+}
+
+// Moved to another machine, a session has its uid there.
+@MainActor
+@Test func wordsFollowTheirSessionToAnotherMachine() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(here: false)
+    box.text = "first"
+    box.submit(working: false)
+    await box.settle()
+    await box.background()
+
+    try device.launch()
+    let there = device.box("studio/u1", on: host, uid: "u1")
+    #expect(there.text == "first" && there.failures.count == 1)
+    let other = device.box("studio/u2", on: host, uid: "u2")
+    #expect(other.isEmpty && other.failures.isEmpty)
+}
+
+@MainActor
+@Test func aMessageThatDidntGoIsTakenBackToEdit() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(here: false)
+    for text in ["one", "two"] {
+        box.text = text
+        box.submit(working: false)
+        await box.settle()
+    }
+    box.text = "being written"
+    #expect(box.failures.map(\.words) == ["one", "two"], "in the order they were sent")
+    box.edit(try #require(box.failures.last))
+    #expect(box.text == "two" && box.failures.map(\.words) == ["one"] && box.aside.map(\.words) == ["being written"])
+    await box.background()
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    #expect(again.text == "two" && again.failures.map(\.words) == ["one"] && again.aside.map(\.words) == ["being written"])
+}
+
+@MainActor
+@Test func aDeviceWithoutRoomSaysSoOnce() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(here: false)
+    try device.app.services.database.pool.close()
+    for text in ["a", "ab", "abc"] {
+        box.text = text
+        await device.app.outbox.unsent.written()
+    }
+    await eventually("it's said") { !device.app.outbox.unsent.isKept }
+    box.text = "abcd"
+    await device.app.outbox.unsent.written()
+    let said = box.takeEvents().filter { if case .notice = $0 { true } else { false } }
+    #expect(said.count == 1, "\(said)")
+}
+
+@MainActor
+@Test func everyMessageHasAnIDOfItsOwn() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    for text in ["one", "two"] {
+        box.text = text
+        box.submit(working: false)
+        await box.settle()
+    }
+    // What isn't a box's: a widget's reply, a comment, a shortcut.
+    _ = try await box.api.send("u1", text: "three")
+    let ids = await host.typed.compactMap(\.id)
+    #expect(ids.count == 3 && Set(ids).count == 3 && ids.allSatisfy { $0.count <= 40 })
+}
+
+// The host said "queued" and was gone before it had written that down.
+@MainActor
+@Test func aMessageTheHostAnsweredForIsKeptUntilItShows() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.queue(true)
+    box.text = "run the migration"
+    box.submit(working: true)
+    await box.settle()
+    await host.restart()
+    await device.app.outbox.unsent.written()
+    #expect(box.isEmpty && box.failures.isEmpty)
+    #expect(device.app.outbox.unsent.count(origin: "https://desk.example.ts.net") == 0, "the host answered: nothing to warn of")
+
+    try device.launch()
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.failures.map(\.words) == ["run the migration"] && again.failures.map(\.asked) == [true])
+    // In its queue now: let go, with no press.
+    again.submit(working: true)
+    await again.settle()
+    await eventually("seen there") { device.app.outbox.unsent.isEmpty }
+    #expect(again.isEmpty && again.failures.isEmpty)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func nothingIsSwappedUnderTheCaret(saved: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(here: saved)
+    box.text = "Mine, half written"
+    try await Task.sleep(for: .milliseconds(300))
+    await host.write("Newer, from the iPad", in: "u1", device: "iPad", at: .now.addingTimeInterval(5))
+    await host.set(here: true)
+    box.hasCaret = true
+    await box.foreground()
+    #expect(box.text == "Mine, half written")
+    #expect(box.aside.map(\.words) == ["Newer, from the iPad"])
+    #expect(box.aside.map(\.device) == ["iPad"])
+    await box.foreground()
+    #expect(box.text == "Mine, half written" && box.aside.count == 1, "nor the next time")
+}
+
+// Its photo went up, but the session asked something meanwhile: it isn't the answer to that.
+@MainActor
+@Test(arguments: [true, false])
+func aMessageThatWaitedForItsPhotoIsntAnAnswer(asks: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    var asked: String?
+    box.asking = { asked }
+    await host.hold(true)
+    let up = Task { await box.attach(name: "photo.png", data: Data([1, 2, 3]), image: true) }
+    defer { up.cancel() }
+    await eventually("it goes up") { await host.uploading == 1 }
+    box.text = box.text + "look at this"
+    box.submit(working: false)
+    await aMoment()
+    if asks { asked = "a1" }
+    await host.hold(false)
+    await box.settle()
+    #expect(await host.typed.count == (asks ? 0 : 1))
+    #expect(box.failures.map(\.asked) == (asks ? [false] : []))
+}
+
+// Written from an alert or a shortcut, with no box to go back to.
+@MainActor
+@Test func aReplyFromOutsideABoxIsKeptToo() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let api = device.box("u9", on: host).api
+    await host.set(here: false)
+    await #expect(throws: (any Error).self) { try await device.app.outbox.send("on my way", key: "u1", uid: "u1", api: api) }
+    await #expect(throws: (any Error).self) { try await device.app.outbox.send("2", key: "u1", uid: "u1", api: api, keeps: false) }
+    await device.app.outbox.unsent.written()
+
+    try device.launch()
+    let box = device.box("u1", on: host)
+    #expect(box.text == "on my way" && box.failures.map(\.words) == ["on my way"])
+}
+
+@MainActor
+@Test func wordsOfASessionThatsGoneAreStillReadable() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let origin = "https://desk.example.ts.net"
+    let box = device.box("u1", on: host), other = device.box("u2", on: host)
+    await host.set(here: false)
+    box.text = "a failed one"
+    box.submit(working: false)
+    await box.settle()
+    other.text = "half a thought"
+    await box.background()
+
+    try device.launch()
+    let unsent = device.app.outbox.unsent
+    #expect(Set(unsent.everything(origin: origin).map(\.words)) == ["a failed one", "half a thought"], "each once")
+    #expect(unsent.everything(origin: origin).count == unsent.count(origin: origin))
+    // One of them open in a window: its box is emptied with it.
+    let open = device.box("u2", on: host)
+    for words in unsent.everything(origin: origin) { unsent.delete(words) }
+    #expect(unsent.everything(origin: origin).isEmpty && open.isEmpty)
+    await unsent.written()
+    try device.launch()
+    #expect(device.app.outbox.unsent.count(origin: origin) == 0)
+}
+
+// Emptied with the host there: it answers that there's no draft, which is no failure.
+@MainActor
+@Test func aBoxEmptiedLeavesNothingBehind() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.text = "never mind"
+    await eventually("the host has it") { await host.draft("u1") == "never mind" }
+    box.text = ""
+    await eventually("nor the host") { await host.draft("u1") == nil }
+    await box.background()
+    #expect(device.app.outbox.unsent.isEmpty && box.drafts.has(""))
+}
