@@ -225,6 +225,9 @@ test('the shapes clients read are still all there', async () => {
   take('send-queued.json', 'POST /api/sessions/:uid/send', (await http(ah, 'POST', `/api/sessions/${asking}/send`, { cookie, body: { text: 'after that, run the tests', id: 'contract-1' } })).json());
   take('queue.json', 'GET /api/sessions/:uid/queue', (await http(ah, 'GET', `/api/sessions/${asking}/queue`, { cookie })).json());
   take('send-delivered.json', 'POST /api/sessions/:uid/send', (await http(ah, 'POST', `/api/sessions/${uid}/send`, { cookie, body: { text: 'true' } })).json());
+  // A command that goes on printing keeps the shell working (its row's `busySince`) for as long as
+  // this takes: back at its prompt it's idle after a quiet moment, gone from the state on a slow machine.
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { cookie, body: { text: 'while sleep 1; do echo .; done' } })).status, 200);
 
   // A Space with the repository attached (docs/spec/17-spaces.md): the shell started there is in it.
   assert.equal((await http(ah, 'POST', '/api/spaces', { cookie, body: { name: 'Contract' } })).status, 201);
@@ -244,6 +247,7 @@ test('the shapes clients read are still all there', async () => {
   assert.equal(own.status, 201, own.body);
   take('ask.json', 'POST /api/jobs/ask', own.json());
   await until(async () => (await state()).jobs.waiting.filter((w: { runId: string }) => [question, own.json().id].includes(w.runId)).length === 2, 15000, 'both questions waiting');
+  await until(async () => (await state()).windows.find((w: { uid: string }) => w.uid === uid)?.busySince, 15000, 'the shell working');
   take('hello.json', 'GET /api/hello', (await http(ah, 'GET', '/api/hello')).json());
   take('auth-status.json', 'GET /api/auth/status', (await http(ah, 'GET', '/api/auth/status', { cookie })).json());
   take('state.json', 'GET /api/state', await state());
@@ -274,6 +278,7 @@ test('the shapes clients read are still all there', async () => {
   take('notice.json', 'POST /api/notices', notice.json());
   take('notices.json', 'GET /api/notices', (await http(ah, 'GET', '/api/notices', { cookie })).json());
   take('fleet-mailbox.json', 'GET /api/fleet/mailbox', (await http(ah, 'GET', `/api/fleet/mailbox?to=${uid}`, { cookie })).json());
+  await until(async () => (await state()).notices.open.length === 1, 15000, 'the notice in the state');
   const first = await firstEvent(ah, '/api/events', cookie);
   assert.equal(first.event, 'state');
   // The stream as the app reads it (?delta=1): the same whole state first (the frame every
