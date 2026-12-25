@@ -122,7 +122,7 @@ struct WaitingSend: View {
                 .touchTarget()
         }
         .buttonStyle(.ahPress)
-        .animation(.moves(.snappy(duration: 0.18)), value: armed)
+        .animation(.fades(.snappy(duration: 0.18)), value: armed)
         .accessibilityLabel("Send")
         .accessibilityValue(armed ? "Sends once what you said is written down" : "Writing down what you said")
         .accessibilityHint(armed ? "Keeps it in the box instead" : "Sends it once it’s written down")

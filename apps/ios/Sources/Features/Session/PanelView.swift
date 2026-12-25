@@ -1455,7 +1455,7 @@ private struct PreviewPanel: View {
                         }
                         .buttonStyle(.ahPress)
                         .disabled(!ready)
-                        .animation(.moves(.snappy(duration: 0.2)), value: ready)
+                        .animation(.fades(.snappy(duration: 0.2)), value: ready)
                     }
                 }
                 if let error = model.error { Banner(text: error, tone: .error) }

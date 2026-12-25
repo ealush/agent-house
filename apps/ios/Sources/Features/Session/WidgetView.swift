@@ -317,7 +317,7 @@ private struct SettledChoices: View {
                     }
                 }
                 .padding(.bottom, 8)
-                .transition(.opacity)
+                .transition(.moves(.opacity))
             }
         }
         .font(.ah(.caption))

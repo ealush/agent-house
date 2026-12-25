@@ -4,7 +4,8 @@ import Testing
 import UIKit
 @testable import AgentHubNative
 
-/// With Reduce Motion nothing springs or slides: a card that comes is where it stays from its first frame.
+/// With Reduce Motion nothing springs or slides: a card that comes is where it stays from its first frame,
+/// and still fades in.
 @MainActor
 @Test(.serialized, arguments: [true, false])
 func nothingSlidesUnderReduceMotion(reduced: Bool) async throws {
@@ -21,15 +22,19 @@ func nothingSlidesUnderReduceMotion(reduced: Bool) async throws {
     try await Task.sleep(for: .milliseconds(200))
     let before = Set(marks(in: window).map(ObjectIdentifier.init))
     withAnimation(.moves(.spring(duration: 0.6))) { shown.card = true }
-    var places: [CGFloat] = []
-    for _ in 0..<40 {
-        try await Task.sleep(for: .milliseconds(16))
+    var places: [CGFloat] = [], strengths: [Float] = []
+    // Frame by frame while it comes, and once more when it's long at rest: a spring settles past its duration.
+    for frame in 0...40 {
+        try await Task.sleep(for: .milliseconds(frame < 40 ? 16 : 1500))
         guard let mark = marks(in: window).first(where: { !before.contains(ObjectIdentifier($0)) }) else { continue }
         let layer = mark.layer.presentation() ?? mark.layer
+        strengths.append(sequence(first: layer, next: \.superlayer).reduce(1) { $0 * ($1.presentation() ?? $1).opacity })
         places.append(layer.convert(CGPoint.zero, to: window.layer.presentation() ?? window.layer).y)
     }
     let first = try #require(places.first), last = try #require(places.last)
     #expect((abs(first - last) < 1) == reduced, "\(places)")
+    #expect(strengths.contains { $0 > 0.05 && $0 < 0.95 }, "it fades: \(strengths)")
+    #expect(strengths.last == 1, "it ends half-way: \(strengths)")
 }
 
 @MainActor @Observable private final class Shown { var card = false }

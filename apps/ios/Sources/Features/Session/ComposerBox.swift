@@ -347,10 +347,10 @@ struct ComposerBox<Action: View>: View {
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(theme.accent, lineWidth: 2)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
         }
-        .animation(.moves(.snappy(duration: 0.15)), value: dropTargeted)
+        .animation(.fades(.snappy(duration: 0.15)), value: dropTargeted)
         .animation(.moves(.snappy(duration: 0.2)), value: outgrown)
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted) { providers in
             guard role.takesFiles, role.editable else { return false }

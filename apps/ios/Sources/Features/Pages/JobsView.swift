@@ -364,7 +364,7 @@ struct JobDecisionCard: View {
                     if !said.isEmpty {
                         Button { answer(.text(said)) } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
                             .buttonStyle(AnswerStyle(look: .filled, centered: true))
-                            .transition(.opacity)
+                            .transition(.moves(.opacity))
                     }
                 }
                 .animation(.moves(.snappy(duration: 0.18)), value: said.isEmpty)

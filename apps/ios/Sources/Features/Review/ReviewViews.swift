@@ -1555,7 +1555,7 @@ struct LayerView: View {
                     MarkdownView(summary, compact: true)
                 }
                 .modifier(ReviewBox())
-                .transition(.opacity)
+                .transition(.moves(.opacity))
             } else if model.summarizing {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -1566,7 +1566,7 @@ struct LayerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(ReviewBox(elsewhere: .init()))
-                .transition(.opacity)
+                .transition(.moves(.opacity))
             } else if let blocked = model.briefingBlocked {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(blocked, systemImage: "text.bubble").font(.ah(.callout)).foregroundStyle(theme.muted)
@@ -1706,7 +1706,7 @@ struct LayerView: View {
                         #else
                         .padding(.bottom, 14)
                         #endif
-                        .transition(.opacity)
+                        .transition(.moves(.opacity))
                     } else {
                         Color.clear.frame(height: 6)
                     }

@@ -794,7 +794,7 @@ private struct PartView: View {
                         MarkdownView(text, compact: true).foregroundStyle(theme.muted)
                             .padding(.leading, 12)
                             .overlay(alignment: .leading) { Rectangle().fill(theme.faint.opacity(0.3)).frame(width: 2) }
-                            .transition(.opacity)
+                            .transition(.moves(.opacity))
                     }
                 }
             }

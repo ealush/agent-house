@@ -419,7 +419,7 @@ struct ComposerView: View {
                     .frame(width: control - 12, height: control - 12)
                     .background(theme.accentStrong, in: Circle())
                     .opacity(composer.canSend ? 1 : 0.45)
-                    .animation(.moves(.snappy(duration: 0.2)), value: composer.canSend)
+                    .animation(.fades(.snappy(duration: 0.2)), value: composer.canSend)
                     .ahShake(trigger: blockedSendShake, cornerRadius: (control - 12) / 2)
                     .touchTarget()
             }

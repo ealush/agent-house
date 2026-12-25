@@ -1223,7 +1223,7 @@ struct QuestionFormView: View {
                     Button { model.tapAnswer() } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
                         .buttonStyle(AnswerStyle(look: .filled, centered: true))
                         .disabled(model.phase == .sending)
-                        .transition(.opacity)
+                        .transition(.moves(.opacity))
                 }
             }
             .animation(.moves(.snappy(duration: 0.18)), value: model.form.complete)
