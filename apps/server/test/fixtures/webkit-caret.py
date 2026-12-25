@@ -1,6 +1,7 @@
 # Where WebKit draws the caret, as it tells input methods: the only way to ask it without a screen.
 # Runs WebKitGTK on a headless display (broadwayd). argv: a script for the page, then JSON
-# [[name, text, arrow-lefts], ...]. Prints one JSON line a case: the caret's x.
+# [[name, text, arrow-lefts], ...]. Prints one JSON line a case: the caret's x. Then it stays until
+# it's stopped, or its stdin ends.
 import json, sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -86,3 +87,6 @@ for name, text, back in CASES:
         drawn(name + ', moved', text)
     wait(200)
     print(json.dumps({'name': name, 'x': typing.area[0] if typing.area else None}), flush=True)
+
+# broadwayd (GTK 3.24) aborts when a client leaves it: the test stops it first, then this.
+sys.stdin.read()
