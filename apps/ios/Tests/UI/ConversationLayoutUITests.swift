@@ -1356,10 +1356,12 @@ final class ConversationLayoutUITests: XCTestCase {
             let gap = dock.frame.minY - list.frame.maxY
             XCTAssertTrue(gap >= 0 && gap <= 14, "the suggestions stand \(gap) pt over the box \(size)")
             let last = list.buttons.matching(NSPredicate(format: "label CONTAINS '/permissions'")).firstMatch
-            for _ in 0..<6 where !(last.exists && last.isHittable && last.frame.midY < list.frame.maxY) { list.swipeUp(velocity: .slow) }
+            for _ in 0..<12 where !(last.exists && last.isHittable && last.frame.midY < list.frame.maxY) { list.swipeUp(velocity: .slow) }
             XCTAssertTrue(last.isHittable && last.frame.midY < list.frame.maxY, "the last suggestion can't be reached \(size)")
             keep(size.isEmpty ? "the last one, normal text" : "the last one, largest text")
-            if size.isEmpty { clearDraft() }
+            // The box is whole again once the / is gone.
+            composer.typeText(XCUIKeyboardKey.delete.rawValue)
+            XCTAssertTrue(app.buttons["Attach"].firstMatch.waitForExistence(timeout: 5), "+ isn't back \(size)")
         }
     }
 
