@@ -154,7 +154,10 @@ struct ComposerView: View {
                     .accessibilityHint(failed.asked ? "It may be in the conversation already" : "").touchTarget()
                     // In the box it's there to be changed already.
                     if !inBox { Button("Edit") { composer.edit(failed) }.accessibilityHint("Puts it in the box, and what’s there here").touchTarget() }
-                    Button("Delete unsent message", systemImage: "xmark") { composer.dismissFailure(failed) }
+                    Button("Delete unsent message", systemImage: "xmark") {
+                        // Still in the box, nothing's gone but the line.
+                        if inBox { composer.letGo(failed) } else { delete(failed, "Unsent message deleted") }
+                    }
                         .labelStyle(.iconOnly).touchTarget()
                 }
             }
@@ -165,7 +168,7 @@ struct ComposerView: View {
                     Spacer(minLength: 0)
                     Button("Use") { composer.swap(other) }
                         .accessibilityHint("Puts these words in the box, and what’s there here").touchTarget()
-                    Button("Delete these words", systemImage: "xmark") { composer.letGo(other) }
+                    Button("Delete these words", systemImage: "xmark") { delete(other, "Words deleted") }
                         .labelStyle(.iconOnly).touchTarget()
                 }
             }
@@ -214,6 +217,11 @@ struct ComposerView: View {
         case "picker": return "Your message goes in once its question is answered"
         default: return "Your message goes in once the setup screen is answered"
         }
+    }
+
+    private func delete(_ words: UnsentWords, _ said: String) {
+        composer.delete(words)
+        scene.toast(said, undo: { [composer] in composer.takeBack(words) })
     }
 
     private func deliverEvents() {
