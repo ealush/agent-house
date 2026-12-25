@@ -464,12 +464,31 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     let durations = FeedProjection.turnDurations(entries)
     #expect(durations["5"] == TurnEnd(seconds: 12, at: 15_000), "from the message at 3 s to the last answer at 15 s, which is when it ended")
     #expect(durations["21"]?.seconds == 1)
-    #expect(durations["1"] == nil, "a turn whose question isn't in view")
+    #expect(durations["1"] == TurnEnd(seconds: nil, at: 1000), "a turn whose question isn't in yet says when it ended, not how long it took")
     #expect(FeedProjection.project(entries).contains { $0.id == "5" }, "keyed by the agent block that answers")
     let blocks = FeedProjection.project(entries)
     let ends = FeedProjection.turnEnds(blocks, durations: durations, working: false)
-    #expect(ends.values.map(\.seconds).sorted() == [1, 12], "each answered turn's footer, once")
-    #expect(FeedProjection.turnEnds(blocks, durations: durations, working: true).values.map(\.seconds).sorted() == [12], "the turn under way has no footer yet")
+    #expect(ends.values.compactMap(\.seconds).sorted() == [1, 12] && ends.count == 3, "each turn's footer, once")
+    #expect(FeedProjection.turnEnds(blocks, durations: durations, working: true).values.compactMap(\.seconds).sorted() == [12], "the turn under way has no footer yet")
+}
+
+/// Cut anywhere, a turn has the footer it has whole: the page with its beginning puts no line under what's read.
+@Test func aTurnCutByThePageHasItsTimeAllAlong() throws {
+    let entries = [
+        entry(1, .user, [.text("Fix the login flash")]),
+        entry(2, .assistant, [.text("Looking.")]),
+        entry(3, .assistant, [.toolCall(call)]),
+        entry(4, .tool, [.toolResult(result)]),
+        entry(5, .assistant, [.text("Fixed.")]),
+        entry(6, .user, [.text("Thanks")]),
+        entry(7, .assistant, [.text("Anytime.")]),
+    ]
+    func times(_ entries: [FeedEntry]) -> [Double] {
+        let ends = FeedProjection.turnEnds(FeedProjection.project(entries), durations: FeedProjection.turnDurations(entries), working: false)
+        return ends.values.map(\.at).sorted()
+    }
+    for cut in 0...4 { #expect(times(Array(entries.dropFirst(cut))) == [5000, 7000], "cut after \(cut)") }
+    #expect(times(Array(entries.dropFirst(5))) == [7000])
 }
 
 @Test func aTurnsFooterSaysWhenItFinishedOnThisDevicesClock() {

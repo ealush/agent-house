@@ -64,6 +64,9 @@ UIWindowScene
    content stands on the dock's bottom edge meanwhile, and the transcript goes by the content.
 7. A geometry value written into observable state is written by one owner, never read back by
    that owner in a tracked method, and never feeds the size of what it was measured from.
+8. Nothing that comes in moves the words under a finger, a fling or the spring back after one,
+   past an edge too: `TranscriptPlacement` puts the view back inside its edges only at rest. At
+   the end, where no row is the anchor, the row at the top is held until the finger lifts.
 
 ## Sizing the dock
 
@@ -107,6 +110,10 @@ the screen.
 itself (`scripts/demo/host.mjs`; the demo agent's `/stream`, `/burst` and `/long`). See the file
 for the cases. It also checks that the transcript is drawn, from the screenshot's pixels, because
 a blank transcript still lists its rows to accessibility.
+
+`Tests/UI/EarlierMessagesUITests.swift` reads back on a host that answers late, fails or goes away
+(`scripts/demo/slow.mjs`, a road to the demo host). The probe watches each drag as it's drawn, and
+counts how often the words went against the finger.
 
 ## References
 

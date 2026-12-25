@@ -11,7 +11,9 @@ actor FeedStream {
     /// When the current connection was asked for.
     private var startedAt: ContinuousClock.Instant?
     private var observers: [UUID: AsyncStream<FeedState>.Continuation] = [:]
-    private var loadingOlder = false
+    /// The page before on its way in: whoever asks meanwhile waits for this one.
+    private var olderPage: (number: Int, answer: Task<OlderPages.Answer, any Error>)?
+    private var olderAsked = 0
 
     /// The agent whose transcript this is (`claude`), as the host names it in a snapshot:
     /// what the stream can carry on from the newest page with, before any snapshot named it.
@@ -120,22 +122,32 @@ actor FeedStream {
 
     private func apply(_ action: FeedAction) {
         let next = FeedReducer.reduce(state, action)
+        // One asked for on a connection that's gone may hang: whoever asks on the next asks anew.
+        if next.losses != state.losses { olderPage = nil }
         guard next != state else { return }
         state = next
         for observer in observers.values { observer.yield(state) }
     }
 
-    /// One more page above the oldest loaded entry. False when there's nothing older.
-    @discardableResult
-    func loadOlder() async throws -> Bool {
+    /// One more page above the oldest loaded entry.
+    func loadOlder() async throws -> OlderPages.Answer {
+        if let olderPage { return try await olderPage.answer.value }
         // Not while the stream catches up: a page of two hundred would hold up the snapshot on
         // the same slow link, and the snapshot replaces what's shown anyway.
-        guard state.hasOlder, state.status == .live, !loadingOlder, let oldest = state.entries.first?.seq else { return false }
-        loadingOlder = true
-        defer { loadingOlder = false }
-        let page = try await api.feedPage(ref, before: oldest, limit: Self.olderSize)
-        apply(.older(page))
-        return !page.entries.isEmpty
+        guard state.hasOlder, state.status == .live, let oldest = state.entries.first?.seq else { return .notAsked }
+        let epoch = state.epoch
+        olderAsked += 1
+        let number = olderAsked
+        let task = Task {
+            defer { if olderPage?.number == number { olderPage = nil } }
+            let page = try await api.feedPage(ref, before: oldest, limit: Self.olderSize)
+            // Another copy of the transcript came in while the host took its time: this page needn't join it.
+            guard state.epoch == epoch else { return OlderPages.Answer.notAsked }
+            apply(.older(page))
+            return page.entries.isEmpty ? .nothing : .added
+        }
+        olderPage = (number, task)
+        return try await task.value
     }
 
     /// Where the host can carry on from: the newest entry shown, of a transcript known by name.
