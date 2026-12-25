@@ -264,7 +264,8 @@ of two quick taps isn't a yes to the next command, nor to "Submit answers". The 
 question counts from your last press. A press on what has stood answers at once, and a key's or a screen
 reader's press isn't held back by this. Until then nothing in it shrinks or lights up under a pointer, so
 no press looks taken that wasn't. A sign-in stays the same request while the words around its link, code or
-choices move. The decisions on the Jobs page hold the same when one moves up.
+choices move. The decisions on the Jobs page hold the same when one moves up. On the web a request drawn before its
+conversation has come stands at the end of the page from the start, so the messages don't push it from under your finger.
 
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
@@ -276,7 +277,8 @@ thin line round it. A small round "?" in the accent stands before its heading, a
 from edge to edge of the card, eight lines of it, then "Show all 12 lines" on the band. A question's
 card says "Question 1 of 2" when there are more, the question, then the answers in one column. Every answer looks like a button: the card's own ground, an edge of 3:1
 on it, its words 16 px in ([DS-11](11-design-system.md)). The "Yes" is the card's
-one filled one; a question's options are alike, and none is filled. Under a pointer the filled one hugs
+one filled one; a question's options are alike, and none is filled. On the web every answer is as wide as
+the others and starts its words on the same line: only the fill says which is first. In the Mac app the filled one hugs
 its word. Wider than a phone the answers are a column of at most 480 px. Radios and checkboxes are for
 what you pick and then submit, or move on from: the same buttons with a mark, and a stronger edge once
 picked; Submit is grey until it can be pressed. The description is under the label. An answer on one

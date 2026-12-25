@@ -86,7 +86,10 @@ ground, pink cursor) use the same values.
   link's do (`chipTone`). Its outline is 40% of the accent everywhere, and all of it under the pointer. Grey
   words are the theme's own grey, moved toward the text's colour only as far as 4.5:1 needs on the background and on the
   surface alike, and in your bubble, a card, a request and an opened step for each of them (`greyTone`): in most palettes
-  that grey is a comment's, too faint for a time or a label. A
+  that grey is a comment's, too faint for a time or a label. What an empty message box says reads at 4.5:1 on that box,
+  the caret in it or not (`--read-box-hint`). On the web a green and a red (`--done`, `--danger`) are the theme's own, darker in
+  a light theme and lighter in a dark one only as far as 4.5:1 needs on the background, the surface and a request, so the hue
+  stays; words on a tint of the same colour have a tone of their own for it (`-tinted`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
@@ -305,10 +308,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **A control looks like what it does.** Circles and squares, at the left, only where you pick
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
-  capsule under a finger, a button under a pointer, where it's as wide as its word.
+  capsule under a finger, a button under a pointer. On the web it's as wide as the answers under it; in the Mac app, as its word.
 - **Every answer looks like a button.** In the app each has an edge of at least 3:1 against the card in every palette,
   on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
-  stronger with Increase Contrast; its words start 16 in. Approve and Deny are equally wide under a finger, as wide as their words under a pointer. A question's options are
+  stronger with Increase Contrast; its words start 16 in. Approve and Deny are equally wide, on the Mac as wide as their words. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a
   block with 14 pt corners. 8 apart, as wide as a phone's card, else a column of 480 at most. Pressed,
   it sinks towards the card, its words as readable as before (4.5:1); picked, before you submit, its mark is filled and its edge stronger. "Or in your
@@ -341,8 +344,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   tone does. The accent is on a small round "?" before what it asks, one a card, and on the filled answer. The
   command is a band from edge to edge (1.15:1 or more on the card), no box in it and no outline, its words on the
   card's text edge. Every other answer has the card's ground and an edge of 3:1 (4.5 with Increase
-  Contrast). Approve and Deny share a phone's width evenly; on a wide screen they're as wide as their
-  words, side by side. Words on the card and the band read at 4.5:1, the greys too.
+  Contrast). Approve and Deny, or Go ahead and Stop here, share a phone's width evenly; on a wide screen they're the two
+  halves of the 480 px column a picker's answers are. Words on the card and the band read at 4.5:1, the greys too.
 - **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme.
   One that can't be pressed now is neutral, and its words can still be read (3:1).
 

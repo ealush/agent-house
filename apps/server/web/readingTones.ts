@@ -4,8 +4,8 @@ import { contrast, mix } from './statusColors.ts';
 const BUBBLE = { light: 1.13, dark: 1.22 };
 const PLAIN = 1.06;
 /** On a phone inline code is held to more (DS-4). */
-const PHONE = { code: 1.1 };
-const DESKTOP = { code: PLAIN };
+const PHONE = { code: 1.1, hint: (vars: Record<string, string>, box: string) => mix(box, vars['--text'], 0.64) };
+const DESKTOP = { code: PLAIN, hint: (vars: Record<string, string>) => vars['--faint'] };
 /** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge. */
 const ASK = { light: 1.13, dark: 1.21, band: 1.15, edge: 3 };
 
@@ -16,6 +16,8 @@ const LINK_MOST = 52;
 /** A chip's fill, in percent of the accent over what's under it: this much, or down to the least where its words need it. */
 const CHIP = 12;
 const CHIP_LEAST = 2;
+/** The most of a green or a red that is laid under words of the same colour. */
+const TINT = 0.15;
 
 /** `own` where it stands out enough from the ground under it; else `from`, by default that ground, moved toward `to` until it does. */
 function reach(own: string, ground: string, to: string, want: number, from = ground, most = 100): string {
@@ -42,6 +44,22 @@ export function greyTone(vars: Record<string, string>, name: '--text-2' | '--mut
   const ink = vars['--text'];
   const harder = on.reduce((a, b) => (contrast(ink, b) < contrast(ink, a) ? b : a));
   return reach(vars[name], harder, ink, LINK, vars[name]);
+}
+
+/**
+ * A green or a red for words (`--done`, `--danger`), on the page's two grounds and on a request's card: the theme's own, made
+ * lighter in a dark theme and darker in a light one only as far as they need. Toward the text's grey they'd lose what they say.
+ * `-tinted` is for words on a tint of that same colour (an error's box, a pill, a changed line's number), up to TINT of it.
+ */
+function signTones(vars: Record<string, string>, name: '--done' | '--danger', card: string, dark: boolean): Record<string, string> {
+  const grounds = [vars['--bg'], vars['--surface'], card];
+  const held = (from: string, on: string[]) => {
+    let tone = from;
+    for (let i = 1; on.some((ground) => contrast(tone, ground) < LINK) && i <= 100; i++) tone = mix(from, dark ? '#ffffff' : '#000000', i / 100);
+    return tone;
+  };
+  const tone = held(vars[name], grounds);
+  return { [name]: tone, [`${name}-tinted`]: held(tone, grounds.map((ground) => mix(ground, tone, TINT))) };
 }
 
 /**
@@ -79,7 +97,7 @@ function chip(vars: Record<string, string>, ground: string, prefix = ''): Record
 }
 
 /** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
-function tones(vars: Record<string, string>, ground: string, before: string[], least: { code: number }, dark: boolean) {
+function tones(vars: Record<string, string>, ground: string, before: string[], least: typeof PHONE | typeof DESKTOP, dark: boolean) {
   const { '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
   /** `own(under)` is a tone and what it lies on, as they were over `under`. */
   const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number) =>
@@ -94,6 +112,9 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     ...chip(vars, ground),
   };
   for (const box of ['box', 'box-focus']) Object.assign(out, chip(vars, out[box], `${box}-`));
+  // Read with the caret in the box too, where its ground is nearest the words.
+  const hint = least.hint(vars, out.box);
+  out['box-hint'] = reach(hint, out['box-focus'], ink, LINK, hint);
   const floors: Record<string, number> = { bubble: BUBBLE[dark ? 'dark' : 'light'], card: PLAIN, step: PLAIN };
   for (const [name, [colour, part]] of Object.entries(boxes(vars))) {
     const was = (under: string) => mix(under, colour, part);
@@ -147,7 +168,8 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * those grounds (`-link`), for the background, where a phone's lists stand (`--bg-link`), and for the raised
  * tone, a fold in a pull request's words (`--raised-link`). A chip's fill and words are too, and for the box
  * you type in, at rest and with the caret in it (`-chip`, `-chip-ink`). Grey words (`--muted`, `--faint`) are
- * held to a link's contrast on the background and the surface, and on each of the boxes (`-muted`, `-faint`):
+ * held to a link's contrast on the background and the surface, and on each of the boxes (`-muted`, `-faint`), the
+ * words an empty box shows on that box (`-box-hint`), and a green and a red (`--done`, `--danger`) on the page and on a tint of their own (`-tinted`):
  * most palettes' own grey is a comment's, too faint for a time or a label. Worked out once a theme, as the status
  * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
  */
@@ -156,6 +178,7 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
   const bright = (c: string) => contrast(c, '#000000');
   const dark = bright(bg) < contrast(bg, '#ffffff');
   const ground = !dark && bright(bg) > bright(surface) ? bg : surface;
+  const asks = request(vars, dark);
   return {
     '--reading': ground,
     '--text-2': greyTone(vars, '--text-2'),
@@ -166,6 +189,8 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
     ...named('bg', chip(vars, bg)),
     ...named('read', tones(vars, surface, [bg, surface], DESKTOP, dark)),
     ...named('phone', tones(vars, ground, [bg, ground], PHONE, dark)),
-    ...request(vars, dark),
+    ...asks,
+    ...signTones(vars, '--done', asks['--ask'], dark),
+    ...signTones(vars, '--danger', asks['--ask'], dark),
   };
 }

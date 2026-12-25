@@ -69,6 +69,9 @@ test('desktop: a workflow decision in the Inbox, Go ahead sends the follow-up; J
   assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1');
   assert.equal(await page.locator('.nav-item', { hasText: 'Jobs' }).innerText(), 'Jobs');
   await shot(page, 'jobs-1-inbox-decision.png');
+  // Its two answers are the halves of one column, as a request's are.
+  const [go, stop] = await Promise.all(['Go ahead', 'Stop here'].map(async (name) => (await card.getByRole('button', { name }).boundingBox())!));
+  assert.ok(Math.abs(go.width - stop.width) <= 1 && Math.abs(go.y - stop.y) <= 1 && Math.abs(stop.x + stop.width - go.x - 480) <= 1, `Go ahead ${go.width}, Stop here ${stop.width}`);
   await card.getByRole('button', { name: 'Go ahead' }).click();
   await until(async () => (await transcriptOf(ah, impl.uid))?.includes('Fix it.'), 15000, 'follow-up at the implementer');
   await card.waitFor({ state: 'detached' });

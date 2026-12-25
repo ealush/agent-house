@@ -31,6 +31,7 @@
   --read-sunken: #15161f;
   --read-box: #30313f;
   --read-box-focus: #343644;
+  --read-box-hint: #9c9eaf;
   --read-bubble: #323441;
   --read-bubble-raised: #2a2c3e;
   --read-bubble-sunken: #15161f;
@@ -44,6 +45,7 @@
   --phone-sunken: #15161f;
   --phone-box: #30313f;
   --phone-box-focus: #343644;
+  --phone-box-hint: #b4b5ba;
   --phone-bubble: #323441;
   --phone-bubble-raised: #2a2c3e;
   --phone-bubble-sunken: #15161f;
@@ -134,8 +136,10 @@
   /* status */
   --run: #4dd9ea; /* working */
   --done: #81d88a; /* done, new output, a call that succeeded */
+  --done-tinted: #81d88a;
   --limited: #f5b84b; /* limited, warnings */
   --danger: #ff8a80;
+  --danger-tinted: #ff9086;
   --danger-ink: #1b0608;
   --cyan: var(--run);
   --amber: var(--brand); /* the search-hit highlight */
@@ -349,6 +353,7 @@
   --read-sunken: #eceef3;
   --read-box: #efeff0;
   --read-box-focus: #ebebec;
+  --read-box-hint: #676a79;
   --read-bubble: #ededee;
   --read-bubble-raised: #d6d6d8;
   --read-bubble-sunken: #dcdcde;
@@ -362,6 +367,7 @@
   --phone-sunken: #eceef3;
   --phone-box: #efeff0;
   --phone-box-focus: #ebebec;
+  --phone-box-hint: #68696f;
   --phone-bubble: #ededee;
   --phone-bubble-raised: #d6d6d8;
   --phone-bubble-sunken: #dcdcde;
@@ -447,8 +453,10 @@
 
   --run: #00737d;
   --done: #276b2b;
+  --done-tinted: #276b2b;
   --limited: #8a5a00;
   --danger: #c62828;
+  --danger-tinted: #b42424;
   --danger-ink: #ffffff;
 
   --badge-bg: rgba(0, 0, 0, 0.04);
