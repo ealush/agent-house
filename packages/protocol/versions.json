@@ -8,6 +8,7 @@
     "capabilities": 1,
     "checkouts": 1,
     "concurrentCreate": 1,
+    "cwdGone": 1,
     "draftParts": 1,
     "draftPreview": 1,
     "fleet": 2,

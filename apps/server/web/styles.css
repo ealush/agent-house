@@ -6701,6 +6701,25 @@ ul.queue-items {
   border-top: 1px solid var(--line);
 }
 
+/* Over the message box, when nothing is at the session's folder any more: said quietly, on the page's own ground. */
+.folder-gone {
+  flex: none;
+  margin: 8px 16px;
+  font-size: var(--type-13);
+}
+
+.session-main > .folder-gone {
+  width: var(--col);
+  margin: 8px auto;
+}
+
+.mobile-composer-dock > .folder-gone {
+  width: min(calc(var(--measure-prose) - 24px), calc(100% - 24px));
+  margin: 0;
+  padding: 8px 12px 10px;
+  background: var(--canvas, var(--bg));
+}
+
 /* Its place while its messages are read (QueueRoom): the rows' room, nothing in them. */
 .queue-tray.waiting {
   position: relative;

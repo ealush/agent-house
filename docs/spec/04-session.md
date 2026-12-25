@@ -356,6 +356,8 @@ conversation's "Working" line say so.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn.
 - **Queue tray** above the box while anything is queued (SES-6).
+- **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
+  that the agent can't read or change files in it. You can still write to it.
 - **Draft** kept on the host (CON-4); "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.

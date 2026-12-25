@@ -1,9 +1,9 @@
 import { test, mock } from 'node:test';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { loadConfig } from './config.ts';
 import { parsePicker } from './choices.ts';
@@ -12,6 +12,19 @@ import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PRO
 
 const base: StatusInput = { now: 1000, activity: 900, seen: 900, viewers: 0, idleAfter: 4, hook: null, screenWaiting: false };
 const status = (o: Partial<StatusInput>) => computeStatus({ ...base, ...o }).status;
+
+test("a folder is gone when nothing is at its path, not when ah can't look, or doesn't know the path", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-gone-'));
+  t.after(() => { chmodSync(join(dir, 'shut'), 0o700); rmSync(dir, { recursive: true, force: true }); });
+  mkdirSync(join(dir, 'shut', 'in'), { recursive: true });
+  mkdirSync(join(dir, 'here'));
+  assert.equal(folderGone(join(dir, 'here')), false);
+  rmSync(join(dir, 'here'), { recursive: true });
+  assert.equal(folderGone(join(dir, 'here')), true);
+  chmodSync(join(dir, 'shut'), 0);
+  assert.equal(folderGone(join(dir, 'shut', 'in')), false, 'no way in: nothing is said of it');
+  for (const unknown of ['', '~', 'some/where']) assert.equal(folderGone(unknown), false);
+});
 
 test('activity heuristics', () => {
   assert.equal(status({ activity: 999 }), 'busy');

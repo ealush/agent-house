@@ -106,6 +106,7 @@ const FIELDS: { [K in keyof Required<WindowView>]: Check } = {
   turnSince: orNull(num),
   waitingSince: num,
   contentAt: num,
+  cwdGone: (v) => (v === true ? true : undefined),
   host: HUBS,
   space: HUBS,
   supervision: HUBS,

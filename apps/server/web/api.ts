@@ -96,6 +96,8 @@ export type Win = {
   statusSource: 'hook' | 'screen' | 'activity';
   command: string;
   cwd: string;
+  /** Nothing is at `cwd` any more (absent from older hosts). */
+  cwdGone?: boolean;
   project: string;
   projectPath: string;
   space?: string | null;

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { RecoveryView } from './recovery/engine.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
@@ -154,6 +154,8 @@ export type WindowView = {
   waitingSince?: number;
   /** Epoch seconds when visible screen content last changed (for stall watchdogs). */
   contentAt?: number;
+  /** Nothing is at `cwd` any more: its folder was deleted or moved away. Only there while that's so. */
+  cwdGone?: true;
 };
 
 export { continuedOf, type Continued };
@@ -381,6 +383,16 @@ export function repoInfo(dir: string): Repo | null {
 export function canonicalProjectDir(dir: string): string {
   const m = dir.match(/^(.*)\/\.worktrees\/([^/]+)\/[^/]+(?:\/.*)?$/);
   return m ? `${m[1]}/${m[2]}` : dir;
+}
+
+/** Whether nothing is at `p`. A folder this ah may not look into is still there. */
+export function folderGone(p: string): boolean {
+  if (!isAbsolute(p)) return false;
+  try {
+    return !statSync(p, { throwIfNoEntry: false });
+  } catch {
+    return false;
+  }
 }
 
 export function shortPath(p: string): string {
@@ -1031,6 +1043,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         statusSource: source,
         command: w.command,
         cwd: shortPath(w.path),
+        ...(folderGone(w.path) ? { cwdGone: true as const } : {}),
         ...projectOf(w.path),
         branch: repo?.branch ?? null,
         worktree: repo?.worktree ?? false,
