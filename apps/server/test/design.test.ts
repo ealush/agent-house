@@ -77,6 +77,34 @@ test('no easing curve is written out outside tokens.css and motion.ts', () => {
   assert.deepEqual(found, []);
 });
 
+/** Every stylesheet but the tokens', without its comments, line by line. */
+const sheets = ['styles.css', 'site-theme.css', 'gui/gui.css', 'review/review.css'].map((f) => ({
+  file: `web/${f}`,
+  lines: readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n'),
+}));
+const where = (wrong: RegExp, but?: RegExp) => sheets.flatMap(({ file, lines }) => lines.flatMap((l, i) => (wrong.test(l) && !but?.test(l) ? [`${file}:${i + 1} ${l.trim()}`] : [])));
+
+test('what stands over the page takes its layer from tokens.css; plain numbers stay under 10', () => {
+  assert.deepEqual(where(/z-index:\s*\d{2,}/), []);
+});
+
+test('the layers are in order, each its own', () => {
+  const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
+  const layers = [...css.matchAll(/--layer-[\w]+: (\d+);/g)].map((m) => Number(m[1]));
+  assert.ok(layers.length >= 12);
+  assert.deepEqual(layers, [...new Set(layers)].sort((a, b) => a - b));
+});
+
+test("raised glass's shadow has one name", () => {
+  assert.deepEqual(where(/var\(--(glass|material)-depth\),\s*var\(--elev-/, /inset 0 0 0/), []);
+});
+
+test('a transition says what it changes, and a curve goes by its name', () => {
+  assert.deepEqual(where(/transition:\s*all\b/), []);
+  // A view leaving (View Transitions) is the one thing that speeds up as it goes.
+  assert.deepEqual(where(/^\s*(?:(?:transition|animation):.*|[\w-]+ var\(--dur-.*)(?<![\w-])ease(?:-in|-out|-in-out)?(?![\w-])/, /both vt-/), []);
+});
+
 // What still has to move onto the tokens, file by file (web parity stack 3, layer 9): these
 // counts may only fall. A raw duration in a transition or animation, a font size in px, an
 // icon at a size off the scale. Lower a number when you take some out; never raise one.

@@ -60,7 +60,7 @@
   position: relative;
   border-radius: var(--corner-tile);
   background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
-  animation: jump-mark var(--dur-mark) ease-out both;
+  animation: jump-mark var(--dur-mark) var(--ease-settle) both;
 }
 
 .gui .jump-mark.deep {
@@ -1488,7 +1488,7 @@
 
 .gui .tool-dot.running {
   background: var(--run);
-  animation: gui-pulse var(--dur-beat) ease-in-out infinite;
+  animation: gui-pulse var(--dur-beat) var(--ease-breathe) infinite;
 }
 
 /* A step that failed: an ×, not a dot one has to tell by its colour (the app's statusMark). */
@@ -1897,7 +1897,7 @@
   background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
+  box-shadow: var(--glass-elev-2);
   color: var(--text);
   font: inherit;
   font-size: var(--type-13);
@@ -2360,7 +2360,7 @@
   color: #fff;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--dur-fade) ease, opacity var(--dur-2) ease;
+  transition: background-color var(--dur-fade) var(--ease-fade), opacity var(--dur-2) var(--ease-fade);
 }
 
 :where(:root:not([data-touch])) .gallery-btn:hover {
@@ -2435,7 +2435,7 @@
   height: 6px;
   border-radius: var(--radius-full);
   background: rgb(255 255 255 / 0.4);
-  transition: background-color var(--dur-2) ease, transform var(--dur-2) ease;
+  transition: background-color var(--dur-2) var(--ease-fade), transform var(--dur-2) var(--ease-fade);
 }
 
 .gallery-dots button.on::after {
@@ -2447,7 +2447,7 @@
 .gallery-bar,
 .gallery-step,
 .gallery-dots {
-  transition: opacity var(--dur-2) ease;
+  transition: opacity var(--dur-2) var(--ease-fade);
 }
 
 .gallery.bare .gallery-bar,
@@ -2476,7 +2476,7 @@
    the selection, clear of the browser's own menu above it. */
 .gui-sel-pills {
   position: fixed;
-  z-index: 40;
+  z-index: var(--layer-panel);
   display: flex;
   gap: 6px;
   transform: translateX(-50%);
@@ -2547,7 +2547,7 @@
 
 .block-acts {
   position: fixed;
-  z-index: 30;
+  z-index: var(--layer-menu);
   display: flex;
   gap: 2px;
   height: 26px;
@@ -2579,7 +2579,7 @@
 
 .reaction-bar {
   position: fixed;
-  z-index: 40;
+  z-index: var(--layer-panel);
   display: flex;
   height: 46px;
   padding: 4px;
@@ -2746,7 +2746,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .gui .activity.generic i {
-    animation: activity-bob var(--dur-beat) ease-in-out infinite;
+    animation: activity-bob var(--dur-beat) var(--ease-breathe) infinite;
   }
   .gui .activity.generic i:nth-child(2) {
     animation-delay: calc(var(--dur-beat) / -3);
@@ -2755,7 +2755,7 @@
     animation-delay: calc(var(--dur-beat) / -1.5);
   }
   .gui .activity.command i {
-    animation: activity-bar var(--dur-spin) ease-in-out infinite alternate;
+    animation: activity-bar var(--dur-spin) var(--ease-breathe) infinite alternate;
   }
   .gui .activity.command i:nth-child(2) {
     animation-duration: var(--dur-beat);
@@ -2764,7 +2764,7 @@
     animation-duration: var(--dur-flash);
   }
   .gui .activity.files i {
-    animation: activity-scan var(--dur-breathe) ease-in-out infinite alternate;
+    animation: activity-scan var(--dur-breathe) var(--ease-breathe) infinite alternate;
   }
   .gui .activity.files i:nth-child(2) {
     animation-delay: calc(var(--dur-breathe) / -2);

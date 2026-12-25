@@ -459,7 +459,7 @@ html {
   border: 1px solid transparent;
   border-radius: var(--corner-sheet);
   background: none;
-  box-shadow: var(--glass-depth), var(--elev-2);
+  box-shadow: var(--glass-elev-2);
 }
 
 /* Keep the filter off the navigation container: it would make the rows' fixed
@@ -977,7 +977,7 @@ kbd {
   inset: 0;
   border-radius: 50%;
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--run) 60%, transparent);
-  animation: ring var(--dur-pulse) ease-out infinite;
+  animation: ring var(--dur-pulse) var(--ease-settle) infinite;
   pointer-events: none;
 }
 
@@ -1941,7 +1941,7 @@ a.side-session {
   background: var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-0);
+  box-shadow: var(--glass-elev-0);
 }
 
 .nav-group .view-toggle {
@@ -2431,7 +2431,7 @@ a.side-session {
   background: var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-0);
+  box-shadow: var(--glass-elev-0);
   color: var(--text);
   font-size: var(--type-20);
 }
@@ -2475,7 +2475,7 @@ a.side-session {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth);
-  z-index: 10;
+  z-index: var(--layer-bar);
   /* A finger on the bar slides between tabs (web/TabBar.tsx); it never scrolls or zooms. */
   touch-action: none;
 }
@@ -2520,7 +2520,7 @@ a.side-session {
 .tabdock {
   display: flex;
   gap: 8px;
-  z-index: 10;
+  z-index: var(--layer-bar);
 }
 
 .tabdock > .tabbar {
@@ -2800,8 +2800,8 @@ a.btn {
   background: var(--glass-bar-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-1);
-  z-index: 30;
+  box-shadow: var(--glass-elev-1);
+  z-index: var(--layer-menu);
 }
 
 .menu :is(button, .ah-item) {
@@ -2847,7 +2847,7 @@ a.btn {
 .ah-menu-popover {
   display: flex;
   flex-direction: column;
-  z-index: 90;
+  z-index: var(--layer-sheet);
   outline: none;
 }
 
@@ -3253,7 +3253,7 @@ a.btn {
   font-size: var(--type-13);
   color: var(--muted);
   min-width: 0;
-  animation: fade-in var(--dur-fade) ease-out;
+  animation: fade-in var(--dur-fade) var(--ease-settle);
 }
 
 .new-dir > svg {
@@ -3603,7 +3603,7 @@ a.btn {
   font-weight: 400;
   letter-spacing: normal;
   line-height: normal;
-  z-index: 40;
+  z-index: var(--layer-panel);
 }
 
 /* The Inbox's search field, under its title; Cancel beside it while searching, as iOS's. */
@@ -3788,7 +3788,7 @@ a.btn {
 }
 
 .jump-flash {
-  animation: jump-flash var(--dur-flash) ease-out;
+  animation: jump-flash var(--dur-flash) var(--ease-settle);
 }
 
 @keyframes jump-flash {
@@ -3818,7 +3818,7 @@ a.btn {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  z-index: 50;
+  z-index: var(--layer-notice);
 }
 
 /* None of the browser's popover box, just the toasts. */
@@ -3826,7 +3826,7 @@ a.btn {
    the toasts are; they make room below it while it reads. */
 .reading-pill {
   position: fixed;
-  z-index: 49;
+  z-index: calc(var(--layer-notice) - 1);
   left: 50%;
   top: calc(14px + var(--safe-top));
   transform: translateX(-50%);
@@ -3838,7 +3838,7 @@ a.btn {
   background: var(--material-chrome);
   -webkit-backdrop-filter: var(--material-blur);
   backdrop-filter: var(--material-blur);
-  box-shadow: var(--material-depth), var(--elev-1);
+  box-shadow: var(--glass-elev-1);
   color: var(--text);
   font-size: var(--type-14);
   white-space: nowrap;
@@ -3919,7 +3919,7 @@ a.btn {
   -webkit-backdrop-filter: var(--material-blur);
   backdrop-filter: var(--material-blur);
   border: 1px solid transparent;
-  box-shadow: var(--material-depth), var(--elev-1);
+  box-shadow: var(--glass-elev-1);
   font-size: var(--type-13);
   /* A finger swipes it away; the page under it doesn't scroll. */
   touch-action: none;
@@ -3945,7 +3945,7 @@ a.btn {
 
 /* A failure has the app's danger rim and glyph; a success its green check. */
 .toast.error {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 60%, transparent), var(--material-depth), var(--elev-1);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 60%, transparent), var(--glass-elev-1);
 }
 
 .toast-glyph {
@@ -4474,7 +4474,7 @@ a.btn {
   left: 50%;
   top: calc(10px + var(--safe-top));
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: var(--layer-notice);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4484,7 +4484,7 @@ a.btn {
   border-radius: var(--radius-full);
   /* Solid: it sits over the header's title, which must stay out of its words. */
   background: var(--surface);
-  box-shadow: var(--glass-depth), var(--elev-1);
+  box-shadow: var(--glass-elev-1);
   color: var(--text);
   font-size: var(--type-13);
   animation: toast-in var(--dur-2) var(--ease);
@@ -5238,7 +5238,7 @@ label:has(> input[type='checkbox'][switch]) small {
   height: 6px;
   border-radius: 50%;
   background: var(--faint);
-  animation: thinking-pulse var(--dur-beat) ease-in-out infinite;
+  animation: thinking-pulse var(--dur-beat) var(--ease-breathe) infinite;
 }
 
 .thinking-dots i:nth-child(2) {
@@ -5998,7 +5998,7 @@ label:has(> input[type='checkbox'][switch]) small {
   position: absolute;
   right: 0;
   top: 100%;
-  z-index: 30;
+  z-index: var(--layer-menu);
 }
 
 /* ---------- split workspace (F45/F46) */
@@ -6151,7 +6151,7 @@ label:has(> input[type='checkbox'][switch]) small {
   gap: 4px;
   padding: 8px;
   background: var(--scrim);
-  z-index: 20;
+  z-index: var(--layer-over);
 }
 
 .drop-zone {
@@ -6174,7 +6174,7 @@ label:has(> input[type='checkbox'][switch]) small {
 .dock-frame {
   position: absolute;
   inset: 0;
-  z-index: 25;
+  z-index: var(--layer-drag);
   pointer-events: none;
 }
 
@@ -6223,7 +6223,7 @@ label:has(> input[type='checkbox'][switch]) small {
    The rail keeps its button where the sidebar's own toggle is. */
 .side-over {
   position: fixed;
-  z-index: 40;
+  z-index: var(--layer-panel);
   top: var(--safe-top);
   bottom: 0;
   left: env(safe-area-inset-left);
@@ -6234,7 +6234,7 @@ label:has(> input[type='checkbox'][switch]) small {
 .side-scrim {
   position: fixed;
   inset: 0;
-  z-index: 39;
+  z-index: calc(var(--layer-panel) - 1);
   background: var(--scrim);
   animation: fade-in var(--dur-2) var(--ease);
 }
@@ -6535,7 +6535,7 @@ ul.queue-items {
 
 @media (prefers-reduced-motion: reduce) {
   .composer .send-btn {
-    animation: send-fade var(--dur-fade) ease-out;
+    animation: send-fade var(--dur-fade) var(--ease-settle);
   }
 }
 
@@ -6744,7 +6744,7 @@ ul.queue-items {
 }
 
 .queue-row.shifting {
-  transition: transform var(--dur-1) ease;
+  transition: transform var(--dur-1) var(--ease-fade);
 }
 
 .queue-row.dragging {
@@ -7761,7 +7761,7 @@ ul.queue-items {
   background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
+  box-shadow: var(--glass-elev-2);
   --sheet-safe: 10px;
 }
 
@@ -8063,7 +8063,7 @@ ul.queue-items {
 
 .mic-hold {
   position: fixed;
-  z-index: 60;
+  z-index: var(--layer-screen);
   width: 0;
   height: 0;
   pointer-events: none;
@@ -8174,7 +8174,7 @@ ul.queue-items {
 .popover {
   position: absolute;
   left: 0;
-  z-index: 40;
+  z-index: var(--layer-panel);
   min-width: 300px;
   max-width: min(420px, calc(100vw - 24px));
   border-radius: var(--corner-menu);
@@ -8185,7 +8185,7 @@ ul.queue-items {
   --chip-ink: var(--read-chip-ink);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-1);
+  box-shadow: var(--glass-elev-1);
 }
 
 .popover.up {
@@ -9339,7 +9339,7 @@ ul.queue-items {
   left: 0;
   right: 0;
   bottom: calc(100% + 6px);
-  z-index: 40;
+  z-index: var(--layer-panel);
   max-height: min(320px, 45vh);
   overflow-y: auto;
   margin: 0;
@@ -9350,7 +9350,7 @@ ul.queue-items {
   background: var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-1);
+  box-shadow: var(--glass-elev-1);
 }
 
 .suggest li {
@@ -9734,7 +9734,7 @@ li:first-child > .palette-section {
   position: absolute;
   inset: 0;
   width: auto;
-  z-index: 60;
+  z-index: var(--layer-screen);
   display: flex;
   flex-direction: column;
   background: var(--canvas, var(--bg));
@@ -9921,7 +9921,7 @@ li:first-child > .palette-section {
   left: 50%;
   bottom: calc(18px + var(--safe-pad, 0px));
   transform: translateX(-50%);
-  z-index: 200;
+  z-index: var(--layer-submap);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -10062,7 +10062,7 @@ li:first-child > .palette-section {
 /* Scratchpad shell (Ctrl+Shift+`): floats over everything, like Hyprland's special workspace. */
 .scratchpad {
   position: fixed;
-  z-index: 150;
+  z-index: var(--layer-scratchpad);
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
@@ -10473,7 +10473,7 @@ li:first-child > .palette-section {
   gap: 6px;
   font-size: var(--type-12);
   color: var(--faint);
-  animation: fade-in var(--dur-move) ease-out;
+  animation: fade-in var(--dur-move) var(--ease-settle);
 }
 
 @keyframes fade-in {
@@ -10743,13 +10743,13 @@ li:first-child > .palette-section {
 
 :root[data-vt='push']::view-transition-new(ah-main) {
   animation-name: vt-push-in;
-  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--page-edge);
 }
 
 :root[data-vt='pop']::view-transition-old(ah-main) {
   z-index: 1;
   animation-name: vt-pop-out;
-  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--page-edge);
 }
 
 :root[data-vt='pop']::view-transition-new(ah-main) {
@@ -10856,7 +10856,7 @@ li:first-child > .palette-section {
   left: 50%;
   bottom: calc(24px + var(--safe-pad, 0px));
   transform: translateX(-50%);
-  z-index: 300;
+  z-index: var(--layer-keys);
   width: min(760px, calc(100vw - 32px));
   padding: 12px 16px 14px;
   border: 1px solid transparent;
@@ -10864,8 +10864,8 @@ li:first-child > .palette-section {
   background: var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-1);
-  animation: whichkey-in var(--dur-fade) ease-out;
+  box-shadow: var(--glass-elev-1);
+  animation: whichkey-in var(--dur-fade) var(--ease-settle);
 }
 
 .whichkey-head {
@@ -11208,7 +11208,7 @@ select:not([multiple]) {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  z-index: 49;
+  z-index: calc(var(--layer-notice) - 1);
 }
 
 .nudge-stack[data-corner] {
@@ -11244,7 +11244,7 @@ select:not([multiple]) {
   background: var(--glass-bar-fill);
   -webkit-backdrop-filter: var(--material-blur);
   backdrop-filter: var(--material-blur);
-  box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--tint) 35%, transparent), var(--material-depth), var(--elev-1);
+  box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--tint) 35%, transparent), var(--glass-elev-1);
   /* A finger swipes it away; the page under it doesn't scroll. */
   touch-action: none;
   user-select: none;
@@ -11663,7 +11663,7 @@ a:active {
 .sheet-scrim {
   position: fixed;
   inset: 0;
-  z-index: 89;
+  z-index: calc(var(--layer-sheet) - 1);
   background: var(--scrim);
   animation: scrim-in var(--dur-2) var(--ease);
 }
@@ -11671,7 +11671,7 @@ a:active {
 /* The choices and Cancel, docked above the home indicator as one thing that rises and drags (sheet.tsx). */
 .action-sheet {
   position: fixed;
-  z-index: 90;
+  z-index: var(--layer-sheet);
   left: 8px;
   right: 8px;
   bottom: calc(10px + var(--safe-pad));
@@ -11953,7 +11953,7 @@ a:active {
   .sheet-bar {
     position: sticky;
     top: 0;
-    z-index: 20;
+    z-index: var(--layer-over);
     display: grid;
     grid-template-columns: 44px 1fr 44px;
     align-items: center;
@@ -12435,7 +12435,7 @@ a:active {
 .press-menu {
   position: fixed;
   inset: 0;
-  z-index: 95;
+  z-index: var(--layer-press);
   background: color-mix(in srgb, var(--scrim) 70%, transparent);
   -webkit-backdrop-filter: var(--material-scrim-blur);
   backdrop-filter: var(--material-scrim-blur);
@@ -12466,7 +12466,7 @@ a:active {
   background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
+  box-shadow: var(--glass-elev-2);
   animation: press-list var(--dur-sheet) var(--ease-sheet) both;
 }
 
@@ -14114,7 +14114,7 @@ label:has(> input[type='checkbox'][switch]) {
   position: absolute;
   left: 12px;
   right: 12px;
-  z-index: 40;
+  z-index: var(--layer-panel);
   height: 0;
 }
 .note-suggest .suggest {
@@ -14458,7 +14458,7 @@ button.note-went {
   right: 0;
   left: auto;
   min-width: 240px;
-  z-index: 40;
+  z-index: var(--layer-panel);
 }
 .menu :is(.menu-section, .menu-section-label).space-menu-path {
   font-family: var(--mono);
@@ -14609,7 +14609,7 @@ button.note-went {
   color: var(--text);
   font-size: var(--type-12);
   cursor: pointer;
-  transition: border-color var(--dur-fade) ease, background var(--dur-fade) ease;
+  transition: border-color var(--dur-fade) var(--ease-fade), background var(--dur-fade) var(--ease-fade);
 }
 :where(:root:not([data-touch])) .worker-chip:hover {
   border-color: var(--accent);
@@ -15209,7 +15209,7 @@ select.space-select {
   left: 50%;
   top: calc(14px + var(--safe-top));
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: var(--layer-notice);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -15301,7 +15301,7 @@ select.space-select {
    the finger, turning as it comes, and turns on its own while the list is asked again. */
 .pull-refresh {
   position: fixed;
-  z-index: 40;
+  z-index: var(--layer-panel);
   display: grid;
   place-items: center;
   width: 36px;

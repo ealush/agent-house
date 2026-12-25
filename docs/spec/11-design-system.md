@@ -61,6 +61,9 @@ ground, pink cursor) use the same values.
   (a capsule and 14 under a finger), what stands in a line of text 4, a picture a quarter of its
   size, a pane and a diff 0. Segmented controls and state labels are capsules. Concentric corners come from
   padding, not new radii.
+- **Layers**: on the web, what stands over the page takes a `--layer-*` (`tokens.css`, the only
+  place with the numbers, from the tab bar up to the key hints); a scrim is one under its panel.
+  Parts of one component order themselves with plain numbers under 10.
 - **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
   desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44. `--control` (32 / 44) is a control's height,
   `--row` (36 / 60) a list row's: by the pointer, not the window's width.
@@ -100,7 +103,8 @@ ground, pink cursor) use the same values.
   regular.
 - **Glass** for floating chrome (the sidebar slid over a page, tab bar, bar buttons, nav
   capsules, menus): translucent `--glass-fill`, live `--glass-blur`,
-  `--glass-depth` for thin inset edges before the elevation shadow. Never
+  `--glass-depth` for thin inset edges before the elevation shadow (both at once:
+  `--glass-elev-0`, `-1`, `-2`). Never
   paint a rim gradient under a translucent fill: `border-box` also covers
   the interior. Panels and sheets use denser translucent fills, with stronger
   secondary ink. The sidebar filters a backing pseudo-element so its fixed
@@ -130,7 +134,9 @@ ground, pink cursor) use the same values.
 
 ## DS-5 · Motion
 
-One curve (`--ease`), two durations (120 ms state, 200 ms arrival). Views
+One curve (`--ease`), two durations (120 ms state, 200 ms arrival). The browser's own curves
+go by what they're for: `--ease-fade` (a color changing in place), `--ease-settle` (arrives and
+dies down), `--ease-breathe` (back and forth). A transition names what it changes, never `all`. Views
 arrive from where they are (down/up the sidebar, iOS push/pop, workspaces
 sideways); one gliding selection per list (Glide); rows FLIP between sections;
 menus grow from their button; sheets rise; toasts rise and sink. Reduced

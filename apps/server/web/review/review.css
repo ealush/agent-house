@@ -421,7 +421,7 @@
   border-radius: var(--radius-full);
   border-color: transparent;
   background: var(--glass-fill);
-  box-shadow: var(--glass-depth), var(--elev-0);
+  box-shadow: var(--glass-elev-0);
 }
 
 .review-head .btn.ask.on {
@@ -800,7 +800,7 @@
 /* Where the page is too narrow for it to sit beside, it floats over the right edge when you ask for it. */
 .reviewer-panel.floating {
   position: absolute;
-  z-index: 20;
+  z-index: var(--layer-over);
   top: 0;
   right: 0;
   bottom: 0;
@@ -1863,7 +1863,7 @@
   background: var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-1);
+  box-shadow: var(--glass-elev-1);
 }
 
 .layer.phone .merge-bar {
@@ -3269,10 +3269,10 @@ button.findings-label {
 .rs-scrim {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: var(--layer-panel);
   background: var(--scrim);
   opacity: 0.35;
-  animation: rs-fade var(--dur-2) ease both;
+  animation: rs-fade var(--dur-2) var(--ease-fade) both;
 }
 
 .rs-scrim.full {
@@ -3281,7 +3281,7 @@ button.findings-label {
 
 .reviewer-sheet {
   position: fixed;
-  z-index: 41;
+  z-index: calc(var(--layer-panel) + 1);
   left: 0;
   right: 0;
   /* Half the visible screen, over the keyboard's top edge while you type (viewport.ts). */
@@ -3385,7 +3385,7 @@ button.findings-label {
 /* Lines picked by touch: what they are, and the two things to do with them, over the layer's own bar. */
 .pick-bar-touch {
   position: fixed;
-  z-index: 30;
+  z-index: var(--layer-menu);
   left: 12px;
   right: 12px;
   bottom: calc(max(var(--safe-pad, 0px), 12px) + 66px);
@@ -3398,7 +3398,7 @@ button.findings-label {
   background: color-mix(in srgb, var(--raised) 94%, transparent);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
+  box-shadow: var(--glass-elev-2);
 }
 
 .pick-bar-touch .ptb-head {
@@ -3491,7 +3491,7 @@ button.findings-label {
   font-size: var(--type-12);
   font-weight: 400;
   cursor: pointer;
-  transition: background var(--dur-1) ease, transform var(--dur-out) ease;
+  transition: background var(--dur-1) var(--ease-fade), transform var(--dur-out) var(--ease-fade);
 }
 
 :where(:root:not([data-touch])) .session-link-chip:hover {
@@ -3569,7 +3569,7 @@ button.findings-label {
 .layer-diff.is-loading .review-diff,
 .layer-diff.is-loading .range-diff {
   opacity: 0.45;
-  transition: opacity var(--dur-fade) ease;
+  transition: opacity var(--dur-fade) var(--ease-fade);
 }
 
 /* Rejecting a layer: what you want for it, one of three. */
@@ -3902,7 +3902,7 @@ button.findings-label {
   display: inline-grid;
   color: var(--muted);
   transform: rotate(-90deg);
-  transition: transform var(--dur-fade) ease;
+  transition: transform var(--dur-fade) var(--ease-fade);
 }
 
 .ctx-line[aria-expanded='true'] .fold-mark {

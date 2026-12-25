@@ -242,6 +242,11 @@
   --dur-2: 200ms; /* arrivals */
   --dur-resolve: 140ms; /* the working ring closing into the finished dot */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  /* the browser's own curves, by what they are for: a color or an opacity changing in place,
+     something that arrives and dies down, and what goes back and forth for as long as it lasts */
+  --ease-fade: ease;
+  --ease-settle: ease-out;
+  --ease-breathe: ease-in-out;
   --dur-sheet: 280ms; /* a sheet or panel sliding in or out (sheet.tsx dismisses in it too) */
   --dur-fade: 150ms; /* what Reduce Motion keeps: fades, a quick appearance */
   /* the rest of the scale, every duration in the stylesheets comes from it */
@@ -314,8 +319,30 @@
   --material-panel: var(--glass-panel-fill);
   --material-sheet: var(--glass-sheet-fill);
   --material-depth: var(--glass-depth);
+  /* glass lifted off the page: its rim, then the step's shadow */
+  --glass-elev-0: var(--glass-depth), var(--elev-0);
+  --glass-elev-1: var(--glass-depth), var(--elev-1);
+  --glass-elev-2: var(--glass-depth), var(--elev-2);
+  /* a page sliding over the one under it (back, and a swipe back: backSwipe.ts) */
+  --page-edge: -12px 0 32px rgb(0 0 0 / 0.35);
   --material-scrim: var(--scrim);
   --material-scrim-blur: blur(18px) saturate(1.2);
+
+  /* layers: what stands over the page, from the bottom up. A scrim is one under its panel, and
+     what makes way for a notice one under that. Parts of one component order themselves with
+     plain numbers under 10. */
+  --layer-bar: 10; /* the tab bar */
+  --layer-over: 20; /* a bar or a drop target over what scrolls */
+  --layer-drag: 25; /* the frame a dragged pane would take */
+  --layer-menu: 30; /* a menu in its own pane, a row's actions */
+  --layer-panel: 40; /* popovers, suggestions, the narrow sidebar */
+  --layer-notice: 50; /* toasts and what says something happened */
+  --layer-screen: 60; /* a view over the whole of its pane */
+  --layer-sheet: 90; /* sheets, and the menus that become one */
+  --layer-press: 95; /* a held row's menu */
+  --layer-scratchpad: 150;
+  --layer-submap: 200; /* the resize and swap modes' keys */
+  --layer-keys: 300; /* what the next key does, over everything */
 
   /* layout */
   --vh: 100dvh;
