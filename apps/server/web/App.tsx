@@ -95,8 +95,9 @@ import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
 const Settings = lazyPage(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
-// New session: fetched once the page is idle (main.tsx), or when it opens; not in the page's first load.
-const NewDialog = lazyRetry(() => import('./NewDialog.tsx').then((m) => ({ default: m.NewDialog })));
+// New session and the switcher (⌘K): fetched once the page is idle, not in its first load, and drawn as
+// soon as they're asked for, so the words typed right after their keys land in them.
+const NewDialog = lazyPage(() => import('./NewDialog.tsx').then((m) => ({ default: m.NewDialog })));
 const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
 const ReviewPage = lazyPage(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyPage(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
@@ -111,10 +112,9 @@ const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Re
 const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
-// The switcher (⌘K): asked for once the page is idle, so its first open doesn't wait.
-const loadSwitcher = () => import('./Switcher.tsx');
-const Switcher = lazyRetry(() => loadSwitcher().then((m) => ({ default: m.Switcher })));
-whenIdle(() => void loadSwitcher().catch(() => {}));
+const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
+whenIdle(Switcher.fetch);
+whenIdle(NewDialog.fetch);
 // The pages too, so the first visit to one isn't a blank page; not where data is being saved.
 if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData)
   whenIdle(() => {
