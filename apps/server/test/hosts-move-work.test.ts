@@ -331,7 +331,7 @@ test('a machine it isn’t switched on for answers as one from before it, asked 
   try {
     const why = async (plan: Awaited<ReturnType<typeof move>>) => plan.json().requirements.filter((r: any) => /^work_|^secrets_/.test(r.code)).map((r: any) => [r.code, r.message.replace(/.*: /, '')]);
     const plan = await move(h, s.uid, { preview: true });
-    assert.deepEqual([await why(plan), plan.json().work], [[['work_stays', 'far takes it only into a checkout the move makes, from an ah that can']], null], plan.body);
+    assert.deepEqual([await why(plan), plan.json().work], [[['work_stays', 'far puts it only in a new checkout of its repository, and can’t make one, as in a folder you name or with an older ah']], null], plan.body);
     // One that runs there, asked by a hub that has it on.
     const r = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'claude', worktree: false, cwd: h.farProject, placement: { hostId: h.farId } } });
     assert.equal(r.status, 201, r.body);
@@ -449,6 +449,79 @@ test('it goes the other way too: from a joined machine to this one, with what wa
     assert.equal(print(cwd, join(h.farProject, '.git')), source);
     await until(() => existsSync(join(h.far.dir, 'state', 'ah', 'kept')), 20_000, 'kept there');
     assert.deepEqual((await keptOf(join(h.far.dir, 'state', 'ah'), cwd)).about.packed.branches?.map((x) => x.name), ['below']);
+  } finally {
+    await h.close();
+  }
+});
+
+/** Asks for a move once the session is at rest, with what its plan says agreed to. */
+async function goes(h: House, uid: string, hostId: string) {
+  const ask = (more: object) => until(async () => { const r = await http(h.hub, 'POST', `/api/sessions/${uid}/move`, { body: { hostId, prepare: true, bring: {}, ...more }, timeout: 120_000 } as any); return r.json().code !== 'session_busy' && r; }, 25_000, 'at rest');
+  const plan = await ask({ preview: true });
+  const out = await ask({ acceptWarnings: true, accepted: plan.json().requirements?.map((x: any) => x.state) });
+  assert.equal(out.status, 200, `${out.body} after ${plan.body}`);
+  await until(async () => { const w = await windowOf(h, uid); return !!w?.harnessId && (w.host?.id ?? null) === (hostId === h.farId ? hostId : null); }, 25_000, 'runs there');
+  return { plan, cwd: realpathSync(out.json().cwd.replace(/^~/, join(h.hub.dir, 'home'))) };
+}
+
+test('a session in the project’s own folder, with the project there too: a new worktree beside it, and that one stays as it is', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, files, bare } = b;
+  try {
+    // There it's on the same branch, two commits behind, with somebody's changes in it.
+    const theirs = join(files, 'demo');
+    execFileSync('git', ['clone', '-q', bare, theirs]);
+    // Its own way to the same repository, which really is fetched from.
+    writeFileSync(join(bare, '..', 'ssh'), `#!/bin/sh\nexec git-upload-pack '${bare}'\n`, { mode: 0o755 });
+    git(theirs, 'config', 'core.sshCommand', join(bare, '..', 'ssh'));
+    git(theirs, 'remote', 'set-url', 'origin', 'git@github.example:owner/demo.git');
+    writeFileSync(join(theirs, 'mine.txt'), 'not yours\n');
+    const p = h.project;
+    writeFileSync(join(p, 'later.txt'), 'pushed since\n');
+    git(p, 'add', 'later.txt');
+    git(p, 'commit', '-qm', 'pushed since');
+    git(p, 'push', '-q', 'origin', 'main');
+    git(p, 'fetch', '-q', bare, '+main:refs/remotes/origin/main');
+    writeFileSync(join(p, 'later.txt'), 'and one that isn’t\n');
+    git(p, 'commit', '-qam', 'not pushed');
+    writeFileSync(join(p, 'wip.txt'), 'wip\n');
+    const r = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'claude', worktree: false, cwd: p, label: 'plain' } });
+    assert.equal(r.status, 201, r.body);
+    await until(async () => (await windowOf(h, r.json().uid))?.harnessId, 20_000, 'up');
+    await say(h.hub, r.json().uid, 'The number is forty one');
+    const looks = () => [git(theirs, 'rev-parse', 'HEAD', 'main'), git(theirs, 'status', '--porcelain', '--untracked-files=all'), readFileSync(join(theirs, 'mine.txt'), 'utf8')];
+    const [before, there, was] = [print(p), looks(), status(p)];
+    const { plan, cwd } = await goes(h, r.json().uid, h.farId);
+    assert.deepEqual(codes(plan), ['will_prepare', 'commits_travel', 'work_travels'], plan.body);
+    assert.match(plan.json().requirements[0].message, /new worktree first: .*\/\.worktrees\/demo\/main-2, on main-2\. .*\/demo there stays as it is/);
+    assert.equal(cwd, join(files, '.worktrees', 'demo', 'main-2'));
+    assert.deepEqual([status(cwd), git(cwd, 'rev-parse', 'HEAD'), git(cwd, 'branch', '--show-current')], [was, git(p, 'rev-parse', 'HEAD'), 'main-2']);
+    assert.deepEqual(looks(), there, 'what was there is as it was');
+    assert.equal(print(p), before);
+  } finally {
+    await h.close();
+  }
+});
+
+test('there and back: its work comes home in a new worktree, and the folder it left is still as it left it', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s, cwd, there } = b;
+  try {
+    await goes(h, s.uid, h.farId);
+    // Read as what it says, though that machine is sent elsewhere for it.
+    git(there, 'config', `url.${REMOTE}.insteadOf`, REMOTE);
+    const left = print(cwd);
+    writeFileSync(join(there, 'fix.txt'), 'done there\n');
+    git(there, 'commit', '-qam', 'done there');
+    writeFileSync(join(there, 'more.txt'), 'and more\n');
+    const far = [status(there), git(there, 'rev-parse', 'HEAD')];
+    const home = (await http(h.hub, 'GET', '/api/hosts')).json().hosts.find((x: any) => x.kind === 'local').id;
+    const back = await goes(h, s.uid, home);
+    assert.equal(back.cwd, `${cwd}-2`, back.plan.body);
+    assert.deepEqual([status(back.cwd), git(back.cwd, 'rev-parse', 'HEAD')], far);
+    assert.equal(git(back.cwd, 'branch', '--show-current'), `${git(cwd, 'branch', '--show-current')}-2`);
+    assert.equal(print(cwd), left, 'the folder it left first');
+    assert.deepEqual([status(there), git(there, 'rev-parse', 'HEAD')], far, 'and the one it left now');
   } finally {
     await h.close();
   }

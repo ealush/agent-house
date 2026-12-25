@@ -92,6 +92,8 @@ export type WorkSaid = {
   /** Why it can't be packed as it is. */
   cant?: { code: string; message: string };
 };
+/** Whether it has work a move would bring: files, or commits its origin doesn't have. */
+export const hasWork = (p: Manifest['project']): boolean => !!p.work && !p.work.cant && (p.work.n > 0 || p.pushed === false);
 /** What was packed: the commits and trees both machines have to come to. */
 export type PackedSaid = { v: 1; format: string; branch: string | null; head: string; staged: string; files: string; trees: { staged: string; files: string }; count: number; bytes: number; /** Other branches that go along, each at its commit. */ branches?: Array<{ name: string; id: string }> };
 

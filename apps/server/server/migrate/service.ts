@@ -20,20 +20,20 @@ import type { SessionRecord } from '../registry.ts';
 import type { Peer } from '../peers.ts';
 import { peerFetch } from '../peers.ts';
 import { REHOME, nativeFile, writeNative, realFolder } from '../fork.ts';
-import { bundleUnpushed, commitsBetween, hasCommit, headInfo, onRemote, remoteUrl, toplevel } from '../git.ts';
+import { bundleUnpushed, commitsBetween, hasCommit, headInfo, mainRepo, onRemote, remoteUrl, toplevel } from '../git.ts';
 import { resumeSelection } from '../launch.ts';
 import { outOfRoom, streamToFile, type UploadLimits } from '../uploads.ts';
 import { conversationId } from '../portable/extract.ts';
 import type { PortableConversation } from '../portable/schema.ts';
 import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
-import { NAMES_SOME, MANIFEST_VERSION, ManifestError, confirmFirst, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
+import { MANIFEST_VERSION, ManifestError, NAMES_SOME, confirmFirst, hasWork, stateOf, unaccepted, validManifest, type Manifest, type ManifestFile, type PackedSaid, type Preflight, type Requirement } from './manifest.ts';
 import { branchesTaken } from './branchNames.ts';
 import { branchRef, HEAD_REF, packWork, sayWork, type Agreed, type Bring, type Bundle, type Packed } from './pack.ts';
 import { staying, survey } from './stays.ts';
 import { openWork, placeWork } from './unpack.ts';
-import { resolveDestination, type PathRule } from './paths.ts';
-import { addBranches, applyCommits, branchesOf, branchHead, described, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
+import { resolveDestination, sameRemote, type PathRule } from './paths.ts';
+import { addBranches, applyCommits, branchesOf, branchHead, described, fetchFor, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
 
 export class MigrateError extends DomainError {
@@ -616,7 +616,14 @@ export class MigrationService {
   private async proposal(m: Manifest, dest: { cwd: string | null; repoRoot: string | null }): Promise<Prepare | null> {
     const repo = dest.cwd ? await toplevel(dest.cwd).catch(() => null) : null;
     const branch = repo ? ((await headInfo(repo).catch(() => null))?.branch ?? null) : null;
-    return propose(m, { cwd: dest.cwd, repoRoot: repo, branch }, { roots: this.deps.roots().map(expandHome), home: this.deps.home() });
+    return propose(m, { cwd: dest.cwd, repoRoot: repo, branch, beside: repo && carriesWork() && hasWork(m.project) ? await this.sameProject(m, repo) : null }, { roots: this.deps.roots().map(expandHome), home: this.deps.home() });
+  }
+
+  /** The checkout that `repo` (it, or a worktree of it) belongs to, if it's the session's own repository: a folder by the same path can be another one. */
+  private async sameProject(m: Manifest, repo: string): Promise<string | null> {
+    const main = await mainRepo(repo).catch(() => null);
+    if (!main) return null;
+    return sameRemote(await remoteUrl(main), m.project.remote) || (!!m.project.head && (await hasCommit(main, m.project.head))) ? main : null;
   }
 
   /** Makes what the plan proposed here, before the session stops where it is; `token` takes it back. */
@@ -724,7 +731,8 @@ export class MigrationService {
       const travel = m.project.bundles === true && m.project.pushed === false && (offer.kind === 'clone' || (offer.kind === 'worktree' && !(await hasBranch(offer.repo, offer.worktree.branch))));
       if (offer.kind !== 'folder' && m.project.head && !has) {
         if (travel) warn('commits_travel', `commits on ${m.project.branch ?? 'its branch'} up to ${m.project.head.slice(0, 7)} aren't on ${m.project.remote ?? 'its origin'}: they go with it, from ${m.from.host}, and nothing is pushed`, m.project.head);
-        else warn('commit_missing', `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files`, m.project.head);
+        // Pushed, and its work goes: fetched before that's put there, or it doesn't move.
+        else if (!(offer.kind === 'worktree' && offer.beside && m.project.pushed)) warn('commit_missing', `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files`, m.project.head);
       }
       // A worktree is made on its branch as that is here already, wherever that stands (addWorktree).
       if (offer.kind === 'worktree' && m.project.head && has) {
@@ -738,6 +746,8 @@ export class MigrationService {
       if (!root) warn('not_a_repository', `${dest.cwd} isn't a git checkout here; the files won't match what the conversation saw`, dest.cwd);
       else {
         const has = !m.project.head || (await hasCommit(root, m.project.head));
+        // Its own, on the branch the plan named.
+        const own = carriesWork() && !!m.project.work && !m.project.work.cant && !!(await this.madeAt(dest.cwd))?.[1].owns;
         // On its way with the conversation, into the checkout this move made: nothing is missing.
         const coming = !has && (m.files.some((f) => f.name === 'commits' || f.name === 'work-commits') || (!!m.project.work && !m.project.work.cant)) && !!(await this.madeAt(dest.cwd))?.[1].owns;
         if (!has && !coming) warn('commit_missing', `commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files`, m.project.head);
@@ -745,7 +755,7 @@ export class MigrationService {
         // Having the commit isn't being at it. A different branch at the very commit the session left
         // is the same files (an ah worktree branch nothing was committed on): nothing to confirm.
         const same = !!m.project.head && here?.head === m.project.head;
-        if (m.project.branch && here?.branch && here.branch !== m.project.branch && !same) warn('branch_differs', `${root} here is on ${here.branch}; the session worked on ${m.project.branch}`, m.project.branch, here.branch, here.head);
+        if (m.project.branch && here?.branch && here.branch !== m.project.branch && !same && !own) warn('branch_differs', `${root} here is on ${here.branch}; the session worked on ${m.project.branch}`, m.project.branch, here.branch, here.head);
         else if (m.project.head && here?.head && has && !same) warn('commit_differs', `${root} here is at ${await this.apart(root, m.project.head, here.head)}`, m.project.head, here.head);
         if (here?.dirty) warn('checkout_dirty', `${root} here has ${here.dirty} uncommitted change${here.dirty === 1 ? '' : 's'} the session never saw: the agent will work on top of ${here.dirty === 1 ? 'it' : 'them'}`, root, here.changes);
       }
@@ -1005,9 +1015,13 @@ export class MigrationService {
       return f ? { path: join(this.staging(id), name), size: f.bytes, sha256: f.sha256 } : null;
     };
     const [commits, work] = [bundle('work-commits'), bundle('work-files')];
+    // Its repository here can be behind.
+    await fetchFor(made.owns, commits?.path ?? null, packed.head).catch((err) => {
+      throw new MigrateError(409, 'commits_failed', `its work couldn't go with it: ${(err as Error).message}`);
+    });
     const opened = await openWork(made.owns, join(this.staging(id), 'opened'), { ...packed, commits, work }, commits?.path ?? null, work?.path ?? null);
-    if (commits && !(await hasCommit(made.owns, packed.head)))
-      await applyCommits(made, commits.path, packed.head, () => this.noteMade(of, made), HEAD_REF).catch((err) => {
+    if ((await headInfo(made.owns)).head !== packed.head)
+      await applyCommits(made, commits?.path ?? null, packed.head, () => this.noteMade(of, made), HEAD_REF).catch((err) => {
         throw new MigrateError(409, 'commits_failed', `its commits couldn't go with it: ${(err as Error).message}`);
       });
     const all = packed.branches ?? [];

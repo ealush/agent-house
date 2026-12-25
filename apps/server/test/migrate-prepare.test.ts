@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Manifest } from '../server/migrate/manifest.ts';
-import { applyCommits, branchName, cloneable, described, make, propose, repoName, unmake, type Made } from '../server/migrate/prepare.ts';
+import { applyCommits, branchName, cloneable, described, make, propose, repoName, unmake, withoutLogin, type Made } from '../server/migrate/prepare.ts';
 import { MigrationService } from '../server/migrate/service.ts';
 
 const REMOTE = 'https://github.example/owner/demo.git';
@@ -53,6 +53,7 @@ test('only a remote that names a repository elsewhere is cloned, and never anyth
   for (const r of ['/home/me/code/demo', 'file:///home/me/demo', 'ext::sh -c touch% /tmp/pwned', '-uhttps://x/y', 'https://localhost/o/r', 'https://127.0.0.1/o/r', 'fd::3', '', 'https://github.com/o/r x']) assert.ok(!cloneable(r), r);
   assert.deepEqual([repoName(REMOTE), repoName('git@github.com:o/my-app.git'), repoName('https://github.com/o/..')], ['demo', 'my-app', null]);
   assert.deepEqual(['ah/fix-1a2b', 'main', 'feature/x.y'].map(branchName), [true, true, true]);
+  assert.equal(withoutLogin("fatal: unable to access 'https://me:s3cr3t@github.com/o/r/': no route"), "fatal: unable to access 'https://github.com/o/r/': no route");
   assert.deepEqual(['-x', 'a..b', 'a.lock', 'a/', 'a//b', 'a b', '.hidden'].map(branchName), [false, false, false, false, false, false, false]);
 });
 
@@ -511,6 +512,32 @@ test('unfinished work that can’t go there is refused before anything is stoppe
   } finally {
     if (was === undefined) delete process.env.AH_MOVE_WORK;
     else process.env.AH_MOVE_WORK = was;
+    f.close();
+  }
+});
+
+test('unfinished work goes beside a folder that’s there: on its branch, or the next free name, and only inside the places sessions start', async () => {
+  const f = forge();
+  try {
+    const repo = join(f.root, 'demo');
+    git(f.root, 'clone', '-q', REMOTE, repo);
+    const found = { cwd: repo, repoRoot: repo, branch: 'main', beside: repo };
+    const work = { n: 1, bytes: 1, mark: 'x', largest: [], secrets: [], committed: [] };
+    const plan = (project: Partial<Manifest['project']>, more = {}, roots = [f.root]) => propose(manifest({ head: f.head, work, ...project }), { ...found, ...more }, { roots, home: '/x' });
+    const at = (n: string, branch: string) => ({ kind: 'worktree', repo, worktree: { path: join(f.root, '.worktrees', 'demo', n), branch, at: f.head }, cwd: join(f.root, '.worktrees', 'demo', n), beside: true });
+    assert.deepEqual(await plan({}), at('main-2', 'main-2'));
+    assert.deepEqual(await plan({ branch: 'ah/New' }), at('ah-new', 'ah/New'));
+    assert.deepEqual(await plan({ branch: null }), at(`ah-moved-${f.head.slice(0, 7)}`, `ah/moved-${f.head.slice(0, 7)}`));
+    // The folder's name is taken though the branch's isn't: both take the next.
+    mkdirSync(join(f.root, '.worktrees', 'demo', 'fix-1a2b'), { recursive: true });
+    const wt = { root: '/home/me/code/.worktrees/demo/fix-1a2b', branch: 'ah/fix-1a2b', worktree: true };
+    assert.deepEqual(await plan(wt), at('fix-1a2b-2', 'ah/fix-1a2b-2'));
+    git(repo, 'branch', 'main-2');
+    assert.deepEqual(await plan({}), at('main-3', 'main-3'));
+    // Nothing to bring, another repository by that name, or no place for it: as before.
+    for (const none of [await plan({ work: { ...work, n: 0 }, pushed: true }), await plan({ work: undefined }), await plan({}, { beside: null }), await plan({}, {}, [repo])]) assert.equal(none, null);
+    assert.ok(await plan({ work: { ...work, n: 0 }, pushed: false }), 'commits that aren’t pushed are work too');
+  } finally {
     f.close();
   }
 });
