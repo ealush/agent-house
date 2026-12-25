@@ -301,8 +301,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   a session in the palette.
 - **The sidebar's rows are one line**, the name and the mark; what was last said is in the Inbox.
   Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
-- **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count. Over the
-  Inbox's cards they're 15 pt in the text's own color (DS-12).
+- **Section headings** on a page are 13 pt, semibold, quiet and in sentence case, with a faint count.
+  Over the Inbox's cards they're 15 pt in the text's own color (DS-12). In a form or a sheet's list on
+  iPhone and iPad they're the system's own, in the theme's grey.
 - **The line by the Inbox's title** says only what the sections under it don't: "Nothing needs
   you.", and hosts that are offline.
 
