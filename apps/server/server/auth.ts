@@ -266,13 +266,20 @@ export class Auth {
     return !!s && t <= s.expiresAt && t - s.lastSeenAt <= this.config.idleHours * 3600_000;
   }
 
-  /** Registers something to close if the session is revoked (WebSocket, event stream). */
+  /** Registers something to close when what let the caller in ends: its sign-in, or its machine's token (WebSocket, event stream). */
   track(caller: Caller, conn: { close: () => void }): () => void {
-    if (caller.kind !== 'session') return () => {};
-    const set = this.live.get(caller.session.id) ?? new Set();
+    if (caller.kind === 'open') return () => {};
+    const id = caller.kind === 'session' ? caller.session.id : caller.token.id;
+    const set = this.live.get(id) ?? new Set();
     set.add(conn);
-    this.live.set(caller.session.id, set);
+    this.live.set(id, set);
     return () => set.delete(conn);
+  }
+
+  /** Closes everything open by the sign-in or token `id`. */
+  private cut(id: string) {
+    for (const c of this.live.get(id) ?? []) c.close();
+    this.live.delete(id);
   }
 
   private newSession(req: IncomingMessage, label: string, via: string): { cookie: string; session: Session } {
@@ -325,8 +332,7 @@ export class Auth {
       this.save();
       this.audit('auth.signout', { session: id, reason });
     }
-    for (const c of this.live.get(id) ?? []) c.close();
-    this.live.delete(id);
+    this.cut(id);
     this.onSessionEnd(id);
     // Sign-ins derived from this one (a native app's preview web view) end with it.
     for (const child of this.store.sessions.filter((s) => s.parent === id)) this.endSession(child.id, reason);
@@ -643,6 +649,7 @@ export class Auth {
     this.store.tokens = this.store.tokens.filter((t) => t.id !== id);
     this.save();
     this.audit('auth.token_removed', { id });
+    this.cut(id);
   }
 
   signOutEverywhere(except?: string) {

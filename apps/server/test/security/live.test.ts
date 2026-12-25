@@ -242,29 +242,33 @@ test('a flood: past the most a connection may have it closes, opening and closin
 test('a linked machine’s streams come through as at /h/<host>, and end with it', async () => {
   const main = ah;
   const peer = await startAh();
-  const token = (await http(peer, 'POST', '/api/auth/tokens', { ...(await asOwner(peer)), body: { name: 'hub' } })).json().token;
-  const hub = await startAh({ peers: [{ name: 'studio', url: `http://127.0.0.1:${peer.port}`, token }] });
+  const other = await startAh();
+  const linked = async (name: string, at: Ah) => ({ name, url: `http://127.0.0.1:${at.port}`, token: (await http(at, 'POST', '/api/auth/tokens', { ...(await asOwner(at)), body: { name: 'hub' } })).json().token });
+  const hub = await startAh({ peers: [await linked('studio', peer), await linked('atlas', other)] });
   try {
-    await until(async () => (await http(hub, 'GET', '/api/state', { token: hub.localToken() })).json().hosts.find((h: any) => h.name === 'studio')?.online, 10_000, 'the peer');
+    await until(async () => (await http(hub, 'GET', '/api/state', { token: hub.localToken() })).json().hosts.filter((h: any) => ['studio', 'atlas'].includes(h.name) && h.online).length === 2, 10_000, 'both peers');
     assert.equal((await http(peer, 'POST', '/api/windows', { token: peer.localToken(), body: { preset: 'shell', cwd: `${peer.dir}/files`, label: 'on-the-peer' } })).status, 201);
     ah = hub;
     const c = await opened({ cookie: await signIn(hub) });
     c.open(1, '/api/events');
     c.open(2, '/h/studio/api/events');
-    await until(() => heard(c, 1) && heard(c, 2), 5000, 'both states');
+    c.open(4, '/h/atlas/api/events');
+    await until(() => heard(c, 1) && heard(c, 2) && heard(c, 4), 5000, 'all three states');
     const titles = (id: number) => JSON.parse(heard(c, id)!.data).windows.map((w: any) => w.title);
     assert.ok(titles(2).includes('on-the-peer'));
     assert.ok(!titles(1).includes('on-the-peer'));
-    // It takes its token back: asked again it's refused, as over HTTP; this host's own goes on.
+    // It takes its token back: its stream ends at once, and asked again it's refused, as over HTTP; the others go on.
     const { tokens } = (await http(peer, 'GET', '/api/auth/overview', await asOwner(peer))).json();
     await http(peer, 'DELETE', `/api/auth/tokens/${tokens[0].id}`, await asOwner(peer));
+    await until(() => c.ends.some((e) => e.id === 2), 2000, 'its stream over');
     c.open(3, '/h/studio/api/events');
     await until(() => c.ends.some((e) => e.id === 3), 5000, 'refused');
     assert.equal(c.ends.find((e) => e.id === 3)!.status, '401');
     // Gone, it ends its own stream and no other's, without a status: to be asked for again.
-    peer.proc.kill('SIGKILL');
-    await until(() => c.ends.some((e) => e.id === 2), 5000, 'the peer’s stream over');
-    assert.equal(c.ends.find((e) => e.id === 2)!.status, '');
+    assert.ok(!c.ends.some((e) => e.id === 4));
+    other.proc.kill('SIGKILL');
+    await until(() => c.ends.some((e) => e.id === 4), 5000, 'the peer’s stream over');
+    assert.equal(c.ends.find((e) => e.id === 4)!.status, '');
     assert.ok(!c.ends.some((e) => e.id === 1));
     assert.equal(c.ws.readyState, WebSocket.OPEN);
     c.ws.close();
@@ -272,5 +276,6 @@ test('a linked machine’s streams come through as at /h/<host>, and end with it
     ah = main;
     await cleanup(hub);
     await cleanup(peer);
+    await cleanup(other);
   }
 });
