@@ -3,7 +3,7 @@
 // erased before the code runs and can't load a module or close a cycle.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { globSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -171,4 +171,14 @@ test('the functional core reaches no I/O on its own', () => {
     assert.ok(graph.has(m), `${m} is listed but doesn't exist`);
     assert.deepEqual(ambientIo(m), [], `${m} reaches I/O`);
   }
+});
+
+// The packing tests were merged and never ran on GitHub (2026-12-25): their folder wasn't on the list.
+test('every test file is one that a test script runs', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+  const run = new Set(Object.values(scripts).flatMap((s) => s.split(/\s+/).filter((w) => w.endsWith('.test.ts')).flatMap((g) => globSync(g, { cwd: root }))));
+  const all = globSync('{server,test,web,bin,conformance}/**/*.test.{ts,tsx,js,mjs}', { cwd: root, exclude: (f) => f === 'node_modules' || f === 'dist' });
+  assert.ok(all.length > 250, `${all.length} found`);
+  assert.deepEqual(all.filter((f) => !run.has(f)), []);
 });
