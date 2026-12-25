@@ -1142,8 +1142,18 @@ struct WorktreeMarks: View {
 
     var body: some View {
         // On the Mac they stand at the row's end, in one line.
-        let layout = MacCheck.on ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(FlowLayout())
-        layout {
+        if MacCheck.on {
+            HStack(spacing: 12) { marks }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { marks }
+                FlowLayout { marks }
+            }
+        }
+    }
+
+    private var marks: some View {
+        Group {
             if tree.dirty > 0 { StatusTag(text: "\(tree.dirty) uncommitted", color: theme.limited) }
             if tree.ahead > 0 { StatusTag(text: "\(tree.ahead) unpushed", color: theme.limited) }
             if tree.orphan { StatusTag(text: "orphaned", color: theme.faint) }

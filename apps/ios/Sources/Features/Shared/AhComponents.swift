@@ -107,13 +107,24 @@ private struct TabTitleWord: ViewModifier {
     }
 }
 
-/// Words beside their icon at every text size. In a list the system's own runs them round the icon at
-/// the largest sizes, and cuts the first line off where the label isn't as wide as the row.
+/// Words beside their icon at the largest text too: there, in a list, the system's own runs them round the
+/// icon, and cuts the first line off where the label isn't as wide as the row. Else it's the system's own.
 struct BesideLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            configuration.icon
-            configuration.title.multilineTextAlignment(.leading)
+    func makeBody(configuration: Configuration) -> some View { Beside(label: configuration) }
+
+    private struct Beside: View {
+        let label: LabelStyleConfiguration
+        @Environment(\.dynamicTypeSize) private var typeSize
+
+        var body: some View {
+            if typeSize.isAccessibilitySize {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    label.icon
+                    label.title.multilineTextAlignment(.leading)
+                }
+            } else {
+                Label(label)
+            }
         }
     }
 }

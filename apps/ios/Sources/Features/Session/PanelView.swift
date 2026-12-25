@@ -57,7 +57,12 @@ struct DiffHead: View {
             #if targetEnvironment(macCatalyst)
             Text(branch).foregroundStyle(theme.text2).lineLimit(1).truncationMode(.middle)
             #else
-            Label(branch, systemImage: "arrow.triangle.branch").labelStyle(BesideLabel())
+            if stacked {
+                // The list colors only its own label's icon.
+                Label { Text(branch) } icon: { Image(systemName: "arrow.triangle.branch").foregroundStyle(.tint) }.labelStyle(BesideLabel())
+            } else {
+                Label(branch, systemImage: "arrow.triangle.branch")
+            }
             #endif
             if !stacked { Spacer() }
             FlowLayout(spacing: 8) {
