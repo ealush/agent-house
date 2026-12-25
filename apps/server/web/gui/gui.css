@@ -2195,10 +2195,6 @@
   bottom: calc(var(--mobile-composer-height, 112px) - 16px);
 }
 
-.gui .msg.user.pending .bubble {
-  white-space: pre-wrap;
-}
-
 /* Browsing messages by keyboard: the focused message is the cursor. */
 .gui .msg:focus {
   outline: none;

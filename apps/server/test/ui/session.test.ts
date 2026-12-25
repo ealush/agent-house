@@ -751,6 +751,43 @@ test('desktop: the queue tray says what is up next, shows two of five until aske
   await ctx.close();
 });
 
+test('a message on its way is the size it stays once it is there: a reaction with its quote, lines, a list and code; the reaction on a phone too', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Sent as it stays');
+  for (const [name, options] of [['computer', desktop], ['phone', phone]] as const) {
+    const { ctx, page, errors } = await open(options, uid);
+    // On its way for as long as it's looked at.
+    await page.route('**/send', () => {});
+    for (const [what, text] of [
+      ['a reaction', '> Three tabs are open, and the page waits for a connection that never comes.\n\n👍 Agree'],
+      ['lines', 'Lines, first of them\nthe second\n\nand one apart'],
+      ['a list', 'A list of two:\n\n- the tests\n- the docs\n\nThen stop.'],
+      ['code', 'Code like this:\n\n```\nconst a = 1;\nconst b = 2;\n```\n\nDone'],
+    ].slice(0, name === 'phone' ? 1 : undefined)) {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const going = page.locator('.gui-feed > .msg.user.pending', { hasText: text.split('\n').at(-1)! }).last();
+      await going.waitFor();
+      if (shots && what === 'a reaction') {
+        // In its place, not on its flight from the box.
+        await going.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+        await page.screenshot({ path: join(shots, `${name}-on-its-way.png`) });
+      }
+      // Both are drawn by UserText: what tells one on its way from one that's there is how it's styled.
+      const [on, there] = await going.evaluate((el) => {
+        const size = () => [el.querySelector<HTMLElement>('.bubble')!.offsetWidth, el.querySelector<HTMLElement>('.bubble')!.offsetHeight];
+        const on = size();
+        el.classList.remove('pending');
+        const there = size();
+        el.classList.add('pending');
+        return [on, there];
+      });
+      assert.deepEqual(on, there, `${name}, ${what}: as wide and as high on its way as once it's there`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('desktop: two queued messages of two lines each stand apart, and one of one line is no taller for it', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Queue apart');
   await say(uid, 'SLOW 60000');
