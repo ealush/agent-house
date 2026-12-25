@@ -5083,7 +5083,7 @@ button.findings-label {
 }
 
 /* Reading is routine: its button is plain. Pink is for what sends or merges. */
-.btn.primary.calm {
+.btn.primary.calm:not(:disabled) {
   border-color: transparent;
   background: color-mix(in srgb, var(--text) 14%, var(--surface));
   color: var(--text);

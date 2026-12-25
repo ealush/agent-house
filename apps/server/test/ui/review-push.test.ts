@@ -41,6 +41,8 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
     await code(page, 'limit = 100').waitFor({ timeout: 20_000 });
     const main = page.getByRole('button', { name: 'Mark reviewed', exact: true });
     const at = (await main.boundingBox())!;
+    const inked = () => main.evaluate((b) => getComputedStyle(b).color);
+    const on = await inked();
 
     const told = heard(page);
     await host.push(n, file, 'limit = 100000\n');
@@ -53,6 +55,7 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
 
     // It would only be refused: off, in its place, and it says why. So are its likes in the menu.
     await off(main);
+    assert.notEqual(await inked(), on, 'and it looks off');
     // The reason stands out: in the accent's colour, on both.
     assert.equal(await pill(page).evaluate((e) => getComputedStyle(e).color === getComputedStyle(Object.assign(e.appendChild(document.createElement('i')), { style: 'color: var(--accent)' })).color), true);
     // Nor by the keys its title promises: nothing is even asked of the host. After Show the same keys mark it.
@@ -65,7 +68,7 @@ for (const [name, options, n, file] of [['desktop', { viewport: { width: 1440, h
 
     await pill(page).click();
     await code(page, 'limit = 100000').waitFor({ timeout: 20_000 });
-    assert.deepEqual(await page.locator('.review-diff .dl').allInnerTexts().then((x) => x.map((t) => t.replace(/\s+/g, ' ').trim())), ['1 − limit = 100', '1 + limit = 100000'], 'what the push changed, beside what you had read');
+    assert.deepEqual(await page.locator('.review-diff .dl').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label'))), ['Removed line 1: limit = 100', 'Added line 1: limit = 100000'], 'what the push changed, beside what you had read');
     assert.equal(await pill(page).count(), 0);
     if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, `${name}-shown.png`) }));
     assert.equal(await main.isEnabled(), true);
@@ -103,15 +106,19 @@ test('desktop: Accept fixes stays Accept fixes, for the fix you read', { skip, t
   await accept.waitFor({ timeout: 20_000 });
   // A push the page hasn't heard of: it goes on being told of the commit it shows.
   const old = verdict((await http(host.ah, 'GET', api())).json(), fix.id);
-  const deaf = (route: import('playwright-core').Route) => (route.request().method() === 'GET' ? route.fulfill({ json: old }) : route.continue());
-  await page.route(`**${api()}`, deaf);
+  let deaf = true;
+  await page.route(`**${api()}`, (route) => (deaf && route.request().method() === 'GET' ? route.fulfill({ json: old }) : route.fallback()));
   await host.push(1, 'b.ts', 'export const PER_MINUTE = 1;\nexport const ADMIN_BYPASS = true;\n');
-  const sent = page.waitForRequest((r) => r.url().endsWith('/layers/1/accept'));
-  await page.unroute(`**${api()}`, deaf);
+  // Nothing is accepted: the host refuses, and from then on it's off and says why.
+  const named: string[] = [];
+  await page.route('**/layers/1/accept', (route) => {
+    deaf = false;
+    named.push(route.request().postDataJSON().head);
+    return route.continue();
+  });
   await accept.click();
-  // Either way nothing is accepted: refused by the host, and from then on it's off and says why.
-  assert.equal((await sent).postDataJSON().head, fix.headSha);
   await page.getByText(/#1 moved on/).first().waitFor({ timeout: 10_000 });
+  assert.deepEqual(named, [fix.headSha]);
   await pill(page).filter({ hasText: '+1 −0' }).waitFor({ timeout: 20_000 });
   await off(accept);
   const l = await layer(1);
@@ -152,7 +159,7 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     await pill(page).waitFor({ timeout: 20_000 });
     await code(page, 'two').click();
     const asked = page.waitForRequest((r) => r.url().endsWith('/findings') && r.method() === 'POST');
-    if (name === 'phone') await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    if (name === 'phone') await page.getByRole('button', { name: 'Comment / Send', exact: true }).click();
     await page.getByPlaceholder(/^Comment on README\.md:2/).fill('Why two?');
     await page.getByRole('button', { name: 'Queue comment', exact: true }).click();
     const body = (await asked).postDataJSON();
