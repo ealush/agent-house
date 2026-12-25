@@ -341,6 +341,14 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     // Codex's gives no numbers.
     let codex = DiffParser.patchLines("*** Begin Patch\n*** Update File: q.sql\n@@\n--- all users\n+-- all teams\n*** Update File: r.sql\n@@\n-a\n*** End Patch")
     #expect(codex.map(\.kind) == [.file, .hunk, .del, .add, .file, .hunk, .del] && codex[2].text == "-- all users")
+    // Its new file has no hunk at all, and the numbers it does give can be wrong.
+    let added = DiffParser.patchLines("*** Begin Patch\n*** Add File: r.sql\n+++ r\n+-- s\n*** Update File: t.sql\n@@ select\n-a\n*** End Patch")
+    #expect(added.map(\.kind) == [.file, .add, .add, .file, .hunk, .del] && added.prefix(3).map(\.text) == ["r.sql", "++ r", "-- s"])
+    let wrong = DiffParser.patchLines("*** Update File: q.sql\n@@ -4,1 +4,1 @@\n-a\n--- b\n+c")
+    #expect(wrong.map(\.kind) == [.file, .hunk, .del, .del, .add] && wrong.map(\.number) == [nil, nil, 4, 5, 4])
+    // A trimmed line inside its hunk is one; those before the next file aren't.
+    let gaps = DiffParser.patchLines("*** Update File: a\n@@\n one\n\n-two\n\n*** Update File: b\n@@\n-c\n")
+    #expect(gaps.map(\.kind) == [.file, .hunk, .ctx, .ctx, .del, .file, .hunk, .del])
     #expect(FileDiff.files(in: #"diff --git "a/say \"hi\".md" "b/say \"hi\".md""# + "\n@@ -1 +1 @@\n+a").map(\.path) == [#"say "hi".md"#])
 }
 

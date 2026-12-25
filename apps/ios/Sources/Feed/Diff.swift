@@ -16,18 +16,29 @@ enum DiffParser {
         var oldN = 0
         var newN = 0
         // How many old and new lines the hunk still has, as its head says: until they're through, "--- x"
-        // is the line "-- x" removed (a comment in SQL), not a header. A hunk of Codex's gives no
-        // numbers, and its patches have no such headers.
+        // is the line "-- x" removed (a comment in SQL), not a header. Codex's patches have no such
+        // headers: its files go on to the next "***", a new one with no hunk, and what numbers it gives
+        // can be wrong.
+        let endless = (old: Int.max, new: Int.max)
         var left = (old: 0, new: 0)
+        var counted = false
+        var codex = false
         let raws = patch.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         for (index, text) in raws.enumerated() {
-            // An empty line of the file is a space in a patch, which editors trim and agents leave out.
-            // The last one is only the end of the patch.
-            let trimmed = text.isEmpty && oldN != 0 && left.old > 0 && left.new > 0 && index < raws.count - 1
+            // An empty line of the file is a space in a patch, which editors trim and agents leave out,
+            // if the hunk goes on after it. The last one is only the end of the patch.
+            var trimmed = false
+            if text.isEmpty, left.old > 0, left.new > 0 {
+                trimmed = counted ? index < raws.count - 1
+                    : raws[index...].first { !$0.isEmpty }.map { " +-".contains($0.prefix(1)) } ?? false
+            }
             let raw = trimmed ? " " : text
             let inHunk = raw.hasPrefix("-") ? left.old > 0 : raw.hasPrefix("+") && left.new > 0
             if !inHunk, let file = fileName(raw) {
-                left = (0, 0)
+                codex = raw.hasPrefix("***")
+                left = codex ? endless : (0, 0)
+                counted = false
+                (oldN, newN) = (0, 0)
                 out.append(DiffLine(kind: .file, text: file, number: nil))
             } else if !inHunk, isPreamble(raw) {
                 left = (0, 0)
@@ -36,7 +47,9 @@ enum DiffParser {
                 let numbers = hunkStarts(raw)
                 oldN = numbers.old
                 newN = numbers.new
-                left = hunkLengths(raw)
+                let lengths = codex ? nil : hunkLengths(raw)
+                left = lengths ?? endless
+                counted = lengths != nil
                 let label = hunkLabel(raw)
                 out.append(DiffLine(kind: .hunk, text: label.isEmpty ? "…" : "… \(label)", number: nil))
             } else if raw.hasPrefix("+") {
@@ -90,15 +103,15 @@ enum DiffParser {
         ["diff --git ", "index ", "--- ", "*** Begin Patch", "*** End Patch", "new file", "deleted file", "*** Move to"].contains { raw.hasPrefix($0) }
     }
 
-    /// `@@ -12,3 +14,5 @@` → (3, 5), a length not given being 1; without numbers, no end to it.
-    private static func hunkLengths(_ raw: String) -> (old: Int, new: Int) {
+    /// `@@ -12,3 +14,5 @@` → (3, 5), a length not given being 1; nil without numbers.
+    private static func hunkLengths(_ raw: String) -> (old: Int, new: Int)? {
         func length(after marker: String) -> Int? {
             guard let at = raw.range(of: marker) else { return nil }
             let parts = raw[at.upperBound...].prefix { $0.isNumber || $0 == "," }.split(separator: ",")
             guard let first = parts.first, Int(first) != nil else { return nil }
             return parts.count > 1 ? Int(parts[1]) ?? 1 : 1
         }
-        guard let old = length(after: " -"), let new = length(after: " +") else { return (.max, .max) }
+        guard let old = length(after: " -"), let new = length(after: " +") else { return nil }
         return (old, new)
     }
 
