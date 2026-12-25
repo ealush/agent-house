@@ -13249,6 +13249,15 @@ label:has(> input[type='checkbox'][switch]) {
   font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
 }
+/* On an iPad as on a phone, two lines of a long name. */
+@media (pointer: coarse) {
+  .job-row .name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 /* At the row's end (before the ···, where a finger has it always there); on a phone, a line of its own under the schedule. */
 .app:not(.narrow) .job-open {
   padding-inline-end: 180px;

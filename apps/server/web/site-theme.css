@@ -225,6 +225,14 @@ body,
   .list-row-title {
     font-size: var(--type-16);
   }
+  /* A note is its title: two lines of it, as a session's. */
+  .note-row .list-row-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .list-row-sub {
     flex: none;
     font-size: var(--type-14);

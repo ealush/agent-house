@@ -180,7 +180,7 @@ The parts every page is made of, one component each:
   text box then has its caret, and is ringed only when Tab brought the keyboard. In an open
   menu and a list you type into, the lit row is where the keyboard is.
 - **List row** (`ListRow`): one line and actions on hover or focus for a pointer; two
-  lines and a ··· for a finger. Selected is a neutral tint.
+  lines and a ··· for a finger. A note's title and a job's name have two lines there. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
   pressed, until the pointer leaves it.
