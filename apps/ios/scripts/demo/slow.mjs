@@ -4,7 +4,7 @@
 //
 //   node scripts/demo/slow.mjs <demo state dir> [port=47791]      its controls on port + 1:
 //     GET /set?older=0          the pages before go through, after that many milliseconds
-//     GET /set?older=fail       they fail (503)
+//     GET /set?older=fail       they fail (503), 0.3 s after they were asked for: long enough to be drawn
 //     GET /set?older=hold       they wait until the next /set, and go through then
 //     GET /set?away=1           nobody is there: connections end and new ones are refused; away=0 is back
 //     GET /asked                how many such pages were asked for since the last /set
@@ -37,7 +37,7 @@ const pass = (req, res) => {
 const server = http.createServer((req, res) => {
   if (!/\/feed\?(.*&)?before=\d/.test(req.url)) return pass(req, res);
   asked++;
-  if (older === 'fail') return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"busy"}');
+  if (older === 'fail') return void setTimeout(() => res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"busy"}'), 300);
   const answer = () => (res.destroyed ? undefined : pass(req, res));
   if (older === 'hold') return void held.push(answer);
   setTimeout(answer, Number(older));
