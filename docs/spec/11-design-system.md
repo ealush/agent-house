@@ -65,7 +65,7 @@ ground, pink cursor) use the same values.
   place with the numbers, from the tab bar up to the key hints); a scrim is one under its panel.
   Parts of one component order themselves with plain numbers under 10.
 - **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
-  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44. `--control` (32 / 44) is a control's height,
+  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44, or as far as its neighbour, the room between them shared. `--control` (32 / 44) is a control's height,
   `--row` (36 / 60) a list row's: by the pointer, not the window's width.
 - **Case**: sentence case. No ALL CAPS and no underlined headings.
 
@@ -186,6 +186,8 @@ The parts every page is made of, one component each:
   pressed, until the pointer leaves it.
 - **The same words never stack** (in the app): a toast said again while it's up stays, and its time starts over; one
   with an undo is its own.
+- **A word on the button** (web, `useBriefly.ts`): "Copied" stands in Copy's place for a second or two. Pressed
+  again, its time starts over, and the button is as wide as its longer word all along.
 - **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
   wide in the bottom corner, above the composer, its queue or any page action there (`corner.ts`); on
   a phone, under the header. A toast goes under a session's bar, or the bar a page's title settles

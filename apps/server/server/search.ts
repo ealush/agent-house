@@ -13,6 +13,7 @@ import { hostName } from './host.ts';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.ts';
 import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
 import { storeVersion } from './feed/storeVersion.ts';
+import { IndexedRows, between, letOthersIn } from './searchRows.ts';
 import type { Entry } from './feed/schema.ts';
 
 export type TranscriptSource = {
@@ -90,6 +91,14 @@ export type SearchStatus = {
 const ENABLED_KEY = 'search.enabled';
 const CLIP = 64 * 1024;
 const BATCH = 200;
+/** As many matching entries as one statement goes through: about 25 ms. */
+const AT_ONCE = 2000;
+const byRank = (a: Record<string, unknown>, b: Record<string, unknown>) => Number(a.rank) - Number(b.rank) || Number(a.seq) - Number(b.seq);
+/** As much text as goes in at once, for the few entries that are very long. Smaller writes aren't shorter: each has a cost of its own. */
+const BATCH_TEXT = 2 * 1024 * 1024;
+/** From here on a new conversation takes long enough to index for a search to say that something is missing. */
+const LONG = 8 * 1024 * 1024;
+const LONG_ENTRIES = 2000;
 /** Snippet highlight markers: control characters that never appear in real text. */
 export const MARK_START = '\u0001';
 export const MARK_END = '\u0002';
@@ -218,7 +227,10 @@ export class SearchIndexer {
    * Kept only here: after a restart each is read once, so nothing that changed meanwhile is missed.
    */
   private asRead = new Map<string, { version: string; sig: string }>();
+  private rows: IndexedRows;
   building = false;
+  /** What search can't find whole just now: conversations being made again, or everything (a first build, a rebuild). */
+  private partly = { all: false, sources: new Set<string>() };
   private lastBuiltAt = 0;
   private sourcesKnown = 0;
   private mutations: Promise<unknown> = Promise.resolve();
@@ -233,6 +245,7 @@ export class SearchIndexer {
 
   constructor(db: PrismaClient, listTranscripts: () => Promise<TranscriptSource[]>, now: () => number = Date.now) {
     this.db = db;
+    this.rows = new IndexedRows(db);
     this.listTranscripts = listTranscripts;
     this.now = now;
   }
@@ -275,6 +288,7 @@ export class SearchIndexer {
         await this.db.$executeRawUnsafe(`DROP TABLE IF EXISTS transcript_fts`);
         await this.db.$executeRawUnsafe(`DROP TABLE IF EXISTS chat_fts`);
         await this.db.$executeRawUnsafe(`DROP TABLE IF EXISTS SearchSource`);
+        this.rows.forget();
         return;
       }
       await this.ensureTables();
@@ -315,6 +329,7 @@ export class SearchIndexer {
     this.running ??= (async () => {
       this.building = true;
       try {
+        this.partly.all = force || !(await this.db.$queryRaw<unknown[]>`SELECT 1 FROM SearchSource LIMIT 1`).length;
         const sources = await this.listTranscripts();
         this.sourcesKnown = sources.length + 1; // transcripts + the chat store
         for (const src of sources) await this.indexTranscript(src, force).catch((err) => console.error(`search index ${src.file}:`, err));
@@ -323,6 +338,7 @@ export class SearchIndexer {
         this.lastBuiltAt = Date.now();
       } finally {
         this.building = false;
+        this.partly = { all: false, sources: new Set() };
       }
     })().finally(() => (this.running = null));
     return this.running;
@@ -376,24 +392,18 @@ export class SearchIndexer {
       const off = Number(at);
       if (at && Number.isSafeInteger(off) && off <= s.size) fromByte = off;
     }
-    if (prev && prev.ref !== src.ref) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${prev.ref}`;
     // Clean stale rows (a start-over) or an uncommitted tail left by a failed or interrupted
-    // pass. It scans the whole index, so an append after a pass that finished here skips it.
-    if (!fromSeq || !this.clean.has(key)) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${src.ref} AND seq > ${fromSeq}`;
+    // pass; an append after a pass that finished here has none.
+    if (!fromSeq) await this.startOver(key, src, prev, s.size > LONG);
+    else if (!this.clean.has(key)) await this.rows.remove(src.ref, fromSeq);
     this.clean.delete(key);
 
     let lastSeq = fromSeq;
-    let inserted = 0;
-    let batch: Prisma.Sql[] = [];
-    const flush = async () => {
-      if (!batch.length) return;
-      await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(batch)}`;
-      inserted += batch.length;
-      batch = [];
-    };
+    const rows = this.writer(src);
     if (!s.size) {
       await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:0`, last_key: 0, entries: 0 });
       this.clean.add(key);
+      this.partly.sources.delete(key);
       return;
     }
     let lineNo = fromByte ? fromSeq : 0;
@@ -406,10 +416,7 @@ export class SearchIndexer {
       try { json = JSON.parse(line); } catch { return; }
       const entry = parse(json, lineNo);
       if (!entry) return;
-      const text = entryText(entry);
-      if (!text) return;
-      batch.push(Prisma.sql`(${text}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${entry.seq}, ${roleOf(entry)}, ${entry.at})`);
-      if (batch.length >= BATCH) await flush();
+      await rows.add(entry);
     };
     // Only whole lines count: a line still being written (no newline yet) is read next pass.
     let offset = fromByte;
@@ -430,9 +437,10 @@ export class SearchIndexer {
     } finally {
       stream.destroy();
     }
-    await flush();
-    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept + inserted });
+    await rows.flush();
+    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept + rows.written() });
     this.clean.add(key);
+    this.partly.sources.delete(key);
   }
 
   private async indexDocument(src: TranscriptSource, load: (file: string) => Promise<Entry[] | null>, force: boolean): Promise<void> {
@@ -449,14 +457,55 @@ export class SearchIndexer {
     const sig = createHash('sha256').update(JSON.stringify([TEXT_VERSION, src, entries])).digest('hex');
     const read = () => void (version && stands.settled && this.asRead.set(key, { version, sig }));
     if (!force && prev?.sig === sig) return read();
-    if (prev && prev.ref !== src.ref) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${prev.ref}`;
-    await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${src.ref}`;
-    const rows = entries.filter((e) => entryText(e)).map((e) => Prisma.sql`(${entryText(e)}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${e.seq}, ${roleOf(e)}, ${e.at})`);
-    for (let i = 0; i < rows.length; i += BATCH) {
-      await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(rows.slice(i, i + BATCH))}`;
-    }
-    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig, last_key: entries.at(-1)?.seq ?? 0, entries: rows.length });
+    await this.startOver(key, src, prev, entries.length > LONG_ENTRIES);
+    const rows = this.writer(src);
+    for (const e of entries) await rows.add(e);
+    await rows.flush();
+    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig, last_key: entries.at(-1)?.seq ?? 0, entries: rows.written() });
+    this.partly.sources.delete(key);
     read();
+  }
+
+  /**
+   * Removes a conversation's rows before they're made again. That it's unfinished is written first, so
+   * an ah that stops halfway makes it whole when it's back, whatever its file is like by then.
+   */
+  private async startOver(key: string, src: TranscriptSource, prev: SourceRow | null, long: boolean): Promise<void> {
+    // A small conversation nobody has searched yet is in within a moment: not worth a word.
+    if (prev || long) this.partly.sources.add(key);
+    const unfinished = (ref: string) => this.saveSource({ source: key, kind: 'transcript', ref, sig: '', last_key: 0, entries: 0 });
+    if (prev) await unfinished(prev.ref);
+    if (prev && prev.ref !== src.ref) {
+      await this.rows.remove(prev.ref);
+      await unfinished(src.ref);
+    }
+    await this.rows.remove(src.ref);
+  }
+
+  /** Puts a conversation's entries in, some at a time, with room for others between. */
+  private writer(src: TranscriptSource) {
+    let batch: Prisma.Sql[] = [];
+    let length = 0;
+    let seq = 0;
+    let written = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      await this.rows.writing(src.ref, seq);
+      await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(batch)}`;
+      written += batch.length;
+      batch = [];
+      length = 0;
+      await letOthersIn();
+    };
+    const add = async (e: Entry) => {
+      const text = entryText(e);
+      if (!text) return;
+      batch.push(Prisma.sql`(${text}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${e.seq}, ${roleOf(e)}, ${e.at})`);
+      length += text.length;
+      seq = Math.max(seq, e.seq);
+      if (batch.length >= BATCH || length >= BATCH_TEXT) await flush();
+    };
+    return { add, flush, written: () => written };
   }
 
   /** Transcripts that vanished from discovery lose their rows and fingerprint. */
@@ -471,7 +520,7 @@ export class SearchIndexer {
     ).map(normalizeSourceRow);
     for (const row of rows) {
       if (keep.has(row.source)) continue;
-      if (!refs.has(row.ref)) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${row.ref}`;
+      if (!refs.has(row.ref)) await this.rows.remove(row.ref);
       await this.db.$executeRawUnsafe(`DELETE FROM SearchSource WHERE source = ?`, row.source);
       this.asRead.delete(row.source);
     }
@@ -530,13 +579,30 @@ export class SearchIndexer {
 
   // ---------- query
 
-  search(params: SearchParams): Promise<SearchResponse> {
-    return this.serialize(() => this.query(params));
+  /**
+   * Answers at once, also while the index is being brought up to date: that can take half a minute,
+   * and `building` says when something is missing for now. The tables can be gone, though: search is
+   * just being turned off (then it says so), or on, or never ran here yet.
+   */
+  async search(params: SearchParams): Promise<SearchResponse> {
+    try {
+      return await this.query(params);
+    } catch (err) {
+      if (!/no such table/.test(String((err as Error)?.message))) throw err;
+      return this.serialize(async () => {
+        if (await this.enabled()) await this.ensureTables();
+        return this.query(params);
+      });
+    }
+  }
+
+  private partial(): boolean {
+    return this.partly.all || this.partly.sources.size > 0;
   }
 
   private async query(params: SearchParams): Promise<SearchResponse> {
     const t0 = Date.now();
-    const empty: SearchResponse = { enabled: true, building: this.building, results: [], total: 0, tookMs: 0, notes: [] };
+    const empty: SearchResponse = { enabled: true, building: this.partial(), results: [], total: 0, tookMs: 0, notes: [] };
     if (!(await this.enabled())) return { ...empty, enabled: false };
     const match = buildFtsMatch(params.q ?? '');
     if (!match) return { ...empty, tookMs: Date.now() - t0 };
@@ -545,9 +611,11 @@ export class SearchIndexer {
     const offset = Math.max(0, params.offset ?? 0);
     const role = params.role === 'agent' ? 'assistant' : params.role === 'user' ? 'user' : null;
     const scope = params.scope ?? 'all';
+    let building = this.partial(); // asked again at the end: either way something may be missing
     const { terms, phrases } = tokenizeQuery(params.q);
     const needles = [...terms, ...phrases];
     const hits = new Map<string, SearchHit & { score: number }>();
+    const rowOf = new Map<SearchExcerpt, string>();
 
     const addRows = (kind: 'transcript' | 'chat', rows: Array<Record<string, unknown>>) => {
       for (const row of rows) {
@@ -576,13 +644,15 @@ export class SearchIndexer {
         const at = Number(row.at) || 0;
         hit.at = Math.max(hit.at, Number(row.latest_at) || at);
         if (hit.excerpts.length < 3) {
-          hit.excerpts.push({
+          const excerpt = {
             seq: kind === 'transcript' ? Number(row.seq) : null,
             msgId: kind === 'chat' ? Number(row.msg_id) : null,
             role: String(row.role),
             at,
-            snippet: String(row.snippet),
-          });
+            snippet: '',
+          };
+          hit.excerpts.push(excerpt);
+          rowOf.set(excerpt, String(row.id));
         }
         // bm25 returns lower-is-better negatives; add recency and a title
         // boost so ordering is useful and, for a fixed corpus, deterministic.
@@ -599,19 +669,7 @@ export class SearchIndexer {
       if (params.to) filters.push(Prisma.sql`at <= ${params.to}`);
       if (params.model) filters.push(Prisma.sql`instr(lower(model), lower(${params.model})) > 0`);
       if (params.refs) filters.push(params.refs.length ? Prisma.sql`(ref IN (${Prisma.join(params.refs)}) OR (harness || ':' || harness_id) IN (${Prisma.join(params.refs)}))` : Prisma.sql`0`);
-      const rows = await this.db.$queryRaw<Array<Record<string, unknown>>>`
-        WITH matched AS MATERIALIZED (
-          SELECT uid, ref, harness, harness_id, cwd, title, seq, role, at,
-                 snippet(transcript_fts, 0, ${MARK_START}, ${MARK_END}, '…', 24) AS snippet,
-                 bm25(transcript_fts) AS rank
-          FROM transcript_fts WHERE ${Prisma.join(filters, ' AND ')}
-        ), grouped AS (
-          SELECT *, COUNT(*) OVER (PARTITION BY ref) AS matches,
-                 MAX(at) OVER (PARTITION BY ref) AS latest_at,
-                 ROW_NUMBER() OVER (PARTITION BY ref ORDER BY rank, seq) AS excerpt
-          FROM matched
-        ) SELECT * FROM grouped WHERE excerpt <= 3 ORDER BY rank, seq`;
-      addRows('transcript', rows);
+      addRows('transcript', await this.matching(match, filters));
     }
     if (scope !== 'transcripts' && !params.model) {
       const filters: Prisma.Sql[] = [Prisma.sql`chat_fts MATCH ${match}`];
@@ -622,8 +680,7 @@ export class SearchIndexer {
       if (params.refs) filters.push(params.refs.length ? Prisma.sql`uid IN (${Prisma.join(params.refs)})` : Prisma.sql`0`);
       const rows = await this.db.$queryRaw<Array<Record<string, unknown>>>`
         WITH matched AS MATERIALIZED (
-          SELECT uid, msg_id, title, role, at,
-                 snippet(chat_fts, 0, ${MARK_START}, ${MARK_END}, '…', 24) AS snippet,
+          SELECT CAST(rowid AS TEXT) AS id, uid, msg_id, title, role, at,
                  bm25(chat_fts) AS rank
           FROM chat_fts WHERE ${Prisma.join(filters, ' AND ')}
         ), grouped AS (
@@ -635,9 +692,82 @@ export class SearchIndexer {
       addRows('chat', rows);
     }
 
+    building ||= this.partial();
     const all = [...hits.values()].sort((a, b) => (params.order === 'recent' ? 0 : b.score - a.score) || b.at - a.at || (a.ref ?? a.uid ?? '').localeCompare(b.ref ?? b.uid ?? ''));
-    const page = all.slice(offset, offset + limit).map(({ score, ...hit }) => (params.scored ? { ...hit, score } : hit));
-    return { enabled: true, building: this.building, results: page, total: all.length, tookMs: Date.now() - t0, notes: [] };
+    const shown = all.slice(offset, offset + limit);
+    for (const hit of shown) {
+      for (const e of hit.excerpts) {
+        e.snippet = await this.excerpt(match, hit, e, rowOf.get(e)!);
+        await letOthersIn();
+      }
+      // Its row can be gone by now: the conversation is being made again.
+      hit.excerpts = hit.excerpts.filter((e) => e.snippet);
+    }
+    const page = shown.filter((hit) => hit.excerpts.length).map(({ score, ...hit }) => (params.scored ? { ...hit, score } : hit));
+    const total = all.length - (shown.length - page.length);
+    return { enabled: true, building, results: page, total, tookMs: Date.now() - t0, notes: [] };
+  }
+
+  /**
+   * The entries that match: each conversation's best three, with how many it has. Every one of them is
+   * read and rated, so when there are many it goes in pieces with room between: a search is asked at
+   * every key that's pressed, and the server waits for the statement that runs.
+   */
+  private async matching(match: string, filters: Prisma.Sql[]): Promise<Array<Record<string, unknown>>> {
+    const [all] = await this.db.$queryRaw<Array<{ n: string }>>`SELECT CAST(COUNT(*) AS TEXT) AS n FROM transcript_fts WHERE transcript_fts MATCH ${match}`;
+    const n = Number(all?.n ?? 0);
+    if (!n) return [];
+    if (n <= AT_ONCE) return this.best(filters);
+    const [first, last] = await this.db.$queryRaw<Array<{ at: string }>>`
+      SELECT at FROM (SELECT CAST(rowid AS TEXT) AS at FROM transcript_fts ORDER BY rowid LIMIT 1)
+      UNION ALL SELECT at FROM (SELECT CAST(rowid AS TEXT) AS at FROM transcript_fts ORDER BY rowid DESC LIMIT 1)`;
+    if (!first || !last) return [];
+    const size = Math.max(1, Math.ceil(((Number(last.at) - Number(first.at) + 1) * AT_ONCE) / n));
+    const byRef = new Map<string, { rows: Array<Record<string, unknown>>; matches: number; latest: number }>();
+    for (let from = Number(first.at); from <= Number(last.at); from += size) {
+      for (const row of await this.best([...filters, between(from, Math.min(from + size, Number(last.at) + 1))])) {
+        let of = byRef.get(String(row.ref));
+        if (!of) byRef.set(String(row.ref), (of = { rows: [], matches: 0, latest: 0 }));
+        if (Number(row.excerpt) === 1) {
+          of.matches += Number(row.matches);
+          of.latest = Math.max(of.latest, Number(row.latest_at) || 0);
+        }
+        of.rows.push(row);
+      }
+      await letOthersIn();
+    }
+    return [...byRef.values()]
+      .flatMap(({ rows, matches, latest }) => rows.sort(byRank).slice(0, 3).map((row) => ({ ...row, matches, latest_at: latest })))
+      .sort(byRank);
+  }
+
+  private best(filters: Prisma.Sql[]): Promise<Array<Record<string, unknown>>> {
+    return this.db.$queryRaw<Array<Record<string, unknown>>>`
+      WITH matched AS MATERIALIZED (
+        SELECT CAST(rowid AS TEXT) AS id, uid, ref, harness, harness_id, cwd, title, seq, role, at,
+               bm25(transcript_fts) AS rank
+        FROM transcript_fts WHERE ${Prisma.join(filters, ' AND ')}
+      ), grouped AS (
+        SELECT *, COUNT(*) OVER (PARTITION BY ref) AS matches,
+               MAX(at) OVER (PARTITION BY ref) AS latest_at,
+               ROW_NUMBER() OVER (PARTITION BY ref ORDER BY rank, seq) AS excerpt
+        FROM matched
+      ) SELECT * FROM grouped WHERE excerpt <= 3 ORDER BY rank, seq`;
+  }
+
+  /**
+   * The words around a match, for a result that is shown. Not part of the search itself: cut for every
+   * match, a word that is in every entry held the server for seconds.
+   */
+  private async excerpt(match: string, hit: SearchHit, e: SearchExcerpt, row: string): Promise<string> {
+    const rows = await (hit.kind === 'transcript'
+      ? this.db.$queryRaw<Array<{ snippet: string }>>`
+          SELECT snippet(transcript_fts, 0, ${MARK_START}, ${MARK_END}, '…', 24) AS snippet FROM transcript_fts
+          WHERE transcript_fts MATCH ${match} AND rowid = CAST(${row} AS INTEGER) AND ref = ${hit.ref} AND seq = ${e.seq}`
+      : this.db.$queryRaw<Array<{ snippet: string }>>`
+          SELECT snippet(chat_fts, 0, ${MARK_START}, ${MARK_END}, '…', 24) AS snippet FROM chat_fts
+          WHERE chat_fts MATCH ${match} AND rowid = CAST(${row} AS INTEGER) AND msg_id = ${e.msgId}`);
+    return rows[0]?.snippet ?? '';
   }
 
   async status(): Promise<SearchStatus> {

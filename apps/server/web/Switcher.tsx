@@ -136,7 +136,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
       setContentNote(null);
       return;
     }
-    const timer = setTimeout(async () => {
+    const ask = async () => {
       const query: SearchQuery = {
         q: text,
         ...(f.in === 'transcripts' || f.in === 'chats' ? { scope: f.in } : {}),
@@ -159,7 +159,9 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
       }
       setContent(hits.slice(0, 8));
       setContentNote(!anyEnabled ? 'Content search is off (Settings → Search).' : building && !hits.length ? 'Indexing conversations…' : null);
-    }, 250);
+      if (building && !hits.length) timer = setTimeout(ask, 2000); // until there's an answer, or nothing left to index
+    };
+    let timer = setTimeout(ask, 250);
     return () => { clearTimeout(timer); runId.current++; };
   }, [q, hosts, onSearchContent]);
 
