@@ -4,4 +4,6 @@ packages:
   - .
 
 allowBuilds:
+  # Neither needs its install script: both come as a package for this machine.
+  esbuild: false
   workerd: false

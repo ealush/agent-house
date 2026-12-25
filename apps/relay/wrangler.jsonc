@@ -1,0 +1,22 @@
+// The relay's Worker. Nothing here is secret: Apple's key and the sealing keys are put in beside it
+// by scripts/secrets.mjs (README.md).
+{
+  "name": "agent-house-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // A preview address would be a second way in, to older code.
+  "preview_urls": false,
+  // Cloudflare's own log of requests: off. The code logs only Apple's word for a failure.
+  "observability": { "enabled": false },
+  "vars": {
+    "TOPIC": "dev.ealush.ah.native",
+    // How Apple is reached, "socket" or "fetch": whichever the check said works.
+    "WAY": "socket"
+  },
+  // Per minute, in each of Cloudflare's places. Without them the relay answers 503.
+  "ratelimits": [
+    { "name": "PER_PHONE", "namespace_id": "7601", "simple": { "limit": 30, "period": 60 } },
+    { "name": "PER_ADDRESS", "namespace_id": "7602", "simple": { "limit": 240, "period": 60 } }
+  ]
+}
