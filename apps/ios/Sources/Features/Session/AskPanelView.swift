@@ -17,9 +17,16 @@ struct AskSummaryView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 RequestMark()
-                Text(parts.kind).foregroundStyle(theme.text).fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if let title = parts.title { AskWords.text(title.question, theme, style: .callout) } else { Text(parts.kind) }
+                }
+                .foregroundStyle(theme.text).fixedSize(horizontal: false, vertical: true)
             }
             .font(.ah(MacCheck.on ? .body : .callout).weight(.semibold))
+            if let lead = parts.title?.lead {
+                Text(AskParts.keepingPaths(lead)).font(.ah(.callout)).foregroundStyle(theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // A screen in front of the prompt is read whole: its words are the instructions.
             if let gate = parts.gate {
                 GateTextView(lines: parts.gateLines, gate: gate)
@@ -38,10 +45,19 @@ struct AskSummaryView: View {
             if !parts.review.isEmpty {
                 ReviewList(items: parts.review)
             }
-            if let question = parts.question {
+            if parts.title == nil, let question = parts.question {
                 AskWords.text(question, theme, style: .callout).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
             }
-            if showTerminalText, let context = parts.context, parts.command != nil || context != parts.question {
+            if let says = parts.says {
+                if says.contains("   ") {
+                    // Laid out in columns: as it's drawn.
+                    CodeBlockView(code: says, tone: .command, whole: true)
+                } else {
+                    Text(AskParts.keepingPaths(says)).font(.ah(.footnote)).foregroundStyle(theme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if showTerminalText, parts.says == nil, let context = parts.context, parts.command != nil || context != parts.question {
                 DisclosureGroup("Show terminal text", isExpanded: $showRaw) {
                     CodeBlockView(code: context)
                 }
@@ -685,6 +701,7 @@ struct ApproveDenyView: View {
                     .frame(maxWidth: MacCheck.on ? nil : .infinity)
                 }
                 .buttonStyle(AnswerStyle(look: .filled, ring: keys.focused && cursor.index == 0, centered: true))
+                .modifier(StepsBack(on: sent != nil && sent != "approve"))
                 Button(role: .destructive) {
                     answer(false)
                 } label: {
@@ -695,6 +712,7 @@ struct ApproveDenyView: View {
                     .frame(maxWidth: MacCheck.on ? nil : .infinity)
                 }
                 .buttonStyle(AnswerStyle(ring: keys.focused && cursor.index == 1, centered: true))
+                .modifier(StepsBack(on: sent != nil && sent != "deny"))
             } else if let onReply {
                 Button("Reply", action: onReply).buttonStyle(AnswerStyle(look: .filled, centered: true))
             }
@@ -776,6 +794,12 @@ private struct AnswerKeys: View {
 /// One answer to a permission, which acts as soon as it's tapped. "Yes" is the filled one. Its key is
 /// at the end when there's a keyboard, and the spinner takes that place while it's sent, so the
 /// words never re-wrap or slide.
+/// An answer that wasn't the one, while the one is on its way: which it was is seen at a glance.
+struct StepsBack: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { content.opacity(on ? 0.4 : 1) }
+}
+
 struct ScreenChoiceRow: View {
     let label: String
     let description: String?
@@ -808,7 +832,7 @@ struct ScreenChoiceRow: View {
                     .frame(minWidth: keycap, minHeight: keycap)
                     .overlay {
                         if sending {
-                            ProgressView().controlSize(.mini).tint(quiet).accessibilityHidden(true)
+                            ProgressView().controlSize(.small).tint(primary ? theme.accentInk : theme.text).accessibilityHidden(true)
                         }
                     }
                     .accessibilityHidden(true)
@@ -857,6 +881,7 @@ private struct ScreenChoicesView: View {
                 }
                 .buttonStyle(AnswerStyle(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index))
                 .disabled(sent != nil)
+                .modifier(StepsBack(on: sent != nil && sent != option.key))
             }
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)

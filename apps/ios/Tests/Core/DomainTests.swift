@@ -689,3 +689,35 @@ import Testing
         #expect(try JSONDecoder().decode(SceneSnapshot.self, from: saved).route == .inbox, "\(page)")
     }
 }
+
+/// A question by itself is the card's title; what has something else to read keeps the words that say what it is.
+@Test func aQuestionByItselfIsTheTitle() {
+    func parts(_ kind: AskDTO.Kind, _ text: String, cut: Bool? = nil) -> AskParts {
+        var ask = AskDTO(kind: kind, text: text, questions: nil, options: nil, dialog: nil)
+        ask.cut = cut
+        return AskParts(ask)
+    }
+    #expect(parts(.screen, "/srv/shared\nyou trust?").title?.question == "you trust?")
+    #expect(parts(.screen, "/srv/shared\nyou trust?").title?.lead == nil)
+    #expect(parts(.command, "Bash command\nls\nDo you want to proceed?").title == nil)
+    #expect(parts(.screen, "you trust?", cut: true).title == nil)
+    #expect(parts(.screen, "Press a key").title == nil)
+
+    // Asked in more than one sentence: the last is the title, and nothing of the rest is lost.
+    let folder = parts(.screen, "Adding a new directory: /srv/spaces/Shop.v2 · This session hasn't worked here before. Is this a directory you created or one you trust?").title
+    #expect(folder?.question == "Is this a directory you created or one you trust?")
+    #expect(folder?.lead == "Adding a new directory: /srv/spaces/Shop.v2\nThis session hasn't worked here before.")
+    #expect(parts(.screen, "Overwrite notes.md? It has changes. Replace v1.2 anyway?").title?.question == "Overwrite notes.md? It has changes. Replace v1.2 anyway?")
+
+    // What a yes allows stands under the question: read whole, its lines joined where only the window broke them.
+    let asked = parts(.screen, """
+    Is this a directory you created or one you trust?
+    Claude Code'll be able to read, edit, and execute files here. Its skills,
+    commands, and agents load and can run commands, and so can the git settings of
+    its repository. Your answer holds for this session.
+    """)
+    #expect(asked.title?.question == "Is this a directory you created or one you trust?")
+    #expect(asked.says == "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run commands, and so can the git settings of its repository. Your answer holds for this session.")
+    #expect(parts(.command, "Bash command\nls\nDo you want to proceed?").says == nil)
+    #expect(parts(.screen, "Is it?", cut: true).says == nil)
+}

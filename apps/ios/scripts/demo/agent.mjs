@@ -730,7 +730,7 @@ function answer(yes, always = false) {
   box();
 }
 
-// ---------- Claude Code's own pickers, opened by typing /ask, /plan or /trust
+// ---------- Claude Code's own pickers, opened by typing /ask, /plan, /trust or /folder
 //
 // Drawn as Claude Code draws them (ah's test/fixtures/picker.js is the reference), so ah
 // reads them off the screen the same way, and they take the same keys: digits, arrows,
@@ -830,6 +830,12 @@ function pickerLines() {
     const rows = ['Yes, and auto-accept edits', 'Yes, and manually approve edits', 'No, keep planning'];
     return ['', ' Ready to code?', '', ' Here is Claude’s plan:', ` ╭${'─'.repeat(60)}╮`, ...PLAN.split('\n').map((l) => ` │ ${l}`), ` ╰${'─'.repeat(60)}╯`, '', ' Would you like to proceed?', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${r}`), ''];
   }
+  if (p.kind === 'folder') {
+    // As `server/fixtures/added-folder/80.txt` has it: what a yes allows is under the question.
+    return ['─'.repeat(80), ' Adding a new directory:', '', ' /srv/spaces/Shop', '', " This session hasn't worked here before. Is this a directory you created or one", ' you trust?',
+      " Claude Code'll be able to read, edit, and execute files here. Its skills,", ' commands, and agents load and can run commands, and so can the git settings of', ' its repository. Your answer holds for this session.', '',
+      ` ${p.cursor === 1 ? '❯' : ' '} No, start without it`, ` ${p.cursor === 2 ? '❯' : ' '} Yes, add it`, '', ' Enter to confirm · Esc to cancel', ''];
+  }
   const rows = ['Yes, I trust this folder', 'No, exit'];
   return ['', ` Do you trust the files in this folder?`, '', `   ${cwd}`, '', ' Claude Code may read, write or run files here.', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${r}`), '', ' Enter to confirm · Esc to cancel', ''];
 }
@@ -898,6 +904,8 @@ function closePicker(outcome) {
       line('user', [{ type: 'tool_result', tool_use_id: call, content: "The user doesn't want to proceed with this tool use. The tool use was rejected.", is_error: true }], {}, 2);
       process.stdout.write(`${dim('  ⎿  Still planning. Tell me what to change.')}\n`);
     }
+  } else if (p.kind === 'folder') {
+    process.stdout.write(outcome === 2 ? `${accent('⏺')} Added /srv/spaces/Shop.\n` : `${dim('  ⎿  Started without it.')}\n`);
   } else {
     if (outcome === 1) rmSync(join(cwd, '.demo-untrusted'), { force: true });
     process.stdout.write(outcome === 1 ? `${accent('⏺')} Trusted ${cwd}.\n` : `${dim('  ⎿  Not trusted; nothing here will run.')}\n`);
@@ -911,7 +919,7 @@ function pickerKey(s) {
   const up = s === '\x1b[A' || s === '\x1bOA';
   const down = s === '\x1b[B' || s === '\x1bOB' || s === '\t';
   if (s === '\x1b') return closePicker('cancelled');
-  if (p.kind === 'trust' || p.kind === 'plan') {
+  if (p.kind === 'trust' || p.kind === 'folder' || p.kind === 'plan') {
     const n = p.kind === 'plan' ? 3 : 2;
     if (up) p.cursor = Math.max(1, p.cursor - 1);
     else if (down) p.cursor = Math.min(n, p.cursor + 1);
@@ -1032,7 +1040,7 @@ function keys(chunk) {
     const prompt = typed.trim();
     typed = '';
     if (!prompt) continue;
-    const opens = { '/ask': 'ask', '/design': 'design', '/plan': 'plan', '/trust': 'trust' }[prompt];
+    const opens = { '/ask': 'ask', '/design': 'design', '/plan': 'plan', '/trust': 'trust', '/folder': 'folder' }[prompt];
     if (opens && !busy) {
       openPicker(opens);
       return;

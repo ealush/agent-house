@@ -162,6 +162,23 @@ struct AskParts: Equatable, Sendable {
         return rest.isEmpty ? trimmed : rest
     }
 
+    /// A question with nothing beside it to read is the card's title itself: "Waiting for you" over it said the same
+    /// thing twice, in the same weight. Asked in more than one sentence, the last is the title and what leads up
+    /// to it goes under it, all of it.
+    var title: (question: String, lead: String?)? {
+        guard let question, command == nil, approves == nil, description == nil, !cut, gate == nil, review.isEmpty,
+              [AskDTO.Kind.screen, .question, .choice].contains(where: { Self.kindLabel($0) == kind }) else { return nil }
+        guard !question.contains("`"), let at = question.range(of: #"(?<=[.!?])\s+(?=\p{Lu}[^.!?]*\?$)|\s·\s(?=\p{Lu}[^.!?]*\?$)"#, options: .regularExpression) else { return (question, nil) }
+        return (String(question[at.upperBound...]), question[..<at.lowerBound].replacingOccurrences(of: " · ", with: "\n"))
+    }
+
+    /// What the screen says besides its question, for one that isn't a command: what a yes allows, as often as not.
+    /// It's shown whole over the answers, never only on request.
+    var says: String? {
+        guard command == nil, approves == nil, !cut, gate == nil, review.isEmpty, [Self.kindLabel(.screen), Self.kindLabel(.question)].contains(kind) else { return nil }
+        return context
+    }
+
     /// What's asked, in one line, where the request isn't open: the command, else the question,
     /// else what kind of thing it is.
     var line: String {
