@@ -67,4 +67,16 @@ func aGroundLaidOnGlassWithNoSizeYetHasItsEdgeAllRound() throws {
         #expect(try #require(ground.subviews.first).frame == ground.bounds.insetBy(dx: 1, dy: 1))
     }
 }
+
+/// SwiftUI resolves a color off the main thread when it draws there: an edge tied to the main actor stopped the app.
+@MainActor
+@Test(arguments: [true, false])
+func anEdgesColorIsFoundOffTheMainThread(followsSystem: Bool) async throws {
+    let edge = Theme(palette: .light, followsSystem: followsSystem).platterEdge(quiet: false)
+    let here = edge.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+    let there = await withCheckedContinuation { done in
+        DispatchQueue.global().async { done.resume(returning: edge.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))) }
+    }
+    #expect(here == there)
+}
 #endif
