@@ -88,6 +88,8 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(state.supports("draftPreview"))
     // The agent asking permission: its question and choices come through.
     #expect(state.windows.contains { $0.ask?.options?.isEmpty == false })
+    // Since when it waits, and only there.
+    #expect(state.windows.allSatisfy { ($0.status == .waiting) == ($0.waitingSince != nil) })
     #expect(state.supports("notes"))
     #expect(state.supports("spaces"))
     #expect(state.supports("spaces", version: 2))

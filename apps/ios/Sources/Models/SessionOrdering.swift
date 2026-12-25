@@ -26,11 +26,13 @@ struct SessionRow: Equatable, Sendable, Identifiable {
     var title: String { dto.title }
     var word: StatusWord { StatusWord(dto) }
 
-    /// When it last did something, in epoch seconds: its conversation's last message once read,
-    /// else its terminal's last output (`web/sessionOrder.ts` `lastActive`). Tmux's output time
-    /// also ticks when an agent's screen merely redraws (a resize, a reattach), which gives every
-    /// agent the same time at once; a working one is drawing its work, so that time is its own.
+    /// When it last did something, in epoch seconds (`web/sessionOrder.ts` `lastActive`). Waiting for
+    /// you: when it asked, so its age is how long you've kept it waiting. Else its conversation's last
+    /// message once read, or its terminal's last output. Tmux's output time also ticks when an agent's
+    /// screen merely redraws (a resize, a reattach), which gives every agent the same time at once; a
+    /// working one is drawing its work, so that time is its own.
     var lastActive: Double {
+        if dto.status == .waiting, let since = dto.waitingSince, since > 0 { return since }
         guard dto.status != .busy, let at = dto.reply?.at, at > 0 else { return dto.activity }
         return at / 1000
     }
