@@ -1116,7 +1116,8 @@ test('phone: a queued message edited and queued again goes back to its place', {
   let order = '';
   await until(async () => (order = JSON.stringify((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().map((q: any) => q.text))) === placed, 8000, 'back in its place')
     .catch(() => assert.fail(`the queue reads ${order}`));
-  await until(async () => JSON.stringify((await tray.getByRole('listitem').allInnerTexts()).map((r) => r.split('\n')[0].trim())) === placed, 8000, 'the tray shows it in its place');
+  await until(async () => JSON.stringify(await tray.locator('.queue-text').allInnerTexts()) === placed, 8000, 'the tray shows it in its place');
+  assert.deepEqual(await tray.locator('.queue-number').allInnerTexts(), ['1', '2', '3'], 'numbered as they go');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-edit-placed.png') });
   assert.deepEqual(errors, []);
   await ctx.close();
