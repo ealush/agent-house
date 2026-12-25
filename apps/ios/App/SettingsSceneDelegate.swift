@@ -41,7 +41,7 @@ final class SettingsSceneDelegate: UIResponder, UIWindowSceneDelegate {
                 let screen = windowScene.screen.bounds
                 let size = CGSize(width: min(860, screen.width - 80), height: min(640, screen.height - 80))
                 let origin = CGPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2 - 40)
-                windowScene.requestGeometryUpdate(.Mac(systemFrame: CGRect(origin: origin, size: size))) { _ in }
+                windowScene.requestGeometryUpdate(.Mac(systemFrame: CGRect(origin: origin, size: size))) { @Sendable _ in }
             }
         }
     }
