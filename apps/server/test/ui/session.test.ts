@@ -1332,9 +1332,11 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
       const fresh = created.json().uid;
       await say(fresh, 'Say what this project does');
       await page.evaluate((id) => (location.hash = id), fresh);
-      await page.locator('.queue-tray .queue-line').waitFor({ timeout: 5000 });
+      if (start === 'slow') await page.locator('.queue-tray .queue-line').waitFor({ timeout: 5000 });
       await page.locator('.gui-feed .msg.user', { hasText: 'Say what this project does' }).waitFor({ timeout: 30_000 });
-      assert.deepEqual(await page.evaluate(() => (window as unknown as { seen: string[] }).seen), ['Sent once its agent has started']);
+      const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+      // A quick one can be at its prompt before the message gets to ah: then it's typed in at once, and nothing waits.
+      if (start === 'slow' || seen.length) assert.deepEqual(seen, ['Sent once its agent has started']);
       assert.deepEqual(errors, []);
       await ctx.close();
     });
