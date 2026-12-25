@@ -1306,6 +1306,68 @@ test('desktop: while the agent works, Working shows what it is at, and the box k
   }
 });
 
+test('a queue that loads late leaves the conversation where it is, on a phone and a desktop; one that can’t be read says so in its place', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Queue');
+  // Enough of a conversation to scroll in a low window: its end is what the queue used to push up.
+  for (const text of ['One', 'Two', 'Three', 'Four']) {
+    await say(uid, text);
+    await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/feed`)).body.includes(`Got it: ${text}`), 20_000, `${text} answered`);
+  }
+  await say(uid, 'SLOW 120000');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  for (const text of ['Then run the whole test suite', 'Then the docs', 'ok']) await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text, enter: true } });
+  await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
+  for (const [name, options] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }]] as const) {
+    const ctx = await browser.newContext(options);
+    const page = await ctx.newPage();
+    // The queue's messages, and the code that shows them, come well after the conversation.
+    const late = async (route: import('playwright-core').Route) => { await new Promise((r) => setTimeout(r, 700)); await route.continue(); };
+    await page.route('**/queue?unsent=1', late);
+    await page.route(/QueueTray-[^/]*\.js/, late);
+    // Where the last message ends, on every frame from the first that has the queue's place or its messages.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __ends: string[] };
+      w.__ends = [];
+      const look = () => {
+        const last = [...document.querySelectorAll('.gui-feed > .msg')].at(-1);
+        const working = document.querySelector('.gui-feed .working, .working');
+        if (last && working) {
+          const at = `${Math.round(last.getBoundingClientRect().bottom)}`;
+          if (w.__ends.at(-1) !== at) w.__ends.push(at);
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.goto(`http://localhost:${ah.port}/#${uid}?view=gui`);
+    if (shots) await page.locator('.queue-tray.waiting').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, `${name}-queue-room.png`) });
+    await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal((await windowOf(uid)).queued, 3, 'the same three, all along');
+    const ends = await page.evaluate(() => (window as unknown as { __ends: string[] }).__ends.map(Number));
+    // A pixel of rounding, as the page's last line settles; the queue itself is over a hundred.
+    assert.ok(ends.length && Math.max(...ends) - Math.min(...ends) <= 1, `${name}: the last message stays where it was: ${ends.join(', ')}`);
+    // Left and opened again, it's there before the host answers.
+    await page.unroute('**/queue?unsent=1');
+    await page.route('**/queue?unsent=1', () => {});
+    await page.evaluate(() => { location.hash = '#settings/appearance'; });
+    await page.locator('.queue-tray').waitFor({ state: 'detached' });
+    await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, uid);
+    await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor({ timeout: 8000 });
+    await ctx.close();
+  }
+  const { ctx, page } = await open(desktop, uid);
+  await page.route('**/queue?unsent=1', (route) => route.abort('internetdisconnected'));
+  await page.reload();
+  await page.locator('.queue-tray.waiting').getByRole('button', { name: /Couldn’t load the queue/ }).waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-queue-unread.png') });
+  await page.unroute('**/queue?unsent=1');
+  await page.getByRole('button', { name: /Couldn’t load the queue/ }).click();
+  await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor();
+  await ctx.close();
+});
+
 test('desktop: the time under the last answer stays as your next message goes in, and the message doesn’t move', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Stays');
   await say(uid, 'First');

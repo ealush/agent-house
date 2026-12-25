@@ -19,6 +19,7 @@ import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, 
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
 import { addOutgoing, flights, landed, removeOutgoing, sendAgain, unsent, updateOutgoing, useOutbox } from './outbox.ts';
+import { QueueRoom } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
@@ -42,6 +43,8 @@ import { reactionMessage, type Reaction } from './reactions.ts';
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
 /** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
+/** How long Stop has been there before a finger or a pointer can have been aiming at it. */
+const STOP_SETTLES_MS = 350;
 const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ default: m.QueueTray })));
 
 /** A file an attachment opens: on the first open. */
@@ -766,7 +769,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // What the box says while empty: who gets it, or that it waits its turn. One line at every size; the model is
   // in the options, the keys in the buttons' tooltips.
   const placeholder = isShell ? 'Type a command…' : chief ? `Message ${chiefName}` : queues ? 'Add to the queue' : `Message ${launch.preset?.name ?? 'the agent'}`;
-  const onStop = useCallback(() => void latest.current.stop(), []);
+  // Stop comes in where another button was: a press that soon was meant for that one, not for it.
+  const stopSince = useRef(0);
+  useLayoutEffect(() => {
+    if (showStop) stopSince.current = performance.now();
+  }, [showStop]);
+  const onStop = useCallback((e: { detail: number }) => {
+    if (e.detail > 0 && performance.now() - stopSince.current < STOP_SETTLES_MS) return;
+    void latest.current.stop();
+  }, []);
   // Read in this ah's own checkouts (server/review): what a session on a joined host has pushed is there too.
   const commits = useCommits(client, !chief && !isShell && w && works(REVIEW_THERE) && review ? w.uid : undefined, working);
   const openCommits = useCallback(() => window.dispatchEvent(new CustomEvent('ah:open-panel', { detail: { uid: target, panel: 'stack' } })), [target]);
@@ -846,14 +857,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   return (
     <>
     {w && !chief && (
-      <Suspense fallback={null}>
+      <Suspense fallback={!queueSlot && w.queued + w.unsent > 0 ? <QueueRoom queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
       <QueueTray
         key={target}
         ref={tray}
         slot={queueSlot}
         client={client}
         uid={target}
-        queued={w.queued + w.unsent}
+        queued={w.queued}
+        notSent={w.unsent}
         heldReason={w.queueHeld?.reason}
         heldSince={w.queueHeld?.since}
         canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
