@@ -115,9 +115,10 @@ export type QueueRuntime = {
 
 /**
  * A message typed in and not yet seen in the conversation: where to look for it, and since when.
- * `taken`: turns that were other messages of ah's.
+ * `taken`: turns that were other messages of ah's. `half`: typing it failed after some of it was in,
+ * so nobody knows whether it was sent: never typed again unasked (QueueManager.owe).
  */
-type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: number[] };
+type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: number[]; half?: boolean };
 /**
  * A session's deliveries being watched. `after`: those typed in behind the first, into the turn it
  * started or one that ran already (QueueManager.typeBehind), oldest first. `seen`: the
@@ -125,7 +126,7 @@ type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: nu
  */
 type Unconfirmed = Watched & { nudged?: boolean; after?: Watched[]; seen?: boolean; lookedAt?: number };
 
-const asWatched = (d: Watched): Watched => ({ item: d.item, mark: d.mark, at: d.at, ...(d.taken?.length ? { taken: d.taken } : {}) });
+const asWatched = (d: Watched): Watched => ({ item: d.item, mark: d.mark, at: d.at, ...(d.taken?.length ? { taken: d.taken } : {}), ...(d.half ? { half: true } : {}) });
 const isWatched = (d: Watched | undefined): d is Watched => typeof d?.item?.id === 'string' && typeof d.item.text === 'string' && !!d.mark;
 /** Those of a session's deliveries its conversation hasn't shown yet, oldest first. */
 const unseen = (d: Unconfirmed | undefined): Watched[] => (d ? [...(d.seen ? [] : [d]), ...(d.after ?? [])] : []);
@@ -329,7 +330,8 @@ export class QueueManager {
    * for another session or the host (server/envelope.ts) alike: one of theirs waits behind what you
    * queued before it, and what you queue after it waits behind it, so nothing waits for ever. A
    * newer event about a session takes the place of one about it still waiting: by the time it goes
-   * in, only the latest is news, and it keeps the turn the first one had.
+   * in, only the latest is news, and it keeps the turn the first one had, and the time it has
+   * waited: a worker that finishes every nine minutes is told of all the same.
    */
   enqueue(uid: string, item: QueueItem): number {
     const items = this.items(uid);
@@ -337,6 +339,7 @@ export class QueueManager {
     const stale = from?.kind === 'event' ? items.findIndex((q) => sameEvent(theirs(q), from)) : -1;
     if (stale >= 0) {
       devlog.event('queue', { action: 'superseded', uid, items: [items[stale].id], by: item.id });
+      item = { ...item, at: Math.min(item.at, ...items.filter((q) => sameEvent(theirs(q), from!)).map((q) => q.at)) };
       items[stale] = item;
       for (let i = items.length - 1; i > stale; i--) if (sameEvent(theirs(items[i]), from!)) items.splice(i, 1);
     } else items.push(item);
@@ -424,7 +427,16 @@ export class QueueManager {
     this.unconfirmed.set(uid, { ...first, ...(after.length ? { after } : {}) });
   }
 
-  /** `item` never reached the window, or not whole: not watched. */
+  /** Typing `item` failed after some of it was in: still watched, and shown as not confirmed if its conversation never has it. */
+  private half(uid: string, item: QueueItem): void {
+    const pending = this.unconfirmed.get(uid);
+    const one = pending && [pending, ...(pending.after ?? [])].find((u) => u.item.id === item.id);
+    if (!one) return;
+    one.half = true;
+    this.unconfirmed.set(uid, pending!);
+  }
+
+  /** `item` never reached the window: not watched. */
   private leave(uid: string, item: QueueItem): void {
     const pending = this.unconfirmed.get(uid);
     if (!pending) return;
@@ -501,9 +513,9 @@ export class QueueManager {
   }
 
   /** It may be in the conversation, in a turn that says more, or one ah can't read: shown as not confirmed, to send again by hand. */
-  private doubt(uid: string, { item, mark, taken }: NotSent): void {
+  private doubt(uid: string, { item, mark, taken }: NotSent, why = 'a turn holds it with more around it, or the conversation could not be read'): void {
     console.warn(`queue: can't tell whether ${uid}'s follow-up is in its conversation; shown as not confirmed`);
-    devlog.event('queue', { action: 'not-sent', uid, item: item.id, why: 'a turn holds it with more around it, or the conversation could not be read' });
+    devlog.event('queue', { action: 'not-sent', uid, item: item.id, why });
     this.showNotSent(uid, { item, mark, taken });
   }
 
@@ -518,7 +530,11 @@ export class QueueManager {
    * its own started another). Counted on the item itself: it goes with the session's queue,
    * and survives ah restarting.
    */
-  private owe(uid: string, { item: owed, mark, taken }: NotSent): QueueItem | null {
+  private owe(uid: string, { item: owed, mark, taken, half }: NotSent & { half?: boolean }): QueueItem | null {
+    if (half) {
+      this.doubt(uid, { item: owed, mark, taken }, 'typing it failed halfway, and its conversation never showed it');
+      return null;
+    }
     const again = owed.retyped ?? 0;
     if (again >= UNSEEN_RETRIES) {
       console.warn(`queue: ${uid}'s follow-up still isn't in its conversation after it was typed again; shown as not sent`);
@@ -757,8 +773,10 @@ export class QueueManager {
     return this.rt.withInput(w.uid, async () => {
       if (this.unconfirmed.get(w.uid) !== pending) return false;
       const box = await this.rt.inputBox(w.id).catch(() => null);
-      if (box === null || (box && !(gone.some((u) => boxHolds(box, u.item.text)) && (await this.rt.clearInput(w.id).catch(() => false))))) return false;
-      for (const u of [...gone].reverse()) this.owe(w.uid, u);
+      const inBox = box ? gone.find((u) => boxHolds(box, u.item.text)) : undefined;
+      if (box === null || (box && !(inBox && (await this.rt.clearInput(w.id).catch(() => false))))) return false;
+      // Taken out of the box, it was never sent: typed again even when typing it had failed halfway.
+      for (const u of [...gone].reverse()) this.owe(w.uid, u === inBox ? { ...u, half: false } : u);
       Object.assign(w, { queued: this.items(w.uid).length, unsent: this.unsent(w.uid).length });
       return true;
     });
@@ -939,7 +957,8 @@ export class QueueManager {
       if (next.launchChange) this.rt.applyLaunchChange(w.uid, next.launchChange);
       if (mark && (midTurn || theirs(next)) && this.rt.midTurn?.(w)) await this.typeBehind(w, midTurn);
     } catch (err) {
-      if (!typed) this.leave(w.uid, next);
+      if ((err as { typed?: boolean }).typed === false) this.leave(w.uid, next);
+      else if (!typed) this.half(w.uid, next);
       console.error(`queue delivery to ${w.id} failed:`, err);
       devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
       // Nothing reached the window: the follow-up is still owed, so it goes
@@ -980,7 +999,8 @@ export class QueueManager {
       try {
         await this.rt.paste(w.id, next.text, next.enter, w, next.id);
       } catch (err) {
-        this.leave(w.uid, next);
+        if ((err as { typed?: boolean }).typed === false) this.leave(w.uid, next);
+        else this.half(w.uid, next);
         console.error(`queue delivery to ${w.id} failed:`, err);
         devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
         if ((err as { typed?: boolean }).typed === false) return this.requeue(w.uid, next);

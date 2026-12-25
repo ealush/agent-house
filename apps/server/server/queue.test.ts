@@ -112,6 +112,12 @@ test('what another session or the host says keeps its place in the queue; a newe
   q.enqueue('u1', theirs('e4', { ...worker, event: 'waiting' }));
   assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b', 'e2', 'm1', 'c', 'e3', 'e4']);
   assert.match(q.items('u1')[2].text, /finished, second time/);
+  // And the time the first one has waited: finishing every nine minutes, it's told of all the same.
+  q.enqueue('u1', { ...theirs('w1', { ...worker, session: 'w4' }), at: 1000 });
+  q.enqueue('u1', { ...theirs('w2', { ...worker, session: 'w4' }), at: 1540 });
+  q.enqueue('u1', { ...theirs('w3', { ...worker, session: 'w4' }), at: 2080 });
+  assert.deepEqual(q.items('u1').slice(-1).map((i) => [i.id, i.at]), [['w3', 1000]]);
+  q.clear('u1', 'w3');
   // What ah says itself is about something of its own each time: two questions that expired are two.
   const expired = (run: string) => theirs(run, { kind: 'event', event: 'expired', session: 'u1', title: 'Agent House', by: 'ah', question: `${run}?`, run });
   q.enqueue('u1', expired('jr-1'));
@@ -123,6 +129,36 @@ test('what another session or the host says keeps its place in the queue; a newe
   assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b', 'e2', 'm1', 'c', 'e3', 'e4', 'd']);
   await q.deliverDue([win()]);
   assert.deepEqual(typed, ['say a'], 'first come, first in');
+});
+
+test('one whose typing failed halfway is watched: there, it’s done; never there, it’s not confirmed and never typed again', async () => {
+  for (const [first, id] of [[true, 'a'], [false, 'b']] as const) {
+    let there = false;
+    const typed: string[] = [];
+    const chief = { kind: 'message', session: 'c', title: 'Chief', role: 'chief' } as const;
+    const { q, win, restart } = await setup(
+      async (_id, text) => {
+        typed.push(text as string);
+        if (typed.length === (first ? 1 : 2)) throw new PasteError('Enter failed', true);
+      },
+      { midTurn: () => true, transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }), landed: each((text) => there || (!first && text.includes('say a'))) },
+    );
+    q.clear('u1');
+    for (const x of first ? ['a'] : ['a', 'b']) q.enqueue('u1', { id: x, text: wrapMessage(chief, `say ${x}`), enter: true, at: 0 });
+    await q.deliverDue([win()]);
+    assert.equal(typed.length, first ? 1 : 2);
+    assert.ok(q.watchedDelivery('u1')?.sought.some((s) => s.text.includes(`say ${id}`)), 'still watched');
+    // ah restarts, and looks for it as before.
+    const after = restart();
+    await after.confirmDeliveries([win()]);
+    await after.confirmDeliveries([win()]);
+    await after.deliverDue([win()]);
+    assert.deepEqual([after.items('u1').length, after.unsent('u1').map((i) => i.id), after.watching('u1'), typed.length], [0, [id], false, first ? 1 : 2]);
+    // Its conversation has it after all: nothing to say.
+    there = true;
+    await after.confirmDeliveries([win()]);
+    assert.deepEqual(after.unsent('u1'), []);
+  }
 });
 
 test('the next delivery takes whatever was moved to the front', async () => {
