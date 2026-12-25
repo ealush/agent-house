@@ -11,6 +11,7 @@ import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
 import { unwrapMessage, type MessageFrom } from './envelope.ts';
+import { Removed } from './removed.ts';
 
 export type LaunchChange = { model?: string; effort?: string };
 
@@ -279,6 +280,8 @@ export class QueueManager {
   private unconfirmed: Deliveries;
   /** In hand: out of the queue and being typed in, or typed in and being settled (`recover`). */
   private typing = new Map<string, QueueItem>();
+  /** Taken out by you, each with the ids it stood behind, for an Undo (`uid/id`). */
+  private removed = new Removed<{ item: QueueItem; before: string[] }>();
   /**
    * Per session: what the agent never took, and ah couldn't take back to type again. Kept in
    * the session's record too (`ah.unsent`), so ah restarting still shows it as not sent.
@@ -414,7 +417,29 @@ export class QueueManager {
     const removed = itemId ? before.filter((q) => q.id === itemId) : before;
     this.store(uid, rest);
     if (removed.length) devlog.event('queue', { action: 'removed', uid, items: removed.map((q) => q.id) });
+    if (itemId && removed.length) {
+      const at = before.findIndex((q) => q.id === itemId);
+      this.removed.keep(`${uid}/${itemId}`, { item: removed[0], before: before.slice(0, at).map((q) => q.id) });
+    }
     return removed;
+  }
+
+  /**
+   * Undo for one clear() took out: back behind those it stood behind, as many as still wait, so
+   * what was queued since stays after it. Null when it's no longer kept, and when it's in the queue,
+   * on its way or delivered by now (its sender asked again): never the same message twice.
+   */
+  restore(uid: string, itemId: string): QueueItem | null {
+    const key = `${uid}/${itemId}`;
+    const kept = this.removed.peek(key);
+    if (!kept) return null;
+    this.removed.drop(key);
+    const items = this.items(uid);
+    if (items.some((q) => q.id === itemId) || this.typing.get(uid)?.id === itemId || this.unconfirmed.get(uid)?.item.id === itemId || this.wasDelivered(uid, itemId)) return null;
+    items.splice(items.findLastIndex((q) => kept.before.includes(q.id)) + 1, 0, kept.item);
+    this.store(uid, items);
+    devlog.event('queue', { action: 'restored', uid, item: itemId, position: items.indexOf(kept.item) + 1 });
+    return kept.item;
   }
 
   /** Before typing `item`: where to look for it afterwards (only what can be confirmed). */

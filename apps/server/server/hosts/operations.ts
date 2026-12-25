@@ -54,6 +54,7 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'queue', method: 'GET', path: /^queue$/, action: null, audit: null },
   { name: 'queue.clear', method: 'DELETE', path: /^queue(?:\/([\w-]{1,40}))?$/, action: 'queue', audit: 'queue.remove', at: ([id]) => (id ? `queue/${id}` : 'queue') },
   { name: 'queue.move', method: 'POST', path: /^queue\/([\w-]{1,40})\/move$/, action: 'queue', audit: 'queue.move', at: ([id]) => `queue/${id}/move` },
+  { name: 'queue.restore', method: 'POST', path: /^queue\/([\w-]{1,40})\/restore$/, action: 'queue', audit: 'queue.restore', at: ([id]) => `queue/${id}/restore`, needs: { feature: 'undoDelete', version: 2, what: 'putting a queued message back' } },
   { name: 'queue.send-now', method: 'POST', path: /^queue\/([\w-]{1,40})\/send-now$/, action: 'queue', audit: 'session.send-now', at: ([id]) => `queue/${id}/send-now` },
   { name: 'commands', method: 'GET', path: /^commands$/, action: null, audit: null },
   { name: 'files', method: 'GET', path: /^files$/, action: null, audit: null },

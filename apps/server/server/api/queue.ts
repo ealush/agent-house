@@ -17,9 +17,15 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
     route('GET', /^\/api\/sessions\/([\w-]{1,40})\/queue$/, ({ res, m, url }) => send(res, 200, core.queue(m[1], url.searchParams.get('unsent') === '1'))),
     route('DELETE', /^\/api\/sessions\/([\w-]{1,40})\/queue(?:\/([\w-]{1,40}))?$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'queue');
-      await core.clearQueue(m[1], m[2]);
+      const removed = await core.clearQueue(m[1], m[2]);
       audit(req, m[2] ? 'queue.remove' : 'queue.clear', { uid: m[1], ...(m[2] ? { item: m[2] } : {}) });
-      return send(res, 200, { ok: true });
+      return send(res, 200, { ok: true, removed });
+    }),
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/restore$/, ({ req, res, m }) => {
+      core.assertControl(actorUid(req), m[1], 'queue');
+      const item = core.restoreQueued(m[1], m[2]);
+      audit(req, 'queue.restore', { uid: m[1], item: m[2] });
+      return send(res, 200, item);
     }),
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/move$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'queue');

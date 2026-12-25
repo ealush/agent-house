@@ -52,6 +52,60 @@ test('a follow-up whose paste typed nothing stays first in line', async () => {
   assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b']);
 });
 
+test('one taken out by hand comes back by Undo: the same message, behind those it stood behind', async () => {
+  const { q } = await setup(async () => {});
+  const order = () => q.items('u1').map((i) => i.id);
+  for (const id of ['c', 'd']) q.enqueue('u1', { id, text: `say ${id}`, enter: true, at: 0 });
+  const was = q.items('u1');
+  for (const id of ['a', 'b', 'c', 'd']) {
+    q.clear('u1', id);
+    assert.equal(q.restore('u1', id)?.id, id);
+    assert.deepEqual(q.items('u1'), was, `${id}, as it was`);
+  }
+  // Those before it went in meanwhile, and one came after it: it's still ahead of what it was ahead of.
+  q.clear('u1', 'c');
+  q.take('u1', 'a');
+  q.typed('u1');
+  q.enqueue('u1', { id: 'e', text: 'say e', enter: true, at: 1 });
+  q.restore('u1', 'c');
+  assert.deepEqual(order(), ['b', 'c', 'd', 'e']);
+  q.clear('u1', 'b');
+  q.restore('u1', 'b');
+  assert.deepEqual(order(), ['b', 'c', 'd', 'e']);
+  // The last one, the rest gone.
+  q.clear('u1', 'e');
+  q.clear('u1');
+  q.restore('u1', 'e');
+  assert.deepEqual(order(), ['e']);
+});
+
+test('a message taken out is not typed while it is out, and Undo never makes two of it', async () => {
+  const typed: string[] = [];
+  const { q, win, restart } = await setup(async (_w, text) => void typed.push(String(text)));
+  q.clear('u1', 'a');
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say b']);
+  assert.ok(q.restore('u1', 'a'));
+  assert.equal(q.restore('u1', 'a'), null, 'asked twice, once');
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['a']);
+  // Its sender asked again meanwhile, by the same id.
+  q.clear('u1', 'a');
+  q.enqueue('u1', { id: 'a', text: 'say a', enter: true, at: 2, named: true });
+  assert.equal(q.restore('u1', 'a'), null, 'it is in the queue');
+  q.clear('u1', 'a');
+  q.noteDelivered('u1', 'a');
+  assert.equal(q.restore('u1', 'a'), null, 'the agent has it');
+  // The agent took it before the delete: nothing was taken out, so there is nothing to undo.
+  q.enqueue('u1', { id: 'f', text: 'say f', enter: true, at: 3 });
+  q.take('u1', 'f');
+  assert.deepEqual(q.clear('u1', 'f'), []);
+  assert.equal(q.restore('u1', 'f'), null);
+  // A restart keeps the delete.
+  q.enqueue('u1', { id: 'g', text: 'say g', enter: true, at: 4 });
+  q.clear('u1', 'g');
+  assert.equal(restart().restore('u1', 'g'), null);
+});
+
 test('a message is on disk as being typed before a word of it is, and out of the queue in that same write', async () => {
   const disk: unknown[] = [];
   const made = setup(

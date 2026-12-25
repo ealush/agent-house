@@ -449,6 +449,14 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
     else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
   }, [index, rows.length, here]);
 
+  // A click gives the row, or the way back, the focus, and it goes with its level: the keys would
+  // fall to the page, where Escape shuts the whole palette and typing is lost. Back to where they started.
+  useEffect(() => {
+    const sheet = ref.current;
+    if (!drill || !sheet?.open || sheet.contains(document.activeElement)) return;
+    (matchMedia(PHONE).matches ? sheet : input.current)?.focus({ preventScroll: true });
+  }, [here, drill]);
+
   const enter = (node: PaletteNode, trail: PaletteNode[] = []) => {
     setDrill('in');
     setStack((st) => [...st, ...trail, node]);

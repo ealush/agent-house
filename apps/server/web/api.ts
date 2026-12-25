@@ -911,7 +911,10 @@ export function hostApi(base: string, machine = '') {
     /** The tree of what a session's agent spawned (`features.subagents`); a child's ref answers its whole tree. */
     subagents: (ref: string) => r<SubagentTree & { self: string | null }>('GET', `/api/sessions/${enc(ref)}/subagents`),
     interrupt: (uid: string) => r('POST', `/api/sessions/${enc(uid)}/interrupt`, {}),
-    clearQueue: (uid: string, itemId?: string) => r('DELETE', `/api/sessions/${enc(uid)}/queue${itemId ? `/${enc(itemId)}` : ''}`),
+    /** `removed`: how many still waited, from a host with `undoDelete` 2; 0 when it had left the queue. */
+    clearQueue: (uid: string, itemId?: string) => r<{ removed?: number }>('DELETE', `/api/sessions/${enc(uid)}/queue${itemId ? `/${enc(itemId)}` : ''}`),
+    /** Back in the queue where it stood, by the id it had (`features.undoDelete` 2). */
+    restoreQueued: (uid: string, itemId: string) => r<QueueItem>('POST', `/api/sessions/${enc(uid)}/queue/${enc(itemId)}/restore`),
     preview: (uid: string) => r<PreviewInfo>('GET', `/api/sessions/${enc(uid)}/preview`),
     startPreview: (uid: string, target: number) => r<{ preview: Preview }>('PUT', `/api/sessions/${enc(uid)}/preview`, { target }),
     stopPreview: (uid: string) => r('DELETE', `/api/sessions/${enc(uid)}/preview`),

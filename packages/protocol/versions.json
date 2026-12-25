@@ -54,7 +54,7 @@
     "trustList": 1,
     "trustOnce": 1,
     "turnClock": 1,
-    "undoDelete": 1,
+    "undoDelete": 2,
     "unsent": 2,
     "uploads": 2,
     "usage": 1,
