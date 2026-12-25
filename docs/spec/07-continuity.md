@@ -28,7 +28,8 @@ you open it, hide the mark, or use it on this device.
 
 Unsent composer text is kept per session on the host (debounced, owner-only,
 dropped after 14 days untouched). The box you are typing in always wins; the
-other side pulls on focus and says which device a draft came from. Each session
+other side pulls on focus and says which device a draft came from. The host says a draft is
+saved once it's on its disk, so one that dies right after still has it. Each session
 in the state carries its draft, plain and clipped (`draft`, `draftPreview`), and the
 app's lists show it under the title as "Draft: …" once you've stepped out of the
 conversation (not on the iPad sidebar's row for the session on screen), after what a

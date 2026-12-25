@@ -173,7 +173,9 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
     route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, async ({ req, res, m }) => {
       const body = await readJson(req, MESSAGE_BODY);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
-      return send(res, 200, { draft: drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts)) });
+      const draft = drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts));
+      if (!(await drafts.save())) throw new HttpError(500, "the draft couldn't be saved: the host's disk didn't take it");
+      return send(res, 200, { draft });
     }),
     route('GET', /^\/api\/prompts$/, ({ res }) => send(res, 200, core.recentPrompts())),
     route('DELETE', /^\/api\/prompts$/, ({ req, res }) => {
