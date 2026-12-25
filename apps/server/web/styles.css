@@ -11536,11 +11536,13 @@ a:active {
 
 /* A small control's target grows to --hit (44px on touch, tokens.css) around it, without
    taking the room: an invisible box centred on it takes the taps. */
-.hit {
+.hit,
+.title-pick {
   position: relative;
 }
 
-.hit::after {
+.hit::after,
+.title-pick::after {
   content: '';
   position: absolute;
   inset: min(0px, calc((100% - var(--hit)) / 2));

@@ -87,16 +87,20 @@ async function mash(page: Page, press: () => Promise<void>, focus: () => Promise
   let last = from;
   let longest = 0;
   for (let there = 0; there < 10; ) {
+    const began = Date.now();
     const up = await focus();
-    await press();
-    longest = Math.max(longest, Date.now() - last);
-    last = Date.now();
-    if (up && (await next())) there++;
+    // Asked while it presses, and the wait is what's left of `every`: a slow machine's round trips mustn't
+    // add up to a pause, after which a press is a new one and may answer.
+    const [is] = await Promise.all([up && next(), press().then(() => {
+      longest = Math.max(longest, Date.now() - last);
+      last = Date.now();
+    })]);
+    if (is) there++;
     if (Date.now() - from > 25_000) {
       if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, 'ask-keys-gone.png') });
       assert.fail('the next prompt never came up');
     }
-    await page.waitForTimeout(every);
+    await page.waitForTimeout(Math.max(0, every - (Date.now() - began)));
   }
   return `longest pause ${longest} ms`;
 }
@@ -154,11 +158,18 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
     await asks(1);
     await approve.waitFor({ timeout: 30_000 });
     await page.waitForTimeout(700);
+    // Over the terminal a card doesn't say which prompt it's for: its button is a new one each time.
+    await approve.evaluate((el: HTMLElement) => void (el.dataset.first = 'yes'));
+    // As its card goes, the Inbox hands the keyboard to the next row, and an Enter on its way would leave the page.
+    if (view === 'gui') await page.evaluate(() => addEventListener('click', (e) => (e.target as Element).closest('.session-entry-link') && (e.preventDefault(), e.stopPropagation()), true));
     await approve.focus();
     await page.keyboard.press('Enter');
-    // While it's gone the keyboard is nowhere: the Inbox hands it to the next row, which Enter would open.
+    // While it's gone the keyboard is nowhere.
     const focus = () => approve.evaluateAll((all) => (all.length ? (all[0] as HTMLElement).focus() : (document.activeElement as HTMLElement | null)?.blur(), all.length > 0));
-    const paced = await mash(page, () => page.keyboard.press('Enter'), focus, () => !ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes('build-1\n'), 150);
+    // The next prompt is up once the page shows it. The agent's screen has it sooner, on a busy machine by
+    // seconds, and until then every press is on the first one's card, which the host refuses.
+    const next = () => (view === 'gui' ? card.filter({ hasText: 'build-2' }).isVisible() : approve.evaluateAll((all) => all.some((el) => !(el as HTMLElement).dataset.first)));
+    const paced = await mash(page, () => page.keyboard.press('Enter'), focus, next, 150);
     await page.waitForTimeout(700);
     assert.equal(answers().length, 1, `only the first: ${answers().join(' ')} (${paced})`);
     // Read, then answered.

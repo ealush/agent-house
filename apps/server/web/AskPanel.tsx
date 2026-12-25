@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
@@ -7,6 +7,7 @@ import { landing, mayAnswer, useAskShown } from './askGuard.ts';
 import { Coded } from './Coded.tsx';
 import { uncoded } from './codeSpans.ts';
 import { haptic } from './haptic.ts';
+import { keyboardFirst } from './hardwareKeyboard.ts';
 import { Icon } from './icons.tsx';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
@@ -59,7 +60,23 @@ type Props = {
   head?: boolean;
   /** The card around it takes no press while it's new there (the Inbox's), so the panel needn't. */
   guarded?: boolean;
+  /** Whether the keyboard is in the panel, for what's left once the request is answered (`useKeyboardBack`). */
+  held?: { current: boolean };
 };
+
+/** On the page itself: what had the keyboard has gone, and nobody took it. */
+const adrift = () => !document.activeElement || document.activeElement === document.body;
+
+/** Once a request that had the keyboard is gone, the keyboard goes `back` to what you write in, not to the
+ *  page (no finger here, where that would raise the on-screen keyboard). */
+export function useKeyboardBack(held: { current: boolean }, asks: boolean, back: () => void) {
+  useLayoutEffect(() => {
+    if (asks || !held.current) return;
+    held.current = false;
+    if (adrift() && keyboardFirst()) back();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asks]);
+}
 
 export { cleanScreen, questionLine } from './screenText.ts';
 import { readAsk } from './askView.ts';
@@ -157,7 +174,7 @@ function Approves({ text, command }: { text: string; command: boolean }) {
   );
 }
 
-export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, client, onAnswer, onReply, onUseTerminal, compact, head = !compact, guarded }, ref) {
+export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, client, onAnswer, onReply, onUseTerminal, compact, head = !compact, guarded, held }, ref) {
   const ask = w.ask;
   const root = useRef<HTMLDivElement>(null);
   const keys = useRef<AskKeys['current']>(null);
@@ -174,6 +191,14 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);
   const may: May = (named = false) => mayAnswer(shown, came.current, named ? came.current : landed.current);
+  // An answer goes once it's sent, and the next question takes its place: the keyboard stays with the
+  // panel, on none of its choices, as when it first came.
+  const own = useRef(false);
+  const inside = held ?? own;
+  const hold = useCallback(() => {
+    if (inside.current && adrift()) root.current?.focus({ preventScroll: true });
+  }, [inside]);
+  useLayoutEffect(hold);
   if (!ask) return null;
   const options = ask.options ?? [];
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
@@ -194,8 +219,15 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       aria-describedby={asked}
       {...standing}
       onFocusCapture={(e) => {
+        inside.current = true;
         landed.current = landing();
         if (!e.currentTarget.contains(e.relatedTarget)) came.current = landed.current;
+      }}
+      onBlurCapture={({ target }) => {
+        // Left by you, not because the choice it was on went, or can't be pressed while the answer is on its way.
+        requestAnimationFrame(() => {
+          if (target.isConnected && !target.matches(':disabled') && !root.current?.contains(document.activeElement)) inside.current = false;
+        });
       }}
       onKeyDown={(e) => {
         const target = e.target as HTMLElement;
@@ -221,12 +253,13 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       {head && progress && <span className="ask-progress">{progress}</span>}
       {ask.kind === 'choice' && ask.questions?.length ? (
         // Its picks are for this request: another one, however alike, starts afresh.
-        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
+        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
       ) : dialog ? (
         <QuestionForm
           key={dialog.question}
           keys={keys}
           may={may}
+          onState={hold}
           labelId={id}
           questions={[{ question: dialog.question, multiSelect: dialog.multiSelect, options: dialog.options }]}
           initial={[dialog.options.flatMap((o, i) => (o.checked ? [i] : []))]}
@@ -402,10 +435,12 @@ function MoreWays({ onChat, onUseTerminal, text }: { onChat?: () => void; onUseT
   );
 }
 
-export function QuestionForm({ keys, may = () => true, labelId, questions, initial, progress, more, onSubmit, onChat, onUseTerminal }: {
+export function QuestionForm({ keys, may = () => true, onState, labelId, questions, initial, progress, more, onSubmit, onChat, onUseTerminal }: {
   /** The panel's keys, taken while it has the keyboard and no row does. */
   keys?: AskKeys;
   may?: May;
+  /** The answer is sent, or refused: the choices are gone, or there again. */
+  onState?: () => void;
   /** Ids for the questions' words (`<labelId>-q<n>`), which the panel is described by. */
   labelId?: string;
   questions: Question[];
@@ -430,6 +465,7 @@ export function QuestionForm({ keys, may = () => true, labelId, questions, initi
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   // Half answered: a pick of yours, or words.
   useUnsent(state !== 'sent' && drafts.some((d, i) => !!d.text.trim() || String(d.picked) !== String(initial?.[i] ?? [])));
+  useLayoutEffect(() => onState?.(), [state, onState]);
   const form = useRef<HTMLFormElement>(null);
   const instant = questions.length === 1 && !questions[0].multiSelect;
   // A lone question's pick is the answer, sent at once: buttons. Radios and boxes are for what you
