@@ -252,6 +252,37 @@ test('phone: a swipe goes to the next picture, the first and last give, and a fl
   await ctx.close();
 });
 
+test('desktop: a picture put away as it opens goes back from where it is', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, message, errors } = await open({ viewport: { width: 1280, height: 800 } }, { 'ah.pictures': 'grid' });
+  const tile = message.locator('.pic').first();
+  await tile.scrollIntoViewIfNeeded();
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+  await tile.click();
+  // A quarter of its way here; then its width in every frame around Escape.
+  const seen = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const pic = () => document.querySelector<HTMLElement>('.gallery-slide:not([inert]) img')!;
+    const part = () => Number(pic()?.getAnimations()[0]?.currentTime ?? 0);
+    while (part() < 25) await frame();
+    const widths = [pic().getBoundingClientRect().width];
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    for (let i = 0; i < 12; i++) {
+      await frame();
+      widths.push(pic().getBoundingClientRect().width);
+    }
+    return { widths, whole: pic().offsetWidth };
+  });
+  const said = `${seen.widths.map(Math.round).join(' ')} of ${seen.whole}`;
+  assert.ok(seen.widths[0] < seen.whole * 0.9, `still on its way: ${said}`);
+  assert.ok(Math.max(...seen.widths.slice(1)) <= seen.widths[0] + 1, `never bigger than it had got: ${said}`);
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
+  await gallery(page).waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: several pictures sit in a pile by default, and Settings → Appearance lays them out as a grid', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, message, errors } = await open({ viewport: { width: 1280, height: 800 } });
   const pile = message.locator('.pic-pile');

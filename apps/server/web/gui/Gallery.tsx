@@ -118,10 +118,17 @@ function Gallery({ pictures, start, tile, onClose }: { pictures: Shown[]; start:
     place(next);
   };
 
-  /** From where picture `i` sits in the page to where it is here (or back): its tile's box, cropped as the tile crops it. */
+  /**
+   * From where picture `i` sits in the page to where it is here, or back: its tile's box, cropped as
+   * the tile crops it. Back starts from where it's seen now, still on its way here or not.
+   */
   const fly = (i: number, back: boolean) => {
     const pic = img(i);
     const from = tile(i)?.getBoundingClientRect();
+    const { transform = 'none', clipPath = 'none' } = pic && back ? getComputedStyle(pic) : {};
+    const now = { transform, clipPath: clipPath === 'none' ? 'inset(0px round 0px)' : clipPath };
+    // Its place is measured without that motion.
+    if (back) pic?.getAnimations().forEach((a) => a.cancel());
     if (!pic || !from || calm() || !pic.complete || !pic.naturalWidth) return null;
     const to = pic.getBoundingClientRect();
     const onScreen = from.bottom > 0 && from.top < innerHeight && from.width > 0;
@@ -133,7 +140,7 @@ function Gallery({ pictures, start, tile, onClose }: { pictures: Shown[]; start:
     const dy = from.top + from.height / 2 - (to.top + to.height / 2);
     const small = { transform: `translate(${dx}px, ${dy}px) scale(${s})`, clipPath: `inset(${iy}px ${ix}px round ${8 / s}px)` };
     const big = { transform: 'none', clipPath: 'inset(0 0 round 0)' };
-    return pic.animate(back ? [big, small] : [small, big], { duration: back ? 260 : 320, easing: EASE, fill: back ? 'forwards' : 'none' });
+    return pic.animate(back ? [now, small] : [small, big], { duration: back ? 260 : 320, easing: EASE, fill: back ? 'forwards' : 'none' });
   };
 
   // Put away, focus goes back to the tile it's on now, as a native dialog's would to what opened it.
@@ -165,8 +172,9 @@ function Gallery({ pictures, start, tile, onClose }: { pictures: Shown[]; start:
     if (!d || calm()) return onClose();
     const pic = img(atRef.current);
     const fade = Number(getComputedStyle(d).getPropertyValue('--fade') || 1);
+    const { opacity = '1', transform = 'none' } = pic ? getComputedStyle(pic) : {};
     // Back into its tile from wherever the drag left it, the dark going with it.
-    const a = fly(atRef.current, true) ?? pic?.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.96)' }], { duration: 200, easing: EASE, fill: 'forwards' });
+    const a = fly(atRef.current, true) ?? pic?.animate([{ opacity, transform }, { opacity: 0, transform: 'scale(0.96)' }], { duration: 200, easing: EASE, fill: 'forwards' });
     d.animate([{ '--fade': fade } as Keyframe, { '--fade': 0 } as Keyframe], { duration: 240, easing: EASE, fill: 'forwards' });
     if (a) a.finished.then(onClose, onClose);
     else onClose();
