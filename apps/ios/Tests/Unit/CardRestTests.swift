@@ -115,10 +115,11 @@ private struct Page: View {
         endless.isRemovedOnCompletion = false
         for cell in list.visibleCells { cell.layer.add(endless, forKey: "endless") }
         shown.held = ["held", "one more"]
-        try await Task.sleep(for: .milliseconds(leaving ? 200 : 2200))
+        try await Task.sleep(for: .milliseconds(leaving ? 100 : 2200))
         if leaving {
             NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-            for cell in list.visibleCells { cell.layer.removeAllAnimations() }
+            // The headings too, which aren't among `visibleCells`: the cards go with whatever of the list still moves.
+            for view in list.subviews where view is UICollectionReusableView { view.layer.removeAllAnimations() }
             try await Task.sleep(for: .milliseconds(60))
         }
         let bad = try faults(window, leaving ? "back" : "later")
