@@ -113,7 +113,7 @@ test('Send to… goes to the session it opened on, and when that one ends waits 
 });
 
 for (const [where, key, option] of [
-  ['the switcher', 'Control+Shift+K', '[role=option]'],
+  ['the switcher', 'Control+Shift+K', '.switch-item'],
   ['the new pane’s list', 'Control+Shift+Backslash', '.pane-picker [role=option]'],
 ] as const) {
   test(`${where}: a session that moves takes your choice with it, and one that ends leaves none`, { skip, timeout: 90_000 }, async () => {
@@ -244,12 +244,16 @@ test('New session: an agent whose CLI goes while you write stays the one chosen,
   }
 });
 
-test('a list that comes up, or changes, under a pointer that hasn’t moved keeps its first choice; moved, the pointer picks', { skip, timeout: 90_000 }, async () => {
+const middle = async (row: ReturnType<Page['locator']>) => {
+  const b = (await row.boundingBox())!;
+  return [b.x + b.width / 2, b.y + b.height / 2] as const;
+};
+
+test('the switcher, opened under a pointer that hasn’t moved, keeps its first choice; moved, the pointer picks', { skip, timeout: 90_000 }, async () => {
   const page = await open();
-  const middle = async (row: ReturnType<Page['locator']>) => { const b = (await row.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
-  // Where the switcher's third row will be.
+  // Where the switcher's rows will be.
   await page.keyboard.press('Control+Shift+K');
-  const rows = page.locator('[role=option]');
+  const rows = page.locator('.switch-item');
   await rows.nth(3).waitFor();
   const at = await middle(rows.nth(2));
   const third = await middle(rows.nth(3));
@@ -262,14 +266,24 @@ test('a list that comes up, or changes, under a pointer that hasn’t moved keep
   assert.equal(await rows.nth(0).getAttribute('aria-selected'), 'true', 'the first, not the one it opened under');
   await page.mouse.move(...third);
   await until(async () => (await rows.nth(3).getAttribute('aria-selected')) === 'true', 3000, 'the pointer picks');
-  await page.keyboard.press('Escape');
-  // The branch picker, as you type: another row comes to be under the pointer.
+});
+
+test('the branch picker: a row that comes under a still pointer as you type isn’t picked; a pointer that moves picks', { skip, timeout: 90_000 }, async () => {
+  const page = await open();
   await page.getByRole('button', { name: /^Switch branch/ }).click();
   const branches = page.locator('.branch-picker .picker-row');
-  await until(async () => (await branches.count()) >= 5, 8000, 'the branches');
-  await page.mouse.move(...(await middle(branches.nth(1))));
-  await until(async () => /\bon\b/.test((await branches.nth(1).getAttribute('class'))!), 3000, 'the pointer picks');
-  await page.getByPlaceholder('Search or create a branch…').fill('orbit');
+  const on = page.locator('.branch-picker .picker-row.on');
+  const one = branches.filter({ hasText: 'atlas-one' });
+  await one.waitFor();
+  // Sessions that ended left their branches: the list may be longer than it shows.
+  await one.scrollIntoViewIfNeeded();
+  const spot = await middle(one);
+  const under = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.picker-row')?.textContent ?? '', spot);
+  assert.match(await under(), /atlas-one/, 'the pointer is over it');
+  await page.mouse.move(...spot);
+  await until(async () => (await on.textContent())?.includes('atlas-one'), 3000, 'the pointer picks');
+  await page.getByPlaceholder('Search or create a branch…').fill('o');
+  await until(async () => !(await under()).includes('atlas-one'), 3000, 'another row under it');
   await page.waitForTimeout(600);
-  assert.match((await branches.nth(0).getAttribute('class'))!, /\bon\b/, 'the first that matches');
+  assert.equal(await on.textContent(), await branches.first().textContent(), 'the first that matches');
 });
