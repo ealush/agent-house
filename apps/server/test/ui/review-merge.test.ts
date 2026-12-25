@@ -192,6 +192,7 @@ for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', 
     await dialog.getByRole('radio', { name: 'Just #2' }).click();
     // A merge begins by marking its layers reviewed, then waits for GitHub: here until it's let go. Nothing lands.
     let letGo!: () => void;
+    let letRead = () => {};
     const held = new Promise<void>((done) => (letGo = done));
     await page.route(`**${api}/merge`, async (r) => {
       await held;
@@ -211,12 +212,38 @@ for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', 
       assert.deepEqual(await shown(), confirmed);
       assert.equal(await optIn.isChecked(), true);
       if (shots) await page.screenshot({ path: join(shots, `${name}-dialog-merging.png`) });
-      // Refused: now it's the stack as it is, which can be asked for again.
+      // Refused: now it's the stack as it is, which can be asked for again. That stack is slow to come: until
+      // it's here the merge isn't answered, and then what stopped it and its list are there at once.
+      let asked!: () => void;
+      const reading = new Promise<void>((done) => (asked = done));
+      const slow = new Promise<void>((done) => (letRead = done));
+      await page.route(`**${api}`, async (r) => {
+        asked();
+        await slow;
+        await r.continue();
+      });
+      await dialog.evaluate((el) => {
+        const seen: { button: string; row: string }[] = ((window as unknown as { seen: unknown }).seen = []);
+        new MutationObserver(() => {
+          if (!el.querySelector('[role=alert]')) return;
+          seen.push({ button: el.querySelector('[type=submit]')!.textContent!, row: [...el.querySelectorAll('.land-row')].find((r) => r.textContent!.includes('#2'))!.textContent! });
+        }).observe(el, { subtree: true, childList: true, characterData: true });
+      });
       letGo();
+      await reading;
+      await page.waitForTimeout(300);
+      assert.deepEqual([await dialog.getByRole('alert').count(), await dialog.getByRole('button', { name: 'Merging…' }).count()], [0, 1], 'not said before its list is here');
+      letRead();
       await dialog.getByRole('alert').filter({ hasText: 'Nothing merged: it stopped at #2' }).waitFor();
-      assert.match(await dialog.locator('.land-row').filter({ hasText: '#2' }).innerText(), /Ready/);
+      const seen = await page.evaluate(() => (window as unknown as { seen: { button: string; row: string }[] }).seen);
+      assert.ok(seen.length > 0);
+      for (const at of seen) {
+        assert.match(at.button, /^Merge #2/);
+        assert.match(at.row, /Ready/);
+      }
     } finally {
       letGo();
+      letRead();
       await http(ah, 'POST', `${api}/layers/2/approve`, { body: { approved: false } });
     }
     assert.deepEqual(errors, []);

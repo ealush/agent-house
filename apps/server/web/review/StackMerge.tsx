@@ -132,10 +132,10 @@ export function StackMergeDialog({
     try {
       const out = await api.mergeStack(stack.id, { method, markReviewed: mark && plan.review.length > 0, upTo: plan.upTo.pr, heads: headsOf(plan.lands), plan: planOf(plan.lands) });
       if (out.stopped) {
-        setPartly({ merged: out.merged.map(name), at: name(out.stopped.pr), why: out.stopped.why, left: plan.lands.filter((l) => !out.merged.includes(l.pr)).map((l) => name(l.pr)) });
         onMerged(out);
-        // The list under it is what's left, which can be asked for again from here.
+        // What's left comes first, then what stopped it: both at once, and it can be asked for again from here.
         await onRefused().catch(() => {});
+        setPartly({ merged: out.merged.map(name), at: name(out.stopped.pr), why: out.stopped.why, left: plan.lands.filter((l) => !out.merged.includes(l.pr)).map((l) => name(l.pr)) });
         setRefused(null);
         setConfirmed(null);
         return;
