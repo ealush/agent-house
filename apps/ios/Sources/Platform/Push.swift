@@ -176,6 +176,21 @@ final class PushRegistrar {
     }
 }
 
+/// The alerts in Notification Center, read with this device's sign-ins where one came through the relay.
+enum SealedAlerts {
+    private static let secrets = OSAllocatedUnfairLock<(any SecretStore)?>(initialState: nil)
+
+    static func install(_ store: any SecretStore) { secrets.withLock { $0 = store } }
+
+    static func payload(_ userInfo: [AnyHashable: Any]) -> PushPayload? {
+        PushPayload(userInfo) { signIns }
+    }
+
+    static var signIns: [String: PushSignIn] {
+        secrets.withLock { $0 }.flatMap { try? PushSignIns(store: $0).all() } ?? [:]
+    }
+}
+
 let alertLog = Logger(subsystem: "dev.ealush.ah.native", category: "alerts")
 
 /// Keeps Notification Center honest while the app runs (`AlertRules`): "needs you" alerts for
@@ -197,7 +212,7 @@ enum AlertJanitor {
     static func resolve(_ link: DeepLink) async {
         let center = UNUserNotificationCenter.current()
         let ids = await center.deliveredNotifications().compactMap { note -> String? in
-            guard let payload = PushPayload(note.request.content.userInfo), payload.event == "waiting", payload.link == link else { return nil }
+            guard let payload = SealedAlerts.payload(note.request.content.userInfo), payload.event == "waiting", payload.link == link else { return nil }
             return note.request.identifier
         }
         alertLog.debug("resolved: \(ids.count, privacy: .public) alerts taken down")
@@ -218,7 +233,7 @@ enum AlertJanitor {
     static func told(since: Date, origin: String?, in app: AppModel) async -> Set<String> {
         var keys: Set<String> = []
         for note in await UNUserNotificationCenter.current().deliveredNotifications() where note.date >= since && !quiet.contains(note.request.identifier) {
-            guard let payload = PushPayload(note.request.content.userInfo), payload.event == "waiting" || payload.event == "done",
+            guard let payload = SealedAlerts.payload(note.request.content.userInfo), payload.event == "waiting" || payload.event == "done",
                   let found = session(payload.link, in: app), found.account.origin == origin else { continue }
             keys.insert(found.key)
         }
@@ -230,7 +245,7 @@ enum AlertJanitor {
         let center = UNUserNotificationCenter.current()
         var delivered: [AlertRules.Delivered] = []
         for note in await center.deliveredNotifications() {
-            guard let payload = PushPayload(note.request.content.userInfo) else { continue }
+            guard let payload = SealedAlerts.payload(note.request.content.userInfo) else { continue }
             let found = session(payload.link, in: app)
             delivered.append(.init(id: note.request.identifier, key: found?.key, event: payload.event, live: found?.account.hub.phase == .live))
         }

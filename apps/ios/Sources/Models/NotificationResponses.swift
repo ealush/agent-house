@@ -15,6 +15,8 @@ struct PushPayload: Equatable, Sendable {
     let waiting: Int?
     /// A reply that couldn't be sent from a notification, kept for the session's composer.
     let draft: String?
+    /// The account it came from, where that's known for certain: its box opened with that sign-in's secret.
+    let origin: String?
 
     init?(_ userInfo: [AnyHashable: Any]) {
         guard let ah = userInfo["ah"] as? [String: Any], let route = ah["route"] as? String else { return nil }
@@ -23,6 +25,18 @@ struct PushPayload: Equatable, Sendable {
         prompt = (ah["prompt"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
         waiting = (ah["waiting"] as? Int) ?? (ah["waiting"] as? NSNumber)?.intValue
         draft = ah["draft"] as? String
+        origin = ah["origin"] as? String
+    }
+
+    /// An alert as it stands in Notification Center. One whose words couldn't be put in as it came (the
+    /// phone hadn't been unlocked since it restarted) still opens its session: its box is read now, however old.
+    init?(_ userInfo: [AnyHashable: Any], signIns: () -> [String: PushSignIn]) {
+        guard SealedAlert.box(userInfo) != nil else {
+            self.init(userInfo)
+            return
+        }
+        guard let inside = SealedAlert(userInfo, as: .alert, signIns: signIns())?.userInfo else { return nil }
+        self.init(inside)
     }
 
     /// The `userInfo` of an alert the app posts itself, shaped like a host's.
@@ -71,13 +85,16 @@ enum NotificationResponses {
 
     /// The signed-in account that serves the alert's host. An alert without a host (an old
     /// one) belongs to the only signed-in account, or to none.
-    static func account(for link: DeepLink, in accounts: [NotifiedAccount]) -> NotifiedAccount? {
+    static func account(for payload: PushPayload, in accounts: [NotifiedAccount]) -> NotifiedAccount? {
+        // Whatever host it names: one signed in to can't send you to another.
+        if let origin = payload.origin { return accounts.first { $0.origin == origin } }
+        let link = payload.link
         if let host = link.host { return accounts.first { $0.serves(host) } }
         return accounts.count == 1 ? accounts.first : nil
     }
 
     static func plan(_ payload: PushPayload, action: String, reply: String?, accounts: [NotifiedAccount]) -> NotificationPlan {
-        let account = account(for: payload.link, in: accounts)
+        let account = account(for: payload, in: accounts)
         switch action {
         case dismissAction:
             return .nothing
@@ -141,7 +158,9 @@ enum NotificationResponses {
 /// The host-side count of sessions waiting on you, per signed-in host, for the icon badge
 /// when the app is woken by a host's push and its own lists may be out of date.
 struct BadgeLedger: Equatable, Sendable {
-    private(set) var counts: [String: Int] = [:]
+    private(set) var counts: [String: Int]
+
+    init(_ counts: [String: Int] = [:]) { self.counts = counts }
 
     /// A live list (or a push) says `origin` has `count` sessions waiting.
     mutating func set(_ count: Int, for origin: String) { counts[origin] = max(0, count) }
