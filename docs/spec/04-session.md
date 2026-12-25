@@ -264,8 +264,8 @@ of two quick taps isn't a yes to the next command, nor to "Submit answers". The 
 question counts from your last press. A press on what has stood answers at once, and a key's or a screen
 reader's press isn't held back by this. Until then nothing in it shrinks or lights up under a pointer, so
 no press looks taken that wasn't. A sign-in stays the same request while the words around its link, code or
-choices move. The decisions on the Jobs page hold the same when one moves up. On the web a request drawn before its
-conversation has come stands at the end of the page from the start, so the messages don't push it from under your finger.
+choices move. The decisions on the Jobs page hold the same when one moves up. On the web a request stands
+at the end, over the box, however short the conversation: it's often drawn before that has come, which then moves nothing.
 
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants

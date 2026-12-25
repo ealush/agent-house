@@ -1209,7 +1209,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
                 </button>
               </div>
             ) : (
-              empty && <div className={`gui-empty muted ${state.status === 'connecting' ? 'loading' : ''}`}>{state.status === 'connecting' ? (w.runsOn?.online === false ? `${w.runsOn.name} is unavailable. The conversation shows once it's back.` : 'Connecting…') : 'No messages yet.'}</div>
+              empty && <div className="gui-empty muted">{state.status === 'connecting' ? (w.runsOn?.online === false ? `${w.runsOn.name} is unavailable. The conversation shows once it's back.` : 'Connecting…') : 'No messages yet.'}</div>
             )}
 
             {shown.map((b, i) => (
