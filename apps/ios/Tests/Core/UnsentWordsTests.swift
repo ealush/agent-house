@@ -54,9 +54,28 @@ actor WordsHost {
     }
 
     func draft(_ session: String) -> String? { drafts[session]?.text }
+    /// As the state lists it (`DraftPreview.at`).
+    func listed(_ session: String) -> Double? { drafts[session]?.at }
+
+    /// Reads of a draft asked for so far, and whether their answers are held.
+    private(set) var reading = 0
+    private var slow = false
+    func holdReads(_ on: Bool) { slow = on }
+    /// Saves are on its disk, their answers held.
+    private var slowToAnswerSaves = false
+    func holdSaves(_ on: Bool) { slowToAnswerSaves = on }
+    /// Those held are lost; the next are answered.
+    private var cuts = 0
+    func cutReads() { (cuts, slow) = (cuts + 1, false) }
+
+    /// Asked for something while it was away.
+    private(set) var missed = 0
 
     func answer(_ request: URLRequest) async throws -> Data {
-        guard here else { throw URLError(.cannotConnectToHost) }
+        guard here else {
+            missed += 1
+            throw URLError(.cannotConnectToHost)
+        }
         let path = request.url!.path, parts = path.split(separator: "/").map(String.init)
         let session = parts.firstIndex(of: "sessions").flatMap { parts.indices.contains($0 + 1) ? parts[$0 + 1] : nil } ?? ""
         let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
@@ -65,7 +84,16 @@ actor WordsHost {
                 let text = body?["text"] as? String ?? ""
                 drafts[session] = text.isEmpty ? nil : (text, Date().timeIntervalSince1970 * 1000, body?["device"] as? String ?? "", body?["client"] as? String ?? "")
             }
-            guard let d = drafts[session] else { return Data(#"{"draft":null}"#.utf8) }
+            let d = drafts[session]
+            if request.httpMethod == "PUT" { while slowToAnswerSaves { try? await Task.sleep(for: .milliseconds(10)) } }
+            if request.httpMethod != "PUT" {
+                reading += 1
+                // Read, and its answer is long on the way.
+                let before = cuts
+                while slow, cuts == before { try? await Task.sleep(for: .milliseconds(10)) }
+                guard cuts == before else { throw URLError(.networkConnectionLost) }
+            }
+            guard let d else { return Data(#"{"draft":null}"#.utf8) }
             return try JSONSerialization.data(withJSONObject: ["draft": ["text": d.text, "at": d.at, "device": d.device, "client": d.client]])
         }
         if path.hasSuffix("/send") {
@@ -109,10 +137,18 @@ actor WordsHost {
     }
 }
 
+/// One start of the app to its end: from then on it asks for nothing more, whatever of it a test still holds.
+@MainActor
+private final class Life { var over = false }
+
 private struct ToWordsHost: HTTPTransport {
     let host: WordsHost
+    let life: Life
     private func ok(_ request: URLRequest) -> HTTPURLResponse { HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)! }
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { (try await host.answer(request), ok(request)) }
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        while await life.over { try await Task.sleep(for: .seconds(30)) }
+        return (try await host.answer(request), ok(request))
+    }
     func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
         let name = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "name" }?.value ?? "photo.png"
         return (try await host.upload(name), ok(request))
@@ -126,11 +162,14 @@ private struct ToWordsHost: HTTPTransport {
 final class WordsDevice {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("unsent-\(UUID().uuidString)")
     private(set) var app: AppModel!
+    private var life = Life()
 
     init() throws { try launch() }
 
     /// The app is started, the one before it ended where it was: nothing of it is asked to save or to stop.
     func launch() throws {
+        life.over = true
+        life = Life()
         let secrets = MemorySecretStore()
         app = AppModel(services: AppServices(
             database: try AppDatabase(directory: directory), vault: CredentialVault(store: secrets), keys: MemoryDeviceKeyStore(),
@@ -138,9 +177,9 @@ final class WordsDevice {
         ))
     }
 
-    func box(_ session: String, on host: WordsHost, uid: String? = nil, origin: String = "https://desk.example.ts.net") -> ComposerModel {
-        let api = APIClient(origin: URL(string: origin)!, transport: ToWordsHost(host: host), credentials: AccountCredentials(token: "t", onRejected: {}), device: app.services.device)
-        return ComposerModel(api: api, outbox: app.outbox, key: session, uid: uid ?? (session == "new" ? "" : session), isShell: false, draftDebounce: .milliseconds(20))
+    func box(_ session: String, on host: WordsHost, uid: String? = nil, origin: String = "https://desk.example.ts.net", debounce: Duration = .milliseconds(20)) -> ComposerModel {
+        let api = APIClient(origin: URL(string: origin)!, transport: ToWordsHost(host: host, life: life), credentials: AccountCredentials(token: "t", onRejected: {}), device: app.services.device)
+        return ComposerModel(api: api, outbox: app.outbox, key: session, uid: uid ?? (session == "new" ? "" : session), isShell: false, draftDebounce: debounce)
     }
 }
 
@@ -203,6 +242,142 @@ private func aMoment() async { try? await Task.sleep(for: .milliseconds(120)) }
     await again.settle()
     #expect(await host.typed.map(\.text) == ["Offline send: please run the import check first"])
     #expect(again.failedMessage == nil)
+}
+
+// A box writes over a draft only after it has read it once: another device's words were gone from the host, and with that
+// from everywhere, when something was typed here first.
+
+@MainActor
+@Test func wordsTypedWhileTheDraftIsReadDontWriteOverIt() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.write("From the iPad: ask about the index", in: "u1", device: "iPad")
+    await host.holdReads(true)
+    let box = device.box("u1", on: host, debounce: .milliseconds(400))
+    let opening = Task { await box.open() }
+    await eventually("it's being read") { await host.reading == 1 }
+    box.text = "Typed at once"
+    await host.holdReads(false)
+    await opening.value
+    #expect(box.text == "Typed at once", "nothing is swapped under what's typed")
+    #expect(box.aside.map(\.words) == ["From the iPad: ask about the index"])
+    #expect(box.aside.first?.device == "iPad")
+    await eventually("the host has these") { await host.draft("u1") == "Typed at once" }
+}
+
+@MainActor
+@Test func aDraftReadSlowlyIsntWrittenOverFirst() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.write("From the iPad: ask about the index", in: "u1", device: "iPad")
+    await host.holdReads(true)
+    let box = device.box("u1", on: host)
+    let opening = Task { await box.open() }
+    await eventually("it's being read") { await host.reading == 1 }
+    box.text = "Typed at once"
+    // Many times what a save waits.
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(await host.draft("u1") == "From the iPad: ask about the index")
+    box.text = "Typed at once, and on"
+    await host.holdReads(false)
+    await opening.value
+    await eventually("the host has these") { await host.draft("u1") == "Typed at once, and on" }
+    #expect(box.text == "Typed at once, and on")
+    #expect(box.aside.map(\.words) == ["From the iPad: ask about the index"], "once")
+}
+
+@MainActor
+@Test func aDraftThatCouldntBeReadIsntWrittenOver() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.write("From the iPad: ask about the index", in: "u1", device: "iPad")
+    await host.set(here: false)
+    let box = device.box("u1", on: host)
+    await box.open()
+    #expect(box.text == "")
+    await host.set(here: true)
+    box.text = "Typed once it's back"
+    await eventually("the host has these") { await host.draft("u1") == "Typed once it's back" }
+    #expect(box.aside.map(\.words) == ["From the iPad: ask about the index"])
+}
+
+// The box left open here, the app never away: another device's draft is only in the state.
+@MainActor
+@Test func aDraftTheStateTellsOfIsReadBeforeItsWrittenOver() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    var listed: Double?
+    box.drafts.listed = { listed }
+    await box.open()
+    box.text = "Here"
+    await eventually("the host has it") { await host.draft("u1") == "Here" }
+    listed = await host.listed("u1")
+    let read = await host.reading
+    box.text = "Here, and more"
+    await eventually("the host has it") { await host.draft("u1") == "Here, and more" }
+    #expect(await host.reading == read, "its own is no news")
+
+    await host.write("From the iPad: ask about the index", in: "u1", device: "iPad", at: .now + 1)
+    listed = await host.listed("u1")
+    box.text = "Here, and more still"
+    await eventually("the host has it") { await host.draft("u1") == "Here, and more still" }
+    #expect(box.aside.map(\.words) == ["From the iPad: ask about the index"])
+}
+
+// Back to the app while a read from before is still on its way, and lost.
+@MainActor
+@Test func aReadThatIsLostDoesntAnswerForTheNext() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.write("From the iPad: ask about the index", in: "u1", device: "iPad")
+    await host.holdReads(true)
+    let box = device.box("u1", on: host)
+    box.text = "Mine"
+    await eventually("its save reads first") { await host.reading == 1 }
+    let back = Task { await box.foreground() }
+    await aMoment()
+    await host.cutReads()
+    await back.value
+    #expect(box.aside.map(\.words) == ["From the iPad: ask about the index"])
+    #expect(box.text == "Mine")
+}
+
+// It lands on the host after the read was made and before its answer is here: that answer hasn't seen it.
+@MainActor
+@Test func aDraftThatLandsDuringTheReadIsStillNews() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.holdReads(true)
+    let box = device.box("u1", on: host)
+    var listed: Double?
+    box.drafts.listed = { listed }
+    let opening = Task { await box.open() }
+    await eventually("it's being read") { await host.reading == 1 }
+    await host.write("From the iPad: ask about the index", in: "u1", device: "iPad")
+    listed = await host.listed("u1")
+    await host.holdReads(false)
+    await opening.value
+    box.text = "Typed after"
+    await eventually("the host has these") { await host.draft("u1") == "Typed after" }
+    #expect(box.aside.map(\.words) == ["From the iPad: ask about the index"])
+}
+
+// The ✕ over the box, and its Undo: what was attached and isn't up yet comes back with it.
+@MainActor
+@Test func whatWasDeletedComesBackWhole() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.set(here: false)
+    let box = device.box("u1", on: host)
+    await box.attach(name: "photo.png", data: Data("a picture".utf8), image: true)
+    box.text = "See this"
+    box.submit(working: false)
+    await box.settle()
+    let message = try #require(box.failures.first)
+    let copy = try #require(message.files.first?.copy)
+    box.empty()
+    box.delete(message)
+    await device.app.outbox.unsent.written()
+    #expect(box.failures.isEmpty)
+    box.takeBack(message)
+    await device.app.outbox.unsent.written()
+    #expect(box.failures == [message])
+    let file = try #require(device.app.outbox.unsent.copy(copy))
+    #expect(try Data(contentsOf: file) == Data("a picture".utf8))
 }
 
 // Two sent while the host is away: the second's failure took the first one's place.
@@ -371,7 +546,7 @@ func aDraftWrittenElsewhereMeanwhileIsntLost(theirsIsNewer: Bool) async throws {
     await eventually("on the host") { await host.draft("u1") == "Before you deploy" }
     await host.set(here: false)
     box.text = "Before you deploy, keep the old index"
-    await aMoment()
+    await eventually("it was tried") { await host.missed > 0 }
     await host.write("Written on the iPad", in: "u1", device: "iPad", at: .now.addingTimeInterval(theirsIsNewer ? 60 : -60))
 
     try device.launch()
@@ -712,7 +887,7 @@ func nothingIsSwappedUnderTheCaret(saved: Bool) async throws {
     let box = device.box("u1", on: host)
     await host.set(here: saved)
     box.text = "Mine, half written"
-    try await Task.sleep(for: .milliseconds(300))
+    await eventually("it was tried") { saved ? box.drafts.has("Mine, half written") : await host.missed > 0 }
     await host.write("Newer, from the iPad", in: "u1", device: "iPad", at: .now.addingTimeInterval(5))
     await host.set(here: true)
     box.hasCaret = true
@@ -784,6 +959,27 @@ func aMessageThatWaitedForItsPhotoIsntAnAnswer(asks: Bool) async throws {
     await unsent.written()
     try device.launch()
     #expect(device.app.outbox.unsent.count(origin: origin) == 0)
+}
+
+// Emptied, or put back as it was, while a save is on its way: the box differs from what the host is getting, not from
+// what it had.
+@MainActor
+@Test(arguments: ["", "never"])
+func aBoxPutBackWhileItsSavedIsPutBackOnTheHost(to first: String) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    if !first.isEmpty {
+        box.text = first
+        await eventually("the host has it, and the box knows") { await host.draft("u1") == first && box.drafts.has(first) }
+    }
+    await host.holdSaves(true)
+    box.text = "never mind"
+    await eventually("the host has it") { await host.draft("u1") == "never mind" }
+    box.text = first
+    #expect(!box.drafts.has(first))
+    await host.holdSaves(false)
+    await eventually("and what was put back") { await (host.draft("u1") ?? "") == first && box.drafts.has(first) }
+    #expect(device.app.outbox.unsent.isEmpty)
 }
 
 // Emptied with the host there: it answers that there's no draft, which is no failure.

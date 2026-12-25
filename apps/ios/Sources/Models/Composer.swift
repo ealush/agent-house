@@ -259,9 +259,16 @@ final class DraftSync {
     private var pending: String?
     /// When it was typed.
     private var editedAt = Date().timeIntervalSince1970
-    /// The host wasn't there for a while (a save failed, the app was ended): another device may have written meanwhile, so
-    /// what it has is read before it's written over.
-    private var unsure = false
+    /// What the host has may be another device's: this box hasn't read it yet, or the host wasn't there for a while (a save
+    /// failed), or its state lists a newer one. It's read before it's written over.
+    private var unsure = true
+    /// When the newest draft read or saved here was saved there.
+    private var seen = 0.0
+    /// One such read at a time, and what it does with it.
+    private var meeting: Task<String?, Never>?
+    /// When the draft the host's state lists was saved there (`DraftPreview.at`): newer than any read or saved here, it's
+    /// another device's.
+    @ObservationIgnored var listed: @MainActor () -> Double? = { nil }
     /// What it has of the box changed (`synced`, `tried`): the box writes that down.
     @ObservationIgnored var changed: @MainActor () -> Void = {}
     /// Another device's draft gives way to this box's words, or (nil) this box's words to it: keep it, on disk when this returns.
@@ -291,21 +298,25 @@ final class DraftSync {
     func resume(_ text: String, parts: [DraftPart]?, synced: String, tried: String?, at: Double) {
         self.synced = synced
         self.tried = tried
-        guard text != synced else { return }
+        guard text != synced || tried != nil else { return }
         pending = text
         pendingParts = parts
         editedAt = at
-        unsure = true
     }
 
     /// The host has `text` as this box's draft.
-    func has(_ text: String) -> Bool { pending == nil && text == synced }
+    func has(_ text: String) -> Bool { pending == nil && tried == nil && text == synced }
 
     /// On open and on returning to the foreground. Returns the text to show, or nil to keep the box as is.
     func pull(current here: String) async -> String? {
         if pending != nil { return await meet(here: here) }
+        let asked = editedAt
         // A failed read changes nothing; no draft at all (sent or cleared elsewhere) is adopted as "".
         guard case .success(let draft) = await read() else { return nil }
+        // Typed in meanwhile, and maybe saved already: what was read isn't dropped, nor put under the caret.
+        if pending != nil { return await meet(here: nil) }
+        guard editedAt == asked else { return nil }
+        unsure = false
         if hasCaret, pending == nil, !here.isEmpty {
             guard let draft, draft.client != api.device.client, draft.text != here, draft.text != synced else { return nil }
             if !here.hasPrefix(draft.text) { await setAside(draft) }
@@ -318,13 +329,33 @@ final class DraftSync {
     }
 
     private func read() async -> Result<Draft?, any Error> {
-        do { return .success(try await api.draft(uid)) } catch { return .failure(error) }
+        // As the state is now: one that lands while this is on its way hasn't been read by it.
+        let known = listed() ?? 0
+        do {
+            let draft = try await api.draft(uid)
+            seen = max(seen, known, draft?.at ?? 0)
+            return .success(draft)
+        } catch { return .failure(error) }
     }
 
     /// Words here the host hasn't got, and maybe words there this box hasn't seen. Its own older draft just gives way.
     /// Another's: the newer of the two is in the box, and the other is set aside first. `here`: what's in a box being opened,
     /// which may be given the host's (returned then); nil while it's typed in.
     private func meet(here: String?) async -> String? {
+        while let meeting {
+            _ = await meeting.value
+            // It saw to these words too. Lost on its way, it says nothing of the host now.
+            if !unsure { return nil }
+        }
+        let task = Task {
+            defer { meeting = nil }
+            return await self.met(here: here)
+        }
+        meeting = task
+        return await task.value
+    }
+
+    private func met(here: String?) async -> String? {
         timer?.cancel()
         timer = nil
         _ = await saving?.value
@@ -351,7 +382,7 @@ final class DraftSync {
             await setAside(draft)
         }
         unsure = false
-        await save()
+        await put()
         return nil
     }
 
@@ -374,7 +405,7 @@ final class DraftSync {
     /// The text changed here: save shortly after typing stops. `parts`: the chips the text
     /// begins with.
     func edited(_ text: String, parts: [DraftPart]? = nil) {
-        if text == synced && pending == nil { return }
+        if has(text) { return }
         if text != synced { from = nil }
         pending = text
         pendingParts = parts
@@ -402,13 +433,20 @@ final class DraftSync {
         timer?.cancel()
         timer = nil
         await save()
+        // One already on its way counts too: the app may be stopped once this returns.
+        _ = await saving?.value
     }
 
     private func save() async {
+        if let listed = listed(), listed > seen { unsure = true }
         if unsure, pending != nil {
             _ = await meet(here: nil)
-            return
+            guard !unsure else { return }
         }
+        await put()
+    }
+
+    private func put() async {
         guard let text = pending else { return }
         let parts = sendsParts() ? pendingParts : nil
         pending = nil
@@ -418,7 +456,7 @@ final class DraftSync {
         let put = Task { [api, uid] in
             _ = await previous?.value
             // An empty one saved answers with no draft: that's no failure.
-            do { _ = try await api.saveDraft(uid, text: text, parts: parts) } catch { return false }
+            do { self.seen = max(self.seen, try await api.saveDraft(uid, text: text, parts: parts)?.at ?? 0) } catch { return false }
             return true
         }
         saving = put
@@ -1022,6 +1060,9 @@ final class ComposerModel {
     }
 
     func letGo(_ words: UnsentWords) { outbox.unsent.remove([words.id]) }
+    /// Deleted at a press, and its Undo.
+    func delete(_ words: UnsentWords) { outbox.unsent.discard(words) }
+    func takeBack(_ words: UnsentWords) { outbox.unsent.put(words) }
 
     /// A message that didn't go, back in the box to be changed; what's there is set aside for it. One that may have been
     /// sent stays over the box as well, saying so.
@@ -1060,9 +1101,6 @@ final class ComposerModel {
     /// down as it was, though the box shows it gone.
     func hold(_ on: Bool) {
         leaving = on
-    /// Deleted at a press, and its Undo.
-    func delete(_ words: UnsentWords) { outbox.unsent.discard(words) }
-    func takeBack(_ words: UnsentWords) { outbox.unsent.put(words) }
         if !on { keep() }
     }
 
