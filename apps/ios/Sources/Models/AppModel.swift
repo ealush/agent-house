@@ -256,6 +256,7 @@ struct AppServices: Sendable {
     var scenes: SceneRepository { SceneRepository(database: database) }
     var cache: SealedCache { SealedCache(database: database) }
     var pushSignIns: PushSignIns { PushSignIns(store: alertSecrets) }
+    var pushCounts: PushCounts { PushCounts(store: alertSecrets) }
 }
 
 /// The app's shared model: accounts, device preferences, shortcuts, the outbox, and the

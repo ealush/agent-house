@@ -176,6 +176,31 @@ final class PushRegistrar {
     }
 }
 
+/// The alerts in Notification Center, read with this device's sign-ins where one came through the relay.
+enum SealedAlerts {
+    private static let secrets = OSAllocatedUnfairLock<(any SecretStore)?>(initialState: nil)
+
+    static func install(_ store: any SecretStore) { secrets.withLock { $0 = store } }
+
+    static func payload(_ request: UNNotificationRequest) -> PushPayload? {
+        // By iOS's own word for how it came: everything written in it, its id too, is the sender's.
+        PushPayload(request.content.userInfo, pushed: request.trigger is UNPushNotificationTrigger) { signIns }
+    }
+
+    static var signIns: [String: PushSignIn] { (try? read()) ?? [:] }
+
+    /// This account's alerts come through the relay. Not to be told means yes: then nothing is answered unproven.
+    static func areSealed(_ origin: String) -> Bool {
+        guard let all = try? read() else { return true }
+        return all[origin]?.sealed != nil
+    }
+
+    private static func read() throws -> [String: PushSignIn] {
+        guard let store = secrets.withLock({ $0 }) else { return [:] }
+        return try PushSignIns(store: store).all()
+    }
+}
+
 let alertLog = Logger(subsystem: "dev.ealush.ah.native", category: "alerts")
 
 /// Keeps Notification Center honest while the app runs (`AlertRules`): "needs you" alerts for
@@ -197,7 +222,7 @@ enum AlertJanitor {
     static func resolve(_ link: DeepLink) async {
         let center = UNUserNotificationCenter.current()
         let ids = await center.deliveredNotifications().compactMap { note -> String? in
-            guard let payload = PushPayload(note.request.content.userInfo), payload.event == "waiting", payload.link == link else { return nil }
+            guard let payload = SealedAlerts.payload(note.request), payload.event == "waiting", payload.link == link else { return nil }
             return note.request.identifier
         }
         alertLog.debug("resolved: \(ids.count, privacy: .public) alerts taken down")
@@ -218,7 +243,7 @@ enum AlertJanitor {
     static func told(since: Date, origin: String?, in app: AppModel) async -> Set<String> {
         var keys: Set<String> = []
         for note in await UNUserNotificationCenter.current().deliveredNotifications() where note.date >= since && !quiet.contains(note.request.identifier) {
-            guard let payload = PushPayload(note.request.content.userInfo), payload.event == "waiting" || payload.event == "done",
+            guard let payload = SealedAlerts.payload(note.request), payload.event == "waiting" || payload.event == "done",
                   let found = session(payload.link, in: app), found.account.origin == origin else { continue }
             keys.insert(found.key)
         }
@@ -230,7 +255,7 @@ enum AlertJanitor {
         let center = UNUserNotificationCenter.current()
         var delivered: [AlertRules.Delivered] = []
         for note in await center.deliveredNotifications() {
-            guard let payload = PushPayload(note.request.content.userInfo) else { continue }
+            guard let payload = SealedAlerts.payload(note.request) else { continue }
             let found = session(payload.link, in: app)
             delivered.append(.init(id: note.request.identifier, key: found?.key, event: payload.event, live: found?.account.hub.phase == .live))
         }

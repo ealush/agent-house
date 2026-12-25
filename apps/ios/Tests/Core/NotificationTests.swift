@@ -28,9 +28,10 @@ private func payload(_ ah: [String: Any]) -> PushPayload? { PushPayload(["ah": a
     #expect(payload(["v": 1, "route": "u1", "prompt": String(repeating: "x", count: 65)])?.prompt == nil, "a prompt id is short")
     #expect(payload(["v": 1, "route": "u1", "waiting": NSNumber(value: 3)])?.waiting == 3)
     #expect(PushPayload(["aps": ["badge": 1]]) == nil, "not one of ours")
-    let own = try #require(PushPayload(PushPayload.userInfo(host: "box", route: "u1", event: "failed", draft: "run it again")))
+    let own = try #require(PushPayload(PushPayload.userInfo(host: "box", route: "u1", event: "failed", draft: "run it again"), from: .app))
     #expect(own.draft == "run it again")
     #expect(own.link == .session(host: "box", uid: "u1"))
+    #expect(PushPayload(PushPayload.userInfo(host: "box", route: "u1", event: "failed", draft: "run it again"))?.draft == nil, "a push puts no words in your message box")
 }
 
 @Test func anAnswerGoesOnlyToTheHostTheAlertCameFrom() throws {

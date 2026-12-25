@@ -34,6 +34,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
                 allowLoopback: Self.allowLoopback,
                 alertSecrets: ephemeral ? MemorySecretStore() : KeychainSecretStore(service: "dev.ealush.ah.native.alerts"))
             app = AppModel(services: services)
+            SealedAlerts.install(services.alertSecrets)
+            // What alerts said while the app was closed, until each host's own list is in.
+            if !PushTicket.RelayKey.builtIn.isEmpty { badges = BadgeLedger(services.pushCounts.all()) }
             let model: AppModel = app
             DictationModel.wordsAsYouSpeak = { [weak model] in model?.preferences.wordsAsYouSpeak ?? true }
         } catch {
@@ -211,7 +214,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     /// While the app runs (`AlertRules`): nothing for the session you're looking at, Notification
     /// Center only while the app is in front (its own nudge says it), a banner otherwise.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        let payload = PushPayload(notification.request.content.userInfo)
+        let payload = SealedAlerts.payload(notification.request)
         let id = notification.request.identifier
         return await MainActor.run {
             // An alert can land already answered (here or elsewhere): look again once it's in.
@@ -253,7 +256,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     /// saying so): called at once, a suspended or just-launched app could be stopped before
     /// its request went out.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
-        let payload = PushPayload(response.notification.request.content.userInfo)
+        let payload = SealedAlerts.payload(response.notification.request)
         let action = response.actionIdentifier
         let reply = (response as? UNTextInputNotificationResponse)?.userText
         let id = NotificationClaims.id(response)
@@ -266,7 +269,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     private func respond(_ payload: PushPayload, action: String, reply: String?) async {
         guard let app else { return }
         let signedIn = app.accounts.filter { $0.status == .signedIn }
-        let plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) })
+        let plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, sealed: SealedAlerts.areSealed)
         let account = { (origin: String) in signedIn.first { $0.origin == origin } }
         // An answer from the Lock Screen outlives the moment iOS gives a background app.
         let task = UIApplication.shared.beginBackgroundTask(withName: "Answering from a notification")
@@ -279,6 +282,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             if let draft = payload.draft, let key = origin.flatMap(account).flatMap({ link.sessionKey(localHost: $0.hostname) }) {
                 SceneDelegate.draft(draft, into: key)
             }
+        case .openInstead(let link, let origin):
+            // An action doesn't bring the app to the front: a note says why, and opens it.
+            if UIApplication.shared.applicationState == .active { SceneDelegate.open(link, origin: origin) }
+            if let note = NotificationResponses.failure(plan, error: nil, hostname: account(origin)?.hostname) { NotificationNotes.post(note, about: payload, draft: reply) }
         case .notSignedIn:
             if let note = NotificationResponses.failure(plan, error: nil, hostname: nil) { NotificationNotes.post(note, about: payload, draft: reply) }
         case .answer(let origin, let key, let approve, let prompt):
@@ -313,18 +320,22 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         }
     }
 
-    /// A host's quiet push (`event: resolved`): a session that alerted "needs you" no longer
-    /// waits (answered on another device, moved on, ended). Its alert comes down, and the
-    /// badge is counted again with the host's own number.
+    /// A host's quiet push (`QuietPush`): a session that alerted "needs you" no longer waits
+    /// (answered on another device, moved on, ended). Its alert comes down, and the badge is
+    /// counted again with the host's own number. Through the relay it may be the number alone.
     /// (The completion-handler form, called on the main thread, as for responses above.)
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        guard let app, let payload = PushPayload(userInfo) else { return completionHandler(.noData) }
+        guard let app else { return completionHandler(.noData) }
         let signedIn = app.accounts.filter { $0.status == .signedIn }
-        let found = NotificationResponses.account(for: payload.link, in: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) })
-        if let found, let waiting = payload.waiting { badges.set(waiting, for: found.origin) }
-        guard payload.event == "resolved" else { return completionHandler(.noData) }
+        let accounts = signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }
+        let sealed = SealedAlert.box(userInfo) != nil
+        guard let push = QuietPush(userInfo, signIns: SealedAlerts.signIns, accounts: accounts) else { return completionHandler(.noData) }
+        // What alerts have said since, with the app closed.
+        if sealed { for (origin, count) in app.services.pushCounts.all() { badges.set(count, for: origin) } }
+        if let origin = push.origin, let waiting = push.waiting { badges.set(waiting, for: origin) }
+        guard sealed || push.resolved != nil else { return completionHandler(.noData) }
         Task { @MainActor in
-            await AlertJanitor.resolve(payload.link)
+            if let link = push.resolved { await AlertJanitor.resolve(link) }
             self.updateBadge()
             completionHandler(.newData)
         }
@@ -342,6 +353,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         badges.keep(Set(signedIn.map(\.origin)))
         for account in signedIn where account.hub.phase == .live { badges.set(account.hub.inbox(narrow: false).badge, for: account.origin) }
         PushRegistrar.shared.updateBadge(badges.total)
+        // For the alerts that come while the app is closed, each from a host that knows only its own.
+        if !PushTicket.RelayKey.builtIn.isEmpty { try? app.services.pushCounts.save(badges.counts) }
     }
 
     /// The icon badge follows sessions waiting on you across hosts, live.
