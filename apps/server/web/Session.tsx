@@ -23,7 +23,7 @@ import { defaultView, surfaceFor, VIEW_LABEL, viewsFor, type SurfaceHandle, type
 import { ComposerBar, type ComposerHandle } from './Composer.tsx';
 import { MobileOverlay } from './MobileOverlay.tsx';
 import { useFileDrop } from './useFileDrop.ts';
-import { BranchPicker, BranchSheet, ChangesPanel, usePull } from './Git.tsx';
+import { BranchPicker, BranchSheet, ChangesPanel, usePull } from './Branch.tsx';
 import { PullAnchor } from './PullAnchor.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
@@ -883,7 +883,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     ) : p === 'preview' ? (
       <PreviewPanel client={client} uid={w.uid} />
     ) : p === 'diff' ? (
-      <ChangesPanel client={client} uid={w.uid} onComment={w.agent ? comment : undefined} />
+      <Suspense fallback={<div className="panel-body"><p className="panel-msg">Loading changes…</p></div>}>
+        <ChangesPanel client={client} uid={w.uid} onComment={w.agent ? comment : undefined} />
+      </Suspense>
     ) : p === 'stack' ? (
       <Suspense fallback={<div className="panel-body" />}>
         <StackPanel uid={w.uid} />
@@ -1389,8 +1391,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         />
         </Suspense>
       )}
-      {branching && w.branch && <BranchSheet client={client} uid={w.uid} branch={w.branch} onSwitched={refresh} onClose={() => setBranching(false)} />}
       <Suspense fallback={null}>
+      {branching && w.branch && <BranchSheet client={client} uid={w.uid} branch={w.branch} onSwitched={refresh} onClose={() => setBranching(false)} />}
       {forking && (
         <ForkDialog client={client} target={{ ref: w.uid, host: w.host, runsOn: w.runsOn, harness: w.agent, title: w.title }} onClose={() => setForking(false)} onForked={forked} />
       )}

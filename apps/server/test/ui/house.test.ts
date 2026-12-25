@@ -1253,6 +1253,9 @@ test('a session elsewhere, below what its ah can do: no subagents, no terminal i
   const now = await seen(5);
   await now.locator('.subagents-pill').first().waitFor();
   assert.ok((await rowMenu(now)).some((t) => t.startsWith('Terminal')));
+  // The pill opens their dialog (its code isn't in the page's first load).
+  await now.locator('.subagents-pill').first().click();
+  await now.getByRole('dialog', { name: 'Subagents' }).waitFor();
   await now.context().close();
 });
 

@@ -9,7 +9,7 @@ what people come for: *This device* (Appearance, Notifications, Shortcuts), then
 (Agents, Subscriptions, Voice, Environment, Spaces, Hosts, Security, Search, System). Bare
 `#settings` is the first section on a desktop, the list on a phone. Sections
 are addressable (`#settings/<section>`); things that take one click also run
-from the palette's Settings branch (`web/settingsMenu.ts`). What a section is for is said only
+from the palette's Settings branch (`web/settingsNodes.ts`). What a section is for is said only
 while it's empty; what isn't set up is a line, not a card saying there's none. A row's Edit,
 Remove and the like show under the pointer or the keyboard, and always on touch.
 

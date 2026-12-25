@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { keepListFocus, roveKey } from './rove.ts';
-import { registerProvider, type PaletteNode, type ProviderId } from './palette.ts';
+import { registerProvider, type PaletteNode, type ProviderId } from './paletteProviders.ts';
 import {
   chordParts,
   modLabel,

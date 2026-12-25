@@ -926,6 +926,50 @@ test('the header line shares its width: a long Space, project and branch are eac
   }
 });
 
+/** Presses it, and says whether `shows` is on the page in the first frame drawn after. */
+const inFirstFrame = (page: Page, press: string, shows: string) =>
+  page.evaluate(async ([press, shows]) => {
+    document.querySelector<HTMLElement>(press)!.click();
+    await new Promise((r) => requestAnimationFrame(r));
+    return !!document.querySelector(shows);
+  }, [press, shows]);
+
+test('desktop: the branch list, the changes and the worktrees are fetched while the page is idle: opening one asks for nothing and waits for nothing', { skip, timeout: 90_000 }, async () => {
+  const folder = `${ah.dir}/files/ahead`;
+  mkdirSync(folder, { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main', folder]);
+  execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'start']);
+  const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: folder, label: 'Fetched ahead', worktree: false } });
+  assert.equal(made.status, 201, made.body);
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 800 } }, made.json().uid);
+  const git = () => page.evaluate(() => performance.getEntriesByType('resource').find((r) => /\/assets\/Git-[^/]+\.js$/.test(r.name))?.name ?? '');
+  await until(async () => !!(await git()), 20_000, 'their code, with nothing opened');
+  await page.evaluate((url) => import(url), await git());
+  // From here on the page's files can't be had.
+  const asked: string[] = [];
+  await page.route('**/assets/**', (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  assert.ok(await inFirstFrame(page, '.session-meta button.pill[aria-label^="Switch branch"]', '.branch-search input'), 'the branch list is there in the first frame');
+  assert.ok(await page.locator('.branch-search input').evaluate((el) => el === document.activeElement), 'and typing goes to its search');
+  await page.locator('.branch-rows .branch-name', { hasText: 'main' }).waitFor();
+  await page.keyboard.press('Escape');
+  const command = async (words: string, name: string) => {
+    await page.keyboard.press('Control+Shift+P');
+    await page.keyboard.type(words);
+    await page.locator('.palette-tree').getByText(name, { exact: true }).first().waitFor({ timeout: 10_000 });
+    await page.keyboard.press('Enter');
+  };
+  await command('Diff', 'Diff');
+  await page.getByText('Working tree clean on main.').waitFor({ timeout: 10_000 });
+  await command('worktrees', 'Worktrees');
+  await page.locator('dialog.worktrees-dialog[open]').waitFor({ timeout: 10_000 });
+  assert.deepEqual(asked.filter((u) => u.endsWith('.js')), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: a table wider than the screen fades at the edge it can scroll to, and one that fits does not', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Wide tables');
   const { ctx, page, errors } = await open(phone, uid);

@@ -3,7 +3,8 @@ import { api, ApiError, deviceName, type DesktopStatus, type HooksStatus, type H
 import { asJsonl, clientLog, lastMinutes, type Window } from './clientLog.ts';
 import { copyText } from './selection.ts';
 import { askConfirm, showError } from './ask.tsx';
-import { clearUploads, rebuildServer, restartServer } from './settingsMenu.ts';
+import { restartServer } from './settingsMenu.ts';
+import { clearUploads, rebuildServer } from './settingsNodes.ts';
 import { age, look } from './agents.ts';
 import { SettingRow } from './SettingRow.tsx';
 import { RoomWait, useRoom } from './states.tsx';
