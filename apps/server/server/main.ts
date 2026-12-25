@@ -1706,6 +1706,7 @@ await portable.recover().then(
 );
 void migrations.recover().then((n) => n && console.log(`migrations: ${n} resumed`)).catch((err) => console.error('migration recovery failed:', err));
 void migrations.sweep().catch(() => {});
+setInterval(() => void migrations.sweep().catch(() => {}), 6 * 60 * 60_000).unref();
 // A move this ah was stopped right after: its copy here is still to be put away.
 void moves.settle(core.registry.hostId!).catch((err) => console.error('hosts: what moved off this one:', err));
 core.start();

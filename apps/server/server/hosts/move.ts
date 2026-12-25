@@ -307,7 +307,7 @@ export class Moves {
         const arriving = this.arriving(uid).filter((a) => a.hostId !== hostId);
         await this.d.place(uid, hostId, cwd, m, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId && l.hostId !== hostId), was], 'ah.moving': arriving.length ? arriving : undefined, 'ah.movedIn': m.id, 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
       } catch (err) {
-        if (bring) await plan.from.drop?.(uid).catch((err) => console.warn(`what was packed on ${plan.from.name} is still there:`, (err as Error).message));
+        if (bring) await this.drop(uid);
         if (sent) await this.takeBack(uid, { hostId, id: sent });
         const left = await unmade();
         const back = w ? await this.backWhereItWas(uid) : '';
@@ -361,6 +361,13 @@ export class Moves {
     return Array.isArray(at) ? (at as Arriving[]) : [];
   }
 
+  /** What was packed of its work, on the machine it runs on: a move of it didn't happen. An ah from before that has none. */
+  private async drop(uid: string): Promise<void> {
+    await Promise.resolve()
+      .then(() => this.d.end(this.d.record(uid)?.hostId ?? this.d.self()).drop?.(uid))
+      .catch((err) => console.warn(`${uid}: what was packed for its move may still be there:`, (err as Error).message));
+  }
+
   /** A copy that was on its way when its move ended: off that host now, or when it's back. */
   private async takeBack(uid: string, a: Arriving): Promise<void> {
     const gone = await Promise.resolve()
@@ -401,6 +408,8 @@ export class Moves {
   /** A host is back: the copies of what moved off it while it couldn't be told, and of moves there that never finished. */
   async settle(hostId: string): Promise<void> {
     for (const r of this.d.leaving()) {
+      // A move of it from there was cut off with this ah, before it was the other machine's: what was packed for it goes.
+      if (this.arriving(r.id).length && !this.active.has(r.id) && this.already(r.id, hostId)) await this.drop(r.id);
       if (!this.left(r.id).some((l) => l.hostId === hostId) && !this.arriving(r.id).some((a) => a.hostId === hostId)) continue;
       if (this.active.has(r.id)) this.later.set(r.id, (this.later.get(r.id) ?? new Set()).add(hostId));
       else await this.tidy(r.id, hostId);
