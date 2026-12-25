@@ -3806,6 +3806,30 @@ button.findings-label {
 .ctx-meta b {
   color: var(--text);
 }
+/* On a narrow page who started the stack has a line of its own, a long name cut with dots: as high
+   whoever it is, so its place is right before it's read. */
+.stack-about {
+  container-type: inline-size;
+}
+@container (max-width: 640px) {
+  .ctx-meta .started {
+    /* All the line but the initial, the gap and the dot's room, and a few px so rounding never parts them. */
+    flex: 1 1 calc(100% - 22rem / 14 - 8px - 12px - 4px);
+    min-width: 0;
+    display: flex;
+    gap: 0.3em;
+    white-space: nowrap;
+  }
+  .ctx-meta .started b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* Who started the stack, still being read. */
+.ctx-meta .unread,
+.ctx-meta .unread + .then::before {
+  visibility: hidden;
+}
 
 .ctx-meta .spacer {
   flex: 1;

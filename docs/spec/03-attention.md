@@ -75,7 +75,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   shown) and **New Space…** (SPC-6). The choice is checked, kept per
   device, and falls back to All Spaces when its Space is gone or removed. With one
   chosen, every list on the page is that project's: the cards of sessions
-  that need you (review and job cards stay), the sections, the Project/Host
+  that need you (review and job cards stay, and count: they're the host's, not a
+  project's, so they show whatever the page is narrowed to), the sections, the Project/Host
   blocks, and the search's Sessions, History and content hits. The title
   is its name in place of "Inbox" ("orbit-api." and the chevron, in the
   accent; a long name ends in an ellipsis), with "On mac" under it with several

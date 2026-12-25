@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { devices } from 'playwright-core';
+import { devices, type Locator } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { contrast } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
@@ -315,6 +315,56 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+for (const [on, device] of [['phone', devices['iPhone 15 Pro']], ['iPad', { ...devices['iPad Air'], viewport: { width: 820, height: 1180 } }], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const) {
+  test(`${on}: a stack's page stands still while who started it and what it's for are read, and has both at once when you come back`, { skip, timeout: 90_000 }, async () => {
+    const { ctx, page, errors } = await host.open(device, 'inbox');
+    page.setDefaultTimeout(15_000);
+    const answer: { who: () => void; plan: () => void } = { who: () => {}, plan: () => {} };
+    let asked = 0;
+    // A narrow page cuts a long name; beside the numbers there's room for a usual one.
+    const login = on === 'desktop' ? 'robin' : 'robin-of-the-northern-harbour-lights';
+    const holds = [new Promise<void>((r) => (answer.who = r)), new Promise<void>((r) => (answer.plan = r))];
+    // The second time, neither is answered.
+    await page.route('**/layers/1/context', async (route) => {
+      await holds[0];
+      await route.fulfill({ json: { ...CONTEXT, pr: 1, github: { ...CONTEXT.github, author: { login, avatar: null, bot: false } } } });
+    });
+    await page.route(`**/stacks/${host.stackId}/plan`, async (route) => {
+      if (asked++) return;
+      await holds[1];
+      await route.fulfill({ json: { path: null, text: 'Keeps the list for 30 s.\n\nAnd drops it when a team changes.' } });
+    });
+    const go = (hash: string) => page.evaluate((to) => void (location.hash = to), hash);
+    await go(`#review/${host.stackId}`);
+    const about = page.getByRole('region', { name: 'About this stack' });
+    const next = page.locator('section.up-next');
+    const details = page.locator('details.stack-details');
+    const top = async (l: Locator) => Math.round(await l.evaluate((el) => el.getBoundingClientRect().top));
+    await next.waitFor();
+    await page.waitForTimeout(600);
+    const was = await top(next);
+    answer.who();
+    await about.getByText(login).waitFor();
+    assert.equal(await top(next), was, 'what to do next stays put as the name comes');
+    const mid = (l: Locator) => l.evaluate((el) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2);
+    assert.ok(Math.abs((await mid(about.locator('.avatar'))) - (await mid(about.locator('.started')))) < 3, 'the initial and the name are on one line');
+    // What stands under the description comes with it, not before to be pushed down.
+    assert.equal(await details.count(), 0);
+    answer.plan();
+    await details.waitFor();
+    assert.ok((await top(details)) > (await about.getByText('And drops it').boundingBox())!.y);
+    assert.equal(await top(next), was);
+
+    await go(`#review/${host.stackId}/2`);
+    await about.waitFor({ state: 'detached' });
+    await page.goBack();
+    await about.waitFor();
+    assert.match((await about.textContent())!, /started it[\s\S]*Keeps the list for 30 s/, 'both there with the page');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
 
 test("phone: the dot between two of a stack's facts goes with the line's break, never left at its end or its start", { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}`);
