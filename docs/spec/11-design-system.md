@@ -65,7 +65,7 @@ ground, pink cursor) use the same values.
   place with the numbers, from the tab bar up to the key hints); a scrim is one under its panel.
   Parts of one component order themselves with plain numbers under 10.
 - **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
-  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44. `--control` (32 / 44) is a control's height,
+  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44, or as far as its neighbour, the room between them shared. `--control` (32 / 44) is a control's height,
   `--row` (36 / 60) a list row's: by the pointer, not the window's width.
 - **Case**: sentence case. No ALL CAPS and no underlined headings.
 
