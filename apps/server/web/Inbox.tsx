@@ -199,7 +199,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // Sessions cut off by a crash or restart (server/interruptions), on the host you opened: one card per incident
   // (with a project chosen, the incidents that cut off one of its sessions).
   const incidents = (state.interruptions?.incidents ?? []).filter((i) => !chosen || cutOff.some((h) => h.interrupted!.incident === i.id));
-  const recent = state.windows.length ? [] : state.history.filter((h) => !h.interrupted).slice(0, 3);
+  const recent = state.windows.length ? [] : state.history.filter((h) => !h.interrupted && !h.moving).slice(0, 3);
   const multiHost = state.hosts.length > 1;
   // Grouping by host says nothing with one host, so it is only offered with several.
   // A device that chose it then sees its sessions by project, the nearest grouping.

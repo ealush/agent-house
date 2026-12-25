@@ -533,7 +533,7 @@ export class Core {
 
   /** The state clients get: this machine's, and the sessions on this House's other hosts. */
   async published(): Promise<State> {
-    return this.everywhere(this.withHosts(await this.current()));
+    return this.onTheirWay(this.everywhere(this.withHosts(await this.current())));
   }
 
   /** The hosts as they are now, not as of the last pass. */
@@ -552,10 +552,16 @@ export class Core {
     return { ...state, windows: [...state.windows.filter((w) => !left.has(w.uid)), ...there.windows], history, interruptions };
   }
 
+  /** One between machines is in History while it runs on neither: it says where it's going, as of now and not of the last pass. */
+  private onTheirWay(state: State): State {
+    if (!state.history.some((h) => this.movingTo(h.ref))) return state;
+    return { ...state, history: state.history.map((h) => { const to = this.movingTo(h.ref); return to ? { ...h, moving: { to } } : h; }) };
+  }
+
   /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */
   republish(): void {
     if (!this.state) return;
-    this.stream.publish(this.everywhere(this.withHosts(this.state)));
+    this.stream.publish(this.onTheirWay(this.everywhere(this.withHosts(this.state))));
   }
 
   /** A running session on any host, as clients see it. */
@@ -733,7 +739,7 @@ export class Core {
         ...(executionHosts !== undefined ? { executionHosts } : {}),
       };
       this.state = state;
-      this.stream.publish(this.everywhere(state));
+      this.stream.publish(this.onTheirWay(this.everywhere(state)));
       for (const fn of this.afterTick) {
         try {
           void Promise.resolve(fn(state)).catch((err) => console.error('after-tick hook failed:', err));
@@ -2013,6 +2019,8 @@ export class Core {
 
   /** Being moved to another host (server/hosts/move.ts): until that's done it's on neither. */
   moving: (uid: string) => boolean = () => false;
+  /** Where one that's on its way is going, by name; null for any other. */
+  movingTo: (uid: string) => string | null = () => null;
 
   /** Whether a request that says it's from a session here proves it: a session ah started, with its own secret. */
   proves(actor: string, token: string | null): boolean {

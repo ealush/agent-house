@@ -26,6 +26,29 @@ function follow(house: House, uid: string) {
   return at;
 }
 
+/** Every way a page has seen this session since: up, ended, or on its way and where to, by the state it's sent. */
+function seen(house: House, uid: string) {
+  const all: string[] = [];
+  let [text, windows, history] = ['', [] as any[], [] as any[]];
+  const req = get({ host: '127.0.0.1', port: house.hub.port, path: '/api/events', headers: { host: `localhost:${house.hub.port}` } }, (res) => {
+    res.setEncoding('utf8').on('error', () => {}).on('data', (chunk) => {
+      const parts = (text += chunk).split('\n\n');
+      text = parts.pop()!;
+      for (const part of parts) {
+        const data = part.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('');
+        if (!data) continue;
+        const s = JSON.parse(data);
+        if (s.windows) windows = s.windows;
+        if (s.history) history = s.history;
+        const row = history.find((h) => h.ref === uid);
+        const now = windows.some((w) => w.uid === uid) ? 'up' : row ? (row.moving ? `to ${row.moving.to}` : row.kind) : 'nowhere';
+        if (all.at(-1) !== now) all.push(now);
+      }
+    });
+  }).on('error', () => {});
+  return { all, close: () => req.destroy() };
+}
+
 async function begin(house: House, body: Record<string, unknown> = {}) {
   const r = await http(house.hub, 'POST', '/api/windows', { body: { preset: 'claude', worktree: false, cwd: house.project, ...body } });
   assert.equal(r.status, 201, r.body);
@@ -173,6 +196,48 @@ test('an ended session moves and stays ended; one that’s working, and one its 
     const resumed = await http(hub, 'POST', `/api/sessions/${s.uid}/resume`);
     assert.equal(resumed.status, 201, resumed.body);
     await until(async () => (await feedOf(house, s.uid)).includes('blue one') && (await windowOf(hub, s.uid))?.host?.id === farId, 20_000, 'runs there');
+  } finally {
+    await house.close();
+  }
+});
+
+test('a session on its way says where to on every page, and never that it ended; there, or after a move that failed, it says neither', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'On the road');
+    const page = seen(house, s.uid);
+    await until(() => page.all.at(-1) === 'up', 10_000, 'a page shows it');
+    const to = { hostId: farId, cwd: house.farProject, acceptWarnings: true };
+
+    // Half way it can't be written there, and it's started again here.
+    const store = join(far.dir, 'claude', 'projects');
+    mkdirSync(store, { recursive: true });
+    chmodSync(store, 0o500);
+    const lost = await move(house, s.uid, to);
+    chmodSync(store, 0o700);
+    assert.ok(lost.status >= 400, lost.body);
+    await until(() => page.all.length >= 3 && page.all.at(-1) === 'up', 20_000, 'back here');
+    assert.deepEqual(page.all, ['up', 'to far', 'up'], 'a move that failed');
+
+    page.all.splice(0, 2);
+    // Just started again, it may still be settling.
+    const settled = (hostId: string) => until(async () => { const r = await move(house, s.uid, { ...to, hostId, cwd: hostId === farId ? to.cwd : null }); return r.json().code !== 'session_busy' && r; }, 20_000, 'at rest');
+    const went = await settled(farId);
+    assert.equal(went.status, 200, went.body);
+    await until(() => page.all.length >= 3 && page.all.at(-1) === 'up', 20_000, 'up there');
+    assert.deepEqual(page.all, ['up', 'to far', 'up'], 'a move that went');
+
+    // One that had ended says it too, and has ended again once it's there.
+    await http(hub, 'POST', `/api/sessions/${s.uid}/terminate`);
+    await until(() => page.all.at(-1) === 'ended', 20_000, 'ended there');
+    page.all.splice(0);
+    const home = await settled(await hubId(house));
+    assert.equal(home.status, 200, home.body);
+    await until(() => page.all.at(-1) === 'ended', 20_000, 'ended here');
+    assert.match(page.all.join(', '), /^to [^,]+, ended$/);
+    page.close();
   } finally {
     await house.close();
   }

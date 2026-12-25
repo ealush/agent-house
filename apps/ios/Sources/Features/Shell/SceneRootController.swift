@@ -1402,6 +1402,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
             return AttributedString(parent.isEmpty ? SubagentChip.word(node.state) : "\(SubagentChip.word(node.state)) · Subagent of \(parent)")
         }
         guard let row = session.row else {
+            if let onItsWay = session.onItsWay { return AttributedString(onItsWay) }
             return AttributedString(session.isLive ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
         }
         // What it asks is on its card, and the button at the foot says so when that's out of sight.

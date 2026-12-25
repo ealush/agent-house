@@ -798,8 +798,8 @@ final class ComposerModel {
     /// Stop replaces Send only for a working agent and an empty box, and not right after a send.
     func showsStop(working: Bool) -> Bool { !isShell && working && isEmpty && !justSent }
 
-    func placeholder(working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, settings: [String] = [], commandSends: Bool = false) -> String {
-        Self.placeholder(isShell: isShell, working: working, queued: queued, touchOnly: touchOnly, agent: agent, waiting: waiting, trusting: trusting, ended: ended, settings: settings, commandSends: commandSends)
+    func placeholder(working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, onItsWay: String? = nil, settings: [String] = [], commandSends: Bool = false) -> String {
+        Self.placeholder(isShell: isShell, working: working, queued: queued, touchOnly: touchOnly, agent: agent, waiting: waiting, trusting: trusting, ended: ended, onItsWay: onItsWay, settings: settings, commandSends: commandSends)
     }
 
     /// What Send will do now (ah's Composer): message the agent, add to its queue, answer it, or
@@ -807,7 +807,8 @@ final class ComposerModel {
     /// `settings`: what's in force (the model, the effort), said after whom it messages. What
     /// a message goes out with is visible before it's sent, with nothing added to the box;
     /// the hints drop from the end as the box narrows.
-    nonisolated static func placeholder(isShell: Bool, working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, settings: [String] = [], commandSends: Bool = false) -> String {
+    nonisolated static func placeholder(isShell: Bool, working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, onItsWay: String? = nil, settings: [String] = [], commandSends: Bool = false) -> String {
+        if let onItsWay { return onItsWay }
         if isShell { return "Type or paste a command" }
         // ⌘Return sends (Settings ▸ Shortcuts): sending now is ⇧⌘Return, steering ⌘Return on empty.
         let steer = commandSends ? "⌘↵" : "↵", now = commandSends ? "⇧⌘↵" : "⌘↵"

@@ -12946,6 +12946,13 @@ label:has(> input[type='checkbox'][switch]) {
   background: color-mix(in srgb, var(--limited) 12%, transparent);
   color: var(--limited);
 }
+.on-its-way {
+  margin: 0 16px;
+  padding: 12px 0 calc(20px + env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: var(--type-13);
+  color: var(--text-2);
+}
 .interrupted-note {
   margin: 0 16px 8px;
   text-align: center;

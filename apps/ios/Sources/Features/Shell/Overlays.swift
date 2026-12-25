@@ -523,7 +523,7 @@ struct SwitcherView: View {
             return SwitcherViewRow(symbol: "note.text", title: note.title, host: note.project?.host ?? "", detail: [note.project?.name ?? "", NoteScreen.syncWords(note, scene: scene)], tag: "Note")
         case .past(let h):
             return SwitcherViewRow(agent: h.dto.harness == "shell" ? nil : h.dto.harness, title: h.dto.title, fork: h.dto.fork != nil, host: h.host,
-                                   detail: [h.dto.host?.name ?? "", h.dto.project, Elapsed.format(Date(timeIntervalSince1970: h.dto.at), now: .now)], tag: "Resume")
+                                   detail: [h.dto.host?.name ?? "", h.dto.project, Elapsed.format(Date(timeIntervalSince1970: h.dto.at), now: .now)], tag: h.dto.moving?.words ?? "Resume")
         case .hit(let hit):
             let date = hit.at > 0 ? Date(timeIntervalSince1970: hit.at / 1000).formatted(.dateTime.month(.abbreviated).day()) : ""
             // The session's name while it runs, as Search shows it: the transcript's own title is

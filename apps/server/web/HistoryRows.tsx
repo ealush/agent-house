@@ -38,7 +38,7 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
         return (
           <li key={key} className={open ? 'open' : undefined}>
             <Swipe
-              actions={[
+              actions={h.moving ? [] : [
                 ...(canFork ? [{ label: 'Fork', icon: 'fork' as const, run: () => onFork?.(h) }] : []),
                 { label: 'Hide', icon: 'close', tone: 'danger', run: () => onForget(h) },
               ]}
@@ -46,7 +46,7 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
               <div
                 className={`row quiet history-row ${touch ? 'tap' : ''}`}
                 style={{ '--agent': color } as React.CSSProperties}
-                {...press.bind(() => [
+                {...press.bind(() => h.moving ? [] : [
                   { label: h.interrupted ? 'Restore' : 'Resume', icon: 'reload', run: () => onResume(h) },
                   ...(canFork ? [{ label: 'Fork…', icon: 'fork' as const, run: () => onFork?.(h) }] : []),
                   ...(canMove ? [{ label: moveLabel, icon: 'reload' as const, run: () => onMove?.(h) }] : []),
@@ -55,7 +55,7 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
                 onClick={
                   touch
                     ? (e) => {
-                        if ((e.target as HTMLElement).closest('button, .menu')) return;
+                        if (h.moving || (e.target as HTMLElement).closest('button, .menu')) return;
                         onResume(h);
                       }
                     : undefined
@@ -84,7 +84,8 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
                   </span>
                 </span>
                 <span className="when">{age(h.at)}</span>
-                {touch ? (
+                {/* On its way to another machine: nothing to do with it until it's there. */}
+                {h.moving ? null : touch ? (
                   <HistoryMenu
                     h={h}
                     open={open}
