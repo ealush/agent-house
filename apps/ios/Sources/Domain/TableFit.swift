@@ -22,11 +22,21 @@ enum TableFit {
         }
     }
 
-    /// A number with no unit and no words ("412", "1,204", "-3.5"): alone it doesn't say of what.
-    static func isBareNumber(_ text: String) -> Bool {
-        let core = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
-        return core.contains(where: \.isNumber) && Double(core) != nil
+    /// What a stacked row shows, each cell with the name that stands before it: every one but the row's
+    /// heading has its column's, if that has one. An empty cell isn't there, nor a name with nothing after it.
+    static func stacked(_ cells: [String], names: [String]) -> [(column: Int, name: String?)] {
+        cells.indices.compactMap { c in
+            guard !blank(cells[c]) else { return nil }
+            return (c, c > 0 && names.indices.contains(c) && !blank(names[c]) ? names[c] : nil)
+        }
     }
+
+    /// The row as VoiceOver reads it: each cell once, after its column's name.
+    static func spoken(_ cells: [String], names: [String]) -> String {
+        stacked(cells, names: names).map { cell in cell.name.map { "\($0): \(cells[cell.column])" } ?? cells[cell.column] }.joined(separator: ", ")
+    }
+
+    private static func blank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
 
     /// A column of numbers (signs, a currency before and a unit after: "412 ms", "+24", "12%",
     /// "$3.20") lines up on the right. "p95" and "v2" are names.

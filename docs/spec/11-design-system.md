@@ -471,7 +471,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
-  width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table
+  width. In the app each but the row's heading stands after its column's name; VoiceOver reads the same. Only a table
   of pictures, and code, scroll sideways. What an answer approves doesn't: a request's command wraps, inside a
   long word if it must, eight lines of it in sight; past that it fades out at the foot over **Show all**.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says
