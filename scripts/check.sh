@@ -71,6 +71,14 @@ else
   skip 'server: page in a real browser' 'no Chromium (pnpm exec playwright-core install chromium, or AH_CHROMIUM)'
 fi
 
+# ---------- the relay between hosts and Apple (its packages are its own)
+if [[ -d apps/relay/node_modules ]]; then
+  step 'relay: typecheck' apps/relay pnpm typecheck
+  step 'relay: tests (in Cloudflare'"'"'s runtime, against a stand-in for Apple)' apps/relay pnpm test
+else
+  skip 'relay: typecheck and tests' 'its packages are not installed (mise run relay:test installs them)'
+fi
+
 # ---------- the app's portable checks (anywhere with Python and Node)
 step 'ios: static (scaffold, links, plists, provenance)' "$ios" ./scripts/verify.sh --static
 step 'ios: every server route reachable from the app' "$ios" node scripts/backend-coverage.mjs

@@ -79,6 +79,13 @@ description = "Validate the Prisma schema and check its committed migrations rep
 dir = "apps/server"
 run = "pnpm prisma:check"
 
+# ---------- the relay between hosts and Apple (apps/relay)
+
+[tasks."relay:test"]
+description = "The relay's typecheck and tests, in Cloudflare's runtime against a stand-in for Apple (its own packages; no account)"
+dir = "apps/relay"
+run = ["pnpm install --frozen-lockfile", "pnpm typecheck", "pnpm test"]
+
 # ---------- native app (apps/ios)
 
 [tasks."ios:static"]

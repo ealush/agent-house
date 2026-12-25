@@ -21,6 +21,7 @@ export const JOBS = {
   swift: ['ios'],
   integration: ['server', 'ios'],
   apple: ['ios'],
+  relay: ['relay'],
 };
 
 /** One line per job, and which of them stop a merge. */

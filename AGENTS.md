@@ -9,6 +9,7 @@ change each, every layer green on its own with proof.
 | Path | What it is | Built and tested with |
 |---|---|---|
 | `apps/server/` | The `ah` server (Node 26, TypeScript run directly: `server/`), the React web client (`web/`), the CLI and hooks (`bin/`), the SQLite schema and migrations (`prisma/`), their tests (`test/`, `server/*.test.ts`), the systemd units (`contrib/`). One pnpm package | pnpm |
+| `apps/relay/` | The relay that passes sealed alerts from hosts to Apple: a Cloudflare Worker, [not deployed yet](apps/relay/README.md). Its packages and lockfile are its own, so no `ah` install downloads them | pnpm |
 | `apps/ios/` | The native app: Swift 6, UIKit + SwiftUI, Observation, GRDB, SwiftTerm. `Package.swift` is its portable half (everything but `Sources/Features` and `Sources/Platform`); `project.yml` generates the Xcode project | SwiftPM, XcodeGen, xcodebuild |
 | `docs/` | User guides ([index](docs/README.md)), the product spec (`docs/spec/`, both clients), the server's architecture | — |
 | `bin/` | `ah.js`, `ah-hook.js`: the stable entry points installs already use (the systemd unit's `node bin/ah.js serve`, hooks written by `ah hooks install`). They only import `apps/server/bin`; keep them | — |
@@ -67,6 +68,7 @@ installed apps decode strictly.
 | `mise run ios:test:core` | `swift test` on the portable package (Linux or macOS) |
 | `mise run ios:bootstrap` · `ios:build` · `ios:test` | Generate the Xcode project; simulator + Mac Catalyst build; `verify.sh` (simulator unit + UI tests) — macOS |
 | `mise run mac:install` · `mac:dmg` · `mac:release` | The Mac app into /Applications; a DMG of it; a Developer ID-signed, notarized DMG on GitHub Releases (`apps/ios/docs/native/MAC-RELEASE.md`) — macOS |
+| `mise run relay:test` | The relay's typecheck and tests, against a stand-in for Apple; no account, nothing deployed |
 | `mise run protocol:check` · `protocol:update` | The contract in `packages/protocol`: check both sides against it; regenerate it from a disposable host |
 | `mise run integration` · `integration:review` | The app against a disposable real host built from this checkout |
 | `mise run site:build` · `site:dev` | The landing page into `site/dist`; the same, served on 127.0.0.1:4173 |
@@ -91,7 +93,7 @@ installed apps decode strictly.
 One workflow, [`.github/workflows/ci.yml`](.github/workflows/ci.yml). A pull request runs what
 its files can break ([`scripts/ci-changes.sh`](scripts/ci-changes.sh)): `apps/server` and the
 root `bin/` run the server's jobs (tests, browser, security); `apps/ios` runs the app's (`swift
-test` on Linux, `verify.sh` on macOS); `packages/protocol`, the workspace files, CI itself and
+test` on Linux, `verify.sh` on macOS); `apps/relay` runs its own; `packages/protocol`, the workspace files, CI itself and
 the few app files the server's tests read run everything; the app-against-server `integration` runs for either side; `contract` (the
 app's static checks, its feature gates against the server's, every route reachable) always
 runs. Docs alone run only `contract`. Pushes to `main` run everything. `ci-ok` is the check to
