@@ -123,6 +123,7 @@ final class SessionModel: Identifiable {
             return [nil] + machines.joined.map(\.id)
         }
         composer.drafts.sendsParts = { [weak hub] in hub?.state(host: stateHost)?.supports("draftParts") ?? false }
+        composer.drafts.listed = { [weak hub] in hub?.row(key)?.dto.draft?.at }
         composer.asking = { [weak hub, asks] in "\(asks.count) \(hub?.row(key)?.dto.askId ?? hub?.row(key)?.dto.ask?.text ?? "")" }
         composer.choosing = { [weak self] text in self.map { $0.waiting && $0.row?.dto.ask?.picks(text) == true } ?? false }
         composer.sessionsProvider = { [weak self] in

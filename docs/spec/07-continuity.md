@@ -36,7 +36,9 @@ too, until the host has them. Opened again with words on both sides, the newer a
 in the box and the others in a line over it, with where and when they were
 written (Use, or delete): neither goes without a press, unless the box begins with
 all of the other's words. While the caret is in the box nothing in it is swapped:
-its words stay, and the newer ones are in the line. Each session
+its words stay, and the newer ones are in the line. A box writes over the host's draft
+only once it has read it: when it opens, after a time without the host, and when the
+state lists a draft newer than the last one read or saved here. Each session
 in the state carries its draft, plain and clipped (`draft`, `draftPreview`), and the
 app's lists show it under the title as "Draft: …" once you've stepped out of the
 conversation (not on the iPad sidebar's row for the session on screen), after what a
