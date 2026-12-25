@@ -50,6 +50,8 @@ type Props = {
   onNewSpace: (from?: { project: string; host: string }) => void;
   /** The Spaces made on this host, the empty ones too. */
   made: string[];
+  /** Their list has been read. Until then `made` is empty for want of an answer. */
+  madeRead: boolean;
   onWorktrees: () => void;
   /** Persist a sparse order key (F43). */
   onReorder: (uid: string, host: string, order: number) => void;
@@ -87,9 +89,11 @@ function subdir(w: Win): string {
   return w.cwd.startsWith(`${w.projectPath}/`) ? w.cwd.slice(w.projectPath.length + 1) : w.cwd;
 }
 
-export function Sidebar({ workspaces, onWorkspace, state, error, page, starting, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse }: Props) {
+export function Sidebar({ workspaces, onWorkspace, state, error, page, starting, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, madeRead, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse }: Props) {
   useShortcutRevision();
   const windows = state?.windows ?? [];
+  /** A page this ah has. Until it says, every one: they come with the ah that serves this page, and showing them later moved the list under them. */
+  const has = (feature: string) => !state || (state.features?.[feature] ?? 0) > 0;
   const visible = new Set(visibleKeys);
   // The Inbox's one number: everything there that waits for you, whichever page it came from. The
   // pages it came from don't say it again.
@@ -109,7 +113,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
   const folded = useFoldedGroups();
   const sections = sidebarSections(windows, multiHost, savedGroups, sort, made, order);
   const firstProject = sections.find((s) => s.kind === 'project')?.id;
-  const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'));
+  const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'), madeRead);
 
   function dropSession(group: Win[], target: Win, after: boolean) {
     if (drag?.kind !== 'session' || !arranging) return;
@@ -268,13 +272,13 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
         <Icon name="stack" />
         <span className="grow">Review</span>
       </button>
-      {(state?.features?.notes ?? 0) > 0 && (
+      {has('notes') && (
         <button className={`nav-item ${page === 'notes' && !selected ? 'on' : ''}`} title={shortcutTitle('Notes', 'go-notes')} onClick={() => onPage('notes')}>
           <Icon name="note" />
           <span className="grow">Notes</span>
         </button>
       )}
-      {(state?.features?.jobs ?? 0) > 0 && (
+      {has('jobs') && (
         <button className={`nav-item ${page === 'jobs' && !selected ? 'on' : ''}`} title={shortcutTitle('Jobs', 'go-jobs')} onClick={() => onPage('jobs')}>
           <Icon name="queue" />
           <span className="grow">Jobs</span>
@@ -425,7 +429,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
         <button type="button" className="icon-btn small" aria-label="Worktrees" title={shortcutTitle('Worktrees', 'worktrees')} onClick={onWorktrees}>
           <Icon name="branch" size={16} />
         </button>
-        {(state?.features?.usage ?? 0) > 0 && footPage('usage', 'Usage', 'effort', 'go-usage')}
+        {has('usage') && footPage('usage', 'Usage', 'effort', 'go-usage')}
         {footPage('settings', 'Settings', 'gear', 'go-settings')}
       </footer>
     </nav>

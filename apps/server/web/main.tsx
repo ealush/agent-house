@@ -4,7 +4,7 @@ import { App } from './App.tsx';
 import { AskHost } from './ask.tsx';
 import { Toasts } from './toast.tsx';
 import { authApi, type AuthStatus } from './auth.ts';
-import { openStateEarly, setUnauthorizedHandler } from './api.ts';
+import { hubSpaces, openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
 import { installClientLog } from './clientLog.ts';
 import { confirmKey } from './confirm.ts';
@@ -101,7 +101,12 @@ function Gate() {
   const check = () =>
     authApi
       .status()
-      .then((s) => (setAway(false), setStatus(s)))
+      .then((s) => {
+        // Signed out, refused or revoked: nothing read while it was signed in is kept for the next.
+        if (s.enabled && !s.authenticated) hubSpaces.list = null;
+        setAway(false);
+        setStatus(s);
+      })
       .catch((e) => {
         // Out of reach, or too slow to say (Tailscale down): never taken for "no sign-in here".
         if (isNetworkError(e) || (e as Error)?.name === 'TimeoutError') {

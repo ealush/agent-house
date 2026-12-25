@@ -1589,6 +1589,7 @@ export function App({ onLock }: { onLock: () => void }) {
           onOpenSpace={over(openSpace)}
           onNewSpace={over((from?: { project: string; host: string }) => setMaking(from ?? {}))}
           made={madeHere}
+          madeRead={madeSpaces.read}
           onWorktrees={over(() => setDialog('worktrees'))}
           onReorder={(uid, host, order) => {
             // One move can save several rows: refresh once they are all saved,
