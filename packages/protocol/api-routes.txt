@@ -46,6 +46,9 @@ POST   ^\/api\/hosts\/pair$
 PATCH  ^\/api\/hosts\/([\w-]{1,40})$
 POST   ^\/api\/hosts\/([\w-]{1,40})\/test$
 DELETE ^\/api\/hosts\/([\w-]{1,40})$
+GET    ^\/api\/kept$
+GET    ^\/api\/kept\/([\w-]{1,40})\/([\w-]{1,40})$
+DELETE ^\/api\/kept\/([\w-]{1,40})\/([\w-]{1,40})$
 POST   ^\/api\/sessions\/([\w:.-]{1,80})\/send$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/answer$
 GET    ^\/api\/sessions\/([\w-]{1,40})\/commands$

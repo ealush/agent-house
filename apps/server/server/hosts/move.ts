@@ -5,6 +5,7 @@
 // resume it, nothing about where it runs changes; a move that fails leaves it where it was.
 import type { Readable } from 'node:stream';
 import { confirmFirst, hasWork, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement, type WorkSaid } from '../migrate/manifest.ts';
+import type { KeptSaid, KeptShown } from '../migrate/kept.ts';
 import { staying } from '../migrate/stays.ts';
 import type { Bring } from '../migrate/pack.ts';
 import type { SessionRecord } from '../registry.ts';
@@ -47,6 +48,10 @@ export type End = {
    * came since is left alone: this can be heard long after it was asked.
    */
   leave: (uid: string, harness: string, harnessId: string, copy: string | null) => Promise<void>;
+  /** The work kept there of sessions that left it (server/migrate/kept.ts): all, one with what's in it, one gone. */
+  kept?: () => Promise<KeptSaid[]>;
+  keptOne?: (id: string) => Promise<KeptShown | null>;
+  dropKept?: (id: string) => Promise<boolean>;
 };
 
 /** It was running, and was stopped for a move that isn't over (`{at}`, in seconds): written before it's stopped, and gone once it runs (registry.ts), moves, or its person has done something else with it. */

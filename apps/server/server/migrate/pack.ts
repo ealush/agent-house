@@ -385,17 +385,17 @@ const bytesOf = (paths: string[] = []) => new Set(paths.map((p) => Buffer.from(p
  * Refused when it can't go whole, when something in it wasn't agreed to, and when a file changed
  * while it was read; `dir` is gone again then.
  */
-export async function packWork(root: string, dir: string, agreed: Agreed = {}): Promise<Packed> {
+export async function packWork(root: string, dir: string, agreed: Agreed = {}, tell: (what: Inside) => void = () => {}): Promise<Packed> {
   await mkdir(dir, { mode: 0o700 });
   try {
-    return await pack(root, dir, agreed);
+    return await pack(root, dir, agreed, tell);
   } catch (err) {
     await rm(dir, { recursive: true, force: true });
     throw err;
   }
 }
 
-async function pack(root: string, dir: string, agreed: Agreed): Promise<Packed> {
+async function pack(root: string, dir: string, agreed: Agreed, tell: (what: Inside) => void): Promise<Packed> {
   const work = await listWork(root);
   const leave = bytesOf(agreed.leave);
   const goes = work.items.filter((i) => !leave.has(i.path));
@@ -454,8 +454,18 @@ async function pack(root: string, dir: string, agreed: Agreed): Promise<Packed> 
   const commits = await bundle('commits', { [HEAD_REF]: work.head, ...(staged === work.head ? {} : { [STAGED_REF]: staged }), ...Object.fromEntries(branches.map((b, i) => [branchRef(i), b.id])) }, await pushed({ cwd: root }));
   const its = files === staged ? null : await bundle('work', { [FILES_REF]: files }, [staged]);
   await rm(meta, { recursive: true, force: true });
+  const mine = [work.head, ...(await pushed({ cwd: root })).map((id) => `^${id}`), ''].join('\n');
+  tell({
+    files: goes.slice(0, INSIDE_MOST).map((i) => ({ path: shown(i.path), ...(i.disk === 'gone' ? { gone: true as const } : { bytes: i.size }) })),
+    commits: Number(await line({ cwd: root, input: mine }, 'rev-list', '--count', '--stdin')),
+    log: shown(await line({ cwd: root, input: mine }, 'log', '--stdin', '--max-count=50', '--format=%h %s')).split('\n').filter(Boolean),
+  });
   return { v: 1, format, branch: work.branch === null ? null : shown(work.branch), head: work.head, staged, files, trees, count: goes.length, bytes: goes.reduce((n, i) => n + i.size, 0), commits, work: its, ...(branches.length ? { branches } : {}) };
 }
+
+/** What a person is told is in it, by name: the files (a deleted one is `gone`), how many commits, and the last of these. */
+export type Inside = { files: Array<{ path: string; bytes?: number; gone?: true }>; commits: number; log: string[] };
+const INSIDE_MOST = 1000;
 
 export const HEAD_REF = 'refs/ah/head';
 export const STAGED_REF = 'refs/ah/staged';
