@@ -140,7 +140,7 @@ export function ChatSearchDialog({ client, jump, onClose }: { client: HostApi; j
   useEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="dialog" {...dialogProps}>
     <SheetBar onClose={dismiss} />
-    <header className="dialog-head"><h2>Past chat</h2><button className="icon-btn desk-close" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
+    <header className="dialog-head"><h2>Past chat</h2><button className="icon-btn desk-close" onClick={dismiss} aria-label="Close"><Icon name="close" /></button></header>
     <ChatHistory client={client} jump={jump} />
   </dialog>;
 }

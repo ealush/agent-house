@@ -1,5 +1,5 @@
 import { workingSince } from './activity.ts';
-import { mayAnswer, useAskShown } from './askGuard.ts';
+import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
@@ -681,8 +681,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   }, active);
   // The chord pressed twice doesn't answer the prompt that came in between.
   const shown = useAskShown(w);
-  useCommand('approve', () => { if (mayAnswer(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => { if (mayAnswer(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('approve', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 
@@ -1477,7 +1477,7 @@ function CaptureDialog({ text, onClose }: { text: string; onClose: () => void })
         >
           {copied ? 'Copied' : 'Copy all'}
         </button>
-        <button className="btn ghost small desk-close" onClick={onClose}>
+        <button className="btn ghost small desk-close" onClick={dismiss}>
           Close
         </button>
       </div>

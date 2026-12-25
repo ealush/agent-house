@@ -59,7 +59,8 @@ function stop(el: HTMLElement) {
  *
  * `dismiss` is the same exit for the close button: down, then `onClose`.
  * On a desktop both are just `onClose`; confirmation dialogs stay centered and
- * don't use this. `escape` is it for the key: focus goes back at once (letGo.ts).
+ * don't use this. On a desktop the page is yours again at once, focus and clicks both (letGo.ts);
+ * `escape` is it for the key, and does so on a phone too.
  */
 export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void) {
   const close = useRef(onClose);
@@ -81,7 +82,8 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     const from = seen(el);
     const away = off(el, from.y);
     // After where it stands was read, before its motion: the dim that fades is a new one.
-    if (byKey) {
+    // A phone's keeps the page out of reach while a finger can still take it back.
+    if (byKey || !phone()) {
       left();
       free.current = letGo(el, opener.current);
     }
@@ -133,6 +135,8 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   useEffect(() => {
     const before = opener.current as HTMLElement | null;
     return () => {
+      // Its motion may still end: that's no news of the one opened in its place.
+      exit.current = null;
       free.current?.gone();
       const now = document.activeElement;
       const lost = !now || now === document.body || !now.isConnected || !!ref.current?.contains(now);

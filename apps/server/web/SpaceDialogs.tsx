@@ -212,7 +212,7 @@ export function NewSpaceDialog({ client, project, windows, onClose, onOpen }: { 
           </div>
         )}
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
           <ConfirmButton type="submit" className="btn primary" disabled={busy || !name.trim()}>
@@ -652,7 +652,7 @@ export function MoveToSpaceDialog({ client, host, uid, title, current, projectPa
           {option('none', 'No Space', spaced && own ? `even though ${projectName(projectPath)} is attached to ${own}` : null, !current, spaced ? '' : null)}
         </div>
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
         </div>

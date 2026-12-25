@@ -53,6 +53,7 @@ import { HandoffContext, type Handoff } from './Handoff.tsx';
 import { Workspace, focusPaneNow } from './Workspace.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
+import { onItsWayOut } from './letGo.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
@@ -274,6 +275,8 @@ export function App({ onLock }: { onLock: () => void }) {
   const [usageOf, setUsageOf] = useState<{ uid: string; host?: string; title: string } | null>(null);
   const [switching, setSwitching] = useState(false);
   const [palette, setPalette] = useState(false);
+  /** Counts the times either was opened again as it was going: a new one each time. */
+  const [again, setAgain] = useState(0);
   const [keymap, setKeymap] = useState(false);
   // The palette and the shortcut table load on demand (warmed when idle), drawn as soon as they are here.
   const commandViews = useCommandViews(palette || keymap);
@@ -641,8 +644,8 @@ export function App({ onLock }: { onLock: () => void }) {
   };
 
   const splitOpen = !!layout && paneLeaves(layout).length > 1;
-  useCommand('command-palette', () => setPalette((v) => !v));
-  useCommand('switcher', () => setSwitching((v) => !v));
+  useCommand('command-palette', () => (palette && onItsWayOut('.palette-tree') ? setAgain(again + 1) : setPalette((v) => !v)));
+  useCommand('switcher', () => (switching && onItsWayOut('.switcher:not(.palette-tree)') ? setAgain(again + 1) : setSwitching((v) => !v)));
   useCommand('new-session', () => setCreating({}));
   useCommand('new-project', () => setMaking({}));
   // A phone has no sidebar; toggling it there would only flip the desktop's setting.
@@ -1961,6 +1964,7 @@ export function App({ onLock }: { onLock: () => void }) {
 
       {palette && commandViews && (
         <commandViews.CommandPalette
+          key={again}
           onClose={() => setPalette(false)}
           onRun={(node) => {
             setPalette(false);
@@ -1973,6 +1977,7 @@ export function App({ onLock }: { onLock: () => void }) {
       {switching && state && (
         <Suspense fallback={null}>
         <Switcher
+          key={again}
           windows={state.windows}
           history={state.history}
           hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}

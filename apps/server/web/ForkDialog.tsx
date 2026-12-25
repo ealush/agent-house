@@ -101,7 +101,7 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
           <>
             <p>{info.reason}</p>
             <div className="actions">
-              <button type="button" className="btn ghost" onClick={onClose}>
+              <button type="button" className="btn ghost" onClick={dismiss}>
                 Close
               </button>
             </div>
@@ -196,7 +196,7 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
             {activeMode?.description && activeMode.id !== 'default' && <p className={activeMode.dangerous ? 'warn' : 'hint'}>{activeMode.description}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="actions">
-              <button type="button" className="btn ghost" onClick={onClose}>
+              <button type="button" className="btn ghost" onClick={dismiss}>
                 Cancel
               </button>
               <ConfirmButton type="submit" className={`btn ${activeMode?.dangerous ? 'danger-solid' : 'primary'}`} disabled={busy}>
@@ -293,7 +293,7 @@ export function ForksDialog({
           ))}
         </ul>
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Close
           </button>
         </div>

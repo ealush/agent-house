@@ -241,7 +241,7 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
           <ConfirmButton type="submit" className="btn primary" disabled={busy || loading || !text.trim() || (!creatingNew && !target)}>
