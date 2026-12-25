@@ -1,5 +1,5 @@
 // The scheduler's pure parts: cron in time zones across DST, and the run policy.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCron, nextRun, wallClock, checkZone, CronError } from './jobs/cron.ts';
 
@@ -1285,6 +1285,216 @@ test('scheduler: what waited for a Chief and is no longer so by then isn’t tol
   // w1's: answered. w2's first: its second tells of w2 now.
   assert.deepEqual(await b.runs(waiting.id), ['skipped: the prompt it told of is gone', 'skipped: a later event tells of the same session', 'succeeded']);
   assert.deepEqual((await b.runs(finished.id)).sort(), ['skipped: a later event tells of the same session', 'succeeded']);
+});
+
+/** Chiefs with workers of their own, and a message queue as a session's real one is (server/queue.ts): a newer event about a session takes the older one's turn, and nobody tells its run. */
+async function busyBed(t: TestContext, limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 }) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-25T03:00:00Z') });
+  t.after(() => t.mock.timers.reset());
+  const b = await bed(limits);
+  const bossOf = new Map<string, string>();
+  const asks = new Map<string, string>();
+  const replies = new Map<string, { text: string; at: number }>();
+  const queued = new Map<string, Array<{ id: string; text: string; about: string | null }>>();
+  const queueOf = (uid: string) => queued.get(uid) ?? queued.set(uid, []).get(uid)!;
+  const add = (uid: string, boss?: string) => {
+    b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
+    if (boss) bossOf.set(uid, boss);
+  };
+  const takes = (uid: string, text: string) => b.sessions.get(uid)!.transcript.push({ role: 'user', text, at: Date.now() });
+  b.deps.queueIds = (uid) => queueOf(uid).map((q) => q.id);
+  b.deps.unqueue = (uid, id) => {
+    const at = queueOf(uid).findIndex((q) => q.id === id);
+    if (at >= 0) queueOf(uid).splice(at, 1);
+    return at >= 0;
+  };
+  b.deps.send = async (uid, text, id, _actor, from) => {
+    b.sent.push({ uid, text, id });
+    if (b.sessions.get(uid)!.status !== 'busy') return takes(uid, text), { outcome: 'delivered', uid };
+    const e = from as { kind?: string; session?: string; event?: string } | undefined;
+    const about = e?.kind === 'event' ? `${e.session} ${e.event}` : null;
+    const old = about ? queueOf(uid).findIndex((q) => q.about === about) : -1;
+    if (old >= 0) queueOf(uid)[old] = { id, text, about };
+    else queueOf(uid).push({ id, text, about });
+    return { outcome: 'queued', uid };
+  };
+  const windows = (): WindowView[] =>
+    [...b.sessions.values()].map((s) => ({
+      uid: s.uid, title: s.uid, name: s.uid, agent: 'claude', feed: 'claude', status: s.status, space: 'Ops', activity: 1, queued: queueOf(s.uid).length,
+      supervision: bossOf.has(s.uid) ? { role: 'worker', managedBy: bossOf.get(s.uid), space: 'Ops' } : { role: 'chief', space: 'Ops' },
+      ask: s.status === 'waiting' ? { kind: 'command', text: asks.get(s.uid) ?? 'npm test' } : null, askId: s.status === 'waiting' ? `ask-${asks.get(s.uid) ?? s.uid}` : null, answerable: s.status === 'waiting',
+      reply: replies.has(s.uid) ? { role: 'assistant', ...replies.get(s.uid)! } : null,
+    }) as WindowView);
+  /** `passes`, three seconds apart. */
+  const go = async (passes = 6, sched = b.sched) => {
+    for (let i = 0; i < passes; i++) {
+      t.mock.timers.setTime(Date.now() + 3000);
+      await sched.tick(windows());
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  const set = (uid: string, status: FakeSession['status'], ask?: string) => {
+    if (ask) asks.set(uid, ask);
+    b.sessions.get(uid)!.status = status;
+  };
+  /** A turn of `uid` that ends on `reply`. */
+  const turn = async (uid: string, reply: string) => {
+    set(uid, 'busy');
+    await go(2);
+    replies.set(uid, { text: reply, at: Date.now() });
+    set(uid, 'idle');
+    await go(2);
+  };
+  /** Its turn's end: it takes the first of its queue. */
+  const takeNext = (uid: string) => {
+    const next = queueOf(uid).shift();
+    if (next) takes(uid, next.text);
+    return next?.text ?? null;
+  };
+  const watch = (chief: string, on: 'waiting' | 'idle') =>
+    b.sched.create({ name: `Chief watch ${on}`, action: { kind: 'send', target: chief, text: on === 'idle' ? 'Finished: {{trigger.reply}}' : 'Waiting: {{trigger.ask}}', about: '{{trigger.session}}', event: on }, trigger: { kind: 'session', uid: '*', space: 'Ops', managedBy: chief, on, repeat: true, exclude: [chief], excludeRoles: ['chief'] }, policy: { ifLive: true, waitIfBusy: true, until: 'delivered' }, createdBy: `system:chief:${chief}` });
+  const runs = async (jobId: string) =>
+    (await b.db.jobRun.findMany({ where: { jobId }, orderBy: { seq: 'asc' } })).map((r) => [r.state, (JSON.parse(r.outcomeJson || '{}') as { skippedBecause?: string }).skippedBecause ?? r.error ?? ''].filter(Boolean).join(': '));
+  return { ...b, add, windows, go, set, turn, takeNext, watch, runs, replies, queue: (uid: string) => queueOf(uid).map((q) => q.text), took: (uid: string) => b.sessions.get(uid)!.transcript.filter((e) => e.role === 'user').map((e) => e.text) };
+}
+const LATER = 'skipped: a later event tells of the same session';
+
+test('scheduler: a Chief at work with five workers waiting holds up nobody: not another Chief’s worker, nor your own Run now', async (t) => {
+  const b = await busyBed(t);
+  for (const uid of ['one', 'two']) b.add(uid);
+  for (let i = 1; i <= 5; i++) b.add(`w${i}`, 'one');
+  b.add('theirs', 'two');
+  await b.watch('one', 'waiting');
+  await b.watch('two', 'waiting');
+  await b.go(2);
+  b.set('one', 'busy');
+  for (let i = 1; i <= 5; i++) b.set(`w${i}`, 'waiting', `step ${i}`);
+  await b.go();
+  assert.deepEqual(b.queue('one'), [1, 2, 3, 4, 5].map((i) => `Waiting: step ${i}`), 'each in its queue');
+  b.set('theirs', 'waiting', 'deploy');
+  const mine = await b.sched.runNow((await b.sched.create({ name: 'Mine', action: launchAction, trigger: { kind: 'manual' }, createdBy: 'device:Phone' })).id);
+  await b.go(2);
+  assert.deepEqual(b.took('two'), ['Waiting: deploy']);
+  assert.notEqual((await b.sched.run(mine.id)).state, 'eligible', 'yours started');
+  assert.equal(b.launched.length, 1);
+});
+
+test('scheduler: a message of yours for a session at work takes no place while it waits there; one it’s working on does, and so does a start', async (t) => {
+  const b = await busyBed(t, { maxConcurrent: 1, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 });
+  b.setBehave(() => {}); // starts, never answers
+  for (const uid of ['a', 'c']) b.add(uid);
+  b.set('a', 'busy');
+  const send = async (target: string, text: string) => (await b.sched.runNow((await b.sched.create({ name: text, action: { kind: 'send', target, text }, trigger: { kind: 'manual' }, createdBy: 'device:Phone' })).id)).id;
+  const state = async (id: string) => (await b.sched.run(id)).state;
+  const first = await send('a', 'first');
+  await b.go(2);
+  assert.deepEqual([await state(first), b.queue('a')], ['running', ['first']]);
+  const second = await send('c', 'second');
+  await b.go(2);
+  assert.deepEqual(b.took('c'), ['second'], 'not held up by a');
+  // c is on it now, to be watched to its end: the one place.
+  const start = (await b.sched.runNow((await b.sched.create({ name: 'Start', action: launchAction, trigger: { kind: 'manual' }, createdBy: 'device:Phone' })).id)).id;
+  await b.go(2);
+  assert.deepEqual([await state(second), await state(start), b.launched.length], ['running', 'eligible', 0]);
+  b.sessions.get('c')!.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+  await b.go(3);
+  assert.deepEqual([await state(second), await state(start), b.launched.length], ['succeeded', 'running', 1]);
+});
+
+test('scheduler: a worker that finishes four times while its Chief works is told of once, with its latest reply; the others are kept as skipped', async (t) => {
+  const b = await busyBed(t);
+  b.add('one');
+  b.add('w1', 'one');
+  const watch = await b.watch('one', 'idle');
+  await b.go(2);
+  b.set('one', 'busy');
+  for (let i = 1; i <= 4; i++) await b.turn('w1', `pass ${i}`);
+  await b.go(12);
+  assert.deepEqual(b.queue('one'), ['Finished: pass 4']);
+  assert.deepEqual((await b.runs(watch.id)).map((r) => r.replace(/: the session it told of.*/, '')), [LATER, LATER, LATER, 'running']);
+  // It said more of the same turn meanwhile (its last words were read late): that is what's told.
+  b.replies.set('w1', { text: 'pass 4, whole', at: Date.now() });
+  await b.go();
+  assert.deepEqual(b.queue('one'), ['Finished: pass 4, whole']);
+  assert.equal(b.takeNext('one'), 'Finished: pass 4, whole');
+  await b.go();
+  assert.deepEqual((await b.runs(watch.id)).slice(-2), [LATER, 'succeeded']);
+  assert.equal((await b.db.jobRun.count({ where: { state: { in: ['eligible', 'running'] } } })), 0, 'nothing is left waiting');
+});
+
+test('scheduler: told as it is by then: not of a finish when it works again, nor of a question answered; and a finish that stands is told after all', async (t) => {
+  const b = await busyBed(t);
+  b.add('one');
+  for (const uid of ['w1', 'w2', 'w3']) b.add(uid, 'one');
+  const finished = await b.watch('one', 'idle');
+  const waiting = await b.watch('one', 'waiting');
+  await b.go(2);
+  b.set('one', 'busy');
+  await b.turn('w1', 'half of it');
+  await b.turn('w3', 'all of it');
+  b.set('w2', 'waiting', 'rm build');
+  await b.go();
+  assert.deepEqual(b.queue('one').sort(), ['Finished: all of it', 'Finished: half of it', 'Waiting: rm build']);
+  b.set('w1', 'busy');
+  b.set('w2', 'busy');
+  await b.go();
+  assert.deepEqual(b.queue('one'), ['Finished: all of it'], 'the two that are no longer so are out of its queue');
+  assert.deepEqual(await b.runs(waiting.id), ['skipped: the prompt it told of is gone']);
+  assert.ok((await b.runs(finished.id)).includes('eligible: the session it told of is at work again'), `${await b.runs(finished.id)}`);
+  // w1 was only woken by its own background task, and says nothing new: what it finished stands.
+  b.set('w1', 'idle');
+  await b.go();
+  assert.deepEqual(b.queue('one'), ['Finished: all of it', 'Finished: half of it']);
+});
+
+test('scheduler: the first start after an update with 60 notices waiting tells the latest of each worker, and yours are all kept', async (t) => {
+  const b = await busyBed(t);
+  b.add('one');
+  for (const uid of ['w1', 'w2', 'w3']) b.add(uid, 'one');
+  const finished = await b.watch('one', 'idle');
+  const waiting = await b.watch('one', 'waiting');
+  // Your own watch, made the same way: every one of its events is told.
+  const mine = await b.sched.create({ name: 'Mine', action: { kind: 'send', target: 'one', text: 'Mine: {{trigger.reply}}' }, trigger: { kind: 'session', uid: 'w1', on: 'idle', repeat: true }, policy: { until: 'delivered' }, createdBy: 'device:Phone' });
+  const at = Math.floor(Date.now() / 1000) - 10_000;
+  let n = 0;
+  const run = (jobId: string, uid: string, kind: string, text: string, o: Record<string, unknown> = {}) =>
+    b.db.jobRun.create({ data: { id: `jr-${String(++n).padStart(8, '0')}`, jobId, seq: n, idempotencyKey: `k${n}`, triggeredBy: `session:${uid}`, state: 'eligible', scheduledFor: at + n, createdAt: at + n, outcomeJson: JSON.stringify({ event: { kind, uid, title: uid, agent: 'claude', ...(kind === 'idle' ? { reply: text } : { ask: text, askId: `ask-${text}` }) } }), ...o } });
+  // Three hold the places, their messages replaced in the queue long ago; the rest wait behind them.
+  for (let i = 0; i < 3; i++) await run(finished.id, 'w1', 'idle', `old ${i}`, { state: 'running', owner: 'before', startedAt: at, sessionUid: 'one', deliveryJson: JSON.stringify({ dispatchingAt: at, acceptedAt: at, queuedAt: at, outcome: 'queued', mark: 0, text: `Finished: old ${i}` }) });
+  for (let i = 1; i <= 26; i++) for (const uid of ['w1', 'w2']) await run(finished.id, uid, 'idle', `${uid} pass ${i}`);
+  await run(waiting.id, 'w3', 'waiting', 'answered since');
+  for (let i = 1; i <= 4; i++) await run(mine.id, 'w1', 'idle', `m${i}`);
+  b.set('one', 'busy');
+  for (const uid of ['w1', 'w2']) b.replies.set(uid, { text: `${uid} pass 26`, at: Date.now() });
+  const next = new Scheduler(b.db, b.deps);
+  await b.go(20, next);
+  assert.deepEqual(b.queue('one').sort(), ['Finished: w1 pass 26', 'Finished: w2 pass 26', 'Mine: m1', 'Mine: m2', 'Mine: m3', 'Mine: m4']);
+  assert.equal(b.sent.length, 6, 'nothing else was ever sent');
+  const by = await b.db.jobRun.groupBy({ by: ['state'], _count: true });
+  assert.deepEqual(Object.fromEntries(by.map((g) => [g.state, g._count])), { running: 6, skipped: n - 6 });
+  assert.deepEqual(await b.runs(waiting.id), ['skipped: the prompt it told of is gone']);
+});
+
+test('scheduler: after a restart a worker on a machine not heard from yet is still told of once it is', async (t) => {
+  const b = await busyBed(t);
+  b.add('one');
+  b.add('far', 'one');
+  const waiting = await b.watch('one', 'waiting');
+  b.deps.away = (uid) => uid === 'far';
+  await b.go(2);
+  b.set('one', 'waiting', 'a prompt of its own');
+  b.set('far', 'waiting', 'push');
+  await b.go();
+  const far = b.sessions.get('far')!;
+  b.sessions.delete('far');
+  b.set('one', 'idle');
+  const next = new Scheduler(b.db, b.deps);
+  await b.go(6, next);
+  assert.deepEqual(b.took('one'), [], 'not known to be so');
+  b.sessions.set('far', far);
+  await b.go(6, next);
+  assert.deepEqual(b.took('one'), ['Waiting: push']);
+  assert.deepEqual(await b.runs(waiting.id), ['succeeded']);
 });
 
 test('scheduler: a Chief hears of its own workers’ prompts only: not another Chief’s workers’, not a session nobody supervises', async () => {

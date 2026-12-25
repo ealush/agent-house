@@ -462,8 +462,20 @@ A session that ends first fails the run (retryable); so does the timeout.
   again* or *Leave it* is yours. Dependents a crash cut off are created at start.
 - **Bounded.** `jobs.maxConcurrent` (3) runs at once; `jobs.maxLaunchesPerHour` (20)
   sessions started by jobs; `jobs.maxRetriesPerMinute` (10). Past a limit a run waits
-  its turn (still `eligible`); nothing is dropped. Decisions don't count, nor does an answer on
-  its way back to the session that asked: neither waits for a run ahead of it, however many.
+  its turn (still `eligible`); nothing is dropped. The places are for work that costs something:
+  a session's start, a turn watched to its end. Decisions don't count, nor does an answer on its
+  way back to the session that asked, nor a message while it waits for its session to take it
+  (`until: 'delivered'`: not at all): none waits for a run ahead of it, however many, so a session
+  at work for hours holds up nobody else's.
+- **A Chief's own watches tell what is so.** What ah tells a Chief of its workers (waiting
+  for input, finished) is one notice at most for each worker and watch: a newer one takes
+  the older one's turn in the Chief's queue, with the latest reply. A question answered by
+  then isn't told, nor a finish while that worker works again; one it was only woken from,
+  saying nothing new, is told after all. Taking it back from the queue takes about 5
+  seconds; on a Chief on another machine what is queued there stays until a newer one
+  replaces it. What isn't told is kept as `skipped`, with why. A backlog found at start is
+  reduced the same way before anything is sent. Only ah's own watches: a job of yours or an
+  agent's is never merged or dropped for this.
 
 ### Routes
 
