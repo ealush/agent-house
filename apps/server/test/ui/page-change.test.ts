@@ -56,11 +56,11 @@ async function open(options: BrowserContextOptions) {
   page.setDefaultTimeout(15_000);
   await page.addInitScript(() => {
     localStorage.setItem('ah.inbox.quiet', 'open');
-    const w = window as unknown as { changes: number; clicks: string[] };
+    const w = window as unknown as { changes: number; clicks: string[]; hold?: number };
     w.changes = 0;
     w.clicks = [];
     const start = document.startViewTransition?.bind(document);
-    if (start) document.startViewTransition = ((cb: () => void) => (w.changes++, start(cb))) as typeof document.startViewTransition;
+    if (start) document.startViewTransition = ((cb: () => void) => (w.changes++, start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb))) as typeof document.startViewTransition;
     // What a click reached: heard on its way down, as the page it was on may be gone by the way up.
     document.addEventListener('click', (e) => (e.target as Element).closest('.main') && w.clicks.push((e.target as Element).className.toString()), true);
   });
@@ -76,6 +76,9 @@ const middle = async (l: Locator) => {
   return [b.x + b.width / 2, b.y + b.height / 2] as const;
 };
 const isChanging = (page: Page) => page.waitForFunction(() => 'vtRun' in document.documentElement.dataset, null, { polling: 'raf' });
+/** The next page is in place and still arriving. For a moment before that the browser is taking the old one's
+ *  picture, and what only the next page has (its Back) isn't there to be pressed. */
+const isArriving = (page: Page) => page.waitForFunction(() => 'vtRun' in document.documentElement.dataset && !!document.querySelector('.main [data-back]'), null, { polling: 'raf' });
 const settled = (page: Page) => page.waitForFunction(() => !('vtRun' in document.documentElement.dataset));
 const seen = (page: Page) => page.evaluate(() => { const w = window as unknown as { changes: number; clicks: string[] }; return { changes: w.changes, clicks: w.clicks }; });
 
@@ -126,6 +129,23 @@ test("phone: a tab tapped while the page changes is the one you're on", { skip, 
   await ctx.close();
 });
 
+test("phone: a tab pressed before the next page is in place is the one you're on", { skip, timeout: 60_000 }, async () => {
+  const { page, ctx } = await open({ ...devices['iPhone 15 Pro'] });
+  const tab = (name: string) => page.locator('.tabbar button', { hasText: name });
+  await tab('Review').waitFor();
+  const inbox = await middle(tab('Inbox'));
+  // The browser is slow to take the old page's picture. A mouse: Chromium keeps a touch until it has.
+  await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 3000));
+  await page.mouse.click(...(await middle(tab('Review'))));
+  await isChanging(page);
+  assert.match(await page.locator('.main .page-title').first().innerText(), /Inbox/, 'not yet in place');
+  await page.mouse.click(...inbox);
+  await settled(page);
+  await page.waitForFunction(() => document.querySelector('.tabbar [aria-current=page]')?.textContent?.includes('Inbox') && !location.hash.includes('review'));
+  assert.match(await page.locator('.main .page-title').first().innerText(), /Inbox/);
+  await ctx.close();
+});
+
 test('phone: Back tapped while a session still slides in goes back', { skip, timeout: 60_000 }, async () => {
   const { page, ctx } = await open({ ...devices['iPhone 15 Pro'] });
   const row = page.locator('.row', { hasText: 'alpha' }).first();
@@ -141,7 +161,7 @@ test('phone: Back tapped while a session still slides in goes back', { skip, tim
   await settled(page);
   await page.waitForTimeout(400);
   await page.touchscreen.tap(...(await middle(row)));
-  await isChanging(page);
+  await isArriving(page);
   await page.touchscreen.tap(...at);
   await row.waitFor();
   await settled(page);
@@ -187,7 +207,7 @@ for (const [what, on] of [['the second of a double tap', 'the row'], ['a press h
       await page.touchscreen.tap(...(await middle(row)));
       at = there;
     } else await page.touchscreen.tap(...at);
-    await isChanging(page);
+    await (on === 'Back' ? isArriving : isChanging)(page);
     const cdp = await ctx.newCDPSession(page);
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: at[0], y, id: 1 }] });
     await touch('touchStart', at[1]);
