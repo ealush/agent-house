@@ -1080,6 +1080,7 @@ export async function run(cmd, args) {
         const say = json ? console.error : console.log;
         say(`${plan.ok ? '✓' : '✗'} ${plan.host}: ${plan.cwd ?? '(no folder)'}`);
         for (const r of plan.requirements) say(`  ${r.blocking ? '✗' : '!'} ${r.message}`);
+        for (const n of plan.notes ?? []) say(`  · ${n}`);
         if (!make && plan.prepare) say(`  add --make for that`);
         if (preview) return;
         if (!plan.ok) process.exit(1);
@@ -1097,6 +1098,7 @@ export async function run(cmd, args) {
       if (json && preview) return console.log(JSON.stringify(shown, null, 2));
       console.log(`${pre.ok ? '✓' : '✗'} ${pre.host}: ${pre.destCwd ?? '(no folder)'}${pre.resolvedBy ? `  (found by ${pre.resolvedBy.replace('_', ' ')})` : ''}`);
       for (const r of pre.requirements) console.log(`  ${r.blocking ? '✗' : '!'} ${r.message}`);
+      for (const n of pre.notes ?? []) console.log(`  · ${n}`);
       if (preview) return;
       if (!pre.ok) process.exit(1);
       const warnings = pre.requirements.filter((r) => !r.blocking).length;

@@ -241,6 +241,16 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   could show (its commit isn't at the origin after all) is said by the next plan.
 - Only the conversation moves. Uncommitted changes, branches and worktrees stay where they are,
   and the preview says so. ah never commits or pushes to bring them along.
+- All that stays is named (`server/migrate/stays.ts`), each a warning to accept: uncommitted files,
+  every one counted; the files of a folder that isn't a repository (`files_stay`); ignored files
+  somebody wrote, `.env`
+  and the like (`settings_stay`); stashes made on its branch (`stashes_stay`); repositories inside the
+  folder (`nested_stay`) and submodules with changes or commits not pushed (`submodules_stay`);
+  branches on top of its unpushed commits (`branches_stay`); changes git was told not to show
+  (`hidden_changes`); a merge or rebase half done (`halfway_stays`). When it can't be read, that is said
+  (`work_unread`). Other ignored files, what a build makes mostly, are only told, in the plan's
+  `notes`: nothing to accept. The machine it leaves reads names, never what's in the files. One on an
+  older ah names only its uncommitted files.
 - A machine with no folder for it, when none is named, says what it would make (`prepare`,
   `movePrepare` 1), and makes it when the move asks (`prepare: true`, `ah move --make`): a clone of
   its repository's origin into its first project folder, with its own access to it (no prompt for a

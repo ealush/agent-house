@@ -83,8 +83,17 @@ function Requirements({ list }: { list: MoveRequirement[] }) {
   );
 }
 
+/** What's only said, with nothing to agree to. */
+function Notes({ list = [] }: { list?: string[] }) {
+  return list.map((n) => (
+    <p key={n} className="hint">
+      {n}
+    </p>
+  ));
+}
+
 /** `prepare`: what the other machine makes for it first, having no folder for it (`movePrepare`; absent from hubs before it). */
-type MachinePlan = { cwd: string | null; requirements: MoveRequirement[]; prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null };
+type MachinePlan = { cwd: string | null; requirements: MoveRequirement[]; notes?: string[]; prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null };
 
 /** To a machine of the same House: the same session, stopped here if it runs, going on there. */
 function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrived }: Props & { to: ExecutionHost; from: string; pick: ReactNode; onMoving: (on: boolean) => void }) {
@@ -115,7 +124,7 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
         refused.current = false;
         setConfirmed(false);
         move<MachinePlan>({ preview: true }).then(
-          (p) => live && setPlan({ cwd: p.cwd, requirements: p.requirements ?? [], prepare: p.prepare ?? null, asked }),
+          (p) => live && setPlan({ cwd: p.cwd, requirements: p.requirements ?? [], notes: p.notes, prepare: p.prepare ?? null, asked }),
           (e) => live && (setPlan(null), setError(errorText(e))),
         );
       },
@@ -181,6 +190,7 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
       {!moving && plan && (
         <>
           <Requirements list={plan.requirements} />
+          <Notes list={plan.notes} />
           {plan.prepare && !blocked && <p className="hint">Nothing is made on {to.name} until you move it, and what's made is taken back if the move doesn't go through. Name a folder to use one that's there.</p>}
           {warned && !blocked && (
             <label className="check">
@@ -285,6 +295,7 @@ function ToPeer({ client, target, to, pick, onMoving, onClose, onMoved }: Props 
             </p>
           )}
           <Requirements list={plan.preflight.requirements} />
+          <Notes list={plan.preflight.notes} />
           {warnings.length > 0 && blocking.length === 0 && (
             <label className="check">
               <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />

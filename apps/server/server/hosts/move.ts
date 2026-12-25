@@ -5,6 +5,7 @@
 // resume it, nothing about where it runs changes; a move that fails leaves it where it was.
 import type { Readable } from 'node:stream';
 import { confirmFirst, stateOf, statesOf, unaccepted, type Manifest, type Preflight, type Requirement } from '../migrate/manifest.ts';
+import { staying } from '../migrate/stays.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { DomainError } from '../errors.ts';
@@ -71,8 +72,8 @@ export type MoveDeps = {
   freshId: () => string;
 };
 
-/** `prepare`: what the other machine would make for it, with no folder named (#780); asked for with `prepare: true`. */
-export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; prepare: Preflight['prepare'] | null };
+/** `prepare`: what the other machine would make for it, with no folder named (#780); asked for with `prepare: true`. `notes`: what's only said, with nothing to agree to. */
+export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null };
 export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string };
 
 /** A copy a session left behind on a host. */
@@ -137,7 +138,10 @@ export class Moves {
     const requirements = pre.requirements.map((r) => (r.blocking || r.state ? r : { ...r, state: stateOf(r.code, WORDS, r.message) }));
     const found = this.found.get(uid);
     if (found?.hostId === hostId && pre.resolvedBy === 'prepared' && found.at > Date.now() - FOUND_MS) requirements.push(...found.warnings.filter((f) => !requirements.some((r) => r.code === f.code)));
-    pre = { ...pre, requirements };
+    // What stays where it is, said here: the machine it goes to can be on an ah from before that.
+    const { warnings, notes } = staying(m);
+    requirements.push(...warnings);
+    pre = { ...pre, requirements, notes };
     return { from, to, m, pre, cwd };
   }
 
@@ -152,7 +156,7 @@ export class Moves {
     const { to, pre, cwd: at } = await this.looked(uid, hostId, cwd, true, prepare);
     // A folder known from before is used as it is: nothing is made then.
     const offer = at ? null : (pre.prepare ?? null);
-    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements, prepare: offer };
+    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements, notes: pre.notes ?? [], prepare: offer };
   }
 
   /**

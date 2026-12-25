@@ -128,8 +128,21 @@ test('commits only on the machine it leaves go with it: there at its commit, and
     await say(h.hub, s.uid, 'The number is forty one');
     const refs = git(bare, 'for-each-ref');
     const hubRefs = git(h.project, 'for-each-ref');
-    const out = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true });
+    // What doesn't go with it is said by name, and agreed to like the rest.
+    writeFileSync(join(h.project, '.git', 'info', 'exclude'), '.env\nbuilt/\n');
+    writeFileSync(join(cwd, '.env'), 'KEY=1\n');
+    mkdirSync(join(cwd, 'built'));
+    writeFileSync(join(cwd, 'built', 'app.js'), '');
+    const plan = (await move(h, s.uid, { hostId: h.farId, prepare: true, preview: true })).json();
+    assert.deepEqual(plan.requirements.map((r: any) => r.code), ['will_prepare', 'commits_travel', 'settings_stay'], JSON.stringify(plan));
+    assert.match(plan.requirements[2].message, /^\.env stays on /);
+    assert.match(plan.notes.join(), /^Ignored by git, so it stays on .*: built\/\.$/);
+    const states = plan.requirements.map((r: any) => r.state);
+    const unsaid = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true, accepted: states.slice(0, 2) });
+    assert.deepEqual([unsaid.status, unsaid.json().code], [409, 'needs_confirmation'], unsaid.body);
+    const out = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true, accepted: states });
     assert.equal(out.status, 200, out.body);
+    assert.equal(readFileSync(join(cwd, '.env'), 'utf8'), 'KEY=1\n', 'and it’s still where it was');
     const there = realpathSync(out.json().cwd.replace(/^~/, join(h.far.dir, 'home')));
     assert.deepEqual([git(there, 'rev-parse', 'HEAD'), git(there, 'branch', '--show-current'), readFileSync(join(there, 'more.txt'), 'utf8'), git(there, 'status', '--porcelain')], [tip, branch, 'more\n', '']);
     assert.equal(git(bare, 'for-each-ref'), refs, 'its origin has none of them');

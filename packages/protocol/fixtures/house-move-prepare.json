@@ -11,6 +11,7 @@
       "state": "will_prepare:734b96e7a8c4ffba"
     }
   ],
+  "notes": [],
   "prepare": {
     "kind": "folder",
     "cwd": "/home/me/ah-host/files/notes",
