@@ -1,5 +1,5 @@
-// The relay's side of Apple's push service: the token it signs with the app's key, and the one
-// alert it ever sends.
+// The relay's side of Apple's push service: the token it signs with the app's key, and the two
+// things it ever sends: one fixed alert, and a silent push with no words at all.
 import { connect } from 'cloudflare:sockets';
 import { post, type Answer } from './h2.ts';
 import { openTls } from './tls.ts';
@@ -45,30 +45,41 @@ async function sign(apple: AppleKey, iat: number): Promise<string> {
   return `${words}.${base64url(new Uint8Array(signature))}`;
 }
 
+/** `alert`: something to show, which the app's extension opens first. `quiet`: for the app itself, shown to nobody. */
+export type Kind = 'alert' | 'quiet';
+
 /** What Apple, and a phone that can't open the box, are shown. The host has no say in it. */
-export function alertBody(box: string): string {
-  return JSON.stringify({ aps: { alert: { title: 'Agent House', body: 'Something needs a look' }, sound: 'default', 'mutable-content': 1 }, ah: { v: 2, box } });
+function payload(kind: Kind, box: string): string {
+  const aps = kind === 'alert' ? { alert: { title: 'Agent House', body: 'Something needs a look' }, sound: 'default', 'mutable-content': 1 } : { 'content-available': 1 };
+  return JSON.stringify({ aps, ah: { v: 2, box } });
 }
 
 /** Apple's limit for an alert. */
 const MAX_PAYLOAD = 4096;
-/** How long Apple keeps trying a phone that's off: as long as the app takes an alert's box for a new one. */
-const EXPIRES_SECONDS = 3600;
+/**
+ * How each goes: Apple keeps trying a phone that's off for as long as the app takes an alert's box
+ * for a new one, and takes a silent push only at the lower priority.
+ */
+const HOW: Record<Kind, { type: string; priority: string; seconds: number }> = {
+  alert: { type: 'alert', priority: '10', seconds: 3600 },
+  quiet: { type: 'background', priority: '5', seconds: 600 },
+};
 
 export type Sent = { status: number; reason?: string };
 export type Reach = { way: Way; /** A stand-in for Apple on this machine, in tests. */ standIn?: string };
 
-/** One alert to one phone. Throws when Apple couldn't be reached; what it answers is the result. */
-export async function sendAlert(apple: AppleKey, to: { token: string; environment: Environment }, box: string, reach: Reach, now = Date.now()): Promise<Sent> {
+/** One push to one phone. Throws when Apple couldn't be reached; what it answers is the result. */
+export async function push(apple: AppleKey, to: { token: string; environment: Environment }, kind: Kind, box: string, reach: Reach, now = Date.now()): Promise<Sent> {
   if (!/^[0-9a-f]{64,200}$/.test(to.token)) throw new Error('not a device token');
-  const body = utf8.encode(alertBody(box));
+  const body = utf8.encode(payload(kind, box));
   if (body.length > MAX_PAYLOAD) throw new Error('over the size Apple takes');
+  const how = HOW[kind];
   return ask(to.environment, `/3/device/${to.token}`, {
     authorization: `bearer ${await signingToken(apple, now)}`,
     'apns-topic': apple.topic,
-    'apns-push-type': 'alert',
-    'apns-priority': '10',
-    'apns-expiration': String(Math.floor(now / 1000) + EXPIRES_SECONDS),
+    'apns-push-type': how.type,
+    'apns-priority': how.priority,
+    'apns-expiration': String(Math.floor(now / 1000) + how.seconds),
   }, body, reach);
 }
 

@@ -41,6 +41,14 @@ test('an alert goes out signed, with the words that are always the same and the 
   assert.deepEqual(Object.keys(headers).filter((h) => h.startsWith('apns-')).sort(), ['apns-expiration', 'apns-priority', 'apns-push-type', 'apns-topic']);
 });
 
+test('a quiet one has no words, no sound and nothing to show', async () => {
+  assert.deepEqual(await send({ kind: 'quiet' }), { status: 200 });
+  const { headers, body } = apple.got.at(-1)!;
+  assert.deepEqual(JSON.parse(body), { aps: { 'content-available': 1 }, ah: { v: 2, box: 'c2VhbGVk' } });
+  assert.deepEqual([headers['apns-push-type'], headers['apns-priority']], ['background', '5']);
+  assert.ok(Math.abs(Number(headers['apns-expiration']) - Date.now() / 1000 - 600) < 30);
+});
+
 test('the largest box fits what Apple takes, and a larger one is never sent', async () => {
   assert.deepEqual(await send({ box: 'A'.repeat(3900) }), { status: 200 });
   const before = apple.got.length;
