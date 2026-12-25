@@ -16,7 +16,6 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
 const AGENT = `#!/bin/bash
 n=1
-[ "$1" = quiet ] && { printf '\\033[2J\\033[H> \\n'; exec cat; }
 while true; do
   printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n' $n
   IFS= read -rsn1 key
@@ -131,11 +130,7 @@ for (const hand of ['mouse', 'finger', 'pen'] as const)
   });
 
 test('the + menu, on a phone: a tap on what is under it only closes it', { skip, timeout: 60_000 }, async () => {
-  ah.tmux('new-window', '-t', 'it', '-n', 'zz-plus', '-c', repo, 'claude quiet');
-  const w = await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((x: { name: string }) => x.name === 'zz-plus'), 10_000, 'the session');
-  const page = await (await browser.newContext({ ...devices['iPhone 15 Pro'] })).newPage();
-  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
-  await page.goto(`http://localhost:${ah.port}/#${w.uid}`, { waitUntil: 'domcontentloaded' });
+  const { page } = await asking('zz-plus', true);
   const add = page.locator('.composer-add');
   await add.waitFor({ timeout: 20_000 });
   await add.tap();
@@ -180,6 +175,8 @@ test('Files: closing Go to… on a file opens nothing, and a finger that scrolls
   const go = page.locator('button[title="Go to…"]');
   await page.evaluate(() => localStorage.setItem('ah.panel', 'files'));
   await page.reload();
+  // What a file opens in.
+  const opened = page.locator('dialog.file-preview, .fs-preview');
   await go.waitFor({ timeout: 10_000 });
   await files.nth(5).waitFor({ timeout: 10_000 });
   const menu = page.locator('.popover');
@@ -188,7 +185,7 @@ test('Files: closing Go to… on a file opens nothing, and a finger that scrolls
   await press(page, 'mouse', ...(await uncovered(files.nth(8))));
   await until(async () => (await menu.count()) === 0, 3000, 'it closed');
   await page.waitForTimeout(400);
-  assert.equal(await go.isVisible(), true, 'still the list of files');
+  assert.equal(await opened.count(), 0, 'no file opened');
   // A finger dragged from outside closes it as it goes down, and the list moves with it.
   await go.click();
   await menu.waitFor();
@@ -202,8 +199,9 @@ test('Files: closing Go to… on a file opens nothing, and a finger that scrolls
   assert.equal(await menu.count(), 0, 'closed');
   await until(async () => (await top()) > 40, 3000, 'scrolled');
   // Nothing is left over: the next press is a press.
+  assert.equal(await opened.count(), 0, 'the drag opened nothing');
   await files.nth(12).click();
-  await go.waitFor({ state: 'hidden', timeout: 5000 });
+  await opened.waitFor({ timeout: 5000 });
   await page.context().close();
 });
 
