@@ -112,6 +112,8 @@ export type QueueRuntime = {
   press(windowId: string): Promise<void>;
   /** A request is up in the window, its agent's hook having said so or not. */
   asks?: (windowId: string) => Promise<boolean>;
+  /** Its agent is coming up, and nothing has been asked of it since it was started: what moves on its screen is that, not a turn. */
+  comingUp?: (w: WindowView) => Promise<boolean>;
   /** ah is stopping: nothing more is taken out of a queue to be typed. */
   stopping?: () => boolean;
   /** One of the session's messages moved (into the queue, on its way, into the conversation, not sent). */
@@ -931,7 +933,7 @@ export class QueueManager {
         w.queueHeld = since === null ? null : { reason, since };
       };
       if (w.status === 'busy') {
-        hold('working');
+        hold((await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Waited long enough for a turn that may run for hours: into the turn, for an agent that
         // takes it at its next step (Claude Code folds it in after its next tool call).
         if (this.dueMidTurn(w, t0)) await this.rt.withInput(w.uid, () => this.midTurn(w, hold));
@@ -959,8 +961,10 @@ export class QueueManager {
         if (await this.rt.writing(w).catch(() => false)) return hold('working');
         // The one before it isn't confirmed yet: settle that first, in order.
         if (this.unconfirmed.has(w.uid)) return hold('confirming');
-        if (await this.typeFirst(w, false)) w.status = 'busy';
-        if (w.queued) hold('working');
+        const typed = await this.typeFirst(w, false);
+        if (typed) w.status = 'busy';
+        // Not typed: it isn't at its prompt yet, or a screen is in front of it.
+        if (w.queued) hold(!typed && (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
       });
     }
   }

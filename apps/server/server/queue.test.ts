@@ -773,6 +773,24 @@ test('a queue that isn’t going in says why, and since when its oldest message 
   assert.equal(await held({ ...win(), queued: 0 }), null, 'nothing queued, nothing held');
 });
 
+test('a message for an agent that is coming up waits for that, though its screen moves as a turn’s does', async () => {
+  let up = false;
+  const { q, win } = await setup(async () => {
+    if (!up) throw new PasteError('not at its prompt', false);
+  }, { comingUp: async () => !up });
+  const why = async (status: string) => {
+    const w = { ...win(), status };
+    await q.deliverDue([w]);
+    return w.queueHeld?.reason;
+  };
+  assert.equal(await why('busy'), 'starting', 'its screen moves');
+  assert.equal(await why('waiting'), 'prompt', 'a question is still that');
+  assert.equal(await why('idle'), 'starting', 'quiet, and not at its prompt');
+  up = true;
+  assert.equal(await why('busy'), 'working');
+  assert.equal(await why('idle'), 'working', 'the first is in, the second waits for its turn');
+});
+
 test('a delivery not yet seen in the conversation holds the next one: confirming', async () => {
   const { q, win } = await setup(async () => {}, { transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }) });
   await q.deliverDue([win()]);
