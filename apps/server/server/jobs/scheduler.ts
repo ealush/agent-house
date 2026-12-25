@@ -131,6 +131,8 @@ export type SchedulerDeps = {
   records?: () => SessionRecord[];
   /** Whether a session's harness has a transcript reader ah can confirm delivery from. */
   hasTranscript?: (uid: string) => boolean;
+  /** Takes a message back out of a session's queue; false when it isn't there any more (typed, or replaced), or is on another machine. */
+  unqueue?: (uid: string, id: string) => boolean;
   /** Active file overlaps between concurrent checkouts, for `overlap` triggers. */
   overlaps?: () => Promise<OverlapFact[]>;
   /** Resolves a session's Space name, for Space-scoped `session` triggers (`uid: '*', space: '...'`). */
@@ -150,6 +152,18 @@ const TELL_AGAIN_SECONDS = 3;
 const HOLD_SECONDS = 15;
 /** How soon a send that waits for its session to be past a prompt is looked at again. */
 const WAIT_SECONDS = 5;
+/** How long what a queued notice tells has to be over before it's taken back: a screen misread for a moment isn't news. */
+const OVER_SECONDS = 5;
+/** How long a message that was replaced in the queue is still looked for in the conversation: it may have gone in just before. */
+const REPLACED_SECONDS = 30;
+
+/** ah's own watches, a Chief's (`ensureChiefSubscriptions`, main.ts). Only what these tell is merged, or not told; never a job of yours or an agent's. */
+const ofAh = (job: { createdBy: string }) => job.createdBy.startsWith('system:');
+const eventIn = (run: { outcomeJson: string }): SessionEventOutcome | null => {
+  const event = parse<{ event?: SessionEventOutcome }>(run.outcomeJson, {}).event;
+  return event && (event.kind === 'waiting' || event.kind === 'idle') ? event : null;
+};
+const TOLD_LATER = 'a later event tells of the same session';
 
 /** The session a job is for, and acts as: the one that made it, or the Chief whose own it is (it may change it). */
 export const jobSession = (createdBy: string | undefined): string | null => createdBy?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
@@ -284,6 +298,8 @@ export class Scheduler {
    * since, isn't told twice (whatever trigger or job it came from).
    */
   private toldIdle = new Map<string, { text: string; said: string | null; at: number }>();
+  /** Since when what a queued notice tells is over, by its run. */
+  private overSince = new Map<string, number>();
   /** Last overlap signature seen per `${jobId}:${pairKey}` so the same overlap fires once. */
   private overlapSeen = new Map<string, string>();
   private summary: JobsState = { next: [], running: [], waiting: [], uncertain: [] };
@@ -637,11 +653,12 @@ export class Scheduler {
           return;
         }
         // It waited: what it was to tell may have passed, or been told since by a later one.
-        const passed = parse<Delivery>(run.deliveryJson, {}).waitedAt !== undefined ? await this.passed(run, windows) : null;
+        const passed = ofAh(job) || parse<Delivery>(run.deliveryJson, {}).waitedAt !== undefined ? await this.passed(run, job, windows) : null;
         if (passed) {
-          await this.skip(run, passed);
+          if (!passed.forNow || !(await this.wait(run, policy, passed.why))) await this.skip(run, passed.why);
           return;
         }
+        if (ofAh(job)) run = await this.withLatest(run, windows);
       }
       await this.act(run, job, action, windows);
     } catch (err) {
@@ -883,20 +900,91 @@ export class Scheduler {
   /**
    * Why an event that waited isn't news any more, or null while it is: the session it's about is
    * past the prompt it was at (or at another), is at work again after finishing (its next finish
-   * is told), or a later run tells of the same session.
+   * is told), or a later run tells of the same session. `forNow`: it may be news again, so a watch
+   * of ah's own waits: a session woken by its own background task says nothing new at the end of
+   * that, and what it had finished then still stands.
    */
-  private async passed(run: RunRow, windows: WindowView[]): Promise<string | null> {
-    const event = parse<{ event?: SessionEventOutcome }>(run.outcomeJson, {}).event;
-    if (!event || (event.kind !== 'waiting' && event.kind !== 'idle')) return null;
-    const later = await this.db.jobRun.findFirst({ where: { jobId: run.jobId, triggeredBy: run.triggeredBy, seq: { gt: run.seq }, state: { in: ['eligible', 'running', 'succeeded'] } } });
-    if (later) return 'a later event tells of the same session';
+  private async passed(run: RunRow, job: JobRow, windows: WindowView[]): Promise<{ why: string; forNow?: boolean } | null> {
+    const event = eventIn(run);
+    if (!event) return null;
+    if (await this.laterOf(run)) return { why: TOLD_LATER };
     const about = windows.find((x) => x.uid === event.uid);
+    if (!about && ofAh(job) && this.deps.away?.(event.uid)) return { why: 'its machine hasn’t said yet how the session is', forNow: true };
     if (event.kind === 'waiting') {
-      if (!about || about.status !== 'waiting' || (event.askId && about.askId && about.askId !== event.askId)) return 'the prompt it told of is gone';
+      if (!about || about.status !== 'waiting' || (event.askId && about.askId && about.askId !== event.askId)) return { why: 'the prompt it told of is gone' };
       return null;
     }
-    if (about && (about.status === 'busy' || about.status === 'waiting')) return 'the session it told of is at work again';
+    if (about && (about.status === 'busy' || about.status === 'waiting')) return { why: 'the session it told of is at work again', forNow: ofAh(job) };
     return null;
+  }
+
+  private laterOf(run: RunRow): Promise<RunRow | null> {
+    return this.db.jobRun.findFirst({ where: { jobId: run.jobId, triggeredBy: run.triggeredBy, seq: { gt: run.seq }, state: { in: ['eligible', 'running', 'succeeded'] } }, orderBy: { seq: 'desc' } });
+  }
+
+  /** What the session a finish is about has said last, when that's more than the event has: its words may be read a little late. */
+  private saidSince(event: SessionEventOutcome, windows: WindowView[]): { text: string; at: number } | null {
+    const w = event.kind === 'idle' ? windows.find((x) => x.uid === event.uid) : undefined;
+    if (!w?.reply || w.reply.role !== 'assistant' || (w.status !== 'idle' && w.status !== 'attention')) return null;
+    const text = w.reply.text.slice(0, 4000);
+    return text !== event.reply ? { text, at: w.reply.at } : null;
+  }
+
+  private async withLatest(run: RunRow, windows: WindowView[]): Promise<RunRow> {
+    const event = eventIn(run);
+    const said = event && this.saidSince(event, windows);
+    return said ? this.setRun(run.id, { outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), event: { ...event, reply: said.text } }) }) : run;
+  }
+
+  /**
+   * What ah's own watches have to tell, before any of it is started: the newest of each session and
+   * kind is all there is to tell, whatever number wait (a Chief at work for hours, a backlog found at
+   * start), and one in the Chief's queue is taken back once it's no longer so. The queue itself puts a
+   * newer one in the older one's turn (server/queue.ts) and says so to nobody: the older run ends here.
+   */
+  private async tidy(windows: WindowView[]): Promise<void> {
+    const open = await this.db.jobRun.findMany({ where: { state: { in: ['eligible', 'running'] }, triggeredBy: { startsWith: 'session:' } }, orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }] });
+    const jobs = open.length ? new Map((await this.db.job.findMany({ where: { id: { in: [...new Set(open.map((r) => r.jobId))] }, createdBy: { startsWith: 'system:' } } })).map((j) => [j.id, j])) : new Map<string, JobRow>();
+    const mine = open.flatMap((run) => {
+      const job = jobs.get(run.jobId);
+      const event = eventIn(run);
+      return job && event ? [{ run, job, event, key: `${job.createdBy} ${event.kind} ${event.uid}` }] : [];
+    });
+    const newest = new Map(mine.map((m) => [m.key, m.run]));
+    for (const { run, job, event, key } of mine) {
+      if (this.executing.has(run.id)) continue;
+      const over = newest.get(key)!.id !== run.id ? newest.get(key)! : null;
+      if (run.state === 'eligible') {
+        if (over) await this.skip(run, TOLD_LATER);
+        continue;
+      }
+      const d = parse<Delivery>(run.deliveryJson, {});
+      const uid = run.sessionUid;
+      if (!uid || !d.acceptedAt || d.observedAt) continue;
+      if (!this.deps.queueIds(uid).includes(run.id)) {
+        const later = over ?? (await this.laterOf(run));
+        if (later && later.state !== 'eligible' && now() - d.acceptedAt >= REPLACED_SECONDS) await this.skip(run, TOLD_LATER);
+        continue;
+      }
+      // Still in the queue. One newer that isn't sent yet takes its turn there once it is.
+      if (over) continue;
+      const passed = await this.passed(run, job, windows);
+      if (!passed) {
+        this.overSince.delete(run.id);
+        const said = job.state === 'scheduled' ? this.saidSince(event, windows) : null;
+        if (said) await this.fireOnce(job, `session:${job.id}:${event.uid}:said:${said.at}:${said.text.length}`, run.triggeredBy, { event: { ...event, reply: said.text } });
+        continue;
+      }
+      const since = this.overSince.get(run.id) ?? now();
+      this.overSince.set(run.id, since);
+      if (now() - since < OVER_SECONDS || !this.deps.unqueue?.(uid, run.id)) continue;
+      this.overSince.delete(run.id);
+      // Not told after all: the same words later aren't a repeat.
+      this.toldIdle.delete(`${uid}\0${event.uid}`);
+      if (!passed.forNow) await this.skip(run, passed.why);
+      else await this.db.jobRun.updateMany({ where: { id: run.id, state: 'running' }, data: { state: 'eligible', owner: null, sessionUid: null, scheduledFor: now() + WAIT_SECONDS, deliveryJson: JSON.stringify({ waitedAt: d.waitedAt ?? now() }), error: passed.why, updatedAt: now() } });
+    }
+    for (const id of this.overSince.keys()) if (!open.some((r) => r.id === id)) this.overSince.delete(id);
   }
 
   private async skip(run: RunRow, reason: string): Promise<void> {
@@ -1423,6 +1511,7 @@ export class Scheduler {
       }
     }
     await this.sweep();
+    await this.tidy(windows);
     await this.start(windows);
     for (const run of await this.db.jobRun.findMany({ where: { state: 'running', owner: this.instance } })) {
       if (this.executing.has(run.id)) continue;
@@ -1459,15 +1548,28 @@ export class Scheduler {
     return this.askerOf(job, putTo(run, saved)) ? saved : (askedOf(run)?.action ?? saved);
   }
 
-  /** The oldest runs whose turn has come, and every question past them: no number of runs waiting hides one from you. */
+  /**
+   * Whether a run takes one of the places (`maxConcurrent`): work that costs something does, a
+   * session's start or a turn watched to its end. A question doesn't, nor its answer on the way
+   * back, nor a message whose session has yet to take it: one at work for hours would hold up
+   * everybody else's.
+   */
+  private takesPlace(run: RunRow, job: JobRow): boolean {
+    const action = this.doing(run, job);
+    if (action.kind !== 'send') return action.kind === 'launch';
+    const d = parse<Delivery>(run.deliveryJson, {});
+    return parse<Policy>(job.policyJson, {}).until !== 'delivered' && (d.queuedAt === undefined || d.observedAt !== undefined);
+  }
+
+  /** The oldest runs whose turn has come, and past them every one that takes no place (a question, a message only to be delivered): no number of runs waiting hides one. */
   private async due(t: number): Promise<RunRow[]> {
     const where = { state: 'eligible', scheduledFor: { lte: t } };
     const oldest = await this.db.jobRun.findMany({ where, orderBy: { scheduledFor: 'asc' }, take: PASS_RUNS });
     if (oldest.length < PASS_RUNS) return oldest;
     const waiting = await this.db.jobRun.findMany({ where, distinct: ['jobId'], select: { jobId: true } });
-    const asking = new Map((await this.db.job.findMany({ where: { id: { in: waiting.map((r) => r.jobId) }, actionJson: { contains: '"kind":"decide"' } } })).map((j) => [j.id, j]));
-    const past = await this.db.jobRun.findMany({ where: { ...where, jobId: { in: [...asking.keys()] }, id: { notIn: oldest.map((r) => r.id) } }, orderBy: { scheduledFor: 'asc' } });
-    return [...oldest, ...past.filter((r) => this.doing(r, asking.get(r.jobId)!).kind === 'decide')];
+    const free = new Map((await this.db.job.findMany({ where: { id: { in: waiting.map((r) => r.jobId) }, OR: [{ actionJson: { contains: '"kind":"decide"' } }, { policyJson: { contains: '"until":"delivered"' } }] } })).map((j) => [j.id, j]));
+    const past = await this.db.jobRun.findMany({ where: { ...where, jobId: { in: [...free.keys()] }, id: { notIn: oldest.map((r) => r.id) } }, orderBy: { scheduledFor: 'asc' } });
+    return [...oldest, ...past.filter((r) => !this.takesPlace(r, free.get(r.jobId)!))];
   }
 
   /** Claims eligible runs within the limits, oldest first, and starts them. */
@@ -1476,7 +1578,9 @@ export class Scheduler {
     const t = now();
     const eligible = await this.due(t);
     if (!eligible.length) return;
-    let running = await this.db.jobRun.count({ where: { state: 'running' } });
+    const atWork = await this.db.jobRun.findMany({ where: { state: 'running' } });
+    const theirs = new Map((await this.db.job.findMany({ where: { id: { in: atWork.map((r) => r.jobId) } } })).map((j) => [j.id, j]));
+    let running = atWork.filter((r) => theirs.has(r.jobId) && this.takesPlace(r, theirs.get(r.jobId)!)).length;
     const launchedRecently = await this.db.jobRun.count({ where: { startedAt: { gte: t - 3600 }, deliveryJson: { contains: '"launchedAt"' } } });
     const retriesLastMinute = await this.db.jobRun.count({ where: { attempt: { gt: 1 }, startedAt: { gte: t - 60 } } });
     let launches = launchedRecently;
@@ -1487,10 +1591,9 @@ export class Scheduler {
       if (job.state === 'paused') continue;
       const action = this.doing(run, job);
       const policy = parse<Policy>(job.policyJson, {});
-      // (So does an answer on its way back to the session that asked: a line typed or queued.)
-      const isDecision = action.kind === 'decide';
+      const costs = this.takesPlace(run, job);
       // Backpressure: past a limit a run simply waits its turn (still eligible).
-      if (!isDecision && running >= limits.maxConcurrent) continue;
+      if (costs && running >= limits.maxConcurrent) continue;
       if (action.kind === 'launch' && launches >= limits.maxLaunchesPerHour) continue;
       // The agent is at a limit its provider stated: the run waits for the reset rather than
       // start work that can't go anywhere (never a switch to another provider).
@@ -1508,7 +1611,7 @@ export class Scheduler {
       }
       const claimed = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'eligible' }, data: { state: 'running', owner: this.instance, leaseUntil: t + 300, startedAt: run.startedAt ?? t, error: null, updatedAt: t } });
       if (!claimed.count) continue;
-      if (!isDecision) running++;
+      if (costs) running++;
       if (action.kind === 'launch') launches++;
       if (run.attempt > 1) retries++;
       this.executing.add(run.id);

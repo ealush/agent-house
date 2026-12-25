@@ -470,6 +470,11 @@ const scheduler = new Scheduler(getDb(), {
   record: (uid) => core.registry.get(uid),
   freshUid: () => core.registry.freshId(),
   queueIds: (uid) => sessions.queueIds(uid),
+  unqueue: (uid, id) => {
+    if (!sessions.queueIds(uid).includes(id)) return false;
+    void core.clearQueue(uid, id).catch((err) => console.warn(`taking a notice back from ${uid}'s queue:`, (err as Error).message));
+    return true;
+  },
   readTranscript: async (uid, from) => {
     const rec = core.registry.get(uid);
     return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from) : saidHere(uid, from);
