@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -732,6 +733,29 @@ test('desktop: the queue tray says what is up next, shows two of five until aske
   await ctx.close();
 });
 
+test('desktop: two queued messages of two lines each stand apart, and one of one line is no taller for it', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Queue apart');
+  await say(uid, 'SLOW 60000');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  const long = 'When that is done, run the whole test suite again and tell me which of the tests are slow, and why, one line each, slowest first';
+  for (const text of [long, `And then again: ${long}`, 'ok']) await say(uid, text);
+  await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const tray = page.getByRole('list', { name: 'Queued messages' });
+  await tray.getByText('ok', { exact: true }).waitFor();
+  const rows = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
+    const words = el.querySelector('.queue-text')!;
+    const [r, w] = [el.getBoundingClientRect(), words.getBoundingClientRect()];
+    return { high: r.height, top: w.top, bottom: w.bottom, line: parseFloat(getComputedStyle(words).lineHeight), buttons: el.querySelector('.queue-acts')!.getBoundingClientRect().height };
+  }));
+  const [first, second, ok] = rows;
+  assert.ok(first.bottom - first.top > first.line * 1.5, `two lines: ${JSON.stringify(first)}`);
+  assert.ok(second.top - first.bottom >= 8, `the next message is not the third line of the first: ${JSON.stringify(rows)}`);
+  assert.equal(ok.high, Math.max(32, ok.buttons), `one line: ${JSON.stringify(ok)}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: Return with nothing to send shakes the box, goes red and says why; Reduce Motion keeps it still', { skip, timeout: 90_000 }, async () => {
   const uid = await quiet();
   for (const motion of ['no-preference', 'reduce'] as const) {
@@ -1446,6 +1470,17 @@ test('phone: a queued message has the width for two lines of its words, its butt
   assert.ok(last.share > 0.85 && last.under, `the last: ${JSON.stringify(last)}`);
   assert.ok(!ok.under && ok.high < first.high - 30, `the short one: ${JSON.stringify(ok)}`);
   for (const row of [first, ok, last]) assert.ok(!row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  // The queue stands on the conversation's own ground: no box around it.
+  const box = (await tray.boundingBox())!;
+  const [inside, beside] = await readPixels(page, [{ x: box.x + 4, y: box.y + box.height / 2 }, { x: box.x - 4, y: box.y + box.height / 2 }]);
+  assert.deepEqual(inside, beside, 'one ground');
+  // Its handle answers a finger across 44 px, though it's drawn smaller.
+  const handle = await tray.locator('.queue-grip').first().evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const on = (dx: number, dy: number) => el.contains(document.elementFromPoint(r.x + r.width / 2 + dx, r.y + r.height / 2 + dy));
+    return [on(-21, 0), on(21, 0), on(0, -21), on(0, 21)];
+  });
+  assert.deepEqual(handle, [true, true, true, true], 'left, right, over, under');
   // The long one down by a little more than half of 'ok': past that, and not past the last.
   const grip = (await tray.locator('.queue-grip').first().boundingBox())!;
   const [x, y] = [grip.x + grip.width / 2, grip.y + grip.height / 2];
@@ -1454,6 +1489,31 @@ test('phone: a queued message has the width for two lines of its words, its butt
   await page.mouse.move(x, y + ok.high / 2 + 8, { steps: 4 });
   await page.mouse.up();
   await until(async () => (await (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json()).map((q: { text: string }) => q.text.slice(0, 4)).join() === 'ok,When,Then', 5000, 'one place down');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('iPad: beside an open panel a queued message has the column’s width for two lines of its words, its buttons under them', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Panel');
+  await say(uid, 'SLOW 60000');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  const long = 'When that is done, run the whole test suite again and tell me which of the tests are slow, and why';
+  for (const text of [long, `Again: ${long}`, 'ok', 'Then the docs']) await say(uid, text);
+  await until(async () => (await windowOf(uid))?.queued === 4, 10_000, 'four waiting');
+  const { ctx, page, errors } = await open(ipad, uid);
+  const tray = page.getByRole('list', { name: 'Queued messages' });
+  await tray.getByText('When that is done').first().waitFor();
+  await page.getByRole('button', { name: 'Toggle panel' }).tap();
+  await page.locator('.side-panel').waitFor();
+  const rows = await tray.locator('.queue-row').evaluateAll((els) => els.slice(0, 2).map((el) => {
+    const [row, words, steer] = [el, el.querySelector('.queue-text')!, el.querySelector('.queue-steer')!].map((e) => e.getBoundingClientRect());
+    return { share: words.width / row.width, under: steer.top >= words.bottom - 1 };
+  }));
+  if (shots) await page.screenshot({ path: join(shots, 'ipad-panel-queue.png') });
+  for (const row of rows) assert.ok(row.share > 0.75 && row.under, `its words have the width: ${JSON.stringify(row)}`);
+  // "2 more" is in sight, not under the box.
+  const [more, shown] = [(await tray.getByRole('button', { name: '2 more' }).boundingBox())!, (await tray.boundingBox())!];
+  assert.ok(more.y + more.height <= shown.y + shown.height + 1, `in the tray: ${JSON.stringify({ more, shown })}`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
