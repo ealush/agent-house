@@ -208,6 +208,12 @@ test('a pull request not in review says its review is being created, then opens 
   const dialog = page.locator('dialog.creating-review');
   await dialog.getByText('Creating review').waitFor({ timeout: 5_000 });
   await dialog.getByText('proj#2').waitFor();
+  // On a phone it's a small box in the middle, as a question is, not a sheet.
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (shots) await page.waitForTimeout(700).then(() => page.screenshot({ path: join(shots, 'phone-creating.png') }));
+  const box = () => dialog.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(390 - r.right), over: Math.round(r.top), under: Math.round(844 - r.bottom) }; });
+  await until(async () => { const b = await box(); return b.left >= 12 && Math.abs(b.left - b.right) <= 1 && b.over > 200 && Math.abs(b.over - b.under) <= 1; }, 5000, 'small and centred');
+  await page.setViewportSize({ width: 1280, height: 860 });
   // Still the session behind it: it isn't Review yet.
   assert.equal(await page.evaluate(() => location.hash), `#${host.agentUid}`);
   if (shots) {
