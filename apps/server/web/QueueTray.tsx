@@ -10,7 +10,8 @@ import { every } from './poll.ts';
 import { dropAt, placeOf } from './requeue.ts';
 import { ahLabel, fromPeek, fromWhat } from './messageFrom.ts';
 import { heldLine } from './queueHeld.ts';
-import { keepQueueFolded, QUEUE_SHOWN, queueFolded, QueueRoom, queueTrimmed, UnsentNote } from './QueueRoom.tsx';
+import { calm, DUR, EASE } from './motion.ts';
+import { keepQueueFolded, keepRowHeights, QUEUE_SHOWN, queueFolded, QueueRoom, queueTrimmed, roomStood, UnsentNote } from './QueueRoom.tsx';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way
@@ -32,8 +33,8 @@ export type QueueTrayHandle = {
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
 type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
 
-/** How long the conversation is still coming to rest after its queue is there. */
-const SETTLES_MS = 600;
+/** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
+const OPENING_MS = 300;
 
 /** Each session's queue as it was when you left it, while this page is open: there at once when you come back. */
 const left = new Map<string, QueueItem[]>();
@@ -168,39 +169,27 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const [all, setAll] = useState(false);
   // The panel expands the same live tray, preserving its polls, pending sends and actions.
   const folded = !slot && collapsed;
-  // Its place, while it's read, is as tall as it can be. What its rows leave of that stays over it, empty, so the
-  // conversation's last line is where it was, until the rows change or something scrolls: that moves the line anyway.
+  // From its place (QueueRoom), as tall as this device last saw its rows, to its own height: at once as the page
+  // opens, and in one short move when the messages come later than that.
   const room = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLUListElement>(null);
-  const roomHeight = useRef(0);
-  const [spare, setSpare] = useState({ px: 0, rows: '' });
-  const rowsNow = `${folded} ${all} ${[...listed, ...pendingRows].map((q) => q.id).join(' ')}`;
-  const over = spare.rows === rowsNow ? spare.px : 0;
+  const kept = useRef(0);
   useLayoutEffect(() => {
-    if (room.current) roomHeight.current = room.current.offsetHeight;
-    else if (place.current && roomHeight.current) {
-      const px = roomHeight.current - place.current.offsetHeight;
-      roomHeight.current = 0;
-      if (px > 0) setSpare({ px, rows: rowsNow });
-    }
+    if (room.current) return void (kept.current = room.current.offsetHeight);
+    const el = place.current;
+    if (!el || slot) return;
+    if (!folded && !all && !drag && !pendingRows.length) keepRowHeights(uid, [...el.querySelectorAll<HTMLElement>('.queue-row')].map((row) => Math.round(row.getBoundingClientRect().height * 100) / 100));
+    const by = kept.current && kept.current - el.offsetHeight;
+    kept.current = 0;
+    if (!by || calm() || roomStood(uid) < OPENING_MS) return;
+    const over = parseFloat(getComputedStyle(el).marginTop);
+    el.animate([{ marginTop: `${over + by}px` }, { marginTop: `${over}px` }], { duration: DUR.move, easing: EASE });
   });
-  useEffect(() => {
-    if (!over) return;
-    const moved = (e: Event) => {
-      if (!place.current?.contains(e.target as Node)) setSpare({ px: 0, rows: '' });
-    };
-    // Not by the scrolls of the page settling as it opens.
-    const t = setTimeout(() => document.addEventListener('scroll', moved, { capture: true, passive: true }), SETTLES_MS);
-    return () => {
-      clearTimeout(t);
-      document.removeEventListener('scroll', moved, { capture: true });
-    };
-  }, [over]);
   if (!listed.length && !pendingRows.length) {
     const retry = readFailed && <button type="button" className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button>;
     if (slot) return createPortal(<div className="queue-placeholder" role="status">{!queued ? 'Nothing queued.' : retry || 'Loading queue…'}</div>, slot);
     if (!queued) return null;
-    return <QueueRoom ref={room} queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince}>{retry}</QueueRoom>;
+    return <QueueRoom ref={room} uid={uid} queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince}>{retry}</QueueRoom>;
   }
   const count = items.length + pendingRows.length;
   const next = items.find((q) => !sending.current.has(q.id));
@@ -209,7 +198,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   const tray = (
-    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''}`} style={over ? { marginTop: over } : undefined} aria-label="Queued messages">
+    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
       {title && (
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">

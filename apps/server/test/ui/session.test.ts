@@ -1306,7 +1306,7 @@ test('desktop: while the agent works, Working shows what it is at, and the box k
   }
 });
 
-test('a queue that loads late leaves the conversation where it is, on a phone and a desktop; one that can’t be read says so in its place', { skip, timeout: 90_000 }, async () => {
+test('a queue that loads late hardly moves the conversation, and not at all once this device has seen it; no hole stays over it; one that can’t be read says so in its place', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Queue');
   // Enough of a conversation to scroll in a low window: its end is what the queue used to push up.
   for (const text of ['One', 'Two', 'Three', 'Four']) {
@@ -1315,10 +1315,10 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
   }
   await say(uid, 'SLOW 120000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
-  // On a phone one takes two lines over its buttons, one takes one, and one stands beside them.
-  for (const text of ['Then run the whole test suite, twice, and say what failed in it', 'Then the docs, all of them', 'ok']) await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text, enter: true } });
+  // Three as low as a row is: the furthest from what its place takes them for.
+  for (const text of ['ok', 'yes', 'go on']) await say(uid, text);
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
-  for (const [name, options] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }]] as const) {
+  for (const [name, options, first] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }, 61], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }, 1]] as const) {
     const ctx = await browser.newContext(options);
     const page = await ctx.newPage();
     // The queue's messages, and the code that shows them, come well after the conversation.
@@ -1327,36 +1327,39 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
     await page.route(/QueueTray-[^/]*\.js/, late);
     // Where the last message ends, on every frame from the first that has the queue's place or its messages.
     await page.addInitScript(() => {
-      const w = window as unknown as { __ends: string[] };
+      const w = window as unknown as { __ends: number[] };
       w.__ends = [];
       const look = () => {
         const last = [...document.querySelectorAll('.gui-feed > .msg')].at(-1);
-        const working = document.querySelector('.gui-feed .working, .working');
-        if (last && working) {
-          const at = `${Math.round(last.getBoundingClientRect().bottom)}`;
-          if (w.__ends.at(-1) !== at) w.__ends.push(at);
-        }
+        if (last && document.querySelector('.working')) w.__ends.push(Math.round(last.getBoundingClientRect().bottom));
         requestAnimationFrame(look);
       };
       look();
     });
+    const opened = async () => {
+      await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor();
+      await page.waitForTimeout(500);
+      const ends = await page.evaluate(() => (window as unknown as { __ends: number[] }).__ends);
+      return { moved: Math.max(...ends) - Math.min(...ends), jump: Math.max(...ends.slice(1).map((y, i) => Math.abs(y - ends[i]))), hole: await page.evaluate(() => { const tray = document.querySelector('.queue-tray')!; const dock = tray.closest('.mobile-composer-dock'); return dock ? tray.getBoundingClientRect().top - dock.getBoundingClientRect().top - parseFloat(getComputedStyle(dock).paddingTop) : 0; }) };
+    };
     await page.goto(`http://localhost:${ah.port}/#${uid}?view=gui`);
-    if (shots) await page.locator('.queue-tray.waiting').waitFor();
-    if (shots) await page.screenshot({ path: join(shots, `${name}-queue-room.png`) });
-    await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor();
-    await page.waitForTimeout(300);
-    assert.equal((await windowOf(uid)).queued, 3, 'the same three, all along');
-    const ends = await page.evaluate(() => (window as unknown as { __ends: string[] }).__ends.map(Number));
+    const one = await opened();
     if (shots) await page.screenshot({ path: join(shots, `${name}-queue-late.png`) });
-    // A pixel of rounding, as the page's last line settles; the queue itself is over a hundred.
-    assert.ok(ends.length && Math.max(...ends) - Math.min(...ends) <= 1, `${name}: the last message stays where it was: ${ends.join(', ')}`);
+    // Never seen here: by what its rows differ from a middling one, in a short move.
+    assert.ok(one.moved <= first, `${name}: the first time: ${JSON.stringify(one)}`);
+    assert.ok(one.hole <= 1, `${name}: nothing empty is left over it: ${JSON.stringify(one)}`);
+    await page.reload();
+    const again = await opened();
+    // A pixel of rounding, as the page's last line settles.
+    assert.ok(again.moved <= 1 && again.hole <= 1, `${name}: seen before: ${JSON.stringify(again)}`);
+    assert.equal((await windowOf(uid)).queued, 3, 'the same three, all along');
     // Left and opened again, it's there before the host answers.
     await page.unroute('**/queue?unsent=1');
     await page.route('**/queue?unsent=1', () => {});
     await page.evaluate(() => { location.hash = '#settings/appearance'; });
     await page.locator('.queue-tray').waitFor({ state: 'detached' });
     await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, uid);
-    await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor({ timeout: 8000 });
+    await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor({ timeout: 8000 });
     await ctx.close();
   }
   const { ctx, page } = await open(desktop, uid);
@@ -1366,7 +1369,7 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
   if (shots) await page.screenshot({ path: join(shots, 'desktop-queue-unread.png') });
   await page.unroute('**/queue?unsent=1');
   await page.getByRole('button', { name: /Couldn’t load the queue/ }).click();
-  await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor();
+  await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor();
   await ctx.close();
 });
 

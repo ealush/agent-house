@@ -1087,9 +1087,9 @@ a.card-title::after {
   flex: 1 1 auto;
   max-width: calc(100% - 28px);
 }
+/* Its place while it's read, never seen here before: a line over the buttons, between the tallest and the lowest. */
 .narrow .queue-tray.waiting .queue-row:not(.unsent) .queue-text {
   flex-basis: 100%;
-  min-height: 2lh;
 }
 .narrow .mobile-composer-dock > .queue-tray {
   max-height: min(38dvh, 320px);
