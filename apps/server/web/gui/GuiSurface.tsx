@@ -4,7 +4,7 @@ import { elapsed } from '../activity.ts';
 // the same send/answer API the terminal path uses.
 import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type WheelEvent as ReactWheelEvent } from 'react';
 import type { FeedPrompt, ToolResult } from '../../server/feed/schema.ts';
-import { AskPanel, type AskHandle } from '../AskPanel.tsx';
+import { AskPanel, useKeyboardBack, type AskHandle } from '../AskPanel.tsx';
 import type { SurfaceHandle, SurfaceProps } from '../surface.ts';
 import type { HistoryItem, HostApi, SnapshotInfo } from '../api.ts';
 import type { SessionChipInfo } from '../mentions.ts';
@@ -1005,6 +1005,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   };
 
   const waiting = w.status === 'waiting' && w.ask;
+  const askHeld = useRef(false);
+  useKeyboardBack(askHeld, !!waiting, () => onReply?.());
   // A request arriving while you're at the end, or at the one before it, comes fully into view: one taller than
   // the room by its top, not its last button.
   const asked = waiting ? (w.askId ?? w.ask!.text) : null;
@@ -1235,7 +1237,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
             {waiting && (
               <div className="approval" ref={approval}>
-                <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} onReply={onReply} onUseTerminal={onUseTerminal} />
+                <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} onReply={onReply} onUseTerminal={onUseTerminal} />
               </div>
             )}
             {(turn.kind === 'working' || turn.kind === 'background') && <Working turn={turn} detail={w.status === 'busy' ? w.detail : null} />}

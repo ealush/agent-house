@@ -9,7 +9,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type Locator, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
@@ -250,3 +250,93 @@ test('jobs: a second press on an answer isn’t for the decision that moved up i
     await cleanup(bed);
   }
 });
+
+/** What has the keyboard: the request's panel (or a choice in it), the box, the terminal, or the page itself. */
+const keyboard = (page: Page) => page.evaluate(() => {
+  const a = document.activeElement;
+  return !a || a === document.body ? 'the page' : a.closest('.ask-panel') ? 'the request' : a.closest('.xterm') ? 'the terminal' : a.matches('.composer textarea') ? 'the box' : a.outerHTML.slice(0, 80);
+});
+
+/** Read a while: a session just opened takes the keyboard back by itself for its first 1.5 s (Session.tsx claimKeyboard). */
+const settled = async (page: Page) => {
+  await page.locator('.ask-panel').first().waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(2500);
+};
+
+test('two questions and their review are answered with the keyboard alone, and none takes a key pressed for the one before', { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-keys', { asks: 'questions' });
+  await settled(page);
+  for (const [asked, key] of [['Pick a color', '1'], ['Pick a size', '2'], ['Ready to submit', '1']]) {
+    await page.locator('.approval', { hasText: asked }).waitFor({ timeout: 20_000 });
+    // Read, then answered.
+    await page.waitForTimeout(700);
+    assert.equal(await keyboard(page), 'the request', asked);
+    // On a choice, which goes with its question.
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement!.matches('.ask-panel button')), true, asked);
+    const had = answers().length;
+    await page.keyboard.press(key);
+    await until(() => answers().length > had, 10_000, `${asked}: ${key}`);
+    // The same key once more, before the next could be read.
+    await page.keyboard.press(key);
+  }
+  await page.waitForTimeout(900);
+  assert.deepEqual(answers().slice(0, 3), ['1:1', '2:2', '3:1']);
+  assert.equal(answers().length, 3, answers().join(' '));
+  await page.context().close();
+});
+
+for (const [view, to] of [['gui', 'the box'], ['terminal', 'the terminal']])
+  test(`${view === 'gui' ? 'Chat' : 'Terminal'}: once a request is answered the keyboard is in ${to}, not on the page`, { skip, timeout: 60_000 }, async () => {
+    const { page, answers } = await asking(`zz-after-${view}`, { view, works: '6' });
+    await settled(page);
+    await yes(page).focus();
+    await page.keyboard.press('Enter');
+    await until(() => answers().length > 0, 10_000, 'answered');
+    await page.locator('.approval, .ask-banner').first().waitFor({ state: 'detached', timeout: 10_000 });
+    await page.waitForTimeout(200);
+    assert.equal(await keyboard(page), to);
+    await page.context().close();
+  });
+
+test('phone: once a request is answered the on-screen keyboard stays down', { skip, timeout: 60_000 }, async () => {
+  const { page, press, answers, ...rest } = await asking('zz-after-phone', { works: '6', phone: true });
+  const [x, y] = await middle({ page, press, answers, ...rest }, 1);
+  await press(x, y);
+  await until(() => answers().length > 0, 10_000, 'answered');
+  await page.locator('.approval').waitFor({ state: 'detached', timeout: 10_000 });
+  await page.waitForTimeout(200);
+  assert.notEqual(await keyboard(page), 'the box');
+  await page.context().close();
+});
+
+for (const asks of ['rows', 'questions'])
+  test(`phone, the Inbox, ${asks === 'rows' ? 'a permission' : 'a question'}: the title that opens a session from its card, and the page’s own, take a finger 44 px high`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-title-${asks}`;
+    const { page } = await asking(name, { asks, phone: true });
+    await page.evaluate(() => { location.hash = ''; });
+    const card = page.locator('.card-needs', { has: page.locator('a.card-title', { hasText: name }) });
+    // One request is open at a time.
+    const line = page.locator('.need-line', { hasText: name });
+    await card.or(line).first().waitFor({ timeout: 20_000 });
+    if (await line.count()) await line.tap();
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(900);
+    /** How high a finger finds it, up and down from its middle. */
+    const high = (one: Locator) => one.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      const mine = (at: number) => el.contains(document.elementFromPoint(x, at));
+      let [up, down] = [0, 0];
+      while (up < 60 && mine(y - up - 1)) up++;
+      while (down < 60 && mine(y + down + 1)) down++;
+      return up + down + 1;
+    });
+    const title = await high(card.locator('a.card-title'));
+    assert.ok(title >= 43, `the card's title: ${title}`);
+    await page.evaluate(() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0; });
+    const own = await high(page.locator('.title-pick'));
+    assert.ok(own >= 43, `the page's title: ${own}`);
+    await page.context().close();
+  });

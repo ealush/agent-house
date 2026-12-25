@@ -9,7 +9,7 @@ import { KeyBar } from './KeyBar.tsx';
 import { applyModifiers } from './keyboard.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
 import { shortcutTitle } from './shortcuts.tsx';
-import { AskPanel, AskSummary, type AskHandle } from './AskPanel.tsx';
+import { AskPanel, AskSummary, useKeyboardBack, type AskHandle } from './AskPanel.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { noFilesFor } from './machines.ts';
@@ -26,6 +26,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const [shift, setShift] = useState(false);
   const [pasting, setPasting] = useState(false);
   const askRef = useRef<AskHandle>(null);
+  const askHeld = useRef(false);
+  useKeyboardBack(askHeld, w.status === 'waiting' && !!w.ask, () => term.current?.focus());
   const may = useMayAnswer(w);
   const standing = useStanding(w);
 
@@ -106,7 +108,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
           {w.ask.kind !== 'choice' && <AskSummary w={w} />}
           {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
             // A phone can't comfortably drive a picker through the key bar: answer it here.
-            <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} compact head />
+            <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
           ) : (
             <>
               <div className="actions" {...standing}>

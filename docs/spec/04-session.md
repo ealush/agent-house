@@ -286,7 +286,8 @@ line is 36 px high (48 under a finger), 8 apart, "Something else…" too; presse
 Answer beside it once there are words in it. What an agent sets in `backticks` is drawn as code, never
 with the ticks. The digit that picks one shows at its end only while the keyboard is in the
 card, and the answer the keyboard is on has a 2 px ring in the text's colour: the ring is never around
-the card. A waiting
+the card. On the web the keyboard stays with the card from one question to the next, on none of its
+answers, and goes to the box (the terminal, under a terminal) once the request is gone. A waiting
 command has no row of its own in the conversation, since the card shows it. The ways out that aren't an
 answer are behind one quiet "More ways to answer": "Chat about this" declines the questions and goes on
 in words, and "Answer in terminal" switches view.
