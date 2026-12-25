@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -877,6 +877,46 @@ for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
     await desk.ctx.close();
   });
 }
+
+test('the header line shares its width: a long Space, project and branch are each cut with …, a short project and branch are whole', { skip, timeout: 90_000 }, async () => {
+  const repo = (name: string, branch: string) => {
+    const folder = `${ah.dir}/files/${name}`;
+    mkdirSync(folder, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', branch, folder]);
+    execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'start']);
+    // Something not committed, for the mark after the branch.
+    writeFileSync(join(folder, 'new.txt'), 'new');
+    return folder;
+  };
+  const long = repo('benachrichtigungseinstellungen-synchronisationsdienst', 'feature/PLAT-18472-benachrichtigungseinstellungen-vereinheitlichen');
+  const short = repo('api', 'main');
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: 'Benachrichtigungseinstellungssynchronisationsdienstkonfiguration', projects: [long, short] } })).status, 201);
+  const opened = async (cwd: string, label: string) => {
+    const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd, label, worktree: false } });
+    assert.equal(made.status, 201, made.body);
+    return made.json().uid as string;
+  };
+  const uids = { long: await opened(long, 'Long names'), short: await opened(short, 'Short names') };
+  for (const width of [820, 1440]) {
+    for (const [which, uid] of Object.entries(uids)) {
+      const { ctx, page, errors } = await open({ viewport: { width, height: 800 } }, uid);
+      await page.locator('.session-meta .dirty-marker').waitFor({ timeout: 15_000 });
+      const line = await page.evaluate(() => {
+        const right = (el: Element) => el.getBoundingClientRect().right;
+        const names = [...document.querySelectorAll('.session-meta .place-name, .session-meta .branch-name')].map((el) => ({ says: el.textContent, wide: el.getBoundingClientRect().width, cut: el.scrollWidth > el.clientWidth, dots: getComputedStyle(el).textOverflow === 'ellipsis' }));
+        const pressed = [...document.querySelectorAll('.session-meta .pill, .session-meta .dirty-marker')].map(right);
+        return { names, end: Math.max(...pressed), controls: document.querySelector('.session-head .nav-group')!.getBoundingClientRect().left };
+      });
+      const at = `${which} names at ${width}: ${JSON.stringify(line)}`;
+      assert.ok(line.end <= line.controls, `the branch and its mark end before the controls. ${at}`);
+      assert.equal(line.names.length, 3, at);
+      for (const name of line.names) assert.ok(name.wide > 12 && (!name.cut || name.dots), `each shows, with … where it's cut. ${at}`);
+      if (which === 'short') assert.deepEqual(line.names.slice(1).map((n) => [n.says, n.cut]), [['api', false], ['main', false]], at);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  }
+});
 
 test('phone: a table wider than the screen fades at the edge it can scroll to, and one that fits does not', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Wide tables');

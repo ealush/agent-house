@@ -1835,10 +1835,40 @@ a.side-session {
   color: var(--faint);
 }
 
-.session-meta .branch-name {
-  max-width: 260px;
+/* Names of any length share the line, each cut with …: the Space gives way first, and a short
+   project or branch keeps all its letters. */
+.session-pills > .pill {
+  max-width: max(30%, 8em);
+}
+
+.session-pills > .pill.in-space,
+.session-pills > .pill:only-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.session-meta > :is(.popover-wrap, .pill.mono) {
+  flex: none;
+  max-width: 45%;
+}
+
+.session-meta > .popover-wrap > .pill {
+  max-width: 100%;
+}
+
+.session-meta :is(.branch-name, .place-name) {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.session-meta .branch-name {
+  max-width: 260px;
+}
+
+.session-meta .dirty-marker {
+  flex: none;
 }
 
 .session-meta .pill.waiting,
@@ -1918,16 +1948,9 @@ a.side-session {
   }
 }
 
+/* Its pills are the line's own, so each one's share is a share of the whole line. */
 .session-pills {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  flex: 0 1 auto;
-  height: 100%;
-  margin-left: -6px;
-  padding-left: 6px;
+  display: contents;
 }
 
 .session-pills > * {
