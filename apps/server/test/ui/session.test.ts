@@ -1315,7 +1315,8 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
   }
   await say(uid, 'SLOW 120000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
-  for (const text of ['Then run the whole test suite', 'Then the docs', 'ok']) await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text, enter: true } });
+  // On a phone one takes two lines over its buttons, one takes one, and one stands beside them.
+  for (const text of ['Then run the whole test suite, twice, and say what failed in it', 'Then the docs, all of them', 'ok']) await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text, enter: true } });
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
   for (const [name, options] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }]] as const) {
     const ctx = await browser.newContext(options);
@@ -1346,6 +1347,7 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
     await page.waitForTimeout(300);
     assert.equal((await windowOf(uid)).queued, 3, 'the same three, all along');
     const ends = await page.evaluate(() => (window as unknown as { __ends: string[] }).__ends.map(Number));
+    if (shots) await page.screenshot({ path: join(shots, `${name}-queue-late.png`) });
     // A pixel of rounding, as the page's last line settles; the queue itself is over a hundred.
     assert.ok(ends.length && Math.max(...ends) - Math.min(...ends) <= 1, `${name}: the last message stays where it was: ${ends.join(', ')}`);
     // Left and opened again, it's there before the host answers.
@@ -1365,6 +1367,38 @@ test('a queue that loads late leaves the conversation where it is, on a phone an
   await page.unroute('**/queue?unsent=1');
   await page.getByRole('button', { name: /Couldn’t load the queue/ }).click();
   await page.getByRole('list', { name: 'Queued messages' }).getByText('Then the docs').waitFor();
+  await ctx.close();
+});
+
+test('phone: a queued message has the width for two lines of its words, its buttons under them; a short one stays on one line; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Queue rows');
+  await say(uid, 'SLOW 60000');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  const long = 'When that is done, run the whole test suite again and tell me which of the tests are slow, and why, one line each';
+  for (const text of [long, 'ok', 'Then the docs, all of them']) await say(uid, text);
+  await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
+  const { ctx, page, errors } = await open(phone, uid);
+  const tray = page.getByRole('list', { name: 'Queued messages' });
+  await tray.getByText('ok', { exact: true }).waitFor();
+  const rows = () => tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
+    const [row, words, steer, bin] = [el, ...['.queue-text', '.queue-steer', '[aria-label=Remove]'].map((s) => el.querySelector<HTMLElement>(s)!)].map((e) => e.getBoundingClientRect());
+    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), under: steer.top >= words.bottom - 1, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
+  }));
+  const [first, ok, last] = await rows();
+  if (shots) await page.screenshot({ path: join(shots, 'phone-queue-rows.png') });
+  assert.ok(first.share > 0.85 && first.lines === 2 && first.under, `the long one: ${JSON.stringify(first)}`);
+  assert.ok(last.share > 0.85 && last.under, `the last: ${JSON.stringify(last)}`);
+  assert.ok(!ok.under && ok.high < first.high - 30, `the short one: ${JSON.stringify(ok)}`);
+  for (const row of [first, ok, last]) assert.ok(!row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  // The long one down by a little more than half of 'ok': past that, and not past the last.
+  const grip = (await tray.locator('.queue-grip').first().boundingBox())!;
+  const [x, y] = [grip.x + grip.width / 2, grip.y + grip.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + ok.high / 2 + 8, { steps: 4 });
+  await page.mouse.up();
+  await until(async () => (await (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json()).map((q: { text: string }) => q.text.slice(0, 4)).join() === 'ok,When,Then', 5000, 'one place down');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 

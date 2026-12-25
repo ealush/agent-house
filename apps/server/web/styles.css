@@ -6910,6 +6910,14 @@ ul.queue-items {
   vertical-align: -2px;
 }
 
+/* What to do with it: one thing, however a row wraps. */
+.queue-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .queue-steer,
 .queue-state {
   flex: none;

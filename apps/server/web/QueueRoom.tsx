@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Icon } from './icons.tsx';
 import { heldLine } from './queueHeld.ts';
 
@@ -33,6 +33,7 @@ export function UnsentNote() {
 }
 
 type Props = {
+  ref?: Ref<HTMLDivElement>;
   /** Waiting to go in, and typed in but not seen in the conversation: the session list knows how many of each. */
   queued: number;
   unsent: number;
@@ -44,9 +45,9 @@ type Props = {
 
 /**
  * The queue's place while its messages are read: its head, which is known already, and as many empty
- * rows as it will have. The conversation over it stays where it is when they come.
+ * rows as it will have, on a phone each as tall as it can be. The conversation over it stays where it is when they come.
  */
-export function QueueRoom({ queued, unsent, heldReason, heldSince, children }: Props) {
+export function QueueRoom({ ref, queued, unsent, heldReason, heldSince, children }: Props) {
   const folded = queueFolded();
   const trimmed = queueTrimmed(queued);
   const line = folded ? '' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
@@ -54,13 +55,15 @@ export function QueueRoom({ queued, unsent, heldReason, heldSince, children }: P
     <div key={key} className={`queue-row ${unseen ? 'unsent' : ''}`}>
       <span className="queue-grip-slot" />
       {words}
-      <span className="queue-steer"><Icon name={unseen ? 'send' : 'reply'} size={14} /> <span className="queue-steer-label">{unseen ? 'Send again' : 'Steer'}</span></span>
-      <span className="icon-btn small" />
-      <span className="icon-btn small" />
+      <span className="queue-acts">
+        <span className="queue-steer"><Icon name={unseen ? 'send' : 'reply'} size={14} /> <span className="queue-steer-label">{unseen ? 'Send again' : 'Steer'}</span></span>
+        <span className="icon-btn small" />
+        <span className="icon-btn small" />
+      </span>
     </div>
   );
   return (
-    <div className={`queue-tray waiting ${folded ? 'folded' : ''}`} role="status">
+    <div ref={ref} className={`queue-tray waiting ${folded ? 'folded' : ''}`} role="status">
       <span className="sr-only">{children ? '' : 'Loading the queue…'}</span>
       {queued > 0 && (
         <div className="queue-head" aria-hidden="true">

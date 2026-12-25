@@ -1075,6 +1075,25 @@ a.card-title::after {
   grid-column: 1 / -1;
   white-space: normal;
 }
+/* A phone's queued message has the row's width for its words, two lines of them, and what to do with it
+   under them; one that fits beside those stays on their line. */
+.narrow .queue-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 0;
+  padding-block: 4px;
+}
+.narrow .queue-row > :is(.queue-text, .queue-body) {
+  flex: 1 1 auto;
+  max-width: calc(100% - 28px);
+}
+.narrow .queue-tray.waiting .queue-row:not(.unsent) .queue-text {
+  flex-basis: 100%;
+  min-height: 2lh;
+}
+.narrow .mobile-composer-dock > .queue-tray {
+  max-height: min(38dvh, 320px);
+}
 .narrow .queue-row .icon-btn,
 .narrow .queue-row .queue-steer,
 .narrow .queue-head .queue-now {
@@ -1103,14 +1122,14 @@ a.card-title::after {
   min-width: 44px;
   min-height: 44px;
 }
-.queue-tray:not(.folded) .queue-row:not(.shifting) .queue-text {
+.queue-tray:not(.folded) .queue-row .queue-text {
   white-space: pre-line;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.queue-dock .queue-tray:not(.folded) .queue-row:not(.shifting) .queue-text {
+.queue-dock .queue-tray:not(.folded) .queue-row .queue-text {
   display: block;
   white-space: pre-wrap;
 }
