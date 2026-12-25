@@ -300,8 +300,8 @@ final class SelectionHandleView: UIView {
     var caretMiddle: CGPoint { CGPoint(x: frame.minX + bar.frame.midX, y: frame.minY + bar.frame.midY) }
 }
 
-/// Over the row: the handles, and the selection's place in the responder chain (Copy, ⌘C,
-/// a tap away letting it go). Touches go through it everywhere but on a handle.
+/// Over the row: the handles, and the selection's place in the responder chain (Copy, ⌘C).
+/// Touches go through it everywhere but on a handle.
 final class WideSelectionOverlay: UIView {
     weak var selection: WideSelection?
     let startHandle = SelectionHandleView(isStart: true)
@@ -336,12 +336,6 @@ final class WideSelectionOverlay: UIView {
 
     override func copy(_ sender: Any?) {
         selection?.copySelection()
-    }
-
-    /// Sent up the responder chain by a tap in the transcript (`ProseTextView.dropSelection`).
-    @objc func dropSelection() {
-        ProseTextView.dropped = ProseTextView.dropped || selection?.isActive == true
-        _ = resignFirstResponder()
     }
 }
 
