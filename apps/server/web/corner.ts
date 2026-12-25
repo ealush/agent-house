@@ -5,6 +5,63 @@ const GAP = 8;
 /** What owns the bottom of a page: a banner sits above it, never over it. */
 const OWNERS = '.composer, .panel-foot, .note-foot, .fs-foot, .main .ask-panel:not(.compact)';
 
+/** The bar a page's name settles into once its title has scrolled off (styles.css, `.page[data-title]::before`). */
+const PINNED = 45;
+
+/** What a tap is meant for. */
+const PRESSED = 'button, a[href], input, textarea, select, summary, label, [role="button"], [role="tab"]';
+
+/** Where each toast came up, and the title that was at the top then. */
+const cameUnder = new WeakMap<HTMLElement, { title: HTMLElement; end: number | null }>();
+
+const atTop = (selector: string) =>
+  [...document.querySelectorAll<HTMLElement>(selector)]
+    .filter((h) => h.checkVisibility?.() !== false)
+    .map((h) => ({ h, r: h.getBoundingClientRect() }))
+    // At the top of the page: below a phone's status bar (a notch's is ~60 px) counts.
+    .filter(({ r }) => r.height > 0 && r.top < 120);
+
+/** Whether `el`, with its top at `y`, would lie over one of `what` in `page`. */
+function covers(el: HTMLElement, y: number, page: HTMLElement, what: string) {
+  const box = el.getBoundingClientRect();
+  return [...page.querySelectorAll<HTMLElement>(what)].some((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.bottom > y && r.top < y + box.height && r.right > box.left && r.left < box.right && e.checkVisibility?.() !== false;
+  });
+}
+
+/**
+ * Where the header a phone's banner goes under ends; null leaves it at the very top. Under a bar
+ * that stays, a toast covers no title. A title that scrolls away has the page right below it: a
+ * toast goes there only where there's nothing to press, for one over a button, or over a request's
+ * Yes and No, is worse than one over a title.
+ */
+function headerEnd(el: HTMLElement): number | null {
+  const end = (all: { r: DOMRect }[]) => (all.length ? Math.max(...all.map(({ r }) => r.bottom)) : null);
+  if (document.querySelector('dialog[open]')) return null;
+  const session = end(atTop('.mobile-session-chrome, .session-head'));
+  if (session !== null || !el.matches('.toast-stack')) return session;
+  // The nudges stand right under the title: a toast is clear of them above.
+  if (document.querySelector('.nudge-stack')) return null;
+  const page = atTop('.main .page[data-title]').pop()?.h;
+  if (!page) return null;
+  const title = page.querySelector<HTMLElement>('.page-head, .review-head, .layer-head') ?? page;
+  // The page scrolls and the toast doesn't: it stays where it came up while that page is there.
+  const was = cameUnder.get(el);
+  if (was?.title === title) return was.end;
+  // A pull request's tabs are part of its header.
+  const last = title.matches('.layer-head') ? (page.querySelector<HTMLElement>('.layer.phone > [role="tablist"]') ?? title) : title;
+  const bottom = title === page ? -1 : last.getBoundingClientRect().bottom;
+  let box: HTMLElement = page;
+  while (box.parentElement && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  const pinned = Math.max(0, box.getBoundingClientRect().top) + PINNED;
+  const settled = bottom <= pinned;
+  const under = settled ? pinned : bottom;
+  const now = { title, end: covers(el, under + GAP, page, settled ? '.requests' : PRESSED) ? null : under };
+  cameUnder.set(el, now);
+  return now.end;
+}
+
 /**
  * Where banners show (toast.tsx, Nudges.tsx), told to CSS by `data-corner`: a phone has them
  * under its header; a window wide enough for a sidebar has them in its bottom corner, clear of
@@ -21,14 +78,8 @@ export function place(el: HTMLElement) {
     if (el.style[side] !== value) el.style[side] = value;
   };
   if (narrow) {
-    if (document.querySelector('dialog[open]')) return at('top', null);
-    // With a session's title bar in view they sit under it, not over the title you just arrived at.
-    const bars = [...document.querySelectorAll<HTMLElement>('.mobile-session-chrome, .session-head')]
-      .filter((h) => h.checkVisibility?.() !== false)
-      .map((h) => h.getBoundingClientRect())
-      // At the top of the page: below a phone's status bar (a notch's is ~60 px) counts.
-      .filter((r) => r.height > 0 && r.top < 120);
-    return at('top', bars.length ? Math.max(...bars.map((r) => r.bottom)) + GAP : null);
+    const under = headerEnd(el);
+    return at('top', under === null ? null : under + GAP);
   }
   const left = window.innerWidth - EDGE - 320;
   let bottom = EDGE;
