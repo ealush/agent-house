@@ -17,7 +17,7 @@ type Props = {
   bare: boolean;
   recalled: boolean;
   recent: () => string[];
-  /** The session's options, while a phone's words have their button's room. */
+  /** The session's options, while a phone's words or Stop have their button's room. */
   onOptions?: () => void;
   onFiles: () => void;
   onType: (sign: '/' | '@') => void;

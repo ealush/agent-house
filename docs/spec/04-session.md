@@ -78,12 +78,14 @@ Built from the agent's structured transcript (never from the screen), through
 one adapter per agent (FND-10) and an SSE stream (snapshot, then appends;
 older pages on demand). Same live session; switching views restarts nothing.
 
-- **Earlier messages** (native app) are read in as you come near the top, one page at a
-  time, and only while connected. A page that failed isn't asked for again under the
-  same finger: the next drag asks, after a pause that grows while it keeps failing.
-  When the connection is back and you're still near the top, the page comes by itself,
-  once. The button there says what is: "Earlier messages", "Loading…" while a request
-  is out, "Couldn't load earlier messages. Try again".
+- **Earlier messages** (web and native app) are read in as you come near the top, one
+  page at a time, and only while connected; at most four without another gesture, so a
+  long turn whose steps fold into a line doesn't bring the whole conversation in. A page
+  that comes in, however late, leaves the line you're reading where it is. One that
+  failed isn't asked for again in the same gesture: the next one asks, after a pause that
+  grows while it keeps failing. When the connection is back and you're still near the
+  top, the page comes by itself, once. The button there says what is: "Earlier messages",
+  "Loading…" while a request is out, "Couldn't load earlier messages. Try again".
 - **Your messages** as right-aligned bubbles with time; attachments read as
   attachments, not upload paths. Messages you just sent show at once
   (outbox) until the transcript has them.

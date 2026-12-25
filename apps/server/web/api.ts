@@ -672,12 +672,13 @@ const OUTLIVES_MAX = 48 * 1024;
  * `outlives`: it goes through though the page ends meanwhile (a reload, a closed tab), which drops
  * any other request still on its way out: a message you sent, when the box is already empty.
  */
-export async function request<T>(method: string, path: string, body?: unknown, { outlives = false } = {}): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, { outlives = false, signal }: { outlives?: boolean; signal?: AbortSignal } = {}): Promise<T> {
   const sent = body === undefined ? undefined : JSON.stringify(body);
   const res = await fetch(path, {
     method,
     headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
     body: sent,
+    signal,
     ...(outlives && sent && new Blob([sent]).size <= OUTLIVES_MAX ? { keepalive: true } : {}),
   });
   const text = await res.text();
@@ -762,7 +763,7 @@ function postFileWithProgress(url: string, file: File, progress: (fraction: numb
 export function hostApi(base: string, machine = '') {
   /** A path of this ah's, asked about the machine. */
   const on = (path: string) => (machine ? `${path}${path.includes('?') ? '&' : '?'}host=${enc(machine)}` : path);
-  const r = <T>(method: string, path: string, body?: unknown, how?: { outlives?: boolean }) => request<T>(method, base + path, body, how);
+  const r = <T>(method: string, path: string, body?: unknown, how?: { outlives?: boolean; signal?: AbortSignal }) => request<T>(method, base + path, body, how);
   return {
     base,
     machine,
@@ -901,7 +902,7 @@ export function hostApi(base: string, machine = '') {
     relaunch: (uid: string, change: { model?: string; effort?: string; mode?: string }, interrupt = false) => r<{ uid: string; id: string }>('POST', `/api/sessions/${enc(uid)}/relaunch`, interrupt ? { ...change, interrupt } : change),
     /** GUI view: typed transcript events (server/feed). */
     feedUrl: (ref: string) => `${base}/api/sessions/${enc(ref)}/feed/stream?device=${enc(deviceName())}&client=${CLIENT_ID}`,
-    feedPage: (ref: string, before: number, limit = 200) => r<FeedPage>('GET', `/api/sessions/${enc(ref)}/feed?before=${before}&limit=${limit}`),
+    feedPage: (ref: string, before: number, limit = 200, signal?: AbortSignal) => r<FeedPage>('GET', `/api/sessions/${enc(ref)}/feed?before=${before}&limit=${limit}`, undefined, { signal }),
     feedPrompts: (ref: string) => r<{ prompts: FeedPrompt[] }>('GET', `/api/sessions/${enc(ref)}/feed/prompts`),
     /** The tree of what a session's agent spawned (`features.subagents`); a child's ref answers its whole tree. */
     subagents: (ref: string) => r<SubagentTree & { self: string | null }>('GET', `/api/sessions/${enc(ref)}/subagents`),

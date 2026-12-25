@@ -73,6 +73,10 @@ trackpad).
 - **Sheets** for every modal except confirmations: rise from the bottom,
   scroll inside, grabber and ✕, drag down to close. New session and Settings
   are sheets.
+  A finger takes one wherever it is, rising, settling or on its way out, and
+  lets it go where its speed says; only held, it goes on where it was going.
+  So does a sidebar that was let go of, and a dialog or a picture closed as it
+  opens goes back from where it's seen.
 - **Action sheet** for the session menu (VIEW-3).
 - **Context menus**, as iOS lists have: a finger held on a session row
   (Inbox, its search) or a History row (the Inbox's search) lifts it out over the blurred page with

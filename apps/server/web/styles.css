@@ -7908,10 +7908,15 @@ ul.queue-items {
   }
 }
 
-/* An upright phone's box gives its one line to your words: the options are in its + meanwhile. */
+/* An upright phone's box gives its one line to your words: the options are in its + meanwhile. So they
+   are while the agent works: Stop takes their button's place, so the box and the microphone stay put. */
 @media (max-width: 480px) {
-  .composer.mobile[data-writing]:not([data-tall]) .composer-options-btn {
+  .composer.mobile:is([data-writing], [data-stop]):not([data-tall]) .composer-options-btn {
     display: none;
+  }
+
+  .composer.mobile[data-stop]:not([data-tall]) .send-btn.stop {
+    order: -1;
   }
 
   /* More than a line: the words over the buttons, as wide as the box. */
