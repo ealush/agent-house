@@ -93,12 +93,15 @@ export function Security({ onLocked }: { onLocked: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // The host has said who is signed in, or failed to: until then, what's below that would only be pushed down by it.
+  const [answered, setAnswered] = useState(false);
 
   const load = () =>
     authApi
       .overview()
       .then(setO)
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setAnswered(true));
   useEffect(() => {
     load();
   }, []);
@@ -167,7 +170,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
         )}
       </section>
 
-      {signin && (
+      {signin && answered && (
       <>
       {!!o?.sessions.length && (
       <section className="sec-card">
@@ -429,6 +432,8 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       </>
       )}
 
+      {answered && (
+      <>
       <section className="sec-card">
       <h2>Recent activity</h2>
       <ul className="rows audit">
@@ -469,6 +474,8 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       </section>
 
       <TrustedFolders />
+      </>
+      )}
     </div>
   );
 }

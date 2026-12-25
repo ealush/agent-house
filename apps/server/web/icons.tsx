@@ -121,13 +121,17 @@ const GITHUB_MARK =
  * footnote.
  */
 export const LinkMarkIcon = memo(function LinkMarkIcon({ mark }: { mark: 'github' | 'globe' | 'mail' | 'file' | 'picture' }) {
-  return mark === 'github' ? (
-    <svg className="link-mark" data-mark="github" viewBox="0 0 32 32" fill="currentColor" aria-hidden>
-      <path fillRule="evenodd" d={GITHUB_MARK} />
-    </svg>
-  ) : (
-    <svg className="link-mark" data-mark={mark} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={PATHS[mark]} />
-    </svg>
+  return (
+    <span className="link-lead">
+      {mark === 'github' ? (
+        <svg className="link-mark" data-mark="github" viewBox="0 0 32 32" fill="currentColor" aria-hidden>
+          <path fillRule="evenodd" d={GITHUB_MARK} />
+        </svg>
+      ) : (
+        <svg className="link-mark" data-mark={mark} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d={PATHS[mark]} />
+        </svg>
+      )}
+    </span>
   );
 });
