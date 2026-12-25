@@ -857,6 +857,7 @@ House POST /api/jobs.trigger: object
 House POST /api/jobs.updatedAt: number
 House POST /api/jobs: object
 House POST /api/sessions/:uid/move (preview).cwd: string
+House POST /api/sessions/:uid/move (preview).goes: string
 House POST /api/sessions/:uid/move (preview).host: string
 House POST /api/sessions/:uid/move (preview).hostId: string
 House POST /api/sessions/:uid/move (preview).notes: array
@@ -867,8 +868,42 @@ House POST /api/sessions/:uid/move (preview).requirements[].blocking: boolean
 House POST /api/sessions/:uid/move (preview).requirements[].code: string
 House POST /api/sessions/:uid/move (preview).requirements[].message: string
 House POST /api/sessions/:uid/move (preview).requirements[].state: string
+House POST /api/sessions/:uid/move (preview).requirements[].told: boolean
 House POST /api/sessions/:uid/move (preview).requirements[]: object
+House POST /api/sessions/:uid/move (preview).stays: string
 House POST /api/sessions/:uid/move (preview): object
+House POST /api/sessions/:uid/move (preview, bring).cwd: string
+House POST /api/sessions/:uid/move (preview, bring).host: string
+House POST /api/sessions/:uid/move (preview, bring).hostId: string
+House POST /api/sessions/:uid/move (preview, bring).notes: array
+House POST /api/sessions/:uid/move (preview, bring).ok: boolean
+House POST /api/sessions/:uid/move (preview, bring).prepare.cwd: string
+House POST /api/sessions/:uid/move (preview, bring).prepare.kind: string
+House POST /api/sessions/:uid/move (preview, bring).prepare.message: string
+House POST /api/sessions/:uid/move (preview, bring).prepare: object
+House POST /api/sessions/:uid/move (preview, bring).requirements: array
+House POST /api/sessions/:uid/move (preview, bring).requirements[].blocking: boolean
+House POST /api/sessions/:uid/move (preview, bring).requirements[].code: string
+House POST /api/sessions/:uid/move (preview, bring).requirements[].message: string
+House POST /api/sessions/:uid/move (preview, bring).requirements[].state: string
+House POST /api/sessions/:uid/move (preview, bring).requirements[].told: boolean
+House POST /api/sessions/:uid/move (preview, bring).requirements[]: object
+House POST /api/sessions/:uid/move (preview, bring).work.bytes: number
+House POST /api/sessions/:uid/move (preview, bring).work.committed: array
+House POST /api/sessions/:uid/move (preview, bring).work.goes: string
+House POST /api/sessions/:uid/move (preview, bring).work.largest: array
+House POST /api/sessions/:uid/move (preview, bring).work.largest[].bytes: number
+House POST /api/sessions/:uid/move (preview, bring).work.largest[].path: string
+House POST /api/sessions/:uid/move (preview, bring).work.largest[]: object
+House POST /api/sessions/:uid/move (preview, bring).work.n: number
+House POST /api/sessions/:uid/move (preview, bring).work.secrets: array
+House POST /api/sessions/:uid/move (preview, bring).work.secrets[].in: string
+House POST /api/sessions/:uid/move (preview, bring).work.secrets[].path: string
+House POST /api/sessions/:uid/move (preview, bring).work.secrets[]: object
+House POST /api/sessions/:uid/move (preview, bring).work.stays: string
+House POST /api/sessions/:uid/move (preview, bring).work.tick: boolean
+House POST /api/sessions/:uid/move (preview, bring).work: object
+House POST /api/sessions/:uid/move (preview, bring): object
 House POST /api/sessions/:uid/move (preview, prepare).cwd: string
 House POST /api/sessions/:uid/move (preview, prepare).host: string
 House POST /api/sessions/:uid/move (preview, prepare).hostId: string

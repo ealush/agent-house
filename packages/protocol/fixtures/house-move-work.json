@@ -1,0 +1,65 @@
+{
+  "ok": true,
+  "hostId": "ad6d49d2-3d3a-40cc-ae6e-3d2e14b3c655",
+  "host": "host",
+  "cwd": "/home/me/ah-host/files/.worktrees/proj/main-2",
+  "requirements": [
+    {
+      "code": "will_prepare",
+      "blocking": false,
+      "message": "host makes it a new worktree first: /home/me/ah-host/files/.worktrees/proj/main-2, on main-2. /home/me/ah-host/files/proj there stays as it is",
+      "state": "will_prepare:f2105334f104c8ce",
+      "told": true
+    },
+    {
+      "code": "work_travels",
+      "blocking": false,
+      "message": "1 file of unfinished work goes with it. The folder on far stays as it is, and so does a copy for 30 days",
+      "state": "work_travels:4a59f0b51132fe3b",
+      "told": true
+    },
+    {
+      "code": "work_shared",
+      "blocking": false,
+      "message": "stays works in the same folder: what it changed there goes too, and stays there as well",
+      "state": "work_shared:57d64634227326c5"
+    },
+    {
+      "code": "secrets_stay",
+      "blocking": false,
+      "message": "deploy.pem looks like a secret, and stays on far",
+      "state": "secrets_stay:2ad6f3701476955a",
+      "told": true
+    }
+  ],
+  "notes": [],
+  "prepare": {
+    "kind": "worktree",
+    "cwd": "/home/me/ah-host/files/.worktrees/proj/main-2",
+    "message": "host makes it a new worktree first: /home/me/ah-host/files/.worktrees/proj/main-2, on main-2. /home/me/ah-host/files/proj there stays as it is"
+  },
+  "work": {
+    "n": 2,
+    "bytes": 2,
+    "largest": [
+      {
+        "path": "deploy.pem",
+        "bytes": 1
+      },
+      {
+        "path": "unsaved.txt",
+        "bytes": 1
+      }
+    ],
+    "secrets": [
+      {
+        "path": "deploy.pem",
+        "in": "file"
+      }
+    ],
+    "committed": [],
+    "goes": "1 file of unfinished work and the commits that aren’t pushed go to host, into a new folder: main-2.",
+    "stays": "The folder on far stays as it is. A copy of this work is kept there for 30 days.",
+    "tick": false
+  }
+}

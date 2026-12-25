@@ -241,6 +241,14 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(plan.requirements.allSatisfy { $0.blocking || $0.state?.hasPrefix("\($0.code):") == true }, "each warning has its mark (`moveAccepted`)")
     #expect(plan.ok && plan.cwd != nil && plan.requirements.map(\.code) == ["uncommitted_changes"])
     #expect(plan.prepare == nil)
+    // Its work left behind is said in two sentences, and nothing else needs reading (`moveWork`).
+    #expect(plan.work == nil && plan.short?.goes.hasPrefix("Only the conversation goes") == true && plan.untold.isEmpty)
+    // And brought: what goes, what stays, and what looks like a secret by itself.
+    let brought = try decode(MovePlanDTO.self, "house-move-work.json")
+    let work = try #require(brought.work)
+    #expect(brought.short?.goes == work.goes && brought.short?.stays == work.stays && work.goes?.isEmpty == false)
+    #expect(work.secrets?.map(\.path) == ["deploy.pem"] && work.tick == false, "asked with no person signed in")
+    #expect(brought.requirements.count == 4 && brought.untold.map(\.code) == ["work_shared"])
     // A folder the hub has none of (`movePrepare`): what it makes first, and where it then works.
     let made = try decode(MovePlanDTO.self, "house-move-prepare.json")
     let prepare = try #require(made.prepare)

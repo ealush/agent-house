@@ -30,6 +30,7 @@ private struct MoveForm: View {
     let machines: Machines
     @State var model: MoveModel
     @State private var choosingFolder = false
+    private struct Asking: Hashable { let choice: MoveModel.Asked?; let free: Bool }
     /// How it ended was said.
     @State private var told = false
     @Environment(\.theme.inRow) private var theme
@@ -81,7 +82,7 @@ private struct MoveForm: View {
             }
             // Asked again for each machine and folder, and once it's free to go: what's
             // uncommitted may have changed while it worked.
-            .task(id: "\(model.planKey)|\(wait == nil)") {
+            .task(id: Asking(choice: model.choice, free: wait == nil)) {
                 guard wait == nil else { return }
                 await model.refresh()
             }
@@ -139,24 +140,71 @@ private struct MoveForm: View {
                 } header: {
                     Text("Folder on \(chosen.name)")
                 } footer: {
-                    if plan.prepare != nil {
+                    if plan.prepare != nil, plan.short == nil {
                         Text("\(chosen.name) makes it when you move it, and takes it back if the move doesn’t go through. Choose a folder to use one that’s there.")
                     } else {
                         Text(running ? "It stops here and starts again there with its conversation." : "It moves with its conversation and stays ended: resume it there.")
                     }
                 }
-                if !plan.requirements.isEmpty {
+                work(plan, to: chosen.name)
+                if !plan.untold.isEmpty {
                     AhSection("Know First") {
-                        ForEach(plan.requirements, id: \.self) { need in
+                        ForEach(plan.untold, id: \.self) { need in
                             Label { Text(need.message).font(.ah(.callout)) } icon: {
                                 Image(systemName: need.blocking ? "xmark.octagon.fill" : "exclamationmark.triangle").foregroundStyle(need.blocking ? theme.danger : theme.muted)
                             }
+                        }
+                        if plan.asks, plan.ok {
+                            Toggle("Move It Anyway", isOn: $model.agreed).accessibilityIdentifier("move-anyway")
                         }
                     }
                 }
             } else if model.planError != nil {
                 // The folder may be what it won't take: another can still be chosen.
                 Section { Button("Choose a Folder on \(chosen.name)…", systemImage: "folder") { choosingFolder = true } }
+            }
+        }
+    }
+
+    /// Whether its unfinished work goes too, what goes and what stays in two sentences, and what
+    /// looks like a secret, one by one.
+    @ViewBuilder
+    private func work(_ plan: MovePlanDTO, to name: String) -> some View {
+        if model.offersWork || plan.short != nil {
+            AhSection {
+                if model.offersWork {
+                    Toggle("Bring Its Unfinished Work", isOn: $model.bring).accessibilityIdentifier("move-bring")
+                }
+                if let short = plan.short {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(short.goes)
+                        Text(short.stays)
+                    }
+                    .font(.ah(.callout))
+                    .foregroundStyle(theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if model.bring, plan.short != nil, let work = plan.work, let secrets = work.secrets, !secrets.isEmpty {
+            let one = secrets.count == 1
+            AhSection {
+                ForEach(secrets, id: \.self) { secret in
+                    if work.tick == true {
+                        Toggle(isOn: Binding(get: { model.ticked.contains(secret.path) }, set: { model.tick(secret, $0) })) {
+                            Text(secret.shown).font(.ahMono(.callout)).foregroundStyle(theme.text)
+                        }
+                        .accessibilityIdentifier("move-secret:\(secret.path)")
+                    } else {
+                        Text(secret.shown).font(.ahMono(.callout)).foregroundStyle(theme.text)
+                    }
+                }
+            } header: {
+                Text(one ? "Looks Like a Secret" : "Look Like Secrets")
+            } footer: {
+                Text(work.tick == true
+                    ? "\(one ? "It stays" : "They stay") on \(model.source) unless you turn \(one ? "it" : "one") on."
+                    : "\(one ? "It stays" : "They stay") on \(model.source): only you, signed in, can send one.")
             }
         }
     }

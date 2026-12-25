@@ -135,6 +135,9 @@ async function ofAHouse(house: House, take: (file: string, path: string, value: 
   take('house-last.json', 'House GET /api/hosts/last', await ask('GET', `/api/hosts/last?cwd=${encodeURIComponent(house.project)}`));
   const home = (await ask('GET', '/api/state')).executionHosts.find((h: { kind: string }) => h.kind === 'local').id;
   take('house-move-plan.json', 'House POST /api/sessions/:uid/move (preview)', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, cwd: house.project, preview: true }));
+  // The same with its unfinished work brought (moveWork), one of it by a name that looks like a secret.
+  writeFileSync(`${house.farProject}/deploy.pem`, 'x');
+  take('house-move-work.json', 'House POST /api/sessions/:uid/move (preview, bring)', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, preview: true, prepare: true, bring: { secrets: [] } }));
   // One in a folder the hub has none of: the plan where the hub makes it (movePrepare).
   const notes = `${house.far.dir}/files/notes`;
   mkdirSync(notes, { recursive: true });

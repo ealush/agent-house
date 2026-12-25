@@ -464,6 +464,15 @@ if (process.env.DEMO_MACHINE === '1') {
   git(site, 'init', '-q', '-b', 'main');
   git(site, 'add', '-A');
   git(site, 'commit', '-q', '-m', 'Orbit site');
+  // The API is cloned there too, from the same address: a session in it can move there, into a
+  // worktree of its own. Whatever git asks of that address, the demo's own repository answers.
+  const [bare, ssh] = [join(github, 'orbit-api.git'), join(bin, 'demo-ssh')];
+  writeFileSync(ssh, `#!/bin/sh\n# Not ssh: the demo's stand-in for its GitHub.\ncase "$*" in *receive-pack*) exec git-receive-pack '${bare}' ;; *) exec git-upload-pack '${bare}' ;; esac\n`, { mode: 0o755 });
+  git(its, 'clone', '-q', bare, join(its, 'files', 'orbit-api'));
+  for (const checkout of [join(files, 'orbit-api'), join(its, 'files', 'orbit-api')]) {
+    git(checkout, 'config', 'core.sshCommand', ssh);
+    git(checkout, 'remote', 'set-url', 'origin', 'git@github.example:orbit/orbit-api.git');
+  }
   const joined = await joinCli(its, [`http://127.0.0.1:${ah.port}`, await pairCode(ah), '--name', 'studio', '--root', join(its, 'files')]);
   if (!joined.ok) throw new Error(`studio didn't join: ${joined.out}`);
   for (const profile of ['.zprofile', '.zshrc', '.bash_profile', '.bashrc']) writeFileSync(join(its, 'home', profile), readFileSync(join(dir, 'home', profile)));
@@ -472,6 +481,14 @@ if (process.env.DEMO_MACHINE === '1') {
   for (let i = 0; i < 40 && !there?.online; i++) (await wait(250), (there = await hostNamed(ah, 'studio')));
   if (!there?.online) throw new Error("studio didn't connect");
   await call('POST', '/api/windows', { preset: 'claude', cwd: site, label: 'Landing page', placement: { hostId: there.id } });
+  // "Payments review" has work in progress, one file of it by a name that looks like a secret: what
+  // Move to Another Machine brings, and what it asks about.
+  const review = (await call('GET', '/api/state')).windows.find((w) => w.label === 'Payments review' || w.name === 'Payments review');
+  if (review?.cwd) {
+    const at = review.cwd.replace(/^~(?=\/)/, process.env.HOME);
+    put(at, 'src/payments/refunds.ts', "import { Ledger } from './ledger';\n\nexport const refund = (ledger: Ledger, amount: number) => ledger.record({ amount, kind: 'refund' });\n");
+    put(at, 'keys/deploy.pem', 'Not a key: the demo has something that looks like one.\n');
+  }
 }
 
 const info = JSON.stringify({ port: ah.port, localToken: ah.localToken(), dir });

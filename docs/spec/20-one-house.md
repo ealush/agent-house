@@ -311,7 +311,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
     is listed and needs **Move it anyway** too. Whoever isn't signed in gets the list without ticks
     (`work.tick`). When the work isn't brought, the plan says that as plainly, as its own `goes` and
     `stays`: having unticked it is agreeing to leave it. Work that can't be brought is still a warning
-    to agree to (`work_stays`).
+    to agree to (`work_stays`). The app's sheet is the same, with switches in place of ticks.
   - Agreed to is the list that was shown. A file or a secret that turns up after it stops the move; a
     listed file that changed further goes as it is then.
   - Refused before anything stops: more than that machine takes, less than 1 GB left free there, or

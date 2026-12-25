@@ -10,6 +10,10 @@ final class MoveModel {
     let uid: String
     /// The machines it can go to: every one but its own.
     let destinations: [ExecutionHostDTO]
+    /// The name of the machine it's on.
+    let source: String
+    /// The host takes a session's unfinished work along (`moveWork`).
+    @ObservationIgnored private let brings: Bool
     @ObservationIgnored private let api: APIClient
 
     /// Where it goes, by id. Changing it asks again, for the folder that machine finds itself.
@@ -17,13 +21,26 @@ final class MoveModel {
         didSet {
             guard destination != oldValue else { return }
             folder = nil
+            hasWork = false
             reset()
         }
     }
     /// The folder chosen there, in place of the one the machine found.
     var folder: String? { didSet { if folder != oldValue { reset() } } }
+    /// Its unfinished work goes too, unless you say not.
+    var bring = true { didSet { if bring != oldValue { unsay() } } }
+    /// Of what looks like a secret in it, what you ticked, by path. Nothing is from the start.
+    private(set) var ticked: [String] = [] { didSet { if ticked != oldValue { unsay() } } }
+    /// It has work that can go there: said by a plan that would bring it, and still so once you've
+    /// said not to.
+    private var hasWork = false
 
     private(set) var plan: MovePlanDTO?
+    /// Agreed to what the plan `asks`. A new plan asks anew.
+    var agreed = false
+    /// What `plan` is the answer to. With only the work asked for differently it stays on screen
+    /// until the next one, and nothing goes by it.
+    private var answered: Asked?
     private(set) var planning = false
     private(set) var planError: String?
     private(set) var moving = false
@@ -41,6 +58,8 @@ final class MoveModel {
         self.uid = uid
         self.settle = settle
         self.api = api
+        brings = machines.brings
+        source = machines.machine(from)?.name ?? machines.hub.name
         destinations = machines.all.filter { $0.id != (from ?? machines.hub.id) }
         let ready = destinations.filter(\.takesSessions)
         destination = (ready.first { m in m.isHub || agent.map { m.agents?.contains($0) == true } == true } ?? ready.first)?.id
@@ -48,13 +67,23 @@ final class MoveModel {
 
     var chosen: ExecutionHostDTO? { destinations.first { $0.id == destination } }
 
-    private struct Asked: Equatable { let machine: String; let folder: String? }
-    private var choice: Asked? { destination.map { Asked(machine: $0, folder: folder) } }
-    /// What the plan is asked for again on: the machine, and the folder chosen there.
-    var planKey: String { "\(destination ?? "")|\(folder ?? "")" }
+    struct Asked: Hashable { let machine: String; let folder: String?; let secrets: [String]? }
+    /// What the plan is asked for again on: the machine, the folder chosen there, and what's brought.
+    var choice: Asked? { destination.map { Asked(machine: $0, folder: folder, secrets: brings && bring ? ticked : nil) } }
+
+    /// Whether to bring its work is asked: it has some, and only a folder made for it takes it.
+    var offersWork: Bool { brings && hasWork && folder == nil }
+
+    func tick(_ secret: MovePlanDTO.Work.Secret, _ on: Bool) {
+        ticked = ticked.filter { $0 != secret.path } + (on ? [secret.path] : [])
+    }
 
     private func reset() {
         plan = nil
+        unsay()
+    }
+
+    private func unsay() {
         planError = nil
         moveError = nil
         asksAgain = false
@@ -66,10 +95,15 @@ final class MoveModel {
         planning = true
         defer { if choice == asked { planning = false } }
         do {
-            let answer = try await api.movePlan(uid, to: asked.machine, cwd: asked.folder)
+            let answer = try await api.movePlan(uid, to: asked.machine, cwd: asked.folder, secrets: asked.secrets)
             guard choice == asked else { return }
             plan = answer
+            agreed = false
+            answered = asked
             planError = nil
+            if asked.secrets != nil { hasWork = answer.work?.goes != nil }
+            // One that's gone, or went into a commit, isn't ticked any more.
+            if let left = answer.work?.secrets { ticked = ticked.filter { path in left.contains { $0.path == path } } }
         } catch {
             guard choice == asked, let message = APIError.shown(error) else { return }
             plan = nil
@@ -83,8 +117,8 @@ final class MoveModel {
 
     /// Move can go: a plan for what's chosen, with nothing in the way.
     var canMove: Bool {
-        guard let plan, plan.hostId == destination, plan.ok, plan.cwd != nil, !plan.requirements.contains(where: \.blocking) else { return false }
-        return !planning && !moving && !settling
+        guard let plan, answered == choice, plan.hostId == destination, plan.ok, plan.cwd != nil, !plan.requirements.contains(where: \.blocking) else { return false }
+        return !planning && !moving && !settling && (agreed || !plan.asks)
     }
 
     /// Moves it, having shown what the plan said. Nil when it didn't go: `moveError` says why,
@@ -95,7 +129,7 @@ final class MoveModel {
         moveError = nil
         asksAgain = false
         do {
-            let moved = try await api.move(uid, to: asked.machine, cwd: asked.folder, accepting: plan.requirements)
+            let moved = try await api.move(uid, to: asked.machine, cwd: asked.folder, secrets: asked.secrets, accepting: plan.requirements)
             moving = false
             return moved
         } catch {
