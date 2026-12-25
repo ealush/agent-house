@@ -1289,7 +1289,20 @@ final class SceneModel {
     }
 
     /// Where each session's transcript was scrolled, reported by the view.
-    var scrollAnchors: [String: SceneSnapshot.ScrollAnchor] = [:]
+    var scrollAnchors: [String: SceneSnapshot.ScrollAnchor] {
+        get { access(keyPath: \.scrollAnchors); return anchors }
+        set { withMutation(keyPath: \.scrollAnchors) { anchors = newValue } }
+    }
+    @ObservationIgnored private var anchors: [String: SceneSnapshot.ScrollAnchor] = [:]
+
+    /// Set from the transcript's layout, so nothing observed is read here (setting it through its key reads it):
+    /// UIKit would lay the transcript out again for every place it tells, another session's too.
+    /// `resting`: how far into the message it is counts too, not only which message.
+    func keepScroll(_ anchor: SceneSnapshot.ScrollAnchor, for key: String, resting: Bool) {
+        let was = anchors[key]
+        guard resting ? was != anchor : was?.seq != anchor.seq else { return }
+        withMutation(keyPath: \.scrollAnchors) { anchors[key] = anchor }
+    }
     /// The session whose composer has the keyboard, reported by the view.
     var composerFocused: String?
 
