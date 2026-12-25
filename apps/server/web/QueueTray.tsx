@@ -149,7 +149,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     setItems(next);
     void act(() => client.moveQueued(uid, id, to), 'reorder the queue');
   };
-  const canMove = items.filter((q) => !q.from).length > 1;
+  const own = items.filter((q) => !q.from).length;
+  const canMove = own > 1;
   // While dragging, rows keep their place in the page (moving the node would drop
   // the pointer capture); the dragged one follows the pointer, the ones it passes
   // slide over by its height.
@@ -201,7 +202,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   const tray = (
-    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
+    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''} ${own + pendingRows.length > 1 ? 'grips' : ''}`} aria-label="Queued messages">
       {title && (
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">

@@ -6342,7 +6342,6 @@ label:has(> input[type='checkbox'][switch]) small {
   padding-top: 26px;
 }
 
-.queue-body,
 .queue-panel {
   display: flex;
   flex-direction: column;
@@ -6363,14 +6362,11 @@ label:has(> input[type='checkbox'][switch]) small {
   flex: none;
 }
 
-.queue-body > p,
-.queue-body > ol,
 .queue-panel > p,
 .queue-panel > ol {
   margin: 0;
 }
 
-.queue-body .queue-clear-all,
 .queue-panel .queue-clear-all {
   align-self: flex-start;
 }
@@ -6690,15 +6686,32 @@ ul.queue-items {
   margin: 0 8px calc(6px + var(--safe-pad));
 }
 
-/* Queued follow-ups, flat rows under a hairline, over the composer. */
+/* Queued follow-ups, a card of their own over the composer, as the app's: what waits is neither the
+   conversation nor what you're typing. */
 .queue-tray {
   flex: none;
   list-style: none;
-  margin: 8px 16px 0;
-  padding: 4px 0 8px;
+  margin: 8px 16px;
+  padding: 5px 8px 7px;
   max-height: min(40vh, 260px);
   overflow-y: auto;
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--corner-card);
+  background: color-mix(in srgb, var(--text) 3%, var(--canvas, var(--bg)));
+}
+
+/* One alone can't be dragged: no room for a handle, and the words start where the title does. From two on
+   there's room for them (`grips`), one still on its way included: the words don't move once it's in. */
+.queue-tray:not(.grips) .queue-grip-slot {
+  display: none;
+}
+
+.queue-tray:not(.grips) .queue-row {
+  padding-inline-start: 8px;
+}
+
+.queue-tray:not(.grips) .queue-row > :is(.queue-text, .queue-body) {
+  max-width: 100%;
 }
 
 /* Over the message box, when nothing is at the session's folder any more: said quietly, on the page's own ground. */
@@ -6812,7 +6825,7 @@ ul.queue-items {
 
 .session-main > .queue-tray {
   width: var(--col);
-  margin: 8px auto 0;
+  margin: 8px auto;
 }
 
 .queue-tray + .composer,
@@ -6976,21 +6989,15 @@ ul.queue-items {
 .narrow .queue-row.unsent {
   flex-wrap: wrap;
   justify-content: flex-end;
-  padding-inline: 8px;
-}
-
-.narrow .queue-row.unsent .queue-grip-slot {
-  display: none;
 }
 
 .narrow .queue-row.unsent .queue-body {
-  flex: 1 0 100%;
+  flex: 1 1 auto;
 }
 
 .narrow .queue-tray {
   width: auto;
-  margin: 0 10px -1px;
-  padding-bottom: 6px;
+  margin: 0 10px 8px;
 }
 
 /* Chips over the words (SnippetChips.tsx, the app's SnippetChips): quotes as cards with an accent
@@ -7798,6 +7805,13 @@ ul.queue-items {
   background: linear-gradient(to top, var(--canvas, var(--bg)) max(8px, var(--safe-bottom)), transparent);
   pointer-events: none;
 }
+/* With a queue over the box, two cards and the space between them: the conversation ends over the first,
+   and none of it runs on between the two or at their corners. */
+.mobile-composer-dock.floating:has(> .queue-tray)::before {
+  inset: 8px 0 0;
+  height: auto;
+  background: var(--canvas, var(--bg));
+}
 .mobile-composer-dock > * {
   pointer-events: auto;
 }
@@ -7813,10 +7827,7 @@ ul.queue-items {
 .mobile-composer-dock > .queue-tray {
   flex: 0 1 auto;
   min-height: 40px;
-  width: min(calc(var(--measure-prose) - 24px), calc(100% - 24px));
-  max-height: min(25dvh, 180px);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  width: min(var(--measure-prose), 100%);
 }
 
 /* With the on-screen keyboard up, what it leaves; outweighs .composer.mobile's own cap. */
