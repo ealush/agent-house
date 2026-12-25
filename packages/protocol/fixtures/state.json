@@ -21,17 +21,17 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "30384dc0",
+      "uid": "dc87c2ab",
       "agent": null,
       "harnessId": null,
       "model": null,
       "statusSource": "activity",
       "command": "bash",
-      "cwd": "~",
-      "project": "Home",
-      "projectPath": "~",
-      "branch": null,
-      "worktree": false,
+      "cwd": "/repo/apps/server",
+      "project": "agent-house",
+      "projectPath": "/home/me/code/agent-house",
+      "branch": "ah/automatic-messages",
+      "worktree": true,
       "status": "idle",
       "detail": null,
       "limit": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798198913,
-      "createdAt": 1798198920,
+      "activity": 1798055912,
+      "createdAt": 1798055913,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,11 +57,14 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1798198913,
+      "contentAt": 1798055912,
       "terminal": null,
       "reply": null,
       "draft": null,
-      "scm": null
+      "scm": {
+        "dirty": 10,
+        "pull": null
+      }
     },
     {
       "id": "@1",
@@ -69,7 +72,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "5088f033",
+      "uid": "a76c2116",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -89,8 +92,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798198922,
-      "createdAt": 1798198921,
+      "activity": 1798055915,
+      "createdAt": 1798055913,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -105,13 +108,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1798198921,
-      "contentAt": 1798198922,
+      "busySince": 1798055913,
+      "contentAt": 1798055915,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1798198922808
+        "at": 1798055915520
       },
       "scm": {
         "dirty": 0,
@@ -125,7 +128,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "0598fcb7",
+      "uid": "e5a766f3",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -163,8 +166,8 @@
       "askId": "91e328242b5c5fcc",
       "viewers": 0,
       "devices": [],
-      "activity": 1798198921,
-      "createdAt": 1798198921,
+      "activity": 1798055913,
+      "createdAt": 1798055913,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -172,7 +175,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1798198922
+        "since": 1798055915
       },
       "order": 200,
       "launch": null,
@@ -182,13 +185,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "waitingSince": 1798198922,
-      "contentAt": 1798198922,
+      "waitingSince": 1798055915,
+      "contentAt": 1798055915,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1798198921,
+      "turnSince": 1798055913,
       "recovery": null
     }
   ],
@@ -1735,7 +1738,6 @@
     "reviewMergePlan": 1,
     "usage": 1,
     "activityPush": 1,
-    "pushRelay": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
@@ -1747,6 +1749,7 @@
     "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
+    "pushRelay": 1,
     "queueHeld": 1,
     "sendId": 1,
     "subagents": 1,
@@ -1766,20 +1769,20 @@
     "houseUpdate": 1,
     "movePrepare": 1,
     "moveAccepted": 1,
+    "moveWork": 1,
     "messageFrom": 2,
     "trustOnce": 1,
     "trustList": 1,
-    "replyUserAt": 1,
-    "moveWork": 1
+    "replyUserAt": 1
   },
   "jobs": {
     "next": [],
     "running": [],
     "waiting": [
       {
-        "id": "jb-3ad767ba",
+        "id": "jb-766ebd0c",
         "name": "Storage",
-        "runId": "jr-3dd6987c",
+        "runId": "jr-bb134f0f",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1787,13 +1790,13 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798285323,
-        "askedAt": 1798198923
+        "expiresAt": 1798142316,
+        "askedAt": 1798055916
       },
       {
-        "id": "jb-752a5b41",
+        "id": "jb-a051ff50",
         "name": "Ship it today?",
-        "runId": "jr-48960b21",
+        "runId": "jr-d1300b4e",
         "title": "Ship it today?",
         "body": "",
         "options": [
@@ -1801,10 +1804,10 @@
           "Tomorrow"
         ],
         "freeText": true,
-        "expiresAt": 1798285324,
-        "askedAt": 1798198924,
+        "expiresAt": 1798142316,
+        "askedAt": 1798055916,
         "from": {
-          "uid": "0598fcb7",
+          "uid": "e5a766f3",
           "title": "test-asker",
           "agent": "test-asker"
         }
@@ -1826,7 +1829,7 @@
   },
   "checkouts": {
     "revision": 0,
-    "active": 1,
+    "active": 0,
     "overlaps": 0,
     "reclaimableCount": 0,
     "reclaimableBytes": 0
