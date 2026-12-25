@@ -341,10 +341,11 @@ function next() {
   if (prompt.trim() === '/links') return linkMarks();
   const sub = /^\/delegate(?:\s+(\d+))?$/.exec(prompt);
   if (sub) return delegate(sub[1] ? Number(sub[1]) : 60);
-  const long = /^\/(stream|burst|stubborn|long)(?:\s+(\d+))?$/.exec(prompt);
+  const long = /^\/(stream|burst|stubborn|long|steps)(?:\s+(\d+))?$/.exec(prompt);
   if (!long) return turn(prompt);
   const n = long[2] ? Number(long[2]) : undefined;
-  if (long[1] === 'long') history(n ?? 120);
+  if (long[1] === 'steps') foldedSteps(n ?? 2000);
+  else if (long[1] === 'long') history(n ?? 120);
   else stream(n ?? (long[1] === 'burst' ? 300 : 90), long[1]);
 }
 
@@ -471,6 +472,15 @@ async function stream(steps, kind = 'stream') {
   current = null;
   box();
   busy = false;
+  next();
+}
+
+/** `/steps [n]`: one turn of n steps without a word between them, written at once: they fold into a line, however many. */
+function foldedSteps(steps) {
+  user(`/steps ${steps}`, 1);
+  for (let i = 0; i < steps; i++) bash(`npm test -- --grep "step ${i + 1}"`, `Run the tests for step ${i + 1}`, '  1 passing');
+  say(`Ran ${steps} steps.`, 1);
+  box();
   next();
 }
 

@@ -13,6 +13,8 @@ struct FeedState: Equatable, Sendable {
     /// Tool results by call id: a call is complete once its result is here.
     var results: [String: ToolResult] = [:]
     var hasOlder = false
+    /// How often the connection was lost: gone and back within an update, nothing else says it was.
+    var losses = 0
     /// Bumped when the projection is rebuilt (new transcript, truncated file).
     var epoch = 0
     /// Counts every snapshot, a reconnect's too: the transcript in view was replaced, and
@@ -100,7 +102,7 @@ enum FeedReducer {
             }
             s.snapshots += 1
         case .disconnected:
-            if s.status == .live { s.status = .connecting }
+            if s.status == .live { (s.status, s.losses) = (.connecting, s.losses + 1) }
         }
         return s
     }

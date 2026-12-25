@@ -51,6 +51,8 @@ struct TranscriptContent: Equatable {
     var highlightLight = false
     /// The host's copy is in: near the top, the page before can be read.
     var live = false
+    /// How often the connection was lost.
+    var losses = 0
     /// It's asking you something: the question is the last row.
     var ask = false
 
@@ -140,6 +142,7 @@ struct TranscriptCollection: View {
             highlightNonce: scroll.highlightNonce,
             highlightLight: scroll.highlightLight,
             live: session.feed.status == .live,
+            losses: session.feed.losses,
             ask: AskRow.shows(session)
         )
         // The rows go under the bars and the dock (their insets keep them clear); what's laid over
@@ -437,7 +440,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     #if DEBUG
     /// After every placing and scroll: the layout probe reads where the transcript is.
     var placed: (() -> Void)?
-    /// The last drag as it was drawn, frame by frame, for the layout probe.
+    /// The last touch as it was drawn, frame by frame, for the layout probe.
     private var pull: Pull?
     private var pullWatch: CADisplayLink?
     private var pullLast: (item: TranscriptItem, y: CGFloat, finger: CGFloat)?
@@ -462,6 +465,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
+        #if DEBUG
+        watchPull()
+        #endif
         guard let coordinator = transitionCoordinator, edgeKeeper == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(keepEdges))
         link.add(to: .main, forMode: .common)
@@ -475,6 +481,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// The reactions are this screen's: leaving it (another session, a sheet over it) puts them away.
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        #if DEBUG
+        pullWatch?.invalidate()
+        pullWatch = nil
+        #endif
         reactions?.dismiss(animated: false)
         // Left while it was still moving: here is where you were.
         publish(resting: true)
@@ -581,12 +591,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         Group {
             switch item {
             case .older:
-                // As tall as its longest words would be, whatever it says: no state of it moves the messages.
-                ZStack {
-                    olderButton(OlderPages.Phase.failedWords).hidden()
-                    olderButton(content.older.words(live: content.live)).disabled(!content.live)
-                }
-                .frame(maxWidth: .infinity)
+                EarlierMessagesButton(phase: content.older, live: content.live) { [weak self] in self?.loadOlder(pressed: true) }
+                    .frame(maxWidth: .infinity)
             case .block(let id):
                 if let entry = blocksByID[id] {
                     let block = entry.block, index = entry.index
@@ -689,13 +695,6 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         }
     }
 
-    private func olderButton(_ words: String) -> some View {
-        Button { [weak self] in self?.loadOlder(pressed: true) } label: {
-            Label(words, systemImage: "arrow.up").font(.ah(.footnote))
-        }
-        .buttonStyle(.bordered)
-    }
-
     // MARK: Content
 
     func applyEnvironment(theme: Theme, hostFiles: HostFiles?, reduceMotion: Bool) {
@@ -728,7 +727,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             merged = .block(aliases[into.id]!)
         }
         content = new
-        older.connection(live: new.live)
+        older.connection(live: new.live, losses: new.losses)
+        if scroll.told.older != older.phase { scroll.tell { $0.older = older.phase } }
         blocksByID = Dictionary(uniqueKeysWithValues: new.blocks.enumerated().map { (item($0.element.id).blockID, ($0.element, $0.offset)) })
         // A drag down the transcript takes the keyboard with it, under the finger; the dock rides
         // its top (the keyboard layout guide follows the drag).
@@ -1016,7 +1016,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         publish()
         // Near the top once it's placed (a short first page): the page before is read in, as it
         // would be on the way up.
-        if nearTop { loadOlder() }
+        if nearTop { loadOlder() } else { older.awayFromTop() }
         #if DEBUG
         placed?()
         #endif
@@ -1266,10 +1266,11 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     private func loadOlder(pressed: Bool = false) {
         guard pressed ? older.pressed(hasOlder: content.hasOlder) : older.nearTop(hasOlder: content.hasOlder) else { return }
         scroll.tell { $0.older = older.phase }
+        let number = older.request
         Task { [weak self, session] in
             let answer = await session.loadOlder()
             guard let self else { return }
-            older.answered(answer)
+            older.answered(answer, to: number)
             scroll.tell { $0.older = older.phase }
         }
     }
@@ -1293,16 +1294,13 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // A selection's drag by the edge, too (`WideSelection`): what it reached stays in view.
         let someone = scrollView.isDragging || scrollView.isDecelerating || UIAccessibility.isVoiceOverRunning || WideSelection.autoscrolling
         if someone, !placing, !applying, scrolling == nil, !collectionView.laying { readAnchor() }
-        if nearTop, scrollView.isTracking || scrollView.isDecelerating { loadOlder() }
+        if scrollView.isTracking || scrollView.isDecelerating { if nearTop { loadOlder() } else { older.awayFromTop() } }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         scrolling = nil
         returning = nil
         older.dragBegan()
-        #if DEBUG
-        watchPull()
-        #endif
         // Back to reading: the composer's settings fold out of the way, as the keyboard does.
         if session.composer.trayOpen {
             withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { session.composer.trayOpen = false }
@@ -1323,10 +1321,6 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     /// Let go: the anchor is where it came to rest, and the view is put there exactly.
     private func settled() {
-        #if DEBUG
-        pullWatch?.invalidate()
-        pullWatch = nil
-        #endif
         readAnchor()
         publish(resting: true)
         place(force: true)
@@ -2326,7 +2320,7 @@ extension TranscriptController {
         var pull: Pull?
     }
 
-    /// The words under a finger that drags them.
+    /// The words under a finger that drags them, or rests on them.
     struct Pull: Equatable, Encodable {
         var frames = 0
         /// How often they went against the finger, by more than a point, and the most they did.
@@ -2335,16 +2329,19 @@ extension TranscriptController {
     }
 
     private func watchPull() {
-        guard LayoutProbe.enabled else { return }
-        (pull, pullLast) = (Pull(), nil)
-        pullWatch?.invalidate()
+        guard LayoutProbe.enabled, pullWatch == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(seePull))
         link.add(to: .main, forMode: .common)
         pullWatch = link
     }
 
     @objc private func seePull() {
-        guard collectionView.isTracking else { return pullLast = nil }
+        guard collectionView.isTracking else {
+            // Told once it lifts: a finger that rests moves nothing that would tell it.
+            if pullLast != nil { placed?() }
+            return pullLast = nil
+        }
+        if pullLast == nil { pull = Pull() }
         let finger = collectionView.panGestureRecognizer.location(in: view).y
         // The row it was on, or, that one gone, the first in view.
         let rows = collectionView.indexPathsForVisibleItems.sorted().compactMap { dataSource.itemIdentifier(for: $0) }.filter { $0 != .older }
@@ -2396,3 +2393,23 @@ extension TranscriptController {
     }
 }
 #endif
+
+/// Over the oldest message shown: reads in the page before, and says how that goes (`OlderPages`).
+struct EarlierMessagesButton: View {
+    let phase: OlderPages.Phase
+    let live: Bool
+    let press: () -> Void
+
+    /// As tall as its longest words would be, whatever it says: no state of it moves the messages.
+    var body: some View {
+        ZStack {
+            button(OlderPages.Phase.failedWords).hidden()
+            button(phase.words(live: live)).disabled(!live)
+        }
+    }
+
+    private func button(_ words: String) -> some View {
+        Button(action: press) { Label(words, systemImage: "arrow.up").font(.ah(.footnote)) }
+            .buttonStyle(.bordered)
+    }
+}

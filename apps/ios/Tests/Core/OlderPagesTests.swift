@@ -15,7 +15,7 @@ private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func connected() -> OlderPages {
     var pages = OlderPages()
-    pages.connection(live: true)
+    pages.connection(live: true, losses: 0)
     return pages
 }
 
@@ -24,7 +24,7 @@ private func steps(_ pages: inout OlderPages, at now: Date, answer: OlderPages.A
     var asked = 0
     for _ in 0..<100 where pages.nearTop(hasOlder: true, now: now) {
         asked += 1
-        pages.answered(answer, now: now)
+        pages.answered(answer, to: pages.request, now: now)
     }
     return asked
 }
@@ -38,7 +38,7 @@ private func steps(_ pages: inout OlderPages, at now: Date, answer: OlderPages.A
     #expect(pages.phase.words(live: false) == "Earlier messages")
     #expect(OlderPages.Phase.failed.words(live: false) == "Earlier messages")
     // Back: by itself, once, and one at a time.
-    pages.connection(live: true)
+    pages.connection(live: true, losses: 0)
     let once = pages.nearTop(hasOlder: true, now: start)
     #expect(once)
     #expect(pages.phase.words(live: true) == "Loading…")
@@ -64,7 +64,7 @@ private func steps(_ pages: inout OlderPages, at now: Date, answer: OlderPages.A
     // By hand there is no pause, and one that went well starts over.
     let pressed = pages.pressed(hasOlder: true)
     #expect(pressed)
-    pages.answered(.added, now: now)
+    pages.answered(.added, to: pages.request, now: now)
     let next = pages.nearTop(hasOlder: true, now: now)
     #expect(next)
 }
@@ -73,17 +73,62 @@ private func steps(_ pages: inout OlderPages, at now: Date, answer: OlderPages.A
     var pages = connected()
     let asked5 = steps(&pages, at: start, answer: .failed)
     #expect(asked5 == 1)
-    pages.connection(live: false)
+    pages.connection(live: false, losses: 0)
     let asked6 = steps(&pages, at: start + 100, answer: .failed)
     #expect(asked6 == 0)
-    pages.connection(live: true)
+    pages.connection(live: true, losses: 0)
     #expect(pages.phase == .idle)
     let back = steps(&pages, at: start, answer: .notAsked)
     #expect(back == 1)
     // Told again that it's connected, nothing starts over.
-    pages.connection(live: true)
+    pages.connection(live: true, losses: 0)
     let asked7 = steps(&pages, at: start, answer: .added)
     #expect(asked7 == 0)
+}
+
+/// The connection goes with a request out, which hangs, and fails only once it's been back a while.
+@Test(arguments: [true, false]) func aRequestThatHungOnAConnectionThatWentCountsForNothing(_ seenGone: Bool) {
+    var pages = connected()
+    let first = pages.nearTop(hasOlder: true, now: start), hung = pages.request
+    #expect(first && pages.phase == .loading)
+    // Gone and back: within one update too, which never shows it gone.
+    if seenGone {
+        pages.connection(live: false, losses: 1)
+        #expect(pages.phase.words(live: false) == "Earlier messages")
+        let without = pages.nearTop(hasOlder: true, now: start)
+        #expect(!without)
+    }
+    pages.connection(live: true, losses: 1)
+    let again = pages.nearTop(hasOlder: true, now: start)
+    #expect(again)
+    pages.answered(.failed, to: hung, now: start)
+    #expect(pages.phase == .loading)
+    pages.answered(.added, to: pages.request, now: start)
+    #expect(pages.phase == .idle)
+    // Failing before the page that follows is asked for, it's no matter either.
+    var late = connected()
+    let out = late.nearTop(hasOlder: true, now: start), old = late.request
+    late.connection(live: true, losses: 1)
+    late.answered(.failed, to: old, now: start)
+    let once = steps(&late, at: start, answer: .notAsked)
+    #expect(out && once == 1)
+}
+
+/// Pages of steps that fold into a line leave the view at the top: a few go in, until another drag.
+@Test func aViewThatStaysAtTheTopReadsInAFewPages() {
+    var pages = connected()
+    let atRest = steps(&pages, at: start, answer: .added), more = steps(&pages, at: start + 100, answer: .added)
+    #expect(atRest == OlderPages.few && more == 0)
+    pages.dragBegan()
+    let dragged = steps(&pages, at: start, answer: .added)
+    #expect(dragged == OlderPages.few)
+    // Pages with something to read take it away from there, as far as a fling goes.
+    for _ in 0..<20 {
+        pages.awayFromTop()
+        let next = pages.nearTop(hasOlder: true, now: start)
+        #expect(next)
+        pages.answered(.added, to: pages.request, now: start)
+    }
 }
 
 @Test func anEmptyPageIsntAskedForAtEveryStep() {
@@ -186,6 +231,21 @@ private func feed(_ host: SlowHost) async throws -> FeedStream {
     try await until { host.asked == 3 }
     host.letGo()
     #expect(try await good == .added)
+    await feed.close()
+}
+
+@Test func aPageThatHangsOnAConnectionThatWentHoldsUpNoOther() async throws {
+    let host = SlowHost(), feed = try await feed(host)
+    let hung = Task { try await feed.loadOlder() }
+    try await until { host.asked == 1 }
+    await feed.resync()
+    try await until { await feed.current.status == .live }
+    let next = Task { try await feed.loadOlder() }
+    try await until { host.asked == 2 }
+    host.letGo()
+    #expect(try await next.value == .added)
+    _ = try await hung.value
+    #expect(await feed.current.entries.map(\.seq) == [5, 9])
     await feed.close()
 }
 

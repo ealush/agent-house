@@ -12,19 +12,24 @@ final class EarlierMessagesUITests: XCTestCase {
     private let environment = ProcessInfo.processInfo.environment
     private var app: XCUIApplication!
     private var control: URL!
+    private var host: DemoHost!
     private static let session = "Users latency"
 
     override func setUp() async throws {
-        guard let origin = environment["AH_SLOW_ORIGIN"], let control = environment["AH_SLOW_CONTROL"].flatMap(URL.init(string:)),
+        guard environment["AH_SLOW_ORIGIN"] != nil, let control = environment["AH_SLOW_CONTROL"].flatMap(URL.init(string:)),
               let demo = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)), let token = environment["AH_DEMO_TOKEN"] else {
             throw XCTSkip("Set TEST_RUNNER_AH_SLOW_ORIGIN and TEST_RUNNER_AH_SLOW_CONTROL (scripts/demo/slow.mjs) and a demo host.")
         }
         continueAfterFailure = false
         self.control = control
+        host = DemoHost(origin: demo, token: token)
         _ = try await ask("set", ["older": "0", "away": "0"])
-        let host = DemoHost(origin: demo, token: token)
+    }
+
+    /// The conversation as the demo's agent writes it now, opened for the first time.
+    private func open(_ prompt: String = "/long 120") async throws {
         try await host.reset(Self.session)
-        try await host.send(Self.session, ["/long 120"])
+        try await host.send(Self.session, [prompt])
         app = XCUIApplication()
         app.launchEnvironment["AH_EPHEMERAL"] = "1"
         app.launchArguments += ["-AHFreshWindow", "-AHTouchOnly", "-AHLayoutProbe"]
@@ -32,7 +37,7 @@ final class EarlierMessagesUITests: XCTestCase {
         let address = app.textFields["hostAddress"]
         XCTAssertTrue(address.waitForExistence(timeout: 15), "nothing to pair")
         address.tap()
-        address.typeText(origin)
+        address.typeText(try XCTUnwrap(environment["AH_SLOW_ORIGIN"]))
         app.textFields["setupCode"].tap()
         app.textFields["setupCode"].typeText(try await ask("code"))
         app.buttons["connectHost"].tap()
@@ -50,6 +55,7 @@ final class EarlierMessagesUITests: XCTestCase {
 
     /// Every page fails: one request a drag, the words under the finger all the way, and a button that says so.
     func testAHostThatFailsIsAskedOnceADrag() async throws {
+        try await open()
         _ = try await ask("set", ["older": "fail"])
         toTheTop()
         XCTAssertTrue(pill("Couldn’t load earlier messages. Try again").waitForExistence(timeout: 10), "it doesn't say it failed")
@@ -69,6 +75,7 @@ final class EarlierMessagesUITests: XCTestCase {
     /// The host goes away while you read the oldest messages there are: nothing pretends to load, and once it's
     /// back the page before is there without being asked for.
     func testAHostThatGoesAwayIsNotAsked() async throws {
+        try await open()
         _ = try await ask("set", ["older": "fail"])
         toTheTop()
         _ = try await ask("set", ["older": "0", "away": "1"])
@@ -83,6 +90,7 @@ final class EarlierMessagesUITests: XCTestCase {
 
     /// A page takes its time, and comes in under a finger that pulls, or once you've read on.
     func testALatePageMovesNothing() async throws {
+        try await open()
         _ = try await ask("set", ["older": "6000"])
         toTheTop()
         XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "it doesn't say it loads")
@@ -93,6 +101,34 @@ final class EarlierMessagesUITests: XCTestCase {
         XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "no other page on its way")
         drag(from: 0.7, to: 0.45, velocity: 300)
         try await movesNothing("a page that came late") {}
+    }
+
+    /// The page comes in under a finger that has stopped, and rests on the words.
+    func testALatePageUnderARestingFingerMovesNothing() async throws {
+        try await open()
+        _ = try await ask("set", ["older": "9000"])
+        toTheTop()
+        XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "it doesn't say it loads")
+        let height = contentHeight()
+        drag(from: 0.3, to: 0.5, velocity: 400, hold: 12)
+        try held("with a page coming in under a finger at rest")
+        XCTAssertGreaterThan(contentHeight(), height + 100, "no page came in")
+    }
+
+    /// One turn of two thousand steps folds into a line: at rest a few pages of it are read in, not all of it.
+    func testStepsThatFoldAreNotAllReadIn() async throws {
+        try await open("/steps 2000")
+        try await Task.sleep(for: .seconds(15))
+        let atRest = Int(try await ask("asked")) ?? -1
+        try await Task.sleep(for: .seconds(5))
+        let later = Int(try await ask("asked")) ?? -1
+        drag(from: 0.3, to: 0.5, velocity: 400)
+        try await Task.sleep(for: .seconds(8))
+        let dragged = Int(try await ask("asked")) ?? -1
+        print("PAGE folded steps: \(atRest) asked for at rest, \(later) five seconds on, \(dragged) after a drag")
+        XCTAssertTrue((1...4).contains(atRest), "\(atRest) pages asked for with no finger near")
+        XCTAssertEqual(later, atRest, "still reading in, with no finger near")
+        XCTAssertGreaterThan(dragged, later, "a drag asks for no more")
     }
 
     // MARK: Steps
@@ -112,9 +148,9 @@ final class EarlierMessagesUITests: XCTestCase {
         XCTAssertTrue(pills.exists, "never got to the top")
     }
 
-    private func drag(from: CGFloat, to: CGFloat, velocity: CGFloat) {
+    private func drag(from: CGFloat, to: CGFloat, velocity: CGFloat, hold: TimeInterval = 1) {
         let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
-        start.press(forDuration: 0.05, thenDragTo: transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)), withVelocity: XCUIGestureVelocity(velocity), thenHoldForDuration: 1)
+        start.press(forDuration: 0.05, thenDragTo: transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)), withVelocity: XCUIGestureVelocity(velocity), thenHoldForDuration: hold)
     }
 
     /// Slowly down at the top, for seven seconds or so: past the edge nearly all the way.

@@ -446,4 +446,17 @@ func aPageGoingInAboveAConversationAsTallAsTheScreenMovesNothing(_ finger: Trans
     #expect(most <= 0.5, "\(messages) messages: the last one moved by \(most); \(controller.diagnostics.map { "\($0)" } ?? "")")
     controller.hold(nil)
 }
+
+/// The button over the oldest message is as tall in every state, and at the usual text size a line, as ever.
+@MainActor
+@Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func theButtonForEarlierMessagesKeepsItsHeight(_ size: DynamicTypeSize) {
+    func height(_ view: some View) -> CGFloat {
+        UIHostingController(rootView: view.environment(\.dynamicTypeSize, size)).sizeThatFits(in: CGSize(width: 358, height: CGFloat.greatestFiniteMagnitude)).height
+    }
+    let states: [(OlderPages.Phase, Bool)] = [(.idle, true), (.loading, true), (.failed, true), (.idle, false), (.failed, false)]
+    let heights = states.map { height(EarlierMessagesButton(phase: $0.0, live: $0.1) {}) }
+    #expect(Set(heights).count == 1, "\(heights)")
+    let line = height(Button {} label: { Label(OlderPages.Phase.idleWords, systemImage: "arrow.up").font(.ah(.footnote)) }.buttonStyle(.bordered))
+    if size == .large { #expect(heights[0] == line, "\(heights[0]) tall, a line is \(line)") }
+}
 #endif
