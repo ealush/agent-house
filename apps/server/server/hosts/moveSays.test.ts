@@ -2,11 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Manifest, Preflight, WorkSaid } from '../migrate/manifest.ts';
-import { bringing, inShort, told } from './moveSays.ts';
+import { bringing, inShort, leaving, told } from './moveSays.ts';
 
 const work = (o: Partial<WorkSaid> = {}): WorkSaid => ({ n: 3, bytes: 10, mark: 'm', largest: [], secrets: [], committed: [], ...o });
 const m = (w: WorkSaid | undefined, project: Partial<Manifest['project']> = {}) => ({ from: { host: 'atlas' }, session: { cwd: '/w/demo' }, project: { remote: 'https://git.example/acme/demo', pushed: true, work: w, ...project } }) as unknown as Manifest;
-const pre = (o: Partial<Preflight> = {}) => ({ ok: true, takesWork: true, destCwd: '/there/demo-2', requirements: [], prepare: { kind: 'worktree', cwd: '/there/demo-2', message: '' }, ...o }) as unknown as Preflight;
+const pre = (o: Partial<Preflight> = {}) => ({ ok: true, takesWork: true, resolvedBy: 'prepared', destCwd: '/there/demo-2', requirements: [], prepare: { kind: 'worktree', cwd: '/there/demo-2', message: '' }, ...o }) as unknown as Preflight;
 const says = (w: WorkSaid, o: { ticked?: string[]; project?: Partial<Manifest['project']>; pre?: Partial<Preflight> } = {}) => inShort(m(w, o.project), pre(o.pre), { secrets: o.ticked ?? [] }, 'studio')!;
 const names = (n: number, ...some: string[]) => ({ n, some, mark: 'names:0' });
 
@@ -46,6 +46,16 @@ test('only what the sentences and the list say is marked as told: the rest is to
   assert.deepEqual(marks(told(list)), ['work_travels', '!work_large', '!work_shared', 'secrets_stay', '!secrets_committed', 'branches_travel', '!branches_stay', '!work_partly_read']);
   assert.ok(marks(told([...list, { code: 'branches_there', blocking: false, message: '' }])).includes('!branches_travel'), 'one is there already: not all go');
   assert.deepEqual(told([{ code: 'work_travels', blocking: true, message: '' }])[0].told, undefined);
+});
+
+test('left behind is said as plainly: what goes without it, and what stays', () => {
+  const say = (project: Partial<Manifest['project']> = {}, p: Partial<Preflight> = {}) => leaving(m(undefined, { root: '/w/demo', dirty: 4, ...project }), pre({ takesWork: undefined, ...p }), 'studio');
+  assert.deepEqual(say(), { goes: 'Only the conversation goes to studio, into a new folder: demo-2.', stays: 'The folder on atlas stays as it is, with 4 uncommitted changes in it.' });
+  assert.equal(say({}, { requirements: [{ code: 'commits_travel', blocking: false, message: '' }] })!.goes, 'The conversation and the commits that aren’t pushed go to studio, into a new folder: demo-2.');
+  assert.equal(say({}, { resolvedBy: 'folder_name' as Preflight['resolvedBy'], prepare: undefined })!.goes, 'Only the conversation goes to studio, into the folder that’s there: demo-2.');
+  assert.equal(say({ dirty: 0, stays: { settings: names(1, '.env') } })!.stays, 'The folder on atlas stays as it is. So does .env: git ignores it, and the agent may need it.');
+  assert.equal(say({ dirty: 1, stays: { settings: names(1, '.env'), ignored: names(1, 'dist/') } })!.stays, 'The folder on atlas stays as it is, with 1 uncommitted change in it. So do .env and dist/: git ignores them, and the agent may need .env.');
+  assert.deepEqual([say({ root: null }), say({}, { ok: false }), say({}, { destCwd: null }), say({}, { prepare: { kind: 'folder', cwd: '/x', message: '' } as Preflight['prepare'] })], [null, null, null, null]);
 });
 
 test('a file’s name can’t pass for something else', () => {

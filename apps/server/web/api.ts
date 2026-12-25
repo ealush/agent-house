@@ -448,6 +448,8 @@ export type ContinuePlan = {
 /** Moving a stopped session to another host (server/migrate). */
 /** `state`: a mark of exactly what a warning is about, sent back as accepted (`moveAccepted`); absent from hosts before it. */
 export type MoveRequirement = { code: string; message: string; blocking: boolean; state?: string; /** Said by `MoveWork`'s two sentences or its list already. */ told?: boolean };
+/** A copy of it, kept on the machine a session left until `until` (GET /api/kept). `title`: null when the session isn't known any more. */
+export type KeptWork = { id: string; hostId: string; host: string; title: string | null; cwd: string; branch: string | null; at: number; until: number; n: number; commits: number; bytes: number };
 /** Its unfinished work, as a move would bring it (`moveWork`). `goes`, `stays`: in plain words, absent with nothing unfinished. `secrets`: what looks like one, which stays unless it's ticked; `tick`: whether you may. */
 export type MoveWork = { n: number; goes?: string; stays?: string; secrets: Array<{ path: string }>; tick: boolean };
 export type MovePreview = { preflight: { ok: boolean; destCwd: string | null; resolvedBy: string | null; requirements: MoveRequirement[]; /** What's only said, with nothing to agree to; absent from hosts before it. */ notes?: string[]; existing: string; host: string } };
@@ -980,6 +982,9 @@ export function hostApi(base: string, machine = '') {
     rebuild: () => r<{ ok: true }>('POST', '/api/system/rebuild', {}),
     /** Settings → Hosts: the machines of this House, this ah's own among them. */
     houseHosts: () => r<{ hosts: HouseHost[]; summary?: { attention: number; text: string } | null }>('GET', '/api/hosts'),
+    /** The unfinished work kept for 30 days where a moved session left it, on every machine. */
+    kept: () => r<{ kept: KeptWork[]; unread: string[] }>('GET', '/api/kept'),
+    dropKept: (k: Pick<KeptWork, 'hostId' | 'id'>) => r('DELETE', `/api/kept/${enc(k.hostId)}/${enc(k.id)}`),
     /** A one-time code another machine joins with. A secret: shown, never kept. */
     pairHost: () => r<{ code: string; ttlMinutes: number }>('POST', '/api/hosts/pair', {}),
     changeHost: (id: string, patch: { name?: string; draining?: boolean }) => r<HouseHost>('PATCH', `/api/hosts/${enc(id)}`, patch),

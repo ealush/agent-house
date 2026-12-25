@@ -42,7 +42,16 @@ export function bringing(m: Manifest, pre: Preflight, bring: Bring, to: string, 
 }
 
 /** Warnings that say no more than the two sentences do, or than the list of secrets to tick. */
-const TOLD = ['will_prepare', 'commits_travel', 'work_travels', 'branches_travel', 'settings_stay', 'secrets_stay', 'secrets_travel'];
+const TOLD = ['will_prepare', 'commits_travel', 'work_travels', 'branches_travel', 'settings_stay', 'secrets_stay', 'secrets_travel', 'uncommitted_changes'];
+
+/** The folder it goes to, by name: one the move makes, or one that's there. */
+function into(m: Manifest, pre: Preflight): string {
+  // Which repository, without where it's hosted: it's the one the session works in already.
+  const made = pre.resolvedBy === 'prepared';
+  const repo = made && pre.prepare?.kind === 'clone' && m.project.remote ? m.project.remote.replace(/\/+$|\.git$/g, '').split(/[/:]/).slice(-2).join('/') : null;
+  const what = repo ? `a new clone of ${sayable(repo)}` : made ? 'a new folder' : 'the folder that’s there';
+  return `${what}${pre.destCwd ? `: ${sayable(basename(pre.destCwd))}` : ''}`;
+}
 
 /** What goes and what stays, each in a sentence or two; null when its work isn't going. */
 export function inShort(m: Manifest, pre: Preflight, bring: Bring, to: string): { goes: string; stays: string } | null {
@@ -52,9 +61,7 @@ export function inShort(m: Manifest, pre: Preflight, bring: Bring, to: string): 
   const n = w.n - w.secrets.filter((x) => !bring.secrets?.includes(x.path)).length;
   const parts = [n ? `${files(n)} of unfinished work` : '', m.project.pushed === false ? 'the commits that aren’t pushed' : '', w.branches?.length ? `the ${w.branches.length === 1 ? 'branch' : 'branches'} ${few(w.branches)}` : ''].filter(Boolean);
   const what = and(parts);
-  // Which repository, without where it's hosted: it's the one the session works in already.
-  const repo = pre.prepare?.kind === 'clone' && m.project.remote ? m.project.remote.replace(/\/+$|\.git$/g, '').split(/[/:]/).slice(-2).join('/') : null;
-  const folder = `a new ${repo ? `clone of ${sayable(repo)}` : 'folder'}${pre.destCwd ? `: ${sayable(basename(pre.destCwd))}` : ''}`;
+  const folder = into(m, pre);
   const goes = what ? `${what[0].toUpperCase()}${what.slice(1)} ${parts.length === 1 && n === 1 ? 'goes' : 'go'} to ${to}, into ${folder}.` : `None of its unfinished work goes. On ${to} it gets ${folder}.`;
   const { settings, ignored } = validStays(m.project.stays) ? m.project.stays! : {};
   const all = (settings?.n ?? 0) + (ignored?.n ?? 0);
@@ -63,7 +70,21 @@ export function inShort(m: Manifest, pre: Preflight, bring: Bring, to: string): 
   return { goes, stays: `The folder on ${on} stays as it is${kept}. A copy of this work is kept there for 30 days.` };
 }
 
-/** The warnings, those that `inShort` says already marked as `told`. */
+/** The same when its work isn't going, asked to or not; null for a folder without git, or when it can't go there. */
+export function leaving(m: Manifest, pre: Preflight, to: string): { goes: string; stays: string } | null {
+  if (!pre.ok || !pre.destCwd || !m.project?.root || pre.prepare?.kind === 'folder') return null;
+  const commits = pre.requirements.some((r) => r.code === 'commits_travel');
+  const n = m.project.dirty;
+  const { settings, ignored } = validStays(m.project.stays) ? m.project.stays! : {};
+  const all = (settings?.n ?? 0) + (ignored?.n ?? 0);
+  const it = all === 1 ? 'it' : 'them';
+  return {
+    goes: `${commits ? 'The conversation and the commits that aren’t pushed go' : 'Only the conversation goes'} to ${to}, into ${into(m, pre)}.`,
+    stays: `The folder on ${m.from.host} stays as it is${n ? `, with ${n} uncommitted change${n === 1 ? '' : 's'} in it` : ''}.${all ? ` So ${all === 1 ? 'does' : 'do'} ${few([...(settings?.some ?? []), ...(ignored?.some ?? [])], all)}: git ignores ${it}${settings ? `, and the agent may need ${ignored ? few(settings.some, settings.n) : it}` : ''}.` : ''}`,
+  };
+}
+
+/** The warnings, those that `inShort` or `leaving` says already marked as `told`. */
 export function told(list: Requirement[]): Requirement[] {
   const clash = list.some((r) => r.code === 'branches_there');
   return list.map((r) => (!r.blocking && TOLD.includes(r.code) && !(clash && r.code === 'branches_travel') ? { ...r, told: true as const } : r));

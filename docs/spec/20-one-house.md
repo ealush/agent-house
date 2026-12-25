@@ -309,7 +309,9 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
     under them each file that looks like a secret, unticked. A warning that says no more than those is
     marked `told`: pressing Move agrees to it. Any other, as a secret in a commit that isn't pushed,
     is listed and needs **Move it anyway** too. Whoever isn't signed in gets the list without ticks
-    (`work.tick`).
+    (`work.tick`). When the work isn't brought, the plan says that as plainly, as its own `goes` and
+    `stays`: having unticked it is agreeing to leave it. Work that can't be brought is still a warning
+    to agree to (`work_stays`).
   - Agreed to is the list that was shown. A file or a secret that turns up after it stops the move; a
     listed file that changed further goes as it is then.
   - Refused before anything stops: more than that machine takes, less than 1 GB left free there, or
@@ -322,7 +324,9 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   - **A copy stays for 30 days** on the machine it left (`kept/` in ah's state), without the secrets
     that were ticked. One in a commit you agreed to is in it. `ah kept` (`GET /api/kept`) lists the
     copies of every machine of the House, says what's in one and how to get it back, and removes it
-    for good. They're yours: a session is refused.
+    for good. They're yours: a session is refused. On the web they're in
+    **Settings → Hosts**, under the machine that has them and only when it has some: whose, how much,
+    until when, from which folder, and **Remove**.
 - A session that's working, waiting for an answer, or has messages queued isn't moved
   (`session_busy`), as its own machine finds it. An idle one is stopped, moved and resumed. Until it
   runs again it takes no messages and no other move (`session_moving`).

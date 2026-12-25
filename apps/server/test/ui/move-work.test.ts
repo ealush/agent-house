@@ -4,11 +4,11 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
+import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { http, signIn, sleep, until } from '../helpers.ts';
 import { withHost } from '../fake-agents.ts';
 import { startHouse, type House } from '../hosts-bed.ts';
@@ -92,7 +92,25 @@ async function session(label: string) {
   return { uid, cwd, win, there: join(realpathSync(join(h.far.dir, 'files')), '.worktrees', 'orbit-api', basename(cwd)) };
 }
 
-async function openMove(uid: string, o: BrowserContextOptions = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 }) {
+const DESKTOP: BrowserContextOptions = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 };
+const PHONE = { ...devices['iPhone 15'], defaultBrowserType: undefined } as BrowserContextOptions;
+
+/** Light and dark. */
+async function pictures(page: Page, label: string) {
+  if (!SHOTS) return;
+  // No clock in it.
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('main *, .gui *')) if (!el.children.length && /^\d{1,2}:\d{2}\s?([AP]M)?$/.test(el.textContent?.trim() ?? '')) el.style.visibility = 'hidden';
+  });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(SHOTS, `${label}-${scheme}.png`) });
+  }
+}
+
+/** The page at `hash`, signed in. */
+async function pageAt(hash: string, o: BrowserContextOptions) {
   const ctx = await browser.newContext(o);
   const [name, ...value] = cookie.split('=');
   await ctx.addCookies([{ name, value: value.join('='), url: `http://localhost:${h.hub.port}` }]);
@@ -101,37 +119,31 @@ async function openMove(uid: string, o: BrowserContextOptions = { viewport: { wi
   page.on('pageerror', (e) => errors.push(e.message));
   // In a picture, folders as they'd be at home.
   if (SHOTS) {
-    const files = realpathSync(join(h.far.dir, 'files'));
-    await page.route('**/api/sessions/*/move', async (r) => {
+    const homes = [...new Set([join(h.far.dir, 'files'), dirname(h.project)].flatMap((d) => [d, realpathSync(d)]))];
+    await page.route(/\/api\/(sessions\/[^/]+\/move|kept|hosts|dir\b.*)$/, async (r) => {
       const res = await r.fetch();
-      await r.fulfill({ response: res, body: (await res.text()).replaceAll(files, '~/code') });
+      await r.fulfill({ response: res, body: homes.reduce((t, d) => t.replaceAll(d, '~/code'), await res.text()) });
     });
   }
-  await page.goto(`http://localhost:${h.hub.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  // Asked again as it closes: nobody waits for that.
+  const close = async () => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.context().close();
+  };
+  await page.goto(`http://localhost:${h.hub.port}/#${hash}`, { waitUntil: 'domcontentloaded' });
+  return { page, close };
+}
+
+async function openMove(uid: string, o = DESKTOP) {
+  const { page, close } = await pageAt(uid, o);
   await page.locator('.msg.user').first().waitFor();
   await page.getByRole('button', { name: /^(Session menu|More|Session actions|Menu)/ }).first().click();
   await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Move to Another Machine…' }).click();
   const dialog = page.locator('dialog[open]');
   const go = dialog.getByRole('button', { name: 'Move to studio' });
-  const shot = async (label: string) => {
-    if (!SHOTS) return;
-    // No clock in it.
-    await page.evaluate(() => {
-      for (const el of document.querySelectorAll<HTMLElement>('main *, .gui *')) if (!el.children.length && /^\d{1,2}:\d{2}\s?([AP]M)?$/.test(el.textContent?.trim() ?? '')) el.style.visibility = 'hidden';
-    });
-    for (const scheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: join(SHOTS, `${label}-${scheme}.png`) });
-    }
-  };
+  const shot = (label: string) => pictures(page, label);
   const ready = () => until(() => go.isEnabled(), 15_000, 'can be moved');
-  // Asked again as it closes: nobody waits for that.
-  const close = async () => {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await page.context().close();
-  };
   return { page, close, dialog, go, shot, ready, bring: dialog.getByLabel('Bring its unfinished work'), anyway: dialog.getByLabel('Move it anyway') };
 }
 
@@ -149,11 +161,12 @@ test('its unfinished work goes unless you say not: what goes and stays is said, 
   assert.match(text, /These look like secrets\. They stay on atlas unless you tick them\./);
   await shot('desktop');
 
-  // Not brought: that it stays is to be agreed to, as before, and it's a tick away again.
+  // Not brought: said as plainly, nothing more to agree to, and it's a tick away again.
   await bring.uncheck();
-  await anyway.waitFor();
-  assert.deepEqual([await go.isEnabled(), await boxes()], [false, 2]);
-  assert.match(await dialog.innerText(), /uncommitted changes on atlas stay there/);
+  await dialog.getByText(`The conversation and the commits that aren’t pushed go to studio, into a new clone of acme/orbit-api: ${basename(cwd)}.`).waitFor();
+  await dialog.getByText('The folder on atlas stays as it is, with 4 uncommitted changes in it. So does .env: git ignores it, and the agent may need it.').waitFor();
+  await ready();
+  assert.deepEqual([await anyway.count(), await boxes(), await dialog.getByRole('listitem').count()], [0, 1, 0]);
   await shot('desktop-not-brought');
   await bring.check();
   await dialog.getByText('These look like secrets').waitFor();
@@ -181,15 +194,14 @@ test('its unfinished work goes unless you say not: what goes and stays is said, 
 
 test('on a phone; and a secret in a commit that isn’t pushed is agreed to by itself', { skip, timeout: 150_000 }, async () => {
   const { uid, cwd } = await session('Rotate API keys');
-  const phone = { ...devices['iPhone 15'], defaultBrowserType: undefined } as BrowserContextOptions;
-  const one = await openMove(uid, phone);
+  const one = await openMove(uid, PHONE);
   await one.bring.waitFor();
   await one.ready();
   await one.shot('phone');
   await one.close();
   git(cwd, 'add', '-f', 'deploy.pem');
   git(cwd, 'commit', '-qm', 'Deploy key');
-  const two = await openMove(uid, phone);
+  const two = await openMove(uid, PHONE);
   await two.anyway.waitFor();
   assert.match(await two.dialog.innerText(), /Commits that aren’t pushed have what looks like a secret in deploy\.pem\. .* the copy atlas keeps for 30 days/);
   assert.equal(await two.go.isEnabled(), false);
@@ -200,5 +212,48 @@ test('on a phone; and a secret in a commit that isn’t pushed is agreed to by i
   await two.dialog.getByLabel('.env.local').check();
   await until(async () => !(await two.anyway.isChecked()), 10_000, 'asked again');
   await two.close();
+  assert.deepEqual(errors, []);
+});
+
+test('Settings → Hosts: the copy a moved session left is under its machine, until when, and removed for good', { skip, timeout: 150_000 }, async () => {
+  const { uid, cwd, win } = await session('Tidy the importer');
+  const kept = join(h.hub.dir, 'state', 'ah', 'kept');
+  const before = existsSync(kept) ? readdirSync(kept) : [];
+  const move = (more: Record<string, unknown>) => http(h.hub, 'POST', `/api/sessions/${uid}/move`, { headers: { cookie }, body: { hostId: h.farId, prepare: true, bring: { secrets: [] }, ...more }, timeout: 120_000 } as any);
+  const plan = await move({ preview: true });
+  const out = await move({ acceptWarnings: true, accepted: plan.json().requirements.map((r: any) => r.state) });
+  assert.equal(out.status, 200, out.body);
+  await until(async () => (await win())?.host?.id === h.farId && existsSync(kept) && readdirSync(kept).length === before.length + 1, 20_000, 'moved, and its copy kept');
+  const { page, close } = await pageAt('settings/hosts', DESKTOP);
+  const at = (name: string) => page.locator(`.house-hosts [data-host="${name}"]`);
+  const copy = at('atlas').locator('.host-kept li', { hasText: 'Tidy the importer' });
+  await copy.waitFor();
+  const until30 = new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  assert.ok((await copy.innerText()).includes(`2 files, 1 commit, until ${until30}`), await copy.innerText());
+  assert.equal(await at('studio').locator('.host-kept').count(), 0, 'nothing is kept there, and nothing said');
+  await pictures(page, 'kept-desktop');
+  // On a phone too, however long its folder's path.
+  const phone = await pageAt('settings/hosts', PHONE);
+  const there = phone.page.locator('.host-kept li', { hasText: 'Tidy the importer' });
+  await there.waitFor();
+  await there.scrollIntoViewIfNeeded();
+  const [button, width] = [await there.getByRole('button').boundingBox(), phone.page.viewportSize()!.width];
+  assert.ok(button && button.x > 0 && button.x + button.width <= width, `Remove is on the screen: ${JSON.stringify(button)} of ${width}`);
+  await pictures(phone.page, 'kept-phone');
+  await phone.close();
+  // Asked once, and what's said is what goes.
+  const remove = copy.getByRole('button', { name: 'Remove the copy of Tidy the importer' });
+  const asked = page.locator('dialog[open]', { hasText: 'Remove the copy of “Tidy the importer”?' });
+  await remove.click();
+  await asked.getByText(/^This deletes what atlas kept of it: 2 files, 1 commit\. The folder it left stays: /).waitFor();
+  await pictures(page, 'kept-remove-desktop');
+  await asked.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(readdirSync(kept).length, before.length + 1);
+  await remove.click();
+  await asked.getByRole('button', { name: 'Remove' }).click();
+  await copy.waitFor({ state: 'detached' });
+  assert.deepEqual(readdirSync(kept).sort(), before.sort());
+  assert.ok(existsSync(join(cwd, 'retry.ts')), 'the folder it left is as it was');
+  await close();
   assert.deepEqual(errors, []);
 });

@@ -3,7 +3,7 @@ import { age } from './agents.ts';
 import { AhMenu } from './AhMenu.tsx';
 import { contextMenu } from './contextMenu.ts';
 import { Icon } from './icons.tsx';
-import { api, type HouseHost, type State } from './api.ts';
+import { api, ApiError, type HouseHost, type KeptWork, type State } from './api.ts';
 import { askConfirm, askText } from './ask.tsx';
 import { authApi } from './auth.ts';
 import { useAhDialog } from './dialog.tsx';
@@ -24,6 +24,9 @@ export function HostsPanel({ state }: { state: State }) {
   const [summary, setSummary] = useState<{ attention: number; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [kept, setKept] = useState<KeptWork[]>([]);
+  // An ah from before it kept any has none to show.
+  const loadKept = () => api.kept().then((r) => setKept(r.kept), () => {});
 
   const load = () =>
     api.houseHosts().then(
@@ -36,7 +39,7 @@ export function HostsPanel({ state }: { state: State }) {
     );
   // One that joins, goes away, or connects again (`connection`: maybe as another version) says so in the state.
   const said = JSON.stringify(state.executionHosts ?? null);
-  useEffect(() => void load(), [said]);
+  useEffect(() => void (load(), loadKept()), [said]);
   useEffect(() => {
     const keep = (part: Partial<Here>) => setHere((h) => ({ ...h, ...part }));
     api.hostVersion().then((v) => keep({ version: v.commit.slice(0, 8) }), () => {});
@@ -57,7 +60,7 @@ export function HostsPanel({ state }: { state: State }) {
         {hosts && (
           <ul className="rows house-hosts">
             {hosts.map((h) => (
-              <HostRow key={h.id} h={h} here={here} state={state} onChanged={load} />
+              <HostRow key={h.id} h={h} here={here} state={state} kept={kept.filter((k) => k.hostId === h.id)} onKept={loadKept} onChanged={load} />
             ))}
           </ul>
         )}
@@ -70,7 +73,57 @@ export function HostsPanel({ state }: { state: State }) {
   );
 }
 
-function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; state: State; onChanged: () => Promise<unknown> }) {
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+/** Enough of them to be folded away. */
+const FOLDED = 4;
+
+/** The unfinished work kept on this machine of sessions that moved off it: whose, from where, until when, and removed for good. */
+function KeptThere({ h, kept, onKept }: { h: HouseHost; kept: KeptWork[]; onKept: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!kept.length) return null;
+  const name = (k: KeptWork) => k.title || k.cwd.split('/').pop()!;
+  const what = (k: KeptWork) => [k.n ? count(k.n, 'file') : '', k.commits ? count(k.commits, 'commit') : ''].filter(Boolean).join(', ') || 'its work';
+  async function remove(k: KeptWork) {
+    const ok = await askConfirm({ title: `Remove the copy of “${name(k)}”?`, body: `This deletes what ${h.name} kept of it: ${what(k)}. The folder it left stays: ${k.cwd}`, confirm: 'Remove', danger: true });
+    if (!ok) return;
+    setBusy(k.id);
+    setError(null);
+    try {
+      await api.dropKept(k);
+    } catch (e) {
+      // Gone already, as after its 30 days: that's what was asked for.
+      if (!(e instanceof ApiError && e.status === 404)) setError(errorText(e));
+    }
+    await onKept();
+    setBusy(null);
+  }
+  return (
+    <details className="host-kept" open={kept.length < FOLDED}>
+      <summary>Unfinished work kept of {kept.length === 1 ? 'a session' : `${kept.length} sessions`} that moved</summary>
+      <ul>
+        {kept.map((k) => (
+          <li key={k.id}>
+            <span className="stack">
+              <bdi>{name(k)}</bdi>
+              <span className="sub">
+                {what(k)}, until {day(k.until)}
+              </span>
+              <span className="sub mono">{k.cwd}</span>
+            </span>
+            <button className="btn ghost" aria-label={`Remove the copy of ${name(k)}`} disabled={busy === k.id} onClick={() => void remove(k)}>
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </details>
+  );
+}
+
+function HostRow({ h, here, state, kept, onKept, onChanged }: { h: HouseHost; here: Here; state: State; kept: KeptWork[]; onKept: () => Promise<unknown>; onChanged: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
   const [menu, setMenu] = useState(false);
@@ -145,6 +198,7 @@ function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; stat
             ))}
           </ul>
         )}
+        <KeptThere h={h} kept={kept} onKept={onKept} />
         {said && (
           <span className={said.bad ? 'form-error' : 'sub'} role="status">
             {said.text}

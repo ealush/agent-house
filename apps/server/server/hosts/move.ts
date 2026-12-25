@@ -11,8 +11,9 @@ import type { Bring } from '../migrate/pack.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { DomainError } from '../errors.ts';
+import { carriesWork } from '../features.ts';
 import { leftSaid } from '../migrate/prepare.ts';
-import { bringing, inShort, told } from './moveSays.ts';
+import { bringing, inShort, leaving, told } from './moveSays.ts';
 import { HostError } from './store.ts';
 
 /** One host's part in a move: this machine's own, or a joined host's asked over its connection. */
@@ -94,7 +95,7 @@ export type MoveDeps = {
 };
 
 /** `prepare`: what the other machine would make for it, with no folder named (#780); asked for with `prepare: true`. `notes`: what's only said, with nothing to agree to. */
-export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null; /** Asked to bring its unfinished work: what would go; null when none can. `goes`, `stays`: that in plain words, absent when there's nothing unfinished. `tick`: whether who asked may tick what looks like a secret. */ work?: (Omit<WorkSaid, 'mark' | 'clash' | 'cant'> & { goes?: string; stays?: string; tick: boolean }) | null };
+export type MovePlan = { ok: boolean; /** Its work isn't brought: what goes and what stays then, in plain words (`work` has its own). */ goes?: string; stays?: string; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; notes: string[]; prepare: Preflight['prepare'] | null; /** Asked to bring its unfinished work: what would go; null when none can. `goes`, `stays`: that in plain words, absent when there's nothing unfinished. `tick`: whether who asked may tick what looks like a secret. */ work?: (Omit<WorkSaid, 'mark' | 'clash' | 'cant'> & { goes?: string; stays?: string; tick: boolean }) | null };
 export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string; /** Its unfinished work went with it: how many files, and how many of them look like a secret. */ brought?: { files: number; secrets: number } };
 
 /** A copy a session left behind on a host. */
@@ -189,8 +190,10 @@ export class Moves {
     // A folder known from before is used as it is: nothing is made then.
     const offer = at ? null : (pre.prepare ?? null);
     const short = bring ? inShort(m, pre, bring, to.name) : null;
+    // Left behind: said as plainly, where bringing it can be asked for. That it can't go is a warning of its own.
+    const left = short || !carriesWork() ? null : leaving(m, pre, to.name);
     const work = bring && m.project.work && !m.project.work.cant && (pre.takesWork || !hasWork(m.project)) ? { ...said(m.project.work), ...short, tick: person } : null;
-    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: short ? told(pre.requirements) : pre.requirements, notes: pre.notes ?? [], prepare: offer, ...(bring ? { work } : {}) };
+    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: short || left ? told(pre.requirements) : pre.requirements, notes: pre.notes ?? [], prepare: offer, ...(bring ? { work } : {}), ...left };
   }
 
   /**

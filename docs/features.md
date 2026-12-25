@@ -197,7 +197,8 @@ in its menu, or `ah move <session> --to <computer>`. You first see what will hap
 - The conversation moves, and its unfinished work with it: uncommitted changes and commits you haven't pushed
   go into a new folder there. Untick **Bring its unfinished work** to leave them. With the command, add `--bring`.
 - Files that look like secrets stay, unless you tick them.
-- What it left stays as it was, and a copy of that work for 30 days: `ah kept`.
+- What it left stays as it was, and a copy of that work for 30 days: **Settings → Hosts** lists the copies and
+  removes them, and so does `ah kept`.
 - If the project isn't there yet, Agent House can clone it.
 
 ## Notes

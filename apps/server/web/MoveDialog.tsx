@@ -95,7 +95,7 @@ function Notes({ list = [] }: { list?: string[] }) {
 }
 
 /** `prepare`: what the other machine makes for it first, having no folder for it (`movePrepare`; absent from hubs before it). */
-type MachinePlan = { cwd: string | null; requirements: MoveRequirement[]; notes?: string[]; prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null; work?: MoveWork | null };
+type MachinePlan = { cwd: string | null; requirements: MoveRequirement[]; notes?: string[]; prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null; work?: MoveWork | null; goes?: string; stays?: string };
 
 /** A file's name as it can be read: nothing in it hides or turns around what's ticked. */
 const shown = (path: string) => path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '�');
@@ -138,7 +138,7 @@ function ToMachine({ client, target, to, from, brings = false, pick, onMoving, o
         move<MachinePlan>({ preview: true }).then(
           (p) => {
             if (!live) return;
-            setPlan({ cwd: p.cwd, requirements: p.requirements ?? [], notes: p.notes, prepare: p.prepare ?? null, work: p.work ?? null, asked: about });
+            setPlan({ cwd: p.cwd, requirements: p.requirements ?? [], notes: p.notes, prepare: p.prepare ?? null, work: p.work ?? null, goes: p.goes, stays: p.stays, asked: about });
             if (bring) setCan(!!p.work?.goes);
             // One that's gone, or went into a commit, isn't ticked any more.
             if (ticked.some((t) => !p.work?.secrets.some((x) => x.path === t)) && p.work) setTicked(ticked.filter((t) => p.work!.secrets.some((x) => x.path === t)));
@@ -159,6 +159,7 @@ function ToMachine({ client, target, to, from, brings = false, pick, onMoving, o
   const blocked = plan?.requirements.some((r) => r.blocking) ?? false;
   // Going, and staying: in two sentences, which say all that the warnings marked `told` do.
   const work = bring && plan?.work?.goes ? plan.work : null;
+  const short = work ?? (plan?.goes ? plan : null);
   const known = plan?.requirements.some((r) => !r.blocking && r.told) ?? false;
   const warned = plan?.requirements.some((r) => !r.blocking && !r.told) ?? false;
 
@@ -216,11 +217,11 @@ function ToMachine({ client, target, to, from, brings = false, pick, onMoving, o
               <span>Bring its unfinished work</span>
             </label>
           )}
-          {work && (
+          {short && (
             <div className="move-work">
-              <p>{work.goes}</p>
-              <p>{work.stays}</p>
-              {work.secrets.length > 0 && (
+              <p>{short.goes}</p>
+              <p>{short.stays}</p>
+              {work && work.secrets.length > 0 && (
                 <fieldset>
                   <legend>
                     {work.secrets.length === 1 ? 'This looks like a secret. It stays' : 'These look like secrets. They stay'} on {from}
@@ -241,8 +242,8 @@ function ToMachine({ client, target, to, from, brings = false, pick, onMoving, o
             </div>
           )}
           <Requirements list={plan.requirements.filter((r) => !r.told)} />
-          {!work && <Notes list={plan.notes} />}
-          {plan.prepare && !blocked && !work && <p className="hint">Nothing is made on {to.name} until you move it, and what's made is taken back if the move doesn't go through. Name a folder to use one that's there.</p>}
+          {!short && <Notes list={plan.notes} />}
+          {plan.prepare && !blocked && !short && <p className="hint">Nothing is made on {to.name} until you move it, and what's made is taken back if the move doesn't go through. Name a folder to use one that's there.</p>}
           {warned && !blocked && (
             <label className="check">
               <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />

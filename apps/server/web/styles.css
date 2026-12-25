@@ -5657,6 +5657,35 @@ label:has(> input[type='checkbox'][switch]) small {
   color: var(--limited);
   overflow-wrap: anywhere;
 }
+/* The work kept there of sessions that moved. */
+.host-kept {
+  margin: 6px 0 0;
+  font-size: var(--type-13);
+}
+.host-kept summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.host-kept ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.host-kept li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.host-kept li .stack {
+  min-width: 0;
+}
+.host-kept li .btn {
+  flex: none;
+}
 .add-machine .sheet-body {
   display: grid;
   gap: 12px;
