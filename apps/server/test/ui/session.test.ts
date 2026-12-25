@@ -767,7 +767,11 @@ test('a message on its way is the size it stays once it is there: a reaction wit
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const going = page.locator('.gui-feed > .msg.user.pending', { hasText: text.split('\n').at(-1)! }).last();
       await going.waitFor();
-      if (shots && what === 'a reaction') await page.screenshot({ path: join(shots, `${name}-on-its-way.png`) });
+      if (shots && what === 'a reaction') {
+        // In its place, not on its flight from the box.
+        await going.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+        await page.screenshot({ path: join(shots, `${name}-on-its-way.png`) });
+      }
       // Both are drawn by UserText: what tells one on its way from one that's there is how it's styled.
       const [on, there] = await going.evaluate((el) => {
         const size = () => [el.querySelector<HTMLElement>('.bubble')!.offsetWidth, el.querySelector<HTMLElement>('.bubble')!.offsetHeight];
