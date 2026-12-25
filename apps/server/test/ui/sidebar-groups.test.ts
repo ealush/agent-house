@@ -181,7 +181,7 @@ test('desktop: the session header gives the title its own row, and the pills a w
     await head.waitFor();
     await head.locator('.session-title .name bdi').evaluate((el) => (el.textContent = 'Redo the Agent House web and native interfaces as one product'));
     const title = (await head.locator('.session-title .name').boundingBox())!;
-    const pills = (await head.locator('.session-pills').boundingBox())!;
+    const pills = (await head.locator('.session-pills .pill').first().boundingBox())!;
     const box = (await head.boundingBox())!;
     assert.ok(pills.y >= title.y + title.height - 1, `${width}px: the pills are under the title, not beside it (title ${title.y}+${title.height}, pills ${pills.y})`);
     assert.ok(title.width > box.width * 0.4, `${width}px: the title has room (${Math.round(title.width)} of ${Math.round(box.width)} px)`);

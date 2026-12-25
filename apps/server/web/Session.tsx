@@ -1214,18 +1214,17 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           <div className="session-meta">
             <div className="session-pills">
               {spaceName && (
-                <button type="button" className="pill" onClick={jumpToSpace} title={`Open ${spaceName}`}>
-                  {spaceName}
+                <button type="button" className="pill in-space" onClick={jumpToSpace} title={`Open ${spaceName}`}>
+                  <span className="place-name" dir="auto">{spaceName}</span>
                 </button>
               )}
-              {w.project && w.project !== spaceName && <span className="pill">{w.project}</span>}
+              {w.project && w.project !== spaceName && <span className="pill" title={w.project}><span className="place-name" dir="auto">{w.project}</span></span>}
               {machineName(w, multiHost) && (
                 <span className="pill" title={w.runsOn ? (w.runsOn.online ? `Runs on ${w.runsOn.name}` : `${w.runsOn.name} is unavailable${w.runsOn.lastSeenAt ? `, last seen ${age(w.runsOn.lastSeenAt) === 'now' ? 'just now' : age(w.runsOn.lastSeenAt)}` : ''}`) : undefined}>
-                  {machineName(w, multiHost)}
+                  <span className="place-name" dir="auto">{machineName(w, multiHost)}</span>
                 </span>
               )}
             </div>
-            {/* Outside .session-pills: it clips overflow, which would cut off the dropdown. */}
             {w.branch && (there ? <BranchPicker client={client} uid={w.uid} current={w.branch} onSwitched={refresh} /> : <span className="pill mono"><Icon name="branch" size={13} /> <span className="branch-name">{w.branch}</span></span>)}
           </div>
         )}
