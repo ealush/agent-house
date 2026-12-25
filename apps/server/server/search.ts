@@ -13,6 +13,7 @@ import { hostName } from './host.ts';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.ts';
 import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
 import { storeVersion } from './feed/storeVersion.ts';
+import { IndexedRows, letOthersIn } from './searchRows.ts';
 import type { Entry } from './feed/schema.ts';
 
 export type TranscriptSource = {
@@ -90,6 +91,8 @@ export type SearchStatus = {
 const ENABLED_KEY = 'search.enabled';
 const CLIP = 64 * 1024;
 const BATCH = 200;
+/** As much text as goes in at once, for the few entries that are very long. Smaller writes aren't shorter: each has a cost of its own. */
+const BATCH_TEXT = 2 * 1024 * 1024;
 /** Snippet highlight markers: control characters that never appear in real text. */
 export const MARK_START = '\u0001';
 export const MARK_END = '\u0002';
@@ -218,6 +221,7 @@ export class SearchIndexer {
    * Kept only here: after a restart each is read once, so nothing that changed meanwhile is missed.
    */
   private asRead = new Map<string, { version: string; sig: string }>();
+  private rows: IndexedRows;
   building = false;
   private lastBuiltAt = 0;
   private sourcesKnown = 0;
@@ -233,6 +237,7 @@ export class SearchIndexer {
 
   constructor(db: PrismaClient, listTranscripts: () => Promise<TranscriptSource[]>, now: () => number = Date.now) {
     this.db = db;
+    this.rows = new IndexedRows(db);
     this.listTranscripts = listTranscripts;
     this.now = now;
   }
@@ -275,6 +280,7 @@ export class SearchIndexer {
         await this.db.$executeRawUnsafe(`DROP TABLE IF EXISTS transcript_fts`);
         await this.db.$executeRawUnsafe(`DROP TABLE IF EXISTS chat_fts`);
         await this.db.$executeRawUnsafe(`DROP TABLE IF EXISTS SearchSource`);
+        this.rows.forget();
         return;
       }
       await this.ensureTables();
@@ -376,21 +382,14 @@ export class SearchIndexer {
       const off = Number(at);
       if (at && Number.isSafeInteger(off) && off <= s.size) fromByte = off;
     }
-    if (prev && prev.ref !== src.ref) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${prev.ref}`;
     // Clean stale rows (a start-over) or an uncommitted tail left by a failed or interrupted
-    // pass. It scans the whole index, so an append after a pass that finished here skips it.
-    if (!fromSeq || !this.clean.has(key)) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${src.ref} AND seq > ${fromSeq}`;
+    // pass; an append after a pass that finished here has none.
+    if (!fromSeq) await this.startOver(key, src, prev);
+    else if (!this.clean.has(key)) await this.rows.remove(src.ref, fromSeq);
     this.clean.delete(key);
 
     let lastSeq = fromSeq;
-    let inserted = 0;
-    let batch: Prisma.Sql[] = [];
-    const flush = async () => {
-      if (!batch.length) return;
-      await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(batch)}`;
-      inserted += batch.length;
-      batch = [];
-    };
+    const rows = this.writer(src);
     if (!s.size) {
       await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:0`, last_key: 0, entries: 0 });
       this.clean.add(key);
@@ -406,10 +405,7 @@ export class SearchIndexer {
       try { json = JSON.parse(line); } catch { return; }
       const entry = parse(json, lineNo);
       if (!entry) return;
-      const text = entryText(entry);
-      if (!text) return;
-      batch.push(Prisma.sql`(${text}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${entry.seq}, ${roleOf(entry)}, ${entry.at})`);
-      if (batch.length >= BATCH) await flush();
+      await rows.add(entry);
     };
     // Only whole lines count: a line still being written (no newline yet) is read next pass.
     let offset = fromByte;
@@ -430,8 +426,8 @@ export class SearchIndexer {
     } finally {
       stream.destroy();
     }
-    await flush();
-    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept + inserted });
+    await rows.flush();
+    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig: `${sig}:${offset}`, last_key: lastSeq, entries: kept + rows.written() });
     this.clean.add(key);
   }
 
@@ -449,14 +445,52 @@ export class SearchIndexer {
     const sig = createHash('sha256').update(JSON.stringify([TEXT_VERSION, src, entries])).digest('hex');
     const read = () => void (version && stands.settled && this.asRead.set(key, { version, sig }));
     if (!force && prev?.sig === sig) return read();
-    if (prev && prev.ref !== src.ref) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${prev.ref}`;
-    await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${src.ref}`;
-    const rows = entries.filter((e) => entryText(e)).map((e) => Prisma.sql`(${entryText(e)}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${e.seq}, ${roleOf(e)}, ${e.at})`);
-    for (let i = 0; i < rows.length; i += BATCH) {
-      await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(rows.slice(i, i + BATCH))}`;
-    }
-    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig, last_key: entries.at(-1)?.seq ?? 0, entries: rows.length });
+    await this.startOver(key, src, prev);
+    const rows = this.writer(src);
+    for (const e of entries) await rows.add(e);
+    await rows.flush();
+    await this.saveSource({ source: key, kind: 'transcript', ref: src.ref, sig, last_key: entries.at(-1)?.seq ?? 0, entries: rows.written() });
     read();
+  }
+
+  /**
+   * Removes a conversation's rows before they're made again. That it's unfinished is written first, so
+   * an ah that stops halfway makes it whole when it's back, whatever its file is like by then.
+   */
+  private async startOver(key: string, src: TranscriptSource, prev: SourceRow | null): Promise<void> {
+    const unfinished = (ref: string) => this.saveSource({ source: key, kind: 'transcript', ref, sig: '', last_key: 0, entries: 0 });
+    if (prev) await unfinished(prev.ref);
+    if (prev && prev.ref !== src.ref) {
+      await this.rows.remove(prev.ref);
+      await unfinished(src.ref);
+    }
+    await this.rows.remove(src.ref);
+  }
+
+  /** Puts a conversation's entries in, some at a time, with room for others between. */
+  private writer(src: TranscriptSource) {
+    let batch: Prisma.Sql[] = [];
+    let length = 0;
+    let seq = 0;
+    let written = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      await this.rows.writing(src.ref, seq);
+      await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(batch)}`;
+      written += batch.length;
+      batch = [];
+      length = 0;
+      await letOthersIn();
+    };
+    const add = async (e: Entry) => {
+      const text = entryText(e);
+      if (!text) return;
+      batch.push(Prisma.sql`(${text}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${e.seq}, ${roleOf(e)}, ${e.at})`);
+      length += text.length;
+      seq = Math.max(seq, e.seq);
+      if (batch.length >= BATCH || length >= BATCH_TEXT) await flush();
+    };
+    return { add, flush, written: () => written };
   }
 
   /** Transcripts that vanished from discovery lose their rows and fingerprint. */
@@ -471,7 +505,7 @@ export class SearchIndexer {
     ).map(normalizeSourceRow);
     for (const row of rows) {
       if (keep.has(row.source)) continue;
-      if (!refs.has(row.ref)) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${row.ref}`;
+      if (!refs.has(row.ref)) await this.rows.remove(row.ref);
       await this.db.$executeRawUnsafe(`DELETE FROM SearchSource WHERE source = ?`, row.source);
       this.asRead.delete(row.source);
     }
