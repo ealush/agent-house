@@ -17,6 +17,10 @@
 // tmux server, for what the app shows of a House of two (New session's machine, a session there,
 // moving one, Settings → Hosts). Joined anew each start.
 //
+// DEMO_WORST=1 adds long and one-letter names, paths without a break, Japanese and Hebrew titles,
+// a command of forty lines, German answers, 1,284 changed files and a folder that's gone, to see
+// what each screen does with them (scripts/demo/worst.mjs).
+//
 // Stack review has three stacked pull requests in orbit-api, behind a stand-in `gh`
 // (scripts/demo/gh.mjs) and a bare repository as their GitHub, and a scripted model
 // (scripts/demo/model.mjs) answers briefings, the reviewer thread and side chat.
@@ -289,7 +293,9 @@ const model = await startModel();
   const saved = await call('POST', '/api/subscriptions', { ...(existing ? { id: existing.id } : {}), name, baseUrl: `http://127.0.0.1:${model.port}/v1`, model: 'demo-briefer', apiKey: 'demo' });
   if (!existing) await call('POST', '/api/subscriptions/default', { id: saved.id });
 }
-const open = (preset, cwd, label, session, extra = {}) => call('POST', '/api/windows', { preset, cwd: join(files, cwd), session, label, ...extra });
+// In the project itself unless a session asks for a worktree: the scripted agent's scenario is its
+// folder's (a new agent in a repository gets a worktree of its own by default).
+const open = (preset, cwd, label, session, extra = {}) => call('POST', '/api/windows', { preset, cwd: join(files, cwd), session, label, worktree: false, ...extra });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A new session's window, once the host's state has it (its refresh can take a moment).
 const running = async (uid) => {
@@ -358,6 +364,8 @@ if (fresh) {
     await wait(1200);
     seedSessionCommits();
   }
+  // DEMO_WORST=1: the least kind data people could plausibly have (scripts/demo/worst.mjs).
+  if (process.env.DEMO_WORST) await (await import('./worst.mjs')).seedWorst({ call, open, put, git, files, running, wait });
 }
 
 function seedSessionCommits() {
