@@ -247,6 +247,43 @@ test('another client puts a pull request into the stack while the merge dialog i
   writeFileSync(w.stateFile, JSON.stringify(after));
 });
 
+test('the tick names what it marks, also once the next layer is reviewed and the one above it is not', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  const api = `/api/review/stacks/${stackId}`;
+  await card.hover();
+  await card.getByRole('button', { name: /^Merge / }).click();
+  const dialog = page.locator('dialog.review-merge-stack');
+  const words = () => dialog.locator('.mark-opt').innerText();
+  const press = (name: RegExp) => dialog.getByRole('button', { name }).click();
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('radio', { name: 'Just #2' }).click();
+  assert.equal(await words(), 'Mark #2 reviewed at the version shown, and merge it');
+  // The merge marks #2, then GitHub refuses it: #2 is reviewed, #3 isn't, and "Just #2" was the choice.
+  await page.route(`**${api}/merge`, async (r) => {
+    assert.equal((await http(ah, 'POST', `${api}/layers/2/approve`, { body: {} })).status, 200);
+    await r.fulfill({ json: { merged: [], restack: [], waiting: null, stopped: { pr: 2, why: 'GitHub says a check is required.' }, next: 2 } });
+  });
+  await press(/^Mark reviewed & merge #2/);
+  await dialog.getByRole('alert').waitFor();
+  try {
+    await dialog.getByRole('button', { name: 'Merge #2', exact: true }).waitFor();
+    assert.equal(await words(), 'Mark #3 reviewed at the version shown, and merge it');
+    // Ticked, #3 is in it.
+    await dialog.getByRole('checkbox').check();
+    assert.equal(await dialog.getByRole('radio', { name: 'All 2' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await words(), 'Mark #3 reviewed at the version shown, and merge it');
+    await dialog.getByRole('button', { name: 'Mark reviewed & merge all 2' }).waitFor();
+    // Just #2 again: there's nothing to mark, so nothing to tick.
+    await dialog.getByRole('radio', { name: 'Just #2' }).click();
+    await dialog.getByRole('button', { name: 'Merge #2', exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('checkbox').count(), 0);
+  } finally {
+    await http(ah, 'POST', `${api}/layers/2/approve`, { body: { approved: false } });
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('a push while you write a verdict for GitHub: it is refused, not given to the new commit', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);
