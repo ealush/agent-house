@@ -418,6 +418,7 @@ final class ConversationLayoutUITests: XCTestCase {
         // The simulator is left in light mode (XCTest takes no "unspecified" back).
         defer { XCUIDevice.shared.appearance = .light }
         open(Self.main)
+        guard isPhone else { return try terminalUnderAnIPadsHeader() }
         app.buttons["Session menu"].tap()
         let terminal = app.buttons["Agent Terminal"].exists ? app.buttons["Agent Terminal"] : app.menuItems["Agent Terminal"]
         XCTAssertTrue(terminal.waitForExistence(timeout: 5), "no Agent Terminal in the session menu")
@@ -436,6 +437,24 @@ final class ConversationLayoutUITests: XCTestCase {
         let messages = app.buttons["Messages"].exists ? app.buttons["Messages"] : app.menuItems["Messages"]
         if messages.waitForExistence(timeout: 5) { messages.tap() }
         settle()
+    }
+
+    /// An iPad's header is the screen's own: it switches there, and it stays the page's over a dark terminal.
+    private func terminalUnderAnIPadsHeader() throws {
+        let terminal = app.buttons["Agent Terminal"].firstMatch, messages = app.buttons["Messages"].firstMatch
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5), "no Agent Terminal in the session's header")
+        let spot = terminal.frame
+        terminal.tap()
+        settle(2)
+        let shot = XCUIScreen.main.screenshot()
+        keep("terminal in light mode", shot)
+        // Over the title, clear of its words and of the controls.
+        let header = Self.brightness(in: shot.image, region: CGRect(x: spot.minX - 300, y: spot.minY - 8, width: 300, height: 4))
+        XCTAssertGreaterThan(header, 0.8, "the header is \(Int(header * 100))% bright: its dark title can't be read")
+        let below = Self.brightness(in: shot.image, region: CGRect(x: spot.minX - 300, y: window.midY, width: 300, height: 100))
+        XCTAssertLessThan(below, 0.45, "no terminal under the header: \(Int(below * 100))% bright")
+        messages.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5), "the messages didn't come back")
     }
 
     /// 16. A turn writing fifteen steps a second while typing: every keystroke lands, the bar holds, the
@@ -630,7 +649,8 @@ final class ConversationLayoutUITests: XCTestCase {
         chips.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
         XCTAssertTrue(chips.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
 
-        // From the screen's edge, across the same words: Back, not a quote.
+        // From the screen's edge, across the same words: Back, not a quote. An iPad has the list beside it.
+        guard isPhone else { return }
         let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 3, dy: wordsY))
         // Slowly, most of the way across: a fast synthesized drag doesn't go back, even off the words.
         edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.75, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
@@ -692,9 +712,12 @@ final class ConversationLayoutUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5), "the reviewer's sheet stayed")
 
-        let layer = app.buttons["Review #101"].firstMatch
-        XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
-        layer.tap()
+        // An iPad has the first one open beside the stack.
+        if isPhone {
+            let layer = app.buttons["Review #101"].firstMatch
+            XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
+            layer.tap()
+        }
         // Somebody else's pull request: the foot has its review on GitHub, the page's menu its session.
         let more = app.buttons["More for #101"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
@@ -843,7 +866,11 @@ final class ConversationLayoutUITests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: window.width * 0.7, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
         settle(1)
         XCTAssertFalse(chip.exists, "a swipe on a tool's step quoted something: \(chip.exists ? chip.label : "")")
-        XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
+        if isPhone {
+            XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
+        } else {
+            XCTAssertTrue(composer.exists, "a swipe right on a tool's step left the session, with nowhere to go back to")
+        }
     }
 
     /// 41. A reply swiped to the left reacts to the block under the finger (VIEW-5), its badge in the
@@ -902,9 +929,11 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(y > topEdge && y < dock.frame.minY, "the code block isn't on screen (\(y))")
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let chip = app.descendants(matching: .any)["snippet-chip-quote"]
+        // Across the transcript, not the window: an iPad's list is beside it.
+        let across = transcript.frame
         func swipe(right: Bool) {
-            let start = origin.withOffset(CGVector(dx: window.width * (right ? 0.25 : 0.75), dy: y))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: window.width * (right ? 0.5 : -0.5), dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.6)
+            let start = origin.withOffset(CGVector(dx: across.minX + across.width * (right ? 0.25 : 0.75), dy: y))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: across.width * (right ? 0.5 : -0.5), dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.6)
             settle(1)
         }
         swipe(right: false)
@@ -985,7 +1014,8 @@ final class ConversationLayoutUITests: XCTestCase {
         let before = try XCTUnwrap(shownWords("The slow query"), "no paragraph before the code on screen")
         let after = try XCTUnwrap(shownWords("It reads every team"), "no paragraph after the code on screen")
         let quoted = try await quoteByDragging(
-            from: before.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
+            // Within "The slow", and past "It reads every": the same words at an iPad's width.
+            from: before.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: before.frame.height / 2)),
             to: after.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)), "code")
         XCTAssertTrue(quoted.contains("query, as the log has it:"), "the paragraph before isn't in the quote: \(quoted)")
         XCTAssertTrue(quoted.contains("```sql\nSELECT users.id"), "the code isn't in the quote, in its fence: \(quoted)")
