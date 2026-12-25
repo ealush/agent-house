@@ -191,7 +191,7 @@ struct TranscriptCollection: View {
                         }
                         .buttonStyle(.ahPress)
                         .padding(.bottom, 10)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                        .transition(.moves(.scale(scale: 0.6).combined(with: .opacity)))
                         .accessibilityIdentifier(waiting ? "jump-to-ask" : "jump-to-latest")
                         .accessibilityLabel(waiting ? "Jump to the agent's pending question" : (scroll.unseen ? "Jump to the newest message, new output" : "Jump to the newest message"))
                     }
@@ -662,7 +662,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                 if let working = content.working {
                     WorkingRow(since: working.since, detail: working.detail, toolKind: working.toolKind, queued: working.queued, hardwareKeyboard: working.hardwareKeyboard, steps: working.steps) { [weak self, session] in
                         self?.willResize(.working)
-                        withAnimation(.snappy) { session.stepsShown.toggle() }
+                        withAnimation(.moves(.snappy)) { session.stepsShown.toggle() }
                     }
                     // A new turn (the newest message you sent) starts the clock again.
                     .id("working-" + (content.blocks.last { if case .user = $0 { return true } else { return false } }?.id ?? ""))

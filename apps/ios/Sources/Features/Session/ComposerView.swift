@@ -213,17 +213,7 @@ struct ComposerView: View {
     /// past open and a selection detent when crossing the commit point. Visual-only; dock height stays fixed.
     private func trayDragged(_ dy: CGFloat) {
         guard hasTray, composer.suggestions.isEmpty else { return }
-        let span: CGFloat = 100
-        let base: CGFloat = trayOpen ? 0 : span
-        let raw = base + dy
-        let clamped: CGFloat
-        if raw < 0 {
-            let excess = -raw
-            clamped = -(excess / (1 + excess / 72))
-        } else {
-            clamped = min(span + 24, raw)
-        }
-        room.trayDragOffset = clamped
+        room.trayDragOffset = TrayDrag.offset(dy, open: trayOpen, folded: room.trayFolded)
         let armed = trayOpen ? dy > 24 : dy < -24
         if armed != trayDragArmed {
             trayDragArmed = armed
@@ -366,7 +356,7 @@ struct ComposerView: View {
         } else if session.dictation.isWriting {
             // What was said is being written down: Send, a ring turning around it, goes once it's in.
             WaitingSend(size: control - 12, dictation: session.dictation, send: send)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
         } else if composer.showsStop(working: session.working) {
             Button {
                 Task { await composer.stop() }
@@ -380,7 +370,7 @@ struct ComposerView: View {
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
             .accessibilityLabel("Stop the turn")
         } else if (session.isShell && !composer.isEmpty) || (session.working && composer.canSend) {
             // While it works a message waits its turn: the button says so, and holding it (or
@@ -412,7 +402,7 @@ struct ComposerView: View {
             }
             .accessibilityLabel(queues ? "Queue" : "Run")
             .accessibilityHint(queues ? "Sends when this turn ends. Hold to send now." : "")
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
         } else if !composer.isEmpty {
             // Folded away while there's nothing to send: it comes up with the first letter.
             Button {
@@ -425,12 +415,12 @@ struct ComposerView: View {
                     .frame(width: control - 12, height: control - 12)
                     .background(theme.accentStrong, in: Circle())
                     .opacity(composer.canSend ? 1 : 0.45)
-                    .animation(.snappy(duration: 0.2), value: composer.canSend)
+                    .animation(.fades(.snappy(duration: 0.2)), value: composer.canSend)
                     .ahShake(trigger: blockedSendShake, cornerRadius: (control - 12) / 2)
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
             .accessibilityLabel("Send")
             .accessibilityHint(composer.isUploading ? "Goes once the attachment is up" : "")
         }
@@ -525,7 +515,7 @@ struct DictationMic: View {
                 DictationLockPill(progress: lockProgress, locked: holdMode == .locked)
                     .fixedSize()
                     .offset(y: -64)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.moves(.scale(scale: 0.85).combined(with: .opacity)))
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -533,7 +523,7 @@ struct DictationMic: View {
                 DictationCancelPill(progress: cancelProgress)
                     .fixedSize()
                     .offset(x: -54, y: -58)
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .trailing).combined(with: .opacity)))
             }
         }
         .highPriorityGesture(holdAndTapGesture)
@@ -708,7 +698,6 @@ struct ComposerFloat: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
-    @State private var trayHeight: CGFloat = 60
 
     /// The session has settings to show: a live agent's model, effort and permissions.
     static func hasTray(_ session: SessionModel) -> Bool { !session.isShell && session.isLive && session.launch.preset != nil }
@@ -717,24 +706,24 @@ struct ComposerFloat: View {
         let open = composer.trayOpen
         let liveOffset: CGFloat = {
             if let drag = room.trayDragOffset, !reduceMotion { return drag }
-            return open || reduceMotion ? 0 : trayHeight + 40
+            return open || reduceMotion ? 0 : room.trayFolded
         }()
         VStack(alignment: .leading, spacing: 0) {
             if !composer.suggestions.isEmpty {
                 // Up to the bars at most, with the gap it has to the box: it covered the session's name on an
                 // iPad on its side, the keyboard up.
                 SuggestionList(items: composer.suggestions, index: composer.suggestionIndex, pick: { composer.accept($0) }, room: room.overDock - 16)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             } else if DictationCard.shows(session.dictation) {
                 DictationCard(dictation: session.dictation, composer: composer)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             } else if Self.hasTray(session) {
                 // Out from behind the box and back under it: a slide alone, no fade. Slid, not
                 // removed: a view on its way out is laid out no more, so chips folding while the
                 // keyboard went down stood still in the air and were cut off, rather than follow
                 // the box down. Folded, it waits below the mask's edge, out of reach.
                 tray
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trayHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.trayFolded = TrayDrag.folded(height: $0) }
                     .offset(y: liveOffset)
                     .opacity(reduceMotion && !open ? 0 : 1)
                     .allowsHitTesting(open || room.trayDragOffset != nil)
@@ -784,8 +773,7 @@ struct ComposerFloat: View {
         }
         .gesture(ComposerSwipe(
             onChanged: { dy in
-                let clamped = dy < 0 ? -(abs(dy) / (1 + abs(dy) / 72)) : min(trayHeight + 40, dy)
-                room.trayDragOffset = clamped
+                room.trayDragOffset = TrayDrag.offset(dy, open: true, folded: room.trayFolded)
             },
             onEnded: { dy, vy, cancelled in
                 if cancelled {
@@ -2623,7 +2611,7 @@ struct QueueTrayView: View {
                 // Another session's keeps its place in the queue, and its own look.
                 if item.from != nil { theirRow(index: index, item: item) } else { row(index: index, item: item) }
             }
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .scale(scale: 0.9).combined(with: .opacity)))
+                .transition(.comes(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .scale(scale: 0.9).combined(with: .opacity))))
         }
     }
 
@@ -3014,7 +3002,7 @@ struct AttachmentTiles: View {
                     .overlay(alignment: .topTrailing) {
                         Button {
                             Haptics.tap()
-                            withAnimation(.snappy(duration: 0.2)) { composer.removeAttachment(file.id) }
+                            withAnimation(.moves(.snappy(duration: 0.2))) { composer.removeAttachment(file.id) }
                             onRemoved?(file)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -3033,14 +3021,14 @@ struct AttachmentTiles: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(file.path == nil ? "Uploading \(file.name)" : file.name)
                     .accessibilityHint(file.path == nil || hostFiles?.open == nil ? "" : "Opens it")
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    .transition(.comes(.scale(scale: 0.8).combined(with: .opacity)))
                 }
             }
             // Inset alike from the box's top and side, so a tile's corner sits concentric in
             // the box's (its 22 less this 10).
             .padding(.top, 2)
         }
-        .animation(.snappy(duration: 0.25), value: composer.attachments.map(\.id))
+        .animation(.moves(.snappy(duration: 0.25)), value: composer.attachments.map(\.id))
     }
 
     /// An upload with no picture of its own here that can be drawn from the host's copy: a
@@ -3076,7 +3064,7 @@ struct SnippetChips: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(quotes) { quote in
                             card(quote)
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.95, anchor: .bottom).combined(with: .opacity))
+                                .transition(.comes(.scale(scale: 0.95, anchor: .bottom).combined(with: .opacity)))
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { quotesHeight = $0 }
@@ -3222,7 +3210,7 @@ struct SnippetChips: View {
                     .padding(.vertical, 6)
                     .background(theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.line, lineWidth: 0.75))
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.comes(.scale(scale: 0.85).combined(with: .opacity)))
                 }
             }
             .padding(.horizontal, 2)
@@ -3456,7 +3444,7 @@ struct UploadRing: View {
                     .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: size, height: size)
-                    .animation(.spring(duration: 0.35, bounce: 0), value: fraction)
+                    .animation(.moves(.spring(duration: 0.35, bounce: 0)), value: fraction)
             }
         }
         .accessibilityHidden(true)

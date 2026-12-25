@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from 'playwright-core';
+import { devices, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
@@ -197,3 +197,53 @@ test("a comment on a line that doesn't reach the agent stays in its box and says
   assert.deepEqual(errors, [], 'nothing left uncaught');
   await ctx.close();
 });
+
+for (const [on, device] of [['desktop', WIDE], ['phone', devices['iPhone 15 Pro']]] as const) {
+  test(`${on}: a comment half-written on a layer's line is there when you come back, and on no other layer`, { skip, timeout: 90_000 }, async () => {
+    const { ctx, page, errors } = await host.open(device, stack());
+    page.setDefaultTimeout(15_000);
+    const phone = on === 'phone';
+    const layer = (n: number) => page.evaluate((to) => void (location.hash = to), `#review/${host.stackId}/${n}`);
+    const line = page.locator('.review-diff .dl.add').first();
+    const box = page.locator('.review-diff .comment-box');
+    await layer(2);
+    await line.click();
+    if (phone) await page.getByRole('button', { name: 'Comment / Send' }).click();
+    await box.locator('textarea').fill('Why read it twice?');
+    await box.getByRole('radio', { name: 'Nit' }).click();
+const picked = page.locator('.review-diff .dl[aria-pressed=true]');
+    const at = await picked.getAttribute('aria-label');
+
+    await page.goBack();
+    await box.waitFor({ state: 'detached' });
+    await page.goForward();
+    await box.waitFor();
+    assert.equal(await box.locator('textarea').inputValue(), 'Why read it twice?');
+    assert.equal(await box.getByRole('radio', { name: 'Nit' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await picked.getAttribute('aria-label'), at, 'on its line');
+    assert.equal(await box.locator('textarea').evaluate((el) => el === document.activeElement), false, 'it waits there: no keyboard comes up by itself');
+
+    // Another layer has none of it.
+    await layer(1);
+    await until(async () => page.url().endsWith('/1'), 5000, 'on #1');
+    await line.waitFor();
+    await box.waitFor({ state: 'detached' });
+    await line.click();
+    if (phone) await page.getByRole('button', { name: 'Comment / Send' }).click();
+    assert.equal(await box.locator('textarea').inputValue(), '');
+
+    // Queued, it's gone from its box for good.
+    await layer(2);
+    await box.waitFor();
+    await box.getByRole('button', { name: 'Queue comment' }).click();
+    await box.waitFor({ state: 'detached' });
+    await layer(1);
+    await until(async () => page.url().endsWith('/1'), 5000, 'on #1 again');
+    await line.waitFor();
+    await layer(2);
+    await line.waitFor();
+    assert.equal(await box.count(), 0);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}

@@ -142,6 +142,10 @@ final class SwitcherContent {
     private(set) var hits: [SearchHit] = []
     /// "Search is off…", "Indexing…", or nil.
     private(set) var note: String?
+    /// The host's index is still being brought up to date: what's shown may miss something.
+    private(set) var building = false
+    /// What the shown answer was asked with; nil while another is on its way.
+    @ObservationIgnored private var answered: SearchQuery?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let search: @Sendable (SearchQuery) async throws -> SearchResponse
 
@@ -151,9 +155,11 @@ final class SwitcherContent {
 
     func update(_ raw: String, debounce: Duration = .milliseconds(250)) {
         task?.cancel()
+        answered = nil
         guard let query = SwitcherSearch.contentQuery(SwitcherSearch.parse(raw)) else {
             hits = []
             note = nil
+            building = false
             return
         }
         let search = search
@@ -166,10 +172,33 @@ final class SwitcherContent {
             // up and says so, instead of emptying the list as if nothing matched.
             guard let response else {
                 self.note = self.hits.isEmpty ? "Couldn’t search conversations just now." : "Couldn’t search just now; these are from before."
+                self.building = false
                 return
             }
-            self.hits = Array(response.results.prefix(8))
-            self.note = !response.enabled ? "Content search is off (Settings → Search)." : response.building && response.results.isEmpty ? "Indexing conversations…" : nil
+            self.answered = query
+            self.show(response)
+        }
+    }
+
+    private func show(_ response: SearchResponse) {
+        let found = Array(response.results.prefix(8))
+        if hits != found { hits = found }
+        let said = !response.enabled ? "Content search is off (Settings → Search)." : response.building && found.isEmpty ? "Indexing conversations…" : nil
+        if note != said { note = said }
+        if building != response.building { building = response.building }
+    }
+
+    /// The same question again, quietly, until the index is up to date (`SearchModel.askAgain`). It runs as long
+    /// as the switcher is up.
+    func askAgain(every pace: Duration = SearchResponse.askAgainPace) async {
+        while building {
+            guard (try? await Task.sleep(for: pace)) != nil else { return }
+            guard let query = answered else { continue }
+            let fresh = try? await search(query)
+            guard !Task.isCancelled else { return }
+            guard let fresh, answered == query else { continue }
+            let shown = SearchResponse(enabled: true, building: true, results: hits, total: hits.count, tookMs: 0, notes: [])
+            show(shown.broughtUpToDate(by: fresh))
         }
     }
 

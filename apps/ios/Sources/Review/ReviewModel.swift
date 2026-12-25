@@ -193,6 +193,8 @@ final class ReviewModel {
     let review: ReviewAPI
     let context: LayerContextStore
     private(set) var stacks: [StackSummary] = []
+    /// The host has listed them once: only then is an empty list that there are none.
+    private(set) var listRead = false
     private(set) var repos: [ReviewRepo] = []
     private(set) var stack: ReviewStack?
     private(set) var findings: [Finding] = []
@@ -269,6 +271,7 @@ final class ReviewModel {
             async let s = review.stacks()
             async let r = review.repos()
             stacks = try await s
+            listRead = true
             repos = (try? await r) ?? []
         }
     }

@@ -159,7 +159,7 @@ private struct DiffPanel: View {
                 default:
                     return .ignored
                 }
-                if let at = cursor.current { withAnimation(.snappy(duration: 0.12)) { reveal(at.file, at.line, proxy) } }
+                if let at = cursor.current { withAnimation(.moves(.snappy(duration: 0.12))) { reveal(at.file, at.line, proxy) } }
                 return .handled
             }
             // The line being commented on stays in sight above the box and the keyboard.
@@ -168,18 +168,18 @@ private struct DiffPanel: View {
                 Task {
                     // Once the box and the keyboard have taken their room.
                     try? await Task.sleep(for: .milliseconds(350))
-                    withAnimation(.snappy(duration: 0.3)) { reveal(at.file, at.line, proxy) }
+                    withAnimation(.moves(.snappy(duration: 0.3))) { reveal(at.file, at.line, proxy) }
                 }
             }
         }
         .safeAreaInset(edge: .bottom) {
             if let target = commenting {
                 commentBox(target)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
-        .animation(.snappy(duration: 0.28), value: commentingAt?.line)
-        .animation(.snappy(duration: 0.28), value: commenting == nil)
+        .animation(.moves(.snappy(duration: 0.28)), value: commentingAt?.line)
+        .animation(.moves(.snappy(duration: 0.28)), value: commenting == nil)
         .task {
             await model.load()
             model.watch()
@@ -590,7 +590,7 @@ private struct FileTextSheet: View {
     let insert: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
-    @State private var copied = false
+    @State private var copied = Copied()
 
     var body: some View {
         NavigationStack {
@@ -616,15 +616,11 @@ private struct FileTextSheet: View {
                     Button {
                         UIPasteboard.general.string = file.text
                         Haptics.success()
-                        copied = true
-                        Task {
-                            try? await Task.sleep(for: .seconds(1.5))
-                            copied = false
-                        }
+                        copied.say()
                     } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                        Image(systemName: copied.isShown ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
                     }
-                    .accessibilityLabel(copied ? "Copied" : "Copy")
+                    .accessibilityLabel(copied.isShown ? "Copied" : "Copy")
                     .tint(.primary)
                     Button {
                         insert()
@@ -1043,8 +1039,8 @@ private struct SnapshotsPanel: View {
                 }
             }
             .padding(16)
-            .animation(.snappy(duration: 0.25), value: model.list)
-            .animation(.snappy(duration: 0.25), value: undo)
+            .animation(.moves(.snappy(duration: 0.25)), value: model.list)
+            .animation(.moves(.snappy(duration: 0.25)), value: undo)
         }
         .background(theme.background)
         .onChange(of: model.list, initial: true) { _, _ in answerRequest(proxy) }
@@ -1073,7 +1069,7 @@ private struct SnapshotsPanel: View {
             scene.toast(list.available ? "No snapshot was taken before that message." : "Snapshots need a git repository.")
             return
         }
-        withAnimation(.snappy) { proxy.scrollTo(snap.id, anchor: .center) }
+        withAnimation(.moves(.snappy)) { proxy.scrollTo(snap.id, anchor: .center) }
         highlight = snap.id
         confirming = snap
         Task {
@@ -1142,7 +1138,7 @@ private struct SnapshotsPanel: View {
         }
         .padding(12)
         .background(theme.done.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.moves(.move(edge: .top).combined(with: .opacity)))
     }
 
     private func empty(_ title: String, _ icon: String, _ text: String) -> some View {
@@ -1170,7 +1166,7 @@ private struct SnapshotsPanel: View {
                 )
                 .id(snap.id)
                 .background(theme.accent.opacity(highlight == snap.id ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous).inset(by: -6))
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(.moves(.move(edge: .top).combined(with: .opacity)))
             }
         }
     }
@@ -1480,7 +1476,7 @@ private struct PreviewPanel: View {
                         }
                         .buttonStyle(.ahPress)
                         .disabled(!ready)
-                        .animation(.snappy(duration: 0.2), value: ready)
+                        .animation(.fades(.snappy(duration: 0.2)), value: ready)
                     }
                 }
                 if let error = model.error { Banner(text: error, tone: .error) }

@@ -504,6 +504,9 @@ struct SwitcherView: View {
         .modifier(FloatingGround())
         .frame(maxWidth: MacCheck.on ? 640 : 600)
         .padding(.horizontal, 16)
+        .task(id: content?.building == true && !tile && !scene.inBackground) {
+            if content?.building == true, !tile, !scene.inBackground { await content?.askAgain() }
+        }
         .onAppear {
             focused = true
             if content == nil, let api = scene.hub?.api {
@@ -882,8 +885,8 @@ struct NudgeStack: View {
         VStack(alignment: .trailing, spacing: 8) {
             ForEach(scene.nudges) { nudge in
                 card(nudge)
-                    .modifier(FollowsFinger(edge: .top) { dismissWithUndo(nudge) })
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .modifier(FollowsFinger(edge: .top, time: nudge.kind == .finished ? 6 : nil, leave: { scene.dismissNudge(nudge.id) }) { dismissWithUndo(nudge) })
+                    .transition(.moves(.move(edge: .top).combined(with: .opacity)))
             }
         }
         // Below a session's header or a page's bar, never over their buttons.
@@ -923,11 +926,6 @@ struct NudgeStack: View {
         .padding(.vertical, 8)
         .frame(maxWidth: 380)
         .floats(in: RoundedRectangle(cornerRadius: 18, style: .continuous), macLine: (nudge.kind == .needsYou ? theme.accent : theme.done).opacity(0.35), macShadow: 16)
-        .task {
-            guard nudge.kind == .finished else { return }
-            try? await Task.sleep(for: .seconds(6))
-            scene.dismissNudge(nudge.id)
-        }
         .overlayTarget("nudge-\(nudge.id)", in: targets)
         .accessibilityElement(children: .contain)
     }
@@ -943,7 +941,12 @@ struct NudgeStack: View {
 /// Let go past the threshold (or flick quickly) and it's dismissed; else it springs back.
 private struct FollowsFinger: ViewModifier {
     var edge: Edge = .top
+    /// It leaves on its own after this long, unless the finger is on it then; `said` anew, its time starts again.
+    var time: TimeInterval? = nil
+    var said: [Int] = []
+    var leave: () -> Void = {}
     let dismiss: () -> Void
+    @State private var stay = Stay()
     @GestureState private var drag: CGSize = .zero
     @GestureState private var dragging = false
     @State private var armed = false
@@ -963,8 +966,14 @@ private struct FollowsFinger: ViewModifier {
             .offset(x: drag.width, y: yOffset)
             .opacity(1 - min(0.6, max(abs(drag.width) / 240, edgeProgress)))
             .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.2), value: dragging)
+            .task(id: said) {
+                guard let time else { return }
+                stay.leave = leave
+                await stay.run(for: .seconds(time))
+            }
             .onChange(of: dragging) { _, active in
                 if !active { armed = false }
+                stay.isHeld = active
             }
             .gesture(
                 DragGesture(minimumDistance: 10)
@@ -1000,11 +1009,11 @@ struct ToastStack: View {
         VStack(spacing: 6) {
             if MessageReader.shared.reading != nil {
                 ReadingPill(targets: targets)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
             ForEach(scene.toasts) { toast in
                 ToastCard(toast: toast, scene: scene, targets: targets)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
         .padding(.bottom, 24)
@@ -1124,15 +1133,11 @@ private struct ToastCard: View {
         .onTapGesture {
             if toast.undoTitle == nil { scene.dismissToast(toast.id) }
         }
-        .modifier(FollowsFinger(edge: .bottom) { scene.dismissToast(toast.id) })
+        // Said again: that one's time counts.
+        .modifier(FollowsFinger(edge: .bottom, time: toast.duration, said: [toast.id, toast.again], leave: { scene.dismissToast(toast.id) }) { scene.dismissToast(toast.id) })
         .overlayTarget("toast-\(toast.id)", in: targets)
         // Clear of the screen's edges when its words fill the width (outside what takes its touches).
         .padding(.horizontal, 16)
-        .task(id: [toast.id, toast.again]) {
-            // Said again: that one's time counts.
-            guard (try? await Task.sleep(for: .seconds(toast.duration))) != nil else { return }
-            scene.dismissToast(toast.id)
-        }
         .accessibilityElement(children: toast.undoTitle == nil ? .combine : .contain)
         .accessibilityAction(named: "Dismiss") { scene.dismissToast(toast.id) }
         .accessibilityAddTraits(.updatesFrequently)

@@ -36,6 +36,8 @@ final class ConversationRoom {
     /// Live finger-drag offset while the user scrubs the composer settings tray (nil at rest).
     /// Visual-only: never changes dock height or transcript anchoring.
     var trayDragOffset: CGFloat? = nil
+    /// Where that tray rests, folded (`TrayDrag`): a drag starts there.
+    var trayFolded = TrayDrag.folded(height: 60)
     var files: HostFiles?
     /// Arms an experimental visual bubble flight from the composer's global rect into the newly placed outgoing row.
     @ObservationIgnored var launchFlight: ((String, CGRect) -> Void)?

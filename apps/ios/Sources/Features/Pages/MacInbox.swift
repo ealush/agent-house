@@ -56,6 +56,8 @@ struct MacInbox: View {
                 ForEach(groups, id: \.title) { group in list(group, sections: sections) }
                 if hub.awaitingState {
                     ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).modifier(Plain()) }
+                } else if hub.unreached {
+                    NotConnected().modifier(Plain())
                 } else if hub.rows.isEmpty {
                     empty
                 } else {
