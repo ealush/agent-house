@@ -494,6 +494,48 @@ func aPageGoingInAboveAConversationAsTallAsTheScreenMovesNothing(_ finger: Trans
     controller.hold(nil)
 }
 
+/// What the UI tests go by (`Watched`) sees words that move, and only those.
+@MainActor
+@Test func theWatcherSeesTheWordsMove() async throws {
+    func turn(_ from: Int) -> FeedBlock {
+        .agent(key: "m\(from)", seq: from, at: 0, items: (from...20).map {
+            .part(key: "m20.\($0)", part: .text("Step \($0), long enough to take a line or two on any screen it is read on, whatever its text size."))
+        })
+    }
+    let rest = (21...26).map { said($0, paragraphs: 3) }
+    let reader = try Reader([turn(18)] + rest)
+    let controller = try await reader.open(), list = try reader.view(controller)
+    controller.hold(.dragging)
+    while list.contentOffset.y > -list.contentInset.top {
+        list.contentOffset.y = max(-list.contentInset.top, list.contentOffset.y - 60)
+        list.layoutIfNeeded()
+    }
+    // A page that carries on the turn at the top, under a finger at rest: the row grows, its words stay.
+    controller.hold(.resting)
+    controller.seeWords()
+    let row = try #require(list.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.height
+    controller.update(TranscriptContent(blocks: [turn(8)] + rest))
+    for _ in 0..<10 {
+        list.layoutIfNeeded()
+        controller.seeWords()
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let grown = try #require(list.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.height
+    #expect(grown > row + 100, "the page added nothing to the turn")
+    #expect(controller.pull?.back == 0 && controller.pull?.lost == 0 && controller.pull?.frames == 10, "\(controller.pull.map { "\($0)" } ?? "nothing seen")")
+
+    // At rest, a line that comes in under the words pushes them up, in a row whose end stays: what a turn's time did.
+    controller.hold(nil)
+    controller.seeWords()
+    controller.seeWords()
+    let still = try #require(controller.rest)
+    #expect(still.back == 0 && still.frames == 1)
+    list.contentOffset.y += 22
+    controller.seeWords()
+    let moved = try #require(controller.rest)
+    #expect(moved.back == 1 && abs(moved.most - 22) < 0.5, "\(moved)")
+}
+
 /// The button over the oldest message is as tall in every state, and at the usual text size a line, as ever.
 @MainActor
 @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func theButtonForEarlierMessagesKeepsItsHeight(_ size: DynamicTypeSize) {
