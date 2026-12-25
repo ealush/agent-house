@@ -240,6 +240,68 @@ test('phone: a sheet on its way out can be taken back, or thrown on', { skip, ti
   await ctx.close();
 });
 
+// A late frame brings a finger's moves as one, and that one may be the whole swipe.
+test('phone: a sheet pulled down in one late move goes as far as the finger, at rest or rising', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, cdp, speed } = await open({ ...devices['iPhone 15 Pro'] });
+  const T = touch(cdp);
+  const y = () => top(page, SHEET);
+  await page.touchscreen.tap(...(await middle(settings(page))));
+  await page.locator(SHEET).waitFor();
+  await page.waitForTimeout(700);
+  await T('touchStart', 200, (await y()) + 25);
+  await T('touchMove', 200, (await y()) + 325);
+  await page.waitForFunction((s) => document.querySelector(s)!.getBoundingClientRect().y > 0, SHEET);
+  assert.ok(Math.abs((await y()) - 300) < 2, `at rest: under the finger, ${await y()}`);
+  await T('touchEnd');
+  await page.locator(SHEET).waitFor({ state: 'detached' });
+
+  await speed(0.02);
+  await page.touchscreen.tap(...(await middle(settings(page))));
+  await partway(page, SHEET, 0.2);
+  const from = await y();
+  await T('touchStart', 200, from + 25);
+  await T('touchMove', 200, from + 225);
+  await page.waitForTimeout(150);
+  const went = (await y()) - from;
+  assert.ok(from > 20, `on its way up: ${from}`);
+  // It came on a little while the touch was on its way; the finger's own threshold is 8.
+  assert.ok(went > 150 && went < 202, `rising: as far as the finger, ${went}`);
+  await T('touchEnd');
+  await speed(1);
+  await page.locator(SHEET).waitFor({ state: 'detached' });
+  await ctx.close();
+});
+
+test('narrow: the sidebar pushed out in one late move goes as far as the finger, at rest or arriving', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, cdp, speed } = await open({ viewport: { width: 820, height: 1100 }, hasTouch: true, isMobile: true });
+  const T = touch(cdp);
+  const over = page.locator('.side-over');
+  const shift = () => over.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).m41);
+  const show = page.locator('[aria-label="Show sidebar"]');
+  await show.tap();
+  await over.waitFor();
+  await page.waitForTimeout(700);
+  await T('touchStart', 250, 500);
+  await T('touchMove', 50, 500);
+  await page.waitForTimeout(150);
+  assert.ok(Math.abs((await shift()) + 200) < 2, `at rest: with the finger, ${await shift()}`);
+  await T('touchEnd');
+  await over.waitFor({ state: 'detached' });
+
+  await speed(0.02);
+  await show.tap();
+  await partway(page, '.side-over', 0.2);
+  const from = await shift();
+  await T('touchStart', 60, 500);
+  await T('touchMove', 0, 500);
+  await page.waitForTimeout(150);
+  const went = (await shift()) - from;
+  assert.ok(from < -5, `on its way in: ${from}`);
+  assert.ok(went < -30 && went > -62, `arriving: as far as the finger, ${went}`);
+  await T('touchEnd');
+  await ctx.close();
+});
+
 test('phone: a menu chosen from as it rises goes down from where it is', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, speed } = await open({ ...devices['iPhone 15 Pro'] });
   await page.locator('.row', { hasText: 'alpha' }).first().tap();

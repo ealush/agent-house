@@ -7,6 +7,8 @@ import { calm } from './motion.ts';
 /** How far (of its width) or how fast (px/ms) a released drag must have gone to finish. */
 const PAST = 0.4;
 const FLICK = 0.35;
+/** How far to the side (px) a finger has to go to take the sidebar. */
+const TOOK = 10;
 
 /**
  * Where the sidebar settles when the finger lets go: open if the drag left it more
@@ -75,7 +77,7 @@ export function useSideSwipe(
     if (!enabled) return;
     let start: Drag | null = null;
     let following = false;
-    // Where the sidebar was when the finger took it, and how far the finger had gone by then.
+    // Where the sidebar was when the finger took it, and how much of the finger's way isn't its own.
     let base = 0;
     let slop = 0;
     // The release still settling the sheet: a new touch on it takes it over (true), else it's done at once.
@@ -89,7 +91,9 @@ export function useSideSwipe(
       base = el ? Math.min(0, new DOMMatrix(getComputedStyle(el).transform).m41) : 0;
       const says = 1 + base / (el?.offsetWidth || 280);
       dim.current = says < 0.05 ? 1 : Number((scrim.current && getComputedStyle(scrim.current).opacity) || 1) / says;
-      slop = gone;
+      // At rest it goes as far as the finger. Caught as it moves, not the bit that told a drag from a tap: it
+      // would leap by it. Never more than that bit: a late frame's one move may be the whole swipe.
+      slop = base < 0 ? Math.max(-TOOK, gone) : 0;
     };
 
     const onStart = (e: TouchEvent) => {
@@ -138,7 +142,7 @@ export function useSideSwipe(
           return moves.disarm();
         }
         const far = open ? -x : x;
-        if (far < 10 || far < Math.abs(y) * 1.3) return;
+        if (far < TOOK || far < Math.abs(y) * 1.3) return;
         following = true;
         if (open) take(x);
         else {

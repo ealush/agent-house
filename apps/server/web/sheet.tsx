@@ -15,6 +15,8 @@ const scrimOf = (el: HTMLElement) => {
   return s instanceof HTMLElement && s.classList.contains('sheet-scrim') ? s : null;
 };
 
+/** How far down (px) a finger has to go to take the sheet. */
+const TOOK = 8;
 /** Faster than this (px/ms), a finger let go decides by its direction alone. */
 const FLICK = 0.35;
 
@@ -145,7 +147,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     let engaged = false;
     let dy = 0;
     let height = 1;
-    // Where it was when the finger took it, how far the finger had gone by then, and how dim the page was.
+    // Where it was when the finger took it, how much of the finger's way isn't its own, and how dim the page was.
     let base = 0;
     let slop = 0;
     let dim = 1;
@@ -177,7 +179,9 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
       // Its share of what the sheet's place says: rising, the page is less dim than it will be there.
       const says = 1 - base / height;
       dim = says < 0.05 ? 1 : now.dim / says;
-      slop = gone;
+      // At rest it goes as far as the finger. Caught as it moves, not the bit that told a drag from a tap: it
+      // would leap by it. Never more than that bit: a late frame's one move may be the whole swipe.
+      slop = base > 0 ? Math.min(TOOK, gone) : 0;
       engaged = true;
       exit.current = null;
       leaving.current = false;
@@ -226,7 +230,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
           drag = null;
           return;
         }
-        if (y < 8) return;
+        if (y < TOOK) return;
         take(y);
         (document.activeElement as HTMLElement | null)?.blur?.();
       }
