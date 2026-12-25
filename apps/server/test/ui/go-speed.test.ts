@@ -114,6 +114,34 @@ test('computer: the palette, its levels, Search or jump, a page and the side pan
   assert.deepEqual(await times({ viewport: { width: 1280, height: 800 } }), { palette: GO_MS, level: GO_MS, closing: GO_MS, jump: GO_MS, leaving: GO_MS, change: GO_MS, panel: GO_MS });
 });
 
+test('computer: a page\'s change has no empty moment between the old and the new, and never shows both plainly', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open({ viewport: { width: 1280, height: 800 } });
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.01 });
+  const started = page.waitForFunction(() => document.getAnimations().some((a) => (a.effect as KeyframeEffect).pseudoElement === '::view-transition-new(ah-main)'), null, { polling: 'raf' });
+  await page.evaluate(() => void (location.hash = '#jobs'));
+  await started;
+  // Held, and set by hand: every 3 ms of it, whatever this machine is doing.
+  const seen = await page.evaluate((whole) => {
+    const change = document.getAnimations().filter((a) => (a.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition'));
+    const shown = (half: string) => Number(getComputedStyle(document.documentElement, `::view-transition-${half}(ah-main)`).opacity);
+    const at: Array<{ ms: number; old: number; new: number }> = [];
+    for (let ms = 0; ms <= whole; ms += 3) {
+      for (const a of change) {
+        a.pause();
+        a.currentTime = ms;
+      }
+      at.push({ ms, old: shown('old'), new: shown('new') });
+    }
+    return at;
+  }, GO_MS);
+  assert.deepEqual([seen[0].old, seen[0].new, seen.at(-1)!.old, seen.at(-1)!.new], [1, 0, 0, 1], 'from the old one to the new one');
+  assert.deepEqual(seen.filter((s) => s.old + s.new < 0.4), [], 'something is there all the way');
+  assert.deepEqual(seen.filter((s) => s.old > 0.5 && s.new > 0.5), [], 'and never two pages');
+  await ctx.close();
+});
+
 test('iPad: each keeps its time', { skip, timeout: 60_000 }, async () => {
   assert.deepEqual(await times({ ...devices['iPad Pro 11 landscape'] }), { palette: 200, level: 200, closing: 150, jump: 200, leaving: 150, change: 250, panel: 200 });
 });

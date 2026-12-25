@@ -10816,7 +10816,8 @@ li:first-child > .palette-section {
   animation-name: vt-in-left;
 }
 
-/* On a computer the whole change takes --dur-go: a third of it for the old view to go, the rest for the new. */
+/* On a computer the whole change takes --dur-go, with the same parts as above (80, 50 and 200 ms of 250):
+   the new view starts before the old one has gone, so there's no empty moment between them. */
 @media (pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: no-preference) {
   /* The browser's own, round both pictures: the change is over with the last of them. */
   ::view-transition-group(*) {
@@ -10825,13 +10826,13 @@ li:first-child > .palette-section {
 
   ::view-transition-old(ah-main),
   :root[data-vt]::view-transition-old(ah-main) {
-    animation-duration: calc(var(--dur-go) / 3);
+    animation-duration: calc(var(--dur-go) * 0.32);
   }
 
   ::view-transition-new(ah-main),
   :root[data-vt]::view-transition-new(ah-main) {
-    animation-duration: calc(var(--dur-go) * 2 / 3);
-    animation-delay: calc(var(--dur-go) / 3);
+    animation-duration: calc(var(--dur-go) * 0.8);
+    animation-delay: calc(var(--dur-go) * 0.2);
   }
 
   :root[data-vt='next']::view-transition-old(ah-main),
