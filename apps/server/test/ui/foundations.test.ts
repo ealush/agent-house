@@ -808,6 +808,25 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   await ctx.close();
 });
 
+test('iPad: the sidebar opened with a finger shows no tooltip, with a key it does', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } });
+  const { page, errors } = await open(ctx);
+  const tip = page.locator('.tooltip[role="tooltip"]');
+  const inside = () => page.waitForFunction(() => !!document.activeElement?.closest('.sidebar'));
+  await page.getByRole('button', { name: 'Show sidebar' }).tap();
+  await inside();
+  assert.equal(await tip.isVisible(), false, 'a finger');
+  await page.keyboard.press('Escape');
+  const show = page.getByRole('button', { name: 'Show sidebar' });
+  await show.waitFor();
+  await show.focus();
+  await page.keyboard.press('Enter');
+  await inside();
+  await tip.waitFor({ timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 /** Every text field on the page (the terminal's hidden one too) under 16px: iOS zooms the page into those as they take focus. */
 const smallFields = (page: Page, where: string) =>
   page.evaluate((w) => {
