@@ -3,7 +3,10 @@
 // command. It waits in the queue for an agent in the window.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanup, http, until } from './helpers.ts';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cleanup, echoAgent, http, until } from './helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
 
 test("a message to a session whose agent has exited waits for an agent, and isn't typed into its shell", async () => {
@@ -102,11 +105,11 @@ test('an agent added by hand that ah never sees running is typed into as before'
 // Codex's and Neon's reviews of the stack: an agent added in Settings without a `match` is
 // still seen running (by its command's name), and was typed into after it exited.
 test('an agent added by hand that ah saw running, once it exits, gets nothing typed into its shell', async () => {
-  const ah = await startBed({ presets: [{ id: 'custom-cat', name: 'Cat', command: 'cat' }] });
+  const ah = await startBed({ presets: [{ id: 'custom-echo', name: 'Echo', command: echoAgent(mkdtempSync(join(tmpdir(), 'ah-echo-')), 'echoer') }] });
   try {
-    const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'custom-cat', cwd: ah.project } });
+    const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'custom-echo', cwd: ah.project } });
     const { uid, id } = created.json();
-    await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.agent === 'custom-cat'), 15000, 'seen running');
+    await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.agent === 'custom-echo'), 15000, 'seen running');
     // Past the first prompt's wait for an agent to start.
     await new Promise((r) => setTimeout(r, 5500));
     ah.tmux('send-keys', '-t', id, 'C-d');

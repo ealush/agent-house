@@ -1,21 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startAh, cleanup, http, until } from './helpers.ts';
+import { echoAgent, startAh, cleanup, http, until } from './helpers.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 test('checkouts end-to-end: automatic isolation, exclusive ownership, overlap, merge-tree check, GC and resume recreation', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const agent = echoAgent(dir, 'fake-agent');
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
     presets: [
-      { id: 'fake-agent', name: 'Fake Agent', command: 'cat', resume: 'cat', resumeId: 'cat', match: '^cat$' },
+      { id: 'fake-agent', name: 'Fake Agent', command: agent, resume: agent, resumeId: agent, match: '^fake-agent$' },
       { id: 'shell', name: 'Shell', command: '' },
     ],
-  });
+  }, dir);
   try {
     const repo = join(ah.dir, 'files', 'demo-repo');
     mkdirSync(repo, { recursive: true });

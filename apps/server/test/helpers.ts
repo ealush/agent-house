@@ -6,7 +6,7 @@ import { after } from 'node:test';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
@@ -119,8 +119,27 @@ const killTmux = (ah: Ah) => {
   } catch {}
 };
 
+/**
+ * An agent that only says back what it's told, as a program of its own at `<dir>/bin/<name>`. Not plain `cat`: every
+ * new shell runs the machine's start-up files, some of which run `cat`, and ah took that shell for the agent.
+ */
+export function echoAgent(dir: string, name: string): string {
+  const file = join(dir, 'bin', name);
+  mkdirSync(join(dir, 'bin'), { recursive: true });
+  writeFileSync(file, '#!/usr/bin/env node\nprocess.stdin.pipe(process.stdout);\n', { mode: 0o755 });
+  return file;
+}
+
+/** What start-up files run: no name for an agent in a test, whose shells would be taken for it now and then. */
+const EVERYDAY = ['cat', 'sed', 'awk', 'grep', 'find', 'xargs', 'tr', 'cut', 'ls', 'id', 'uname', 'tput', 'dircolors', 'sleep'];
+
 /** Starts ah with isolated state. `config` is written to its config.json. */
 export async function startAh(config: Record<string, unknown> = {}, dir = mkdtempSync(join(tmpdir(), 'ah-it-')), o: { tmux?: boolean; /** Where it listens: a restart that comes back where it was, as an update's watchdog waits for. */ port?: number } = {}): Promise<Ah> {
+  for (const p of (config.presets ?? []) as Array<{ id: string; command?: string; match?: string }>) {
+    if (!p.command) continue;
+    const taken = EVERYDAY.find((c) => (p.match ? new RegExp(p.match).test(c) : basename(p.command!.split(/\s+/)[0]) === c));
+    if (taken) throw new Error(`the agent "${p.id}" of this test goes by \`${taken}\`, which any shell's start-up files may run: give it a name of its own (echoAgent)`);
+  }
   const files = join(dir, 'files');
   mkdirSync(join(dir, 'config', 'ah'), { recursive: true });
   mkdirSync(files, { recursive: true });
