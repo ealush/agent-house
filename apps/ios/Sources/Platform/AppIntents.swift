@@ -161,7 +161,8 @@ struct SendMessageIntent: AppIntent {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw $message.needsValueError("What should it say?") }
         do {
-            let result = try await account.hub.client(forKey: key).send(SessionKey(key)?.uid ?? key, text: text)
+            let result = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key),
+                                                   keeps: account.hub.row(key)?.dto.ask?.picks(text) != true)
             return .result(dialog: "\(ShortcutCatalog.sentSummary(result.outcome, title: session.title))")
         } catch {
             throw IntentFailure.notSent(APIError.wrap(error).message)

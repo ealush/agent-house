@@ -2524,13 +2524,11 @@ final class SceneModel {
         // Reported as not started, the sheet stayed and a second Start made a second session.
         if let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             do {
-                let result = try await api.send(created.uid, text: prompt)
+                let result = try await app.outbox.send(prompt, key: key, uid: created.uid, api: api)
                 toast(result.outcome == .queued ? "Your prompt goes in once it’s ready" : "Sent your prompt")
             } catch {
-                // Not lost: it waits in the new session's box (its draft on the host, which the
-                // box reads on opening) to look at and send again.
-                let kept = (try? await api.saveDraft(created.uid, text: prompt)) != nil
-                toast("Started, but your prompt didn’t go: \(APIError.wrap(error).message)" + (kept ? ". It’s in the box to send." : ""), error: true)
+                // Not lost: it waits in the new session's box to look at and send again.
+                toast("Started, but your prompt didn’t go: \(APIError.wrap(error).message). It’s in the box to send.", error: true)
             }
         }
         app.preferences.noteAgent(request.preset)
