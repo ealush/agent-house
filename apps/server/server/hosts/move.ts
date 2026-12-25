@@ -9,6 +9,7 @@ import { staying } from '../migrate/stays.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { DomainError } from '../errors.ts';
+import { leftSaid } from '../migrate/prepare.ts';
 import { HostError } from './store.ts';
 
 /** One host's part in a move: this machine's own, or a joined host's asked over its connection. */
@@ -23,8 +24,8 @@ export type End = {
   preflight: (m: Manifest, cwd: string | null, uid: string, prepare?: boolean) => Promise<Preflight>;
   /** Makes what its plan proposed (a checkout, a worktree, a folder) while the session still runs where it is. */
   prepare: (m: Manifest) => Promise<{ cwd: string; token: string }>;
-  /** Takes back what prepare made, for a move that didn't happen. */
-  unprepare: (token: string) => Promise<void>;
+  /** Takes back what prepare made, for a move that didn't happen. The folders that stay, with something of somebody's in them by now. */
+  unprepare: (token: string) => Promise<string[]>;
   /** `accepted`: the warnings the person agreed to, by their marks: refused if it finds another there now. Absent from a hub before it. */
   receive: (m: Manifest, cwd: string | null, accepted?: string[]) => Promise<void>;
   stage: (id: string, file: Manifest['files'][number], body: Readable) => Promise<void>;
@@ -33,7 +34,7 @@ export type End = {
   verify: (id: string) => Promise<boolean>;
   /** The session is that host's from here on, ended and resumable. */
   arrive: (id: string) => Promise<void>;
-  /** Takes back what a move that failed put there. */
+  /** Takes back what a move that failed put there, or had made there for it. */
   undo: (id: string) => Promise<void>;
   /**
    * It runs elsewhere now: its transcript is put away (kept, out of the agent's own list), so nothing
@@ -78,7 +79,7 @@ export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean
 
 /** A copy a session left behind on a host. */
 export type Left = { hostId: string; harness: string; harnessId: string; copy?: string | null };
-/** A copy on its way to a host, written down before it's sent: whatever ends the move, or this ah, it's taken back. */
+/** A copy on its way to a host, or a folder made there for it, written down before it's sent or asked for: whatever ends the move, or this ah, it's taken back. */
 export type Arriving = { hostId: string; id: string };
 
 /** Refused while it works, asks something or has messages waiting: stopped then, it would lose them. */
@@ -204,12 +205,24 @@ export class Moves {
       // What the other machine proposed is made now, while it still runs here (#780): a clone can
       // take a while. From here on a move that doesn't happen takes it back.
       let made: { cwd: string; token: string } | null = null;
-      const unmade = async () => {
-        if (made) await plan.to.unprepare(made.token).catch((err) => console.warn(`what a move made on ${plan.to.name} is still there:`, (err as Error).message));
+      let asked: Arriving | null = null;
+      const unmade = async (): Promise<string> => {
+        if (!asked) return '';
+        // Its answer was lost, or it took back itself what it couldn't finish.
+        if (!made) return (await this.takeBack(uid, asked), '');
+        const left = await plan.to.unprepare(made.token).catch((err) => console.warn(`what a move made on ${plan.to.name} is still there:`, (err as Error).message));
+        // Not told: it's asked again when that machine is back.
+        if (!left) return '';
+        this.cleared(uid, asked);
+        return left.length ? ` On ${plan.to.name}, ${leftSaid(left)}.` : '';
       };
       try {
         if (o.prepare && plan.pre.resolvedBy === 'prepared') {
-          made = await plan.to.prepare(plan.m);
+          const { to, m } = plan;
+          this.d.setMeta(uid, 'ah.moving', [...this.arriving(uid), { hostId, id: m.id }]);
+          await this.d.written(uid);
+          asked = { hostId, id: m.id };
+          made = await to.prepare(m);
           plan = await this.looked(uid, hostId, made.cwd, !!w, false, true);
           refuse(plan.pre, plan.to);
           const warnings = unaccepted(plan.pre.requirements, accepted).filter((r) => OF_A_FOLDER.has(r.code));
@@ -221,8 +234,9 @@ export class Moves {
         await plan.from.atRest(uid);
         mustRest(undefined, this.d.queued(uid));
       } catch (err) {
-        await unmade();
-        throw err;
+        const left = await unmade();
+        if (!left || !(err instanceof DomainError)) throw err;
+        throw new HostError(err.status, `${err.message}${left}`, err.code, err.more);
       }
       let cwd: string;
       let sent: string | null = null;
@@ -252,10 +266,10 @@ export class Moves {
         await this.d.place(uid, hostId, cwd, m, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId && l.hostId !== hostId), was], 'ah.moving': arriving.length ? arriving : undefined, 'ah.movedIn': m.id, 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
       } catch (err) {
         if (sent) await this.takeBack(uid, { hostId, id: sent });
-        await unmade();
+        const left = await unmade();
         const back = w ? await this.backWhereItWas(uid) : '';
         const why = err instanceof DomainError ? err : new HostError(502, (err as Error).message, 'move_failed');
-        throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message}${back}`, why.code ?? 'move_failed', why.more);
+        throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message.replace(/([^.!?])$/, '$1.')}${back}${left}`, why.code ?? 'move_failed', why.more);
       }
       this.found.delete(uid);
       for (const tell of this.d.told) {
@@ -309,7 +323,11 @@ export class Moves {
     const gone = await Promise.resolve()
       .then(() => this.d.end(a.hostId).undo(a.id))
       .then(() => true, (err) => (err as HostError).status === 404 || (console.warn(`move ${a.id}: what it left on ${a.hostId}:`, (err as Error).message), false));
-    if (!gone) return;
+    if (gone) this.cleared(uid, a);
+  }
+
+  /** Nothing of `a` is there any more. */
+  private cleared(uid: string, a: Arriving): void {
     const rest = this.arriving(uid).filter((x) => x.id !== a.id);
     this.d.setMeta(uid, 'ah.moving', rest.length ? rest : undefined);
   }

@@ -264,6 +264,14 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   a warning to push them first (`commit_missing`), or the agent works on the branch as it is there. Having the commit isn't enough: a checkout or a branch there that stands at another one is a warning (`commit_differs`), and so are changes in it (`checkout_dirty`). It's made before the session stops, inside the folders
   sessions may start in there, and what was made is taken back if the move doesn't happen;
   nothing that was there before is changed.
+- What a move makes is written down before it's made: on the machine that makes it (`made/` in ah's
+  state) and, as the move's, on the hub. Whichever of them stops in between, it's taken back when both
+  are there again. A clone has a hidden name of its own until it's whole. Taking back deletes only
+  what the move made, told by a mark in its git folder (and in its branch's log), never by its path
+  or its looks: the same clone made there by hand stays. So does the move's own once there's
+  anything else in it (a file changed, new or ignored, a commit its origin doesn't have, a stash,
+  another worktree, a process at work there), or when git can't say. The answer names what stays.
+  After 30 days nothing is taken back any more.
 - A session that's working, waiting for an answer, or has messages queued isn't moved
   (`session_busy`), as its own machine finds it. An idle one is stopped, moved and resumed. Until it
   runs again it takes no messages and no other move (`session_moving`).

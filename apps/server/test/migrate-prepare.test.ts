@@ -2,12 +2,14 @@
 // with real git, and taken back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Manifest } from '../server/migrate/manifest.ts';
-import { applyCommits, branchName, cloneable, described, make, propose, repoName, unmake } from '../server/migrate/prepare.ts';
+import { applyCommits, branchName, cloneable, described, make, propose, repoName, unmake, type Made } from '../server/migrate/prepare.ts';
+import { MigrationService } from '../server/migrate/service.ts';
 
 const REMOTE = 'https://github.example/owner/demo.git';
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -204,6 +206,244 @@ test('commits only on the source: put in the checkout the move made, at their co
     await unmake(made2);
     // Nothing the move made: refused.
     await assert.rejects(applyCommits({ cwd: src, folders: [], worktree: null }, bundle, head), /nothing this move made/);
+  } finally {
+    f.close();
+  }
+});
+
+/** The clone with the session's worktree in it, the worktree in a checkout that was there, or a folder: made, as a move asks for it. */
+async function kinds(f: ReturnType<typeof forge>) {
+  const m = manifest({ root: '/home/me/code/.worktrees/demo/fix-1a2b', branch: 'ah/fix-1a2b', head: f.head, worktree: true });
+  const nothing = { cwd: null, repoRoot: null, branch: null };
+  const o = { roots: [f.root], home: '/x' };
+  const repo = join(f.root, 'demo');
+  const wipe = () => ['demo', '.worktrees', 'notes'].forEach((d) => rmSync(join(f.root, d), { recursive: true, force: true }));
+  return {
+    m, repo, wipe,
+    clone: async (note?: (made: Made) => Promise<void>) => make((await propose(m, nothing, o))!, inRoot(f.root), note),
+    worktree: async (note?: (made: Made) => Promise<void>) => {
+      git(f.root, 'clone', '-q', REMOTE, 'demo');
+      return make((await propose(m, { cwd: repo, repoRoot: repo, branch: 'main' }, o))!, inRoot(f.root), note);
+    },
+    folder: async (note?: (made: Made) => Promise<void>) => make({ kind: 'folder', path: join(f.root, 'notes', 'today'), cwd: join(f.root, 'notes', 'today') }, inRoot(f.root), note),
+  };
+}
+
+test('what somebody has put in it since isn’t taken back: a file, an ignored one, a change, a commit, a stash, a worktree, someone there', async () => {
+  const f = forge();
+  try {
+    const k = await kinds(f);
+    const commit = (dir: string) => git(dir, 'commit', '-q', '--allow-empty', '-m', 'mine');
+    const touches: Record<string, (made: Made) => unknown> = {
+      'a new file': (x) => writeFileSync(join(x.cwd, 'mine.txt'), 'x'),
+      'an ignored file': (x) => (writeFileSync(join(k.repo, '.git', 'info', 'exclude'), '.env\n'), writeFileSync(join(x.cwd, '.env'), 'x')),
+      'a changed file': (x) => writeFileSync(join(x.cwd, 'README.md'), 'mine\n'),
+      'a staged one': (x) => (writeFileSync(join(x.cwd, 'README.md'), 'mine\n'), git(x.cwd, 'add', '.')),
+      'a commit': (x) => commit(x.cwd),
+      'a commit on no branch': (x) => (git(x.cwd, 'checkout', '-q', '--detach'), commit(x.cwd)),
+      'its folder gone, with a commit on its branch': (x) => (commit(x.cwd), git(k.repo, 'worktree', 'remove', x.cwd)),
+    };
+    const inClone: typeof touches = {
+      'a file in the main checkout': () => writeFileSync(join(k.repo, 'mine.txt'), 'x'),
+      'a branch with a commit': () => (git(k.repo, 'checkout', '-q', '-b', 'mine'), commit(k.repo)),
+      'a stash': () => (writeFileSync(join(k.repo, 'README.md'), 'mine\n'), git(k.repo, 'stash')),
+      'another worktree': () => git(k.repo, 'worktree', 'add', '-q', '-b', 'side', join(f.root, 'notes')),
+    };
+    for (const [kind, list] of [['clone', { ...touches, ...inClone }], ['worktree', touches]] as const)
+      for (const [what, touch] of Object.entries(list)) {
+        k.wipe();
+        const made = await k[kind]();
+        touch(made);
+        const before = [git(k.repo, 'for-each-ref'), existsSync(made.cwd) && git(made.cwd, 'status', '--porcelain', '--ignored')];
+        const left = await unmake(made);
+        assert.ok(left.length || !existsSync(made.cwd), `${kind}, ${what}: said`);
+        assert.deepEqual([git(k.repo, 'for-each-ref'), existsSync(made.cwd) && git(made.cwd, 'status', '--porcelain', '--ignored')], before, `${kind}, ${what}: all of it stays`);
+      }
+    k.wipe();
+    const folder = await k.folder();
+    writeFileSync(join(folder.cwd, 'mine.txt'), 'x');
+    assert.deepEqual(await unmake(folder), [folder.cwd]);
+    assert.ok(existsSync(join(folder.cwd, 'mine.txt')));
+    // Someone at work in it, with nothing changed yet.
+    k.wipe();
+    const made = await k.clone();
+    const there = spawn('sleep', ['30'], { cwd: made.cwd });
+    try {
+      await once(there, 'spawn');
+      assert.deepEqual(await unmake(made), [k.repo, made.cwd]);
+      assert.ok(existsSync(join(made.cwd, 'fix.txt')));
+    } finally {
+      there.kill();
+      await once(there, 'exit');
+    }
+    // What its origin has isn't anybody's work, nor is a file that's gone.
+    git(k.repo, 'pull', '-q');
+    rmSync(join(made.cwd, 'fix.txt'));
+    assert.deepEqual(await unmake(made), []);
+    assert.deepEqual(readdirSync(f.root), []);
+  } finally {
+    f.close();
+  }
+});
+
+test('cut off at any point as it’s made, what was written down before is enough to take it back', async () => {
+  const f = forge();
+  try {
+    const k = await kinds(f);
+    for (const kind of ['clone', 'worktree', 'folder'] as const) {
+      // Each time it's written, what the time before said is all there is to go by: everything made in
+      // between goes. (The step it's cut off in is over by then; two cut off in the middle are below.)
+      let steps = 2;
+      for (let n = 1; n <= steps; n++) {
+        k.wipe();
+        const notes: string[] = [];
+        const gone = async () => {
+          const last = JSON.parse(notes[n - 1]) as Made;
+          assert.deepEqual(await unmake(last), [], `${kind}, after note ${n}`);
+          assert.deepEqual(readdirSync(f.root), kind === 'worktree' ? ['demo'] : [], `${kind}, after note ${n}`);
+          if (kind === 'worktree') assert.equal(git(k.repo, 'for-each-ref', '--format=%(refname)', 'refs/heads'), 'refs/heads/main');
+        };
+        const cut = k[kind](async (made) => {
+          if (notes.length === n) {
+            await gone();
+            throw new Error('cut off');
+          }
+          notes.push(JSON.stringify(made));
+        });
+        const whole = await cut.then(() => true, (err) => (assert.equal(err.message, 'cut off'), false));
+        if (whole) await gone();
+        else steps = n + 1;
+      }
+      assert.equal(steps, { clone: 4, worktree: 2, folder: 2 }[kind], kind);
+    }
+    // Half a clone, and a worktree git was stopped in the middle of: no index, some files, its lock.
+    k.wipe();
+    let first: Made | null = null;
+    await k.clone(async (now) => void (first ??= JSON.parse(JSON.stringify(now))));
+    k.wipe();
+    mkdirSync(first!.clone!.part);
+    writeFileSync(join(first!.clone!.part, 'half'), 'x');
+    assert.deepEqual([await unmake(first!), readdirSync(f.root)], [[], []]);
+    const made = await k.clone();
+    const gitDir = git(made.cwd, 'rev-parse', '--absolute-git-dir');
+    rmSync(join(gitDir, 'index'));
+    renameSync(join(gitDir, 'ah-made'), join(gitDir, 'locked'));
+    rmSync(join(made.cwd, 'README.md'));
+    assert.deepEqual([await unmake(made), readdirSync(f.root)], [[], []]);
+    // Its branch made, and not its worktree yet.
+    const second = await k.worktree();
+    git(k.repo, 'worktree', 'remove', second.cwd);
+    assert.deepEqual([await unmake(second), git(k.repo, 'branch', '--list', 'ah/fix-1a2b'), readdirSync(f.root)], [[], '', ['demo']]);
+  } finally {
+    f.close();
+  }
+});
+
+// Reported in review (2026-12-25): a clone made by hand where the move's was to go looked just like it, and was deleted.
+test('the same thing made there by hand, while the move made its own or since, is never the move’s to take back', async () => {
+  const f = forge();
+  try {
+    const k = await kinds(f);
+    const wt = join(f.root, '.worktrees', 'demo', 'fix-1a2b');
+    const cloned = () => (git(f.root, 'clone', '-q', REMOTE, 'demo'), git(k.repo, 'rev-parse', 'HEAD'));
+    const treed = () => git(k.repo, 'worktree', 'add', '-q', '-b', 'ah/fix-1a2b', wt, f.head);
+    const at = (n: number, then: () => unknown) => { let i = 0; return async () => void (++i === n && then()); };
+    /** What's noted by the n-th time, as a restart would find it. */
+    const noted = async (kind: 'clone' | 'worktree', n: number) => { const all: Made[] = []; k.wipe(); await k[kind](async (m) => void all.push(JSON.parse(JSON.stringify(m)))); return all[n - 1]; };
+
+    // Since: what the move wrote down first is all there is of it, and somebody made the same.
+    const c = await noted('clone', 1);
+    k.wipe();
+    const head = cloned();
+    assert.deepEqual([await unmake(c), git(k.repo, 'rev-parse', 'HEAD')], [[k.repo], head]);
+    // With a worktree in it as the move's was, on a branch of the same name.
+    const whole = await noted('clone', 4);
+    k.wipe();
+    cloned();
+    treed();
+    assert.deepEqual([await unmake(whole), git(wt, 'branch', '--show-current')], [[k.repo, wt], 'ah/fix-1a2b']);
+    const w = await noted('worktree', 1);
+    k.wipe();
+    cloned();
+    treed();
+    assert.deepEqual([await unmake(w), git(wt, 'rev-parse', 'HEAD')], [[wt], f.head]);
+    // Only the branch, with nothing on it: not a name of the move's.
+    git(k.repo, 'worktree', 'remove', wt);
+    assert.deepEqual([await unmake(w), git(k.repo, 'branch', '--list', 'ah/fix-1a2b')], [[], 'ah/fix-1a2b']);
+
+    // While it was made: the clone is whole, and somebody's is there first.
+    k.wipe();
+    await assert.rejects(k.clone(at(2, cloned)), /demo is there already\. .*demo stays: it may hold somebody's work/);
+    assert.deepEqual([git(k.repo, 'rev-parse', 'HEAD'), readdirSync(f.root)], [head, ['demo']]);
+    // The worktree, by hand, and only its branch, just before git was asked for them.
+    k.wipe();
+    await assert.rejects(k.worktree(at(1, treed)), /already exists/);
+    assert.deepEqual([git(wt, 'branch', '--show-current'), git(wt, 'rev-parse', 'HEAD')], ['ah/fix-1a2b', f.head]);
+    k.wipe();
+    await assert.rejects(k.worktree(at(1, () => git(k.repo, 'branch', 'ah/fix-1a2b', f.head))), /already exists/);
+    assert.equal(git(k.repo, 'branch', '--list', 'ah/fix-1a2b'), 'ah/fix-1a2b');
+    // A folder of somebody's where the worktree goes: git refuses, and only the move's branch goes.
+    k.wipe();
+    await assert.rejects(k.worktree(at(1, () => (mkdirSync(wt, { recursive: true }), writeFileSync(join(wt, 'mine.txt'), 'x')))), /already exists/);
+    assert.deepEqual([readdirSync(wt), git(k.repo, 'branch', '--list', 'ah/fix-1a2b')], [['mine.txt'], '']);
+
+    // The move's own thrown away, and made again by hand: a clone, a worktree, a clone where the worktree was.
+    k.wipe();
+    const gone = await k.clone();
+    k.wipe();
+    cloned();
+    assert.deepEqual([await unmake(gone), existsSync(join(k.repo, 'README.md'))], [[k.repo], true]);
+    k.wipe();
+    const tree = await k.worktree();
+    git(k.repo, 'worktree', 'remove', wt);
+    git(k.repo, 'branch', '-D', 'ah/fix-1a2b');
+    treed();
+    assert.deepEqual([await unmake(tree), git(wt, 'branch', '--show-current')], [[wt], 'ah/fix-1a2b']);
+    k.wipe();
+    const under = await k.worktree();
+    rmSync(wt, { recursive: true });
+    git(f.root, 'clone', '-q', REMOTE, wt);
+    assert.deepEqual([await unmake(under), existsSync(join(wt, 'README.md'))], [[wt], true]);
+    // And commits are put in none of them.
+    await assert.rejects(applyCommits(under, join(f.dir, 'none.bundle'), f.head), /isn't the one this move made any more/);
+  } finally {
+    f.close();
+  }
+});
+
+test('an ah that starts again knows what moves had made, takes back the one it’s asked for, and only once', async () => {
+  const f = forge();
+  try {
+    const k = await kinds(f);
+    const stateDir = join(f.dir, 'state');
+    const service = () => new MigrationService({ migration: { findUnique: async () => null, findMany: async () => [] } } as any, { limits: () => ({ maxBytes: 999_999 }), home: () => '/x', roots: () => [f.root], rules: () => [], host: () => 'mac', stateDir } as any);
+    const asked = (id: string) => ({ ...k.m, version: 1, id, session: { uid: 's', harness: 'claude', harnessId: 'c', cwd: '/home/me/code/.worktrees/demo/fix-1a2b', title: '' }, files: [{ name: 'transcript', sha256: 'a'.repeat(64), bytes: 1 }], lineage: [], env: [], transcriptName: 't' });
+    const { cwd, token } = await service().prepare(asked('mg-00000001'));
+    assert.deepEqual([token, existsSync(join(cwd, 'fix.txt'))], ['mg-00000001', true]);
+    const kept = JSON.parse(readFileSync(join(stateDir, 'made', `${token}.json`), 'utf8'));
+    assert.deepEqual([kept.cwd, kept.clone.path], [cwd, k.repo]);
+
+    // Another ah, over the same state: it doesn't touch it by itself.
+    const next = service();
+    await next.sweep();
+    assert.deepEqual([await next.hasMade(token), existsSync(cwd)], [true, true]);
+    await assert.rejects(next.prepare(asked(token)), { code: 'id_in_use' });
+    await next.undo(token);
+    assert.deepEqual([readdirSync(f.root), readdirSync(join(stateDir, 'made'))], [[], []]);
+    // Asked again after an answer that was lost: nothing more to do.
+    assert.deepEqual(await next.unprepare(token), []);
+    await assert.rejects(next.undo(token), { status: 404 });
+
+    // One that couldn't be made leaves no record.
+    await assert.rejects(next.prepare({ ...asked('mg-00000002'), project: { ...k.m.project, remote: 'https://github.example/owner/none.git' } }), { code: 'prepare_failed' });
+    assert.deepEqual([readdirSync(f.root), readdirSync(join(stateDir, 'made'))], [[], []]);
+    // Long ago: nobody asks for it back any more, and it's the person's.
+    const old = await next.prepare(asked('mg-00000003'));
+    const file = join(stateDir, 'made', 'mg-00000003.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), since: Date.now() - 31 * 24 * 60 * 60_000 }));
+    const later = service();
+    await later.sweep();
+    assert.deepEqual([await later.hasMade('mg-00000003'), existsSync(old.cwd), existsSync(file)], [false, true, false]);
   } finally {
     f.close();
   }

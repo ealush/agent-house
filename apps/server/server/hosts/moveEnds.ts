@@ -31,7 +31,7 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     commit: async (id, uid) => ({ cwd: (await s.commit(id, uid)).cwd }),
     verify: async (id) => (await s.verify(id)).resumable,
     arrive,
-    undo: async (id) => void (await s.rollback(id)),
+    undo: (id) => s.undo(id),
     leave: async (uid, harness, harnessId, copy) => {
       await s.dropBundle(uid);
       await s.putAway(harness, harnessId, copy);
@@ -67,7 +67,11 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
       if (r.status !== 200) throw refusal(r);
       return r.body as { cwd: string; token: string };
     },
-    unprepare: async (token) => void (await ask('unprepare', { token })),
+    // An ah from before it says what stays answers without.
+    unprepare: async (token) => {
+      const { left } = await ask<{ left?: unknown }>('unprepare', { token });
+      return Array.isArray(left) ? left.filter((p): p is string => typeof p === 'string' && p.length <= 1024).slice(0, 5) : [];
+    },
     receive: async (m, cwd, accepted) => void (await ask('receive', { manifest: m, cwd, accepted })),
     stage: async (id, f, body) => {
       const ws = await socket({ dir: 'in', id, file: f.name, sha256: f.sha256 });
@@ -108,7 +112,7 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
         }
         return ok(made);
       }
-      case 'unprepare': return ok(await end.unprepare(text(a.token)));
+      case 'unprepare': return ok({ ok: true, left: await end.unprepare(text(a.token)) });
       case 'receive': return ok(await end.receive(a.manifest as Manifest, await folder(a.cwd), acceptedOf(a.accepted)));
       case 'commit': return ok(await end.commit(text(a.id), text(a.uid)));
       case 'verify': return ok({ ok: await end.verify(text(a.id)) });
