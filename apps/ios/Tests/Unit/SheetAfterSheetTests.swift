@@ -9,29 +9,39 @@ private struct NoHost: HTTPTransport {
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
-/// Opened, closed while it's still arriving and asked for again, a sheet or the palette is there: the second
-/// stood on the first, and went with it.
+/// A window signed in to a host that never answers.
 @MainActor
-@Test(arguments: [[120, 200], [120, 200, 120, 200], [60, 60], [300, 60], [900, 120]])
-func whatsAskedForLastIsWhatsUp(gaps: [Int]) async throws {
-    let origin = "https://box.example.ts.net"
-    let database = try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-    let vault = CredentialVault(store: MemorySecretStore())
-    try AccountRepository(database: database).save(Account(origin: origin, hostname: "box", deviceId: "d", label: "phone", enrolledAt: 0, lastUsedAt: 0))
-    try vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4_000_000_000_000, idleHours: 720), origin: origin)
-    let scene = SceneModel(sceneID: "sheets", app: AppModel(services: AppServices(
-        database: database, vault: vault, keys: MemoryDeviceKeyStore(), transport: NoHost(), device: DeviceDescriptor(name: "phone", client: "c"), allowLoopback: true
-    )))
-    scene.useAccount(origin)
-    let root = SceneRootController(scene: scene)
-    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-    window.rootViewController = root
-    window.makeKeyAndVisible()
-    defer { window.isHidden = true }
+private struct Shown {
+    let scene: SceneModel, root: SceneRootController, window: UIWindow
+
+    init() throws {
+        let origin = "https://box.example.ts.net"
+        let database = try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let vault = CredentialVault(store: MemorySecretStore())
+        try AccountRepository(database: database).save(Account(origin: origin, hostname: "box", deviceId: "d", label: "phone", enrolledAt: 0, lastUsedAt: 0))
+        try vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4_000_000_000_000, idleHours: 720), origin: origin)
+        scene = SceneModel(sceneID: "sheets", app: AppModel(services: AppServices(
+            database: database, vault: vault, keys: MemoryDeviceKeyStore(), transport: NoHost(), device: DeviceDescriptor(name: "phone", client: "c"), allowLoopback: true
+        )))
+        scene.useAccount(origin)
+        root = SceneRootController(scene: scene)
+        window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+    }
 
     func wait(_ done: () -> Bool) async throws {
         for _ in 0..<60 where !done() { try await Task.sleep(for: .milliseconds(50)) }
     }
+}
+
+/// Opened, closed while it's still arriving and asked for again, a sheet or the palette is there, once: the second
+/// stood on the first, and neither closed any more.
+@MainActor
+@Test(arguments: [[120, 200], [120, 200, 120, 200], [60, 60], [300, 60], [900, 120]])
+func whatsAskedForLastIsWhatsUp(gaps: [Int]) async throws {
+    let shown = try Shown(), scene = shown.scene, root = shown.root
+    defer { shown.window.isHidden = true }
     for palette in [true, false] {
         let what = "\(palette ? "the palette" : "a sheet"), \(gaps)"
         func ask(_ open: Bool) {
@@ -48,8 +58,27 @@ func whatsAskedForLastIsWhatsUp(gaps: [Int]) async throws {
         #expect(root.presentedViewController?.isBeingDismissed == false, "\(what): on screen")
         #expect(root.presentedViewController?.presentedViewController == nil, "\(what): one only")
         ask(false)
-        try await wait { root.presentedViewController == nil }
+        try await shown.wait { root.presentedViewController == nil }
         #expect(root.presentedViewController == nil, "\(what): closed again")
     }
+}
+
+/// Asked for while the one before closes itself (its Close button), a sheet is there.
+@MainActor
+@Test(arguments: [0, 30, 150, 300, 450])
+func aSheetIsUpAfterOneThatClosedItself(after: Int) async throws {
+    let shown = try Shown(), scene = shown.scene, root = shown.root
+    defer { shown.window.isHidden = true }
+    scene.sheet = .jobs
+    try await shown.wait { root.presentedViewController?.isBeingPresented == false }
+    let first = try #require(root.presentedViewController)
+    try await Task.sleep(for: .milliseconds(600))
+    first.dismiss(animated: true)
+    try await Task.sleep(for: .milliseconds(after))
+    scene.sheet = .usage
+    try await Task.sleep(for: .seconds(2))
+    #expect(scene.sheet == .usage, "after \(after) ms: still wanted")
+    #expect(root.presentedViewController != nil && root.presentedViewController !== first, "after \(after) ms: on screen")
+    #expect(root.presentedViewController?.presentedViewController == nil, "after \(after) ms: one only")
 }
 #endif

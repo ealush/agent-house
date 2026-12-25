@@ -80,7 +80,7 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     private var overlay: UIHostingController<Themed<OverlayLayer>>?
     private var shownModal: Modal?
     private weak var modalController: UIViewController?
-    /// The modal on its way out: nothing can be presented until it's gone.
+    /// The modal on its way out, until UIKit says it's gone: nothing is presented before.
     private weak var closingModal: UIViewController?
     private var whichKeyTask: Task<Void, Never>?
     private var advertised: Handoff?
@@ -363,7 +363,7 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         if wanted != nil { scene.modalWillPresent() }
         // One is still going: what's wanted once it's gone comes up then. Closed before it had arrived,
         // it got the next one put on top of it, and neither went away any more.
-        if let closingModal, closingModal.presentingViewController != nil { return }
+        if closingModal != nil { return }
         if let current = modalController, current.presentingViewController != nil {
             modalController = nil
             closingModal = current
@@ -385,6 +385,8 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             placeToasts()
             return
         }
+        // Once only.
+        if modalController?.presentingViewController != nil { return }
         let controller = makeModal(wanted)
         // An alert reports from its buttons (it can't be swiped away), and its presentation
         // controller is its own.
