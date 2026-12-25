@@ -211,10 +211,12 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             {line && <span className="queue-line">{line}</span>}
             {!slot && <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />}
           </button>
-          {next && (
+          {next ? (
             <button type="button" className="queue-now" title={shortcutTitle('Stop the current turn and send the next one now', 'send-now')} onClick={() => void steer(next)}>
               <Icon name="send" size={12} /> Send now
             </button>
+          ) : !items.length && pendingRows.length > 0 && (
+            <span className="queue-now queue-room" aria-hidden="true"><Icon name="send" size={12} /> Send now</span>
           )}
         </li>
       )}
@@ -371,7 +373,15 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
         <li key={o.id} className="queue-row pending">
           <span className="queue-grip-slot" />
           <span className="queue-text" dir="auto" title={o.text}>{uploadSummary(o.text)}</span>
-          <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
+          {/* In the room its buttons will take: the tray grows once, not again as the host answers. */}
+          <span className="queue-acts coming">
+            <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
+            <span className="queue-acts queue-room" aria-hidden="true">
+              <span className="queue-steer"><Icon name="reply" size={14} /> Steer</span>
+              <span className="icon-btn small"><Icon name="edit" size={15} /></span>
+              <span className="icon-btn small"><Icon name="trash" size={15} /></span>
+            </span>
+          </span>
         </li>
       ))}
       </>}

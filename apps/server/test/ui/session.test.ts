@@ -1524,6 +1524,49 @@ test('phone: a queued message has the width for two lines of its words, its butt
   await ctx.close();
 });
 
+test('a message you queue moves the conversation once: its row comes in the height it keeps, on a phone, beside an iPad’s panel and on a desktop', { skip, timeout: 90_000 }, async () => {
+  for (const [name, options] of [['phone', phone], ['ipad', ipad], ['desktop', desktop]] as const) {
+    const uid = await session(`Once ${name}`);
+    await say(uid, 'SLOW 60000');
+    await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+    const { ctx, page, errors } = await open(options, uid);
+    if (name === 'ipad') {
+      await page.getByRole('button', { name: 'Toggle panel' }).tap();
+      await page.locator('.side-panel').waitFor();
+    }
+    // The host answers late enough that what it says first is seen.
+    await page.route('**/send', async (route) => {
+      await new Promise((done) => setTimeout(done, 400));
+      await route.continue();
+    });
+    const queued = ['First: run the tests of the invoices package', 'And tell me in two or three sentences which of the retries still go out twice, and why the lock does not hold them', 'ok'];
+    for (const [i, text] of queued.entries()) {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
+      await page.evaluate(() => {
+        const seen: Array<[pending: boolean, high: number]> = [];
+        (window as unknown as { seen: typeof seen }).seen = seen;
+        const look = () => {
+          const tray = document.querySelector('.queue-tray');
+          if (tray) seen.push([!!tray.querySelector('.pending'), Math.round(tray.getBoundingClientRect().height)]);
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await page.getByRole('button', { name: 'Queue', exact: true }).click();
+      await page.locator('.queue-row.pending').getByText('Queuing…').waitFor();
+      if (shots && i === 0) await page.screenshot({ path: join(shots, `${name}-queuing.png`) });
+      await page.locator('.queue-row:not(.pending)').nth(i).waitFor();
+      await page.waitForTimeout(300);
+      const seen = await page.evaluate(() => (window as unknown as { seen: Array<[boolean, number]> }).seen);
+      const [coming, there] = [true, false].map((pending) => [...new Set(seen.slice(seen.findIndex(([p]) => p)).filter(([p]) => p === pending).map(([, high]) => high))]);
+      assert.deepEqual(there, coming, `${name}, message ${i + 1}: as high once it's in as while it went`);
+      assert.equal(coming.length, 1, `${name}, message ${i + 1}: one height: ${coming}`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('the queue is a card over the message box, its messages on one edge: a phone, an iPad and a computer, light and dark', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Queue card');
   await say(uid, 'SLOW 60000');
