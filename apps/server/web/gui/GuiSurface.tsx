@@ -18,7 +18,7 @@ import { adopt, arrived, asSaid, flights, isDelivering, removeOutgoing, uploadWo
 import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
 import { ahLabel, fromPeek, fromWhat } from '../messageFrom.ts';
-import { useFeed } from './useFeed.ts';
+import { useFeed, type Older } from './useFeed.ts';
 import { useTurn, type Turn } from '../turn.ts';
 import { projector, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
@@ -67,6 +67,17 @@ const time = (at: number) => (at ? clock(at) : '');
  *  its top it sat; none at the end. Kept on this device (the app keeps it across a relaunch): a reload, a
  *  closed tab and a PWA opened again included. */
 type Place = { seq: number; at: number };
+/** The line you're reading, by what it can be found by again: its message, and in the order they're tried, the parts of
+ *  it and the messages after it. A page of earlier messages may begin in the middle of an agent's turn, which is one
+ *  message with what was here then, under another number. `end`: how far the feed's end was. */
+type Anchor = Place & { near: { part: string; at: number }[]; end: number };
+/** Closer to the top than this, earlier messages are read. */
+const OLDER_NEAR = 200;
+/** A wheel that rested this long starts another gesture. */
+const GESTURE_MS = 300;
+/** A jump gives up on a message further back after this many failures. */
+const JUMP_FAILURES = 5;
+const OLDER_SAYS: Record<Older, string> = { idle: 'Load earlier', loading: 'Loading…', failed: "Couldn't load earlier messages. Try again" };
 const PLACES = 'ah.places';
 const places: Map<string, Place> = (() => {
   try {
@@ -211,7 +222,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
       </div>
     );
   }
-  const ended = tookMs !== undefined && endedAt !== undefined;
+  const ended = endedAt !== undefined;
   const groups = grouped(block.items);
   return (
     <div className={`msg agent${groups[0] && 'steps' in groups[0] ? ' steps-first' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
@@ -224,8 +235,8 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
         ))}
         {/* Under the last of a turn that ended: when, with the message's actions on the same line (a message
             without that line shows them in the gap under it). How long it took is in the message's menu. */}
-        <div className={`msg-foot${ended ? ' turn-footer' : ''}`} role={ended ? 'group' : undefined} aria-label={ended ? `The agent took ${took(tookMs)}, finished at ${time(endedAt)}` : undefined}>
-          {ended && <span className="turn-at" aria-hidden title={`Took ${took(tookMs)}`}>{time(endedAt)}</span>}
+        <div className={`msg-foot${ended ? ' turn-footer' : ''}`} role={ended ? 'group' : undefined} aria-label={ended ? tookMs === undefined ? `The agent finished at ${time(endedAt)}` : `The agent took ${took(tookMs)}, finished at ${time(endedAt)}` : undefined}>
+          {ended && <span className="turn-at" aria-hidden title={tookMs === undefined ? undefined : `Took ${took(tookMs)}`}>{time(endedAt)}</span>}
           <span className="msg-actions">
             <MsgCopy text={blockText(block)} bare />
             {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
@@ -441,7 +452,7 @@ function Blank({ recent, onResume, onStart }: { recent: HistoryItem[]; onResume:
 }
 
 const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({ w, client, hidden, onAnswer, onReply, onUseTerminal, refresh, recent, onResume, snippetRun, onOpenSubagent, hostSessions, onOpenSession }, ref) {
-  const { state, loadOlder, loadingOlder } = useFeed(client, w.uid);
+  const { state, loadOlder, older, olderFrom } = useFeed(client, w.uid);
   const turn = useTurn(w, w.uid);
   // What was already there when the conversation opened draws still; what arrives after rises in.
   const freshAfter = useRef<number | null>(null);
@@ -592,18 +603,21 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const over = useRef<string | undefined>(undefined);
   const turnEnds = useMemo(() => {
     const at = new Map(state.entries.map((e) => [e.seq, e.at]));
-    const out = new Map<Block, { tookMs: number; endedAt: number }>();
-    let asked = 0;
+    const out = new Map<Block, { tookMs?: number; endedAt: number }>();
+    let asked: number | undefined;
     blocks.forEach((b, i) => {
       if (b.kind === 'user' || b.kind === 'from') asked = b.at;
-      if (b.kind !== 'agent' || !asked) return;
+      if (b.kind !== 'agent' || asked === 0) return;
       const next = blocks[i + 1];
       const last = b.items.at(-1);
       if (!next && turn.kind === 'idle') over.current = last?.key;
       const ended = next ? next.kind === 'user' || next.kind === 'from' : turn.kind === 'idle' || (outgoing.length > 0 && !!last && over.current === last.key);
       if (!ended) return;
       const endedAt = (last && at.get(parseInt(last.key, 10))) || b.at;
-      if (endedAt > asked) out.set(b, { tookMs: endedAt - asked, endedAt });
+      // Its beginning is further back than what's read: when it ended is known, and its line has its room from the start.
+      if (asked === undefined) {
+        if (endedAt) out.set(b, { endedAt });
+      } else if (endedAt > asked) out.set(b, { tookMs: endedAt - asked, endedAt });
     });
     return out;
   }, [blocks, state.entries, turn.kind, outgoing.length > 0]);
@@ -651,22 +665,37 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const stick = useRef(!restore);
   // The message you're reading and how far below the room's top it is: held there while what's
   // above it grows (SES-08). Read whenever the feed scrolls.
-  const anchor = useRef<Place | null>(null);
+  const anchor = useRef<Anchor | null>(null);
   const readAnchor = () => {
     const el = scroller.current;
     if (!el) return;
     const top = room(el).top;
-    const msg = [...el.querySelectorAll<HTMLElement>(MESSAGES)].find((m) => m.getBoundingClientRect().bottom > top + 1);
-    anchor.current = msg ? { seq: Number(msg.dataset.seq), at: msg.getBoundingClientRect().top - top } : null;
+    const msgs = [...el.querySelectorAll<HTMLElement>(MESSAGES)];
+    const i = msgs.findIndex((m) => m.getBoundingClientRect().bottom > top + 1);
+    if (i < 0) return void (anchor.current = null);
+    const at = (e: HTMLElement) => e.getBoundingClientRect().top - top;
+    const parts = [...msgs[i].querySelectorAll<HTMLElement>('.turn > [data-seq]')].filter((e) => e.getBoundingClientRect().bottom > top + 1);
+    anchor.current = {
+      seq: Number(msgs[i].dataset.seq),
+      at: at(msgs[i]),
+      near: [...parts.slice(0, 3).map((e) => ({ part: `.msg .turn > [data-seq="${e.dataset.seq}"]`, at: at(e) })), ...msgs.slice(i + 1, i + 3).map((e) => ({ part: `.msg[data-seq="${e.dataset.seq}"]`, at: at(e) }))],
+      end: el.scrollHeight - el.scrollTop,
+    };
   };
   const holdAnchor = () => {
     const el = scroller.current;
     const a = anchor.current;
     if (!el || !a || stick.current || jumping()) return;
-    const msg = el.querySelector<HTMLElement>(`.gui-feed > .msg[data-seq="${a.seq}"]`);
-    if (!msg) return;
-    const moved = msg.getBoundingClientRect().top - room(el).top - a.at;
+    const top = room(el).top;
+    let moved = el.scrollHeight - el.scrollTop - a.end;
+    for (const { part, at } of [{ part: `.msg[data-seq="${a.seq}"]`, at: a.at }, ...a.near]) {
+      const found = el.querySelector<HTMLElement>(`.gui-feed > ${part}`);
+      if (!found) continue;
+      moved = found.getBoundingClientRect().top - top - at;
+      break;
+    }
     if (Math.abs(moved) >= 1) el.scrollTop += moved;
+    a.end = el.scrollHeight - el.scrollTop;
   };
   // When you last scrolled it yourself: only that takes the feed off its end (SES-08).
   const intent = useRef(-Infinity);
@@ -886,6 +915,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // entries in until it is loaded, then scroll to it and light it, once.
   const jumpSeq = useRef<number | null>(restore?.seq ?? null);
   const jumpTries = useRef(0);
+  const jumpFailures = useRef(0);
   // The rail's jumps put your message 12 px under the bar and light it lightly; search results and
   // links to a message light it deeper, in the middle; coming back to a session puts you where you were.
   const jumpKind = useRef<'rail' | 'search' | 'restore'>(restore ? 'restore' : 'search');
@@ -899,7 +929,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const accept = (jump: { host?: string; uid?: string; seq?: number }) => {
       if (jump.host !== w.host || jump.uid !== w.uid || typeof jump.seq !== 'number') return;
       sessionStorage.removeItem('ah.seqJump');
-      jumpSeq.current = jump.seq; jumpTries.current = 0; jumpKind.current = 'search'; stick.current = false;
+      jumpSeq.current = jump.seq; jumpTries.current = jumpFailures.current = 0; jumpKind.current = 'search'; stick.current = false;
       setJumpVersion((n) => n + 1);
     };
     try {
@@ -936,13 +966,22 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       return;
     }
     // Not loaded yet: the snapshot holds only the newest page, so page older.
-    if (!loadingOlder && state.hasOlder && target < (state.entries[0]?.seq ?? Infinity) && jumpTries.current < 60) {
-      jumpTries.current++;
-      void loadOlder();
+    if (state.hasOlder && target < (state.entries[0]?.seq ?? Infinity)) {
+      if (older === 'idle' && jumpTries.current < 60) {
+        if (state.status !== 'live') return;
+        jumpTries.current++;
+        void loadOlder('jump');
+      } else if (older === 'failed' && state.status === 'live' && jumpFailures.current < JUMP_FAILURES) {
+        const t = setTimeout(() => {
+          jumpFailures.current++;
+          void loadOlder('jump');
+        }, Math.max(0, olderFrom - performance.now()) + 20);
+        return () => clearTimeout(t);
+      }
     } else if (!state.hasOlder && state.entries.length) {
       jumpSeq.current = null; // older than anything retained; give up quietly
     }
-  }, [state.entries, state.hasOlder, state.status, loadOlder, loadingOlder, jumpVersion, allShown]);
+  }, [state.entries, state.hasOlder, state.status, loadOlder, older, olderFrom, jumpVersion, allShown]);
 
   // Follow new output while you're at the bottom; keep your place when you scrolled up,
   // and when older blocks are prepended (a page from the server, or the backlog drawn in).
@@ -1000,9 +1039,30 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     setAway(!atBottom);
     measureAsk();
     readAnchor();
-    keepPlace(placeKey, stick.current || !anchor.current ? null : anchor.current);
-    if (el.scrollTop < 200 && allShown && state.hasOlder && !loadingOlder) loadOlder();
+    keepPlace(placeKey, stick.current || !anchor.current ? null : { seq: anchor.current.seq, at: anchor.current.at });
+    if (gesture.current !== failedIn.current) olderAtTop('scroll');
   };
+  // Earlier messages come by themselves as you near the top. One that failed isn't asked for again by the same
+  // gesture (a finger's drag with its momentum, a run of the wheel), and the feed keeps a pause besides.
+  const gesture = useRef(0);
+  const failedIn = useRef(-1);
+  function olderAtTop(by: 'scroll' | 'back') {
+    const el = scroller.current;
+    if (el && el.scrollTop < OLDER_NEAR && allShown && state.hasOlder && !stick.current) void loadOlder(by);
+  }
+  useEffect(() => {
+    if (older === 'failed') failedIn.current = gesture.current;
+  }, [older, olderFrom]);
+  // Still at the top once a page is in (it may have had nothing to show).
+  const oldest = state.entries[0]?.seq;
+  useEffect(() => olderAtTop('scroll'), [oldest]);
+  // Back after a while without a connection, and you're still there: asked for once, without another gesture.
+  const wasLive = useRef(false);
+  useEffect(() => {
+    const live = state.status === 'live';
+    if (live && !wasLive.current) olderAtTop('back');
+    wasLive.current = live;
+  }, [state.status]);
 
   const waiting = w.status === 'waiting' && w.ask;
   const askHeld = useRef(false);
@@ -1081,7 +1141,16 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const el = scroller.current;
     if (!el) return;
     const mark = () => (intent.current = performance.now());
+    let wheeled = -Infinity;
+    const turned = () => {
+      if (performance.now() - wheeled > GESTURE_MS) gesture.current++;
+      wheeled = performance.now();
+    };
+    const pressed = (e: Event) => {
+      if (!(e as KeyboardEvent).repeat) gesture.current++;
+    };
     const down = () => {
+      gesture.current++;
       stopGlide();
       touching.current = true;
       mark();
@@ -1093,12 +1162,16 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const opts = { passive: true };
     for (const type of ['wheel', 'keydown'] as const) el.addEventListener(type, stopGlide, opts);
     for (const type of ['wheel', 'keydown', 'pointerdown', 'touchmove'] as const) el.addEventListener(type, mark, opts);
+    el.addEventListener('wheel', turned, opts);
+    for (const type of ['keydown', 'pointerdown'] as const) el.addEventListener(type, pressed, opts);
     el.addEventListener('touchstart', down, opts);
     el.addEventListener('touchend', up, opts);
     el.addEventListener('touchcancel', up, opts);
     return () => {
       for (const type of ['wheel', 'keydown'] as const) el.removeEventListener(type, stopGlide);
       for (const type of ['wheel', 'keydown', 'pointerdown', 'touchmove'] as const) el.removeEventListener(type, mark);
+      el.removeEventListener('wheel', turned);
+      for (const type of ['keydown', 'pointerdown'] as const) el.removeEventListener(type, pressed);
       el.removeEventListener('touchstart', down);
       el.removeEventListener('touchend', up);
       el.removeEventListener('touchcancel', up);
@@ -1134,7 +1207,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const snap = mine ? snapFor.get(b) : undefined;
     // When it was said, and how long its turn took: not on the page, where a time is enough.
     const ended = turnEnds.get(b);
-    const when = 'at' in b && b.at ? `${mine ? 'Sent' : 'Said'} at ${time(b.at)}${ended ? ` · took ${took(ended.tookMs)}` : ''}` : null;
+    const when = 'at' in b && b.at ? `${mine ? 'Sent' : 'Said'} at ${time(b.at)}${ended?.tookMs !== undefined ? ` · took ${took(ended.tookMs)}` : ''}` : null;
     const items: MenuEntry[] = when ? [{ section: when, id: 'when', items: [] }] : [];
     if (text) items.push({ id: 'copy', label: 'Copy', icon: <Icon name="copy" size={15} />, onAction: () => void copyText(text).then((ok) => toast(ok ? 'Copied' : "Couldn't copy")) });
     if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="reply" size={15} />, onAction: () => quote(text) });
@@ -1192,8 +1265,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             }}
           >
             {state.hasOlder && allShown && (
-              <button className="btn ghost small gui-older" onClick={loadOlder} disabled={loadingOlder}>
-                {loadingOlder ? 'Loading…' : 'Load earlier'}
+              <button type="button" className="btn ghost small gui-older" onClick={() => void loadOlder('press')} aria-disabled={older === 'loading' || undefined}>
+                {/* As high whatever it says: each of its lines has its room. */}
+                {(Object.keys(OLDER_SAYS) as Older[]).map((k) => <span key={k} aria-hidden={k !== older || undefined}>{OLDER_SAYS[k]}</span>)}
               </button>
             )}
 

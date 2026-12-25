@@ -134,6 +134,17 @@
 
 .gui .gui-older {
   align-self: center;
+  display: grid;
+  height: auto;
+  white-space: normal;
+}
+
+.gui .gui-older > span {
+  grid-area: 1 / 1;
+}
+
+.gui .gui-older > [aria-hidden] {
+  visibility: hidden;
 }
 
 .gui .gui-empty {

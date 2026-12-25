@@ -22,6 +22,18 @@ import { CACHE_PAGE, dropCached, loadCached, saveCached } from './feedCache.ts';
 const LINGER_MS = 2000;
 const KEEP = 16;
 
+/** Earlier messages: not asked for, a request out, or the last one failed. */
+export type Older = 'idle' | 'loading' | 'failed';
+/** Who asks for them: you, by coming to the top or by the button; a jump to a message further back; the connection, back while you wait at the top. */
+export type OlderBy = 'scroll' | 'press' | 'jump' | 'back';
+/** After a failure the page doesn't ask by itself for this long, twice as long after each one more. */
+const OLDER_PAUSE_MS = 2000;
+const OLDER_PAUSE_MOST_MS = 60_000;
+/** An answer this late isn't coming: a connection can die without a word. */
+const OLDER_GIVE_UP_MS = 60_000;
+/** Pure: how long the page waits after its `failures`th in a row. */
+export const olderPause = (failures: number) => Math.min(OLDER_PAUSE_MOST_MS, OLDER_PAUSE_MS * 2 ** (failures - 1));
+
 type Feed = {
   url: string;
   /** The cache's key: the stream without its query, which names this page
@@ -30,9 +42,14 @@ type Feed = {
   client: HostApi;
   ref: string;
   state: FeedState;
-  loadingOlder: boolean;
+  older: Older;
+  /** The request for earlier messages that's out: at most one. */
+  asking: AbortController | null;
+  olderFailures: number;
+  /** The page asks by itself no sooner than this (performance.now). */
+  olderFrom: number;
   /** What useSyncExternalStore reads: replaced on every change. */
-  view: { state: FeedState; loadingOlder: boolean };
+  view: { state: FeedState; older: Older; olderFrom: number };
   listeners: Set<() => void>;
   users: number;
   es: EventSource | null;
@@ -48,11 +65,18 @@ type Feed = {
 const feeds = new Map<string, Feed>();
 
 function changed(f: Feed) {
-  f.view = { state: f.state, loadingOlder: f.loadingOlder };
+  f.view = { state: f.state, older: f.older, olderFrom: f.olderFrom };
   for (const fn of f.listeners) fn();
 }
 
 function dispatch(f: Feed, a: Action) {
+  // The connection is back: what was asked over the old one isn't coming, and what failed may be asked again.
+  if (a.type === 'snapshot' && f.state.status !== 'live') {
+    f.asking?.abort();
+    f.asking = null;
+    f.older = 'idle';
+    f.olderFrom = 0;
+  }
   const next = reduce(f.state, a);
   if (next === f.state) return;
   f.state = next;
@@ -101,9 +125,9 @@ function close(f: Feed) {
 }
 
 function create(client: HostApi, ref: string): Feed {
-  const view = { state: initialFeed, loadingOlder: false };
+  const view = { state: initialFeed, older: 'idle' as const, olderFrom: 0 };
   const url = client.feedUrl(ref);
-  const f: Feed = { url, cacheKey: url.split('?')[0], client, ref, state: initialFeed, loadingOlder: false, view, listeners: new Set(), users: 0, es: null, retry: null, linger: null, closed: false, cached: Promise.resolve() };
+  const f: Feed = { url, cacheKey: url.split('?')[0], client, ref, state: initialFeed, older: 'idle', asking: null, olderFailures: 0, olderFrom: 0, view, listeners: new Set(), users: 0, es: null, retry: null, linger: null, closed: false, cached: Promise.resolve() };
   feeds.set(f.url, f);
   f.cached = loadCached(f.cacheKey)
     .then((cached) => cached && dispatch(f, { type: 'cached', ...cached }))
@@ -161,23 +185,39 @@ export function useFeed(client: HostApi, ref: string) {
     },
     [feed],
   );
-  const { state, loadingOlder } = useSyncExternalStore(subscribe, () => feed.view);
+  const { state, older, olderFrom } = useSyncExternalStore(subscribe, () => feed.view);
 
-  const loadOlder = useCallback(async () => {
+  /** One request at a time. By itself the page asks only while connected, and after a failure not before its pause is over. */
+  const loadOlder = useCallback(async (by: OlderBy) => {
     const f = feed;
-    const oldest = f.state.entries[0]?.seq ?? Infinity;
-    if (f.loadingOlder || !Number.isFinite(oldest)) return;
-    f.loadingOlder = true;
+    const oldest = f.state.entries[0]?.seq;
+    if (f.asking || oldest === undefined || !f.state.hasOlder) return;
+    if (by !== 'press' && f.state.status !== 'live') return;
+    if ((by === 'scroll' || by === 'jump') && performance.now() < f.olderFrom) return;
+    const asking = (f.asking = new AbortController());
+    const { epoch } = f.state;
+    f.older = 'loading';
     changed(f);
+    const late = setTimeout(() => asking.abort(), OLDER_GIVE_UP_MS);
     try {
-      dispatch(f, { type: 'older', ...(await f.client.feedPage(f.ref, oldest)) });
+      const page = await f.client.feedPage(f.ref, oldest, undefined, asking.signal);
+      if (f.asking !== asking) return;
+      f.asking = null;
+      f.older = 'idle';
+      f.olderFailures = f.olderFrom = 0;
+      // Only in front of what it was asked for: a conversation begun again meanwhile has another start.
+      if (f.state.epoch === epoch && f.state.entries[0]?.seq === oldest) dispatch(f, { type: 'older', ...page });
+      if (f.view.older !== 'idle') changed(f);
     } catch {
-      // Older history went away (transcript rotated): the next snapshot says so.
-    } finally {
-      f.loadingOlder = false;
+      if (f.asking !== asking) return;
+      f.asking = null;
+      f.older = 'failed';
+      f.olderFrom = performance.now() + olderPause(++f.olderFailures);
       changed(f);
+    } finally {
+      clearTimeout(late);
     }
   }, [feed]);
 
-  return { state, loadOlder, loadingOlder };
+  return { state, loadOlder, older, olderFrom };
 }
