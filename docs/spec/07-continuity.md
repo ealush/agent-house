@@ -35,6 +35,26 @@ app's lists show it under the title as "Draft: …" once you've stepped out of t
 conversation (not on the iPad sidebar's row for the session on screen), after what a
 waiting session asks and before the last thing said.
 
+What you write is never lost with its page (web; the app keeps the same rules once its own change lands):
+
+- Every change to a message box is on the device in the step that made it, before the network; a
+  message is there, with its id, before its box empties. They go only when the host has them, or you
+  empty or dismiss them, sign out, or remove their machine; untouched for 30 days, they're dropped.
+- A page that comes back finds them: the box as it was, and the draft on the host once it can be
+  reached, its session open or not.
+- Both sides have words: the newer is in the box, but never swapped under your hands: with the caret in
+  it, what you're writing stays. The other is one line over the box, with where and when it was written,
+  **Use** (they swap) and a cross. Nothing is said where one has all of the other.
+- A message the page never saw answered is looked for in the queue and the conversation. There, it's
+  gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known) with Send,
+  Edit and a cross; Send keeps its id, so the host never types it twice. It never goes by itself: the agent
+  may be asking something by now. On the page that sent it, a lost answer is asked for again under its id for
+  a few seconds, unless the session asks something meanwhile.
+- A file still uploading can't be kept: the words come back, and it says which file to attach again.
+- Each tab keeps its own. A closed one leaves them to the next that looks; an open one's are never taken.
+- With the browser's storage full or refused, they're in the page's memory only, and that's said once.
+- Locking ah hands them to the host first; what it couldn't take is only deleted once you say so.
+
 ## CON-5 · Presence — shipped
 
 A session knows which devices are viewing it (per page, however many

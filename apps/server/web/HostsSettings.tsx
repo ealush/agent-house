@@ -13,6 +13,7 @@ import { copyText } from './selection.ts';
 import { SheetBar } from './sheet.tsx';
 import { Loading, RoomWait, useRoom } from './states.tsx';
 import { useBriefly } from './useBriefly.ts';
+import { clearWords } from './words.ts';
 
 /** What GET /api/hosts leaves out for the ah itself, which never introduced itself to anyone. */
 type Here = { version: string | null; roots: string[] };
@@ -175,7 +176,7 @@ function HostRow({ h, here, state, kept, onKept, onChanged }: { h: HouseHost; he
       confirm: 'Remove',
       danger: true,
     });
-    if (ok) await act(async () => void (await api.removeHost(h.id), await onChanged()));
+    if (ok) await act(async () => void (await api.removeHost(h.id), clearWords((w) => w.on === h.id), await onChanged()));
   }
   // That machine's own CLIs: what one says its version, models and modes are, it says here by itself.
   const checks = h.online && (h.features.hostPresets ?? 0) >= CHECK_THERE && (state.features?.hostPresets ?? 0) >= CHECK_THERE;

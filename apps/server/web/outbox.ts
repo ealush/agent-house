@@ -3,7 +3,8 @@
 // bubble (or the queue tray as a queued row) until the transcript or the queue
 // list has the real thing. A send that fails takes it back out.
 import { useSyncExternalStore } from 'react';
-import { ApiError, type HostApi, type SendResult } from './api.ts';
+import { ApiError, hostApi, type HostApi, type SendResult } from './api.ts';
+import { dropWords, keepOther, keepWords, sendsOf, wordsOf, type Words } from './words.ts';
 
 export type Outgoing = {
   id: string;
@@ -22,7 +23,11 @@ export type Outgoing = {
   upload?: number;
   /** How many files it waits on. */
   uploads?: number;
+  /** Its host's address, when it's kept on this device until the host has it (`Kept`). */
+  base?: string;
 };
+/** What's kept with a message on this device: its host, whether that one knows it by its id, the machine, the files not uploaded yet. */
+export type Kept = { base: string; named: boolean; on?: string; lost?: string[]; /** The words without those files. */ text?: string };
 
 const EMPTY: Outgoing[] = [];
 let items: Outgoing[] = [];
@@ -39,29 +44,92 @@ function set(next: Outgoing[]) {
  * A bubble for a message being sent. Its id is the message's name to the host too (the send's
  * idempotency id, server/api/input.ts): a fresh one, or `id` to send the same message again.
  */
-export function addOutgoing(uid: string, text: string, state: Outgoing['state'], id = `out-${Date.now()}-${++n}-${Math.random().toString(36).slice(2, 6)}`): string {
-  set([...items, { id, uid, text, at: Date.now(), state }]);
+export function addOutgoing(uid: string, text: string, state: Outgoing['state'], id = sendId(), kept?: Kept): string {
+  const at = Date.now();
+  // On this device before its box is emptied (words.ts), until the host has it.
+  if (kept) keepWords({ kind: 'send', base: kept.base, uid, id, text: kept.text ?? text, at, named: kept.named, ...(kept.on ? { on: kept.on } : {}), ...(kept.lost?.length ? { lost: kept.lost } : {}) });
+  set([...items, { id, uid, text, at, state, ...(kept ? { base: kept.base } : {}) }]);
   return id;
 }
+export const sendId = () => `out-${Date.now()}-${++n}-${Math.random().toString(36).slice(2, 6)}`;
 
 /** Every session's, as they stand. */
 export const allOutgoing = (): readonly Outgoing[] => items;
 
 export function updateOutgoing(id: string, patch: Partial<Pick<Outgoing, 'state' | 'confirmedAt' | 'queueId' | 'text' | 'upload' | 'uploads'>>) {
-  if (!items.some((o) => o.id === id)) return;
+  const o = items.find((o) => o.id === id);
+  if (!o) return;
+  const kept = o.base !== undefined && wordsOf('send', o.base, o.uid, id);
+  if (kept) {
+    if (patch.confirmedAt) dropWords('send', kept.base, kept.uid, id);
+    // Its files are on the host: it's whole, and goes now.
+    else if (patch.text !== undefined) keepWords({ ...kept, text: patch.text, at: Date.now(), lost: undefined });
+  }
   set(items.map((o) => (o.id === id ? { ...o, ...patch } : o)));
 }
-
-/**
- * Messages that couldn't go, for a session's box to take back (New session's first, sent once the
- * session was open): taken as the box opens, or at once by one already open (`ah:unsent`, Composer).
- */
-export const unsent = new Map<string, string>();
 
 export function removeOutgoing(ids: string[]) {
   if (!ids.length) return;
   const drop = new Set(ids);
+  for (const o of items) if (drop.has(o.id) && o.base !== undefined && !wordsOf('send', o.base, o.uid, o.id)?.failed) dropWords('send', o.base, o.uid, o.id);
   set(items.filter((o) => !drop.has(o.id)));
+}
+
+/** The toast that said a message couldn't go, put away with it. */
+const notices = new Map<string, number>();
+/** A message that couldn't go: kept on this device, with its id, until it's sent again or let go. */
+export function failSend(base: string, uid: string, m: { id: string; text: string; named: boolean; maybe?: boolean; on?: string; notice?: number }) {
+  const { notice, ...kept } = m;
+  if (notice !== undefined) notices.set(m.id, notice);
+  keepWords({ kind: 'send', base, uid, ...kept, failed: true });
+}
+export const failedSends = (base: string, uid: string) => sendsOf(base, uid).filter((w) => w.failed);
+/** Let go, or on its way again: returns the toast to put away. */
+export function dropFailed(w: Words): number | undefined {
+  const notice = notices.get(w.id);
+  notices.delete(w.id);
+  dropWords('send', w.base, w.uid, w.id);
+  return notice;
+}
+/** Failed messages whose words are for their box, if it's empty. */
+export const forBox = new Set<string>();
+
+/**
+ * A message a closed window left (words.ts). One whose files weren't all uploaded never went: it's a draft
+ * again. One that failed there still has. One that was on its way is looked for: where it landed it's gone;
+ * else it stands as not sent, for you to send again under its id. Never by itself: the agent may be asking
+ * something by now, and would take it for the answer. `aside`: its session isn't open, so it's said (App).
+ */
+export function takeBack(w: Words, asDraft: (draft: Words) => void, aside: boolean): void {
+  if (w.lost?.length) {
+    dropWords('send', w.base, w.uid, w.id);
+    const { id: _, named: __, kind: ___, ...draft } = w;
+    if (wordsOf('draft', w.base, w.uid)?.text.trim()) keepOther({ ...draft, kind: 'draft' });
+    else asDraft(keepWords({ ...draft, kind: 'draft' }));
+    return;
+  }
+  if (w.failed) return;
+  void (async () => {
+    const client = hostApi(w.base);
+    set([...items.filter((o) => o.id !== w.id), { id: w.id, uid: w.uid, text: w.text, at: w.at, state: 'sending', base: w.base, adopted: true }]);
+    // Until the host can be asked, it isn't known.
+    for (let wait = 1000; ; wait = Math.min(30_000, wait * 2)) {
+      try {
+        await client.queue(w.uid);
+        break;
+      } catch (e) {
+        if (e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429) break;
+        await sleep(wait);
+      }
+    }
+    const there = await landed(client, w.uid, w);
+    if (!wordsOf('send', w.base, w.uid, w.id)) return; // found meanwhile, or let go
+    if (there) return updateOutgoing(w.id, { state: there, confirmedAt: Date.now() });
+    forBox.add(w.id);
+    failSend(w.base, w.uid, { id: w.id, text: w.text, named: !!w.named, maybe: !w.named, on: w.on });
+    removeOutgoing([w.id]);
+    if (aside) window.dispatchEvent(new CustomEvent('ah:not-sent', { detail: { uid: w.uid } }));
+  })();
 }
 
 // One stable array per session between changes, as useSyncExternalStore needs.
@@ -160,11 +228,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * A send that got no answer (the connection dropped after the host may have typed it in), asked
  * again under its id, on a host that takes one (`sendId`): it answers for the first if it took it,
  * never typing it twice, or takes it now. Tried a few times; null while the host can't be reached.
- * A refusal is thrown, as the send's own would be.
+ * A refusal is thrown, as the send's own would be. Not once `still` says no: the session has asked
+ * something since, and would take the message for its answer.
  */
-export async function sendAgain(client: HostApi, uid: string, text: string, id: string, tries = 3, apart = 2000): Promise<SendResult | null> {
+export async function sendAgain(client: HostApi, uid: string, text: string, id: string, tries = 3, apart = 2000, still: () => boolean = () => true): Promise<SendResult | null> {
   for (let i = 0; i < tries; i++) {
     if (i) await sleep(apart);
+    if (!still()) return null;
     try {
       return await client.send(uid, text, true, id);
     } catch (e) {
