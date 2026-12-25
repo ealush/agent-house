@@ -251,6 +251,18 @@ for (const width of [320, 390]) {
   });
 }
 
+test("iPad: a long job's name has two lines, a short one its one", { skip, timeout: 60_000 }, async () => {
+  const long = 'Fix the invoice renderer timing out for customers with more than a thousand lines, and measure what that saves';
+  for (const name of [long, 'Tea']) await http(ah, 'POST', '/api/jobs', { body: { name, action: { kind: 'decide', title: 'Go?' }, trigger: { kind: 'cron', expr: '0 9 * * 1-5', tz: 'UTC' } } });
+  const ctx = await browser.newContext({ ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#jobs`, { waitUntil: 'networkidle' });
+  const lines = (name: string) => page.locator('.job-row .name', { hasText: name }).first().evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)));
+  await page.locator('.job-row', { hasText: long }).first().waitFor();
+  assert.deepEqual([await lines(long), await lines('Tea')], [2, 1]);
+  await ctx.close();
+});
+
 test('Jobs: loading says nothing for a beat, then its shape; a failed load says so with Retry; none yet is an empty state with New job', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();

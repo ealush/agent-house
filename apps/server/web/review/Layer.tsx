@@ -1341,6 +1341,8 @@ export function LayerView({
         <p className="panel-msg">Nothing changed since your review.</p>
       ) : (
         <ReviewDiff
+          key={`${stack.id}/${layer.pr}`}
+          id={`${stack.id}/${layer.pr}`}
           files={files}
           viewed={viewed}
           onViewed={setViewed}

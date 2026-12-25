@@ -63,6 +63,10 @@ struct ComposerView: View {
     @State private var trayDragArmed = false
     /// Shakes the blocked Send/Queue control when tapped while an upload is still in flight.
     @State private var blockedSendShake = 0
+    /// The suggestions had less than two rows' room as they came up. Settled then, with the box whole: asked again
+    /// once it's a line of words, there'd be room.
+    @State private var listNeedsRoom = false
+    @ScaledMetric(relativeTo: .callout) private var suggestionRow: CGFloat = 40
 
     private var hasTray: Bool {
         #if targetEnvironment(macCatalyst)
@@ -282,7 +286,8 @@ struct ComposerView: View {
                     willDictate: {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
                     },
-                    givesWay: session.ask != nil && session.row?.dto.status == .waiting) {
+                    givesWay: session.ask != nil && session.row?.dto.status == .waiting,
+                    givesWayToList: listNeedsRoom) {
             ZStack { sendButton }
                 // The box's corner's rule (`ComposerBox`), here too, under these easings: as
                 // dictation moves on, or a message goes, the box changes height in one step,
@@ -293,6 +298,7 @@ struct ComposerView: View {
                 .animation(nil, value: session.isShell || (session.working && composer.canSend))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+        .onChange(of: composer.suggestions.isEmpty) { _, none in listNeedsRoom = !none && room.overDock - 16 < 2 * (suggestionRow + 1) + 12 }
         .accessibilityAction(named: trayOpen ? "Hide session settings" : "Show session settings") {
             withAnimation(ComposerFloat.motion(opening: !trayOpen, reduceMotion: reduceMotion)) { trayOpen.toggle() }
         }
@@ -1292,7 +1298,7 @@ struct SuggestionList: View {
     let pick: (CompletionTrigger.Item) -> Void
     /// The most rows it shows before it scrolls.
     var rows = 7
-    /// The height there is for it; never less than a row and the start of the next.
+    /// The height there is for it; never less than a row.
     var room: CGFloat = .infinity
     @Environment(\.theme) private var theme
     // A finger's worth on a phone (34 was a pointer's), still seven rows before it scrolls;
@@ -1334,7 +1340,7 @@ struct SuggestionList: View {
                 .padding(6)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(min(shown.count, rows)) * (rowHeight + 1) + 12, max(room, rowHeight * 1.5 + 12)))
+            .frame(height: min(CGFloat(min(shown.count, rows)) * (rowHeight + 1) + 12, max(room, rowHeight + 12)))
             .onChange(of: index) { _, i in proxy.scrollTo(i) }
         }
         // The composer's glass and its corners, so the list reads as the box opening upward.

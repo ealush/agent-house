@@ -149,7 +149,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     setItems(next);
     void act(() => client.moveQueued(uid, id, to), 'reorder the queue');
   };
-  const canMove = items.filter((q) => !q.from).length > 1;
+  const own = items.filter((q) => !q.from).length;
+  const canMove = own > 1;
   // While dragging, rows keep their place in the page (moving the node would drop
   // the pointer capture); the dragged one follows the pointer, the ones it passes
   // slide over by its height.
@@ -201,7 +202,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   const tray = (
-    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
+    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''} ${own + pendingRows.length > 1 ? 'grips' : ''}`} aria-label="Queued messages">
       {title && (
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">
@@ -210,10 +211,12 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             {line && <span className="queue-line">{line}</span>}
             {!slot && <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />}
           </button>
-          {next && (
+          {next ? (
             <button type="button" className="queue-now" title={shortcutTitle('Stop the current turn and send the next one now', 'send-now')} onClick={() => void steer(next)}>
               <Icon name="send" size={12} /> Send now
             </button>
+          ) : !items.length && pendingRows.length > 0 && (
+            <span className="queue-now queue-room" aria-hidden="true"><Icon name="send" size={12} /> Send now</span>
           )}
         </li>
       )}
@@ -284,7 +287,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           {canMove ? (
             <button
               type="button"
-              className="queue-grip"
+              className="queue-grip hit"
               title="Drag to reorder (or ↑/↓)"
               aria-label={`Move “${q.text.slice(0, 40)}”, position ${i + 1} of ${items.length}`}
               onPointerDown={(e) => {
@@ -370,7 +373,15 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
         <li key={o.id} className="queue-row pending">
           <span className="queue-grip-slot" />
           <span className="queue-text" dir="auto" title={o.text}>{uploadSummary(o.text)}</span>
-          <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
+          {/* In the room its buttons will take: the tray grows once, not again as the host answers. */}
+          <span className="queue-acts coming">
+            <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
+            <span className="queue-acts queue-room" aria-hidden="true">
+              <span className="queue-steer"><Icon name="reply" size={14} /> Steer</span>
+              <span className="icon-btn small"><Icon name="edit" size={15} /></span>
+              <span className="icon-btn small"><Icon name="trash" size={15} /></span>
+            </span>
+          </span>
         </li>
       ))}
       </>}

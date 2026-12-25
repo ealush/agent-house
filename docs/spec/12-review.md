@@ -49,7 +49,8 @@ next only once none above it is unread, so a stack is reviewed through before an
 line and its button, never a tinted card, with *Merge the stack…* beside it (on a phone it's by how
 far the stack is); and what the stack is for. What holds a layer (failing or
 running checks, findings, a draft) is on its row in the rail, and nowhere else on the page. On a
-phone, which has no rail beside it, the rail is in the page, under Up next. The rest
+phone, which has no rail beside it, the rail is in the page, under Up next. Where a layer's
+title doesn't fit on a line beside its button, the button is under it. The rest
 folds into **Stack details**: **Made in** (the session that built the stack), **Fixes go to**,
 **Plan** (a plan file, else the first PR's description) and **Decisions** (pinned statements the
 reviewer and agent are held to). While layers are drafts on GitHub, the stack's ··· offers *Ready
@@ -119,6 +120,8 @@ reviewer* beside *Add finding*, taking the lines as the diff shows them and
 what you wrote; each file's header has *Discuss* for the file's whole change. By
 touch, a tap picks a line and a second tap stretches the range to it; a bar
 above the tab bar says which lines and offers *Ask reviewer* and *Add finding*.
+On the web a comment you leave half-written, to look at something else, is on its line when you come back
+to the layer, until it's sent, queued or asked.
 One conversation per stack, which follows you between layers: each question
 records the layer it was asked on (or the whole stack) and what you attached
 to it (findings, lines of a diff, a file), and the reviewer gets those spelled

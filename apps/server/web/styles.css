@@ -1718,6 +1718,11 @@ a.side-session {
   white-space: nowrap;
 }
 
+/* Cut at its sides only: over and under it is where a finger lands. */
+.session-title button.name {
+  overflow: clip visible;
+}
+
 :where(:root:not([data-touch])) .session-title button.name:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
@@ -2687,6 +2692,20 @@ a.side-session {
   background: transparent;
   font-weight: 500;
   white-space: nowrap;
+}
+
+/* A button whose word changes for a moment (Copy, Copied) is as wide as the longer one all along. */
+.btn[data-room] {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+.btn[data-room]::before {
+  content: attr(data-room);
+  content: attr(data-room) / '';
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 :where(:root:not([data-touch])) .btn:hover {
@@ -4275,6 +4294,9 @@ a.btn {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
 }
+.fs-room {
+  visibility: hidden;
+}
 
 .fs-foot {
   flex-wrap: wrap;
@@ -4420,12 +4442,13 @@ a.btn {
 .wt-body {
   padding: 16px;
 }
-/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. */
+/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. One height, before its list has come and after. */
 @media (min-width: 761px) {
   .worktrees-dialog[open] {
     display: flex;
     flex-direction: column;
     overflow: visible;
+    height: min(680px, calc(var(--vh) - 24px));
   }
   .worktrees-dialog .wt-body {
     min-height: 0;
@@ -6342,7 +6365,6 @@ label:has(> input[type='checkbox'][switch]) small {
   padding-top: 26px;
 }
 
-.queue-body,
 .queue-panel {
   display: flex;
   flex-direction: column;
@@ -6363,14 +6385,11 @@ label:has(> input[type='checkbox'][switch]) small {
   flex: none;
 }
 
-.queue-body > p,
-.queue-body > ol,
 .queue-panel > p,
 .queue-panel > ol {
   margin: 0;
 }
 
-.queue-body .queue-clear-all,
 .queue-panel .queue-clear-all {
   align-self: flex-start;
 }
@@ -6500,6 +6519,14 @@ ul.queue-items {
 /* Quieter than what you type, and read on the box itself in every palette (readingTones.ts). */
 .composer textarea::placeholder {
   color: var(--read-box-hint);
+}
+
+/* One line at every width: the empty box is one line high, its buttons beside its words. */
+.composer textarea:placeholder-shown,
+.composer textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
@@ -6690,15 +6717,32 @@ ul.queue-items {
   margin: 0 8px calc(6px + var(--safe-pad));
 }
 
-/* Queued follow-ups, flat rows under a hairline, over the composer. */
+/* Queued follow-ups, a card of their own over the composer, as the app's: what waits is neither the
+   conversation nor what you're typing. */
 .queue-tray {
   flex: none;
   list-style: none;
-  margin: 8px 16px 0;
-  padding: 4px 0 8px;
+  margin: 8px 16px;
+  padding: 5px 8px 7px;
   max-height: min(40vh, 260px);
   overflow-y: auto;
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--corner-card);
+  background: color-mix(in srgb, var(--text) 3%, var(--canvas, var(--bg)));
+}
+
+/* One alone can't be dragged: no room for a handle, and the words start where the title does. From two on
+   there's room for them (`grips`), one still on its way included: the words don't move once it's in. */
+.queue-tray:not(.grips) .queue-grip-slot {
+  display: none;
+}
+
+.queue-tray:not(.grips) .queue-row {
+  padding-inline-start: 8px;
+}
+
+.queue-tray:not(.grips) .queue-row > :is(.queue-text, .queue-body) {
+  max-width: 100%;
 }
 
 /* Over the message box, when nothing is at the session's folder any more: said quietly, on the page's own ground. */
@@ -6812,7 +6856,7 @@ ul.queue-items {
 
 .session-main > .queue-tray {
   width: var(--col);
-  margin: 8px auto 0;
+  margin: 8px auto;
 }
 
 .queue-tray + .composer,
@@ -6884,6 +6928,11 @@ ul.queue-items {
   color: var(--text);
 }
 
+/* Two lines of one message keep clear of the next message's; a row of one line is as tall as before. */
+.queue-row > .queue-text {
+  margin-block: 4px;
+}
+
 .queue-row.pending .queue-text {
   opacity: 0.6;
 }
@@ -6938,6 +6987,20 @@ ul.queue-items {
   gap: 6px;
 }
 
+/* A message on its way into the queue: what's said of it stands where its buttons will be. */
+.queue-room {
+  visibility: hidden;
+}
+
+.queue-acts.coming {
+  display: grid;
+  justify-items: end;
+}
+
+.queue-acts.coming > * {
+  grid-area: 1 / 1;
+}
+
 .queue-steer,
 .queue-state {
   flex: none;
@@ -6971,21 +7034,15 @@ ul.queue-items {
 .narrow .queue-row.unsent {
   flex-wrap: wrap;
   justify-content: flex-end;
-  padding-inline: 8px;
-}
-
-.narrow .queue-row.unsent .queue-grip-slot {
-  display: none;
 }
 
 .narrow .queue-row.unsent .queue-body {
-  flex: 1 0 100%;
+  flex: 1 1 auto;
 }
 
 .narrow .queue-tray {
   width: auto;
-  margin: 0 10px -1px;
-  padding-bottom: 6px;
+  margin: 0 10px 8px;
 }
 
 /* Chips over the words (SnippetChips.tsx, the app's SnippetChips): quotes as cards with an accent
@@ -7508,11 +7565,29 @@ ul.queue-items {
 .file-preview-path {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--muted);
   font-size: var(--type-12);
+}
+
+/* The folder is cut before the file's name is. */
+.path-name {
+  display: flex;
+  min-width: 0;
+}
+
+.path-name > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
+}
+
+.path-folder {
+  flex: 0 1000000 auto;
+}
+
+.path-file {
+  flex: 0 1 auto;
 }
 
 /* No large title to scroll away first: the file's name is in the bar from the start. */
@@ -7793,6 +7868,13 @@ ul.queue-items {
   background: linear-gradient(to top, var(--canvas, var(--bg)) max(8px, var(--safe-bottom)), transparent);
   pointer-events: none;
 }
+/* With a queue over the box, two cards and the space between them: the conversation ends over the first,
+   and none of it runs on between the two or at their corners. */
+.mobile-composer-dock.floating:has(> .queue-tray)::before {
+  inset: 8px 0 0;
+  height: auto;
+  background: var(--canvas, var(--bg));
+}
 .mobile-composer-dock > * {
   pointer-events: auto;
 }
@@ -7808,10 +7890,7 @@ ul.queue-items {
 .mobile-composer-dock > .queue-tray {
   flex: 0 1 auto;
   min-height: 40px;
-  width: min(calc(var(--measure-prose) - 24px), calc(100% - 24px));
-  max-height: min(25dvh, 180px);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  width: min(var(--measure-prose), 100%);
 }
 
 /* With the on-screen keyboard up, what it leaves; outweighs .composer.mobile's own cap. */
@@ -11977,6 +12056,12 @@ a:active {
     animation-range: 56px 88px;
   }
 
+  /* Where a request's card reaches out past the text, into a wider margin, the bar covers it there too; its name stays. */
+  .app:not(.narrow) .page[data-title]:is(.mission-inbox, .jobs-page:has(> .requests))::before {
+    margin-inline-start: -56px;
+    padding-inline-start: 40px;
+  }
+
   .narrow .page[data-title]::before {
     top: -18px;
     margin: -18px -16px -26px;
@@ -12117,14 +12202,14 @@ a:active {
 
 /* ---------- phone: modals are sheets (web/sheet.tsx) — they cover the screen, rise from
    the bottom, scroll inside, and go back down by the grabber, a drag, or the close button.
-   Confirmations (.ask) stay small and centered, as an iPhone's alerts do. */
+   Confirmations (.ask) and Creating review stay small and centered, as an iPhone's alerts do. */
 
 .sheet-bar {
   display: none;
 }
 
 @media (max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px)) {
-  .dialog:not(.ask) {
+  .dialog:not(.ask, .creating-review) {
     inset: 0;
     width: 100%;
     max-width: none;
@@ -12140,13 +12225,13 @@ a:active {
     padding-bottom: var(--safe-bottom);
   }
 
-  .dialog:not(.ask)[open],
+  .dialog:not(.ask, .creating-review)[open],
   .ns-screen {
     animation: sheet-rise var(--dur-rise) var(--ease-sheet);
   }
 
   /* Dragging the sheet down uncovers what it was over. */
-  .dialog:not(.ask)::backdrop {
+  .dialog:not(.ask, .creating-review)::backdrop {
     opacity: calc(1 - var(--drag, 0));
   }
 
@@ -12263,7 +12348,7 @@ a:active {
     resize: none;
   }
   /* The bar took it from here: still the dialog's heading to a screen reader. */
-  .dialog:not(.ask) [data-in-bar] {
+  .dialog:not(.ask, .creating-review) [data-in-bar] {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -12365,7 +12450,7 @@ a:active {
   }
 
   /* A form's top padding sits under the bar instead. */
-  .dialog:not(.ask) .sheet-bar + form {
+  .dialog:not(.ask, .creating-review) .sheet-bar + form {
     padding-top: 4px;
   }
 
@@ -12423,7 +12508,7 @@ a:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dialog:not(.ask)[open],
+  .dialog:not(.ask, .creating-review)[open],
   .ns-screen {
     animation: none;
   }
@@ -12476,8 +12561,7 @@ a:active {
     min-height: 44px;
   }
 
-  /* Small chips and segments keep their look; the target reaches past them to 44. */
-  .seg button,
+  /* Small chips keep their look; the target reaches past them to 44. */
   .sugg {
     position: relative;
   }
@@ -12488,7 +12572,6 @@ a:active {
     font-size: var(--type-13);
   }
 
-  .seg button::after,
   .sugg::after {
     content: '';
     position: absolute;
@@ -13243,6 +13326,15 @@ label:has(> input[type='checkbox'][switch]) {
   color: var(--muted);
   font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
+}
+/* On an iPad as on a phone, two lines of a long name. */
+@media (pointer: coarse) {
+  .job-row .name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
 }
 /* At the row's end (before the ···, where a finger has it always there); on a phone, a line of its own under the schedule. */
 .app:not(.narrow) .job-open {
@@ -14003,14 +14095,101 @@ label:has(> input[type='checkbox'][switch]) {
   gap: 8px;
   margin: 8px -12px 24px;
 }
-/* On touch Usage's and Notes' small buttons and a shortcut's keys answer across --hit, around them (.hit). */
-:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn:not(.note-mic), .keymap-bind, .keymap-actions .btn) {
+/* On touch, what's drawn smaller than a finger answers across --hit, around it, and nothing visible
+   moves (test/ui/thumb.test.ts counts it). Of no weight, so a control's own rules win. */
+:where(:root[data-touch]) :where(
+  .icon-btn:not(.round),
+  .btn,
+  .linkish:not(p *),
+  .pill,
+  .seg button,
+  .view-toggle button,
+  .view-tabs button,
+  .session-line .name,
+  .code-copy,
+  .code-run,
+  .notices-clear,
+  .quiet-toggle,
+  .ask-raw > summary,
+  .tool-head,
+  .tool-fold,
+  .reasoning-head,
+  .queue-fold,
+  .queue-now,
+  .queue-steer,
+  .keymap-bind,
+  .diff-file,
+  .ctx-line,
+  .layer-picker,
+  .viewed-box,
+  .layer-sub a,
+  .layer-sub button,
+  .layer-verdict-bar a,
+  .layer-verdict-bar button
+) {
   position: relative;
 }
-:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn, .keymap-bind, .keymap-actions .btn)::after {
+:where(:root[data-touch]) :where(
+  .icon-btn:not(.round),
+  .btn,
+  .linkish:not(p *),
+  .pill,
+  .seg button,
+  .view-toggle button,
+  .view-tabs button,
+  .session-line .name,
+  .code-copy,
+  .code-run,
+  .notices-clear,
+  .quiet-toggle,
+  .ask-raw > summary,
+  .tool-head,
+  .tool-fold,
+  .reasoning-head,
+  .queue-fold,
+  .queue-now,
+  .queue-steer,
+  .keymap-bind,
+  .diff-file,
+  .ctx-line,
+  .layer-picker,
+  .viewed-box,
+  .layer-sub a,
+  .layer-sub button,
+  .layer-verdict-bar a,
+  .layer-verdict-bar button
+)::after {
   content: '';
   position: absolute;
-  inset: min(0px, calc((100% - var(--hit)) / 2)) min(0px, calc((100% - 42px) / 2));
+  inset: min(0px, calc((100% - var(--hit)) / 2));
+}
+/* Where two stand back to back, each grows on its free side only. */
+:root[data-touch] :is(.tool:has(+ .tool) > .tool-head, .app:not(.narrow) .session-line .name)::after {
+  inset-block-end: 0;
+}
+:root[data-touch] :is(.tool + .tool > .tool-head, .session-meta .pill, .queue-more > .btn, .ctx-line)::after {
+  inset-block-start: 0;
+}
+:root[data-touch] :is(.session-meta .pill, .queue-more > .btn)::after {
+  inset-block-end: min(0px, calc(100% - var(--hit)));
+}
+:root[data-touch] .app:not(.narrow) .queue-steer::after {
+  inset-block: -3px;
+}
+/* A queued message's buttons share the 6 px between them. */
+:root[data-touch] .queue-acts > .icon-btn::after {
+  inset-inline-start: -3px;
+}
+:root[data-touch] .queue-acts > .icon-btn:not(:last-child)::after {
+  inset-inline-end: -3px;
+}
+/* The rows under it reach up over its foot. */
+:root[data-touch] .quiet-toggle {
+  z-index: 2;
+}
+/* The last button of a row that clips: the room is at its start. */
+:root[data-touch] :is(.list-row-more, .job-acts > :last-child .icon-btn, .job-acts > .icon-btn:last-child)::after {
+  inset-inline-start: -12px;
 }
 /* One conversation's usage (web/SessionUsage.tsx). */
 .dialog.session-usage .sheet-body {

@@ -2,7 +2,8 @@
 // put it at the right one; Chromium never did, so this asks WebKit itself where one exists.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { stripTypeScriptTypes } from 'node:module';
@@ -25,6 +26,14 @@ const source = (file: string) => stripTypeScriptTypes(readFileSync(new URL(`../w
 // Two marks and two spaces: WebKit tells an input method about the first one only with the next letter, in English too.
 const CASES = [['hebrew', 'שלום עולם', 0], ['punctuation', 'שלום עולם!!', 0], ['space', 'שלום  ', 0], ['mixed', 'שלום npm test', 0], ['second', 'שלום\nעוד', 0], ['english', 'hello', 0], ['english under hebrew', 'שלום\nhello', 0], ['hebrew in english', 'npm שלום', 0], ['at its start', 'שלום', 4], ['empty', '', 0]] as const;
 
+/** Told to stop, and gone. */
+async function stop(child: ChildProcess) {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  const gone = once(child, 'exit');
+  child.kill();
+  await gone;
+}
+
 async function carets(script: string): Promise<Record<string, number>> {
   const port = await new Promise<number>((ok) => {
     const s = createServer().listen(0, '127.0.0.1', () => {
@@ -34,21 +43,35 @@ async function carets(script: string): Promise<Record<string, number>> {
   });
   const display = `:${20 + (port % 400)}`;
   const screen = spawn('broadwayd', ['-a', '127.0.0.1', '-p', String(port), display], { stdio: 'ignore' });
+  let run: ChildProcess | undefined;
+  let late: NodeJS.Timeout | undefined;
   try {
     await new Promise((r) => setTimeout(r, 600));
     const env: NodeJS.ProcessEnv = { ...process.env, GDK_BACKEND: 'broadway', BROADWAY_DISPLAY: display };
     delete env.WAYLAND_DISPLAY;
     delete env.DISPLAY;
-    const run = spawn('python3', ['-I', fileURLToPath(new URL('./fixtures/webkit-caret.py', import.meta.url)), script, JSON.stringify(CASES)], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 50_000 });
-    let out = '';
+    const asked = spawn('python3', ['-I', fileURLToPath(new URL('./fixtures/webkit-caret.py', import.meta.url)), script, JSON.stringify(CASES)], { env, stdio: 'pipe' });
+    run = asked;
     let err = '';
-    run.stdout.on('data', (d) => (out += d));
-    run.stderr.on('data', (d) => (err += d));
-    const code = await new Promise((r) => run.on('close', r));
-    assert.equal(code, 0, err);
-    return Object.fromEntries(out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).map((r) => [r.name, r.x]));
+    asked.stderr.on('data', (d) => (err += d));
+    const lines = await new Promise<string[]>((ok, no) => {
+      let out = '';
+      const early = (why: string) => no(new Error(`${why}, with ${out.split('\n').length - 1} of ${CASES.length} cases in: ${err}`));
+      asked.stdout.on('data', (d) => {
+        out += d;
+        const whole = out.split('\n').slice(0, -1);
+        if (whole.length === CASES.length) ok(whole);
+      });
+      asked.on('error', no);
+      asked.on('close', (code, signal) => early(`the script ended by itself (${signal ?? code})`));
+      late = setTimeout(() => early('nothing more came in 50 s'), 50_000);
+    });
+    return Object.fromEntries(lines.map((l) => JSON.parse(l)).map((r) => [r.name, r.x]));
   } finally {
-    screen.kill();
+    clearTimeout(late);
+    // The display first: GTK 3's broadwayd aborts, and dumps core, when a client leaves it.
+    await stop(screen);
+    if (run) await stop(run);
   }
 }
 

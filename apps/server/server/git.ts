@@ -7,6 +7,7 @@ import { mkdir, rm, rmdir, stat, lstat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
+import { repoPlace } from './repoPlace.ts';
 import { DomainError } from './errors.ts';
 import { githubLimit, refusedForLimit } from './githubLimit.ts';
 
@@ -70,7 +71,7 @@ export class GitError extends DomainError {
 /** The main checkout of the repo containing `dir` (resolves linked worktrees). */
 export async function mainRepo(dir: string): Promise<string> {
   try {
-    const common = (await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim();
+    const common = (await repoPlace(dir, git))?.common ?? (await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim();
     return dirname(common);
   } catch {
     throw new GitError(`not a git repository: ${dir}`);
@@ -340,7 +341,7 @@ export type BranchList = { current: string | null; branches: BranchInfo[]; dirty
 
 export async function toplevel(dir: string): Promise<string> {
   try {
-    return (await git(dir, 'rev-parse', '--show-toplevel')).trim();
+    return (await repoPlace(dir, git))?.top ?? (await git(dir, 'rev-parse', '--show-toplevel')).trim();
   } catch {
     throw new GitError('not a git repository');
   }

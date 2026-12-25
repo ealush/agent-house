@@ -878,6 +878,17 @@ export class QueueManager {
     return this.unconfirmed.has(uid);
   }
 
+  /**
+   * A message was typed into the session and its conversation, which ah can read, doesn't show it: the
+   * agent hasn't begun on it. For as long as ah takes to see to it (confirmDeliveries: `graceMs`, and the
+   * pass after), not for one that stays unsure or that the agent holds. One that's queued isn't, nor one
+   * whose typing failed halfway.
+   */
+  onItsWay(uid: string): boolean {
+    const u = this.unconfirmed.get(uid);
+    return !!u && u.mark.file !== null && unseen(u).some((x) => !x.half) && Date.now() - lastTyped(u) < this.graceMs + SEEN_EVERY_MS;
+  }
+
   /** The delivery to the session still waiting to be seen in its conversation, as it was sent. */
   watched(uid: string): QueueItem | null {
     return this.unconfirmed.get(uid)?.item ?? null;

@@ -21,6 +21,20 @@ const SAYS = [
   '| Check | n |',
   '| --- | --- |',
   '| p95 | 9 |',
+  '',
+  'What to do:',
+  '',
+  '| Endpoint | State | | Who answers for it until the next release is out | p95 |',
+  '| --- | --- | --- | --- | ---: |',
+  '| Users list | Slow | https://example.com/users/list | The team that owns the sign-in pages | 412 ms |',
+  '| Sign-in | | noted | Ada | |',
+  '',
+  'ובעברית:',
+  '',
+  '| דף | מצב | מה לעשות |',
+  '| --- | --- | --- |',
+  '| רשימת המשתמשים | איטי | לשמור את הדף הראשון למשך שלושים שניות ואז למדוד שוב |',
+  '| כניסה | תקין | כלום |',
 ].join('\n');
 
 before(async () => {
@@ -32,7 +46,7 @@ after(async () => {
   if (host) await host.stop();
 });
 
-test('phone: a table whose columns don’t fit is a block per row, its first two cells on one line; one that fits stays a table', { skip, timeout: 120_000 }, async () => {
+test('phone: a table whose columns don’t fit is a block per row, its first two cells on one line, each after its column’s name; one that fits stays a table', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 13'], host.agentUid!, 'dark');
   const [wide, small] = [page.locator('.gui .md-table').nth(0), page.locator('.gui .md-table').nth(1)];
   await small.waitFor({ timeout: 20_000 });
@@ -52,9 +66,23 @@ test('phone: a table whose columns don’t fit is a block per row, its first two
   }));
   assert.ok(row[1].top < row[0].bottom && row[1].left > row[0].left, 'the first two on one line');
   assert.ok(row[2].top >= row[0].bottom && row[2].left === row[0].left, 'the rest under them, from the same edge');
-  assert.deepEqual(row.map((c) => c.name), ['none', 'none', 'none'], 'the column’s name isn’t repeated');
+  assert.deepEqual(row.map((c) => c.name.split(' / ')[0]), ['none', '"File"', '"Finding"'], 'each but the row’s heading after its column’s name');
   assert.equal(await wide.getByRole('cell', { name: 'Refund is recorded before the provider confirms it' }).count(), 1);
   assert.equal(await wide.getByRole('columnheader', { name: 'Finding' }).count(), 1);
+  // Where the name stands: beside the value where both fit on a line, else over it; none for an empty cell or a column without one.
+  const names = (nth: number) => page.locator('.gui .md-table').nth(nth).evaluate((el) => [...el.querySelectorAll('tbody tr')].map((tr) => [...tr.children].slice(1).map((td) => {
+    const [value, box] = [td.querySelector('.cell')?.getBoundingClientRect(), td.getBoundingClientRect()];
+    if (!value) return box.height ? 'an empty line' : 'not there';
+    if (getComputedStyle(td, '::before').content === 'none') return 'no name';
+    if (value.top > box.top + 10) return 'over';
+    // The name is at the line's start: the room before the value there.
+    const rtl = getComputedStyle(td).direction === 'rtl';
+    return (rtl ? box.right - value.right : value.left - box.left) > 10 ? (rtl ? 'right of it' : 'left of it') : 'nowhere';
+  })));
+  assert.deepEqual(await names(2), [['left of it', 'no name', 'over', 'left of it'], ['not there', 'no name', 'left of it', 'not there']]);
+  assert.deepEqual(await names(3), [['right of it', 'over'], ['right of it', 'right of it']], 'right to left');
+  // Heard once: the name is the column's, not the cell's words again.
+  assert.equal(await wide.getByRole('cell', { name: 'ledger.ts:88', exact: true }).count(), 1);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

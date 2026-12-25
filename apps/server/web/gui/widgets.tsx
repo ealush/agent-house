@@ -1,7 +1,7 @@
 // Generative UI: the widgets an agent can ask for with a fenced ```ah-widget block
 // (vocabulary in docs/gui.md). Adding a widget is adding an entry to WIDGETS; the
 // server and the data layer don't change. Unknown types render generically.
-import { TableBox } from '../TableBox.tsx';
+import { Cell, TableBox } from '../TableBox.tsx';
 import { useAnswerShape } from '../answerShape.ts';
 import { Coded } from '../Coded.tsx';
 import { uncoded } from '../codeSpans.ts';
@@ -126,7 +126,7 @@ const Table: Renderer = ({ w }) => {
           )}
           <tbody>
             {rows.map((r, i) => (
-              <tr key={i}>{r.map((c: unknown, j: number) => <td key={j}>{str(c)}</td>)}</tr>
+              <tr key={i}>{r.map((c: unknown, j: number) => <Cell key={j}>{str(c)}</Cell>)}</tr>
             ))}
           </tbody>
         </table>

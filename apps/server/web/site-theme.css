@@ -225,6 +225,14 @@ body,
   .list-row-title {
     font-size: var(--type-16);
   }
+  /* A note is its title: two lines of it, as a session's. */
+  .note-row .list-row-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .list-row-sub {
     flex: none;
     font-size: var(--type-14);
@@ -1038,6 +1046,8 @@ a.card-title::after {
   padding: 0;
   max-height: none;
   border: none;
+  border-radius: 0;
+  background: none;
 }
 .queue-dock .queue-text {
   white-space: pre-wrap;
@@ -1086,19 +1096,44 @@ a.card-title::after {
 .narrow .queue-row > :is(.queue-text, .queue-body) {
   flex: 1 1 auto;
   max-width: calc(100% - 28px);
+  margin-block: 0;
 }
 /* Its place while it's read, never seen here before: a line over the buttons, between the tallest and the lowest. */
 .narrow .queue-tray.waiting .queue-row:not(.unsent) .queue-text {
   flex-basis: 100%;
-}
-.narrow .mobile-composer-dock > .queue-tray {
-  max-height: min(38dvh, 320px);
 }
 .narrow .queue-row .icon-btn,
 .narrow .queue-row .queue-steer,
 .narrow .queue-head .queue-now {
   min-height: 44px;
   min-width: 44px;
+}
+/* The same beside an open panel or another pane, where the column is no wider than a phone's. */
+.app:not(.narrow) .queue-tray:not(.queue-dock *) {
+  container: queue / inline-size;
+}
+@container queue (max-width: 440px) {
+  .queue-tray:not(.folded) .queue-fold {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+  .queue-tray:not(.folded) .queue-line {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+  .queue-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 0;
+    padding-block: 4px;
+  }
+  .queue-row > :is(.queue-text, .queue-body) {
+    flex: 1 1 auto;
+    max-width: calc(100% - 28px);
+    margin-block: 0;
+  }
 }
 .narrow .session-entry-link .chief-badge {
   color: var(--text-2);
@@ -1136,14 +1171,10 @@ a.card-title::after {
 
 .message-box .send-btn { animation: none; }
 .message-box .send-btn:active { opacity: 0.75; }
-/* Over the conversation, on the page's own ground: the words that scroll under it don't show through. */
 .mobile-composer-dock > .queue-tray {
-  margin: 0;
-  padding-inline: 16px;
-  background: var(--bg);
-  max-height: min(32dvh, 260px);
+  margin: 0 0 8px;
+  max-height: min(38dvh, 320px);
   scroll-padding-block: 12px;
-  padding-bottom: 10px;
 }
 .queue-tray .queue-steer { justify-content: center; }
 

@@ -51,7 +51,9 @@ export function transition(fn: () => void, heading?: Heading | null) {
     delete root.dataset.vtRun;
   };
   let t: ReturnType<NonNullable<typeof d.startViewTransition>> | undefined;
-  const ended = changing(landOwed, () => {
+  // Drawn at once: a press that lands it is handed on in the same breath, and what takes it (the
+  // tab bar) would still go by the page before.
+  const ended = changing(() => flushSync(landOwed), () => {
     t?.skipTransition?.();
     done();
   });
