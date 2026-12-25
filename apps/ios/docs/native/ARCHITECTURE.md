@@ -9,6 +9,7 @@ iPhone and iPad, iOS/iPadOS 26+, Swift 6 with complete strict concurrency. The `
 | Layer | Directory | Compiles on | Owns |
 | --- | --- | --- | --- |
 | Domain | `Sources/Domain` | Linux + Apple | Host endpoint validation, session identity/status words, ask reading and question forms, theme palettes, deep links |
+| Push | `Sources/Push` | Linux + Apple | Alerts through the relay: the sealed device token, the sealed words (`packages/protocol/README.md`). Uses nothing else of the app, so a notification extension can compile it by itself |
 | Networking | `Sources/Networking` | Linux + Apple | `APIClient` for every `web/api.ts` route, `URLSessionTransport` (no cookies, cache or redirects; delegate-streamed SSE), wire DTOs, SSE parser, snapshot/patch reducer |
 | Auth | `Sources/Auth` | Linux + Apple | `NativeAuth` enroll/sign-in signing, device keys (`DeviceKey`), credential types |
 | Connection | `Sources/Connection` | Linux + Apple | `StateStream` (per-connection reducer, backoff, polling while down, foreground resync), `FeedStream` |
