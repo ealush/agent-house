@@ -55,7 +55,7 @@ import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudge
 import { lastCwd } from './lastCwd.ts';
 import { onItsWayOut } from './letGo.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
-import { WorktreesDialog } from './Git.tsx';
+import { WorktreesDialog } from './Branch.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
@@ -77,11 +77,11 @@ import { trackViewport } from './viewport.ts';
 import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord, needsYou } from './status.ts';
-import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
+import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { errorText } from './errors.ts';
-import { backToList, restartServer, sectionHash, SECTIONS, settingsNodes, useSectionPart } from './settingsMenu.ts';
+import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewApi.ts';
 import { CreatingReview } from './CreatingReview.tsx';
 import { ReviewContext } from './reviewContext.ts';
@@ -950,8 +950,9 @@ export function App({ onLock }: { onLock: () => void }) {
   });
 
   // Palette → Settings: one-click settings run from there, the rest open their page.
-  usePaletteProvider('settings', () =>
-    settingsNodes((id) => {
+  // Its words come with the palette's own code (CommandPalette.tsx).
+  usePaletteProvider('settings', async () =>
+    (await loadCommandViews()).settingsNodes((id) => {
       setLayout(null);
       setFocusPath(null);
       location.hash = sectionHash(id);
@@ -2029,6 +2030,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
 
       {dialog === 'worktrees' && (
+        <Suspense fallback={null}>
         <WorktreesDialog
           client={clientFor(current?.host)}
           machines={machinesOf(hostState(current?.host ?? state?.hostname ?? ''), HOST_PAGES)}
@@ -2043,6 +2045,7 @@ export function App({ onLock }: { onLock: () => void }) {
           }}
           onNewSession={(cwd, machine) => setCreating({ cwd, host: current?.host, machine })}
         />
+        </Suspense>
       )}
 
       <CreatingReview />

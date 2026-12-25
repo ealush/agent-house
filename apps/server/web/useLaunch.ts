@@ -6,7 +6,7 @@ import { effectiveModel, effortsFor } from './presets.ts';
 import { SESSION_THERE, liveOnly } from './machines.ts';
 import { useWorks } from './useMachine.ts';
 import { runningModel, shortModel } from './agents.ts';
-import type { PaletteNode } from './palette.ts';
+import type { PaletteNode } from './paletteProviders.ts';
 import { usePaletteProvider } from './shortcuts.tsx';
 
 // A session's model, effort and mode, and how to change them: live where the
