@@ -685,8 +685,7 @@ private struct MacOverlayRow<Mark: View, Title: View, Detail: View, Trailing: Vi
     var body: some View {
         HStack(spacing: MacSpace.s) {
             mark.frame(width: 18)
-            title.font(.ah(.body)).lineLimit(1).layoutPriority(1)
-            detail.font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+            MacNamed(spacing: MacSpace.s) { title.font(.ah(.body)).lineLimit(1) } detail: { detail.font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1) }
             Spacer(minLength: MacSpace.s)
             trailing.fixedSize()
         }

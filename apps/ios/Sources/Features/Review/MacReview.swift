@@ -24,8 +24,9 @@ struct MacStackRow: View {
             Button(action: open) {
                 HStack(spacing: MacSpace.m) {
                     VStack(alignment: .leading, spacing: MacSpace.line) {
-                        HStack(spacing: 6) {
-                            Text(stack.title).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text).layoutPriority(1)
+                        MacNamed(spacing: 6) {
+                            Text(stack.title).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text)
+                        } detail: {
                             Text("\(stack.repo) → \(stack.trunk)").font(.ah(.caption)).foregroundStyle(theme.muted)
                         }
                         HStack(spacing: MacSpace.s) {

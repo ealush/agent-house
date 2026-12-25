@@ -2144,8 +2144,9 @@ struct SearchResults: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 AgentMark(agent: hit.kind == "chat" ? nil : hit.harness, size: 16, bare: true).frame(width: 22).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
                 VStack(alignment: .leading, spacing: MacSpace.line) {
-                    HStack(spacing: 6) {
-                        Text(live?.title ?? hit.title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
+                    MacNamed(spacing: 6) {
+                        Text(live?.title ?? hit.title).font(.ah(.body)).foregroundStyle(theme.text)
+                    } detail: {
                         Text([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live)].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                             .accessibilityLabel([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live, spoken: true)].compactMap { $0 }.joined(separator: " · "))
                     }
