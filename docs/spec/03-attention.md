@@ -41,7 +41,9 @@ By latest message, a request that just came is just now.
 
 Every list (the switcher, the pane chooser, the Inbox rows, History) gives a session the same line under its title
 (`web/sessionLine.tsx`), chosen by state: what it needs from you ("Wants to
-run `pnpm test`", or its question); else what it is doing now (a command as
+run `pnpm test`", or its question; where that's the "Do you want to proceed?" every request ends in,
+the first line of what waits; "Wants your permission: read it in the terminal" once its beginning
+has scrolled off the agent's screen, never a piece of it); else what it is doing now (a command as
 code, else the words on its screen); else its agent and model. Ended and
 saved conversations: agent · model · "ended". The project leads only where the
 list isn't grouped by project, the host only with several hosts. Words are in

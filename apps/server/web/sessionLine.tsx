@@ -10,7 +10,7 @@
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import type { HistoryItem, Win } from './api.ts';
 import { look, shortModel } from './agents.ts';
-import { readAsk } from './askView.ts';
+import { CUT_LINE, gist, readAsk } from './askView.ts';
 import { machineName, machineNote } from './machines.ts';
 
 /** `status`: its status is in words beside the line, which says when its machine is away. */
@@ -48,6 +48,7 @@ const ending = (text: string) => {
 
 function asking(w: Win): ReactNode {
   const ask = readAsk(w.ask!, w.detail);
+  if (ask.cut) return CUT_LINE;
   if (ask.command)
     return (
       <span key="a">
@@ -57,6 +58,8 @@ function asking(w: Win): ReactNode {
         </span>
       </span>
     );
+  const what = gist(ask);
+  if (what) return <span className="mono" key="a">{what}</span>;
   return ask.question ?? ask.kind;
 }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readAsk } from '../web/askView.ts';
+import { gist, readAsk } from '../web/askView.ts';
 
 test('a screen-read command ask reads as its command and description, not the raw screen', () => {
   const p = readAsk({ kind: 'command', text: 'Bash command\n  pnpm test --filter auth -- --reporter=dot\n  Run the auth test suite\nDo you want to proceed?' } as any);
@@ -84,4 +84,11 @@ test('the last step of a question shows what will be sent', () => {
   // One it can't pair is shown as drawn, and so is anything it doesn't know.
   assert.match(read({ kind: 'screen', text: `rm -rf ~\n${text}` }).approves!, /rm -rf ~/);
   assert.match(read({ kind: 'screen', text: text.replace('   → Postgres\n', '') }).approves!, /● Where should/);
+});
+
+test("a list's line says what waits, not the question every request ends in", () => {
+  assert.equal(gist(read({ kind: 'tool', cut: false, text: 'Tool use\n  github - create_issue(title: "x")\nDo you want to proceed?' })), 'github - create_issue(title: "x")', 'past the heading');
+  assert.equal(gist(read({ kind: 'tool', cut: false, text: 'Editing src/app.tsx' })), 'Editing src/app.tsx');
+  assert.equal(gist(read({ kind: 'tool', cut: false, text: 'Edit file\nsrc/app.tsx\nDo you want to make this edit to app.tsx?' })), null, 'its own question says it');
+  assert.equal(gist(read({ kind: 'question', text: 'Waiting for your input' })), null);
 });
