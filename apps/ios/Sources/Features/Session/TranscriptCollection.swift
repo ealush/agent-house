@@ -443,7 +443,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// The words as they were drawn, frame by frame, for the layout probe: under the last touch, and at rest since.
     private(set) var pull: Watched?
     private(set) var rest: Watched?
-    private var wordsWatch: CADisplayLink?
+    private var wordsWatch: (frames: CADisplayLink, drawn: CFRunLoopObserver)?
+    private var wordsDue = false
     private var wordsLast: (words: String, y: CGFloat, finger: CGFloat?)?
     #endif
 
@@ -483,7 +484,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         #if DEBUG
-        wordsWatch?.invalidate()
+        if let wordsWatch {
+            wordsWatch.frames.invalidate()
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), wordsWatch.drawn, .commonModes)
+        }
         wordsWatch = nil
         #endif
         reactions?.dismiss(animated: false)
@@ -2337,14 +2341,27 @@ extension TranscriptController {
 
     private func watchWords() {
         guard LayoutProbe.enabled, wordsWatch == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(seeWords))
+        let link = CADisplayLink(target: self, selector: #selector(wordsAreDue))
         link.add(to: .main, forMode: .common)
-        wordsWatch = link
+        // Once a frame, right after what it shows is handed to the screen (Core Animation does that at 2,000,000).
+        // As the frame begins, a page can be in and not laid out yet: the words aren't there then, and nobody sees it.
+        let drawn = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, self.wordsDue else { return }
+                self.wordsDue = false
+                self.seeWords()
+            }
+        }
+        guard let drawn else { return link.invalidate() }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), drawn, .commonModes)
+        wordsWatch = (link, drawn)
     }
+
+    @objc private func wordsAreDue() { wordsDue = true }
 
     /// Follows the text itself, never its row: a page going in above grows the row at its top, and a line under the
     /// text moves it in a row that holds still.
-    @objc func seeWords() {
+    func seeWords() {
         // A fling and the spring back move it, as they should.
         guard collectionView.isTracking || !collectionView.isDecelerating else { return wordsLast = nil }
         let finger = collectionView.isTracking ? collectionView.panGestureRecognizer.location(in: view).y : nil
