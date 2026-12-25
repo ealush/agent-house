@@ -233,7 +233,7 @@ struct MacInbox: View {
         Section {
             heading(group.title, group.rows.count)
             ForEach(shown(group)) { row in
-                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.workers[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
+                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.teams[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
                     .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                     .sessionSwipes(row: row, scene: scene, hub: hub)
                     .modifier(Plain())

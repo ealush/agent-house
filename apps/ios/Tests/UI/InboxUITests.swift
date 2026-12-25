@@ -44,6 +44,11 @@ final class InboxUITests: XCTestCase {
         let chief = team.identifier.dropFirst("team:".count)
         return sessions.filter { $0.label.contains("Worker of \(chief).") }
     }
+    /// One of those, by its name: at work while its Chief rests, or waiting, it has a row of its own too.
+    private func worker(_ identifier: String) -> XCUIElement {
+        let chief = team.identifier.dropFirst("team:".count)
+        return app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", identifier, "Worker of \(chief).")).firstMatch
+    }
     private var sessions: [XCUIElement] { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:'")).allElementsBoundByIndex }
 
     private func keep(_ name: String) {
@@ -68,7 +73,7 @@ final class InboxUITests: XCTestCase {
         keep("family")
         let workers = workers
         XCTAssertGreaterThan(workers.count, 1)
-        XCTAssertLessThanOrEqual(workers.count, count)
+        XCTAssertEqual(workers.count, count, "as many as its line says")
         XCTAssertEqual(workers.map(\.frame.minY), workers.map(\.frame.minY).sorted(), "read in the order they stand")
         let first = workers[0].identifier
         var last = team.frame.maxY
@@ -82,7 +87,7 @@ final class InboxUITests: XCTestCase {
         XCTAssertEqual(ranks, ranks.sorted(), "at work, then news, then at rest: \(workers.map(\.label))")
         team.tap()
         XCTAssertEqual(team.value as? String, "Collapsed")
-        XCTAssertTrue(app.buttons[first].waitForNonExistence(timeout: 3), "folded away")
+        XCTAssertTrue(worker(first).waitForNonExistence(timeout: 3), "folded away")
     }
 
     /// What a swipe uncovers is on the card, which is 16 from the window's edges, with a gap to its edge.
@@ -99,7 +104,7 @@ final class InboxUITests: XCTestCase {
         team.tap()
         Thread.sleep(forTimeInterval: 0.6)
         // By its name: the rows move while it's swiped.
-        let worker = app.buttons[try XCTUnwrap(workers.first).identifier].firstMatch
+        let worker = worker(try XCTUnwrap(workers.first).identifier)
         worker.swipeLeft(velocity: .slow)
         XCTAssertTrue(app.buttons["Terminate"].firstMatch.waitForExistence(timeout: 3), "Terminate, swiped left")
         try onItsCard(app.buttons["Terminate"].firstMatch, "Terminate")
