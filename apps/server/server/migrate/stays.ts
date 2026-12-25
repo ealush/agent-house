@@ -91,7 +91,7 @@ async function branchesOnTop(root: string, branch: string | null): Promise<strin
   return out;
 }
 
-async function halfway(root: string): Promise<Stays['halfway']> {
+export async function halfway(root: string): Promise<Stays['halfway']> {
   const dir = (await git(root, 'rev-parse', '--absolute-git-dir')).trim();
   const has = (f: string) => existsSync(join(dir, f));
   return has('rebase-merge') || has('rebase-apply') ? 'rebase' : has('MERGE_HEAD') ? 'merge' : has('CHERRY_PICK_HEAD') ? 'cherry-pick' : has('REVERT_HEAD') ? 'revert' : has('BISECT_LOG') ? 'bisect' : undefined;
