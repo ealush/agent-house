@@ -387,7 +387,9 @@ nothing in it says so in one line at the top.
 
 Uncommitted changes of the session's checkout, per file with real line
 numbers. **Click a line** to send the agent a comment anchored to that file,
-line and code. Footer: branch · files · +/−. Shells too (not agent-only).
+line and code. The changes stand still while you write it, so it quotes the line you saw;
+left half-written, it's there when you come back, on its line if that still says the same,
+else in the box of the next line you open. Footer: branch · files · +/−. Shells too (not agent-only).
 
 ### VIEW-10 · Files — shipped
 

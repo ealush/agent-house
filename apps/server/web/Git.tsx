@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { onHost, type BranchList, type Changes, type CheckoutsOverview, type CheckoutView, type ExecutionHost, type HostApi, type PullInfo, type WorktreeInfo } from './api.ts';
 import { MachineSelect } from './MachineSelect.tsx';
@@ -15,9 +15,26 @@ import { GitHubLink, PullAnchor } from './PullAnchor.tsx';
 
 // The diff parser is its own module (web/patch.ts): plain TypeScript, so tests can load it.
 export { parsePatch } from './patch.ts';
-import { parsePatch, type Line } from './patch.ts';
+import { parsePatch, type FileDiff, type Line } from './patch.ts';
+import { alsoUnsent } from './unsent.ts';
 import { every, oneAtATime } from './poll.ts';
 import { age } from './agents.ts';
+
+type At = { file: string; i: number };
+/**
+ * A comment you were writing, by session, with its line as it read: gone to look at something else, you
+ * find it as you left it. Until it's sent or cancelled, or the page is loaded again (which waits for it).
+ */
+const kept = new Map<string, { draft: string; at: (At & { line: Line }) | null }>();
+alsoUnsent(() => kept.size > 0);
+/** Where that line is now: only if it still says the same, and no other in its file does. */
+function stillAt(files: FileDiff[], { file, i, line }: At & { line: Line }): At | null {
+  const lines = files.find((f) => f.path === file)?.lines ?? [];
+  const same = (l: Line | undefined) => !!l && l.kind === line.kind && l.text === line.text;
+  if (same(lines[i]) && lines[i].n === line.n) return { file, i };
+  const all = lines.flatMap((l, k) => (same(l) ? [k] : []));
+  return all.length === 1 ? { file, i: all[0] } : null;
+}
 
 /**
  * Working changes beside the session (F34), and click-a-line to comment (F35):
@@ -26,17 +43,26 @@ import { age } from './agents.ts';
 export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid: string; onComment?: (text: string) => Promise<void> }) {
   const [data, setData] = useState<Changes | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<{ file: string; i: number } | null>(null);
-  const [draft, setDraft] = useState('');
+  const [open, setOpen] = useState<At | null>(null);
+  const [draft, setDraft] = useState(() => kept.get(uid)?.draft ?? '');
+  /** The comment as you left it: it doesn't take the focus. */
+  const [found, setFound] = useState<At | null>(null);
   const [sending, setSending] = useState(false);
   /** Why the comment didn't reach the agent: its words stay in the box. */
   const [unsent, setUnsent] = useState<string | null>(null);
   useEffect(() => setUnsent(null), [open]);
 
+  // While you write, the lines stay as you see them: an agent at work moves them, and the comment would
+  // stand under another, and quote it. Read again as soon as it's sent or closed.
+  const writing = useRef(false);
   const load = () => {
+    if (writing.current) return;
     setError(null);
     // An unchanged answer keeps the old object: no re-parse, no diff re-render every 10 s.
-    client.changes(uid).then((next) => setData((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))).catch((e) => setError(e.message));
+    client
+      .changes(uid)
+      .then((next) => !writing.current && setData((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next)))
+      .catch((e) => !writing.current && setError(e.message));
   };
   useEffect(() => {
     load();
@@ -44,6 +70,29 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
   }, [uid, client]);
 
   const files = useMemo(() => (data ? parsePatch(data.patch) : []), [data]);
+  /** The comment's line and words, here and kept for when you come back. None of either: it's done with. */
+  const comment = (at: At | null, words: string) => {
+    const was = writing.current;
+    writing.current = !!at;
+    setOpen(at);
+    setDraft(words);
+    const line = at && files.find((f) => f.path === at.file)?.lines[at.i];
+    if (words.trim()) kept.set(uid, { draft: words, at: at && line ? { ...at, line } : null });
+    else kept.delete(uid);
+    if (was && !at) load();
+  };
+  // The first time the changes are here: the comment you left, on its line. That line gone, its words
+  // are in the box of the next one you open.
+  const looked = useRef(false);
+  useLayoutEffect(() => {
+    if (!data || looked.current) return;
+    looked.current = true;
+    const left = kept.get(uid);
+    const at = left?.at ? stillAt(files, left.at) : null;
+    if (!left || !at) return;
+    comment(at, left.draft);
+    setFound(at);
+  }, [data]);
   const untracked = data?.files.filter((f) => f.code === '??' || f.code === '?') ?? [];
   // A long patch is cut, so what it holds isn't the whole change: git's own summary counts that.
   const whole = (word: string) => Number(data?.stat.match(new RegExp(`(\\d+) ${word}`))?.[1] ?? 0);
@@ -58,8 +107,8 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
     setUnsent(null);
     try {
       await onComment(`Comment on ${where}${line.kind === 'del' ? ' (removed line)' : ''}:\n> ${line.text.trim()}\n\n${draft.trim()}`);
-      setDraft('');
-      setOpen(null);
+      kept.delete(uid);
+      comment(null, '');
     } catch (e) {
       setUnsent(`Couldn't send it: ${errorText(e)}`);
     } finally {
@@ -91,8 +140,7 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
                     aria-label={l.kind !== 'hunk' && onComment ? `Comment on ${f.path} line ${l.n ?? ''}` : undefined}
                     onClick={() => {
                       if (l.kind === 'hunk' || !onComment) return;
-                      setOpen(open?.file === f.path && open.i === i ? null : { file: f.path, i });
-                      setDraft('');
+                      comment(open?.file === f.path && open.i === i ? null : { file: f.path, i }, draft);
                     }}
                     onKeyDown={(e) => {
                       if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
@@ -107,9 +155,9 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
                   {open?.file === f.path && open.i === i && (
                     <div className="comment-box" data-confirm>
                       <textarea
-                        autoFocus
+                        autoFocus={open !== found}
                         value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
+                        onChange={(e) => comment(open, e.target.value)}
                         placeholder="Comment for the agent… (Ctrl+Enter sends, Esc cancels)"
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) {
@@ -119,14 +167,14 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
                             e.preventDefault();
                             e.stopPropagation();
                             const line = e.currentTarget.closest('.comment-box')?.previousElementSibling as HTMLElement | null;
-                            setOpen(null);
+                            comment(null, '');
                             line?.focus();
                           }
                         }}
                       />
                       {unsent && <p className="form-error" role="alert">{unsent}</p>}
                       <div className="actions">
-                        <button className="btn ghost small" onClick={() => setOpen(null)}>
+                        <button className="btn ghost small" onClick={() => comment(null, '')}>
                           Cancel
                         </button>
                         <ConfirmButton className="btn primary small" disabled={!draft.trim() || sending} onClick={() => submit(f.path, l)}>
