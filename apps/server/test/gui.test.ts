@@ -207,6 +207,38 @@ test('diffs: codex patches and claude structured hunks number lines from the new
   assert.equal(structuredLines('nope'), null);
 });
 
+const shape = (patch: string) => patchLines(patch).map((l) => `${l.kind} ${l.text}${l.n === null ? '' : ` ${l.n}`}`);
+
+test('a changed line that looks like a header is a line, and the next file is still one', () => {
+  // "-- all users", an SQL comment, removed; "++ all teams" added.
+  assert.deepEqual(shape('--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- all users\n+++ all teams\n select 1;'), ['file q.sql', 'hunk …', 'del -- all users 1', 'add ++ all teams 1', 'ctx select 1; 2']);
+  // Two files with no "diff --git" between them: past the hunk's lines, the next header is one.
+  assert.deepEqual(shape('--- a/x\n+++ b/x\n@@ -1 +1 @@\n--- old\n+++ new\n--- a/y\n+++ b/y\n@@ -1 +0,0 @@\n-z'), ['file x', 'hunk …', 'del -- old 1', 'add ++ new 1', 'file y', 'hunk …', 'del z 1']);
+});
+
+test('a codex patch has no such headers: its hunks give no numbers, and a new file no hunk', () => {
+  assert.deepEqual(shape('*** Begin Patch\n*** Update File: q.sql\n@@\n--- all users\n+++ all teams\n*** Add File: r.sql\n+++ r\n+-- s\n*** Update File: t.sql\n@@ select\n-a\n*** End Patch'), [
+    'file q.sql',
+    'hunk …',
+    'del -- all users',
+    'add ++ all teams',
+    'file r.sql',
+    'add ++ r',
+    'add -- s',
+    'file t.sql',
+    'hunk … select',
+    'del a',
+  ]);
+  // Numbers it does give can be wrong.
+  assert.deepEqual(shape('*** Update File: q.sql\n@@ -4,1 +4,1 @@\n-a\n--- b\n+c'), ['file q.sql', 'hunk …', 'del a 4', 'del -- b 5', 'add c 4']);
+});
+
+test('an empty line whose space was trimmed is a line of its hunk; the end of the patch is not', () => {
+  assert.deepEqual(shape('--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n one\n\n-three\n+3\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-z\n+Z\n'), ['file x', 'hunk …', 'ctx one 1', 'ctx  2', 'del three 3', 'add 3 3', 'file y', 'hunk …', 'del z 1', 'add Z 1']);
+  assert.deepEqual(shape('@@ -1,3 +1,3 @@\n one\n'), ['hunk …', 'ctx one 1']);
+  assert.deepEqual(shape('*** Update File: a\n@@\n one\n\n-two\n\n*** Update File: b\n@@\n-c\n'), ['file a', 'hunk …', 'ctx one', 'ctx ', 'del two', 'file b', 'hunk …', 'del c']);
+});
+
 test('an edit diff keeps unchanged lines as context', () => {
   const kinds = (b: string, a: string) => replaceLines(b, a).map((l) => `${l.kind[0]}${l.text}`);
   assert.deepEqual(kinds('def add(a, b):\n    return a + b', 'def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b'), ['cdef add(a, b):', 'c    return a + b', 'a', 'adef sub(a, b):', 'a    return a - b']);
