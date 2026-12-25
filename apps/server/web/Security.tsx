@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { askConfirm, askText } from './ask.tsx';
+import { askConfirm, askConfirmAlso, askText } from './ask.tsx';
 import { authApi, explain, passkeysAvailable, type Overview } from './auth.ts';
 import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';
+import { clearFeedCache } from './gui/feedCache.ts';
+import { passkeyRemoval } from './passkeyRemoval.ts';
 import { copyText } from './selection.ts';
 import { SettingRow } from './SettingRow.tsx';
 import { eventText, inARow, whose } from './auditRuns.ts';
@@ -67,6 +69,26 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       setError(explain(e));
     }
     load();
+  }
+
+  /** Asks first, saying which sign-ins end with it. This device's own can be one: then it's locked, as Lock now does. */
+  async function removePasskey(p: Overview['passkeys'][number]) {
+    // Asked anew: a device may have signed in with it since this page was opened.
+    const now = await authApi.overview().catch((e) => void setError(explain(e)));
+    if (!now) return;
+    setO(now);
+    const { title, body, also, here } = passkeyRemoval(now, p.id);
+    const ask = { title, body, confirm: 'Remove', danger: true };
+    const answer = also ? await askConfirmAlso({ ...ask, also }) : (await askConfirm(ask)) && { also: false };
+    if (!answer) return;
+    await act(async () => {
+      const { ended } = await authApi.removePasskey(p.id, answer.also);
+      if (here === 'yes' || (here === 'also' && answer.also)) {
+        await clearFeedCache();
+        return onLocked();
+      }
+      setNotice(`Removed ${p.label}.${ended ? ` ${ended === 1 ? '1 sign-in' : `${ended} sign-ins`} ended.` : ''}`);
+    });
   }
 
   const pk = passkeysAvailable();
@@ -287,16 +309,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
             </span>
             <button
               className="btn ghost small danger quiet-act"
-              onClick={() =>
-                void askConfirm({
-                  title: `Remove passkey "${p.label}"?`,
-                  body: 'It can no longer be used to sign in.',
-                  confirm: 'Remove',
-                  danger: true,
-                }).then((ok) => {
-                  if (ok) void act(() => authApi.removePasskey(p.id));
-                })
-              }
+              onClick={() => void removePasskey(p)}
             >
               Remove
             </button>
