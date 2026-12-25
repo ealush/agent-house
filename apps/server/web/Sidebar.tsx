@@ -426,11 +426,13 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
 
       <footer className="side-foot">
         <NewButton label="New session" command="new-session" here={starting} onClick={() => onNew()} />
-        <button type="button" className="icon-btn small" aria-label="Worktrees" title={shortcutTitle('Worktrees', 'worktrees')} onClick={onWorktrees}>
-          <Icon name="branch" size={16} />
-        </button>
-        {has('usage') && footPage('usage', 'Usage', 'effort', 'go-usage')}
-        {footPage('settings', 'Settings', 'gear', 'go-settings')}
+        <div className="side-foot-pages">
+          <button type="button" className="icon-btn small" aria-label="Worktrees" title={shortcutTitle('Worktrees', 'worktrees')} onClick={onWorktrees}>
+            <Icon name="branch" size={16} />
+          </button>
+          {has('usage') && footPage('usage', 'Usage', 'effort', 'go-usage')}
+          {footPage('settings', 'Settings', 'gear', 'go-settings')}
+        </div>
       </footer>
     </nav>
   );

@@ -968,6 +968,82 @@ test("desktop: text follows the reader's text size: 14px at the browser's defaul
   await ctx.close();
 });
 
+test("text at twice the size: no line lies on the next, every box holds its words, and nothing leaves the page", { skip, timeout: 120_000 }, async () => {
+  // A request to run a command, in the Inbox.
+  await asking('ask-large', 0);
+  // What reads wrong on the page: lines closer than their letters are tall, words out of the box
+  // drawn round them, and buttons past the edge.
+  const wrong = (page: Page) =>
+    page.evaluate(() => {
+      const found = new Set<string>();
+      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+        const el = n.parentElement!;
+        const words = n.textContent!.trim();
+        const style = getComputedStyle(el);
+        if (!words || style.visibility === 'hidden' || el.closest('.sr-only, .xterm, textarea, [aria-hidden="true"]')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const lines = [...range.getClientRects()].filter((r) => r.width > 1);
+        if (!lines.length) continue;
+        const size = parseFloat(style.fontSize);
+        const middle = (r: DOMRect) => (r.top + r.bottom) / 2;
+        for (let i = 1; i < lines.length; i++) {
+          const apart = middle(lines[i]) - middle(lines[i - 1]);
+          if (apart > 2 && apart < size * 1.1) found.add(`lines ${Math.round(apart)} px apart in ${size} px text: ${words.slice(0, 40)}`);
+        }
+        const box = el.closest('button, .badge, .need-word, .need-mark, .card-title');
+        if (box && getComputedStyle(box).display !== 'inline') {
+          const b = box.getBoundingClientRect();
+          if (b.width > 1 && (middle(lines[0]) - size * 0.4 < b.top - 1 || middle(lines[0]) + size * 0.4 > b.bottom + 1)) found.add(`${size} px words in a box ${Math.round(b.height)} px tall: ${words.slice(0, 40)}`);
+        }
+      }
+      for (const b of document.querySelectorAll('button')) {
+        const r = b.getBoundingClientRect();
+        if (r.width && r.right > innerWidth + 1 && getComputedStyle(b).visibility !== 'hidden') found.add(`off the page: ${b.ariaLabel ?? b.textContent}`);
+      }
+      return [...found];
+    });
+  for (const [name, context] of [
+    ['phone', { ...devices['iPhone 15 Pro'] }],
+    ['desktop', { viewport: { width: 1440, height: 900 } }],
+  ] as const) {
+    const ctx = await browser.newContext(context);
+    const { page, errors } = await open(ctx);
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+    await page.reload({ waitUntil: 'networkidle' });
+    const command = page.locator('.card-needs .ask-command', { hasText: 'rm -rf build' });
+    await command.waitFor();
+    await still(page);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize), '28px', 'the text is at twice its size');
+    assert.deepEqual(await wrong(page), [], `${name}, Inbox`);
+    // What a request asks about is all there: one line has nothing behind "Show all".
+    assert.equal(await page.getByRole('button', { name: 'Show all' }).count(), 0, name);
+    if (name === 'desktop') {
+      const side = (await page.locator('.sidebar').boundingBox())!;
+      for (const label of ['New session', 'Worktrees', 'Settings']) {
+        const b = (await page.locator('.side-foot').getByRole('button', { name: label }).boundingBox())!;
+        assert.ok(b.x >= side.x && b.x + b.width <= side.x + side.width, `${label} is inside the sidebar: ${JSON.stringify(b)}`);
+      }
+    }
+    await page.goto(`http://localhost:${ah.port}/#settings`);
+    await page.getByRole('button', { name: /^Notifications/ }).waitFor();
+    await still(page);
+    assert.deepEqual(await wrong(page), [], `${name}, Settings`);
+    if (name === 'phone') {
+      const apart = await page.evaluate(() => {
+        const value = document.querySelector('.ios-value')!.getBoundingClientRect();
+        const label = document.querySelector('.ios-value')!.parentElement!.querySelector('.ios-label')!.getBoundingClientRect();
+        return { under: Math.round(value.top - label.bottom), beside: Math.round(value.left - label.right) };
+      });
+      assert.ok(apart.under >= -1 || apart.beside >= 0, `the theme's name is beside or under its label: ${JSON.stringify(apart)}`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test("desktop: Appearance has the app's palettes: picking one repaints the page and the terminal in it, and it's there again after a reload", { skip, timeout: 60_000 }, async () => {
   // With the service worker, which the reload's first paint goes through.
   const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1440, height: 900 } });

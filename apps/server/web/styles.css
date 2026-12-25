@@ -603,7 +603,7 @@ kbd {
   font-family: var(--ui);
   font-size: var(--type-13);
   font-weight: 600;
-  line-height: 20px;
+  line-height: calc(20rem / 14);
   text-align: center;
   box-shadow: inset 0 -1px 0 color-mix(in srgb, black 45%, transparent);
 }
@@ -650,7 +650,7 @@ kbd {
   display: inline-grid;
   place-items: center;
   min-width: 20px;
-  height: 20px;
+  min-height: 20px;
   padding: 0 6px;
   border-radius: var(--radius-full);
   background: var(--accent-strong);
@@ -904,15 +904,23 @@ kbd {
 
 .side-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding-top: var(--space-8);
   border-top: 1px solid var(--line);
 }
 
+/* Beside New session, or under it together once large text leaves them no room. */
+.side-foot-pages {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 /* A row like the ones above it: it starts something, it asks for nothing. */
 .side-foot > .new-btn {
-  flex: 1;
+  flex: 1 0 auto;
   justify-content: flex-start;
   margin-inline-end: var(--space-4);
   padding-inline: 10px;
@@ -926,7 +934,7 @@ kbd {
 }
 
 .side-foot > .new-btn.on,
-.side-foot > .icon-btn.on {
+.side-foot .icon-btn.on {
   background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
 }
@@ -1699,7 +1707,7 @@ a.side-session {
   /* Left, except a rename typed in Hebrew or Arabic: then right (bidi.ts). */
   text-align: start;
   font-size: var(--type-15);
-  line-height: 22px;
+  line-height: calc(22rem / 14);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1730,7 +1738,7 @@ a.side-session {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--type-12);
-  line-height: 16px;
+  line-height: calc(16rem / 14);
   color: var(--muted);
 }
 
@@ -1752,7 +1760,6 @@ a.side-session {
 
 /* What else is going on, beside the state: words, as quiet as the line under them. */
 .session-line > .pill:not(.state-label, .ended) {
-  height: 28px;
   min-height: 28px;
   padding: 0 6px;
   border: 0;
@@ -1788,7 +1795,7 @@ a.side-session {
   gap: 4px;
   min-width: 0;
   /* 28px to press for a pointer, up to the title's and no further: neither takes the other's press. */
-  height: 28px;
+  min-height: 28px;
   margin-block: -1px -4px;
   font-size: var(--type-12);
   color: var(--muted);
@@ -1796,7 +1803,6 @@ a.side-session {
 }
 
 .session-meta .pill:not(.state-label) {
-  height: 28px;
   min-height: 28px;
   margin-inline: 0;
   padding: 0 6px;
@@ -1863,7 +1869,7 @@ a.side-session {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  min-height: 28px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--corner-block);
@@ -1876,7 +1882,7 @@ a.side-session {
 }
 
 :root[data-touch] .header-review {
-  height: 44px;
+  min-height: 44px;
 }
 
 :where(:root:not([data-touch])) .header-review:hover {
@@ -1903,11 +1909,11 @@ a.side-session {
   }
 
   .session-meta {
-    height: 32px;
+    min-height: 32px;
   }
 
   .session-meta .pill:not(.state-label) {
-    height: 32px;
+    min-height: 32px;
     font-size: var(--type-13);
   }
 }
@@ -1958,7 +1964,7 @@ a.side-session {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 40px;
+  min-height: 40px;
   padding: 0 2px;
   border: 1px solid transparent;
   border-radius: var(--radius-full);
@@ -1977,7 +1983,7 @@ a.side-session {
 }
 
 .nav-group .view-toggle button {
-  height: 34px;
+  min-height: 34px;
   min-width: 34px;
   border-radius: var(--radius-full);
 }
@@ -2001,7 +2007,7 @@ a.side-session {
 
 /* A session's: one flat surface a finger high. The header under it is the glass. */
 .session-head .nav-group {
-  height: 44px;
+  min-height: 44px;
   border: 0;
   background: color-mix(in srgb, var(--text) 8%, transparent);
   -webkit-backdrop-filter: none;
@@ -2020,7 +2026,7 @@ a.side-session {
   }
 
   .session-head .nav-group .view-toggle button {
-    height: 40px;
+    min-height: 40px;
   }
 }
 
@@ -2044,7 +2050,6 @@ a.side-session {
   }
 
   .app:not(.narrow) .session-head .nav-group .view-toggle button {
-    height: 24px;
     min-height: 24px;
     padding: 0 12px;
   }
@@ -2281,7 +2286,7 @@ a.side-session {
 /* The mark before what it asks, one a card: the round "?" of a sidebar's row. */
 :is(.ask-banner, .approval, .card-needs) :is(.ask-summary > .card-kind:not(:has(~ .ask-asked)), .ask-summary > .ask-asked, .ask-question:first-of-type > legend) {
   position: relative;
-  padding-inline-start: 24px;
+  padding-inline-start: calc(24rem / 14);
 }
 
 :is(.ask-banner, .approval, .card-needs) :is(.ask-summary > .card-kind:not(:has(~ .ask-asked)), .ask-summary > .ask-asked, .ask-question:first-of-type > legend)::before {
@@ -2289,13 +2294,13 @@ a.side-session {
   content: '?' / '';
   position: absolute;
   inset-inline-start: 0;
-  /* In the middle of the heading's first line, 22 px tall. */
-  top: 3px;
-  width: 16px;
+  /* In the middle of the heading's first line, 22 px tall; it grows with the text, as the line does. */
+  top: calc(3rem / 14);
+  width: calc(16rem / 14);
   border-radius: 50%;
   background: var(--link);
   color: var(--ask-ground);
-  font: 700 var(--type-11)/16px var(--ui);
+  font: 700 var(--type-11)/calc(16rem / 14) var(--ui);
   text-align: center;
 }
 
@@ -2535,7 +2540,7 @@ a.side-session {
   top: -5px;
   left: calc(100% - 6px);
   min-width: 18px;
-  height: 18px;
+  min-height: 18px;
   font-size: var(--type-12);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -2619,7 +2624,7 @@ a.side-session {
   flex: none;
   /* As tall as a finger, and narrow enough that esc to ^C fit a phone without sliding. */
   min-width: 40px;
-  height: 44px;
+  min-height: 44px;
   padding: 0 10px;
   border-radius: var(--corner-button);
   border: 0;
@@ -4121,7 +4126,7 @@ a.btn {
 .dl {
   display: grid;
   grid-template-columns: 44px 1fr;
-  font: var(--type-13)/20px var(--mono);
+  font: var(--type-13)/calc(20rem / 14) var(--mono);
   font-variant-ligatures: none;
   cursor: pointer;
 }
@@ -4198,6 +4203,8 @@ a.btn {
   border-top: 1px solid var(--line);
   font-size: var(--type-13);
   color: var(--muted);
+  /* A branch's name can be longer than the panel is wide. */
+  overflow-wrap: anywhere;
 }
 
 .panel-msg {
@@ -4917,7 +4924,7 @@ label:has(> input[type='checkbox'][switch]) small {
 .keymap-table td:first-child > .hint {
   display: -webkit-box;
   overflow: hidden;
-  line-height: 18px;
+  line-height: calc(18rem / 14);
   text-wrap: pretty;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -7532,7 +7539,7 @@ ul.queue-items {
   padding: 5px 8px;
   max-height: 200px;
   font-size: var(--type-14);
-  line-height: 22px;
+  line-height: calc(22rem / 14);
 }
 
 .composer.cmd textarea {
@@ -7564,7 +7571,7 @@ ul.queue-items {
   align-items: center;
   gap: 4px;
   /* The composer's icon buttons' height (34px), on their line; 30px sat 2px low, under the 32px floor. */
-  height: 34px;
+  min-height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-full);
   border: 1px solid var(--line-2);
@@ -7739,7 +7746,7 @@ ul.queue-items {
   /* A line of 24 in the middle of its controls, a finger's or a pointer's. */
   padding: calc((var(--box-hit) - 24px) / 2) 0;
   font-size: var(--type-17);
-  line-height: 24px;
+  line-height: calc(24rem / 14);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -8672,7 +8679,7 @@ ul.queue-items {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 38px;
+  min-height: 38px;
   padding: 0 12px;
   border-radius: var(--corner-field);
   border: 1px solid var(--line-2);
@@ -8698,7 +8705,7 @@ ul.queue-items {
 /* A launch row (New session, Fork): the model button and the native selects beside it
    are one height and one text size, level with the modes' segmented control. */
 .launch-row .field :is(select, .select-btn) {
-  height: 40px;
+  min-height: 40px;
 }
 
 @media (pointer: fine) {
@@ -8880,6 +8887,11 @@ ul.queue-items {
   margin-top: -8px;
 }
 
+.ask-question legend .ask-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ask-question legend .small {
   flex-basis: 100%;
   font-size: var(--type-13);
@@ -8913,7 +8925,7 @@ ul.queue-items {
   padding: 7px 15px;
   text-align: start;
   font: inherit;
-  line-height: 20px;
+  line-height: calc(20rem / 14);
   color: var(--text);
   background: var(--answer-ground);
   border: 1px solid var(--answer-edge);
@@ -9023,7 +9035,7 @@ ul.queue-items {
   color: var(--muted);
   font-size: var(--type-13);
   font-weight: 400;
-  line-height: 18px;
+  line-height: calc(18rem / 14);
 }
 
 :is(.ask-row, .ask-option) .ask-desc {
@@ -9071,7 +9083,7 @@ ul.queue-items {
 }
 .ask-command {
   margin: 0;
-  font: var(--type-13)/20px var(--mono);
+  font: var(--type-13)/calc(20rem / 14) var(--mono);
   font-variant-ligatures: none;
   color: var(--text);
   white-space: pre-wrap;
@@ -9089,7 +9101,7 @@ ul.queue-items {
 }
 .ask-all {
   align-self: flex-start;
-  height: 28px;
+  min-height: 28px;
   padding: 0;
   border: 0;
   background: none;
@@ -9101,7 +9113,7 @@ ul.queue-items {
   cursor: pointer;
 }
 :root[data-touch] .ask-all {
-  height: 44px;
+  min-height: 44px;
 }
 .ask-review {
   display: grid;
@@ -9148,7 +9160,7 @@ ul.queue-items {
   cursor: pointer;
   font-size: var(--type-13);
   color: var(--muted);
-  line-height: 32px;
+  line-height: calc(32rem / 14);
 }
 :where(:root:not([data-touch])) .ask-raw summary:hover {
   color: var(--text);
@@ -9989,7 +10001,7 @@ li:first-child > .palette-section {
 
 .submap .keycaps kbd {
   font-size: var(--type-12);
-  line-height: 18px;
+  line-height: calc(18rem / 14);
 }
 
 /* The pulsing dot on an accent-filled waiting pill: the ink color, or it vanishes. */
@@ -10327,7 +10339,7 @@ li:first-child > .palette-section {
   min-width: 0;
   padding: 0 4px;
   font-size: var(--type-11);
-  line-height: 16px;
+  line-height: calc(16rem / 14);
   color: inherit;
   background: transparent;
   border-color: currentColor;
@@ -10939,7 +10951,7 @@ li:first-child > .palette-section {
   border-bottom-color: color-mix(in srgb, var(--text) 28%, var(--line-2));
   background: color-mix(in srgb, var(--text) 7%, var(--raised));
   color: var(--text);
-  font: 600 var(--type-12)/22px var(--ui);
+  font: 600 var(--type-12)/calc(22rem / 14) var(--ui);
   text-align: center;
 }
 
@@ -11124,13 +11136,13 @@ select:not([multiple]) {
    and everything under them, start 16 px in. */
 .side-panel .tabs {
   flex: none;
-  height: 36px;
+  min-height: 36px;
   gap: 0;
   padding: 0 8px;
 }
 
 :root[data-touch] .side-panel .tabs {
-  height: 44px;
+  min-height: 44px;
 }
 
 .side-panel .tabs-scroll {
@@ -11141,7 +11153,7 @@ select:not([multiple]) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  min-height: 28px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--corner-block);
@@ -11152,7 +11164,7 @@ select:not([multiple]) {
 }
 
 :root[data-touch] .panel-tab {
-  height: 44px;
+  min-height: 44px;
 }
 
 :where(:root:not([data-touch])) .panel-tab:hover,
@@ -11204,7 +11216,7 @@ select:not([multiple]) {
 }
 .seg-tabs .tab-icon .badge {
   min-width: 16px;
-  height: 16px;
+  min-height: 16px;
   padding: 0 4px;
   font-size: var(--type-11);
 }
@@ -11781,13 +11793,18 @@ a:active {
     /* Sticky measures from inside the page's padding: reach past it to the edge. */
     top: -28px;
     z-index: 5;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    /* One line in the middle, cut when it's longer: a review's title can be a sentence. */
+    display: block;
+    box-sizing: border-box;
+    padding: max(0px, (44px - 1lh) / 2) 16px 0;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     /* Its whole height, or its margins take more than it gives: in a page that is a column (a review's
        layer on a phone) it was squeezed once the page outgrew the screen, and all of it moved up. */
     flex: none;
-    height: 44px;
+    height: 45px;
     margin: -28px -32px -16px;
     border-bottom: 1px solid var(--line);
     background: var(--glass);
@@ -12277,7 +12294,7 @@ a:active {
   }
 
   .nav-group {
-    height: 44px;
+    min-height: 44px;
     gap: 0;
   }
 
@@ -12302,7 +12319,7 @@ a:active {
   }
 
   .key {
-    height: 44px;
+    min-height: 44px;
   }
 
   /* Small chips and segments keep their look; the target reaches past them to 44. */
@@ -12377,7 +12394,7 @@ a:active {
 }
 
 .tool-chip.sub-chip {
-  height: 32px;
+  min-height: 32px;
   gap: 6px;
   max-width: 100%;
   padding: 0 10px 0 3px;
@@ -12717,9 +12734,18 @@ a:active {
   color: #fff;
 }
 
-.ios-label {
+/* The label and what's set, on one line; at a large text size the value goes under it. */
+.ios-words {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+
+.ios-label {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 
 .ios-value {
@@ -13634,7 +13660,7 @@ label:has(> input[type='checkbox'][switch]) {
   display: grid;
   align-content: start;
   min-height: 36px;
-  line-height: 18px;
+  line-height: calc(18rem / 14);
 }
 .narrow .usage-top {
   top: 34px;
@@ -13702,7 +13728,7 @@ label:has(> input[type='checkbox'][switch]) {
 .usage-sessions li {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px 72px;
+  grid-template-columns: minmax(0, 1fr) calc(72rem / 14) calc(72rem / 14);
   gap: 12px;
   align-items: center;
   min-height: 34px;
@@ -13774,7 +13800,8 @@ label:has(> input[type='checkbox'][switch]) {
   }
   .usage-table tr {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* Two figures a line, or one when large text needs the width. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(11rem, 50% - 6px)), 1fr));
     gap: 2px 12px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
@@ -14070,7 +14097,9 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .note-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   padding: 0 0 8px;
 }
@@ -14661,7 +14690,7 @@ button.note-went {
 }
 .space-input,
 .space-select {
-  height: 34px;
+  min-height: 34px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
   border-radius: var(--corner-field);
@@ -14763,7 +14792,7 @@ select.space-select {
 }
 @media (pointer: coarse) {
   :is(.space-tasks-pane, .space-memory-body) :is(.space-input, .space-select, .task-state, form .btn) {
-    height: 44px;
+    min-height: 44px;
   }
 }
 /* A phone's task has the row: its state is a word you can tap, not a box. */
@@ -15376,7 +15405,7 @@ select.space-select {
   align-items: center;
   gap: 8px;
   flex: none;
-  height: 32px;
+  min-height: 32px;
   padding: 0 10px 0 6px;
   border: 0;
   border-radius: var(--corner-block);
@@ -15392,7 +15421,7 @@ select.space-select {
 }
 :root[data-touch] :is(.ns-tile, .ns-set, .ns-trust) {
   position: relative;
-  height: 36px;
+  min-height: 36px;
 }
 :root[data-touch] :is(.ns-tile, .ns-set, .ns-trust)::after {
   content: '';
@@ -15490,7 +15519,7 @@ select.space-select {
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  height: 28px;
+  min-height: 28px;
   padding: 0 9px;
   border: 0;
   border-radius: var(--radius-full);
@@ -15572,10 +15601,10 @@ select.space-select {
   min-height: var(--box-hit);
   max-height: 28vh;
   resize: none;
-  line-height: 22px;
+  line-height: calc(22rem / 14);
 }
 :root[data-touch] .ns-screen .ns-dock .composer-like textarea {
-  line-height: 24px;
+  line-height: calc(24rem / 14);
 }
 /* One line until you write more: an agent's long name is cut, not a second row. */
 .ns-screen .ns-dock .composer-like textarea:placeholder-shown {

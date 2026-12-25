@@ -139,6 +139,17 @@ for (const [file, budget] of Object.entries(RATCHET)) {
   });
 }
 
+// Text is in rem: it grows with the size a reader chose in their browser. A line height in px doesn't,
+// and at twice the size every line lies on the one before. A number, or calc(20rem / 14) for 20 px, grows too.
+test('no line height is in px', () => {
+  const px: string[] = [];
+  for (const file of [...FILES, 'web/tokens.css', 'web/review/ReadFailed.css']) {
+    const css = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+    for (const m of css.matchAll(/(?<![-\w])(?:line-height:[^;}]*?\d(?:px|pt)\b|font:[^;}]*?\/\s*[\d.]+(?:px|pt)\b)/g)) px.push(`${file}:${css.slice(0, m.index).split('\n').length} ${m[0]}`);
+  }
+  assert.deepEqual(px, []);
+});
+
 test('icons stay on the size scale (only fewer off it)', () => {
   const root = new URL('../web/', import.meta.url);
   const off = readdirSync(root, { recursive: true, encoding: 'utf8' })

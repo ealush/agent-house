@@ -288,7 +288,7 @@ body,
 /* Status pills (the design system's StatusPill): the status in its word, in the
    UI face, as a capsule. Only "needs you" is filled; the rest are tinted. */
 .pill {
-  height: 22px;
+  min-height: 22px;
   padding: 0 9px;
   border: 1px solid transparent;
   border-radius: var(--radius-full);
@@ -498,15 +498,15 @@ button.pill {
   /* The title comes first: this gives way to it, down to the round "?". */
   flex: 0 99999 var(--need-room);
   --need-room: 6.4em;
-  min-width: 16px;
+  min-width: calc(16rem / 14);
   container-type: inline-size;
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  height: 20px;
+  min-height: 20px;
   font-size: var(--type-12);
   font-weight: 600;
-  line-height: 20px;
+  line-height: calc(20rem / 14);
   white-space: nowrap;
 }
 .need-word,
@@ -521,9 +521,9 @@ button.pill {
 }
 .need-mark {
   display: none;
-  width: 16px;
+  width: calc(16rem / 14);
   text-align: center;
-  line-height: 16px;
+  line-height: calc(16rem / 14);
 }
 @container (max-width: 6.3em) {
   /* Out of sight, still in the row's name. */
@@ -681,7 +681,7 @@ button.pill {
   font-size: var(--type-14);
   font-weight: 600;
   min-height: 24px;
-  line-height: 24px;
+  line-height: calc(24rem / 14);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -698,14 +698,14 @@ button.pill {
   white-space: nowrap;
   color: var(--muted);
   font-size: var(--type-12);
-  line-height: 24px;
+  line-height: calc(24rem / 14);
   /* Room for its link's focus ring inside what it clips. */
   margin: -4px;
   padding: 4px;
 }
 .requests .card-age {
   font-size: var(--type-12);
-  line-height: 24px;
+  line-height: calc(24rem / 14);
 }
 .card-from .linkish {
   font-size: inherit;
@@ -1130,7 +1130,7 @@ a.card-title::after {
 
 /* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
 .stop-btn { gap: 4px; align-items: center; }
-:root:not([data-touch]) .session-title .stop-btn { height: 28px; min-height: 28px; padding: 0 6px; border-radius: var(--corner-block); font-size: var(--type-12); }
+:root:not([data-touch]) .session-title .stop-btn { min-height: 28px; padding: 0 6px; border-radius: var(--corner-block); font-size: var(--type-12); }
 .stop-btn .icon { flex: none; }
 
 /* Terminate and ··· stand at the end of the row under a pointer, and what it said there gives its place
