@@ -9,8 +9,8 @@ const agent = (id: string) => DEFAULT_PRESETS.find((p) => p.id === id)!;
 test('a looser mode is told from a stricter one, from the mode the session has', () => {
   const claude = agent('claude');
   for (const [from, to, yes] of [
-    [null, 'accept-edits', true], ['default', 'auto', true], ['accept-edits', 'auto', true], ['auto', 'dangerous', true], ['plan', 'default', true],
-    [null, 'default', false], [null, 'plan', false], [null, 'dont-ask', false], ['auto', 'accept-edits', false], ['dangerous', 'auto', false], ['accept-edits', 'accept-edits', false],
+    [null, 'accept-edits', true], ['default', 'auto', true], ['accept-edits', 'auto', true], ['auto', 'dangerous', true], ['plan', 'accept-edits', true],
+    [null, 'default', false], [null, 'plan', false], ['plan', 'default', false], [null, 'dont-ask', false], ['auto', 'accept-edits', false], ['dangerous', 'auto', false], ['accept-edits', 'accept-edits', false],
     ['gone', 'accept-edits', true],
   ] as const) assert.equal(loosens(claude, from, to), yes, `${from} → ${to}`);
   // Going on in another agent: by what each lets it do.

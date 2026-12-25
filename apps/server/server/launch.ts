@@ -55,7 +55,8 @@ type Modes = Pick<Preset, 'id' | 'modes'>;
 /** How much a mode lets the agent do unasked, for telling a looser one. Null: ah has no level for it. */
 function looseness(preset: Modes, modeId: string): number | null {
   const level = permissionLevelOf(preset, modeId);
-  if (level) return PERMISSION_LEVELS.indexOf(level);
+  // Planning and asking are one: in either it does nothing without a yes, and a plain yes to its plan has it ask.
+  if (level) return PERMISSION_LEVELS.indexOf(level === 'plan' ? 'ask' : level);
   const choice = (preset.modes ?? []).find((m) => m.id === modeId);
   // It runs nothing it wasn't allowed before ("Don't ask"), or only reads.
   if (choice?.args?.includes('dontAsk') || /^read-only\b/i.test(choice?.description ?? '')) return PERMISSION_LEVELS.indexOf('ask');

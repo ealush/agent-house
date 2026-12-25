@@ -83,6 +83,15 @@ test('what lands on the trunk is only yours to approve, however gh, git or an MC
     assert.equal(blocked(text), undefined, text);
 });
 
+test('git is told with options of its own before the command, and by the command, not by a word in a message', () => {
+  const rule = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
+  for (const [text, is] of [
+    ['git -C ../x push --force', 'force_push'], ['git -c push.default=current push origin +feat', 'force_push'], ['git --no-pager push --force-with-lease', 'force_push'],
+    ['git -C "../my app" reset --hard', 'hard_reset'], ['git --git-dir=../x/.git reset -q --hard HEAD~2', 'hard_reset'], ['git -C ../x clean -fd', 'git_clean_force'],
+    ['git -C ../x push -u origin feat', undefined], ['git -C ../x reset --soft HEAD~1', undefined], ['git -C ../x clean -n', undefined], ['git commit -m "clean up the test-fixtures"', undefined], ['git switch clean-fixtures', undefined],
+  ] as const) assert.equal(rule(text), is, text);
+});
+
 test('checkApprovalGuardrail blocks destructive commands and signin/setup gates, allows benign commands', () => {
   assert.equal(checkApprovalGuardrail(null), null);
   assert.equal(checkApprovalGuardrail({ kind: 'command', text: 'pnpm test --filter auth' }), null);
