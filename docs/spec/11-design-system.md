@@ -188,6 +188,10 @@ The parts every page is made of, one component each:
   A word goes after 4 s, an Undo after 6, a failure after 10; a nudge that a session needs you
   stays until it doesn't. None for the session on screen, nor, on iPhone and iPad, for a request
   while the Inbox's top is in front, which has it under Needs you.
+- **Undo after a delete** (the web, `offerUndo` in `ask.tsx`): a finding or a Space's task goes at
+  once, with no question, and a toast offers Undo for six seconds. The host has deleted it by then, so a
+  page closed or a connection lost leaves it deleted; Undo asks the host for the same one back, by its
+  own id, where it stood. Deleted from the keyboard, the focus goes to Undo, and it waits there.
 - **A request that fails never takes your words with it** (the web): a dialog or box you typed in stays
   open until what it asked for is done. A failure is one line in it, above its buttons (*Couldn't pin
   it*, and why), and the same button tries again. For one line of text that's `askText`'s `save`

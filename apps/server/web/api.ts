@@ -789,6 +789,8 @@ export function hostApi(base: string, machine = '') {
     updateFleetTask: (id: string, patch: Partial<Pick<FleetTask, 'title' | 'description' | 'status' | 'priority' | 'assignedUid' | 'space' | 'verifyCmd' | 'result'>>) =>
       r<FleetTask>('PATCH', `/api/fleet/tasks/${enc(id)}`, patch),
     deleteFleetTask: (id: string) => r<{ ok: true }>('DELETE', `/api/fleet/tasks/${enc(id)}`),
+    /** Undo for it: the same task, by its id. */
+    restoreFleetTask: (id: string) => r<FleetTask>('POST', `/api/fleet/tasks/${enc(id)}/restore`),
     order: (uid: string, order: number) => r('POST', `/api/sessions/${enc(uid)}/order`, { order }),
     rename: (uid: string, name: string) => r('PUT', `/api/sessions/${enc(uid)}/name`, { name }),
     kill: (uid: string) => r('POST', `/api/sessions/${enc(uid)}/terminate`),

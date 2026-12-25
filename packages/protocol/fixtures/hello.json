@@ -24,6 +24,7 @@
     "reviewMergePlan": 1,
     "usage": 1,
     "activityPush": 1,
+    "pushRelay": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
@@ -35,7 +36,6 @@
     "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
-    "pushRelay": 1,
     "queueHeld": 1,
     "sendId": 1,
     "subagents": 1,
@@ -49,15 +49,16 @@
     "supervision": 1,
     "spaceChief": 1,
     "fleet": 2,
+    "undoDelete": 1,
     "sourceControl": 1,
     "serverUpdate": 2,
     "houseUpdate": 1,
     "movePrepare": 1,
     "moveAccepted": 1,
-    "moveWork": 1,
     "messageFrom": 2,
     "trustOnce": 1,
     "trustList": 1,
-    "replyUserAt": 1
+    "replyUserAt": 1,
+    "moveWork": 1
   }
 }

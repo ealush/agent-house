@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Finding, Layer, ReviewApi, Verdict } from '../reviewApi.ts';
-import { askText, showError } from '../ask.tsx';
+import { askText, offerUndo, showError } from '../ask.tsx';
 import { age } from '../agents.ts';
 import { Icon } from '../icons.tsx';
 import { SEV_WORD, SeveritySeg, splitNote, type Severity } from './Diff.tsx';
@@ -82,6 +82,7 @@ export function FindingRow({
     try {
       await api.deleteFinding(stackId, f.id);
       onChanged();
+      offerUndo('Finding removed', () => api.restoreFinding(stackId, f.id).then(onChanged));
     } catch (e) {
       showError(e, "Couldn't remove the finding");
     } finally {

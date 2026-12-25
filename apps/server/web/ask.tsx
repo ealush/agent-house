@@ -71,6 +71,21 @@ export function errorToast(error: unknown, title: string): number {
   return toast({ text: title, detail: long ? undefined : reason, tone: 'error', action: long ? { label: 'Details', run: () => void showNotice(title, reason) } : undefined });
 }
 
+/** Whether the last thing pressed was a key. */
+let byKey = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', () => (byKey = true), true);
+  window.addEventListener('pointerdown', () => (byKey = false), true);
+}
+
+/**
+ * Says what was just deleted, with six seconds to undo it. The host has deleted it already: a page
+ * closed meanwhile leaves it deleted. `restore` asks the host for it back, as it was.
+ */
+export function offerUndo(text: string, restore: () => Promise<unknown>): number {
+  return toast({ text, focusUndo: byKey, undo: () => void restore().catch((e) => showError(e, "Couldn't put it back")) });
+}
+
 export function askConfirm(opts: { title: string; body?: string; confirm?: string; cancel?: string; danger?: boolean }) {
   return new Promise<boolean>((resolve) => {
     push({

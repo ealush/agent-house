@@ -23,7 +23,7 @@ import {
   type State,
   type Win,
 } from './api.ts';
-import { askConfirm } from './ask.tsx';
+import { askConfirm, offerUndo } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
@@ -804,6 +804,7 @@ function SpaceTasksPane({
     try {
       await client.deleteFleetTask(t.id);
       onChanged();
+      offerUndo('Task deleted', () => client.restoreFleetTask(t.id).then(onChanged));
     } catch (err) {
       toast(errorText(err));
     }
