@@ -59,6 +59,8 @@ enum AppProtocol {
         // BEGIN optional
         // Alerts through the relay: it joins `requires` once a build has the relay's keys.
         "pushRelay": 1,
+        // A host can have it turned off (`AH_MOVE_WORK=0`), which no update changes.
+        "moveWork": 1,
         // END optional
     ]
 

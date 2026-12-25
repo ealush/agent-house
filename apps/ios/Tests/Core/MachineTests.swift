@@ -18,13 +18,13 @@ private let machinesJSON = #"""
  {"id":"h-nas","name":"nas","kind":"runner","os":"linux","online":false,"lastSeenAt":1790000000,"draining":false,"problem":null,"agents":["claude"],"roots":["/srv/code"]}]
 """#
 
-private func state(_ hosts: String? = machinesJSON, version: Int? = 4, windows: String = "[]", history: String = "[]") throws -> HubStateDTO {
-    let features = version.map { #","features":{"multiHostExecution":\#($0)}"# } ?? ""
+private func state(_ hosts: String? = machinesJSON, version: Int? = 4, brings: Bool = false, windows: String = "[]", history: String = "[]") throws -> HubStateDTO {
+    let features = version.map { #","features":{"multiHostExecution":\#($0)\#(brings ? #","moveWork":1"# : "")}"# } ?? ""
     let listed = hosts.map { #","executionHosts":\#($0)"# } ?? ""
     return try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"box","windows":\#(windows),"history":\#(history)\#(features)\#(listed)}"#.utf8))
 }
 
-private func machines(version: Int = 4) throws -> Machines { try #require(Machines(state(version: version))) }
+private func machines(version: Int = 4, brings: Bool = false) throws -> Machines { try #require(Machines(state(version: version, brings: brings))) }
 
 private func session(_ uid: String, status: String = "idle", agent: String? = "claude", host: String? = nil, online: Bool = true, path: String = "~/code/app", activity: Double = 1) -> String {
     let there = host.map { #","host":{"id":"\#($0)","name":"mac","online":\#(online),"lastSeenAt":null}"# } ?? ""
@@ -333,6 +333,8 @@ private final class MovingHost: HTTPTransport, @unchecked Sendable {
     /// Something else to know turns up as it's moved, as on a host with `moveAccepted`.
     var turnsUp: [String: Any]?
     var lost = false
+    /// The names in its unfinished work that look like secrets; nil: a host that doesn't bring work.
+    var secrets: [String]?
 
     var bodies: [[String: Any]] { lock.withLock { requests.map(\.body) } }
     var lines: [String] { lock.withLock { requests.map(\.line) } }
@@ -351,7 +353,16 @@ private final class MovingHost: HTTPTransport, @unchecked Sendable {
         if path.hasSuffix("/last") { return ok(["last": "h-mac", "folders": ["h-mac": "~/work/app"]]) }
         let to = body["hostId"] as? String ?? ""
         if body["preview"] as? Bool == true {
-            return ok(["ok": !requirements.contains { $0["blocking"] as? Bool == true }, "hostId": to, "host": "mac", "cwd": body["cwd"] ?? cwd, "requirements": requirements])
+            var plan: [String: Any] = ["ok": !requirements.contains { $0["blocking"] as? Bool == true }, "hostId": to, "host": "mac", "cwd": body["cwd"] ?? cwd, "requirements": requirements]
+            if let secrets {
+                if body["bring"] != nil, body["cwd"] == nil {
+                    plan["work"] = ["goes": "2 files go.", "stays": "A copy stays.", "secrets": secrets.map { ["path": $0, "in": "file"] }, "tick": true]
+                } else {
+                    plan["goes"] = "Only the conversation goes."
+                    plan["stays"] = "2 changes stay."
+                }
+            }
+            return ok(plan)
         }
         if lost { throw URLError(.timedOut) }
         if let new = turnsUp {
@@ -429,6 +440,112 @@ private func client(_ host: MovingHost) -> APIClient {
     #expect(await move.move()?.uid == "u1")
     #expect(host.bodies[3]["accepted"] as? [String] == ["uncommitted_changes:aa", "commit_differs:bb"])
     #expect(!move.asksAgain && move.moveError == nil)
+}
+
+/// Once it's gone the sheet only has to close: it doesn't show its form again meanwhile, nor that
+/// the session, at work on the other machine by then, can't be moved.
+@MainActor
+@Test func aMoveThatWentIsOverWithoutAskingAgain() async throws {
+    let host = MovingHost()
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    await move.refresh()
+    #expect(await move.move() != nil)
+    #expect(move.moving && !move.canMove, "still what's on screen as it closes")
+    await move.refresh()
+    #expect(await move.move() == nil && host.bodies.count == 2, "and nothing more is asked")
+
+    // One that didn't go can be tried again.
+    host.refuse = (409, "It’s working.")
+    let again = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    await again.refresh()
+    #expect(await again.move() == nil && !again.moving && again.canMove)
+}
+
+private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [String: Any])?["secrets"] as? [String] }
+
+/// Its unfinished work goes unless you say not, and of what looks like a secret in it only what you
+/// ticked: nothing goes by a plan that was made for another answer.
+@MainActor
+@Test func aMoveBringsUnfinishedWorkAndOnlyTheSecretsTicked() async throws {
+    let host = MovingHost()
+    host.secrets = ["deploy.pem", "old.key"]
+    host.requirements = [["code": "work_travels", "blocking": false, "message": "2 files go with it.", "state": "work_travels:aa", "told": true]]
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host))
+    #expect(move.source == "box" && !move.offersWork, "not before there's known to be any")
+    await move.refresh()
+    #expect(ticked(host.bodies[0]) == [], "asked for, and no secret from the start")
+    #expect(move.offersWork && move.canMove && move.plan?.short?.goes == "2 files go." && move.plan?.untold.isEmpty == true)
+
+    let secrets = try #require(move.plan?.work?.secrets)
+    move.tick(secrets[0], true)
+    #expect(move.plan != nil && !move.canMove, "still on screen, and nothing goes by it")
+    #expect(await move.move() == nil && host.bodies.count == 1)
+    await move.refresh()
+    #expect(ticked(host.bodies[1]) == ["deploy.pem"] && move.canMove)
+
+    move.bring = false
+    #expect(!move.canMove)
+    await move.refresh()
+    #expect(host.bodies[2]["bring"] == nil, "said not to: its work isn't asked for")
+    #expect(move.offersWork && move.canMove && move.plan?.short?.stays == "2 changes stay.", "it can still be turned on")
+
+    move.bring = true
+    // One that's gone meanwhile isn't ticked any more, and the plan is asked for again without it.
+    host.secrets = ["old.key"]
+    await move.refresh()
+    #expect(move.ticked.isEmpty && !move.canMove)
+    await move.refresh()
+    #expect(await move.move()?.uid == "u1")
+    #expect(ticked(host.bodies.last) == [] && host.bodies.last?["preview"] == nil && host.bodies.last?["accepted"] as? [String] == ["work_travels:aa"])
+}
+
+/// What the two sentences don't say, as a secret in a commit that goes along, needs its own yes,
+/// and a yes to one plan isn't a yes to the next.
+@MainActor
+@Test func whatTheSentencesDontSayIsAgreedToByItself() async throws {
+    let host = MovingHost()
+    host.secrets = []
+    host.requirements = [["code": "secrets_committed", "blocking": false, "message": "Commits have what looks like a secret in old.key.", "state": "secrets_committed:aa"]]
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host), settle: .milliseconds(1))
+    await move.refresh()
+    #expect(move.plan?.asks == true && !move.canMove)
+    #expect(await move.move() == nil && host.bodies.count == 1)
+    move.agreed = true
+    #expect(move.canMove)
+    host.turnsUp = ["code": "work_shared", "blocking": false, "message": "b works in the same folder.", "state": "work_shared:bb"]
+    #expect(await move.move() == nil && move.asksAgain)
+    while move.settling { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(!move.agreed && !move.canMove, "another plan: asked anew")
+    move.agreed = true
+    #expect(await move.move()?.uid == "u1")
+    #expect(host.bodies.last?["accepted"] as? [String] == ["secrets_committed:aa", "work_shared:bb"])
+}
+
+/// A folder of your own takes no work, and a host from before it is never asked to.
+@MainActor
+@Test func workIsOfferedOnlyWhereItCanGo() async throws {
+    let host = MovingHost()
+    host.secrets = []
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host))
+    await move.refresh()
+    #expect(move.offersWork)
+    move.folder = "~/work/app"
+    await move.refresh()
+    #expect(!move.offersWork && move.plan?.short?.goes == "Only the conversation goes.")
+    move.folder = nil
+    await move.refresh()
+    #expect(move.offersWork)
+
+    let older = MovingHost()
+    let plain = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(older))
+    await plain.refresh()
+    #expect(older.bodies[0]["bring"] == nil && !plain.offersWork && plain.plan?.short == nil && plain.plan?.untold.count == 1)
+    #expect(await plain.move() != nil && older.bodies[1]["bring"] == nil)
+}
+
+@Test func aSecretsNameHidesNothing() {
+    #expect(MovePlanDTO.Work.Secret(path: "deploy/kéy 日本.pem").shown == "deploy/kéy 日本.pem")
+    #expect(MovePlanDTO.Work.Secret(path: "a\u{202E}mep.txt\n\u{200B}").shown == "a\u{FFFD}mep.txt\u{FFFD}\u{FFFD}")
 }
 
 @MainActor

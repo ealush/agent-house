@@ -90,6 +90,50 @@ final class HostsUITests: XCTestCase {
         keep(app, "far-session-menu")
     }
 
+    /// Moving "Payments review", which has work in progress: it's brought from the start, what looks
+    /// like a secret only when it's turned on, and each answer is said anew. It isn't moved.
+    func testMovingASessionAsksAboutItsUnfinishedWork() throws {
+        let (app, name) = try openDemo()
+        let row = app.descendants(matching: .any)["session:Payments review"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "a session with work in progress")
+        app.reach(row)
+        row.tap()
+        let menu = app.buttons["Session menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "its menu")
+        menu.tap()
+        app.buttons["Move to Another Machine…"].firstMatch.tap()
+
+        func says(_ start: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
+        let move = app.buttons["move-session"].firstMatch
+        XCTAssertTrue(says("1 file of unfinished work goes to \(name)").waitForExistence(timeout: 20), "what goes")
+        XCTAssertTrue(says("The folder on ").exists, "and what stays")
+        XCTAssertTrue(move.isEnabled, "nothing more to agree to")
+        keep(app, "move-work")
+
+        let secret = app.switches["move-secret:keys/deploy.pem"].firstMatch
+        scroll(app, to: secret, "what looks like a secret")
+        XCTAssertEqual(secret.value as? String, "0", "off from the start")
+        flip(secret)
+        XCTAssertTrue(says("2 files of unfinished work go to \(name)").waitForExistence(timeout: 10), "it goes too")
+        keep(app, "move-work-secret")
+
+        let bring = app.switches["move-bring"].firstMatch
+        XCTAssertEqual(bring.value as? String, "1")
+        flip(bring)
+        XCTAssertTrue(says("Only the conversation goes to \(name)").waitForExistence(timeout: 10), "left behind")
+        XCTAssertTrue(secret.waitForNonExistence(timeout: 5), "and nothing to ask about it")
+        XCTAssertTrue(move.isEnabled)
+        keep(app, "move-work-left")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(move.waitForNonExistence(timeout: 5))
+    }
+
+    /// The switch itself: a tap in the middle of its row is on its words.
+    private func flip(_ toggle: XCUIElement) {
+        let inner = toggle.switches.firstMatch
+        (inner.exists ? inner : toggle).tap()
+    }
+
     /// Usage and Worktrees are about this host until the other machine is picked.
     func testUsageAndWorktreesAreAboutTheMachinePicked() throws {
         let (app, name) = try openDemo()

@@ -110,6 +110,30 @@ struct MovePlanDTO: Codable, Equatable, Sendable {
         /// What isn't blocking has a mark of exactly what it's about, sent back as accepted
         /// (`moveAccepted`). Absent from hosts before it.
         var state: String? = nil
+        /// `goes`, `stays` or the list of secrets says it already.
+        var told: Bool? = nil
+    }
+    /// What would go of its unfinished work (`moveWork`), asked for with `bring`.
+    struct Work: Codable, Equatable, Sendable {
+        /// Looks like a secret: it stays, unless it's ticked.
+        struct Secret: Codable, Equatable, Hashable, Sendable {
+            let path: String
+            /// Its name as it can be read: nothing in it hides or turns around what's ticked.
+            var shown: String {
+                String(String.UnicodeScalarView(path.unicodeScalars.map { scalar in
+                    switch scalar.properties.generalCategory {
+                    case .control, .format, .lineSeparator, .paragraphSeparator: "\u{FFFD}"
+                    default: scalar
+                    }
+                }))
+            }
+        }
+        /// In plain words, what goes and what stays; absent with nothing unfinished.
+        var goes: String? = nil
+        var stays: String? = nil
+        var secrets: [Secret]? = nil
+        /// Whoever asked may tick a secret.
+        var tick: Bool? = nil
     }
     /// What the machine makes for it first, having no folder for it (`movePrepare`): its checkout,
     /// cloned from its origin; its own worktree; or a folder.
@@ -126,6 +150,23 @@ struct MovePlanDTO: Codable, Equatable, Sendable {
     let requirements: [Requirement]
     /// Absent from hubs before `movePrepare`, and when a folder was named.
     var prepare: Prepare? = nil
+    /// Absent when its work wasn't asked for, and when none can go.
+    var work: Work? = nil
+    /// What goes and what stays when its work isn't brought. Absent from hosts before it.
+    var goes: String? = nil
+    var stays: String? = nil
+
+    /// What goes and what stays, in two plain sentences.
+    var short: (goes: String, stays: String)? {
+        if let goes = work?.goes, let stays = work?.stays { return (goes, stays) }
+        if let goes, let stays { return (goes, stays) }
+        return nil
+    }
+    /// What there is to know besides them.
+    var untold: [Requirement] { requirements.filter { $0.told != true } }
+    /// Something besides them is to be agreed to by itself, as a secret in a commit that isn't
+    /// pushed, or work that can't be brought. A host that doesn't say them only lists it.
+    var asks: Bool { short != nil && untold.contains { !$0.blocking } }
 }
 
 /// A session that moved: the same uid, on `hostId` now.
@@ -176,8 +217,11 @@ extension APIClient {
     ///
     /// With no folder named it asks for `prepare`: the plan is the one where that machine makes
     /// the folder it has none for. A hub from before `movePrepare` doesn't read it.
-    func movePlan(_ uid: String, to machine: String, cwd: String? = nil) async throws -> MovePlanDTO {
-        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, preview: true, prepare: cwd == nil ? true : nil))
+    ///
+    /// `secrets`: its unfinished work is to go too (`moveWork`), with these of what looks like a
+    /// secret in it. Nil: its work isn't asked for.
+    func movePlan(_ uid: String, to machine: String, cwd: String? = nil, secrets: [String]? = nil) async throws -> MovePlanDTO {
+        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, preview: true, prepare: cwd == nil ? true : nil, bring: secrets.map(MoveBody.Bring.init)))
     }
 
     /// Moves it: stopped, carried over and started again there when it runs, which can take a
@@ -186,9 +230,9 @@ extension APIClient {
     ///
     /// `accepting`: the warnings that were shown. The host stops at any other it finds on the way;
     /// one from before `moveAccepted` gives them no marks, and accepts what there is.
-    func move(_ uid: String, to machine: String, cwd: String? = nil, accepting shown: [MovePlanDTO.Requirement]) async throws -> MovedSessionDTO {
+    func move(_ uid: String, to machine: String, cwd: String? = nil, secrets: [String]? = nil, accepting shown: [MovePlanDTO.Requirement]) async throws -> MovedSessionDTO {
         let marks = shown.filter { !$0.blocking }.compactMap(\.state)
-        let body = MoveBody(hostId: machine, cwd: cwd, acceptWarnings: !shown.isEmpty, accepted: marks.isEmpty ? nil : marks, prepare: cwd == nil ? true : nil)
+        let body = MoveBody(hostId: machine, cwd: cwd, acceptWarnings: !shown.isEmpty, accepted: marks.isEmpty ? nil : marks, prepare: cwd == nil ? true : nil, bring: secrets.map(MoveBody.Bring.init))
         return try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: body, timeout: cwd == nil ? 900 : 240)
     }
 }
@@ -230,10 +274,12 @@ extension APIClient {
 }
 
 private struct MoveBody: Encodable {
+    struct Bring: Encodable { let secrets: [String] }
     let hostId: String
     let cwd: String?
     var preview: Bool? = nil
     var acceptWarnings: Bool? = nil
     var accepted: [String]? = nil
     var prepare: Bool? = nil
+    var bring: Bring? = nil
 }

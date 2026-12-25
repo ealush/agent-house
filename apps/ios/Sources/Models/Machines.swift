@@ -12,6 +12,8 @@ struct Machines: Equatable, Sendable {
     let moves: Bool
     /// Files go to any of them, and are read there.
     let files: Bool
+    /// A session's unfinished work goes with it.
+    let brings: Bool
 
     /// `chosen`: the joined machine picked already. Should the last one leave with it picked,
     /// there's still the hub (which lists nothing then, itself neither) to choose in its place.
@@ -25,6 +27,7 @@ struct Machines: Equatable, Sendable {
         self.joined = joined
         moves = state.supports("multiHostExecution", version: 4)
         files = state.supports("multiHostExecution", version: 6)
+        brings = state.supports("moveWork")
     }
 
     /// The machines a page about one of them (Usage, Worktrees) can be asked for.
