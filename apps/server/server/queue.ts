@@ -109,6 +109,10 @@ export type QueueRuntime = {
   clearInput(windowId: string): Promise<boolean>;
   /** Press Enter in the window (out of tmux's scrollback first). */
   press(windowId: string): Promise<void>;
+  /** A request is up in the window, its agent's hook having said so or not. */
+  asks?: (windowId: string) => Promise<boolean>;
+  /** ah is stopping: nothing more is taken out of a queue to be typed. */
+  stopping?: () => boolean;
   /** One of the session's messages moved (into the queue, on its way, into the conversation, not sent). */
   moved?: (uid: string) => void;
 };
@@ -123,8 +127,9 @@ type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: nu
  * A session's deliveries being watched. `after`: those typed in behind the first, into the turn it
  * started or one that ran already (QueueManager.typeBehind), oldest first. `seen`: the
  * conversation has the first, though its turn still runs (it's settled once that ends).
+ * `inherited`: read from the record of an ah that stopped, which may not have got to its last Enter.
  */
-type Unconfirmed = Watched & { nudged?: boolean; after?: Watched[]; seen?: boolean; lookedAt?: number };
+type Unconfirmed = Watched & { nudged?: boolean; after?: Watched[]; seen?: boolean; lookedAt?: number; inherited?: boolean };
 
 const asWatched = (d: Watched): Watched => ({ item: d.item, mark: d.mark, at: d.at, ...(d.taken?.length ? { taken: d.taken } : {}), ...(d.half ? { half: true } : {}) });
 const isWatched = (d: Watched | undefined): d is Watched => typeof d?.item?.id === 'string' && typeof d.item.text === 'string' && !!d.mark;
@@ -185,24 +190,30 @@ class Deliveries {
   private known = new Map<string, Unconfirmed | null>();
   private registry: Registry;
   private moved: (uid: string) => void;
-  constructor(registry: Registry, moved: (uid: string) => void) {
+  private found: (uid: string, items: QueueItem[]) => void;
+  /** `found`: those of a session an ah before this one was typing, or watched, as it stopped. */
+  constructor(registry: Registry, moved: (uid: string) => void, found: (uid: string, items: QueueItem[]) => void) {
     this.registry = registry;
     this.moved = moved;
+    this.found = found;
   }
   get(uid: string): Unconfirmed | undefined {
     if (!this.known.has(uid)) {
       const saved = this.registry.get(uid)?.meta['ah.delivering'] as Unconfirmed | undefined;
       const after = Array.isArray(saved?.after) ? saved.after.filter(isWatched).map(asWatched) : [];
-      this.known.set(uid, isWatched(saved) ? { ...asWatched(saved), ...(after.length ? { after } : {}) } : null);
+      const was = isWatched(saved) ? { ...asWatched(saved), ...(after.length ? { after } : {}), inherited: true } : null;
+      this.known.set(uid, was);
+      if (was) this.found(uid, unseen(was).map((u) => u.item));
     }
     return this.known.get(uid) ?? undefined;
   }
   has(uid: string): boolean {
     return !!this.get(uid);
   }
-  set(uid: string, d: Unconfirmed): void {
+  /** `along`: what else changes in the session's record, in the same write. */
+  set(uid: string, d: Unconfirmed, along: Record<string, unknown> = {}): void {
     this.known.set(uid, d);
-    if (this.registry.get(uid)) this.registry.setMeta(uid, 'ah.delivering', { ...asWatched(d), ...(d.after?.length ? { after: d.after.map(asWatched) } : {}) });
+    if (this.registry.get(uid)) this.registry.setMetas(uid, { ...along, 'ah.delivering': { ...asWatched(d), ...(d.after?.length ? { after: d.after.map(asWatched) } : {}) } });
     this.moved(uid);
   }
   forget(uid: string): void {
@@ -287,7 +298,12 @@ export class QueueManager {
 
   constructor(registry: Registry, rt: QueueRuntime, opts: { confirmGraceMs?: number } = {}) {
     this.registry = registry;
-    this.unconfirmed = new Deliveries(registry, (uid) => rt.moved?.(uid));
+    this.unconfirmed = new Deliveries(
+      registry,
+      (uid) => rt.moved?.(uid),
+      // Asked for again by its sender, whose answer was lost with that ah: this one sees to it.
+      (uid, items) => items.filter((q) => q.named).forEach((q) => this.noteDelivered(uid, q.id)),
+    );
     this.rt = rt;
     this.graceMs = opts.confirmGraceMs ?? CONFIRM_GRACE_MS;
   }
@@ -352,15 +368,18 @@ export class QueueManager {
    * Remove one item by id for immediate delivery (send-now), or the oldest
    * item when no id is given (ticker flush). Returns the item and what stays
    * queued, or null when the id isn't there. Removal lands before any typing:
-   * at-most-once, never a duplicate turn (F16).
+   * at-most-once, never a duplicate turn (F16). With `watch`, it's watched for from here on (as
+   * what's typed, and where its conversation ends), in the same write: ah stopping at any
+   * moment after finds it in the one place or the other.
    */
-  take(uid: string, itemId?: string): { next: QueueItem; rest: QueueItem[] } | null {
+  take(uid: string, itemId?: string, watch?: { item?: QueueItem; mark: ConversationMark } | null): { next: QueueItem; rest: QueueItem[] } | null {
     const items = this.items(uid);
     const at = itemId === undefined ? 0 : items.findIndex((q) => q.id === itemId);
     if (at < 0 || at >= items.length) return null;
     const [next] = items.splice(at, 1);
     this.typing.set(uid, next);
-    this.store(uid, items);
+    if (watch) this.join(uid, watch.item ?? next, watch.mark, { 'ah.queue': items.length ? items : undefined });
+    else this.store(uid, items);
     return { next, rest: items };
   }
 
@@ -418,13 +437,22 @@ export class QueueManager {
     if (item.named) this.noteDelivered(uid, item.id);
   }
 
-  /** `item` is typed in from `mark`, behind what's watched already: watched with them, until its conversation has it. */
-  private join(uid: string, item: QueueItem, mark: ConversationMark): void {
+  /**
+   * `item` is typed in from `mark`, behind what's watched already: watched with them, until its
+   * conversation has it. Said before it's typed (`kept`): one left in the box without its Enter,
+   * by an ah that stopped there, is still owed. `along`: see Deliveries.set.
+   */
+  join(uid: string, item: QueueItem, mark: ConversationMark, along: Record<string, unknown> = {}): void {
     const { since, ...typed } = item;
     const from = since && since.mark.file === mark.file ? since : { mark };
     const one: Watched = { item: typed, at: Date.now(), ...from };
     const [first, ...after] = [...unseen(this.unconfirmed.get(uid)).filter((u) => u.item.id !== item.id), one];
-    this.unconfirmed.set(uid, { ...first, ...(after.length ? { after } : {}) });
+    this.unconfirmed.set(uid, { ...first, ...(after.length ? { after } : {}) }, along);
+  }
+
+  /** The session's record as it is now is on disk: a message is typed only then. One that can't be written holds up no message. */
+  async kept(uid: string): Promise<void> {
+    await this.registry.written(uid).catch(() => {});
   }
 
   /** Typing `item` failed after some of it was in: still watched, and shown as not confirmed if its conversation never has it. */
@@ -437,7 +465,7 @@ export class QueueManager {
   }
 
   /** `item` never reached the window: not watched. */
-  private leave(uid: string, item: QueueItem): void {
+  leave(uid: string, item: QueueItem): void {
     const pending = this.unconfirmed.get(uid);
     if (!pending) return;
     if (pending.item.id !== item.id) return this.unconfirmed.set(uid, { ...pending, after: pending.after?.filter((a) => a.item.id !== item.id) });
@@ -457,6 +485,7 @@ export class QueueManager {
   }
 
   wasDelivered(uid: string, id: string): boolean {
+    this.unconfirmed.get(uid);
     return ((this.registry.get(uid)?.meta['ah.delivered'] as string[] | undefined) ?? []).includes(id);
   }
 
@@ -743,6 +772,8 @@ export class QueueManager {
     const t = Date.now();
     if (!unseen(pending).length || t - (pending.lookedAt ?? 0) < (t - lastTyped(pending) > SEEN_FOR_MS ? LOOK_AGAIN_MS : SEEN_EVERY_MS)) return;
     pending.lookedAt = t;
+    if (pending.inherited && w.status === 'busy' && this.rt.midTurn?.(w)) await this.finish(w, pending);
+    if (this.unconfirmed.get(uid) !== pending) return;
     const watched = pending.after ?? [];
     const { item, after, turns } = await this.find(uid, pending);
     // Settled meanwhile (Send Now's interrupt).
@@ -762,6 +793,30 @@ export class QueueManager {
     if (first) this.unconfirmed.set(uid, { ...first, lookedAt: t, after: rest });
     else if (there.includes(pending)) this.unconfirmed.set(uid, { ...pending, seen: true, after: undefined });
     else this.unconfirmed.delete(uid);
+  }
+
+  /**
+   * The ah before this one stopped between a message and its Enter: it stands in the box, whole and
+   * nothing else with it, and would hold up all behind it while the turn runs on. Pressed once; one
+   * that doesn't take is seen to like any other (`lost`, confirmDeliveries).
+   */
+  private finish(w: WindowView, pending: Unconfirmed): Promise<void> {
+    return this.rt.withInput(w.uid, async () => {
+      if (this.unconfirmed.get(w.uid) !== pending) return;
+      const box = await this.rt.inputBox(w.id).catch(() => null);
+      // Not to be read just now (a screen over it), or a request is up, which an Enter would answer: the next look.
+      if (box === null || (await this.rt.asks?.(w.id).catch(() => true))) return;
+      pending.inherited = false;
+      // Word for word: "[Pasted text #1]" could be a paste of yours.
+      const left = box ? unseen(pending).find((u) => squash(box) === squash(u.item.text)) : undefined;
+      if (!left) return;
+      await this.rt.press(w.id);
+      // Whole after all, and sent now.
+      left.half = undefined;
+      left.at = Date.now();
+      devlog.event('queue', { action: 'enter-again', uid: w.uid, item: left.item.id, why: 'ah stopped before its Enter' });
+      console.warn(`queue: ${w.uid}'s message stood in its box as ah stopped; pressed its Enter`);
+    });
   }
 
   /**
@@ -832,6 +887,7 @@ export class QueueManager {
     const t0 = now();
     this.typeUntil = Date.now() + TYPING_MS;
     for (const w of windows) {
+      if (this.rt.stopping?.()) return;
       w.queueHeld = null;
       if (!w.queued) continue;
       const hold = (reason: QueueHold) => {
@@ -941,13 +997,13 @@ export class QueueManager {
     // The turn's snapshot first (it can take seconds), with the follow-up still in
     // the queue on disk: a restart meanwhile delivers it after, rather than lose it.
     if (first.enter && !midTurn) await this.rt.captureTurnStart(w.uid, first.text);
-    const taken = this.take(w.uid, first.id);
-    if (!taken) return false;
-    const { next, rest } = taken;
+    // Let go of meanwhile, or left for the next ah.
+    if (this.rt.stopping?.() || !this.items(w.uid).some((q) => q.id === first.id)) return false;
     this.rt.markSent(w.uid);
     // Watched from before it's typed: ah stopping halfway still owes it. Behind what else is
     // watched, in a turn that runs; one that starts a turn has nothing before it (deliverDue).
-    if (mark) this.join(w.uid, next, mark);
+    const { next, rest } = this.take(w.uid, first.id, mark && { mark })!;
+    await this.kept(w.uid);
     let typed = false;
     try {
       await this.rt.paste(w.id, next.text, next.enter, w, next.id);
@@ -957,14 +1013,14 @@ export class QueueManager {
       if (next.launchChange) this.rt.applyLaunchChange(w.uid, next.launchChange);
       if (mark && (midTurn || theirs(next)) && this.rt.midTurn?.(w)) await this.typeBehind(w, midTurn);
     } catch (err) {
-      if ((err as { typed?: boolean }).typed === false) this.leave(w.uid, next);
-      else if (!typed) this.half(w.uid, next);
+      if (!typed && (err as { typed?: boolean }).typed !== false) this.half(w.uid, next);
       console.error(`queue delivery to ${w.id} failed:`, err);
       devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
       // Nothing reached the window: the follow-up is still owed, so it goes
       // back first in line. Once any text landed it stays delivered (never twice).
       if ((err as { typed?: boolean }).typed === false) {
         this.requeue(w.uid, next);
+        this.leave(w.uid, next);
         w.queued = rest.length + 1;
         return false;
       }
@@ -991,19 +1047,21 @@ export class QueueManager {
     for (;;) {
       const next = this.items(w.uid)[0];
       if (!next || !(midTurn ? this.goesMidTurn(w.uid, next) : theirs(next) && confirmable(next) && !next.launchChange)) return void this.more.delete(w.uid);
-      if (Date.now() > this.typeUntil || !(await this.boxEmpties(w.id))) return;
+      if (this.rt.stopping?.() || Date.now() > this.typeUntil || !(await this.boxEmpties(w.id))) return;
       if (await this.wroteLate(w, next)) continue;
       const mark = await this.markFor(w, next);
-      if (!mark || !this.take(w.uid, next.id)) return;
-      this.join(w.uid, next, mark);
+      if (!mark || this.rt.stopping?.() || !this.take(w.uid, next.id, { mark })) return;
+      await this.kept(w.uid);
       try {
         await this.rt.paste(w.id, next.text, next.enter, w, next.id);
       } catch (err) {
-        if ((err as { typed?: boolean }).typed === false) this.leave(w.uid, next);
-        else this.half(w.uid, next);
+        if ((err as { typed?: boolean }).typed !== false) this.half(w.uid, next);
         console.error(`queue delivery to ${w.id} failed:`, err);
         devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
-        if ((err as { typed?: boolean }).typed === false) return this.requeue(w.uid, next);
+        if ((err as { typed?: boolean }).typed === false) {
+          this.requeue(w.uid, next);
+          return this.leave(w.uid, next);
+        }
         if (next.named) this.noteDelivered(w.uid, next.id);
         return;
       } finally {
