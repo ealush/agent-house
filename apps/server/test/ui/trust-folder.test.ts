@@ -120,7 +120,7 @@ test('New session leaves a new project’s question to you once, then trusts it 
   const { page, sent } = await device();
   await openNew(page);
   assert.equal(await box(page).isChecked(), true, 'on by default');
-  assert.equal(await form(page).locator('label', { hasText: 'Trust the folder automatically' }).getAttribute('title'), 'When Asker asks whether to trust this folder, ah says yes for you in a project you’ve trusted before. In a new one, you’re asked once.');
+  assert.equal(await form(page).locator('label', { hasText: 'Trust the folder automatically' }).getAttribute('title'), 'When Asker asks whether to trust this folder, ah says yes for you in a project you’ve trusted before, and to its Space’s folder once you have. In a new one, you’re asked once.');
   await form(page).getByText('A new project asks you once.', { exact: true }).waitFor();
   if (SHOTS) for (const [kind, viewport] of [['desktop', { width: 1280, height: 860 }], ['phone', { width: 390, height: 844 }]] as const) {
     await picture(page, kind, viewport);
