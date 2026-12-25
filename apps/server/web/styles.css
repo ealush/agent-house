@@ -8460,6 +8460,11 @@ ul.queue-items {
   overflow-wrap: anywhere;
 }
 
+/* Why the choices are what they are, under them. */
+.picker-note {
+  margin: 4px 10px 6px;
+}
+
 /* The checkmark keeps one column at the row's end, as in an iOS list, instead
    of trailing each name wherever it ends ("Opus 5.5 ✓"). */
 .picker-name .check {
