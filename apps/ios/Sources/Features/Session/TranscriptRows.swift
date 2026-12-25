@@ -1186,15 +1186,15 @@ struct TurnFooter: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let clock = end.clock()
+        let clock = end.clock(), took = end.seconds.map { WorkingRow.elapsed($0) }
         Text(clock)
             .monospacedDigit()
             .font(.ah(.caption))
             .foregroundStyle(theme.muted)
             .lineLimit(1)
-            .help("Took \(WorkingRow.elapsed(end.seconds))")
+            .help(took.map { "Took \($0)" } ?? "")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("The agent took \(WorkingRow.elapsed(end.seconds)), finished at \(clock)")
+        .accessibilityLabel(took.map { "The agent took \($0), finished at \(clock)" } ?? "The agent finished at \(clock)")
     }
 }
 

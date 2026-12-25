@@ -88,14 +88,12 @@ final class EarlierMessagesUITests: XCTestCase {
     /// A page takes its time, and comes in under a finger that pulls, or once you've read on.
     func testALatePageMovesNothing() async throws {
         try await open()
-        _ = try await ask("set", ["older": "6000"])
-        toTheTop()
-        XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "it doesn't say it loads")
+        _ = try await ask("set", ["older": "8000"])
+        toTheTop(loading: true)
         pull()
         try held("with a page on its way")
         // Up again until the next one is on its way, then on down.
-        for _ in 0..<12 where !pill("Loading…").exists { transcript.swipeDown(velocity: .fast) }
-        XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "no other page on its way")
+        toTheTop(loading: true)
         drag(from: 0.7, to: 0.45, velocity: 300)
         try await movesNothing("a page that came late") {}
     }
@@ -104,8 +102,7 @@ final class EarlierMessagesUITests: XCTestCase {
     func testALatePageUnderARestingFingerMovesNothing() async throws {
         try await open()
         _ = try await ask("set", ["older": "9000"])
-        toTheTop()
-        XCTAssertTrue(pill("Loading…").waitForExistence(timeout: 5), "it doesn't say it loads")
+        toTheTop(loading: true)
         let height = contentHeight()
         drag(from: 0.3, to: 0.5, velocity: 400, hold: 12)
         try held("with a page coming in under a finger at rest")
@@ -139,10 +136,12 @@ final class EarlierMessagesUITests: XCTestCase {
         return String(decoding: try await URLSession.shared.data(for: URLRequest(url: try XCTUnwrap(parts.url), timeoutInterval: 10)).0, as: UTF8.self)
     }
 
-    private func toTheTop() {
-        let pills = transcript.buttons.matching(NSPredicate(format: "label IN %@", ["Earlier messages", "Loading…", "Couldn’t load earlier messages. Try again"])).firstMatch
+    /// `loading`: to where a page is on its way. One that came in on the way up put the top further off.
+    private func toTheTop(loading: Bool = false) {
+        let words = loading ? ["Loading…"] : ["Earlier messages", "Loading…", "Couldn’t load earlier messages. Try again"]
+        let pills = transcript.buttons.matching(NSPredicate(format: "label IN %@", words)).firstMatch
         for _ in 0..<60 where !(pills.exists && pills.isHittable) { transcript.swipeDown(velocity: 6000) }
-        XCTAssertTrue(pills.exists, "never got to the top")
+        XCTAssertTrue(pills.exists, "never got to the top\(loading ? " with a page on its way" : "")")
     }
 
     private func drag(from: CGFloat, to: CGFloat, velocity: CGFloat, hold: TimeInterval = 1) {

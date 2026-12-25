@@ -211,10 +211,11 @@ enum FeedBlock: Equatable, Sendable, Identifiable {
     }
 }
 
-/// An answered turn's footer: how long the agent took, and when its last entry came (the
+/// A finished turn's footer: how long the agent took, and when its last entry came (the
 /// host's clock, ms since 1970; shown in the device's time zone).
 struct TurnEnd: Equatable, Sendable {
-    let seconds: Double
+    /// Nil for a turn whose question isn't in yet.
+    let seconds: Double?
     let at: Double
 
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
@@ -362,15 +363,21 @@ enum FeedProjection {
 
     /// How long each answered turn took: from your message to the agent's last entry before
     /// your next one, and when that last entry came, keyed by the agent block that starts the
-    /// answer (its first entry's seq). Turns without both ends (history cut mid-turn,
-    /// timestamps missing) are left out.
+    /// answer (its first entry's seq). A turn the history is cut in has its end alone: with no
+    /// footer until its question was in, the page that brought it put a line under what you
+    /// were reading. Turns without a time are left out.
     static func turnDurations(_ entries: [FeedEntry]) -> [String: TurnEnd] {
         var out: [String: TurnEnd] = [:]
         var asked: Double?
         var answer: (key: String, end: Double)?
         func close() {
-            if let asked, let answer, asked > 0, answer.end > asked { out[answer.key] = TurnEnd(seconds: (answer.end - asked) / 1000, at: answer.end) }
-            answer = nil
+            defer { answer = nil }
+            guard let answer else { return }
+            if let asked {
+                if asked > 0, answer.end > asked { out[answer.key] = TurnEnd(seconds: (answer.end - asked) / 1000, at: answer.end) }
+            } else if answer.end > 0 {
+                out[answer.key] = TurnEnd(seconds: nil, at: answer.end)
+            }
         }
         for entry in entries {
             let speaks = entry.parts.contains { !$0.isNotice && !$0.isToolResult }
@@ -379,7 +386,8 @@ enum FeedProjection {
                 asked = entry.at
                 continue
             }
-            guard asked != nil else { continue }
+            // Cut in a turn, it starts at the first thing the agent said or ran, as its block does.
+            if asked == nil, answer == nil, !speaks { continue }
             if answer == nil {
                 guard entry.role != .user || !speaks, entry.parts.contains(where: { !$0.isNotice }) else { continue }
                 answer = (String(entry.seq), entry.at)

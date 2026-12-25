@@ -460,6 +460,40 @@ func aPageGoingInAboveAConversationAsTallAsTheScreenMovesNothing(_ finger: Trans
     controller.hold(nil)
 }
 
+/// The page before is from the day before: the first message gets its day over it, and stays where it was.
+@MainActor
+@Test(arguments: [false, true]) func aDayOverTheFirstMessageMovesNothing(_ resting: Bool) async throws {
+    let reader = try Reader((11...16).map { said($0, paragraphs: 3) })
+    let controller = try await reader.open(), list = try reader.view(controller)
+    var content = TranscriptContent(blocks: reader.blocks)
+    content.hasOlder = true
+    controller.update(content)
+    try await reader.settle()
+    controller.hold(.dragging)
+    while list.contentOffset.y > -list.contentInset.top {
+        list.contentOffset.y = max(-list.contentInset.top, list.contentOffset.y - 60)
+        list.layoutIfNeeded()
+    }
+    controller.hold(resting ? .resting : nil)
+    // Where the first message ends: its words hang from there.
+    func end(_ row: Int) throws -> CGFloat {
+        try #require(list.layoutAttributesForItem(at: IndexPath(item: row, section: 0))).frame.maxY - list.contentOffset.y
+    }
+    let was = try end(1), first = try #require(reader.blocks.first)
+    content = TranscriptContent(blocks: (1...4).map { said($0, paragraphs: 5) } + reader.blocks)
+    content.hasOlder = true
+    content.dayBreaks = [first.id: 1_796_079_900_000]
+    controller.update(content)
+    var most: CGFloat = 0
+    for _ in 0..<12 {
+        list.layoutIfNeeded()
+        most = max(most, abs(try end(5) - was))
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(most <= 0.5, "the first message moved by \(most); \(controller.diagnostics.map { "\($0)" } ?? "")")
+    controller.hold(nil)
+}
+
 /// The button over the oldest message is as tall in every state, and at the usual text size a line, as ever.
 @MainActor
 @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func theButtonForEarlierMessagesKeepsItsHeight(_ size: DynamicTypeSize) {

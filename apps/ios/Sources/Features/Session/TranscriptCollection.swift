@@ -749,8 +749,11 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         if prepended, collectionView.isDecelerating, collectionView.contentOffset.y < -collectionView.contentInset.top {
             collectionView.setContentOffset(collectionView.contentOffset, animated: false)
         }
-        if let merged, held == merged, let height = frame(of: merged)?.height {
-            growing = (merged, height)
+        // The message at the top gets its day over it once the page has the day before: it grows at its top too.
+        var grows = merged
+        if grows == nil, prepended, let first = old.blocks.first, old.dayBreaks[first.id] != new.dayBreaks[first.id] { grows = item(first.id) }
+        if let grows, held == grows, let height = frame(of: grows)?.height {
+            growing = (grows, height)
         }
 
         var snapshot = NSDiffableDataSourceSnapshot<Int, TranscriptItem>()
