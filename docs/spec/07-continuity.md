@@ -54,6 +54,12 @@ What you write is never lost with its page (web; the app keeps the same rules on
 - Each tab keeps its own. A closed one leaves them to the next that looks; an open one's are never taken.
 - With the browser's storage full or refused, they're in the page's memory only, and that's said once.
 - Locking ah hands them to the host first; what it couldn't take is only deleted once you say so.
+- The other boxes keep their words on the device the same way, until they're sent or emptied: New session
+  (with its files that are on the host, and what was chosen), an answer typed on a request or in the Inbox,
+  Send to…, the side chat, a comment on a review's lines, the reviewer. Of an answer only the words are
+  kept, never a pick, and they go when the request does. The host keeps no draft of these, so
+  they don't follow you to another device. A side chat's question the page closed over stands with Retry,
+  unless the chat has it.
 
 ## CON-5 · Presence — shipped
 

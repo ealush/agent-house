@@ -30,6 +30,9 @@ import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useCompose
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import { alsoUnsent } from './unsent.ts';
+import { OtherWords, withoutLost } from './OtherWords.tsx';
+import { useWordsVersion } from './useKeptWords.ts';
+import { dropOther, dropWords, keepOther, keepWords, onCleared, othersOf, wordsOf, type Words } from './words.ts';
 
 type Props = {
   /** Online machines; starting "here or there" is the same code path (F4). */
@@ -87,6 +90,22 @@ type Chosen = {
 };
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
+/** The same on this device (words.ts), so a page that closes doesn't take it: its words, what was chosen, and the files that are on the host. */
+function keepNew(k: Kept) {
+  const made = k.files.filter((f) => f.path).map(({ name, image, path, token, on }) => ({ name, image, path: path!, token, on }));
+  if (!k.prompt.trim() && !made.length) return dropWords('new', '', '');
+  const lost = k.files.filter((f) => !f.path).map((f) => f.token ?? f.name);
+  keepWords({ kind: 'new', base: '', uid: '', text: k.prompt, data: { host: k.host, chosen: k.chosen, files: made }, ...(lost.length ? { lost } : {}) });
+}
+/** What a page that closed left of it. */
+function leftNew(clientFor: (host: string) => HostApi): Kept | undefined {
+  const w = wordsOf('new', '', '');
+  const d = w?.data as { host: string; chosen?: Chosen; files: Array<{ name: string; image: boolean; path: string; token?: string; on?: string }> } | undefined;
+  if (!w || !d) return undefined;
+  const files = d.files.flatMap((f) => uploadedAttachments([f], clientFor(d.host), f.on));
+  return { host: d.host, chosen: d.chosen, files, prompt: withoutLost(w.text, w.lost) };
+}
+onCleared(() => kept.clear());
 alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
@@ -218,7 +237,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
-    const draft = initialPrompt ? undefined : kept.get(draftKey);
+    const here = kept.get(draftKey);
+    const was = here?.prompt.trim() || here?.files.length ? here : (leftNew(clientFor) ?? here);
+    // Opened with words of its own (a note's): what was being written here is kept beside them.
+    if (initialPrompt && was?.prompt.trim() && was.prompt !== initialPrompt) keepOther({ kind: 'new', base: '', uid: '', text: withAttachments(was.files.filter((f) => f.path), was.prompt) });
+    const draft = initialPrompt ? undefined : was;
     return draft && hosts.includes(draft.host) ? draft : undefined;
   });
   const [host, setHost] = useState(left?.host ?? initialHost);
@@ -425,8 +448,29 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     if (started.current) return;
     const folder = (touched.current || placed) && !settling ? { machine, cwd, origin: { ...origin.current }, hub: hubFolder } : undefined;
     const launch = chose.current ? { mode, ...pick } : undefined;
-    kept.set(draftKey, { host, prompt, files, chosen: { agent: preset?.id, launch, resume, args: extraArgs, folder, worktree: worktreeTouched, label, session, newSession } });
+    const now: Kept = { host, prompt, files, chosen: { agent: preset?.id, launch, resume, args: extraArgs, folder, worktree: worktreeTouched, label, session, newSession } };
+    kept.set(draftKey, now);
+    keepNew(now);
   }, [draftKey, host, prompt, files, preset?.id, mode, pick, resume, extraArgs, settling, machine, cwd, hubFolder, worktreeTouched, label, session, newSession]);
+  const words = useWordsVersion();
+  const others = othersOf('new', '', '');
+  // A closed window's, found after this was drawn: in the box while there's nothing in it.
+  useEffect(() => {
+    if (started.current || prompt.trim() || files.length) return;
+    const late = leftNew(clientFor);
+    if (!late?.prompt.trim() && !late?.files.length) return;
+    setPrompt(late.prompt);
+    if (late.host === host) setFiles(late.files);
+  }, [words]);
+  /** Words kept beside the box put in it, and what was there kept in their place. */
+  function takeOther(o: Words) {
+    const here = withAttachments(files.filter((f) => f.path), prompt);
+    if (here.trim()) keepOther({ kind: 'new', base: '', uid: '', text: here });
+    dropOther(o);
+    const back = shownText(o.text, new Map());
+    setPrompt(back.text);
+    setFiles(uploadedAttachments(back.uploads, client));
+  }
   const [page, setPage] = useState<Page | null>(null);
   const [anchor, setAnchor] = useState<React.CSSProperties | undefined>(undefined);
   const [browsing, setBrowsing] = useState(false);
@@ -785,6 +829,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       onCreated(host, id, uid);
       if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, machine, onSent);
       kept.delete(draftKey);
+      dropWords('new', '', '');
     } catch (err) {
       presses.current.failed(err);
       setError(errorText(err));
@@ -1307,6 +1352,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         </div>
 
         <div className={busy && !isNew ? 'ns-dock starting' : 'ns-dock'}>
+        <OtherWords others={others} onUse={takeOther} />
         {promptField}
         </div>
       </form>

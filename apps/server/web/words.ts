@@ -65,6 +65,12 @@ function tell() {
 }
 export const onWords = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
 export const wordsVersion = () => version;
+/** Every record of a kind for a box, by its id: questions a side chat is still to answer. */
+export function everyOf(kind: WordsKind, base: string, uid: string) {
+  const found = [...mine].filter(([, w]) => w.kind === kind && !w.other && w.base === base && w.uid === uid);
+  for (const [key] of found) unread.delete(key);
+  return found.map(([, w]) => w);
+}
 
 const locks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 void locks()?.request(HOLDS + WINDOW, () => new Promise(() => {}))?.catch?.(() => {});
@@ -89,29 +95,47 @@ function write(key: string, w: Words) {
 }
 function erase(key: string) {
   mine.delete(key);
+  unread.delete(key);
   try {
     localStorage.removeItem(key);
   } catch {}
 }
 const same = (w: Words, b: Box) => w.kind === b.kind && w.uid === b.uid && w.base === b.base && w.id === (b.id ?? '');
+/** A closed window's words no box here has read yet: it was drawn before they came, so its next key isn't written over them. */
+const unread = new Set<string>();
 const keyOf = (b: Box) => [...mine].find(([, w]) => !w.other && same(w, b))?.[0];
+/** The words a box is about to write over, or let go of, are its own: ones it never showed go aside, or back. */
+function own(b: Box) {
+  const key = keyOf(b);
+  if (!key || !unread.delete(key)) return key;
+  const w = mine.get(key)!;
+  if (HAS_LINE.has(w.kind)) write(key, { ...w, other: true });
+  else {
+    // No window's: the next page has them.
+    write(key, { ...w, page: '' });
+    mine.delete(key);
+  }
+  tell();
+  return undefined;
+}
 const newKey = () => `${PRE}${Math.random().toString(36).slice(2, 12)}`;
 
 /** A box's words as they are now, over what it had. */
 export function keepWords(w: Box & Partial<Omit<Words, 'page'>> & { text: string }): Words {
   const kept = { id: '', at: Date.now(), by: WINDOW, ...w, page: WINDOW } as Words;
-  write(keyOf(w) ?? newKey(), kept);
+  write(own(w) ?? newKey(), kept);
   if (w.kind === 'send') tell();
   return kept;
 }
 export function dropWords(kind: WordsKind, base: string, uid: string, id = '') {
-  const key = keyOf({ kind, base, uid, id });
+  const key = own({ kind, base, uid, id });
   if (!key) return;
   erase(key);
   if (kind === 'send') tell();
 }
 export function wordsOf(kind: WordsKind, base: string, uid: string, id = ''): Words | undefined {
   const key = keyOf({ kind, base, uid, id });
+  if (key) unread.delete(key);
   return key ? mine.get(key) : undefined;
 }
 /** Every message kept for a session, the oldest first. */
@@ -214,7 +238,10 @@ export async function takeOver(): Promise<Words[]> {
         if (lost >= 0) got.splice(lost, 1);
       } else {
         write(key, taken);
-        if (!w.other) got.push(taken);
+        if (w.other) continue;
+        got.push(taken);
+        // A message box and a message on its way are given theirs (bringBack).
+        if (w.kind !== 'draft' && w.kind !== 'send') unread.add(key);
       }
     }
     if (keys.length) tell();
@@ -222,6 +249,9 @@ export async function takeOver(): Promise<Words[]> {
   };
   return (await locks()?.request('ah-words', take)) ?? take();
 }
+
+/** Every half-written answer here. Asking doesn't count as its field having shown it. */
+export const answersKept = () => [...mine.values()].filter((w) => w.kind === 'answer');
 
 /** How many boxes and messages have words here, any window's: what signing out would delete. */
 export function keptCount(): number {

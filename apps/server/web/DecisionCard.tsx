@@ -7,6 +7,8 @@ import { cutText, uncoded } from './codeSpans.ts';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
+import { useKeptWords } from './useKeptWords.ts';
+import { dropWords } from './words.ts';
 
 const until = (at: number) => stamp(at * 1000);
 
@@ -21,7 +23,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
   const [all, setAll] = useState(false);
   const long = d.body.length > 600;
   const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useKeptWords('answer', client.base, d.runId);
   const field = useId();
   const card = useRef<HTMLElement>(null);
   useAnswerShape(card);
@@ -31,6 +33,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
     setError(null);
     try {
       await client.decideRun(d.runId, said);
+      dropWords('answer', client.base, d.runId);
       onDone?.();
     } catch (e) {
       setError(errorText(e));

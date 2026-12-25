@@ -109,6 +109,24 @@ test('what youâ€™re writing here stays in its box, however new a closed windowâ€
   assert.deepEqual(stored().filter((w) => w.kind === 'answer').map((w) => [w.text, w.page === words.WINDOW]), [['mine', true], ['another', false]]);
 });
 
+test('words that come after their box was drawn are not written over by its next key', async () => {
+  page({ kind: 'answer', uid: 'q1', text: 'never shown', page: 'a' });
+  page({ kind: 'new', uid: '', text: 'never shown either', page: 'a' });
+  await words.takeOver();
+  words.keepWords({ kind: 'answer', base: '', uid: 'q1', text: 'typed here' });
+  words.keepWords({ kind: 'new', base: '', uid: '', text: 'typed here' });
+  assert.deepEqual(stored().filter((w) => w.kind === 'answer').map((w) => [w.text, w.page === words.WINDOW]).sort(), [['never shown', false], ['typed here', true]]);
+  assert.equal(words.wordsOf('new', '', '')!.text, 'typed here');
+  assert.deepEqual(words.othersOf('new', '', '').map((w) => w.text), ['never shown either']);
+  // Read by its box, they're its own: emptied, they go.
+  words.clearWords();
+  page({ kind: 'answer', uid: 'q1', text: 'shown', page: 'a' });
+  await words.takeOver();
+  assert.equal(words.wordsOf('answer', '', 'q1')!.text, 'shown');
+  words.dropWords('answer', '', 'q1');
+  assert.deepEqual(stored(), []);
+});
+
 test('words nobody touched for 30 days go', async () => {
   page({ text: 'long ago', at: Date.now() - 31 * 86400_000, page: 'a' });
   page({ uid: 'u2', text: 'a while ago', at: Date.now() - 29 * 86400_000, page: 'a' });

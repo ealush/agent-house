@@ -1,7 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { FileDiff } from '../patch.ts';
 import { Icon } from '../icons.tsx';
-import { alsoUnsent } from '../unsent.ts';
+import { useWordsVersion } from '../useKeptWords.ts';
+import { dropWords, keepWords, wordsOf } from '../words.ts';
 import type { Finding } from '../reviewApi.ts';
 import { pickedLines, type AskedLines } from './askLines.ts';
 
@@ -63,10 +64,17 @@ export function SeveritySeg({ value, onChange }: { value: Severity; onChange: (s
 type Picked = { file: string; i: number; j?: number; writing?: boolean };
 /**
  * A comment you were writing on a layer's lines, by layer: gone back to look at something, you find it
- * as you left it. Until it's sent, queued or asked, or the page is loaded again (which waits for it).
+ * as you left it, also after the page was closed or loaded again (words.ts). Until it's sent, queued or asked.
  */
-const kept = new Map<string, { draft: string; sev: Severity; open: (Picked & { text: string[] }) | null }>();
-alsoUnsent(() => [...kept.values()].some((k) => k.open));
+type KeptComment = { sev: Severity; open: (Picked & { text: string[] }) | null };
+const kept = {
+  get(id: string): ({ draft: string } & KeptComment) | undefined {
+    const w = wordsOf('comment', '', id);
+    return w && { draft: w.text, ...(w.data as KeptComment) };
+  },
+  set: (id: string, { draft, ...data }: { draft: string } & KeptComment) => void keepWords({ kind: 'comment', base: '', uid: id, text: draft, data }),
+  delete: (id: string) => dropWords('comment', '', id),
+};
 /** The words of the lines picked: what says they're still the same ones. */
 const wordsAt = (files: FileDiff[], at: Picked) => {
   const lines = files.find((f) => f.path === at.file)?.lines ?? [];
@@ -128,9 +136,22 @@ export function ReviewDiff({
   const [open, setOpen] = useState<Picked | null>(found);
   const [draft, setDraft] = useState(() => kept.get(id)?.draft ?? '');
   const [sev, setSev] = useState<Severity>(() => kept.get(id)?.sev ?? 'should');
+  /** Written in here: emptied since, it's let go. */
+  const touched = useRef(!!draft);
+  // Left by a page that closed, found after this was drawn.
+  const version = useWordsVersion();
+  useEffect(() => {
+    const was = kept.get(id);
+    if (!was || draft.trim() || open) return;
+    setDraft(was.draft);
+    setSev(was.sev);
+    setOpen(keptAt(id, files));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, id, files]);
   useEffect(() => {
     if (draft.trim()) kept.set(id, { draft, sev, open: open && { ...open, text: wordsAt(files, open) } });
-    else kept.delete(id);
+    else if (touched.current) kept.delete(id);
+    touched.current = !!draft.trim();
   }, [id, files, open, draft, sev]);
   /** It's gone where it was going (said here too: the page may have been left meanwhile). */
   const written = () => {

@@ -91,6 +91,7 @@ import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
 import { bringBack } from './useDraftSync.ts';
 import { onFull } from './words.ts';
+import { useGoneAnswers } from './goneAnswers.ts';
 import { AgentLogo } from './logos.tsx';
 import { Pressable } from './Pressable.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
@@ -432,6 +433,7 @@ export function App({ onLock }: { onLock: () => void }) {
         },
       );
   };
+  useGoneAnswers(state, clientFor);
   const endedFor = (key: string | null) => (key && state?.history.find((h) => h.kind === 'ended' && keyFor(h.host, h.ref) === key)) || null;
 
   function toggleSide() {

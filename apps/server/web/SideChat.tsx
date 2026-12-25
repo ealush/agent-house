@@ -7,6 +7,8 @@ import { webHref } from './webHref.ts';
 import { SubscriptionPicker } from './SubscriptionPicker.tsx';
 import { ReadFailed } from './review/ReadFailed.tsx';
 import { errorText } from './errors.ts';
+import { useKeptWords, useWordsVersion } from './useKeptWords.ts';
+import { dropWords, everyOf, keepWords, WINDOW } from './words.ts';
 
 // Side chat: talk about the session's change without polluting the agent's
 // context. The server answers with the working diff, branch and PR attached.
@@ -40,6 +42,9 @@ function Thinking({ since }: { since: number }) {
   );
 }
 
+/** Questions on their way to a side chat's model, by their row. */
+const asking = new Set<string>();
+
 export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSent: (r: SendResult) => void }) {
   const [messages, setMessages] = useState<Row[]>([]);
   const [subs, setSubs] = useState<Subscription[] | null>(null);
@@ -52,7 +57,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
     );
   };
   const [subId, setSubId] = useState<string | undefined>(undefined);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useKeptWords('side', client.base, w.uid, { on: w.runsOn?.id });
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
@@ -97,6 +102,18 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
     readSubs();
   }, [w.uid, w.key, client]);
 
+  // Questions a closed page left, now or a moment after this was drawn (words.ts): answered there,
+  // they're in what was said; else they stand, to ask again.
+  const kept = useWordsVersion();
+  useEffect(() => {
+    if (!read) return;
+    const left = everyOf('side', client.base, w.uid).filter((q) => q.id && !asking.has(q.id) && !messages.some((m) => m.key === q.id));
+    const there = left.filter((q) => messages.some((m) => m.role === 'user' && m.state === 'sent' && m.text === q.text && m.at * 1000 >= q.at - 10_000));
+    for (const q of there) dropWords('side', q.base, q.uid, q.id);
+    const open = left.filter((q) => !there.includes(q));
+    if (open.length) setMessages((ms) => [...ms, ...open.map((q) => ({ role: 'user' as const, text: q.text, at: Math.floor(q.at / 1000), key: q.id, state: 'failed' as RowState, error: 'The page closed before it was answered.' }))]);
+  }, [read, kept]);
+
   // Keep new arrivals readable from their top: at the bottom (or first load)
   // that means the first new message's top; scrolled up, it means the first
   // message since the user last saw the bottom. Jumping to the very bottom
@@ -130,13 +147,17 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
   function enqueue(userKey: string, asstKey: string, text: string, sub: string | undefined) {
     const wid = widRef.current;
     const gen = genRef.current;
+    // On this device until it's answered.
+    asking.add(userKey);
+    keepWords({ kind: 'side', base: client.base, uid: wid, id: userKey, text, on: w.runsOn?.id });
     tailRef.current = tailRef.current.then(async () => {
-      if (gen !== genRef.current) return;
+      if (gen !== genRef.current) return void asking.delete(userKey);
       setMessages((ms) =>
         ms.map((m) => (m.key === userKey || m.key === asstKey ? { ...m, state: 'sending' as RowState, error: undefined } : m)),
       );
       try {
         const reply = await client.sendChat(wid, text, sub);
+        dropWords('side', client.base, wid, userKey);
         if (gen !== genRef.current) return;
         setMessages((ms) => {
           if (!ms.some((m) => m.key === userKey)) return ms;
@@ -154,6 +175,8 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
             .filter((m) => m.key !== asstKey)
             .map((m) => (m.key === userKey ? { ...m, state: 'failed' as RowState, error: (e as Error).message } : m)),
         );
+      } finally {
+        asking.delete(userKey);
       }
     });
   }
@@ -161,7 +184,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
   function submit(text: string) {
     const trimmed = text.trim();
     if (!trimmed || noSub) return;
-    const n = ++localRef.current;
+    const n = `${WINDOW}-${++localRef.current}`;
     const userKey = `l${n}`;
     const asstKey = `a${n}`;
     const at = Math.floor(Date.now() / 1000);
@@ -220,6 +243,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
     try {
       genRef.current += 1;
       await client.clearChat(w.uid);
+      for (const q of everyOf('side', client.base, w.uid)) if (q.id) dropWords('side', q.base, q.uid, q.id);
       setMessages([]);
       setSubId(undefined);
     } catch (e) {
