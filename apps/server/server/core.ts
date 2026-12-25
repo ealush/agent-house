@@ -356,6 +356,8 @@ export class Core {
   private resuming = new Map<string, Promise<{ uid: string; windowId: string; resumed: boolean }>>();
   private inputs = new Map<string, Promise<unknown>>();
   private sentAt = new Map<string, number>();
+  /** When Stop was last pressed in a session. */
+  private stoppedAt = new Map<string, number>();
   /** Sessions whose trust prompt ah is answering right now. */
   private trusting = new Set<string>();
   private snapshots: TurnSnapshots;
@@ -657,11 +659,16 @@ export class Core {
       } else for (const w of windows) w.scm = null;
       // A submit can precede the agent's next hook/output. Protect that interval
       // so a second device or queued prompt cannot submit another turn into it.
+      /** What the agents say themselves of those that work only by a message still on its way. */
+      const own = new Map<WindowView, WindowView['status']>();
       for (const w of windows) {
         // And so it ends, if its window closes now: cut off mid-turn (an interruption).
         // So too where this pass found its agent gone already: the window was listed as it closed.
         const cut = this.cutShort(w);
-        if (this.holdBusy(w) || cut) this.registry.held(w.uid);
+        const { status } = w;
+        const held = this.holdBusy(w);
+        if (held && !this.justSent(w.uid)) own.set(w, status);
+        if (held || cut) this.registry.held(w.uid);
         w.unsent = this.queues.unsent(w.uid).length;
       }
       for (const w of windows) {
@@ -671,6 +678,7 @@ export class Core {
       const alive = new Set(windows.map((w) => w.uid));
       this.clocks.keep(alive);
       for (const uid of this.sentAt.keys()) if (!alive.has(uid)) this.sentAt.delete(uid);
+      for (const uid of this.stoppedAt.keys()) if (!alive.has(uid)) this.stoppedAt.delete(uid);
       for (const uid of this.cutAt.keys()) if (!alive.has(uid)) this.cutAt.delete(uid);
       // Turn boundaries for snapshots (F39). The send path captures too (it knows the
       // prompt, and is the fallback for agents without hooks); one capture per turn.
@@ -682,7 +690,10 @@ export class Core {
       this.answers.observe(windows);
       this.acceptTrust(windows);
       this.acceptSpace(windows);
+      // Whether a message is there, or is typed again, goes by the agent's own word.
+      for (const [w, status] of own) w.status = status;
       await this.queues.confirmDeliveries(windows);
+      for (const w of own.keys()) if (!this.holdBusy(w)) w.turnSince = this.clocks.tick(w.uid, false, w.statusSource === 'hook');
       await this.queues.deliverDue(windows);
       for (const w of windows) this.placeMessages(w);
       // One that just stopped working: its answer read now rather than on the next pass, so its
@@ -1645,6 +1656,8 @@ export class Core {
           // Its sender is told that it failed.
           if (mark) this.queues.leave(target.uid, sent);
           const typedNothing = err instanceof t.PasteError && !err.typed;
+          // Nothing for it to work on.
+          if (typedNothing) this.sentAt.delete(w.uid);
           // Some of it landed: it counts as typed (never twice), and still fails here.
           if (o.id && !typedNothing) this.queues.noteDelivered(target.uid, o.id);
           // Nothing reached it: the question is still unanswered.
@@ -1764,9 +1777,16 @@ export class Core {
   /** Sessions waiting on a prompt at the last tick. */
   private waitingBefore = new Set<string>();
 
-  /** Working for the moment after a message went in, before its agent says so itself. Whether it had to be said. */
+  /**
+   * Working from when a message goes in until its agent says so itself: for a moment at least, and for as
+   * long as its conversation doesn't show it. On a busy machine an agent takes one in after more than that
+   * moment, and one it swallowed is typed again: until then the session read as done, with the turn before.
+   * Whether it had to be said.
+   */
   private holdBusy(w: WindowView): boolean {
-    if (!w.agent || !this.justSent(w.uid) || (w.status !== 'idle' && w.status !== 'attention')) return false;
+    // Not once you stopped it: then only what its agent says.
+    const going = () => (this.sentAt.get(w.uid) ?? 0) > (this.stoppedAt.get(w.uid) ?? 0) && this.queues.onItsWay(w.uid);
+    if (!w.agent || !(this.justSent(w.uid) || going()) || (w.status !== 'idle' && w.status !== 'attention')) return false;
     w.status = 'busy';
     w.turnSince ??= this.clocks.tick(w.uid, true, false);
     return true;
@@ -3010,6 +3030,7 @@ export class Core {
         if (box === '' && (await t.holding(w.id))) held = this.queues.watchedDelivery(uid)?.sought.map((s) => s.text) ?? [];
         sent = Math.floor(Date.now() / 1000);
         await t.sendKeys(w.id, ...this.interruptKeys(w));
+        this.stoppedAt.set(uid, Date.now());
         return box;
       })());
     let begun!: () => void;
