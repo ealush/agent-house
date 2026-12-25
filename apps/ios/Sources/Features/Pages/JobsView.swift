@@ -399,34 +399,53 @@ struct NoticesSection: View {
     @Environment(\.theme.inRow) private var theme
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        // Its heading and its words are on the edge the page's other sections have.
+        Section {
+            MacInboxHeading(title: "Notices", count: notices.count)
+            let ordered = notices.ordered
+            ForEach(ordered) { notice in
+                row(notice)
+                    .padding(.horizontal, MacSpace.l).padding(.vertical, 7)
+                    .overlay(alignment: .bottom) { if notice.id != ordered.last?.id { MacInboxRow.rule(theme) } }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+        }
+        #else
         AhSection {
             let ordered = notices.ordered
             ForEach(ordered) { notice in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: notice.needsAttention ? "flag.fill" : "bell")
-                        .foregroundStyle(notice.needsAttention ? theme.accent : theme.muted).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(notice.text).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
-                        Text(line(notice)).font(.ah(.caption)).foregroundStyle(theme.muted)
-                    }
-                    Spacer(minLength: 4)
-                    Button("Dismiss", systemImage: "xmark") { Task { _ = await model.dismiss(notices: [notice.id]) } }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).tint(.primary)
-                        .disabled(model.busy.contains(notice.id))
-                }
-                .contextMenu {
-                    if let uid = notice.from?.uid, let go = open(uid) { Button("Open Session", systemImage: "arrow.up.right", action: go) }
-                    if notices.open.count > 1 {
-                        Button("Dismiss All", systemImage: "xmark.circle") { Task { _ = await model.dismiss(notices: notices.open.map(\.id)) } }
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .inboxRow(CardPlace(ordered.firstIndex { $0.id == notice.id } ?? 0, of: ordered.count, on: "notices"), air: 8)
+                row(notice)
+                    .inboxRow(CardPlace(ordered.firstIndex { $0.id == notice.id } ?? 0, of: ordered.count, on: "notices"), air: 8)
             }
         } header: {
             InboxHeading(title: "Notices", count: notices.count)
         }
         .cardSection()
+        #endif
+    }
+
+    private func row(_ notice: NoticesStateDTO.Notice) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: notice.needsAttention ? "flag.fill" : "bell")
+                .foregroundStyle(notice.needsAttention ? theme.accent : theme.muted).accessibilityHidden(true)
+                .frame(width: MacCheck.on ? 22 : nil)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(notice.text).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
+                Text(line(notice)).font(.ah(.caption)).foregroundStyle(theme.muted)
+            }
+            Spacer(minLength: 4)
+            Button("Dismiss", systemImage: "xmark") { Task { _ = await model.dismiss(notices: [notice.id]) } }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).tint(.primary)
+                .disabled(model.busy.contains(notice.id))
+        }
+        .contextMenu {
+            if let uid = notice.from?.uid, let go = open(uid) { Button("Open Session", systemImage: "arrow.up.right", action: go) }
+            if notices.open.count > 1 {
+                Button("Dismiss All", systemImage: "xmark.circle") { Task { _ = await model.dismiss(notices: notices.open.map(\.id)) } }
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func line(_ notice: NoticesStateDTO.Notice) -> String {
