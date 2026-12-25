@@ -1256,6 +1256,11 @@ test('a session elsewhere, below what its ah can do: no subagents, no terminal i
   // The pill opens their dialog (its code isn't in the page's first load).
   await now.locator('.subagents-pill').first().click();
   await now.getByRole('dialog', { name: 'Subagents' }).waitFor();
+  // On a phone it's a sheet from edge to edge, down to the screen's end.
+  await now.setViewportSize({ width: 390, height: 844 });
+  await now.locator('.app.narrow').waitFor();
+  const sheet = () => now.getByRole('dialog', { name: 'Subagents' }).evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.bottom].map(Math.round).join(); });
+  await until(async () => (await sheet()) === '0,390,844', 5000, 'edge to edge');
   await now.context().close();
 });
 
