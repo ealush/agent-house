@@ -269,7 +269,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
 - **Needs you is said once.** While the request is on screen the session's header leaves it
   out; scrolled away, the round button at the foot says "Question" and goes there. In the
   sidebar the title comes first: without room for both, the label is a 16 pt pink circle
-  with a question mark.
+  with a question mark, and "3 queued" is the queue's mark and a 3.
 - **A permission** says what it wants in the text's color: the round "?" before it says it's yours to
   answer, and the only other pink is the answer's. Its command is one flat band across the card, and in the
   Inbox its answers start where the command's words do.
