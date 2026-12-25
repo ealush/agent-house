@@ -267,6 +267,8 @@ private struct SecuritySection: View {
             AhSection {
                 LabeledContent("Enrolled as", value: account.account.label)
                 LabeledContent("Device ID", value: String(account.account.deviceId.prefix(12)))
+                let unsent = scene.app.outbox.unsent.count(origin: account.origin)
+                if unsent > 0 { Button("Unsent Messages (\(unsent))…", systemImage: "tray") { scene.sheet = .unsent } }
                 Button("Lock Now", systemImage: "lock") { Task { await account.lock() } }
                 Button("Remove this device from \(account.hostname)…", systemImage: "trash", role: .destructive) { confirmRemove = true }
             } header: {

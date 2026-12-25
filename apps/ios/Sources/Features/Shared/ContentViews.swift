@@ -1315,8 +1315,13 @@ struct EmptyState: View {
 /// Where sessions would be, with nothing read yet and no host to ask (`HubStore.unreached`). Retry
 /// stands in the banner over it.
 struct NotConnected: View {
+    let scene: SceneModel
+
     var body: some View {
-        EmptyState(symbol: "wifi.slash", title: "Not Connected", message: "Your sessions show here once your host answers.")
+        // Its sessions' boxes can't be opened: what was written for them can be read all the same.
+        let unsent = scene.hub.map { scene.app.outbox.unsent.count(origin: $0.api.origin.absoluteString) } ?? 0
+        EmptyState(symbol: "wifi.slash", title: "Not Connected", message: "Your sessions show here once your host answers.",
+                   action: unsent == 0 ? nil : ("Show Unsent Messages", { scene.sheet = .unsent }))
     }
 }
 

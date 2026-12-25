@@ -285,6 +285,8 @@ final class SceneModel {
         case jobs
         /// What the agents on the host used (`features.usage`).
         case usage
+        /// What was written here and never got to the host (`UnsentWordsView`).
+        case unsent
         /// One conversation's usage, per model (by the session's key).
         case sessionUsage(String)
         case settings(String?)
@@ -341,6 +343,7 @@ final class SceneModel {
             case .worktrees: return "worktrees"
             case .jobs: return "jobs"
             case .usage: return "usage"
+            case .unsent: return "unsent"
             case .sessionUsage(let k): return "usage:\(k)"
             case .settings(let s): return "settings:\(s ?? "")"
             case .confirmTerminate(let k): return "terminate:\(k)"
