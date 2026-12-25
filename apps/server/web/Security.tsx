@@ -473,6 +473,8 @@ export function Security({ onLocked }: { onLocked: () => void }) {
   );
 }
 
+const since = (at: number) => (age(at) === 'now' ? 'just now' : age(at));
+
 /** The folders agents don't ask you about any more on this machine, each to be taken back. */
 function TrustedFolders() {
   const [all, setAll] = useState<{ host: string; trusted: TrustedView[] } | null>(null);
@@ -511,9 +513,10 @@ function TrustedFolders() {
                   {t.name} <span className="dim">{t.kind === 'space' ? 'Space' : 'project'}</span>
                 </span>
                 <span className="sub">{t.shortPath}</span>
-                <span className="sub">{t.how === 'before' ? `agents had worked there · ${age(t.at)}` : `trusted ${age(t.at)}${t.by ? ` on ${t.by}` : ''}`}</span>
+                <span className="sub">{t.how === 'before' ? `known from earlier work · ${since(t.at)}` : `trusted ${since(t.at)}${t.by ? ` on ${t.by}` : ''}`}</span>
               </span>
-              <button className="btn ghost small danger quiet-act" aria-label={`Stop trusting ${t.name}`} onClick={() => void remove(t)}>
+              {/* Always shown, also with a pointer: taking back is what this list is for. */}
+              <button className="btn ghost small danger" aria-label={`Stop trusting ${t.name}`} onClick={() => void remove(t)}>
                 Remove
               </button>
             </li>

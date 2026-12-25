@@ -168,9 +168,11 @@ test('Trusted folders: one line while there are none; each with its folder, sinc
     });
     await page.reload({ waitUntil: 'networkidle' });
     const row = card.locator('.sec-row', { hasText: 'garden' });
-    await row.getByText('trusted now on Laptop · Chrome').waitFor();
+    await row.getByText('trusted just now on Laptop · Chrome').waitFor();
     await card.locator('.sec-row', { hasText: 'Shop' }).getByText('Space', { exact: true }).waitFor();
-    await card.locator('.sec-row', { hasText: 'kitchen' }).getByText(/agents had worked there · now/).waitFor();
+    await card.locator('.sec-row', { hasText: 'kitchen' }).getByText('known from earlier work · just now').waitFor();
+    // Without a pointer over it.
+    for (const b of await card.getByRole('button').all()) assert.equal(await b.evaluate((el) => getComputedStyle(el).opacity), '1');
     await card.scrollIntoViewIfNeeded();
     await shot(page, `security-trusted-${form}.png`);
     await row.getByRole('button', { name: 'Stop trusting garden' }).click();
