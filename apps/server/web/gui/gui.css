@@ -58,9 +58,20 @@
 .gui .jump-mark {
   --peak: 0.16;
   position: relative;
-  border-radius: var(--corner-tile);
-  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+  isolation: isolate;
   animation: jump-mark var(--dur-mark) var(--ease-settle) both;
+}
+
+/* The wash reaches a little past the message, so the bar stands beside its words and not in them. It's
+   laid under them and takes no room: nothing moves as it comes or goes. */
+.gui .jump-mark::after {
+  content: '';
+  position: absolute;
+  inset: -6px -12px;
+  z-index: -1;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+  pointer-events: none;
 }
 
 .gui .jump-mark.deep {
@@ -72,9 +83,9 @@
 .gui .jump-mark::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 4px;
-  bottom: 4px;
+  left: -12px;
+  top: -2px;
+  bottom: -2px;
   width: 3px;
   border-radius: var(--radius-full);
   background: var(--accent);

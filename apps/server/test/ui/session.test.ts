@@ -278,16 +278,32 @@ test('desktop: a rail jump lights the message in the accent, in two beats; a sea
     await lit.waitFor({ timeout: 5000 });
     const look = await lit.evaluate((el) => {
       const a = el.getAnimations().map((x) => (x as CSSAnimation).animationName);
-      const bar = getComputedStyle(el, '::before');
-      return { a, bg: getComputedStyle(el).backgroundColor, bar: bar.content !== 'none' && bar.width };
+      const [bar, wash] = [getComputedStyle(el, '::before'), getComputedStyle(el, '::after')];
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      const [box, said] = [el.getBoundingClientRect(), words.getBoundingClientRect()];
+      const feed = el.closest('.gui-scroll')!.getBoundingClientRect();
+      return {
+        a, bg: wash.backgroundColor, bar: bar.content !== 'none' && bar.width, corner: wash.borderRadius,
+        // From the bar's far side to the first of the words, and what's left beside the wash.
+        clear: said.left - (box.left + parseFloat(bar.left) + parseFloat(bar.width)),
+        room: [box.left + parseFloat(wash.left) - feed.left, feed.right - (box.right - parseFloat(wash.right))],
+        feed: [...el.parentElement!.children].map((x) => Math.round(x.getBoundingClientRect().top - box.top)).join(),
+      };
     });
     if (motion === 'reduce') {
       assert.deepEqual(look.a, [], 'nothing moves');
       assert.notEqual(look.bg, 'rgba(0, 0, 0, 0)', 'a still wash');
     } else assert.ok(look.a.some((n) => /jump-mark/.test(n)), `two beats: ${look.a}`);
     assert.ok(look.bar, 'a bar at its leading edge');
+    // A share of its size would make a tall reply an oval, off its own words.
+    assert.equal(look.corner, '12px', 'the same corner on a message of any height');
     assert.doesNotMatch(look.bg, /245, 181, 68/, 'not the old amber');
+    assert.ok(look.clear >= 6, `the bar stands beside the words, not in them: ${look.clear} px`);
+    assert.ok(look.room.every((x) => x >= 0), `all of it is on the page: ${look.room}`);
+    const was = await lit.elementHandle();
     await lit.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await was!.evaluate((el) => [...el.parentElement!.children].map((x) => Math.round(x.getBoundingClientRect().top - el.getBoundingClientRect().top)).join()), look.feed, 'nothing moves as it goes');
     // A link to a message (the app's Copy Link: #<session>?m=<seq>), as a search result, lights deeper.
     const seq = Number(await page.locator('.gui-feed > .msg.user').nth(3).getAttribute('data-seq'));
     await page.evaluate(([uid, seq]) => (location.hash = `#${uid}?m=${seq}`), [uid, seq] as const);
