@@ -4,13 +4,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { http, signIn, sleep, until } from './helpers.ts';
 import { say } from './fake-agents.ts';
 import { startHouse, type House } from './hosts-bed.ts';
+import { openWork } from '../server/migrate/unpack.ts';
+import { sha256 } from '../server/migrate/workGit.ts';
+import type { KeptWork } from '../server/migrate/service.ts';
 
 const REMOTE = 'https://github.example/owner/demo.git';
 const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).trim();
@@ -75,7 +78,7 @@ const status = (d: string) => git(d, 'status', '--porcelain=v2', '--untracked-fi
 const codes = (r: { body: string; json: () => any }) => (assert.ok(r.json().requirements, r.body), r.json().requirements.map((x: any) => x.code));
 
 test('its unfinished work goes with it: said first, the same there, and still here as it was', { timeout: 150_000 }, async () => {
-  const { h, s, cwd, there, source } = await bed();
+  const { h, s, cwd, there, source, kept } = await bed();
   try {
     writeFileSync(join(cwd, '.env.local'), 'A=1\n');
     const plan = await move(h, s.uid, { preview: true });
@@ -90,10 +93,46 @@ test('its unfinished work goes with it: said first, the same there, and still he
     assert.deepEqual([readFileSync(join(there, 'fix.txt'), 'utf8'), git(there, 'show', ':fix.txt'), readlinkSync(join(there, 'new', 'link'))], ['fixed\nstaged\nand not\n', 'fixed\nstaged', 'run.sh']);
     assert.equal(git(there, 'rev-parse', 'HEAD'), git(cwd, 'rev-parse', 'HEAD'));
     await until(async () => (await windowOf(h, s.uid))?.host, 20_000, 'there');
+    // All of it is kept here for 30 days, as the folder can be changed or deleted now.
+    const k = await keptOf(kept[0], cwd);
+    assert.deepEqual([k.about.uid, k.about.cwd, k.about.without], [s.uid, cwd, []]);
+    assert.deepEqual([k.show(`${k.about.packed.files}:fix.txt`), k.show(`${k.about.packed.staged}:fix.txt`)], ['fixed\nstaged\nand not\n', 'fixed\nstaged\n']);
+    assert.ok(k.names(k.about.packed.files).includes('new/run.sh') && !k.names(k.about.packed.files).includes('.env.local'));
+    const aged = async (days: number) => {
+      writeFileSync(join(k.dir, 'about.json'), JSON.stringify({ ...k.about, at: Date.now() - days * 86_400_000 }));
+      await h.restartHub();
+    };
+    // What was packed for a move nobody finished, long ago and just now.
+    for (const [id, days] of [['mg-00000001', 2], ['mg-00000002', 0]] as const) {
+      mkdirSync(join(kept[0], 'outgoing', `${id}.work`));
+      utimesSync(join(kept[0], 'outgoing', `${id}.work`), new Date(Date.now() - days * 86_400_000), new Date(Date.now() - days * 86_400_000));
+    }
+    await aged(29);
+    await until(() => !existsSync(join(kept[0], 'outgoing', 'mg-00000001.work')), 20_000, 'swept');
+    assert.ok(existsSync(k.dir) && existsSync(join(kept[0], 'outgoing', 'mg-00000002.work')), 'neither is due');
+    await aged(31);
+    await until(() => !existsSync(k.dir), 20_000, 'gone after 30 days');
+    assert.equal(source(), before, 'and the folder it left is still nobody’s to touch');
   } finally {
     await h.close();
   }
 });
+
+/** What a move left in ah's state on the machine it came from: opened against that repository, as `ah` would. */
+async function keptOf(state: string, root: string) {
+  assert.deepEqual(readdirSync(join(state, 'outgoing')), [], 'what was sent is gone');
+  const [id, ...more] = readdirSync(join(state, 'kept'));
+  assert.deepEqual(more, []);
+  const dir = join(state, 'kept', id);
+  assert.deepEqual([join(state, 'kept'), dir, ...readdirSync(dir).sort().map((f) => join(dir, f))].map((f) => [f.slice(dir.length + 1), (lstatSync(f).mode & 0o777).toString(8)]), [['', '700'], ['', '700'], ['about.json', '600'], ['commits', '600'], ['work', '600']], 'only this user reads it');
+  const about: KeptWork = JSON.parse(readFileSync(join(dir, 'about.json'), 'utf8'));
+  const bundle = async (f: string) => ({ path: join(dir, f), size: lstatSync(join(dir, f)).size, sha256: await sha256(join(dir, f)) });
+  const [commits, work] = [await bundle('commits'), await bundle('work')];
+  const o = await openWork(root, join(mkdtempSync(join(tmpdir(), 'ah-kept-')), 'opened'), { ...about.packed, commits, work }, commits.path, work.path);
+  const show = (rev: string) => execFileSync('git', ['show', rev], { cwd: o.git.cwd, env: { ...process.env, ...o.git.env }, encoding: 'utf8' });
+  const names = (rev: string) => execFileSync('git', ['ls-tree', '-r', '--name-only', rev], { cwd: o.git.cwd, env: { ...process.env, ...o.git.env }, encoding: 'utf8' }).trim().split('\n');
+  return { dir, about, show, names };
+}
 
 /** What must hold after a move that didn't happen, whatever stopped it. */
 async function asBefore(b: Awaited<ReturnType<typeof bed>>, before: string, what: string) {
@@ -171,6 +210,8 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
   const b = await bed(true);
   const { h, s, cwd } = b;
   try {
+    writeFileSync(join(cwd, '.env.local'), 'A=staged\n');
+    git(cwd, 'add', '-f', '.env.local');
     writeFileSync(join(cwd, '.env.local'), 'A=1\n');
     const cookie = await signIn(h.hub);
     const body = { hostId: h.farId, prepare: true, bring: { secrets: ['.env.local'] } };
@@ -206,7 +247,33 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
     await asBefore(b, before, 'refused');
     const yes = await ask({ acceptWarnings: true, accepted }, { cookie });
     assert.equal(yes.status, 200, yes.body);
-    assert.equal(readFileSync(join(b.there, '.env.local'), 'utf8'), 'A=1\n');
+    assert.deepEqual([readFileSync(join(b.there, '.env.local'), 'utf8'), git(b.there, 'show', ':.env.local')], ['A=1\n', 'A=staged']);
+    // The copy kept here has everything but that, in either version.
+    await until(() => existsSync(join(b.kept[0], 'kept')) && !readdirSync(join(b.kept[0], 'outgoing')).length, 20_000, 'put away');
+    const k = await keptOf(b.kept[0], cwd);
+    assert.deepEqual(k.about.without, ['.env.local']);
+    for (const rev of [k.about.packed.files, k.about.packed.staged]) assert.ok(k.names(rev).includes('fix.txt') && !k.names(rev).includes('.env.local'));
+  } finally {
+    await h.close();
+  }
+});
+
+test('ah here is killed once its work is packed: when it’s back nothing packed is left, and it runs on here', { timeout: 200_000 }, async () => {
+  const b = await bed();
+  const { h, s } = b;
+  try {
+    const before = b.source();
+    const out = join(b.kept[0], 'outgoing');
+    const asked = move(h, s.uid, { acceptWarnings: true }).catch((err) => err);
+    const end = Date.now() + 60_000;
+    while (!(existsSync(out) && readdirSync(out).some((d) => existsSync(join(out, d, 'about.json')))) && Date.now() < end) await new Promise((r) => setTimeout(r, 1));
+    h.hub.proc.kill('SIGKILL');
+    await asked;
+    assert.equal(readdirSync(out).length, 1, 'packed, and not sent off');
+    await h.restartHub();
+    await until(async () => (await http(h.hub, 'GET', '/api/state')).json().executionHosts.find((x: any) => x.id === h.farId)?.online, 25_000, 'the other one is back');
+    await asBefore(b, before, 'killed here');
+    assert.ok(!existsSync(join(b.kept[0], 'kept')), 'it hasn’t moved: nothing to keep');
   } finally {
     await h.close();
   }
