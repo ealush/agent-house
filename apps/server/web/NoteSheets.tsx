@@ -79,6 +79,10 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
   const preferred = agents.find((w) => note.project && w.projectPath === note.project.path) ?? agents[0] ?? null;
   const [uid, setUid] = useState(pending && targets.some((t) => t.ref === pending.target) ? pending.target : (preferred?.uid ?? targets[0]?.ref ?? ''));
   const target = targets.find((t) => t.ref === uid) ?? null;
+  // What the one it goes to is called, still to say once it's no longer here: never another in its place.
+  const called = useRef('');
+  if (target) called.current = target.title;
+  const gone = !target && !!uid;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unsure, setUnsure] = useState<NoteHandoff | null>(null);
@@ -192,7 +196,12 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
         ) : (
           <label className="field">
             <span>Session</span>
-            <select value={uid} onChange={(e) => setUid(e.target.value)} disabled={!!unsure}>
+            <select value={uid} onChange={(e) => setUid(e.target.value)} disabled={!!unsure} aria-invalid={gone || undefined}>
+              {gone && (
+                <option value={uid} disabled>
+                  {called.current || 'Not here any more'}
+                </option>
+              )}
               {targets.map((t) => (
                 <option key={t.ref} value={t.ref}>
                   {t.label}
@@ -200,6 +209,9 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
               ))}
             </select>
           </label>
+        )}
+        {gone && !unsure && targets.length > 0 && (
+          <p className="form-error" role="alert">{`${called.current ? `“${called.current}”` : 'That session'} has ended. Choose where to send this.`}</p>
         )}
         {existing !== null && (
           <div className="note-ask" role="alert">
@@ -232,13 +244,13 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
             </>
           ) : existing !== null ? (
             <>
-              <button type="button" className="btn" disabled={busy} onClick={() => void putInBox('replace')}>
+              <button type="button" className="btn" disabled={busy || !target} onClick={() => void putInBox('replace')}>
                 Replace
               </button>
-              <button type="button" className="btn" disabled={busy} onClick={() => void putInBox('above')}>
+              <button type="button" className="btn" disabled={busy || !target} onClick={() => void putInBox('above')}>
                 Add Above
               </button>
-              <ConfirmButton type="submit" className="btn primary" disabled={busy}>
+              <ConfirmButton type="submit" className="btn primary" disabled={busy || !target}>
                 Add Below
               </ConfirmButton>
             </>

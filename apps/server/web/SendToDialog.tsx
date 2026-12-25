@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { HostApi, SendResult, Subscription, Win } from './api.ts';
 import { SubscriptionPicker } from './SubscriptionPicker.tsx';
@@ -53,6 +53,7 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
   const transcriptRef = useRef('');
   const latestRef = useRef('');
   const gen = useRef(0);
+  const goneId = useId();
   const [text, setText] = useState('');
   const [hadReply, setHadReply] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -62,17 +63,25 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
   const [noSub, setNoSub] = useState(false);
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [subId, setSubId] = useState<string | undefined>(undefined);
-  const [targetKey, setTargetKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const others = windows.filter((w) => w.key !== source.key);
   // Until you pick one: another agent, in this project if there is one. Never a
   // shell, which would run a reply's lines as commands; with no agent, a new session.
-  const agents = others.filter((w) => w.agent);
-  const preferred = agents.find((w) => w.host === source.host && w.project === source.project) ?? agents[0] ?? null;
-  const creatingNew = targetKey === NEW_SESSION || (!targetKey && !preferred);
-  const target = creatingNew ? null : (others.find((w) => w.key === targetKey) ?? preferred);
+  // Whose it is from the moment this opens: you write to that one, whatever the others do meanwhile.
+  const [to, setTo] = useState<{ key: string; title: string; host: string }>(() => {
+    const agents = others.filter((w) => w.agent);
+    return agents.find((w) => w.host === source.host && w.project === source.project) ?? agents[0] ?? { key: NEW_SESSION, title: '', host: '' };
+  });
+  const creatingNew = to.key === NEW_SESSION;
+  const target = creatingNew ? null : (others.find((w) => w.key === to.key) ?? null);
+  // Its session ended: never another in its place. You choose again.
+  const gone = !creatingNew && !target;
+  const pick = (key: string) => {
+    const w = others.find((o) => o.key === key);
+    if (w || key === NEW_SESSION) setTo(w ?? { key: NEW_SESSION, title: '', host: '' });
+  };
   const groups = groupsOf(others, multiHost);
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -228,7 +237,12 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
         {!loading && !loadError && !hadReply && !text.trim() && <p className="hint">This session has no assistant reply yet. Write what to send.</p>}
         <label className="field">
           <span>Session</span>
-          <select aria-label="Session to send to" value={creatingNew ? NEW_SESSION : (target?.key ?? '')} onChange={(e) => setTargetKey(e.target.value)}>
+          <select aria-label="Session to send to" value={to.key} aria-invalid={gone || undefined} aria-describedby={gone ? goneId : undefined} onChange={(e) => pick(e.target.value)}>
+            {gone && (
+              <option value={to.key} disabled>
+                {to.title}
+              </option>
+            )}
             <option value={NEW_SESSION}>New session…</option>
             {groups.length > 1
               ? groups.map((g) => (
@@ -239,6 +253,12 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
               : options(others)}
           </select>
         </label>
+        {gone && (
+          <p id={goneId} className="form-error" role="alert">
+            {/* A session on this one's host is gone only by ending; another host may just be out of reach. */}
+            {`“${to.title}” ${to.host === source.host ? 'has ended' : `has ended, or ${to.host} can’t be reached`}. Choose where to send this.`}
+          </p>
+        )}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={dismiss}>
