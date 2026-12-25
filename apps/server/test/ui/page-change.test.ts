@@ -169,6 +169,44 @@ test('phone: Back tapped while a session still slides in goes back', { skip, tim
   await ctx.close();
 });
 
+// At the screen's edge, where a swipe back may start, the click is ah's own (web/edges.ts), not the browser's.
+test('iPad: the button at the screen’s edge that shows the sidebar, tapped while the page changes, shows it', { skip, timeout: 60_000 }, async () => {
+  const { page, ctx } = await open({ ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } });
+  const at = await middle(page.getByRole('button', { name: 'Show sidebar' }));
+  assert.ok(at[0] <= 28, `at the edge: ${at[0]}`);
+  await page.evaluate(() => { location.hash = '#jobs'; });
+  await isChanging(page);
+  await page.touchscreen.tap(...at);
+  await page.getByRole('button', { name: 'Hide sidebar' }).waitFor({ timeout: 5000 });
+  await ctx.close();
+});
+
+test('phone: Back tapped at the screen’s edge while a session still slides in goes back, and a second tap opens nothing', { skip, timeout: 60_000 }, async () => {
+  const { page, ctx } = await open({ ...devices['iPhone 15 Pro'] });
+  const row = page.locator('.row', { hasText: 'alpha' }).first();
+  await row.waitFor();
+  await row.tap();
+  const back = page.locator('[data-back]:visible').first();
+  await back.waitFor();
+  await settled(page);
+  const b = (await back.boundingBox())!;
+  const at = [b.x + 4, b.y + b.height / 2] as const;
+  assert.ok(at[0] <= 28, `at the edge: ${at[0]}`);
+  await page.touchscreen.tap(...at);
+  await page.touchscreen.tap(at[0] + 2, at[1] + 2);
+  await row.waitFor();
+  await settled(page);
+  await page.waitForTimeout(600);
+  assert.equal((await seen(page)).clicks.length, 2, 'the row, then Back, and nothing after');
+  await page.touchscreen.tap(...(await middle(row)));
+  await isChanging(page);
+  await page.touchscreen.tap(...at);
+  await row.waitFor({ timeout: 5000 });
+  await settled(page);
+  assert.equal(await page.locator('[data-back]:visible').count(), 0, 'still in the session');
+  await ctx.close();
+});
+
 for (const reducedMotion of ['no-preference', 'reduce'] as const)
   test(`phone: the second of a double tap reaches nothing on the next page (${reducedMotion === 'reduce' ? 'Reduce Motion' : 'the change shown'})`, { skip, timeout: 60_000 }, async () => {
     const { page, ctx } = await open({ ...devices['iPhone 15 Pro'], reducedMotion });
