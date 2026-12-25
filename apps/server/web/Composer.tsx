@@ -5,7 +5,7 @@ import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { canUndoDelete, errorToast, showError } from './ask.tsx';
+import { canUndoDelete, errorToast, offerUndo, showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
@@ -19,7 +19,7 @@ import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, 
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
 import { addOutgoing, dropFailed, failedSends, failSend, flights, forBox, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
-import { dropOther, keepOther, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
+import { dropOther, keepOther, letGo, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
 import { QueueRoom } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
@@ -345,6 +345,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   function dismissFailed(f: Words) {
     const notice = dropFailed(f);
     if (notice !== undefined) dismissToast(notice);
+  }
+  /** The cross on a line over the box: gone, with the usual six seconds to have the same one back. */
+  function pressAway(o: Words) {
+    const back = letGo(o);
+    if (o.kind === 'send') dismissFailed(o);
+    offerUndo(o.kind === 'send' ? 'Unsent message deleted' : 'Words dismissed', async () => back());
   }
   /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. */
   function compose(message: string, before?: string) {
@@ -928,12 +934,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         <div key={f.id} className="failed-draft" role="status">
           <span className="hint" title={f.maybe && !f.named ? 'Check the conversation before sending it again.' : undefined}>{f.maybe ? 'May have been sent' : 'Not sent'}</span>
           {whole === f.text ? <span>In the box</span> : <bdi>{uploadSummary(f.text)}</bdi>}
-          <button type="button" className="btn" aria-label="Send this unsent message" disabled={busy} onClick={() => {
-            if (whole === f.text) submit();
-            else submit(false, undefined, { snippets: [], words: f.text });
-          }}>Send</button>
+          {/* In the box, it's sent from there: under its own id all the same. */}
+          {whole !== f.text && <button type="button" className="btn" aria-label="Send this unsent message" disabled={busy} onClick={() => submit(false, undefined, { snippets: [], words: f.text })}>Send</button>}
           {whole !== f.text && <button type="button" className="btn" onClick={() => (dismissFailed(f), takeOther(f))}>Edit</button>}
-          <button type="button" className="icon-btn" aria-label="Delete unsent message" onClick={() => dismissFailed(f)}><Icon name="close" size={14} /></button>
+          <button type="button" className="icon-btn" aria-label="Delete unsent message" onClick={() => pressAway(f)}><Icon name="close" size={14} /></button>
         </div>
       ))}
       {others.map((o) => (
@@ -941,7 +945,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           <span className="hint">{`From ${o.from && o.from !== deviceName() ? o.from : 'this device'}, ${Date.now() - o.at < 12 * 3600_000 ? clock(o.at) : stamp(o.at)}`}</span>
           <bdi>{uploadSummary(o.text)}</bdi>
           <button type="button" className="btn" onClick={() => takeOther(o)}>Use</button>
-          <button type="button" className="icon-btn" aria-label="Dismiss these words" onClick={() => dropOther(o)}><Icon name="close" size={14} /></button>
+          <button type="button" className="icon-btn" aria-label="Dismiss these words" onClick={() => pressAway(o)}><Icon name="close" size={14} /></button>
         </div>
       ))}
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}

@@ -151,7 +151,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     const failed = page.locator('.failed-draft');
     await failed.waitFor();
     assert.equal(await box.inputValue(), retry);
-    await failed.getByRole('button', { name: 'Send' }).click();
+    await page.locator('.composer .send-btn').click(); // its words are in the box, so it's sent from there
     await page.locator('.queue-row:not(.pending) .queue-text', { hasText: retry }).waitFor();
     assert.equal(await failed.count(), 0);
     assert.deepEqual(sent, [message, retry, retry]);

@@ -270,3 +270,19 @@ test('a message that couldn’t go, its session closed: kept, and with the host'
   assert.deepEqual(stored().map((w) => w.text), ['the first message']);
   await until(() => h.drafts.s8?.text === 'the first message' && cells.size === 0, 'saved');
 });
+
+test('the cross and its Undo: the same message back, its id and time too; never after signing out', () => {
+  words.keepWords({ kind: 'send', base: '', uid: 'u1', id: 'out-1', text: 'run it again', at: 5000, failed: true, named: true });
+  const was = words.sendsOf('', 'u1')[0];
+  const back = words.letGo(was);
+  assert.equal(words.sendsOf('', 'u1').length, 0);
+  assert.equal(cells.size, 0, 'off the device');
+  back();
+  back(); // pressed twice is once
+  assert.deepEqual(words.sendsOf('', 'u1'), [was]);
+  assert.equal(JSON.parse([...cells.values()][0]).id, 'out-1');
+  const late = words.letGo(was);
+  words.clearWords();
+  late();
+  assert.equal(cells.size, 0, 'cleared here is cleared');
+});
