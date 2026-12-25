@@ -41,16 +41,18 @@ export function isSpaceFolder(path: string, s: SpaceFolder): boolean {
   return !!mine && real(path) === mine.folder;
 }
 
+export type KnownSpace = SeenFolder & { at: number; by: string | null };
+
 export class KnownSpaces {
   private db: PrismaClient;
-  private known = new Map<string, SeenFolder>();
+  private known = new Map<string, KnownSpace>();
 
   constructor(db: PrismaClient) {
     this.db = db;
   }
 
   async load(): Promise<void> {
-    for (const r of await this.db.trustedSpace.findMany()) this.known.set(r.space, { space: r.space, folder: r.folder, stamp: r.stamp });
+    for (const r of await this.db.trustedSpace.findMany()) this.known.set(r.space, r);
   }
 
   /** Whether you've said yes to this Space's folder, and it's still that one. Another in its place is forgotten: it's asked about anew. */
@@ -63,18 +65,28 @@ export class KnownSpaces {
     return false;
   }
 
-  /** You said yes to it. It holds from now on; one that can't be written down is asked again after a restart. */
-  add(f: SeenFolder): void {
-    this.known.set(f.space, f);
+  list(): KnownSpace[] {
+    return [...this.known.values()];
+  }
+
+  /** You said yes to it, on the device `by`. It holds from now on; one that can't be written down is asked again after a restart. */
+  add(f: SeenFolder, by: string | null = null): void {
     const at = Math.floor(Date.now() / 1000);
+    this.known.set(f.space, { ...f, at, by });
     void this.db.trustedSpace
-      .upsert({ where: { space: f.space }, create: { ...f, at }, update: { folder: f.folder, stamp: f.stamp, at } })
+      .upsert({ where: { space: f.space }, create: { ...f, at, by }, update: { folder: f.folder, stamp: f.stamp, at, by } })
       .catch((err) => console.error('keeping a trusted Space failed:', err));
   }
 
-  /** The Space is deleted, or made anew under the same name. Throws when that can't be written down: it would be known again after a restart. */
+  /** The Space is deleted, or made anew under the same name, or your yes taken back. Throws when that can't be written down, and it's still listed then, to be tried again. */
   async forget(space: string): Promise<void> {
+    const was = this.known.get(space);
     this.known.delete(space);
-    await this.db.trustedSpace.deleteMany({ where: { space } });
+    try {
+      await this.db.trustedSpace.deleteMany({ where: { space } });
+    } catch (err) {
+      if (was && !this.known.has(space)) this.known.set(space, was);
+      throw err;
+    }
   }
 }

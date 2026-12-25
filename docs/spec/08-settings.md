@@ -26,6 +26,9 @@ Remove and the like show under the pointer or the keyboard, and always on touch.
 - **Master password**: whether one is set (set it on the host only).
 - **Prompt history**: Clear prompt history.
 - **Recent activity**: the audit log, readable: the last six, then *Show all*.
+- **Trusted folders**: the projects and Spaces whose folder question ah answers for you on this
+  machine (SES-2, SPC-4), newest first: the path, since when, and the device you said yes on.
+  *Remove* asks first; the next session there asks you again. None: one line that says so.
 - With sign-in off, says so first and hides what doesn't apply.
 
 ## SET-10 · Hosts — shipped

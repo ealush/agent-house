@@ -704,6 +704,8 @@ model TrustedProject {
   /// yes: you answered it | before: you'd run agents there before ah kept this
   how     String
   at      Int    @default(0)
+  /// The signed-in device that said yes, by its name then; null when ah didn't keep it.
+  by      String?
 }
 
 // A Space whose own folder you said yes to when Claude Code asked about it (server/knownSpaces.ts):
@@ -715,4 +717,6 @@ model TrustedSpace {
   folder String
   stamp  String
   at     Int    @default(0)
+  /// The signed-in device that said yes, by its name then.
+  by     String?
 }

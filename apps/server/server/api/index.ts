@@ -24,6 +24,7 @@ import { stateRoutes, type StateRouteDeps } from './state.ts';
 import { subagentRoutes, type SubagentRouteDeps } from './subagents.ts';
 import { systemRoutes, type SystemRouteDeps } from './system.ts';
 import { terminalsRoutes, type TerminalsRouteDeps } from './terminals.ts';
+import { trustRoutes, type TrustRouteDeps } from './trust.ts';
 import { usageRoutes, type UsageRouteDeps } from './usage.ts';
 import { voiceRoutes, type VoiceRouteDeps } from './voice.ts';
 import { windowsRoutes, type WindowsRouteDeps } from './windows.ts';
@@ -51,6 +52,7 @@ export type ApiDeps = AuthRouteDeps &
   SubagentRouteDeps &
   SystemRouteDeps &
   TerminalsRouteDeps &
+  TrustRouteDeps &
   UsageRouteDeps &
   VoiceRouteDeps &
   WindowsRouteDeps;
@@ -84,6 +86,7 @@ export function apiRoutes(d: ApiDeps): { auth: Route[]; routes: Route[] } {
     ...noticesRoutes(d),
     ...envRoutes(d),
     ...systemRoutes(d),
+    ...trustRoutes(d),
     ],
   };
 }

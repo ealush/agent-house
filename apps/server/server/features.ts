@@ -144,6 +144,8 @@ export const FEATURES: Record<string, number> = {
   messageFrom: 2,
   /** An agent's folder-trust question is asked once per project: launch `trust` says yes only in a project you've trusted on that machine, and a yes by a person signed in makes it one (server/knownProjects.ts). Without it, `trust` says yes in any folder. */
   trustOnce: 1,
+  /** GET /api/trust: the projects and Spaces whose folder you've trusted on this machine, since when and from which device; DELETE /api/trust `{ path, kind? }` takes one back. A conversation says each yes ah gave from it, as an `info` notice (server/trusted.ts). */
+  trustList: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
 };

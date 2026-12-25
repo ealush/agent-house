@@ -42,7 +42,7 @@ export function feedRoutes({ auth, core, readers }: FeedRouteDeps): Route[] {
       // A viewer holding the transcript up to an entry carries on from it (feed/stream.ts Resume).
       const after = Number(url.searchParams.get('after'));
       const resume = Number.isInteger(after) && after > 0 ? { after, id: url.searchParams.get('id') ?? '', harness: url.searchParams.get('harness') ?? '' } : null;
-      streamFeed((fresh) => core.feedSource(ref, fresh ? 3000 : 15_000), (msg) => stream.send(`event: ${msg.type}\ndata: ${JSON.stringify(msg)}\n\n`), done.signal, resume);
+      streamFeed((fresh) => core.feedSource(ref, fresh ? 3000 : 15_000), (msg) => stream.send(`event: ${msg.type}\ndata: ${JSON.stringify(msg)}\n\n`), done.signal, resume, () => core.saidIn(ref));
       return;
     }),
     route('GET', /^\/api\/sessions\/([\w:.-]{1,80})\/feed\/prompts$/, async ({ res, m }) => {
@@ -54,7 +54,7 @@ export function feedRoutes({ auth, core, readers }: FeedRouteDeps): Route[] {
       const before = Number(url.searchParams.get('before') ?? Infinity);
       const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || SNAPSHOT));
       if (Number.isNaN(before)) throw new HttpError(400, 'invalid before');
-      const page = await feedPage(() => core.feedSource(m![1]), before, limit);
+      const page = await feedPage(() => core.feedSource(m![1]), before, limit, core.saidIn(m![1]));
       if (!page) throw new HttpError(404, 'no transcript');
       return send(res, 200, page);
     }),

@@ -6,6 +6,7 @@ import { api, deviceName, platformName, setDeviceName } from './api.ts';
 import { copyText } from './selection.ts';
 import { SettingRow } from './SettingRow.tsx';
 import { inARow, whose } from './auditRuns.ts';
+import type { TrustedView } from '../server/trusted.ts';
 
 const sec = (ms: number) => Math.floor(ms / 1000);
 
@@ -54,6 +55,7 @@ const EVENT_TEXT: Record<string, string> = {
   'system.hooks.uninstall': 'Removed agent hooks',
   'system.desktop.install': 'Added ah to the app launcher',
   'system.desktop.uninstall': 'Removed ah from the app launcher',
+  'trust.forget': 'Stopped trusting a folder',
   'worktree.remove': 'Removed a worktree',
   'host.pair': 'Asked for a code to add a machine',
   'host.joined': 'A machine joined',
@@ -465,6 +467,62 @@ export function Security({ onLocked }: { onLocked: () => void }) {
         </button>
       </SettingRow>
       </section>
+
+      <TrustedFolders />
     </div>
+  );
+}
+
+const since = (at: number) => (age(at) === 'now' ? 'just now' : age(at));
+
+/** The folders agents don't ask you about any more on this machine, each to be taken back. */
+function TrustedFolders() {
+  const [all, setAll] = useState<{ host: string; trusted: TrustedView[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () =>
+    api
+      .trusted()
+      .then(setAll)
+      .catch((e) => setError(explain(e)));
+  useEffect(() => {
+    void load();
+  }, []);
+  const remove = async (t: TrustedView) => {
+    const ok = await askConfirm({ title: `Stop trusting ${t.name}?`, body: 'The next time an agent asks about it, you answer. A session that’s running goes on, and an agent that keeps your yes itself may not ask again.', confirm: 'Remove', danger: true });
+    if (!ok) return;
+    setError(null);
+    await api.forgetTrusted(t).catch((e) => setError(explain(e)));
+    await load();
+  };
+  if (!all && !error) return null;
+  return (
+    <section className="sec-card">
+      <h2>Trusted folders</h2>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {all && (
+        <p className="hint">
+          {all.trusted.length ? `When an agent asks about one of these on ${all.host}, ah says yes for you. Other machines keep their own.` : `None on ${all.host}. Say yes when an agent asks whether you trust a folder, and it shows here.`}
+        </p>
+      )}
+      {!!all?.trusted.length && (
+        <ul className="rows">
+          {all.trusted.map((t) => (
+            <li key={`${t.kind} ${t.path}`} className="sec-row">
+              <span className="stack">
+                <span className="name">
+                  {t.name} <span className="dim">{t.kind === 'space' ? 'Space' : 'project'}</span>
+                </span>
+                <span className="sub">{t.shortPath}</span>
+                <span className="sub">{t.how === 'before' ? `known from earlier work · ${since(t.at)}` : `trusted ${since(t.at)}${t.by ? ` on ${t.by}` : ''}`}</span>
+              </span>
+              {/* Always shown, also with a pointer: taking back is what this list is for. */}
+              <button className="btn ghost small danger" aria-label={`Stop trusting ${t.name}`} onClick={() => void remove(t)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

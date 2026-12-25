@@ -789,7 +789,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }
 
   const who = preset?.name ?? 'The agent';
-  const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you in a project you’ve trusted before. In a new one, you’re asked once.`;
+  const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you in a project you’ve trusted before, and to its Space’s folder once you have. In a new one, you’re asked once.`;
   // Beside a folder's name, the folder it's in.
   const parentOf = (p: string) => {
     const up = p.replace(/\/[^/]+\/?$/, '') || '/';

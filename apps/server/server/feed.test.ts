@@ -13,7 +13,7 @@ import { gooseEntries, loadGoose } from './feed/adapters/goose.ts';
 import { opencodeEntries, loadOpencode } from './feed/adapters/opencode.ts';
 import { textParts, clip } from './feed/parts.ts';
 import { TranscriptFeed, DocumentFeed, ADAPTERS, DOC_ADAPTERS, FOLDS, RESENDS } from './feed/feed.ts';
-import { streamFeed, SNAPSHOT, type Resume } from './feed/stream.ts';
+import { feedPage, feedPrompts, streamFeed, SNAPSHOT, type Resume } from './feed/stream.ts';
 import type { Entry, FeedMessage } from './feed/schema.ts';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -710,4 +710,37 @@ test('kimi, cursor, droid and vibe fixtures parse prompts, reasoning, tool calls
   ]);
   assert.deepEqual(vibe.entries[2].parts, [{ type: 'tool_result', result: { callId: 'vt-1', text: 'index.ts\napp.ts', isError: false, ms: 2_000 } }]);
   assert.deepEqual(vibe.entries[3].parts, [{ type: 'text', text: 'src contains index.ts and app.ts.' }]);
+});
+
+test('ah’s own line reaches a viewer looking on, one who opens it later, and one who carries on; a page of older ones has it in its place', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-said-'));
+  const file = join(dir, 't.jsonl');
+  const line = (id: string, second: number) => JSON.stringify({ type: 'user', uuid: id, timestamp: `2026-10-05T12:00:0${second}.000Z`, message: { role: 'user', content: id } }) + '\n';
+  const resolve = async () => ({ adapter: 'claude', harness: 'h1', file });
+  const said: Array<{ at: number; text: string }> = [];
+  const shown = (entries: Entry[]) => entries.map((e) => e.parts.map((p) => ('text' in p ? p.text : p.type)));
+  const watch = async (resume: Resume | null, then?: () => Promise<void>) => {
+    const sent: FeedMessage[] = [];
+    const done = new AbortController();
+    await streamFeed(resolve, (m) => {
+      sent.push(m);
+      if (!then || sent.length > 1) done.abort();
+      else void then();
+    }, done.signal, resume, () => said);
+    return sent.map((m) => ('entries' in m ? shown(m.entries) : m.type));
+  };
+  try {
+    await writeFile(file, line('a', 1));
+    const live = await watch(null, async () => {
+      said.push({ at: Date.parse('2026-10-05T12:00:02.000Z'), text: 'said' });
+      await appendFile(file, line('b', 3) + line('c', 4));
+    });
+    assert.deepEqual(live, [[['a']], [['said', 'b'], ['c']]]);
+    assert.deepEqual(await watch(null), [[['a'], ['said', 'b'], ['c']]]);
+    assert.deepEqual(await watch({ after: 1, id: 'a', harness: 'h1' }), [[['said', 'b'], ['c']]]);
+    assert.deepEqual(shown((await feedPage(resolve, 3, 10, said))!.entries), [['a'], ['said', 'b']]);
+    assert.deepEqual((await feedPrompts(resolve))!.map((p) => p.text), ['a', 'b', 'c'], 'your messages are only yours');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

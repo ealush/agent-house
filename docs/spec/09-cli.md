@@ -94,5 +94,6 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `auth password [--remove]` | master password | — (host only, by design) |
 | `auth token <name>` | token for another host | — |
 | `auth status` | passkeys, devices, activity | Security |
+| `trust [--json]`, `trust forget <path> [--project\|--space]` | the folders you've trusted for agents on this machine; take one back (there's no way to add one here) | Security → Trusted folders |
 | `peers trust <peer> <token>` | use a peer's token | — |
 

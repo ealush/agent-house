@@ -137,6 +137,58 @@ test("desktop: the app's enrolled devices are listed in Security, and Remove ask
   await ctx.close();
 });
 
+test('Trusted folders: one line while there are none; each with its folder, since when and the device; Remove asks first', { skip, timeout: 60_000 }, async () => {
+  for (const [form, options] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 13'] }]] as const) {
+    const ctx = await signedIn(options);
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    const at = Math.floor(Date.now() / 1000);
+    let trusted = [
+      { kind: 'project', name: 'garden', path: '/home/me/code/garden', shortPath: '~/code/garden', at, how: 'yes', by: 'Laptop · Chrome' },
+      { kind: 'space', name: 'Shop', path: '/home/me/spaces/Shop', shortPath: '~/spaces/Shop', at, how: 'yes', by: null },
+      { kind: 'project', name: 'kitchen', path: '/home/me/code/kitchen', shortPath: '~/code/kitchen', at, how: 'before', by: null },
+    ];
+    const asked: unknown[] = [];
+    const real = await ctx.request.get(`http://localhost:${ah.port}/api/trust`);
+    assert.deepEqual((await real.json()).trusted, []);
+    await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'networkidle' });
+    const card = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'Trusted folders' }) });
+    await card.getByText(/^None on .*\. Say yes when an agent asks/).waitFor();
+    assert.equal(await card.locator('.sec-row').count(), 0);
+
+    await page.route('**/api/trust', async (r) => {
+      if (r.request().method() === 'DELETE') {
+        const body = r.request().postDataJSON();
+        asked.push(body);
+        trusted = trusted.filter((t) => t.path !== body.path);
+        return r.fulfill({ json: { forgotten: [] } });
+      }
+      return r.fulfill({ json: { host: 'desk', trusted } });
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    const row = card.locator('.sec-row', { hasText: 'garden' });
+    await row.getByText('trusted just now on Laptop · Chrome').waitFor();
+    await card.locator('.sec-row', { hasText: 'Shop' }).getByText('Space', { exact: true }).waitFor();
+    await card.locator('.sec-row', { hasText: 'kitchen' }).getByText('known from earlier work · just now').waitFor();
+    // Without a pointer over it.
+    for (const b of await card.getByRole('button').all()) assert.equal(await b.evaluate((el) => getComputedStyle(el).opacity), '1');
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, `security-trusted-${form}.png`);
+    await row.getByRole('button', { name: 'Stop trusting garden' }).click();
+    const ask = page.getByRole('dialog').filter({ hasText: 'Stop trusting garden?' });
+    await ask.getByText(/an agent that keeps your yes itself may not ask again/).waitFor();
+    await shot(page, `security-trusted-remove-${form}.png`);
+    assert.deepEqual(asked, [], 'not before you say so');
+    await ask.getByRole('button', { name: 'Remove' }).click();
+    await row.waitFor({ state: 'detached' });
+    assert.deepEqual(asked, [{ path: '/home/me/code/garden', kind: 'project' }]);
+    assert.equal(await card.locator('.sec-row').count(), 2);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('phone: Security lists the enrolled devices', { skip, timeout: 60_000 }, async () => {
   const ctx = await signedIn({ ...devices['iPhone 13'] });
   const page = await ctx.newPage();

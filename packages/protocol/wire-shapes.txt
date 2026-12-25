@@ -66,6 +66,7 @@ GET /api/capabilities.features.spaceChief: number
 GET /api/capabilities.features.spaces: number
 GET /api/capabilities.features.subagents: number
 GET /api/capabilities.features.supervision: number
+GET /api/capabilities.features.trustList: number
 GET /api/capabilities.features.trustOnce: number
 GET /api/capabilities.features.turnClock: number
 GET /api/capabilities.features.unsent: number
@@ -161,6 +162,7 @@ GET /api/hello.features.spaceChief: number
 GET /api/hello.features.spaces: number
 GET /api/hello.features.subagents: number
 GET /api/hello.features.supervision: number
+GET /api/hello.features.trustList: number
 GET /api/hello.features.trustOnce: number
 GET /api/hello.features.turnClock: number
 GET /api/hello.features.unsent: number
@@ -297,6 +299,7 @@ GET /api/state.features.spaceChief: number
 GET /api/state.features.spaces: number
 GET /api/state.features.subagents: number
 GET /api/state.features.supervision: number
+GET /api/state.features.trustList: number
 GET /api/state.features.trustOnce: number
 GET /api/state.features.turnClock: number
 GET /api/state.features.unsent: number
@@ -646,6 +649,7 @@ House GET /api/state.features.spaceChief: number
 House GET /api/state.features.spaces: number
 House GET /api/state.features.subagents: number
 House GET /api/state.features.supervision: number
+House GET /api/state.features.trustList: number
 House GET /api/state.features.trustOnce: number
 House GET /api/state.features.turnClock: number
 House GET /api/state.features.unsent: number
@@ -1044,6 +1048,7 @@ SSE /api/events state.features.spaceChief: number
 SSE /api/events state.features.spaces: number
 SSE /api/events state.features.subagents: number
 SSE /api/events state.features.supervision: number
+SSE /api/events state.features.trustList: number
 SSE /api/events state.features.trustOnce: number
 SSE /api/events state.features.turnClock: number
 SSE /api/events state.features.unsent: number
