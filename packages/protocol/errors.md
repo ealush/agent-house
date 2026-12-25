@@ -31,7 +31,7 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `did_not_stop` | 409 | It was told to stop and didn't. | Offer Stop again. |
 | `agent_gone` | 409 | Its agent isn't running in its window (it exited, its shell is left); the message stays queued. | Offer Resume: `POST /api/sessions/:uid/resume` starts it again in its window, on its conversation, where the host has `resumeInPlace`; the queued message goes in once it's back. |
 | `running` | 409 | It's running; this needs it ended. | — |
-| `queue_item_gone` | 404 | That queued message was sent or removed already. | Refresh the queue. |
+| `queue_item_gone` | 404 | That queued message was sent or removed already, or can't be put back any more. | Refresh the queue. |
 | `snapshot_not_found` | 404 | No snapshot by that turn. | Refresh the list. |
 | `message_in_flight` | 409 | A message went in since a relaunch was checked; nothing changed. | Try again after its turn. |
 | `subagent_read_only` | 409 | A subagent its parent agent runs: nothing reaches it on its own (`docs/spec/16-subagents.md`). | Send to the parent instead. |

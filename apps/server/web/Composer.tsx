@@ -5,7 +5,7 @@ import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { errorToast, showError } from './ask.tsx';
+import { canUndoDelete, errorToast, showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
@@ -870,6 +870,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         heldReason={w.queueHeld?.reason}
         heldSince={w.queueHeld?.since}
         canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
+        undoes={canUndoDelete(features(w.host), 2)}
         onChange={onTrayChange}
         onEdit={onTrayEdit}
       />

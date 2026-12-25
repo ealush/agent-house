@@ -69,6 +69,7 @@ GET    ^\/api\/prompts$
 DELETE ^\/api\/prompts$
 GET    ^\/api\/sessions\/([\w-]{1,40})\/queue$
 DELETE ^\/api\/sessions\/([\w-]{1,40})\/queue(?:\/([\w-]{1,40}))?$
+POST   ^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/restore$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/move$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/send-now$
 GET    ^\/api\/sessions\/([\w:.-]{1,80})\/feed\/stream$

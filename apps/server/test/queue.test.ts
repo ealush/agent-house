@@ -38,6 +38,49 @@ test('an exec-replaced agent is detected and concurrent follow-ups queue separat
   }
 });
 
+test('a queued message taken out can be put back: the same one, where it stood, typed once', async () => {
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    idleAfter: 1,
+    presets: [{ id: 'test-agent', name: 'Test agent', command: `exec ${process.execPath} ${fixture} --turn=3000`, match: '^node$' }],
+  });
+  try {
+    const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'test-agent', cwd: `${ah.dir}/files` } })).json();
+    const at = `/api/sessions/${uid}/queue`;
+    await until(async () => {
+      const w = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+      return w?.agent === 'test-agent' && ['idle', 'attention'].includes(w.status);
+    }, 15000, 'root agent detected');
+    for (const text of ['first', 'one', 'two', 'three']) assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).status, 200);
+    const list = async () => (await http(ah, 'GET', at)).json() as Array<{ id: string; text: string }>;
+    const was = await list();
+    assert.deepEqual(was.map((q) => q.text), ['one', 'two', 'three']);
+    const [one, two, three] = was;
+    assert.deepEqual((await http(ah, 'DELETE', `${at}/${two.id}`)).json(), { ok: true, removed: 1 });
+    assert.deepEqual((await list()).map((q) => q.text), ['one', 'three']);
+    const back = await http(ah, 'POST', `${at}/${two.id}/restore`);
+    assert.equal(back.status, 200, back.body);
+    assert.deepEqual([back.json(), await list()], [two, was]);
+    const again = await http(ah, 'POST', `${at}/${two.id}/restore`);
+    assert.deepEqual([again.status, again.json().code], [404, 'queue_item_gone']);
+    // Out while the one before it goes in: not typed. Put back after that: typed, once.
+    for (const q of [two, three]) assert.equal((await http(ah, 'DELETE', `${at}/${q.id}`)).json().removed, 1);
+    const screen = () => ah.tmux('capture-pane', '-p', '-S', '-200', '-t', id);
+    await until(() => screen().includes('FINISHED:one'), 30000, 'the one before it went in');
+    assert.ok(!screen().includes('RECEIVED:two'), 'not sent while it was out');
+    // The agent has this one: nothing was taken out, and nothing can be put back.
+    assert.equal((await http(ah, 'DELETE', `${at}/${one.id}`)).json().removed, 0);
+    assert.equal((await http(ah, 'POST', `${at}/${one.id}/restore`)).status, 404);
+    assert.equal((await http(ah, 'POST', `${at}/${two.id}/restore`)).status, 200);
+    await until(() => screen().includes('FINISHED:two'), 30000, 'put back, it goes in');
+    assert.equal(screen().split('RECEIVED:two').length - 1, 1);
+    assert.deepEqual(await list(), []);
+    assert.ok(!screen().includes('RECEIVED:three'), 'the one left out stays out');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('replies to a waiting session deliver immediately instead of queueing', async () => {
   const ah = await startAh({
     auth: { mode: 'off' },

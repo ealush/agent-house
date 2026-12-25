@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { errorText } from './errors.ts';
-import { offerResume } from './ask.tsx';
+import { offerResume, removeQueued } from './ask.tsx';
 import { every } from './poll.ts';
 import { Loading } from './states.tsx';
 
 /** This conversation's queue, as a side panel: review, send now, or cancel follow-ups. */
-export function QueuePanel({ client, uid, canResume, onChange }: {
-  /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
-  client: HostApi; uid: string; canResume?: boolean; onChange: () => void;
+export function QueuePanel({ client, uid, undoes, canResume, onChange }: {
+  /** `undoes`: the host puts a removed message back (`features.undoDelete` 2). `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
+  client: HostApi; uid: string; undoes: boolean; canResume?: boolean; onChange: () => void;
 }) {
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +49,8 @@ export function QueuePanel({ client, uid, canResume, onChange }: {
     if (busy) return;
     setBusy(true);
     try {
-      await client.clearQueue(uid, id);
+      if (id) await removeQueued(client, undoes, uid, id, refresh);
+      else await client.clearQueue(uid);
       await refresh();
     } catch (e) {
       setError(errorText(e));
