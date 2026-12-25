@@ -142,6 +142,11 @@ sideways); one gliding selection per list (Glide); rows FLIP between sections;
 menus grow from their button; sheets rise; toasts rise and sink. Reduced
 motion leaves only a 1 ms scrim fade.
 
+**What arrives late moves nothing.** On the web a part still being read has its room from the first
+paint, so what stands under it is where it stays: the height it had last on this device (`useRoom`
+in `web/states.tsx`; a number, nothing of what it says), or a usual one the first time. A
+placeholder comes after a beat, inside that room, and never adds to it.
+
 ## DS-6 · Components (as built)
 
 The parts every page is made of, one component each:

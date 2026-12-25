@@ -1,6 +1,7 @@
 // The command palette and the shortcut table: what opens with ⌘⇧P and ⌘/ (and Settings →
 // Shortcuts), loaded when one opens, not with the page (App and Settings import it on demand).
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { DETAILS } from './commandDetails.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
 import {
@@ -14,7 +15,7 @@ import {
   isMac,
   isOverridden,
   modLabel,
-  loadCommandDetails,
+  haveCommandDetails,
   loadOverrides,
   matchShortcut,
   resetAllOverrides,
@@ -139,6 +140,9 @@ function resolved(id: CommandId, overrides: Overrides): Chord[] {
   return COMMANDS.find((c) => c.id === id)?.chords ?? [];
 }
 
+// Each row's sentence is here with the table and the palette, so no row grows once it's drawn.
+haveCommandDetails(DETAILS);
+
 function stopRecording(setRecording: (id: CommandId | null) => void, setPending: (c: Chord | null) => void, setError: (s: string | null) => void) {
   setRecording(null);
   setPending(null);
@@ -165,9 +169,6 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
   const [error, setError] = useState<string | null>(null);
   const any = COMMANDS.some((c) => isOverridden(c.id, overrides));
   const q = query.trim().toLowerCase();
-  // Each row's sentence comes after the page (commandDetails.ts); the table draws again once it's here.
-  const [, setDetails] = useState(false);
-  useEffect(() => void loadCommandDetails().then(() => setDetails(true)), []);
 
   useEffect(() => {
     if (!recording) return;

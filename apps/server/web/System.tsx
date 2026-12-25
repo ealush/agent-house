@@ -1,11 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { api, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type HouseMachine, type LastUpdate, type LoggingStatus, type UpdateCheck } from './api.ts';
+import { api, ApiError, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type HouseMachine, type LastUpdate, type LoggingStatus, type UpdateCheck } from './api.ts';
 import { asJsonl, clientLog, lastMinutes, type Window } from './clientLog.ts';
 import { copyText } from './selection.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { clearUploads, rebuildServer, restartServer } from './settingsMenu.ts';
 import { age, look } from './agents.ts';
 import { SettingRow } from './SettingRow.tsx';
+import { RoomWait, useRoom } from './states.tsx';
 
 // Settings → System: host-level actions. A restart bounces the daemon while
 // tmux and the sessions keep running; this page reconnects on its own.
@@ -77,6 +78,10 @@ export function SystemPanel() {
     </div>
   );
 }
+
+/** Why a card stays away (useRoom): null while it's being read, 'none' when this host has no such thing, false when it couldn't be read. */
+type Gone = null | 'none' | false;
+const noSuch = (e: unknown): Gone => (e instanceof ApiError && e.status === 404 ? 'none' : false);
 
 /** Is the last update's watchdog still deciding? */
 const watching = (u: LastUpdate | null | undefined) => u?.phase === 'restarting' || u?.phase === 'failed';
@@ -169,10 +174,11 @@ function MachineRow({ host, goal, house }: { host: HouseMachine; goal: string; h
  */
 function VersionCard() {
   const [version, setVersion] = useState<HostVersion | null>(null);
+  const [gone, setGone] = useState<Gone>(null);
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [phase, setPhase] = useState<'checking' | 'updating' | 'restarting' | 'current' | null>(null);
   useEffect(() => {
-    api.hostVersion().then(setVersion).catch(() => {});
+    api.hostVersion().then(setVersion).catch((e) => setGone(noSuch(e)));
   }, []);
   // While an update's watchdog decides (this page may have reloaded into the new server, or
   // the old one again), read the version until it says how it went; on a hub, until every
@@ -194,7 +200,14 @@ function VersionCard() {
     }, 2000);
     return () => clearInterval(id);
   }, [deciding]);
-  if (!version) return null;
+  const room = useRoom('system.version', version ?? gone, [140, 128]);
+  if (!version)
+    return room.height ? (
+      <div className="sec-card" style={room.style}>
+        <h2>Version</h2>
+        <RoomWait />
+      </div>
+    ) : null;
 
   async function look() {
     setPhase('checking');
@@ -239,7 +252,7 @@ function VersionCard() {
   const goal = check?.behind ? check.target.commit : runs;
   const behindHere = others.filter((h) => h.commit !== goal).length;
   return (
-    <div className="sec-card">
+    <div className="sec-card" ref={room.ref}>
       <h2>Version</h2>
       <div className="version-now">
         <span>
@@ -292,10 +305,12 @@ function VersionCard() {
 /** Agent status hooks: exact working / needs-you / done, and Claude's questions in full. */
 function HooksCard() {
   const [status, setStatus] = useState<HooksStatus | null>(null);
+  const [gone, setGone] = useState<Gone>(null);
+  const room = useRoom('system.hooks', status ?? gone, [201, 171]);
   const [notes, setNotes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api.hooks().then(setStatus).catch(() => {});
+    api.hooks().then(setStatus).catch((e) => setGone(noSuch(e)));
   }, []);
   const on = !!status && status.claude.wired === status.claude.of;
 
@@ -318,8 +333,9 @@ function HooksCard() {
   }
 
   return (
-    <div className="sec-card">
+    <div className="sec-card" ref={room.ref} style={room.style}>
       <h2>Agent hooks</h2>
+      {room.waiting && <RoomWait />}
       {status && !on && <p className="hint">With these, Claude Code and Codex tell ah at once when they’re working, waiting for you or done. Your own hooks are kept.</p>}
       {status && (
         <ul className="hook-status">
@@ -393,10 +409,12 @@ function ScreenRules({ audit, onReset }: { audit: HooksStatus['audit']; onReset:
 /** ah in the host's app launcher (an Omarchy web app), and a key for it. */
 function DesktopCard() {
   const [status, setStatus] = useState<DesktopStatus | null>(null);
+  const [gone, setGone] = useState<Gone>(null);
+  const room = useRoom('system.desktop', status ?? gone, [200, 170]);
   const [notes, setNotes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api.desktop().then(setStatus).catch(() => {});
+    api.desktop().then(setStatus).catch((e) => setGone(noSuch(e)));
   }, []);
 
   async function change(action: 'install' | 'uninstall') {
@@ -412,9 +430,15 @@ function DesktopCard() {
     }
   }
 
-  if (!status) return null;
+  if (!status)
+    return room.height ? (
+      <div className="sec-card" style={room.style}>
+        <h2>Desktop app</h2>
+        <RoomWait />
+      </div>
+    ) : null;
   return (
-    <div className="sec-card">
+    <div className="sec-card" ref={room.ref}>
       <h2>Desktop app</h2>
       <p className="hint">ah in a window of its own, from the app launcher{status.omarchy ? ' (Super+Space)' : ''}.</p>
       <ul className="hook-status">
@@ -476,6 +500,8 @@ const localInput = (t: number) => {
  */
 function DeveloperCard() {
   const [status, setStatus] = useState<LoggingStatus | null>(null);
+  const [gone, setGone] = useState<Gone>(null);
+  const room = useRoom('system.developer', status ?? gone, [0, 0]);
   const [busy, setBusy] = useState(false);
   const [span, setSpan] = useState('1h');
   const [from, setFrom] = useState(() => localInput(Date.now() - 30 * 60_000));
@@ -486,7 +512,7 @@ function DeveloperCard() {
   // Re-read on every change: the count and the window's count follow the log.
   const count = useSyncExternalStore(clientLog.subscribe, () => clientLog.entries().length);
   useEffect(() => {
-    api.logging().then(setStatus).catch(() => {});
+    api.logging().then(setStatus).catch((e) => setGone(noSuch(e)));
   }, []);
 
   const window = (): Window => {
@@ -540,7 +566,7 @@ function DeveloperCard() {
   }
 
   return (
-    <div className="sec-card">
+    <div className="sec-card" ref={room.ref} style={room.style}>
       <h2>Developer</h2>
       <p className="hint">Logs for finding out what went wrong. Never passwords, tokens or cookies.</p>
       <label className="search-toggle">
@@ -550,6 +576,7 @@ function DeveloperCard() {
           <small>Messages sent, requests, restarts and errors, for {status?.keepDays ?? 3} days.</small>
         </span>
       </label>
+      {room.waiting && <RoomWait quiet />}
       {status && (status.server || !!status.days.length) && (
         <div className="bind-line">
           <code className="mono" tabIndex={0} aria-label="The folder">{status.dir}</code>

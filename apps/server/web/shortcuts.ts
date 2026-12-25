@@ -747,6 +747,9 @@ export function loadCommandDetails(): Promise<void> {
   return loadingDetails;
 }
 
+/** The same, for a module that has them already (CommandPalette.tsx). */
+export const haveCommandDetails = (all: Partial<Record<CommandId, string>>) => void (details = all);
+
 /** A command's sentence for the palette and the shortcut table; empty until loadCommandDetails(). */
 export function commandDetail(id: CommandId): string {
   return details?.[id] ?? '';
