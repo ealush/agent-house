@@ -313,7 +313,13 @@ for (const [name, preset, screen, offers] of OFFERS)
       await until(async () => { const seen = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n'); return rows.every((l, i) => (seen[i] ?? '').trimEnd() === l) || null; }, 10_000, 'drawn');
       let before = '';
       const w = await until(async () => { await sleep(600); const w = await s.window(); const same = w?.askId === before; before = w?.askId ?? ''; return same && w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
-      return { s, w };
+      // It may still tell of the window at its first width, where the line was too short: withheld, and right within 1.2 s in 48 of 48.
+      const settled = Date.now() + 2500;
+      const as = (w: any) => `${w.answerable} ${w.denies} ${w.ask.unseen}`;
+      const expected = offers === 'approve' ? 'true undefined undefined' : `false true ${offers === 'deny' ? undefined : true}`;
+      let now = w;
+      while (Date.now() < settled && (as(now) !== expected || expected.endsWith(' true'))) { await sleep(200); now = await s.window(); }
+      return { s, w: now };
     };
     const [yes, no] = await Promise.all([at(), at()]);
     assert.deepEqual([yes.w.answerable, yes.w.denies], offers === 'approve' ? [true, undefined] : [false, true]);
@@ -325,6 +331,8 @@ for (const [name, preset, screen, offers] of OFFERS)
     if (offers === 'unproved') assert.match(said.json().error, /ah can't tell whether all of this request is on its screen/);
     const denied = await no.s.post('answer', { answer: 'deny', prompt: no.w.askId });
     assert.equal(denied.status, 200, denied.body);
+    // The stand-in writes a key down when it gets its turn on a busy machine; one that isn't due has had that long too.
+    await until(() => (no.s.keys().length && (offers !== 'approve' || yes.s.keys().length)) || null, 10_000, 'its key');
     await sleep(300);
     assert.deepEqual(yes.s.keys(), offers === 'approve' ? [`1${JSON.stringify(YES[preset])}`] : []);
     assert.deepEqual(no.s.keys(), [`1${JSON.stringify(preset.startsWith('asks') ? 'n' : '\x1b')}`]);
