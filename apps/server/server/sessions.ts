@@ -11,7 +11,7 @@ import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
-import { procTree, withArgv, descendants } from './procs.ts';
+import { procTree, withArgv, descendants, type Proc } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
@@ -518,10 +518,23 @@ function detectAgent(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, 
   for (const proc of descendants(procs, w.panePid, true)) {
     const names = processNames(proc.argv);
     for (const [id, re] of matchers) {
-      if (names.some((n) => re.test(n))) return { id, pid: proc.pid };
+      if (names.some((n) => re.test(n))) return { id, pid: proc.pid, process: processKey(proc) };
     }
   }
   return null;
+}
+
+const processKey = (p: Proc) => `${p.pid}:${p.started ?? ''}`;
+
+/**
+ * Whether the process an agent was seen as still runs in its window, whatever it's called now: a
+ * launcher that ends in `exec node …` stays the same process under another name. One that has
+ * become a bare shell is no agent any more.
+ */
+function stillRuns(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, seenAs: unknown): boolean {
+  if (!seenAs) return false;
+  const proc = descendants(procs, w.panePid, true).find((p) => processKey(p) === seenAs);
+  return !!proc && !processNames(proc.argv).every((n) => SHELLS.test(n));
 }
 
 // ---------- status
@@ -1031,6 +1044,12 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // shell after an agent ran in it (Core.agentSession).
       if (w.agentTag && registry.get(uid)?.meta?.['ah.launchedAs'] !== w.agentTag) registry.setMeta(uid, 'ah.launchedAs', w.agentTag);
       const rec = registry.get(uid)!;
+      // An agent added by hand without a `match` is known by its command's name, which a launcher
+      // changes: the process it was seen as is kept while it lives (Core.agentGone).
+      const launched = config.presets.find((p) => p.id === rec.meta['ah.launchedAs']);
+      const seenAs = rec.meta['ah.agentProcess'];
+      const runsAs = !launched?.command || launched.match ? undefined : detected ? detected.process : stillRuns(w, procs, seenAs) ? seenAs : undefined;
+      if (runsAs !== seenAs) registry.setMeta(uid, 'ah.agentProcess', runsAs);
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       let ask: Ask | null = null;
       // Its hook says something needs permission; what, only its screen does (permission.ts).
