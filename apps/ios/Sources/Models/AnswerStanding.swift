@@ -7,7 +7,7 @@ import Foundation
 struct AnswerStanding: Equatable, Sendable {
     /// From seeing where to press to the finger being there.
     static let usual: TimeInterval = 0.4
-    var moment = Self.usual
+    let moment: TimeInterval
 
     private struct Place: Equatable, Sendable {
         let frame: CGRect
@@ -20,6 +20,9 @@ struct AnswerStanding: Equatable, Sendable {
 
     /// Each place it has had, since when: at rest there's one, however long.
     private var places: [Place] = []
+
+    /// Written out: with a private property, Swift before 6.4 keeps the one it makes itself to this file.
+    init(moment: TimeInterval = AnswerStanding.usual) { self.moment = moment }
 
     /// It stands at `frame`, in its window, under `covers`. Whether that's news.
     @discardableResult
