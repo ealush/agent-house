@@ -96,6 +96,9 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   job's question, a session nobody knows any more, another machine's session with the
   same id) shows in the main Inbox only. So that nothing is missed, the title's menu
   says beside each Space how many need you there, and the sidebar beside its block.
+  In the app, a Space where nothing needs you says how many do elsewhere ("2 need you
+  elsewhere"), a line that leads to all of them; and an alert, a link to the Inbox and the
+  Home Screen's "3 Need You" open the main Inbox, a question's alert at that question.
 
 - **Group by** Status | Host | Space: at the end of the title's menu, per device
   (Host only with several hosts), offered while all sessions show. Status is the
