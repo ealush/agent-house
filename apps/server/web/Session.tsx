@@ -481,7 +481,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const chosen = (a = document.activeElement) => !!a && a !== document.body && a.isConnected && !!(a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
     // Letters typed before it has landed are for the session: they bring the keyboard along, to its
     // message rather than to a question, which no letter meant for a message may answer.
-    const untake = typedGoesTo((paste) => {
+    const untake = typedGoesTo((paste, key) => {
+      // Come by a key to a session that asks, a digit is meant for an answer: too early for that, it's for nobody. In the
+      // message it would keep the keyboard from the question, and the next digit with it.
+      if (!paste && toAsk && live.current.view === 'gui' && live.current.status === 'waiting' && /^\d$/.test(key)) return;
       // Pasted into a terminal it could run: only what's typed goes there.
       if (paste && live.current.view !== 'gui') return;
       if (acted || landed() || chosen() || document.querySelector('[data-focus-owner]')) return;
