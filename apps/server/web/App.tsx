@@ -49,7 +49,7 @@ import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
 import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
-import { EndedSession } from './Ended.tsx';
+import { EndedSession } from './endedPage.ts';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
 import { focusPaneNow, keepWriting } from './paneFocus.ts';
 import { useLaterPanes } from './laterPanes.ts';
@@ -122,6 +122,8 @@ const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ d
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
 whenIdle(Switcher.fetch);
 whenIdle(NewDialog.fetch);
+// A session can end under your hands: what you'd written goes on in its page.
+whenIdle(EndedSession.fetch);
 // Split panes: once idle too, so the first split draws at once.
 whenIdle(Workspace.fetch);
 // The pages too, so the first visit to one isn't a blank page; not where data is being saved.
@@ -1872,15 +1874,17 @@ export function App({ onLock }: { onLock: () => void }) {
             onSplitWith={narrow ? undefined : (key) => splitFrom(current.key, 'right', key)}
           />
         ) : ended && state ? (
-          <EndedSession
-            key={selected}
-            item={ended}
-            client={clientFor(ended.host)}
-            feed={presetFor(ended.host, ended.harness)?.feed ?? null}
-            narrow={narrow}
-            onResume={() => resume(ended.host, ended.ref)}
-            onClose={() => open(null)}
-          />
+          <Suspense fallback={null}>
+            <EndedSession
+              key={selected}
+              item={ended}
+              client={clientFor(ended.host)}
+              feed={presetFor(ended.host, ended.harness)?.feed ?? null}
+              narrow={narrow}
+              onResume={() => resume(ended.host, ended.ref)}
+              onClose={() => open(null)}
+            />
+          </Suspense>
         ) : state ? (
           pages
         ) : (
