@@ -3,7 +3,7 @@
 // device opts in per event. Requires HTTPS (pnpm serve) and, on iOS, the
 // home-screen app.
 import type { GateKind } from './agentgate.ts';
-import { titleAsSender } from './names.ts';
+import { titleAmong } from './names.ts';
 import webpush from 'web-push';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -32,6 +32,12 @@ const SUBS_FILE = join(DIR, 'push.json');
 const COOLDOWN_S = 30;
 /** How long a push service keeps an alert for a device that's away (seconds); one older than that is history. */
 const TTL_S = 600;
+
+/** What each of these is called where its name says who it is. */
+const namesIn = (windows: WindowView[]) => {
+  const all = windows.map((w) => [w.uid, w.title || w.name] as const);
+  return (w: WindowView) => titleAmong(w.title || w.name, w.uid, all);
+};
 
 export class Push {
   /** Numbers each write's part file, unique across this process's hosts (save). */
@@ -113,6 +119,7 @@ export class Push {
   /** Called every tick: notify on transitions into needs-you / done, and on a queue stuck past `maxWait`. */
   /** `name`: an agent's display name ("Claude Code"), from its preset. */
   observe(windows: WindowView[], name: (agent: string) => string = (a) => a, maxWait = 0) {
+    const named = namesIn(windows);
     const now = Date.now() / 1000;
     const present = new Set<string>(windows.map((w) => w.uid));
     // When each waiting session's request came (for a muted one's escalation): the window's own
@@ -164,7 +171,7 @@ export class Push {
       }
       this.lastSent.set(w.uid, now);
       // The session's title, as every screen names it ("Fix Safari login flash"), not its tmux window ("claude").
-      const title = titleAsSender(w.title || w.name, w.uid);
+      const title = named(w);
       if (event === 'waiting') this.alerted.add(w.uid);
       this.titles.set(w.uid, title);
       this.send(event, {
@@ -222,6 +229,7 @@ export class Push {
    * as long, when either is more likely stuck.
    */
   private stuckQueues(windows: WindowView[], now: number, maxWait: number) {
+    const named = namesIn(windows);
     for (const w of windows) {
       const held = w.queueHeld;
       if (!held || !maxWait || held.reason === 'prompt' || held.reason === 'gate') {
@@ -236,7 +244,7 @@ export class Push {
       const waited = Math.round((now - since) / 60);
       const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
       this.alert({
-        title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${titleAsSender(w.title || w.name, w.uid)}`,
+        title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${named(w)}`,
         body: `${w.project} · ${holdWords(held.reason)}`,
         tag: `${w.uid}:queue`,
         url: `/#${w.uid}`,

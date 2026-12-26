@@ -70,8 +70,10 @@ export function render(m: PortableMessage, results: Map<string, Extract<Portable
     else if (p.type === 'attachment') out.push(`[attachment ${p.ref}]`);
   }
   if (!out.length) return null;
+  // A line in it that heads an entry, as this record does, is set in: only the record says whose an entry is.
+  const said = out.join('\n').replace(/^(?=\p{Cf}*(?:User|Assistant)\b[^\n]{0,60}:[^\S\n]*\r?$)/gimu, '    ');
   const who = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : null;
-  return who ? `${who}:\n${out.join('\n')}` : out.join('\n');
+  return who ? `${who}:\n${said}` : said;
 }
 
 export function buildHandoff(input: HandoffInput): HandoffPlan {

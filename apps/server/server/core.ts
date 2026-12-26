@@ -82,7 +82,7 @@ import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
-import { clipped, namedSession, titleAsSender } from './names.ts';
+import { clipped, namedSession, titleAmong } from './names.ts';
 import { DomainError } from './errors.ts';
 import { jobSession, ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
@@ -1964,7 +1964,7 @@ export class Core {
     const live = state.windows.find((w) => w.uid === sender.session);
     const rec = this.registry.get(sender.session);
     const known = live?.title ?? rec?.title;
-    const title = known && titleAsSender(known, sender.session);
+    const title = known && titleAmong(known, sender.session, state.windows.map((w) => [w.uid, w.title]));
     const agent = live?.agent ?? rec?.harness;
     const role = this.supervisionGraph().get(sender.session)?.role;
     const space = this.spaceOf(sender.session);
@@ -3202,7 +3202,7 @@ export class Core {
     if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
     const sessionTitle = w.title || w.name;
     // The title is ah's, with the session's name; anyone's own words are in the body, and whose they are.
-    const title = `${titleAsSender(sessionTitle, w.uid)} needs you`;
+    const title = `${titleAmong(sessionTitle, w.uid, (await this.published()).windows.map((w) => [w.uid, w.title || w.name]))} needs you`;
     const by = opts.by;
     const whose = by === 'owner' ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `${namedSession(this.registry.get(by.session)?.title, by.session)}: `;
     // What's asked first, whole: others' words come after it, short, and can't push it out.
