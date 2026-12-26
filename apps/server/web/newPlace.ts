@@ -81,6 +81,9 @@ export async function folderOn(machine: string, from: Place, folders: Record<str
 }
 
 type Press = { asked: string; id: string; body?: object };
+/** Whether what failed so may have started all the same: no body of ah's own (a proxy's 502, no answer at all), or it says so itself. */
+export const mayHaveStarted = (e: unknown): boolean => !(e instanceof ApiError && !!e.body && e.code !== 'launch_uncertain');
+
 /**
  * One press of Start, or of Fork: what it asks, under an id. Pressed again for the same thing after an answer
  * that may not be the last word (lost, or `launch_uncertain`), it keeps its id, and the host says
@@ -121,10 +124,9 @@ export class Presses {
   }
   /** Whether this one may have gone through all the same. */
   failed(e: unknown): boolean {
-    // No body of ah's own: something between answered (a proxy's 502), and it may have gone through.
-    const refused = e instanceof ApiError && !!e.body && e.code !== 'launch_uncertain';
-    if (refused) this.open = null;
+    const maybe = mayHaveStarted(e);
+    if (!maybe) this.open = null;
     else if (this.open) this.lost.set(this.open.asked, this.open);
-    return !refused;
+    return maybe;
   }
 }

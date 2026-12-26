@@ -495,6 +495,22 @@ export function App({ onLock }: { onLock: () => void }) {
     const samePane = () => layoutNow.current === split && paneNow.current?.join('/') === pane;
     return () => sameRoute(going.current, at) && creatingNow.current === over && (anyPane || samePane());
   }
+  /** New session over whatever is there: one open by then is set aside with what's in it (NewDialog.tsx). */
+  const openAnew = (next: typeof creating) => {
+    flushSync(() => setCreating(null));
+    setCreating(next);
+  };
+  /**
+   * New session with a first message from `w`. When that has to be put together first, it opens for whoever is still
+   * there; gone elsewhere, a notice says it's ready, and opens it.
+   */
+  async function startWith(w: Win, prompt: string | Promise<string>, preset?: string) {
+    const still = fromHere();
+    const about = { cwd: w.projectPath, host: w.host, prompt: await prompt, preset };
+    if (still()) return setCreating(about);
+    const run = () => openAnew(about);
+    toast({ text: `Ready to continue${preset ? ` in ${look(preset).name}` : ''}`, detail: w.title, ms: 10_000, action: { label: 'Open', run } });
+  }
   /** New session gives way to where you go. What was typed and chosen in it is there when it opens again (NewDialog.tsx). */
   const leaveNew = (open: typeof creating) => setCreating((now) => (now === open ? null : now));
   function go(next: { page?: Page; selected?: string | null }, how: { still?: boolean; history?: 'push' | 'replace' | 'none'; path?: string; /** Whether it leaves New session, which stands over the page: going somewhere does (even to the page under it), setting the address right doesn't. */ leaves?: boolean } = {}) {
@@ -1098,12 +1114,33 @@ export function App({ onLock }: { onLock: () => void }) {
     const still = fromHere(true);
     const asked = layout && nodeAt(layout, path);
     const pick = asked?.type === 'session' ? asked.sessionKey : null;
-    return (key: string) => {
+    return (key: string): boolean => {
       const now = layoutNow.current;
-      if (!still() || !now || !pick) return;
+      if (!still() || !now || !pick) return false;
       const same = paneLeaves(now).filter((p) => p.sessionKey === pick);
       const at = same.find((p) => p.path.join('/') === path.join('/')) ?? (same.length === 1 ? same[0] : null);
       if (at) setLayout(replaceLeaf(now, at.path, key));
+      return !!at;
+    };
+  }
+
+  /** The session you were on had gone, and the page took you off it: where to. */
+  const sentOff = useRef<{ from: string; to: typeof going.current } | null>(null);
+  /**
+   * What comes later in a session's place, in its own pane of a split: asked now, it opens it then, and says
+   * whether it did. Gone elsewhere since, you stay there.
+   */
+  function insteadOf(w: Win): (key: string) => boolean {
+    const pane = layout && paneLeaves(layout).find((p) => p.sessionKey === w.key);
+    if (pane) return fillLater(pane.path);
+    const still = fromHere();
+    const over = creatingNow.current;
+    return (key) => {
+      // Gone from the list before the other had come, it left you on the Inbox: that wasn't you.
+      const off = sentOff.current;
+      const here = still() || (off?.from === w.key && off.to === going.current && creatingNow.current === over);
+      if (here) open(key);
+      return here;
     };
   }
 
@@ -1295,7 +1332,10 @@ export function App({ onLock }: { onLock: () => void }) {
       missing.current = 0;
       return;
     }
-    if (++missing.current > 1) open(null);
+    if (++missing.current > 1) {
+      open(null);
+      sentOff.current = { from: selected, to: going.current };
+    }
   }, [state, selected, current, ended]);
 
 
@@ -1744,7 +1784,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <PresetsContext.Provider value={presetFor}>
     <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
-    <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
+    <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), insteadOf, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <HandoffContext.Provider value={handoff}>
     <SessionActionsContext.Provider value={sessionActions}>
@@ -1813,7 +1853,7 @@ export function App({ onLock }: { onLock: () => void }) {
             endedFor={endedFor}
             feedFor={(host, harness) => presetFor(host, harness)?.feed ?? null}
             onResume={(h) => resume(h.host, h.ref, { navigate: false })}
-            onStartSession={(w, prompt, preset) => setCreating({ cwd: w.projectPath, host: w.host, prompt, preset })}
+            onStartSession={startWith}
             refresh={refresh}
             onExit={exitSplit}
             zoom={zoom}
@@ -1861,7 +1901,7 @@ export function App({ onLock }: { onLock: () => void }) {
               terminate(current);
             }}
             refresh={() => refresh(current.host)}
-            onStartSession={(prompt, preset) => setCreating({ cwd: current.projectPath, host: current.host, prompt, preset })}
+            onStartSession={(prompt, preset) => startWith(current, prompt, preset)}
             // A phone has no room for panes beside each other: no split actions on its menu.
             onSplit={narrow ? undefined : (dir) => splitFrom(current.key, dir)}
             onOpenKey={open}
@@ -1933,6 +1973,7 @@ export function App({ onLock }: { onLock: () => void }) {
           spaceContext={creating.spaceContext}
           spaces={madeSpaces.lists}
           onClose={() => setCreating(null)}
+          onAgain={() => openAnew(creating)}
           onSent={sent}
           onCreated={async (host, id, uid, here) => {
             const noteId = creating.noteId;

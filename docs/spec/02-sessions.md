@@ -51,7 +51,15 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
    couldn't start, everything is as you left it. Gone elsewhere while it starts, you stay there, and it's
    in the list once it's up. The same goes for whatever else opens a session once the host has answered:
-   a resume, the palette, a search hit, the scratchpad, a split's new shell, a Space's Chief.
+   a resume, the palette, a search hit, the scratchpad, a split's new shell, a Space's Chief, a past
+   conversation picked in a blank session, a fork, *Continue in*, a relaunch. A session, a fork or
+   *Continue in* that couldn't start after its window was closed says so where you are, with the reason,
+   and with the message typed for it to copy when that's kept nowhere else. A Chief of Staff does
+   too; one that started without its brief says that, and has the brief in its message box, to send. When it
+   may have the brief already (the answer was lost, asked again too), it says to look there first.
+   What's written here and left is there the next time. Opened with words of its own meanwhile (Send to…,
+   a note, *Continue in* on an older host), New session sets it aside, and has it again once that one is
+   started or closed. Closed with changes, that one says *Message closed* for ten seconds, with Open.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
@@ -302,6 +310,8 @@ child. From the session menu, sidebar row menu, History row menu, palette,
 
 A new session on another agent in the same project, primed with this
 conversation (its prose, newest last, within a budget; no model involved).
+For a host too old to carry it over itself, the page puts those words together and opens New session with
+them; gone elsewhere by then, you stay there, and a notice says it's ready and opens it.
 Session menu row of agent marks, phone action sheet with names, palette.
 
 ## SES-18 · Send to… — shipped
