@@ -20,7 +20,6 @@ import { loadNewBuild } from './newBuild.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
 import { installTabStops } from './rove.ts';
-import { installTooltips } from './tooltip.ts';
 import { KEYBOARD } from './motion.ts';
 
 // This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
@@ -37,9 +36,8 @@ installPointer();
 installSwitch();
 // The caret stands at the end of a Hebrew or Arabic line that's written next (caretDir.ts).
 installCaretDirection();
-// A radio group or a row of tabs is one Tab stop (rove.ts); a control's title shows to the keyboard too (tooltip.ts).
+// A radio group or a row of tabs is one Tab stop (rove.ts).
 installTabStops();
-installTooltips();
 // What you write in any box, so the page never loads again over it (unsent.ts).
 watchBoxes();
 // ⌘↵ / Ctrl+↵ presses the main button, signed in or on the lock screen (confirm.ts).
@@ -145,6 +143,8 @@ whenIdle(() => void loadMarkdown().catch(() => {}));
 whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
 whenIdle(() => void loadMenus().catch(() => {}));
+// A control's title shows to the keyboard too.
+whenIdle(() => void import('./tooltip.ts').then((m) => m.installTooltips(), () => {}));
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
 whenIdle(() => void loadCommandViews().catch(() => {}));
 // iOS Safari: the message box rides the keyboard (keyboardRide.ts).

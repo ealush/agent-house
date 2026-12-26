@@ -84,3 +84,33 @@ test('desktop: Continue in Codex previews what carries over, then opens a Codex 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: with an older host the page puts the conversation’s words together itself; a deploy that took that part away loads the new build, and says nothing false', { skip, timeout: 90_000 }, async () => {
+  const claude = await launch(ah, 'claude', ah.project, 'Cache keys');
+  await say(ah, claude.uid, 'Key the cache by user');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  // An older host has no such route.
+  await ctx.route('**/api/portable/conversations/*/preview', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+  let gone = true;
+  let asked = 0;
+  await ctx.route('**/assets/handoff-*.js', (route) => (asked++, gone ? route.fulfill({ status: 404, body: 'Not found' }) : route.continue()));
+  await page.goto(`http://localhost:${ah.port}/#${claude.uid}`, { waitUntil: 'networkidle' });
+  let loads = 0;
+  page.on('load', () => (loads++, (gone = false)));
+  let told = '';
+  await page.exposeFunction('told', (text: string) => void (told += text));
+  await page.evaluate(() => new MutationObserver(() => /Couldn.t read/.test(document.body.innerText) && (window as any).told('Couldn’t read')).observe(document.body, { childList: true, subtree: true, characterData: true }));
+  const pick = async () => {
+    await page.getByRole('button', { name: 'More' }).first().click();
+    await page.getByRole('menuitem', { name: 'Continue in Codex' }).click();
+  };
+  await pick();
+  await until(async () => loads === 1, 15_000, 'the new build');
+  assert.equal(asked, 1);
+  assert.equal(told, '', 'nothing was wrong with the conversation');
+  await pick();
+  const prompt = page.locator('#ns-prompt');
+  await until(async () => /Key the cache by user/.test(await prompt.inputValue().catch(() => '')), 15_000, 'New session, with its words');
+  await ctx.close();
+});
