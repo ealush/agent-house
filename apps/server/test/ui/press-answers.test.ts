@@ -7,9 +7,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
+import { chromium, firefox, webkit, type Browser, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
+import { stood } from './stood.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
@@ -146,6 +147,16 @@ const PLACES: Array<[what: string, state: Change, at: string, answer: string, wr
   ['a session, writing in its side chat', { chat: true }, '#bbe90020', '.gui .approval .ask-option', '.sidechat-field textarea'],
   ['the side chat’s own “Send to session”', { sessions: { A: 'busy' }, chat: true }, '#bbe90020', '.sidechat-msg.assistant .msg-actions .btn:last-child', '.sidechat-field textarea'],
 ];
+/**
+ * One press of the mouse on an answer that has stood still. Not `click()`: when that has to try again it scrolls the page and
+ * presses at once, on what has just moved, which gives no answer (web/still.ts).
+ */
+const clicks = async (page: Page, answer: Locator) => {
+  await stood(answer);
+  const r = (await answer.boundingBox())!;
+  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+};
+
 /** For an answer that must come: a busy machine may take longer over it than the short wait before this. (None at all, or one too many, is for the line after it to say.) */
 const answered = async (sent: string[], times: number) => {
   for (const end = Date.now() + 5_000; sent.length < times && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
@@ -244,7 +255,7 @@ for (const [name, , path] of ENGINES) test(`${name}: what the keyboard and a cli
   // A click still gives the answer; in a form, the keyboard goes on from what was picked, without a ring.
   {
     const { ctx, page, sent } = await open(name, { pick: true }, '#bbe90020', '.gui .approval .ask-row');
-    await page.locator('.gui .ask-row').nth(1).click();
+    await clicks(page, page.locator('.gui .ask-row').nth(1));
     const on = await page.evaluate(() => [document.activeElement?.closest('.ask-panel') !== null, getComputedStyle(document.activeElement!).outlineStyle]);
     assert.deepEqual(on, [true, 'none']);
     await page.waitForTimeout(700);
@@ -267,7 +278,7 @@ for (const [name, , path] of ENGINES) test(`${name}: what the keyboard and a cli
     const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option', 'gui', true);
     await page.locator(MESSAGE).first().click();
     await page.keyboard.type('Then');
-    await page.locator('.gui .ask-option').first().click();
+    await clicks(page, page.locator('.gui .ask-option').first());
     await page.waitForTimeout(700);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(700);
@@ -298,7 +309,7 @@ for (const [name, , path] of ENGINES) test(`${name}: an answer the host refused 
     await page.waitForTimeout(100);
     assert.equal(await on(page), null, 'slid off the second: on no answer');
     assert.deepEqual(sent, []);
-    await second.click();
+    await clicks(page, second);
     await page.waitForTimeout(700);
     assert.equal(await on(page), null, 'on no answer');
     for (const key of ['Space', 'Enter', '2']) (await page.keyboard.press(key), await page.waitForTimeout(650));
@@ -318,7 +329,7 @@ for (const [name, , path] of ENGINES) test(`${name}: an answer the host refused 
   {
     const { ctx, page, sent } = await open(name, { sessions: { A: 'busy' }, decision: 'Deploy?' }, '', '.need-open .card-decision .ask-option', 'gui', true);
     await page.locator('.need-open .card-decision .ask-option').nth(1).focus();
-    await page.locator('.need-open .card-decision .ask-option').first().click();
+    await clicks(page, page.locator('.need-open .card-decision .ask-option').first());
     await page.waitForTimeout(700);
     for (const key of ['Space', 'Enter', '1']) (await page.keyboard.press(key), await page.waitForTimeout(100));
     assert.deepEqual(sent, ['decide'], 'sent once');
@@ -403,7 +414,7 @@ for (const [name, , path] of ENGINES) test(`${name}: once the answer you clicked
     else if (was === 'an answer') await page.locator('.gui .ask-option').nth(1).focus();
     else await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.waitForTimeout(100);
-    await page.locator('.gui .ask-option').first().click();
+    await clicks(page, page.locator('.gui .ask-option').first());
     await page.waitForTimeout(100);
     await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], was);
@@ -536,7 +547,7 @@ for (const [name, , path] of ENGINES) test(`${name}: after a mouse's answer the 
     }
     // By Tab to the second, and the press on that very one.
     if (by === 'Tab') (await tabTo(page, inbox ? '.need-open .ask-option' : '.gui .approval .ask-option'), await page.waitForTimeout(650));
-    await page.locator('.ask-panel .ask-option').nth(by === 'Tab' ? 1 : 0).click();
+    await clicks(page, page.locator('.ask-panel .ask-option').nth(by === 'Tab' ? 1 : 0));
     await page.waitForTimeout(100);
     await answered(sent, 1);
     assert.deepEqual(sent, ['choose']);
@@ -630,7 +641,7 @@ for (const [name, , path] of ENGINES) for (const [way, state, at, go] of OPENING
   await yes.waitFor();
   await page.waitForTimeout(1800);
   const inBox = await page.evaluate(() => document.activeElement!.matches('.composer textarea'));
-  await yes.click();
+  await clicks(page, yes);
   await page.waitForTimeout(100);
   await answered(sent, 1);
   assert.deepEqual(sent, ['choose']);
@@ -665,7 +676,7 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed
       }) as typeof window.setTimeout;
     });
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.locator('.need-open .ask-option').first().click();
+    await clicks(page, page.locator('.need-open .ask-option').first());
     await page.waitForTimeout(100);
     await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], why);
@@ -734,7 +745,7 @@ for (const [name, , path] of ENGINES) for (const view of ['gui', 'terminal']) te
     await page.keyboard.press('Control+Alt+r');
     await page.waitForTimeout(700);
     assert.equal(await page.evaluate(() => document.activeElement!.matches('.ask-panel')), true, `${why}: Reply goes to the question`);
-    if (by === 'mouse') await page.locator('.ask-panel .ask-option').first().click();
+    if (by === 'mouse') await clicks(page, page.locator('.ask-panel .ask-option').first());
     else await page.keyboard.press('1');
     await page.waitForTimeout(100);
     await answered(sent, 1);
@@ -780,7 +791,7 @@ for (const [name, , path] of ENGINES) test(`${name}: Reply wakes the digits a mo
     await reply();
     const given: string[] = [];
     if (first === 'an answer') {
-      await page.locator('.gui .ask-option').first().click();
+      await clicks(page, page.locator('.gui .ask-option').first());
       given.push('choose');
       await says('publish');
     } else {
@@ -798,7 +809,7 @@ for (const [name, , path] of ENGINES) test(`${name}: Reply wakes the digits a mo
     // The next one takes keys, as after any answer by a key; until a mouse answers it.
     await says('rotate-again');
     assert.equal(await digit(), '1', `${why}: still awake after a key's answer`);
-    await page.locator('.gui .ask-option').first().click();
+    await clicks(page, page.locator('.gui .ask-option').first());
     given.push('choose');
     await says('archive');
     assert.equal(await digit(), '0', `${why}: quiet again`);
