@@ -89,6 +89,38 @@ test('holds: whether one let in earlier still would be, without its looking coun
   assert.equal(auth.holds(auth.identify(req({ authorization: `Bearer ${auth.localToken}` }))!), true);
 });
 
+test('a sign-in that runs out ends then, with what it has open, though nobody asks', async (t) => {
+  const auth = new Auth(cfg);
+  await auth.setPassword('correct horse battery');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const open = async (label: string) => {
+    const { cookie, session } = await auth.passwordLogin(req(), 'correct horse battery', label);
+    const r = req({ cookie: cookieOf(cookie) });
+    const at = { closed: 0, use: () => auth.identify(r), session };
+    auth.track(auth.identify(r)!, { close: () => at.closed++ });
+    return at;
+  };
+  const [left, used] = [await open('left open'), await open('used')];
+  const hours = (n: number) => t.mock.timers.tick(n * 3600_000);
+  hours(20);
+  assert.ok(used.use());
+  hours(3.9);
+  assert.deepEqual([left.closed, used.closed], [0, 0]);
+  hours(0.2);
+  assert.deepEqual([left.closed, used.closed], [1, 0], 'a day unused; the other was used since');
+  // Used every day, it lasts its 30 days and no longer.
+  used.use();
+  for (let day = 1; day < 30; day++) {
+    hours(20);
+    used.use();
+  }
+  assert.equal(used.closed, 0);
+  while (Date.now() < used.session.expiresAt - 3600_000) (hours(1), used.use());
+  assert.equal(used.closed, 0);
+  hours(1.1);
+  assert.equal(used.closed, 1, 'its last day over');
+});
+
 test('the last way in cannot be removed', async () => {
   const auth = new Auth(cfg);
   (auth as any).store.password = undefined; // state file is shared across tests

@@ -1563,6 +1563,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (admission.kind === 'peer') {
       const peer = peers.get(admission.host);
       if (!peer) throw new HttpError(502, `host ${admission.host} is offline`);
+      // The peer knows only our token: a sign-in that ends here ends what it reads there from here.
+      if (caller) res.once('close', auth.track(caller, { close: () => res.destroy() }));
       return await proxyHttp(peer, admission.path + url.search, req, res);
     }
     // /h/<this host>/… is served here, as if the prefix weren't there.
