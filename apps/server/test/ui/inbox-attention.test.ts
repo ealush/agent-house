@@ -374,6 +374,55 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await ctx.close();
   });
 
+  await t.test('a question read off the screen: its answer names its request, and its ticks go with it, not on to the same words with other rows', async () => {
+    const asks = (labels: string[], askId: string, more = {}): More => ({ askId, dialog: { A: { question: 'Which ones go?', multiSelect: true, options: labels.map((label) => ({ label })), total: 1, answered: 0, ...more } } });
+    const { ctx, page, errors, push } = await open(browser, dist, { width: 1440, height: 900 }, { A: 'waiting' }, asks(['The old logs', 'The drafts'], 'ask-1'));
+    const bodies: unknown[] = [];
+    page.on('request', (r) => void (r.method() === 'POST' && r.url().endsWith('/questions') && bodies.push(r.postDataJSON())));
+    const row = (label: string) => page.locator('.ask-row', { hasText: label });
+    const ticked = () => page.locator('.ask-row.on').allInnerTexts();
+    await row('The old logs').waitFor();
+    await page.waitForTimeout(700);
+    await row('The old logs').click();
+    assert.equal((await ticked()).length, 1);
+    // The same request, drawn again with the cursor elsewhere: what's ticked stays.
+    await push({ A: 'waiting' }, asks(['The old logs', 'The drafts'], 'ask-1', { cursor: 2 }));
+    await page.waitForTimeout(200);
+    assert.match((await ticked()).join(), /The old logs/, 'the same request keeps its tick');
+    // Asked again in the same words, about other things.
+    await push({ A: 'waiting' }, asks(['The database', 'The drafts'], 'ask-2'));
+    await row('The database').waitFor();
+    assert.deepEqual(await ticked(), [], 'nothing is ticked that was ticked for the one before');
+    assert.deepEqual(bodies, []);
+    await page.waitForTimeout(700);
+    await row('The drafts').click();
+    await page.locator('.need-open .ask-submit').click();
+    await until(() => bodies.length === 1, 'the answer');
+    assert.deepEqual(bodies, [{ current: { question: 'Which ones go?', answer: { picked: [1] } }, prompt: 'ask-2' }]);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('a question open on the page is begun in the terminal: what was ticked there is ticked here, and stays in the answer', async () => {
+    const q = { question: 'Which ones go?', multiSelect: true, options: [{ label: 'The old logs' }, { label: 'The drafts' }] };
+    const whole: More = { askId: 'ask-1', requests: { A: { kind: 'choice', text: q.question, questions: [q] } as Ask } };
+    const begun: More = { askId: 'ask-1', dialog: { A: { ...q, options: [{ label: 'The old logs', checked: true }, { label: 'The drafts', checked: false }], total: 1, answered: 0 } } };
+    const { ctx, page, errors, push } = await open(browser, dist, { width: 1440, height: 900 }, { A: 'waiting' }, whole);
+    const bodies: unknown[] = [];
+    page.on('request', (r) => void (r.method() === 'POST' && r.url().endsWith('/questions') && bodies.push(r.postDataJSON())));
+    await page.locator('.ask-row', { hasText: 'The old logs' }).waitFor();
+    await page.waitForTimeout(700);
+    await push({ A: 'waiting' }, begun);
+    await page.waitForTimeout(700);
+    assert.match((await page.locator('.ask-row.on').allInnerTexts()).join(), /The old logs/, 'ticked in the terminal');
+    await page.locator('.ask-row', { hasText: 'The drafts' }).click();
+    await page.locator('.need-open .ask-submit').click();
+    await until(() => bodies.length === 1, 'the answer');
+    assert.deepEqual((bodies[0] as { current: { answer: unknown } }).current.answer, { picked: [0, 1] });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   await t.test('phone: the next part of a question counts from your last tap, another request from when it stands', async (t) => {
     const part = (n: number, total = 3) => ({ question: `Part ${n + 1}: which one?`, multiSelect: false, options: [{ label: `First of ${n + 1}` }, { label: `Second of ${n + 1}` }], total, answered: n });
     const asks = (dialog: ReturnType<typeof part>) => ({ dialog: { A: dialog } });
