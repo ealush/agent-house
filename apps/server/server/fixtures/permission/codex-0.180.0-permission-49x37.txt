@@ -1,0 +1,37 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /home/me/code/orbit
+
+
+› ask for extra
+
+
+    ▸ Running make release
+
+
+
+
+
+
+
+
+
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Build it?
+
+  Permission rule: network; write
+  `/var/tmp/orbit-out`
+
+  $ make release
+
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently
+     (esc)
+
+  Press enter to confirm or esc to cancel

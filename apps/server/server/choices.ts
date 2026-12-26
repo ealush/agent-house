@@ -2,6 +2,7 @@
 // read off the screen (permission prompts), and Claude Code's multi-question
 // AskUserQuestion dialog. Pure functions; core.ts types the steps.
 
+import type { Preset } from './config.ts';
 import { moves, steady } from './steady.ts';
 
 export type ScreenOption = {
@@ -82,7 +83,12 @@ function proven(lines: string[], picker: Picker, begins: Begins): Picker {
   return { ...picker, context, cut: leftOut(context), from };
 }
 
-const CODEX_HEADING = /^ {2}Would you like to (?:run the following command|make the following edits)\?$/;
+/**
+ * Codex's requests that say all of what a yes does, each drawn by the real one: a command (with what it may do besides),
+ * permissions, input to a terminal. Not its edits: "Would you like to make the following edits?" names the file and
+ * leaves the edit out. Nor network access and tools of an MCP server: the first was never seen, the second has no "Yes".
+ */
+const CODEX_HEADING = /^ {2}Would you like to (?:run the following command|grant these permissions|send input to (?:terminal \d+|the existing terminal))\?$/;
 /** An edge as wide as the window, from its very left: what a command draws stands further in, so it can't be one of its rows. */
 const fullEdge = (line: string, width: number) => width > 0 && line.length === width && /^─+$/.test(line);
 
@@ -90,7 +96,7 @@ const fullEdge = (line: string, width: number) => width > 0 && line.length === w
  * How each agent's request to approve proves its beginning, by its preset's id: never because nothing speaks against it.
  * An agent that isn't here has none that is known. `lines`, `at`, `width`: screenLines, and its window's.
  *
- * Claude Code (2.1.358) and Antigravity (1.5.23): the edge over the dialog. Antigravity's has its heading right under it,
+ * Claude Code (2.1.358) and Antigravity (1.5.23): the edge over the dialog, with more under it than the question. Antigravity's has its heading right under it,
  * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for.
  *
  * Codex (0.180) draws no edge. It never lets its heading go: a dialog taller than the window loses rows of its command
@@ -100,7 +106,10 @@ const fullEdge = (line: string, width: number) => width > 0 && line.length === w
  * Grok (1.0.92): every row of its dialog stands on a bar ("┃"), so it begins under the last row that doesn't.
  */
 const BEGINS: Record<string, (screen: Screen, start: number) => number | null> = {
-  claude: ({ lines, width }, start) => found(lines.findLastIndex((l, i) => i < start && fullEdge(l, width))),
+  claude: ({ lines, width }, start) => {
+    const top = lines.findLastIndex((l, i) => i < start && fullEdge(l, width));
+    return top >= 0 && top + 1 < start && !/^\s*(?:do|would) you (?:want|like) to\b/i.test(lines[top + 1]) ? top : null;
+  },
   gemini: ({ lines, width }, start) => {
     const top = lines.findLastIndex((l, i) => i < start && fullEdge(l, width));
     return top >= 0 && lines[top + 1] === 'Requesting permission for:' && /^ {3}/.test(lines[top + 2] ?? '') ? top : null;
@@ -121,10 +130,9 @@ const BEGINS: Record<string, (screen: Screen, start: number) => number | null> =
     return over >= 0 && over + 1 < start ? over + 1 : null;
   },
 };
-const found = (at: number) => (at < 0 ? null : at);
 
 /** For a request on this screen of an agent's; null for one without a proof. `questions`: whose dialogs its preset says it draws. */
-export function beginsOn(preset: { id: string; questions?: 'claude' | 'agy' } | undefined, screen: Screen): Begins | null {
+export function beginsOn(preset: Pick<Preset, 'id' | 'questions'> | undefined, screen: Screen): Begins | null {
   const proof = preset && BEGINS[preset.questions === 'agy' ? 'gemini' : (preset.questions ?? preset.id)];
   return proof ? (start) => proof(screen, start) : null;
 }

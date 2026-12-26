@@ -177,6 +177,11 @@ instead.
 
 Every field is described in the `Preset` type in [`config.ts`](../apps/server/server/config.ts).
 
+Approve is offered only where a request proves that all of it is in sight, and each agent shows that its own
+way. A preset with an `id` of its own that runs Claude Code, Codex or Antigravity gets Approve only if it says
+so: `"questions": "claude"`, `"codex"` or `"agy"`. Without it, and for any other agent, you can deny from
+anywhere and approve in the terminal.
+
 ## AI providers
 
 Side chat, the AI reviewer and voice use an API key of your own. Add one in **Settings → Subscriptions**.

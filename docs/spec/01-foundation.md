@@ -161,13 +161,17 @@ and nothing is typed.
 A request gets a yes only where its beginning is proved to be in sight, never because
 nothing speaks against it. Each agent shows that its own way (`BEGINS` in
 `server/choices.ts`): Claude Code and Antigravity by the line they draw over a dialog, as
-wide as the window from its very left; Codex by its heading, with an empty row over it;
-Grok by the bar its dialog stands on. A preset of your own that runs Claude Code or
-Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
+wide as the window from its very left; Codex by its heading, with an empty row over it
+(for a command, permissions and input to a terminal; its question about edits leaves the edit out);
+Grok by the bar its dialog stands on. A preset of your own that runs Claude Code,
+Codex or Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
 the top, in the middle or at the end, it isn't whole either (`ask.cut`), whatever a hook
 told of the command, which may be another agent's. Without that proof `ask.unseen` is set:
 its rows that say yes aren't given, Deny is, and the page says that the yes is given in the
 terminal.
+
+Two requests that are cut off and show the same rows are one to ah: a Deny given for the
+first can reach the second, which then asks again. A yes can't: neither has one.
 
 Nothing inside a request is ever taken for something that moves: only a spinner over it or
 under it, and the countdown under the line that ends Claude Code's command. Right before

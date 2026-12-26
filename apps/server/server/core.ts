@@ -2752,7 +2752,7 @@ export class Core {
     const w = state.windows.find((w) => w.uid === uid);
     if (!w?.agent) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting' || w.ask?.kind !== 'choice') throw new CoreError(409, 'it is no longer asking', 'not_waiting');
-    if (!this.preset(w.agent).questions) throw new CoreError(400, `answer ${w.agent} in its terminal`);
+    if (!['claude', 'agy'].includes(this.preset(w.agent).questions ?? '')) throw new CoreError(400, `answer ${w.agent} in its terminal`);
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
     return w;
   }

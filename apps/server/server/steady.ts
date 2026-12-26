@@ -42,7 +42,7 @@ export const moves = (row: string): boolean => SPINNER_FRAME.test(row) || steady
 const FOOT = /^[╌╍┄┅┈┉]{3,}\s*$/;
 /**
  * A dialog's rows with its countdown stopped: the notice stands under the rule that ends the command, so nothing there is
- * the command's. With no such rule nothing shows where the command ends, and every number stays.
+ * the command's: so it stands still under a request that is cut off too, where a Deny would never go in otherwise. With no such rule nothing shows where the command ends, and every number stays.
  */
 export function noticeSteady(rows: string[]): string[] {
   const foot = rows.findLastIndex((l) => FOOT.test(l));

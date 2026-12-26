@@ -780,14 +780,21 @@ test('a yes is offered on every recorded request that is whole, and on none that
   for (const name of readdirSync(dir).filter((f) => /\d+x\d+/.test(f) && !/answered|prompt|moved/.test(f))) {
     const cols = Number(/(\d+)x\d+/.exec(name)![1]);
     const rows = readFileSync(new URL(name, dir), 'utf8').split('\n');
-    const cut = rows.some((l) => /↑ \d+ more lines?|\[… \d+ lines?\]/.test(l));
+    // Codex's question about edits leaves the edit out; a tool of an MCP server has a form of its own.
+    const cut = rows.some((l) => /↑ \d+ more lines?|\[… \d+ lines?\]/.test(l)) || /edits|mcp/.test(name) && name.startsWith('codex');
     const { ask } = await reading(rows, { agent: name.split('-')[0], cols });
-    if (!!ask.unseen !== cut || !!ask.options?.some((o) => /^Yes\b/.test(o.label)) === cut) wrong.push(`${name}: ${JSON.stringify(ask).slice(0, 200)}`);
+    if (!!ask.unseen !== cut || !!ask.options?.some((o) => /^(?:Yes|Allow)\b/.test(o.label)) === cut) wrong.push(`${name}: ${JSON.stringify(ask).slice(0, 200)}`);
     if (!cut) whole++;
     // The same screen of an agent ah knows no proof of.
     if (!(await reading(rows, { agent: 'muse', cols })).ask.unseen) wrong.push(`${name}: no proof is known, and it has a yes`);
   }
   assert.deepEqual(wrong, []);
-  assert.ok(whole >= 7, `${whole} whole ones`);
+  assert.ok(whole >= 14, `${whole} whole ones`);
+  // A preset of one's own says whose dialogs it draws.
+  const own = screenLines(readFileSync(new URL('codex-0.180.0-short-40x30.txt', dir), 'utf8'), 40, 40);
+  assert.deepEqual([{ id: 'mine' }, { id: 'mine', questions: 'codex' as const }, { id: 'mine', questions: 'claude' as const }].map((p) => parsePicker(own.lines, 8, beginsOn(p, own) ?? undefined)?.cut), [true, false, true]);
+  assert.equal(beginsOn({ id: 'mine' }, own), null);
+  // What it asks about stands over the line, not under it.
+  assert.equal((await reading(['─'.repeat(60), ' Create file', ' run.sh', '─'.repeat(60), ' rm -rf ./data', '─'.repeat(60), ' Do you want to create run.sh?', ' ❯ 1. Yes', '   2. No'], { cols: 60 })).ask.unseen, true);
   for (const rows of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal((await reading(rows, { agent: 'gemini', cols: 49 })).ask.unseen, true, 'its command is not shown in a narrow window');
 });

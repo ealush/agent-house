@@ -1,0 +1,37 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /home/me/code/orbit
+
+
+› ask for stdin
+
+
+✔ You approved codex to run cat this time
+
+    ▸ Running cat
+
+
+
+
+
+
+  Would you like to send input to terminal
+  79590?
+
+  Environment: local
+
+  Reason: Send input to an existing terminal.
+  This terminal was launched outside the
+  sandbox, bypassing any managed network proxy.
+  The cwd is its launch directory; the
+  terminal's current directory and state may
+  have changed.
+
+  Input: "rm -rf build\n"
+
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently
+     (esc)
+
+  Press enter to confirm or esc to cancel
