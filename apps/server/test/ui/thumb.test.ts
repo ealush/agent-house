@@ -3,7 +3,8 @@
 // what's drawn beside it. Measured as a finger lands: a pixel at a time, by what's under the point.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { devices, type Page } from 'playwright-core';
+import { devices, type Locator, type Page } from 'playwright-core';
+import { openLevel } from './menus.ts';
 import { chrome, reviewHost, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
@@ -120,3 +121,53 @@ for (const [name, options] of [
     await ctx.close();
   });
 }
+
+/** How far across and down a tap still lands on it, from its middle. */
+const reach = (at: Locator) => at.evaluate((e) => {
+  e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const r = e.getBoundingClientRect();
+  const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+  const mine = (px: number, py: number) => {
+    const on = document.elementFromPoint(px, py);
+    return !!on && (e.contains(on) || (on.closest('label')?.contains(e) ?? false));
+  };
+  const go = (dx: number, dy: number) => {
+    let i = 0;
+    while (i < 60 && mine(x + dx * (i + 1), y + dy * (i + 1))) i++;
+    return i;
+  };
+  return { across: go(-1, 0) + go(1, 0) + 1, down: go(0, -1) + go(0, 1) + 1 };
+});
+
+test('phone: a switch, a path, a file’s × and the terminal’s keys answer across 44, and the gap by ^C stays nobody’s', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'settings/agents', 'light');
+  const wrong: string[] = [];
+  const least = async (what: string, at: Locator, want: { across?: number; down?: number }) => {
+    await at.waitFor();
+    await page.waitForTimeout(400);
+    const got = await reach(at);
+    for (const way of ['across', 'down'] as const) if (got[way] < (want[way] ?? 0)) wrong.push(`${what}: ${got[way]} ${way}, not ${want[way]}`);
+  };
+  await least('an agent’s switch', page.locator('.agent-rows input[switch]').first(), { across: 44, down: 44 });
+  await page.evaluate((h) => (location.hash = h), `#${host.agentUid}`);
+  await page.locator('.composer textarea').waitFor();
+  await page.locator('.composer input[type=file]').setInputFiles({ name: 'plan.md', mimeType: 'text/markdown', buffer: Buffer.from('# Plan') });
+  await least('the × of a file', page.locator('.composer-file-remove'), { across: 44, down: 44 });
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  await openLevel(page, 'Open panel');
+  await page.getByRole('menuitem', { name: 'Files' }).tap();
+  await least('a folder in the path', page.locator('.crumbs .linkish').last(), { down: 44 });
+  await least('the path’s /', page.locator('.crumbs > .linkish'), { across: 14, down: 44 });
+  await page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'Close', exact: true }).tap();
+  await page.getByRole('button', { name: 'Show terminal' }).tap();
+  const key = (name: string) => page.locator('.key').filter({ hasText: new RegExp(`^${name}$`) });
+  await least('↑', key('↑'), { across: 44, down: 44 });
+  const between = await key('\\^C').evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return [r.left - 2, r.right + 2].map((x) => !document.elementFromPoint(x, r.y + r.height / 2)?.closest('button'));
+  });
+  assert.deepEqual(between, [true, true], 'beside ^C a tap is nobody’s');
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

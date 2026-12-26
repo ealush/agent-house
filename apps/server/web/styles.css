@@ -8053,6 +8053,8 @@ ul.queue-items {
 }
 
 .composer.mobile .composer-file-remove::before {
+  /* From the strip's own edge, which clips what's over it. */
+  inset-block-start: -7px;
   min-width: 44px;
   min-height: 44px;
 }
@@ -8716,6 +8718,13 @@ ul.queue-items {
   cursor: pointer;
   font-size: var(--type-13);
   color: var(--muted);
+}
+
+/* Round a switch with no words of its own: what a finger presses beside it is the switch's (an iPhone's
+   own switch can't answer outside itself). */
+.switch-reach {
+  display: flex;
+  flex: none;
 }
 
 .agents-check {
@@ -14260,7 +14269,9 @@ label:has(> input[type='checkbox'][switch]) {
   .layer-sub a,
   .layer-sub button,
   .layer-verdict-bar a,
-  .layer-verdict-bar button
+  .layer-verdict-bar button,
+  :is(.give-key, .agents-missing, .screen-rules) > summary,
+  label:has(> input[type='checkbox'][switch])
 ) {
   position: relative;
 }
@@ -14292,7 +14303,9 @@ label:has(> input[type='checkbox'][switch]) {
   .layer-sub a,
   .layer-sub button,
   .layer-verdict-bar a,
-  .layer-verdict-bar button
+  .layer-verdict-bar button,
+  :is(.give-key, .agents-missing, .screen-rules) > summary,
+  label:has(> input[type='checkbox'][switch])
 )::after {
   content: '';
   position: absolute;
@@ -14307,6 +14320,41 @@ label:has(> input[type='checkbox'][switch]) {
 }
 :root[data-touch] :is(.session-meta .pill, .queue-all)::after {
   inset-block-end: min(0px, calc(100% - var(--hit)));
+}
+/* A path's folders stand side by side, each in its own width and half the slash, and its bar scrolls:
+   it's as tall as a finger, in the room above and under it. */
+:root[data-touch] .crumbs {
+  padding-block: 14px;
+  margin-block: -14px;
+}
+:root[data-touch] .crumbs .linkish::after {
+  inset-inline: -3px;
+}
+/* The first, /, has no slash after it: the room is before it. */
+:root[data-touch] .crumbs > .linkish::after {
+  inset-inline: -8px 0;
+}
+:root[data-touch] .crumbs > .linkish + span .linkish::after {
+  inset-inline-start: 0;
+}
+/* A terminal's keys share the room between them. Beside esc and ^C it stays nobody's: one stops an
+   agent, the other ends a program. */
+:root[data-touch] .key {
+  position: relative;
+}
+:root[data-touch] .key::after {
+  content: '';
+  position: absolute;
+  inset: 0 -2px;
+}
+:root[data-touch] .key.ends::after {
+  inset-inline: 0;
+}
+:root[data-touch] .key:has(+ .ends)::after {
+  inset-inline-end: 0;
+}
+:root[data-touch] .key.ends + .key::after {
+  inset-inline-start: 0;
 }
 /* The rows under it reach up over its foot. */
 :root[data-touch] .quiet-toggle {
