@@ -105,7 +105,7 @@ struct IntegrationTests {
         for _ in 0..<2 { #expect(try await api.send(agent.uid, text: "then this", id: waiting).queueId == waiting) }
         #expect(try await api.queue(agent.uid).map(\.id) == [waiting])
         // As a box looks for one it can't tell of.
-        #expect(await ComposerModel.landed("then this", id: waiting, since: Date().timeIntervalSince1970, api: api, uid: agent.uid) == .queued)
+        #expect(await ComposerModel.search("then this", id: waiting, since: Date().timeIntervalSince1970, api: api, uid: agent.uid, tries: 3, apart: .seconds(2)).state == .queued)
         try await api.clearQueue(agent.uid)
         let screen = try await api.capture(agent.uid)
         #expect(screen.components(separatedBy: "RECEIVED:only once").count == 2, "\(screen)")

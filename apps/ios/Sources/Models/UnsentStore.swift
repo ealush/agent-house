@@ -96,6 +96,8 @@ final class UnsentStore {
         change(Dictionary(uniqueKeysWithValues: shown.filter { $0.origin == origin && Self.same($0.key, from) }.map { words in
             var words = words
             words.key = to
+            // Its conversation may be another file there.
+            words.after = nil
             return (words.id, words)
         }), owner: nil)
     }

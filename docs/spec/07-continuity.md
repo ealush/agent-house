@@ -58,8 +58,10 @@ One that waited for its files to go up isn't sent if the session asked or was
 answered something meanwhile. The app never sends one again by itself, however short the wait: the
 agent may ask something else by now and take it for the answer. Before one that may
 have been sent goes again, the host's queue and conversation are read back to when it
-was sent; there, it isn't sent (the same words sent twice within seconds can't be told
-apart there: then only its id counts). Otherwise it goes under the id it had, which the host
+was sent; there, it isn't sent. What was in the conversation before it was sent is never
+it, by the host's own order; the time counts only where that wasn't known, as the
+clocks may differ. The same words sent twice within seconds, or waiting in the queue
+already, can't be told apart: then only its id counts. Otherwise it goes under the id it had, which the host
 answers for among a session's last 64, over its own restarts and the session's move to
 another machine. One that may have been sent goes from over the box once its turn
 shows in the conversation, however late. A session that ended keeps its words where it was. A message that

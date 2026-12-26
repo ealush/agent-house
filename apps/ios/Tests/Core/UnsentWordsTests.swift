@@ -44,9 +44,14 @@ actor WordsHost {
     func when(asked: JustThen) { justThen = asked }
     func restart() { waiting = [] }
 
+    /// How far its clock is ahead of this device's.
+    private var clock: TimeInterval = 0
+    func setClock(ahead: TimeInterval) { clock = ahead }
+    func type(_ text: String, in session: String) { type(Sent(session: session, text: text, id: "elsewhere")) }
+
     private func type(_ sent: Sent) {
         typed.append(sent)
-        times.append(.now)
+        times.append(.now + clock)
     }
 
     /// As many messages from another device.
@@ -546,11 +551,81 @@ func onlyWordsTheBoxHoldsWholeGiveWay(theirs: String, areKept: Bool) async throw
     others.text = "Half a thought"
     for one in [message, twin, never] { device.app.outbox.unsent.put(one) }
     let now = message.at
-    others.shown(turns: [(at: now - 60, text: "go on"), (at: now + 5, text: "something else")])
+    others.shown(turns: [(seq: 1, at: now - 60, text: "go on"), (seq: 2, at: now + 5, text: "something else")])
     #expect(others.failures.map(\.id) == ["m1", "m2", "m3"], "an older one isn't this one")
-    others.shown(turns: [(at: now + 40, text: "go on")])
+    others.shown(turns: [(seq: 3, at: now + 40, text: "go on")])
     #expect(others.failures.map(\.id) == ["m2", "m3"], "the same words sent twice can't be told apart, and one that never left isn't there")
     #expect(others.text == "Half a thought")
+}
+
+// The Chief's doubt, and 8b of E's list: the same short words were said before, and the two clocks don't agree.
+@MainActor
+@Test(arguments: [-60.0, 60], [false, true])
+func whoseWordsTheyAreDoesntGoByTheClock(hostAhead: Double, arrives: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.setClock(ahead: hostAhead)
+    await host.type("go on", in: "u1")
+    let box = device.box("u1", on: host)
+    box.conversation = { (last: 1, waiting: []) }
+    await host.set(answers: false, takes: arrives)
+    box.text = "go on"
+    box.submit(working: false)
+    await eventually("it set out") { await host.sends == 1 }
+
+    try device.launch()
+    await host.set(answers: true, takes: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.failures.map(\.words) == (arrives ? [] : ["go on"]))
+    #expect(again.text == (arrives ? "" : "go on"))
+
+    // The same, told by the conversation on screen.
+    var message = UnsentWords(id: "m1", origin: "https://desk.example.ts.net", key: "u2", kind: .failed)
+    (message.words, message.text, message.asked, message.after) = ("go on", "go on", true, 4)
+    let other = device.box("u2", on: host)
+    other.text = "Half a thought"
+    device.app.outbox.unsent.put(message)
+    let there = message.at + hostAhead
+    other.shown(turns: [(seq: 4, at: there - 5, text: "go on")] + (arrives ? [(seq: 7, at: there, text: "go on")] : []))
+    #expect(other.failures.isEmpty == arrives)
+}
+
+// Another device's, still in the queue: its turn comes after this one was sent, and isn't this one.
+@MainActor
+@Test func theSameWordsWaitingInTheQueueArentTakenForThese() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.conversation = { (last: 0, waiting: ["Go on"]) }
+    await host.set(answers: false, takes: false)
+    box.text = "go on"
+    box.submit(working: true)
+    await eventually("it set out") { await host.sends == 1 }
+    await host.type("Go on", in: "u1")
+    try device.launch()
+    await host.set(answers: true, takes: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await again.settle()
+    #expect(again.failures.map(\.words) == ["go on"])
+}
+
+// Sent again from the box, it's still the message it was: what was there before it first set out doesn't change.
+@MainActor
+@Test func sentAgainFromTheBoxItKeepsWhatWasThereBefore() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    var last = 3
+    box.conversation = { (last: last, waiting: []) }
+    await host.set(here: false)
+    var message = UnsentWords(id: "m1", origin: "https://desk.example.ts.net", key: "u1", kind: .failed)
+    (message.words, message.text, message.asked, message.after) = ("go on", "go on", true, 3)
+    device.app.outbox.unsent.put(message)
+    box.text = "go on"
+    last = 9
+    box.submit(working: false)
+    await box.settle()
+    #expect(box.failures.map(\.after) == [3])
 }
 
 // The ✕ over the box, and its Undo: what was attached and isn't up yet comes back with it.
