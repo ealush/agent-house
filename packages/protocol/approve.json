@@ -2082,5 +2082,574 @@
    "detail": "$ rm -rf ./data"
   },
   "alert": "ls                                     … · Wants to run rm -rf ./data"
+ },
+ {
+  "name": "another agent's, with no room left for its name",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command · from the general-purpose agent",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm --filter api test --run",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm --filter api test --run"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm --filter api test --run\n  What the agent says it does\n  From the general-purpose agent\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm --filter api test --run"
+  },
+  "alert": "orbit · Wants to run pnpm --filter api test --run"
+ },
+ {
+  "name": "another agent's, the longest that still names it",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command · from the general-purpose agent",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test --run api",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test --run api"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test --run api\n  What the agent says it does\n  From the general-purpose agent\n Do you want to proceed?",
+    "whole": "The general-purpose agent wants to run pnpm test --run api",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test --run api"
+  },
+  "alert": "orbit · The general-purpose agent wants to run pnpm test --run api"
+ },
+ {
+  "name": "another agent's, the row as wide as a real one",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command · from the general-purpose agent               ctrl+x r to report",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  From the general-purpose agent\n Do you want to proceed?",
+    "whole": "The general-purpose agent wants to run pnpm test",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc)"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · The general-purpose agent wants to run pnpm test"
+ },
+ {
+  "name": "another agent's, whose name is several words",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command · from the code review agent",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  From the code review agent\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "another agent's, its heading in two columns",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash       · from the general-purpose",
+   " command    agent",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  From the general-purpose agent\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "more in the heading than whose it is",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command · from the general-purpose agent · on atlas",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  From the general-purpose agent · on atlas\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "a heading that says something else of it",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command · outside the sandbox",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  Outside the sandbox\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "words at the heading's right edge that aren't known",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command               runs outside the sandbox",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": " Bash command               runs outside the sandbox\n What the agent says it does\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n pnpm test\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Bash command               runs outside the sandbox"
+ },
+ {
+  "name": "a second heading row under it",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " · from the general-purpose agent",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  · from the general-purpose agent\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "whose it is, on a row of its own",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " from the general-purpose agent",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  from the general-purpose agent\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "a row set in under the heading",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   "   Runs outside the sandbox",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  Runs outside the sandbox\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "two columns under the heading",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " Sandbox    off",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  Sandbox    off\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "what the agent says of it, on two rows",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   " and why it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  and why it does\n Do you want to proceed?",
+    "whole": "Wants to run pnpm test",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "nothing said of it",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n Do you want to proceed?",
+    "whole": "Wants to run pnpm test",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
  }
 ]

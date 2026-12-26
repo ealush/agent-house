@@ -195,7 +195,9 @@ opening anything, so the host offers it only for a short
 list of what is proven: a command Claude Code draws on one row, alone between its two rules
 with the question right under them; the hook's own words for it the same to the letter;
 plain ASCII, one space at a time; 60 characters at most with "Wants to run" (chosen short,
-not yet measured on a phone); a project name before it that is as plain, cut at 40. Never for
+not yet measured on a phone); a project name before it that is as plain, cut at 40. Another agent's
+command names that agent in the line, or has no Approve; nor has one under a heading ah doesn't
+know to the letter. Never for
 an edit or another tool, a warning under the command, a private alert, or one forwarded with
 `ah forward`, whose words are the sender's. Anything else opens the session with a tap: "Wants
 to run git status … and more". The screen's reader says so once, in `ask.whole`

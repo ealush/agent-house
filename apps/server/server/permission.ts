@@ -20,6 +20,9 @@ const QUESTION = /^\s*(?:do|would) you (?:want|like) to\b/i;
 /** Its other half, set at the window's right edge: "ctrl+x r to report unwanted prompt". */
 const REPORT = /\s{2,}ctrl\+x r to report\b.*$/;
 
+/** The heading of a command to the letter, as far as Claude Code is known to draw one: nothing more in it. */
+const TITLE = /^ Bash command(?: · from the ([\w-]{1,30}) agent)?(?:\s{2,}ctrl\+x r to report(?: unwanted prompt)?)?$/;
+
 type Heading = { command: boolean; from: string; rows: number };
 
 /** "Bash command · from the general-purpose agent", in two columns where the window is narrow. */
@@ -82,17 +85,21 @@ export type Permission = {
  * never a guess less one more exception; anything else is null, and a tap opens the session. As Claude
  * Code draws a command of one row: at the left edge, alone between two rules as wide as the window, its
  * question right under them and the answers under that. More rows, wrapped or not, hang on a bar ("│"),
- * so none of them can pass for this. The hook's own word for it must be the same to the letter.
+ * so none of them can pass for this. The hook's own word for it must be the same to the letter. Another
+ * agent's says so in the line, or isn't said whole; nor is one under a heading not known here.
  */
-function proven(tail: string[], lines: string[], said: string | null, agent: string): string | null {
+function proven(tail: string[], lines: string[], said: string | null): string | null {
   const at = tail.findLastIndex((l) => QUESTION.test(l));
   const [top, row, foot] = tail.slice(Math.max(0, at - 3), Math.max(0, at));
   if (!said || !foot || !/^╌{20,}$/.test(foot) || top !== foot || row !== ` ${said}`) return null;
   // Its question is the last thing said, and no row that reads as one stands anywhere else.
   if (lines.findIndex((l) => QUESTION.test(l)) !== lines.length - 1) return null;
-  const whose = /^from the ([\w-]{1,30}) agent$/.exec(agent)?.[1];
-  const line = [whose && `The ${whose} agent wants to run ${said}`, `Wants to run ${said}`].find((l) => l && l.length <= WHOLE_MAX);
-  return line && plain(line) ? line : null;
+  const title = TITLE.exec(lines[0]);
+  // Between it and the rule, what the agent says of it: prose, set in by one. Never what looks like more of a heading.
+  const about = lines.slice(1, -4);
+  if (!title || !about.every((l) => /^(?: \S+)+$/.test(l) && !/·|^ from the .*\bagent$/i.test(l))) return null;
+  const line = `${title[1] ? `The ${title[1]} agent wants` : 'Wants'} to run ${said}`;
+  return line.length <= WHOLE_MAX && plain(line) ? line : null;
 }
 
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
@@ -144,6 +151,6 @@ export function readPermission(tail: string[], hook: Ask | null, begins?: Begins
   const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
   const text = (drawn: string[]) => ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...drawn.slice(under)].join('\n');
   // `cut` stays unsaid where the screen doesn't show the command's end: nobody may take it for all of it.
-  const whole = ended && !picker.clipped ? proven(tail, lines, said, head.from) : null;
+  const whole = ended && !picker.clipped ? proven(tail, lines, said) : null;
   return { ask: { kind: 'command', text: text(lines), ...(whole ? { whole } : {}), ...(ended ? { cut: false } : {}), ...options }, still: text(steadied), command: command || null };
 }
