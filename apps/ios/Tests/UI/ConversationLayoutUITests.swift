@@ -1397,6 +1397,72 @@ final class ConversationLayoutUITests: XCTestCase {
         }
     }
 
+    /// 47. A comment on a line of the changes, left half-written, is back on its line when you come back to it.
+    func test47AHalfWrittenCommentIsThereWhenYouComeBack() throws {
+        open(Self.other)
+        openChanges()
+        changedLine.tap()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 5), "no box for the comment")
+        settle(1)
+        commentField.typeText("Why three steps?")
+        closeChanges.tap()
+        XCTAssertTrue(commentField.waitForNonExistence(timeout: 5), "the changes didn't close")
+        openChanges()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 10), "the box isn't back on its line")
+        XCTAssertEqual(commentField.value as? String, "Why three steps?")
+        keep("a half-written comment, back")
+        // Cancelled, it's gone for good.
+        app.buttons["Cancel"].firstMatch.tap()
+        closeChanges.tap()
+        openChanges()
+        XCTAssertFalse(commentField.waitForExistence(timeout: 3), "a cancelled comment came back")
+    }
+
+    /// 48. The line you comment on stands above the box and the keyboard, also as the comment grows.
+    func test48TheCommentedLineStandsOverTheBox() throws {
+        open(Self.other)
+        openChanges()
+        changedLine.tap()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 5), "no box for the comment")
+        settle(2)
+        keep("the commented line")
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box")
+        XCTAssertGreaterThan(changedLine.frame.minY, closeChanges.frame.maxY, "the line is behind the title")
+        commentField.typeText("Why three steps? Two were enough for the old one, and nobody asked for a third.\nAnd what does it say now?")
+        settle(2)
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box once it grew")
+        // As tall as the field gets.
+        commentField.typeText("\nIs the third one new?\nWho sees it?\nAnd can they skip it?")
+        settle(2)
+        keep("the commented line, the longest box")
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box at its tallest")
+        XCTAssertGreaterThan(changedLine.frame.minY, closeChanges.frame.maxY, "the line is behind the title, the box at its tallest")
+        app.buttons["Cancel"].firstMatch.tap()
+    }
+
+    /// Where the comment's box starts: a little over the line's place, its first words.
+    private var boxTop: CGFloat { app.staticTexts["README.md:10"].firstMatch.frame.minY - 10 }
+
+    private var changedLine: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'line ' AND label CONTAINS 'New workspaces start'")).firstMatch }
+
+    /// "Close" on a phone's sheet, "Close Diff" beside an iPad's conversation.
+    private var closeChanges: XCUIElement { app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Close Diff'}")).firstMatch }
+
+    private var commentField: XCUIElement { app.descendants(matching: .any)["diff-comment"].firstMatch }
+
+    private func openChanges() {
+        // Its panels are among the chips over the box.
+        openSettings()
+        let panels = app.buttons["Panels"].firstMatch
+        XCTAssertTrue(panels.waitForExistence(timeout: 5), "no panels over the box")
+        panels.tap()
+        let changes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Diff'")).firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 5), "no Diff among the panels")
+        changes.tap()
+        XCTAssertTrue(changedLine.waitForExistence(timeout: 15), "no line to comment on")
+        settle(1)
+    }
+
     private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
 
     private func assertChipsOnTheBox(_ when: String, file: StaticString = #filePath, line: UInt = #line) {

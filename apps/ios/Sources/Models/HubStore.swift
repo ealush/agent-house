@@ -64,6 +64,8 @@ final class HubStore {
     let spaces = SpacesStore()
     /// Updating the hub's host from GitHub (`serverUpdate`): the Inbox's banner and Settings → System.
     let hostUpdate: HostUpdater
+    /// Comments on a session's changes you haven't sent, by session: until they're sent or cancelled.
+    @ObservationIgnored var comments: [String: UnsentComment] = [:]
     /// The host's notes changed (its cursor moved) or it's reachable again: time to sync.
     @ObservationIgnored var onNotes: (@MainActor () -> Void)?
     @ObservationIgnored private var notesSeen: (cursor: Int?, usable: Bool) = (nil, false)
