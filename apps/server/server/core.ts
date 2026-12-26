@@ -14,7 +14,7 @@ import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
 import { ahCommand, linkHints } from './sessionLinks.ts';
-import { TurnClocks } from './turnClock.ts';
+import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
@@ -1835,6 +1835,21 @@ export class Core {
   private async answered(uid: string, sought: Sought[]): Promise<boolean> {
     const file = sought[0].mark.file ?? (await this.transcriptFile(uid));
     return file ? conversationAnswered(file, sought) : true;
+  }
+
+  /**
+   * How far the turn for message `id` is, by what's kept and what the agent's own hook said, however
+   * short the turn was: it `waits` (queued, not in the conversation yet, or only just), it `ended`, or
+   * null where that can't be told: an agent with no such hook, another machine's, or one typed in
+   * before ah restarted.
+   */
+  async turnFor(uid: string, id: string): Promise<'waits' | 'ended' | null> {
+    const w = (await this.current()).windows.find((x) => x.uid === uid);
+    const raw = w && (await t.listWindows()).find((x) => x.windowId === w.id);
+    if (!raw?.doneAt) return null;
+    if (this.queues.waits(uid, id)) return 'waits';
+    const typed = this.queues.wasDelivered(uid, id) ? (this.sentAt.get(uid) ?? null) : null;
+    return turnSaid({ state: raw.hookState, at: raw.hookAt, doneAt: raw.doneAt }, typed, Date.now());
   }
 
   private feedOf(uid: string, agent: string | null): string | undefined {

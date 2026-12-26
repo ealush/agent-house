@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { calm, DUR, EASE_SHEET as EASE, GO_MS, onComputer, SPRINGS } from './motion.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { left } from './askGuard.ts';
+import { onTheWay } from './pageChange.ts';
 import { letGo } from './letGo.ts';
 import { Icon } from './icons.tsx';
 
@@ -61,6 +62,8 @@ function stop(el: HTMLElement) {
  * On a desktop both are just `onClose`; confirmation dialogs stay centered and
  * don't use this. On a desktop the page is yours again at once, focus and clicks both (letGo.ts);
  * `escape` is it for the key, and does so on a phone too. `goes`: it takes you somewhere, and leaves as quickly (motion.ts GO_MS).
+ * `choose`: with something chosen in it, which `onClose` does. Until then the keyboard isn't given back: an Enter
+ * would send the message you were in, or a letter land there.
  */
 export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void, goes = false) {
   const close = useRef(onClose);
@@ -74,7 +77,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
    * Down and away, then `onClose`; `speed` (px/ms, down) is a released drag's, which it goes on
    * at. On a desktop (and under Reduce Motion) it fades out instead, as it faded in.
    */
-  const leave = (speed: number, byKey = false) => {
+  const leave = (speed: number, byKey = false, chosen = false) => {
     const el = ref.current;
     if (leaving.current) return;
     if (!el?.isConnected) return close.current();
@@ -85,7 +88,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     // A phone's keeps the page out of reach while a finger can still take it back.
     if (byKey || !phone()) {
       left();
-      free.current = letGo(el, opener.current);
+      free.current = letGo(el, chosen ? null : opener.current);
     }
     if (!phone() || calm()) {
       const ms = goes && onComputer() ? GO_MS : DUR.fade;
@@ -124,6 +127,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   };
   const dismiss = () => leave(0);
   const escape = () => leave(0, true);
+  const choose = () => leave(0, false, true);
   const out = useRef(leave);
   out.current = leave;
 
@@ -141,7 +145,8 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
       free.current?.gone();
       const now = document.activeElement;
       const lost = !now || now === document.body || !now.isConnected || !!ref.current?.contains(now);
-      if (lost && before && before !== document.body && before.isConnected) before.focus({ preventScroll: true });
+      // Nor to the session you're leaving.
+      if (lost && before && before !== document.body && before.isConnected && !(onTheWay() && before.closest('.session-body'))) before.focus({ preventScroll: true });
     };
   }, []);
 
@@ -285,7 +290,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     };
   }, [ref]);
 
-  return { dismiss, escape };
+  return { dismiss, escape, choose };
 }
 
 /** How far down a sheet, now `at`, has to go to be off the screen: one that floats above the bottom edge has further than its height. */
