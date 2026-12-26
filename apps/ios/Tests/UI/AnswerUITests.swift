@@ -84,28 +84,62 @@ final class AnswerUITests: XCTestCase {
         }
         asked = try await host.question("Which apples first?", by: "Welcome flow")
         try launch(touch: true)
-        let question = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Which apples first?'")).firstMatch
+        // Its card or its row, which begin with it: a session's row can say it too, as its last words.
+        let question = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Which apples first?'")).firstMatch
         guard question.waitForExistence(timeout: 15) else { throw Failure("the whole Inbox doesn't show it") }
         attach("spaces-1-all")
-        try show("Garden", picture: "spaces-2-menu")
+        try show("Garden", picture: "spaces-2-menu", needing: ["Orchard"])
         try await Task.sleep(for: .seconds(2))
         attach("spaces-3-garden")
         if question.exists { throw Failure("Garden shows Orchard's question") }
+        // Where nothing needs you, a line says how many do elsewhere, and leads to all of them.
+        try tap(app.buttons["inbox-needs-elsewhere"].firstMatch)
+        guard question.waitForExistence(timeout: 5) else { throw Failure("the line doesn't lead to all Spaces") }
         try show("Orchard")
         guard question.waitForExistence(timeout: 5) else { throw Failure("its own Space doesn't show it") }
         attach("spaces-4-orchard")
         // The demo's scheduled job asks one too: no session's, so no Space's.
-        if app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Deploy orbit-web to staging?'")).firstMatch.exists { throw Failure("Orchard shows a scheduled job's question") }
+        if app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Deploy orbit-web to staging?'")).firstMatch.exists { throw Failure("Orchard shows a scheduled job's question") }
         try show("All ")
         guard question.waitForExistence(timeout: 5) else { throw Failure("the whole Inbox doesn't show it again") }
     }
 
-    /// Narrows the Inbox, by its title's menu.
-    private func show(_ space: String, picture: String? = nil) throws {
-        try tap(app.descendants(matching: .any)["inbox-project"].firstMatch)
-        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", space)).firstMatch
+    /// What you typed for a question is there again after a look into another Space.
+    func testWordsTypedForAQuestionStayWhileYouLookIntoAnotherSpace() async throws {
+        let uid = try await host.uid("Users latency")
+        made.append(("Garden", uid))
+        try await host.space("Garden", for: uid)
+        asked = try await host.question(Self.question, options: ["Postgres", "SQLite"])
+        try launch(touch: true)
+        if !app.buttons["SQLite"].waitForExistence(timeout: 10) { try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Self.question)).firstMatch) }
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Your answer to \(Self.question)")).firstMatch
+        try await Task.sleep(for: .seconds(1))
+        try tap(field)
+        field.typeText("Neither yet")
+        // The menu is under the keyboard's reach: its Return puts nothing in, a swipe puts it away.
+        app.swipeDown()
+        try show("Garden")
+        guard field.waitForNonExistence(timeout: 5) else { throw Failure("Garden shows a question that isn't its own") }
+        try show("All ")
+        if !field.waitForExistence(timeout: 5) { try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Self.question)).firstMatch) }
+        guard field.waitForExistence(timeout: 5) else { throw Failure("the question isn't back") }
+        guard field.value as? String == "Neither yet" else { throw Failure("the words are gone: \(String(describing: field.value))") }
+    }
+
+    /// Narrows the Inbox, by its title's menu. `needing`: the Spaces beside which it says one needs you.
+    private func show(_ space: String, picture: String? = nil, needing: [String] = []) throws {
+        let title = app.descendants(matching: .any)["inbox-project"].firstMatch
+        guard title.waitForExistence(timeout: 10) else { throw Failure("no title") }
+        // On its word: its row is as wide as the page.
+        title.staticTexts.firstMatch.tap()
+        // The menu's, not a block's in an iPad's sidebar, which has the same name.
+        let entries = app.buttons.matching(NSPredicate(format: "NOT identifier BEGINSWITH 'group:'"))
+        let entry = entries.matching(NSPredicate(format: "label BEGINSWITH %@", space)).firstMatch
         guard entry.waitForExistence(timeout: 8) else { throw Failure("\(space) isn't in the menu") }
         if let picture { attach(picture) }
+        for one in needing {
+            guard entries.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS '1 needs you'", one)).firstMatch.exists else { throw Failure("the menu doesn't say one needs you in \(one): \(entries.matching(NSPredicate(format: "label BEGINSWITH %@", one)).firstMatch.debugDescription.prefix(300))") }
+        }
         entry.tap()
     }
 

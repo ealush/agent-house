@@ -259,15 +259,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         let payload = SealedAlerts.payload(response.notification.request)
         let action = response.actionIdentifier
         let reply = (response as? UNTextInputNotificationResponse)?.userText
-        let id = NotificationClaims.id(response)
+        let id = NotificationClaims.id(response), question = PushPayload.question(alert: response.notification.request.identifier)
         let shown = response.notification.request.content.body
         Task { @MainActor in
-            if let payload, NotificationClaims.claim(id) { await self.respond(payload, action: action, reply: reply, shown: shown) }
+            if let payload, NotificationClaims.claim(id) { await self.respond(payload, action: action, reply: reply, shown: shown, question: question) }
             completionHandler()
         }
     }
 
-    private func respond(_ payload: PushPayload, action: String, reply: String?, shown: String) async {
+    private func respond(_ payload: PushPayload, action: String, reply: String?, shown: String, question: String?) async {
         guard let app else { return }
         let signedIn = app.accounts.filter { $0.status == .signedIn }
         var plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, relayed: SealedAlerts.relayed)
@@ -289,7 +289,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         case .nothing:
             return
         case .open(let link, let origin):
-            SceneDelegate.open(link, origin: origin)
+            SceneDelegate.open(link, origin: origin, question: question)
             if let draft = payload.draft, let key = origin.flatMap(account).flatMap({ link.sessionKey(localHost: $0.hostname) }) {
                 SceneDelegate.draft(draft, into: key)
             }

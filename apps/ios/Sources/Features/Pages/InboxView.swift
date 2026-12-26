@@ -178,7 +178,7 @@ struct InboxView: View {
         // "Not in a Space" is a filter, not a Space: no portal of its own.
         let space = project.flatMap { $0.isOutside ? nil : $0 }
         // Narrowed, only what belongs to that Space, of every kind: the badge and the menu count the rest.
-        let waits = hub.needs.narrowed(to: project)
+        let all = hub.needs, waits = all.narrowed(to: project)
         let decisions = waits.decisions
         // Sessions cut off together (a tmux stop, a restart).
         let interrupted = waits.interrupted
@@ -267,6 +267,14 @@ struct InboxView: View {
                 let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews)
                 if !needs.isEmpty {
                     NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, standing: standing)
+                } else if project != nil, waits.count == 0, let words = SpaceNeeds.elsewhere(all.count) {
+                    // On the page, not a card: it's no request.
+                    AhSection {
+                        NeedsElsewhere(words: words) { scene.inboxProject = nil }.inboxHeading()
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                    .flatSection()
                 }
                 if InboxLines.under(hub, standing) {
                     // A step from the requests' card, as the line has from the title.
@@ -284,7 +292,7 @@ struct InboxView: View {
                     SessionBlocks(scene: scene, hub: hub, sections: project.map { p in scene.sidebarSections.compactMap { section in
                         let mine = section.rows.filter { p.holds($0) }
                         return mine.isEmpty ? nil : SessionOrdering.Section(id: section.id, rows: mine)
-                    } } ?? scene.sidebarSections, notes: [], leavesOutWaiting: true)
+                    } } ?? scene.sidebarSections, needs: waits, notes: [], leavesOutWaiting: true)
                 } else {
                 if !inbox.held.isEmpty {
                     AhSection {
@@ -544,14 +552,17 @@ struct InboxTitle: View {
 
     /// A Space's entry: its name (and host, with more than one), beneath it how many need you there and its
     /// projects' names.
-    @ViewBuilder
     private func entry(_ choice: InboxProject, symbol: String, needing: Int) -> some View {
         let projects = (hub.spaces.space(choice)?.projects ?? []).map(SpacePlacement.name)
         let beneath = [SpaceNeeds.words(needing), projects.isEmpty ? nil : projects.joined(separator: ", ")].compactMap { $0 }
-        Label {
-            Text(hub.multiHost && !choice.isOutside ? "\(choice.name) — \(choice.host)" : choice.title)
+        return entry(hub.multiHost && !choice.isOutside ? "\(choice.name) — \(choice.host)" : choice.title, beneath: beneath, symbol: symbol, choice)
+    }
+
+    /// A toggle, checked where you are: a picker's options lose their second line in a menu.
+    private func entry(_ name: String, beneath: [String], symbol: String, _ choice: InboxProject?) -> some View {
+        Toggle(isOn: Binding(get: { project == choice }, set: { _ in scene.inboxProject = choice })) {
+            Text(name)
             if !beneath.isEmpty { Text(beneath.joined(separator: " · ")) }
-        } icon: {
             Image(systemName: symbol)
         }
     }
@@ -559,40 +570,21 @@ struct InboxTitle: View {
     var body: some View {
         let menu = hub.inboxMenu
         let needs = hub.needs, needing = needs.counts
-        let selection = Binding(get: { project }, set: { scene.inboxProject = $0 })
         let title = Menu {
-            Picker("Show", selection: selection) {
-                Label {
-                    Text(placing ? "All Sessions" : "All Spaces")
-                    if let words = SpaceNeeds.words(needs.count) { Text(words) }
-                } icon: {
-                    Image(systemName: "square.stack")
-                }
-                .tag(InboxProject?.none)
-            }
+            entry(placing ? "All Sessions" : "All Spaces", beneath: [SpaceNeeds.words(needs.count)].compactMap { $0 }, symbol: "square.stack", nil)
             if !menu.spaces.isEmpty {
                 MenuSection("Spaces") {
-                    Picker("Spaces", selection: selection) {
-                        ForEach(menu.spaces, id: \.self) { choice in entry(choice, symbol: "square.stack.3d.up", needing: needing[choice] ?? 0).tag(Optional(choice)) }
-                    }
+                    ForEach(menu.spaces, id: \.self) { choice in entry(choice, symbol: "square.stack.3d.up", needing: needing[choice] ?? 0) }
                 }
             }
             // An older host's projects; a `spaces` 3 host lists none (they attach to Spaces).
             if !menu.projects.isEmpty {
                 MenuSection("Projects") {
-                    Picker("Projects", selection: selection) {
-                        ForEach(menu.projects, id: \.self) { choice in
-                            entry(choice, symbol: "folder", needing: needing[choice] ?? 0).tag(Optional(choice))
-                        }
-                    }
+                    ForEach(menu.projects, id: \.self) { choice in entry(choice, symbol: "folder", needing: needing[choice] ?? 0) }
                 }
             }
             if menu.outside {
-                Section {
-                    Picker(InboxProject.outsideTitle, selection: selection) {
-                        entry(.outside, symbol: "tray", needing: needing[.outside] ?? 0).tag(Optional(InboxProject.outside))
-                    }
-                }
+                Section { entry(.outside, symbol: "tray", needing: needing[.outside] ?? 0) }
             }
             // The shown Space's settings and Chief are its own menu's, in the bar.
             if hub.state(host: nil)?.supports("spaces") == true {
@@ -836,10 +828,21 @@ private struct NeedsYouSection: View {
         }
         .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.
-        .onChange(of: ids, initial: true) { standing.follow(needs, first: first, hub: hub, in: project) }
+        .onChange(of: ids, initial: true) {
+            standing.follow(needs, first: first, hub: hub, in: project)
+            openAsked()
+        }
         .onChange(of: project) { standing.follow(needs, first: first, hub: hub, in: project) }
         .onChange(of: hub.showingCached) { standing.follow(needs, first: first, hub: hub, in: project) }
         .onChange(of: standing.inSight) { standing.follow(needs, first: first, hub: hub, in: project) }
+        .onChange(of: scene.askedAbout) { openAsked() }
+    }
+
+    /// The question an alert was about, once it's here.
+    private func openAsked() {
+        guard let job = scene.askedAbout, let need = needs.first(where: { if case .decision(let decision) = $0 { decision.id == job } else { false } }), case .decision(let decision) = need else { return }
+        scene.inboxGoesTo = decision.runId
+        scene.askedAbout = nil
     }
 
     /// Among cards the open one stands as far from those over and under it as they do from each other.
@@ -886,6 +889,29 @@ private struct NeedsYouSection: View {
     private func choose(_ need: NeedsYou) {
         Haptics.selection()
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { standing.choose(need.id, of: needs, hub: hub, in: project) }
+    }
+}
+
+/// In a Space where nothing needs you: how many do elsewhere. It leads there, to all of them.
+struct NeedsElsewhere: View {
+    let words: String
+    let showAll: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button(action: showAll) {
+            HStack(spacing: 6) {
+                Text(words).foregroundStyle(theme.text2)
+                Image(systemName: "chevron.forward").font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint).accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            .font(.ah(MacCheck.on ? .callout : .subheadline))
+            .frame(minHeight: MacCheck.on ? 28 : 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows all Spaces")
+        .accessibilityIdentifier("inbox-needs-elsewhere")
     }
 }
 
@@ -1502,7 +1528,7 @@ struct SessionListView: View {
                         .accessibilityLabel(waiting > 0 ? "\(page.title), \(waiting) need you" : page.title)
                 }
             }
-            SessionBlocks(scene: scene, hub: hub, sections: sections, sidebar: true, openKey: selected)
+            SessionBlocks(scene: scene, hub: hub, sections: sections, needs: hub.needs, sidebar: true, openKey: selected)
             if hub.awaitingState {
                 ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).ahRow(false) }
             } else if !hub.unreached && hub.rows.isEmpty && scene.notes.summaries.isEmpty {
@@ -1545,6 +1571,8 @@ struct SessionBlocks: View {
     let scene: SceneModel
     let hub: HubStore
     let sections: [SessionOrdering.Section]
+    /// What the blocks count: narrowed, if they are.
+    let needs: SpaceNeeds
     /// The iPad sidebar: dense, selectable rows on its glass.
     var sidebar = false
     /// The notes to place among the blocks (the Inbox's, narrowed to its project); every note by default.
@@ -1560,7 +1588,6 @@ struct SessionBlocks: View {
         // A block whose every session needs you would be a header with nothing under it.
         let sections = leavesOutWaiting ? sections.filter { $0.rows.contains { $0.dto.status != .waiting } } : sections
         let notes = NoteGrouping.place(notes ?? scene.notes.summaries, sections: sections, multiHost: hub.multiHost)
-        let needs = hub.needs
         // With no Spaces, a heading saying these are in none says nothing.
         let onlyOutside = sidebar && sections.count == 1 && sections[0].id == InboxProject.outsideTitle
         ForEach(sections) { section in

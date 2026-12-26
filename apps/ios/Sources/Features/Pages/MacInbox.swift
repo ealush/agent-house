@@ -41,7 +41,8 @@ struct MacInbox: View {
         let quietShown = quietOpen ?? !scene.workspace.sidebarVisible
         let groups = groups(inbox)
         // Narrowed, only what belongs to that Space, of every kind: the sidebar counts the rest.
-        let waits = hub.needs.narrowed(to: project)
+        let all = hub.needs, waits = all.narrowed(to: project)
+        let elsewhere = project != nil && waits.count == 0 ? SpaceNeeds.elsewhere(all.count) : nil
         let requests = requests(sections, waits)
         let drawn = drawn(requests), cards = cards(requests), live = Set(requests.map(\.id))
         let folded = drawn.filter { live.contains($0.id) && !isOpen($0, among: cards) }.map(\.id)
@@ -57,6 +58,10 @@ struct MacInbox: View {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
                 needsYou(sections, drawn, live: live, cards: cards)
+                // With the sidebar hidden, nothing else says so.
+                if let project, let elsewhere {
+                    NeedsElsewhere(words: "Nothing needs you in \(project.title). \(elsewhere).") { scene.inboxProject = nil }.modifier(Plain())
+                }
                 if let notices = waits.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
@@ -70,7 +75,7 @@ struct MacInbox: View {
                 } else if hub.rows.isEmpty {
                     empty
                 } else {
-                    if inbox.isEmpty, waits.count == 0 {
+                    if inbox.isEmpty, waits.count == 0, elsewhere == nil {
                         Text(project == nil ? "Nothing needs you." : "Nothing needs you in \(project?.title ?? "").")
                             .font(.ah(.callout)).foregroundStyle(theme.muted)
                             .padding(.top, MacSpace.l)
@@ -145,6 +150,8 @@ struct MacInbox: View {
         .ahPage(project?.title ?? "Inbox")
         .toolbar(.hidden, for: .navigationBar)
         .scrollEdgeEffectHidden(true, for: .top)
+        .onChange(of: requests.map(\.id), initial: true) { openAsked(requests) }
+        .onChange(of: scene.askedAbout) { openAsked(requests) }
         .onAppear {
             if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
@@ -166,6 +173,13 @@ struct MacInbox: View {
             case .job(let decision): return "job:\(decision.runId)"
             }
         }
+    }
+
+    /// The question an alert was about, once it's here.
+    private func openAsked(_ requests: [Request]) {
+        guard let job = scene.askedAbout, let request = requests.first(where: { if case .job(let decision) = $0 { decision.id == job } else { false } }), case .job(let decision) = request else { return }
+        scene.inboxGoesTo = decision.runId
+        scene.askedAbout = nil
     }
 
     private func requests(_ inbox: InboxSections, _ waits: SpaceNeeds) -> [Request] {
@@ -516,10 +530,12 @@ private struct MacRecoveryRow: View {
                 .accessibilityHint("Shows when and why")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 HStack(spacing: MacSpace.s) {
-                    Button("Dismiss") { Task { await model.dismiss(incident.id, only: incident.only) } }.ahQuiet().takesSteadyTaps()
-                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id, only: incident.only) } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
+                    Button("Dismiss") { Task { await model.dismiss(incident) } }.ahQuiet().takesSteadyTaps()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident) } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
                 }
                 .lineLimit(1).fixedSize()
+                // "These two" can become "all of them" where the pointer is: the Space went, or you left it.
+                .settles(as: incident.id)
                 .disabled(restoring || incident.sessions.contains { model.busy.contains($0.dto.ref) })
             }
             if open || !incident.failures.isEmpty || model.errors[incident.id] != nil {

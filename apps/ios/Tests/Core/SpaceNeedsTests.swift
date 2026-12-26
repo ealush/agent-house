@@ -13,13 +13,15 @@ import Testing
 // Inbox, and a count beside each Space so nothing gets lost. All names made up.
 
 private final class DeskHost: HTTPTransport, @unchecked Sendable {
+    private let status: Int
+    init(status: Int = 200) { self.status = status }
     private let lock = NSLock()
     private var kept: [(path: String, body: Data)] = []
     var sent: [(path: String, body: Data)] { lock.withLock { kept } }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         lock.withLock { kept.append((request.url!.path, request.httpBody ?? Data())) }
-        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, HTTPURLResponse) { fatalError("not used") }
     func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) { fatalError("not used") }
@@ -47,7 +49,7 @@ private func notice(_ id: String, from uid: String?) -> String {
 }
 
 /// Two Spaces and a session in none, on a host that works out the Space of each (`spaces` 3).
-@MainActor private func desk(windows: [String] = [], history: [String] = [], questions: [String] = [], notices: [String] = [], cutOff: Int = 0, midTurn: Int = 0) throws -> HubStore {
+@MainActor private func desk(windows: [String] = [], history: [String] = [], questions: [String] = [], notices: [String] = [], cutOff: Int = 0, midTurn: Int = 0, more: String = "") throws -> HubStore {
     let all = [window("apples", "idle", space: "Orchard"), window("beans", "idle", space: "Garden"), window("loose", "idle", space: nil)] + windows
     let incidents = cutOff == 0 ? "" : #"{"id":"stop-1","cause":"tmux_server","at":100,"count":\#(cutOff),"midTurn":\#(midTurn)}"#
     let json = """
@@ -55,7 +57,7 @@ private func notice(_ id: String, from uid: String?) -> String {
      "windows":[\(all.joined(separator: ","))],"history":[\(history.joined(separator: ","))],
      "jobs":{"next":[],"running":[],"waiting":[\(questions.joined(separator: ","))],"uncertain":[]},
      "notices":{"count":\(notices.count),"open":[\(notices.joined(separator: ","))]},
-     "interruptions":{"count":\(cutOff),"midTurn":\(midTurn),"incidents":[\(incidents)]}}
+     "interruptions":{"count":\(cutOff),"midTurn":\(midTurn),"incidents":[\(incidents)]}\(more)}
     """
     let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
     let hub = HubStore(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: DeskHost(), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
@@ -134,15 +136,93 @@ private func notice(_ id: String, from uid: String?) -> String {
 
 @MainActor
 @Test func restoringOrDismissingInASpaceNamesThatSpacesSessionsOnly() async throws {
+    let hub = try desk(history: [past("plums", space: "Orchard", cutOff: true), past("figs", space: "Orchard", cutOff: true), past("kale", space: "Garden", cutOff: true)], cutOff: 3, midTurn: 3)
     let host = DeskHost()
     let model = InterruptionsModel(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
-    await model.dismiss("stop-1", only: ["plums", "figs"])
-    await model.restoreAll("stop-1", only: ["kale"])
-    await model.dismiss("stop-1")
+    let here = try #require(hub.needs.narrowed(to: orchard).interrupted.first), there = try #require(hub.needs.narrowed(to: garden).interrupted.first)
+    await model.dismiss(here)
+    await model.restoreAll(there)
+    await model.dismiss(try #require(hub.needs.interrupted.first))
     let sent = try host.sent.map { ($0.path, try #require(try JSONSerialization.jsonObject(with: $0.body) as? [String: Any])) }
     #expect(sent.map(\.0) == ["/api/interruptions/dismiss", "/api/interruptions/restore", "/api/interruptions/dismiss"])
     #expect(sent.map { $0.1["incident"] as? String } == ["stop-1", "stop-1", "stop-1"])
-    #expect(sent.map { $0.1["uids"] as? [String] } == [["plums", "figs"], ["kale"], nil], "the whole Inbox's names none: all of them")
+    #expect(sent.map { ($0.1["uids"] as? [String]).map(Set.init) } == [["plums", "figs"], ["kale"], nil], "the whole Inbox's names none: all of them")
+}
+
+@MainActor
+@Test func aSpacesPartOfAnIncidentIsACardOfItsOwn() throws {
+    let hub = try desk(history: [past("plums", space: "Orchard", cutOff: true), past("figs", space: "Orchard", cutOff: true)], cutOff: 2, midTurn: 2)
+    let here = try #require(hub.needs.narrowed(to: orchard).interrupted.first), all = try #require(hub.needs.interrupted.first)
+    // The Space goes, or you leave it, and the card means all of them: it's another card, whose buttons wait to be read.
+    #expect(here.id != all.id)
+    #expect(all.id == "stop-1")
+    // Every one of them is here, and they're still named: another Space's can join the incident any moment.
+    #expect(Set(here.only ?? []) == ["plums", "figs"])
+}
+
+@MainActor
+@Test func whatOneSpacesCardDidIsntSaidOnTheOthers() async throws {
+    let hub = try desk(history: [past("plums", space: "Orchard", cutOff: true), past("kale", space: "Garden", cutOff: true)], cutOff: 2, midTurn: 2)
+    let here = try #require(hub.needs.narrowed(to: orchard).interrupted.first), there = try #require(hub.needs.narrowed(to: garden).interrupted.first)
+    let host = DeskHost(status: 500)
+    let model = InterruptionsModel(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
+    await model.restoreAll(here)
+    #expect(model.errors[here.id] != nil)
+    #expect(model.errors[there.id] == nil)
+}
+
+@Test func aSpaceWhoseSessionsAhGaveUpOnDoesntSayTheyreOnTheirWay() throws {
+    func row(_ ref: String, _ space: String, failed: Bool) throws -> HistoryRow {
+        var json = past(ref, space: space, cutOff: true)
+        if failed { json = json.replacingOccurrences(of: #""midTurn":true}"#, with: #""midTurn":true,"failed":{"at":110,"error":"no such folder"}}"#) }
+        return HistoryRow(host: "desk", isLocal: true, dto: try JSONDecoder().decode(HistoryItemDTO.self, from: Data(json.utf8)), hostPlacesSpaces: true)
+    }
+    let whole = InterruptedIncident(incident: InterruptionsStateDTO.Incident(id: "stop-1", cause: "tmux_server", at: 100, count: 2, midTurn: 2, reviving: true), sessions: [try row("plums", "Orchard", failed: true), try row("kale", "Garden", failed: false)])
+    #expect(whole.part(of: orchard)?.incident.reviving == false)
+    #expect(whole.part(of: garden)?.incident.reviving == true)
+}
+
+@MainActor
+@Test func aHostsBlockInOneSpaceCountsThatSpacesOwn() throws {
+    // Grouped by host and narrowed to Orchard: one needs you there, two in Garden.
+    let hub = try desk(windows: [window("pears", "waiting", space: "Orchard"), window("peas", "waiting", space: "Garden"), window("leeks", "waiting", space: "Garden")], more: #","hosts":[{"name":"desk","self":true,"online":true},{"name":"shed","self":false,"online":true}]"#)
+    try #require(hub.multiHost)
+    let block = SessionOrdering.Section(id: "desk", rows: hub.rows.filter { orchard.holds($0) })
+    #expect(hub.needsYou(in: block, hub.needs.narrowed(to: orchard)) == 1)
+    #expect(hub.needsYou(in: block, hub.needs) == 3, "the sidebar's, which holds them all")
+}
+
+@MainActor
+@Test func theInboxOpenedByNameShowsWhatNeedsYouInEverySpace() throws {
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: DeskHost(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    let scene = SceneModel(sceneID: "spaces", app: AppModel(services: services))
+    scene.restore(copyingNewest: false)
+    scene.openSpace(orchard)
+    scene.inboxShowsNotes = true
+    #expect(scene.inboxProject == orchard)
+    // An alert, a link, "3 Need You" on the home screen.
+    scene.go(Place(.inbox))
+    #expect(scene.route == .inbox)
+    #expect(scene.inboxProject == nil, "a Space you were in could leave it out")
+    #expect(!scene.inboxShowsNotes)
+    // Its tab, or closing a session, goes back to where you were.
+    scene.openSpace(garden)
+    scene.showInbox()
+    #expect(scene.inboxProject == garden)
+}
+
+@Test func aQuestionsAlertOpensTheInboxAtThatQuestion() {
+    // Its address is `/#jobs`: read as a session's id, it opened a session that doesn't exist.
+    for page in ["jobs", "interrupted", "sessions", "inbox"] {
+        if case .inbox = DeepLink(route: "/#\(page)", host: "desk") {} else { Issue.record("\(page) isn't the Inbox") }
+        #expect(Place(hash: "#\(page)").route == .inbox, "\(page)")
+    }
+    #expect(PushPayload.question(alert: "job-jb-1a2b") == "jb-1a2b")
+    #expect(PushPayload.question(alert: "1a2b3c4d") == nil, "a session's alert")
 }
 
 @Test func aReviewIsWhereSessionsOfItsRepositoryAre() throws {
@@ -200,4 +280,6 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(SpaceNeeds.words(0) == nil)
     #expect(SpaceNeeds.words(1) == "1 needs you")
     #expect(SpaceNeeds.words(3) == "3 need you")
+    #expect(SpaceNeeds.elsewhere(2) == "2 need you elsewhere")
+    #expect(SpaceNeeds.elsewhere(0) == nil, "nothing to lead to")
 }
