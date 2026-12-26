@@ -176,7 +176,7 @@ test("a yes from another only for a command that stands on the screen whole, as 
     ['a width nobody knows', own, tells(said), 0],
     ['its rule gone', own.slice(rule + 1), tells(said), 80],
     ['its rule set in', own.with(rule, ` ${own[rule].slice(1)}`), tells(said), 80],
-  ] as const) assert.equal(refused([...rows], told, width), 'not_on_screen', what);
+  ] as const) assert.equal(refused([...rows], told, width), told ? 'not_on_screen' : 'not_told', what);
   // Recorded with two requests at once: "1 of 2" at the edge of its heading.
   assert.equal(refused(own.with(rule + 1, ' Bash command                                                              1 of 2'), tells(said), 80), null);
 });

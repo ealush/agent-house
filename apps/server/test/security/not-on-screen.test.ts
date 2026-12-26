@@ -14,6 +14,7 @@ const HOOK = fileURLToPath(new URL('../../bin/ah-hook.js', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
 const FORCE = 'git push --force origin main';
 const UNSEEN = /can't be checked/;
+const UNTOLD = /ah hooks install/;
 let ah: Ah;
 let cookie = '';
 let chief = '';
@@ -132,7 +133,7 @@ test('a whole request is approved as before, however its window broke it, and by
   for (const [what, screen, told] of [['a sign that turns the writing round', claude(['pnpm test']), 'pnpm\u202e test'], ['nothing told', claude(['pnpm test']), undefined], ['a rule that is not as wide as the window', claude(['pnpm test'], '', 99), 'pnpm test'], ['its rule set in', ` ${claude(['pnpm test'], '', 99)}`, 'pnpm test']] as const) {
     const s = await asking('claude', [screen], told);
     await s.waiting();
-    await s.refused(UNSEEN, what);
+    await s.refused(what === 'nothing told' || /turns/.test(what) ? UNTOLD : UNSEEN, what);
     assert.equal((await s.say('owner', 'answer', { answer: 'approve' })).status, 200, `${what}: the owner may`);
     await s.end();
   }
@@ -181,7 +182,7 @@ test("a subagent's request is approved when its own hook told it and all of it i
   ] as Array<[string, string, string | undefined, string?]>) {
     const s = await asking('claude', [screen], told, by);
     await s.waiting();
-    await s.refused(/guardrail|only you can|can't be checked|scrolled off/, what);
+    await s.refused(/guardrail|only you can|can't be checked|scrolled off|ah hooks install/, what);
     assert.equal((await s.say('chief', 'answer', { answer: 'deny' })).status, 200, `${what}: a no`);
     await s.end();
   }

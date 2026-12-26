@@ -78,9 +78,9 @@ export type Permission = {
 
 /**
  * What's known of the command a request asks about, for the guard alone (`guarded`): on no wire, and never shown as what is asked.
- * `command`: the main agent's last one, as its hook told it. `proven`: all of the very command that's asked about stands on the screen.
+ * `command`: the main agent's last one, as its hook told it. `named`: its hook said which command this request is for. `proven`: all of the very command that's asked about stands on the screen.
  */
-export type Told = { command: string; proven: boolean };
+export type Told = { command: string; named: boolean; proven: boolean };
 const told = new WeakMap<Ask, Told>();
 /** By the request as it was read, so what was told of one before it never speaks for this one. */
 export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && told.get(ask)) || null;
@@ -111,7 +111,7 @@ function proves(rows: string[], width: number, said: string, asked: string): boo
 /** Keeps with `ask` what its agent's hooks told of it: `hook`, the last call; `said`, the request itself (`RawWindow.told`). */
 export function tellOf(ask: Ask, tail: string[], width: number, hook: Ask | null, said: string): void {
   const command = hook?.kind === 'command' ? hook.text.trim() : '';
-  if (command || said) told.set(ask, { command, proven: proves(tail, width, said, ask.text ?? '') });
+  if (command || said) told.set(ask, { command, named: !!said, proven: proves(tail, width, said, ask.text ?? '') });
 }
 
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */

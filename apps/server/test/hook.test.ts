@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -254,6 +254,34 @@ test('what needs permission is told as a digest, and says nothing about the turn
     assert.equal(told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } }), '');
   } finally {
     tmux('kill-server');
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Claude Code may wait for a hook, and a hook's words may stand in `ps` for as long as its command runs.
+test("a request is never held up or failed by its hook: no ah, no tmux, one that hangs; and the command is in none of its calls", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-hook-'));
+  try {
+    const calls = join(dir, 'calls');
+    const slow = join(dir, 'slow');
+    for (const [name, then] of [['hangs', 'sleep 30'], ['fails', 'exit 1']] as const) {
+      const bin = join(dir, name);
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'tmux'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${calls}'\nexec ${then === 'exit 1' ? 'false' : then}\n`, { mode: 0o755 });
+    }
+    mkdirSync(slow);
+    const secret = `deploy --key=orbit-secret ${'x '.repeat(300)}`;
+    for (const [what, path] of [['a tmux that hangs', join(dir, 'hangs')], ['one that fails', join(dir, 'fails')], ['none at all', slow]]) {
+      const at = Date.now();
+      const r = spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: 'c1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: secret } }), env: { PATH: `${path}:/usr/bin:/bin`.replace(what === 'none at all' ? ':/usr/bin:/bin' : '', ''), HOME: dir, TMUX: `${dir}/nobody,1,0`, TMUX_PANE: '%1' }, encoding: 'utf8' });
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], what);
+      assert.ok(Date.now() - at < 4500, `${what}: ${Date.now() - at} ms, under the 5 s its settings give it`);
+    }
+    const said = readFileSync(calls, 'utf8');
+    assert.match(said, /^@ah-told$/m);
+    assert.match(said, /^main:\d+:[0-9a-f]{64}:\d+$/m);
+    assert.doesNotMatch(said, /deploy|orbit|secret|x x/);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

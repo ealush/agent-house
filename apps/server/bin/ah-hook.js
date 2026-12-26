@@ -108,7 +108,7 @@ async function tellRequest(p) {
   const command = p.tool_name === 'Bash' && typeof p.tool_input?.command === 'string' ? p.tool_input.command : '';
   const bare = command.replace(/\r\n/g, '\n').replace(/[ \t\n]+/g, '');
   const told = bare && !/\p{C}/u.test(bare) ? [p.agent_id ? 'sub' : 'main', bare.length, createHash('sha256').update(bare).digest('hex'), Math.floor(Date.now() / 1000)].join(':') : '';
-  await new Promise((done) => execFile('tmux', ['set-option', '-w', '-q', ...(told ? [] : ['-u']), '-t', pane, '@ah-told', ...(told ? [told] : [])], done));
+  await new Promise((done) => execFile('tmux', ['set-option', '-w', '-q', ...(told ? [] : ['-u']), '-t', pane, '@ah-told', ...(told ? [told] : [])], { timeout: 2000 }, done));
   process.exit(0);
 }
 
