@@ -561,12 +561,10 @@ for (const phone of [true, false]) for (const [what, from, to, sees, waits] of [
   await touched(page, phone);
   await rest(page);
   const first = page.locator('.gui .approval').locator('.ask-option, .ask-row').first();
-  await first.waitFor({ timeout: 4000 }).catch(async (e) => {
-    console.log('LATE-DUMP', page.url(), await page.evaluate(() => JSON.stringify([...document.querySelectorAll('.approval, .ask-option, .ask-row, .session-head, .page')].map((x) => x.className)) + document.body.innerText.slice(0, 500)));
-    throw e;
-  });
-  if (phone) await first.tap();
-  else await first.click();
+  await first.waitFor();
+  // Once, and by its place: `tap()` and `click()` may scroll the page and try again at once, on what has just moved.
+  const r = (await first.boundingBox())!;
+  await (phone ? page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2) : page.mouse.click(r.x + r.width / 2, r.y + r.height / 2));
   await until(() => sent.length === 1, 'the first press answers');
   await page.waitForTimeout(900);
   go(to);
