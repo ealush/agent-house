@@ -34,6 +34,7 @@ test('a waiting session says since when, through a narrower window and a restart
     }, 15_000, `it asks for ${command}`);
     await until(async () => (await win())?.agent === 'asker', 15_000, 'the agent');
     assert.equal('waitingSince' in (await win()), false, 'nothing is asked');
+    assert.equal('lastAskAt' in (await win()), false, 'nor was');
 
     const long = 'pnpm test --filter auth --reporter dot --bail 1';
     const before = Math.floor(Date.now() / 1000);
@@ -51,14 +52,20 @@ test('a waiting session says since when, through a narrower window and a restart
     }, 10_000, 'its words broken elsewhere');
     assert.equal(narrow.waitingSince, since, 'the same request, narrower');
     ah = await ah.restart();
-    assert.equal((await waiting(long)).waitingSince, since, 'ah restarted');
+    const back = await waiting(long);
+    assert.deepEqual([back.waitingSince, back.lastAskAt], [since, since], 'ah restarted');
 
     draw(asks('git push'));
     const next = (await waiting('git push')).waitingSince;
     assert.ok(next >= since + 2, `${next}: another request, its own time`);
     draw('On it\n');
     await until(async () => (await win()).status !== 'waiting', 15_000, 'answered');
-    assert.equal('waitingSince' in (await win()), false);
+    // Off the screen for good once a redraw would have drawn it again.
+    const answered = await until(async () => {
+      const w = await win();
+      return 'waitingSince' in w || w.lastAskAt === next ? null : w.lastAskAt;
+    }, 10_000, 'that it was answered');
+    assert.ok(answered > next, `${answered}: later than when it asked (${next})`);
   } finally {
     await cleanup(first);
   }

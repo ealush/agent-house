@@ -152,6 +152,8 @@ export type WindowView = {
   turnSince?: number | null;
   /** Epoch seconds when what it asks you came (server/waitClock.ts). Only there while it's `waiting`. */
   waitingSince?: number;
+  /** Epoch seconds when it last asked you something, or that was answered or went; later each time (server/waitClock.ts). Absent until it asks. */
+  lastAskAt?: number;
   /** Epoch seconds when visible screen content last changed (for stall watchdogs). */
   contentAt?: number;
   /** Nothing is at `cwd` any more: its folder was deleted or moved away. Only there while that's so. */
@@ -1157,6 +1159,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ...(chosenSpace(rec.meta) ? { space: chosenSpace(rec.meta) } : {}),
         ...(busySince !== null ? { busySince } : {}),
         ...(waitingSince !== null ? { waitingSince } : {}),
+        ...(typeof rec.meta['ah.lastAsk'] === 'number' ? { lastAskAt: rec.meta['ah.lastAsk'] } : {}),
         contentAt: Math.floor(content.at),
       };
     }),
