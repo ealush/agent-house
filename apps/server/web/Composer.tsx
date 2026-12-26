@@ -144,6 +144,18 @@ const snippetsBy = new Map<string, Snippet[]>();
 // A queued message taken out to edit: the one it goes back in front of when it's
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
+/** What this page has in a session's box, as one text: its words with their chips and files. The box of its ended page is the same one (Ended.tsx). */
+export const boxOf = (uid: string) => combine(snippetsBy.get(uid) ?? [], withAttachments((attachments.get(uid) ?? []).filter((f) => f.path), drafts.get(uid) ?? ''));
+/** What its ended page has in it by now, for when it runs again. */
+export function leaveBox(uid: string, text: string) {
+  if (boxOf(uid) === text) return;
+  drafts.set(uid, text);
+  // Its uploaded files are in the text by now; one still on its way, or named there since, keeps its place and its tile.
+  attachments.set(uid, (attachments.get(uid) ?? []).filter((f) => !f.path || (f.token && text.includes(`@${f.token}`))));
+  snippetsBy.delete(uid);
+}
+/** Its files not on the host yet, by what the text calls them. */
+export const uploadingIn = (uid: string) => (attachments.get(uid) ?? []).filter((f) => !f.path).map((f) => f.token ?? f.name);
 // Signed out: nothing you wrote is left for whoever signs in next.
 onCleared(() => [drafts, places, attachments, snippetsBy, requeueBefore].forEach((m) => m.clear()));
 
@@ -198,6 +210,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const [files, setFiles] = useState(() => attachments.get(target) ?? []);
   const current = useRef(target);
   current.current = target;
+  /** Whether this box is still on the page: its session may have ended, moved or been left while a message was on its way. */
+  const here = useRef(true);
+  useEffect(() => ((here.current = true), () => void (here.current = false)), []);
   function editFiles(uid: string, edit: (list: Attachment[]) => Attachment[]) {
     const next = edit(attachments.get(uid) ?? []);
     attachments.set(uid, next);
@@ -511,6 +526,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const onUnsent = (e: Event) => {
       const d = (e as CustomEvent<{ uid: string; text: string }>).detail;
       if (d.uid !== target) return;
+      e.preventDefault();
       if (latest.current.boxEmpty()) compose(d.text);
       else editSnippets(target, (list) => addSnippet(list, 'reuse', d.text));
     };
@@ -651,7 +667,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           stopWatching();
           const made = sentFiles.filter((f) => f.path);
           const whole = combine(sentSnippets, withAttachments(made, typed));
-          if (target === current.current && latest.current.boxEmpty()) {
+          if (here.current && target === current.current && latest.current.boxEmpty()) {
             setText(typed);
             editFiles(target, (list) => (list.length ? list : (attachments.get(target) ?? []).concat(made)));
             editSnippets(target, () => sentSnippets);
