@@ -62,7 +62,9 @@ async function setup() {
   const alerts: string[] = [];
   const launched: { preset: string; root: string; label: string; fromRef: string }[] = [];
   const transcripts = new Map<string, { prompts: { at: number; text: string }[]; entries: { role: string; at: number; text: string }[] }>();
+  const spaceOf: { now: string | null } = { now: null };
   const svc = new ReviewService(getDb(dbPath), chat, {
+    place: (root) => ({ project: root.split('/').at(-1)!, space: spaceOf.now }),
     sessions: async () => sessions,
     send: async (uid, text, id) => {
       if (failSend.on) throw new Error('the session went away');
@@ -87,7 +89,7 @@ async function setup() {
     fn(cur);
     putState(w.stateFile, cur);
   };
-  return { w, svc, db: getDb(dbPath), chat, sessions, sent, failSend, alerts, transcripts, launched, setState, heads: { h1, h2, h3, h4 } };
+  return { w, svc, spaceOf, db: getDb(dbPath), chat, sessions, sent, failSend, alerts, transcripts, launched, setState, heads: { h1, h2, h3, h4 } };
 }
 
 test('review: stack from a PR tree, fix loop through the owner, re-review, merge and next', async () => {
@@ -198,7 +200,10 @@ test('review: stack from a PR tree, fix loop through the owner, re-review, merge
     v = await read(t.svc, v.id, 1);
     const gates = v.layers.find((l) => l.pr === 1)!.gates;
     assert.ok(gates.every((g) => g.ok), JSON.stringify(gates));
-    assert.ok(t.svc.state().alerts.some((a) => a.kind === 'ready' && a.pr === 1));
+    const ready = () => t.svc.state().alerts.find((a) => a.kind === 'ready' && a.pr === 1)!;
+    assert.deepEqual([ready().project, ready().space], [t.w.local.split('/').at(-1), undefined], "its repository's project, in no Space");
+    t.spaceOf.now = 'Orbit';
+    assert.equal(ready().space, 'Orbit', 'attached to one since: said at once, with nothing read again');
     const r = await t.svc.merge(v.id, 1);
     assert.deepEqual(r.retargeted.sort(), [2, 4], 'the layers on #1 now target main');
     assert.deepEqual(r.restack, [], 'a merge commit keeps their patches');
