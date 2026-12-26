@@ -76,9 +76,9 @@ export type Permission = {
 /**
  * The command a hook told of a request that's on the screen now, for the guard alone (`guarded`): on no wire, and never
  * shown as what is asked. `shown`: all of it can be read there (`whole`), or not (`part`): lines left out by a sign ah
- * doesn't know, or it's another command.
+ * doesn't know, or it's another command. `another`: a subagent asks, and what was told may be of the main agent's own call.
  */
-export type Told = { command: string; shown: 'whole' | 'part' };
+export type Told = { command: string; shown: 'whole' | 'part' | 'another' };
 const told = new WeakMap<Ask, Told>();
 /** By the request as `readPermission` read it, so what was told of one before it never speaks for this one. */
 export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && told.get(ask)) || null;
@@ -114,8 +114,10 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
  */
 export function readPermission(tail: string[], hook: Ask | null): Permission {
   const read = readDialog(tail, hook);
-  // A subagent's request names it; the hook tells of the main agent's calls only.
-  if (hook?.kind === 'command' && hook.text.trim() && !read.from) told.set(read.ask, { command: hook.text.trim(), shown: drawsWhole(read.ask.text.split('\n'), hook.text.trim()) ? 'whole' : 'part' });
+  const said = hook?.kind === 'command' ? hook.text.trim() : '';
+  // A subagent's request names it, and the hook may tell of the main agent's call. Not where only a beginning was told: the name
+  // may stand in the rest of it.
+  if (said) told.set(read.ask, { command: said, shown: read.from && !said.endsWith('…') ? 'another' : !read.from && drawsWhole(read.ask.text.split('\n'), said) ? 'whole' : 'part' });
   return read;
 }
 
@@ -128,6 +130,8 @@ function readDialog(tail: string[], hook: Ask | null): Permission & { from?: str
   if (picker.cut) return { ask: { kind: 'tool', text: `${CUT_NOTE}\n${picker.context}`, cut: true, ...options }, command: null };
   const head = heading(lines);
   if (!head) return { ask: { kind: 'tool', text: picker.context, cut: false, ...options }, command: null };
+  // A command may hold such a line itself ("… from the general-purpose agent"): its own top isn't in sight then.
+  if (head.from && hook?.kind === 'command' && wordsOnly(hook.text).includes(wordsOnly(lines.slice(0, head.rows).map((l) => l.replace(REPORT, '')).join('')))) return { ask: { kind: 'tool', text: `${CUT_NOTE}\n${picker.context}`, cut: true, ...options }, command: null };
 
   const said = hook?.kind === 'command' && !hook.text.endsWith('…') ? hook.text.trim() : null;
   const asked = lines.findLastIndex((l) => QUESTION.test(l));
