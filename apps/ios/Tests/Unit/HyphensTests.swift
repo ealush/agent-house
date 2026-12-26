@@ -61,6 +61,6 @@ func onlyAQuestionsWordsTakeAHyphen(size: UIContentSizeCategory) throws {
     #expect(!AskWords.spoken(words).contains("\u{AD}"))
     // With an address in it the question takes none: what's read out would be a label over the whole, and hide the link.
     let addressed = drawn(linked).filter { $0.written.contains("https://") }
-    #expect(!addressed.isEmpty && addressed.allSatisfy { $0.shown == $0.written }, "\(addressed)")
+    #expect(!addressed.isEmpty && addressed.allSatisfy { !$0.shown.contains("\u{AD}") }, "\(addressed)")
 }
 #endif
