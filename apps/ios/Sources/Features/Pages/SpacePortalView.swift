@@ -888,6 +888,8 @@ struct SpaceTasksContent: View {
                         .accessibilityIdentifier("space-task-add")
                 }
                 .ahRow()
+                // One entry with its choices: the list's rule between them began at the first label, a stub under Add.
+                .listRowSeparator(.hidden, edges: .bottom)
                 HStack(spacing: 12) {
                     choice("Priority", Self.priorities[newPriority]) {
                         Picker("Priority", selection: $newPriority) {
