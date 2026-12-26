@@ -200,6 +200,10 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
   **Context** inspector showing the live bundle injected into harnesses. One Chief of Staff
   per Space is the default, not a restriction—multiple Chiefs per Space or fleet-wide Chiefs
   work too.
+  - **A task's last check** (`lastVerify`): a session runs it (`ah verify … --task`) and tells
+    ah how it went, so it's shown as *reported*, with when. A task said to be done whose last
+    check failed isn't settled: its state reads *Says done, check failed*, it isn't struck out,
+    it counts as open and it stands on top. Its stored status stays `done`.
   - **A Space's Chief owns its sessions** (`features.spaceChief`): every agent session in
     the Space, running or ended, that isn't a Chief and that no live session supervises is
     its Chief's worker, with nothing to adopt. The host writes it as the session's
