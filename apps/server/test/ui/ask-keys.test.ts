@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type Page, type Route } from 'playwright-core';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -18,7 +18,7 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
-// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny.
+// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny; with $4, it asks once.
 const AGENT = `#!/bin/bash
 log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ -n "$3" ] && rows='\\n'
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
@@ -26,6 +26,7 @@ while true; do
   printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
   IFS= read -rsn1 key
   printf '%s:%s\\n' $n "$key" >> "$log"
+  [ -n "$4" ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; exec sleep 600; }
   n=$((n+1))
 done
 `;
@@ -68,10 +69,10 @@ after(async () => {
 });
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, once = false } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' ${plain ? 'plain' : ''}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' '${plain ? 'plain' : ''}' '${once ? 'once' : ''}'`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await page.addInitScript((v) => {
     localStorage.setItem('ah.view', v);
@@ -312,6 +313,69 @@ test('an answer names the request it was drawn for; refused while that one is st
   await page.unroute('**/choose');
   await yes.click();
   await until(async () => answers().length > 0, 10_000, 'and it can be answered still');
+  await page.context().close();
+});
+
+for (const [how, unheard] of [
+  ['turns the question away', (route) => route.abort()],
+  ['takes the question and never answers', () => {}],
+] as Array<[string, (route: Route) => unknown]>) {
+  test(`a yes refused, and the host ${how} when asked what is so: one line, and it isn't asked again and again`, { skip, timeout: 60_000 }, async () => {
+    const { page, answers } = await asking(`zz-${how.split(' ')[0]}`);
+    const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    let looks = 0;
+    await page.route('**/api/state', (route) => {
+      looks++;
+      return unheard(route);
+    });
+    await page.route('**/choose', (route) => route.fulfill({ status: 409, json: { error: 'it is asking something else now', code: 'prompt_changed' } }));
+    await yes.click();
+    const line = page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' });
+    await line.waitFor({ timeout: 8000 });
+    assert.equal(await page.locator('.toast').count(), 1, 'one line');
+    await line.waitFor({ state: 'detached', timeout: 10_000 });
+    await page.waitForTimeout(3000);
+    assert.equal(await page.locator('.toast').count(), 0, 'and not again');
+    assert.equal(looks, 2, 'asked twice, and no more');
+    assert.deepEqual(answers(), []);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.context().close();
+  });
+}
+
+test("a yes to a request that ended in the terminal: its card goes; while the host's list still has it, one line says it's over", { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-ended', { once: true });
+  const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+  await yes.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  const old = (await http(ah, 'GET', '/api/state')).json();
+  const { uid, id } = old.windows.find((w: any) => w.name === 'zz-ended');
+  ah.tmux('send-keys', '-t', id, '2');
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid).status !== 'waiting', 10_000, 'the request over');
+  // The host's list a look behind, as it was while the request stood.
+  await page.route('**/api/state', (route) => route.fulfill({ json: old }));
+  const pressed = async () => {
+    const answer = page.waitForResponse((r) => r.url().endsWith('/choose'));
+    await yes.click();
+    const said = await answer;
+    assert.deepEqual([said.status(), (await said.json()).code], [409, 'not_waiting']);
+  };
+  await pressed();
+  const line = page.locator('.toast', { hasText: 'It’s no longer waiting on that.' });
+  await line.waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('.toast').count(), 1, 'one line');
+  await line.waitFor({ state: 'detached', timeout: 10_000 });
+  // The list as it is now: the card goes, and nothing more is said.
+  await page.unroute('**/api/state');
+  await pressed();
+  await on(page, 1).waitFor({ state: 'detached', timeout: 4000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('.toast').count(), 0);
+  assert.deepEqual(answers(), ['1:2'], 'only the answer given in the terminal');
   await page.context().close();
 });
 

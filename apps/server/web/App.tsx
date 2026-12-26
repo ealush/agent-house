@@ -1242,12 +1242,12 @@ export function App({ onLock }: { onLock: () => void }) {
   /**
    * The host refused an answer because its request has gone, so what this page shows is old: it asks
    * at once, and what's there now takes the old card's place. Still there a moment later (the host's
-   * list is its last look), or no answer to that either: said in a line, in the app's words.
+   * list is its last look), or no answer to that either (2 s, twice): said in a line, in the app's words.
    */
   const movedOn = async (w: Win, code: string) => {
     for (const wait of [0, 1000]) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
-      const s = await refresh(w.host);
+      const s = await Promise.race([refresh(w.host), new Promise<null>((r) => setTimeout(r, 2000, null))]);
       const now = s?.windows.find((x) => x.uid === w.uid);
       if (s && !(now?.status === 'waiting' && now.askId === w.askId && now.ask?.text === w.ask?.text)) return;
     }

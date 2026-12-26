@@ -109,7 +109,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   another device first, it goes with one quiet line, never as a failure. In the web client an answer refused
   because its request has gone makes the page ask the host for the state at once, however live its
   stream looks: what's there now takes the old card's place without a word, and a card still there a
-  second later says in one line that the answer wasn't sent. A card: agent mark, title (the
+  second later, or a host that doesn't answer, is one line saying the answer wasn't sent or the request is over. A card: agent mark, title (the
   link to the session), its place and agent quietly beside the time; the ask's summary
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from
