@@ -138,5 +138,17 @@ test('desktop: that part still missing right after such a reload: the page says 
   assert.match(await said.innerText(), /part of this page is missing/);
   assert.equal(await page.getByText(/Couldn.t read the conversation|can.t be reached/).count(), 0);
   assert.equal(loads, 1, 'not loaded again and again');
+
+  // Its Reload asks first where words would be lost with the page, as the one for a new build does.
+  await page.locator('.side-foot .new-btn').click();
+  const words = page.locator('#ns-prompt');
+  await words.fill('Give every host its own key');
+  await said.getByRole('button', { name: 'Reload' }).click();
+  const asks = page.locator('dialog[open]', { hasText: 'Reload anyway?' });
+  await asks.waitFor({ timeout: 8000 });
+  await asks.getByRole('button', { name: 'Keep writing' }).click();
+  await asks.waitFor({ state: 'detached' });
+  assert.equal(await words.inputValue(), 'Give every host its own key');
+  assert.equal(loads, 1, 'no reload over them');
   await ctx.close();
 });
