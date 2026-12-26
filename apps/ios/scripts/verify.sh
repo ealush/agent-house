@@ -41,11 +41,13 @@ xcodebuild build \
   -skipPackagePluginValidation \
   -quiet \
   CODE_SIGNING_ALLOWED=NO
+# Signed ad hoc, which needs no team or certificate: unsigned, the app has no entitlements and the
+# simulator's Keychain refuses every save (-34018), so what's tested there couldn't be.
 xcodebuild test \
   -project AgentHubNative.xcodeproj \
   -scheme AgentHubNative \
   -destination "$destination" \
   -derivedDataPath DerivedData \
   -skipPackagePluginValidation \
-  CODE_SIGNING_ALLOWED=NO
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
 
