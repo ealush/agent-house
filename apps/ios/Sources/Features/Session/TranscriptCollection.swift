@@ -1863,15 +1863,15 @@ private struct JumpHighlight: ViewModifier {
         if active {
             if reduceMotion {
                 content
-                    .background { there { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accent.opacity(light ? 0.14 : 0.2)) } }
-                    .overlay { there { bar(0.85) } }
+                    .background { JumpMark(color: theme.accent.opacity(light ? 0.14 : 0.2), place: place) }
+                    .overlay { JumpMark(color: theme.accent.opacity(0.85), bar: true, place: place) }
             } else {
                 let peak = light ? 0.16 : 0.24
                 content
                     .keyframeAnimator(initialValue: 0.0, trigger: pulseTrigger) { view, phase in
                         view
-                            .background { there { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accent.opacity(phase)) } }
-                            .overlay { there { bar(min(0.95, phase * 5.0)) } }
+                            .background { JumpMark(color: theme.accent.opacity(phase), place: place) }
+                            .overlay { JumpMark(color: theme.accent.opacity(min(0.95, phase * 5.0)), bar: true, place: place) }
                     } keyframes: { _ in
                         LinearKeyframe(peak, duration: 0.18, timingCurve: .easeOut)
                         LinearKeyframe(peak * 0.35, duration: 0.24, timingCurve: .easeInOut)
@@ -1888,25 +1888,35 @@ private struct JumpHighlight: ViewModifier {
             content
         }
     }
+}
 
-    private func bar(_ opacity: Double) -> some View {
-        Capsule().fill(theme.accent.opacity(opacity)).frame(width: 3).padding(.vertical, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
+/// The jump's wash or its bar, over all of the message or the part meant (`place`, in the row), a little taller
+/// than it. It takes no touch.
+private struct JumpMark: View {
+    let color: Color
+    var bar = false
+    let place: CGRect?
 
-    /// Over all of the message, or the part meant, a little wider than it. It takes no touch.
-    @ViewBuilder private func there(@ViewBuilder _ wash: () -> some View) -> some View {
-        let drawn = wash()
+    var body: some View {
         if let place {
             GeometryReader { room in
-                let own = room.frame(in: .named(Self.row))
-                drawn
+                let own = room.frame(in: .named(JumpHighlight.row))
+                mark
                     .frame(width: own.width, height: place.height + 8)
                     .offset(y: place.minY - 4 - own.minY)
             }
             .allowsHitTesting(false)
         } else {
-            drawn.allowsHitTesting(false)
+            mark.allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if bar {
+            Capsule().fill(color).frame(width: 3).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color)
         }
     }
 }
