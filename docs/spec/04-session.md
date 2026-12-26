@@ -270,6 +270,12 @@ place, or appears as you type, isn't answered by it. A message in the box that w
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.
 
+**A mouse never brings the keyboard to an answer it didn't give** (web, `pressAnswers.ts`): a press that slid
+off, by another button or on the card's words leaves it where you were writing. After a click that answered, Space,
+Enter and digits give nothing on the card until an arrow or Tab goes to a choice, also for what's asked next.
+A waiting session opened by a pointer, a link or a notification has the keyboard in its message box; one opened by a
+key, or reached by **Reply**, has it on the question. The Terminal view has no message box: there it's the terminal's.
+
 **A tap answers only what has stood there** (`standing.ts`): what a session asks takes no press of a finger
 or a mouse for its first 400 ms, in the conversation and under the terminal as in the Inbox, so the second
 of two quick taps isn't a yes to the next command, nor to "Submit answers". The next part of the same

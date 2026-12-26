@@ -381,6 +381,29 @@ test('a push while you write a verdict for GitHub: it is refused, not given to t
   await ctx.close();
 });
 
+test('a press slid off a verdict gives none: the words you go on typing are the message’s', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);
+  await page.getByRole('button', { name: 'Review on GitHub', exact: true }).click();
+  const dialog = page.locator('dialog').filter({ hasText: 'Straight to its author' });
+  await dialog.getByRole('radio', { name: /^Approve/ }).check();
+  const words = dialog.getByRole('textbox', { name: 'What to say on GitHub' });
+  await words.click();
+  await page.keyboard.type('Good');
+  const r = (await dialog.getByRole('button', { name: /^Approve/ }).boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width / 2, r.y - 120, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(700);
+  await page.keyboard.type(' to go');
+  await page.waitForTimeout(700);
+  assert.equal((JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
+  assert.equal(await words.inputValue(), 'Good to go');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: the same card merges what is left of the stack, in a sheet', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open(devices['iPhone 15 Pro'], 'dark');
   await card.getByRole('button', { name: /: more$/ }).tap();

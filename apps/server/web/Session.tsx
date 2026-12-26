@@ -1,5 +1,7 @@
 import { workingSince } from './activity.ts';
 import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
+import { broughtByKey } from './pointer.ts';
+import { pressingWords } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
@@ -455,6 +457,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
    */
   function claimKeyboard(ms = 1500): () => void {
     const until = performance.now() + ms;
+    const toAsk = broughtByKey();
     let raf = 0;
     // Once you act (a key, a click, a tap) and focus goes somewhere outside the session, it's
     // yours: the claim stands down, so a menu opened by a chord or the next row in the sidebar
@@ -476,6 +479,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     // Watched until the deadline, not just until it lands: a surface still loading can
     // replace the element that took focus (the composer remounts once the feed is in).
     const claim = () => {
+      // Not from under a press, which gives it back itself.
+      if (pressingWords() && performance.now() < until) return void (raf = requestAnimationFrame(claim));
       // A screen over the session (New session) owns the keyboard: stop, or keys
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
@@ -487,8 +492,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         if (acted && a && a !== document.body && a.isConnected) return release();
         const elsewhere = a && a !== document.body && a.isConnected && (a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
         if (elsewhere) return release();
-        focusSurface();
-      } else if (!acted && live.current.view === 'gui' && live.current.status === 'waiting' && !a!.closest('.ask-panel')) {
+        focusSurface(toAsk);
+      } else if (toAsk && !acted && live.current.view === 'gui' && live.current.status === 'waiting' && !a!.closest('.ask-panel')) {
         // Landed in the composer while the question was still on its way (the feed loads
         // after it): the question takes the keyboard once it's there, as Reply would.
         surface.current?.focusAsk?.();
@@ -500,14 +505,15 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     return release;
   }
 
-  /** The session's input, now: true when the keyboard is in it. */
-  function focusSurface(): boolean {
+  /** The session's input, now: true when the keyboard is in it. A waiting session's question only by a key (`toAsk`):
+   *  who came with a pointer may be about to write, and a digit there would answer. */
+  function focusSurface(toAsk = broughtByKey()): boolean {
     // In the GUI the composer is on the page before the (lazy) feed surface has loaded:
-    // focus it directly, so keys typed right after the switch aren't lost. A waiting
-    // session's answer controls come first, as Reply does.
+    // focus it directly, so keys typed right after the switch aren't lost. By a key, a
+    // waiting session's answer controls come first, as Reply does.
     if (live.current.view === 'gui') {
       // Given to the question, it stays there: the surface's own focus is the composer.
-      if (!(live.current.status === 'waiting' && surface.current?.focusAsk?.())) composer.current?.focus();
+      if (!(toAsk && live.current.status === 'waiting' && surface.current?.focusAsk?.())) composer.current?.focus();
     } else surface.current?.focus();
     const a = document.activeElement;
     return !!a && !!body.current?.contains(a);
@@ -520,7 +526,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const el = body.current;
     if (!el || touch) return;
     const take = (e: Event) => {
-      if (focusSurface()) e.preventDefault();
+      if (focusSurface(true)) e.preventDefault();
     };
     el.addEventListener('ah:take-keyboard', take);
     return () => el.removeEventListener('ah:take-keyboard', take);

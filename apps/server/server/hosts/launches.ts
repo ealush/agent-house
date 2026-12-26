@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
+import { stoppingNow } from '../stopping.ts';
 
 export type LaunchState = 'pending' | 'started' | 'failed' | 'unknown';
 export type LaunchRow = { requestId: string; uid: string; hostId: string; state: LaunchState; fingerprint: string; status: number | null; result: Record<string, unknown> };
@@ -35,6 +36,17 @@ export class Launches {
 
   constructor(db: PrismaClient) {
     this.db = db;
+  }
+
+  private stopping = false;
+  /** ah is stopping: nothing new is started. One known already still answers what became of it. */
+  stop(): void {
+    this.stopping = true;
+  }
+
+  /** Launches under way, from the first step to the answer written down. */
+  underway(): Iterable<Promise<unknown>> {
+    return this.running.values();
   }
 
   async prune(): Promise<void> {
@@ -81,6 +93,7 @@ export class Launches {
       if (known.fingerprint !== o.fingerprint) throw new DomainError(409, 'that requestId was used for a different session', 'request_reused');
       return known.state === 'started' || known.state === 'failed' ? answerOf(known) : await settle(known);
     }
+    if (this.stopping) throw stoppingNow();
     await this.db.launch.create({ data: { requestId: o.requestId, uid: o.uid, hostId: o.hostId, state: 'pending', fingerprint: o.fingerprint, createdAt: now(), updatedAt: now() } });
     let result: Record<string, unknown>;
     try {
