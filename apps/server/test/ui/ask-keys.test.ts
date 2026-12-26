@@ -485,6 +485,18 @@ for (const [how, mode, questions] of [
         await page.keyboard.press('Escape');
         await menu.waitFor({ state: 'detached' });
         await until(() => more.evaluate((e) => e === document.activeElement), 5000, 'the keyboard back on the button');
+        // The same with a keyboard at a phone's width, where the menu is a sheet.
+        await page.setViewportSize({ width: 393, height: 852 });
+        await more.click();
+        const sheet = page.locator('.action-sheet');
+        await sheet.getByRole('menuitem', { name: 'Answer in terminal' }).waitFor();
+        await page.keyboard.press('1');
+        assert.equal(await panel.locator('.ask-row.on').count(), 0);
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'detached', timeout: 5000 });
+        await until(() => more.evaluate((e) => e === document.activeElement), 5000, 'the keyboard back on the button, from the sheet');
+        await panel.locator('.ask-row').first().waitFor();
+        await page.setViewportSize({ width: 1440, height: 900 });
         await more.click();
         const declined = page.waitForResponse((r) => r.url().endsWith('/questions'));
         await menu.getByRole('menuitem', { name: 'Chat about this' }).click();

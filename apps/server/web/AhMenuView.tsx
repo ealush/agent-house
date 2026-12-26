@@ -158,17 +158,19 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     }, 60);
   };
   // A sheet isn't React Aria's popover: Escape (a hardware keyboard) closes it here, and focus
-  // goes back to the button, as the popover's does.
+  // goes back to the button, as the popover's does. Heard on its way down: the page around the
+  // button may keep an open menu's keys to itself (a question's), and it's nobody else's Escape.
   useEffect(() => {
     if (!sheet) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
+      e.stopPropagation();
       if (level.sub) level.back();
       else close();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [sheet, level.sub?.id]);
   // Back from a second level: on the line it was opened from.
   // React Aria draws a menu's lines a pass after the menu itself, so it may take a frame.
