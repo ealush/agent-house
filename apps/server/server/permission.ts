@@ -99,6 +99,8 @@ export const stillTold = (was: Ask, now: Ask): Ask => {
 
 /** The rule Claude Code draws over a request: at the screen's edge and as wide as the window. A command's own rows are always set in. */
 const overRequest = (row: string, width: number) => row.length === width && /^[─━]+$|^╭[─━]+╮$/.test(row);
+/** And the two of dashes round its command. What the agent says of it is set in, dashes too. */
+const roundCommand = (row: string, width: number) => row.length === width && RULE.test(row) && !row.startsWith(' ');
 const bare = (text: string) => text.replace(/[ \t\n]+/g, '');
 /** A command's heading, of whatever tool ("Bash command"). */
 const RUNS = /\bcommand\b/i;
@@ -110,33 +112,43 @@ const MOST = 4;
 
 /**
  * The command drawn between Claude Code's own rule over a request and its question, without spaces and line breaks, and whether a
- * subagent asks. From one to the other nothing may be missing. `count`: how many it says wait ("2 of 3", at the heading's edge); 0
+ * subagent asks. From one to the other nothing may be missing. `signed`: it has words that may stand for lines left out. `count`: how many it says wait ("2 of 3", at the heading's edge); 0
  * where it says nothing of it though there's no room for that, 1 where there is.
  */
-function drawnCommand(rows: string[], width: number): { text: string; sub: boolean; count: number } | null {
+function drawnCommand(rows: string[], width: number): { text: string; sub: boolean; signed: boolean; count: number } | null {
   const question = rows.findLastIndex((l) => QUESTION.test(l));
   const top = rows.findLastIndex((l, i) => i < question && overRequest(l, width));
   const head = top < 0 ? null : heading(rows.slice(top + 1));
   if (!head) return null;
   const body = rows.slice(top + 1 + head.rows, question);
-  let drawn = body.slice(body.findIndex((l) => RULE.test(l)) + 1, Math.max(0, body.findLastIndex((l) => RULE.test(l))));
+  let drawn = body.slice(body.findIndex((l) => roundCommand(l, width)) + 1, Math.max(0, body.findLastIndex((l) => roundCommand(l, width))));
   // A bar down its side, where it runs over several rows.
   if (drawn.every((l) => /^\s*│/.test(l))) drawn = drawn.map((l) => l.replace(/^\s*│/, ''));
   const first = rows[top + 1]!.trimEnd();
   const says = WHICH.exec(first)?.[1];
-  return { text: bare(drawn.join('\n')), sub: !!head.from, count: says ? Number(says) : head.rows > 1 || first.length + '  1 of 2'.length > width ? 0 : 1 };
+  return { text: bare(drawn.join('\n')), sub: !!head.from, signed: leftOut(drawn.join('\n')), count: says ? Number(says) : head.rows > 1 || first.length + '  1 of 2'.length > width ? 0 : 1 };
 }
+
+/**
+ * Whether what's drawn may be a command that has only begun (told with a capital). Lines left out make one shorter, so not one that is no longer than what's
+ * drawn, unless a sign for them stands there: that has letters too. Nor one of the main agent's where the heading names a subagent; one that names nobody
+ * may be anyone's. Length 0: it isn't known.
+ */
+const mayBe = (t: string, drawn: { text: string; sub: boolean; signed: boolean }) => {
+  const [whose, length, , at] = t.split(':');
+  if (!/^[MS]/.test(whose!) || Date.now() / 1000 - Number(at) >= LONGEST) return false;
+  return drawn.signed || length === '0' || (Number(length) > drawn.text.length && !(drawn.sub && whose === 'Main'));
+};
 
 /** Of the command that's drawn: which of those told it is (`entry`), and whether that was told alone, so all of it stands there (`alone`). */
 function toldHere(rows: string[], width: number, said: string): { told: string[]; text: string; entry?: string; alone: boolean } {
   const all = said.split(' ').filter((t) => CALL.test(t));
   const told = all.filter((t) => /^[ms]/.test(t)).slice(0, MOST);
-  const began = all.some((t) => /^[MS]/.test(t) && Date.now() / 1000 - Number(t.split(':')[3]) < LONGEST);
   const drawn = told.length ? drawnCommand(rows, width) : null;
   if (!drawn?.text) return { told, text: '', alone: false };
   const is = `:${drawn.text.length}:${createHash('sha256').update(drawn.text).digest('hex')}:`;
   const entry = told.slice(0, drawn.count || MOST).find((t) => t.startsWith(drawn.sub ? 'sub' : 'main') && t.includes(is));
-  return { told, text: drawn.text, entry, alone: !!entry && told.length === 1 && !began && drawn.count < 2 };
+  return { told, text: drawn.text, entry, alone: !!entry && told.length === 1 && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
 }
 
 /** Whether all of the command that's asked about stands on the screen, as its hook told it: then no words of its own stand for lines left out. */
@@ -146,7 +158,7 @@ export const drawnWhole = (rows: string[], width: number, said: string): boolean
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
  * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,
  * the last one first: whose each is, how long its command is without spaces, that command's digest, and when. With a capital, a command that has
- * begun and may ask yet: Claude Code draws before its hook has told, so while there is one, what's drawn may be that. What's judged is `ask`'s text, so the command has to stand in it.
+ * begun and may ask yet: Claude Code draws before its hook has told, so what's drawn may be that (`mayBe`). What's judged is `ask`'s text, so the command has to stand in it.
  *
  * Several may wait at once. They're drawn one after another, not always as they were told, so then the last one told may not be the
  * one that's drawn: nobody but the owner may say yes, and for the owner any that waits counts, where no sign for lines left out stands there.
