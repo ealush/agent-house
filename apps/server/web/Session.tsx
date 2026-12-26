@@ -1,7 +1,7 @@
 import { workingSince } from './activity.ts';
 import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
 import { broughtByKey } from './pointer.ts';
-import { pressingWords } from './pressAnswers.ts';
+import { pressingWords, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry, loadRetry } from './hostReach.ts';
@@ -437,6 +437,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   /** Reply: a waiting session's answer controls first, else the input. */
   const reply = () => {
     setTab('main');
+    wakes();
     if (w.status === 'waiting' && surface.current?.focusAsk?.()) return;
     focusInput();
   };
