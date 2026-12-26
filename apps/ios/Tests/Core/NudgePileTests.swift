@@ -111,24 +111,47 @@ private let start = Date(timeIntervalSince1970: 1_000_000)
 
 @MainActor
 @Test func theTimeStandsStillWhileItsHeld() async {
-    let countdown = Countdown(), whole = Duration.milliseconds(600)
+    let clock = HeldClock(), countdown = Countdown(clock: clock), whole = Duration.seconds(6)
+    func run(said: Int) async -> Task<Bool, Never> {
+        let task = Task { await countdown.run(for: whole, said: said, held: false) }
+        await clock.someoneWaits()
+        return task
+    }
     // Part of its time gone, then held for longer than all of it.
-    let first = Task { await countdown.run(for: whole, said: 1, held: false) }
-    while countdown.left == .zero { await Task.yield() }
-    try? await Task.sleep(for: .milliseconds(200))
+    let first = await run(said: 1)
+    clock.advance(by: .seconds(2))
     first.cancel()
     #expect(await first.value == false)
-    let left = countdown.left
-    #expect(left < whole)
+    #expect(countdown.left == .seconds(4))
     #expect(await countdown.run(for: whole, said: 1, held: true) == false, "held, its time is never up")
-    try? await Task.sleep(for: .milliseconds(700))
+    clock.advance(by: .seconds(60))
     #expect(await countdown.run(for: whole, said: 1, held: true) == false)
-    #expect(countdown.left == left, "it stood still")
-    #expect(await countdown.run(for: whole, said: 1, held: false), "and goes on to its end")
+    #expect(countdown.left == .seconds(4), "it stood still")
+    let onwards = await run(said: 1)
+    clock.advance(by: .milliseconds(3999))
+    #expect(clock.waiting == 1, "not before its end")
+    clock.advance(by: .milliseconds(1))
+    #expect(await onwards.value, "and goes on to its end")
     // Another one: the whole time again.
-    let anew = ContinuousClock.now
-    #expect(await countdown.run(for: .milliseconds(200), said: 2, held: false))
-    #expect(anew.duration(to: .now) >= .milliseconds(200))
+    let anew = await run(said: 2)
+    clock.advance(by: .milliseconds(5999))
+    #expect(clock.waiting == 1)
+    clock.advance(by: .milliseconds(1))
+    #expect(await anew.value)
+}
+
+/// A busy device wakes it late: all its time is gone as a finger takes hold. It stays under the finger, and goes as that lets go.
+@MainActor
+@Test func aTimeThatRanOutUnnoticedIsUpAsTheFingerLetsGo() async {
+    let clock = HeldClock(), countdown = Countdown(clock: clock), whole = Duration.seconds(6)
+    let late = Task { await countdown.run(for: whole, said: 1, held: false) }
+    await clock.someoneWaits()
+    clock.advance(by: .seconds(9), waking: false)
+    late.cancel()
+    #expect(await late.value == false)
+    #expect(countdown.left == .zero, "never less than none")
+    #expect(await countdown.run(for: whole, said: 1, held: true) == false)
+    #expect(await countdown.run(for: whole, said: 1, held: false))
 }
 
 /// A window with nothing in it yet.
@@ -183,4 +206,64 @@ private func ask(_ keys: [String], in scene: SceneModel) throws {
     scene.openNudgesInbox()
     #expect(scene.route == .inbox)
     #expect(scene.nudges.isEmpty && !scene.pile.isFanned && scene.toasts.isEmpty)
+}
+
+@MainActor
+private func team(_ words: [(key: String, status: String, by: [String: Any]?)], host: String = "studio") throws -> [SessionRow] {
+    try words.map { item in
+        var object: [String: Any] = ["id": "%\(item.key)", "uid": item.key, "name": item.key, "title": item.key, "statusSource": "hook", "project": "orbit", "projectPath": "/p/orbit", "status": item.status, "command": "node", "agent": "claude"]
+        object["supervision"] = item.by
+        return SessionRow(key: item.key, host: host, isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)))
+    }
+}
+
+/// A worker that finishes is its supervisor's to hear: no notice and not counted. Everyone else's
+/// is told, and so is a worker's that needs you, or whose supervisor is gone or has it unmuted.
+@MainActor
+@Test func aWorkersFinishIsItsSupervisorsToHear() throws {
+    let start = Date()
+    let muted: [String: Any] = ["role": "worker", "managedBy": "chief", "muteAlerts": true]
+    func told(_ sessions: [(key: String, status: String, by: [String: Any]?)], away: Bool = false) throws -> [String] {
+        let scene = try emptyScene()
+        if away { scene.leftFront(at: start) }
+        scene.notice(try team(sessions.map { ($0.key, "busy", $0.by) }), at: start)
+        let ended = try team(sessions)
+        scene.notice(ended, at: start.addingTimeInterval(1))
+        scene.notice(ended, at: start.addingTimeInterval(31))
+        if away { scene.backInFront(since: start, told: []) }
+        #expect(scene.pile.needing + scene.pile.finished == scene.nudges.count)
+        return scene.nudges.map(\.key).sorted()
+    }
+    let chief = (key: "chief", status: "attention", by: ["role": "chief"] as [String: Any]?)
+    for away in [false, true] {
+        #expect(try told([("worker", "attention", muted), chief, ("alone", "attention", nil)], away: away) == ["alone", "chief"])
+        #expect(try told([("worker", "waiting", muted), chief], away: away) == ["chief", "worker"], "that it needs you is told")
+        #expect(try told([("worker", "attention", muted)], away: away) == ["worker"], "its supervisor is gone")
+    }
+    var unmuted = muted
+    unmuted["muteAlerts"] = false
+    #expect(try told([("worker", "attention", unmuted), chief]) == ["chief", "worker"], "unmuted, as the host's push tells it too")
+    #expect(try told([("worker", "attention", ["muteAlerts": true]), chief]) == ["chief", "worker"], "it has no supervisor")
+    let elsewhere = try team([chief], host: "atlas")
+    #expect(!(try team([("worker", "attention", muted)])[0].finishIsSupervisors(among: elsewhere)), "another computer's session isn't its supervisor")
+}
+
+/// Nor does the app alert for it in the background, where it gets no push from the host.
+@Test @MainActor func aWorkersFinishIsNoAlertOfTheAppsOwn() throws {
+    let start = Date()
+    let muted: [String: Any] = ["role": "worker", "managedBy": "chief", "muteAlerts": true]
+    func alerts(_ sessions: [(key: String, status: String, by: [String: Any]?)]) throws -> [String] {
+        var watcher = AlertWatcher()
+        _ = watcher.observe(origin: "h", rows: try team(sessions.map { ($0.key, "busy", $0.by) }), now: start)
+        let ended = try team(sessions)
+        let first = watcher.observe(origin: "h", rows: ended, now: start.addingTimeInterval(1))
+        return (first + watcher.observe(origin: "h", rows: ended, now: start.addingTimeInterval(31))).map(\.title).sorted()
+    }
+    let chief = (key: "chief", status: "attention", by: ["role": "chief"] as [String: Any]?)
+    #expect(try alerts([("worker", "attention", muted), chief, ("alone", "attention", nil)]) == ["alone finished", "chief finished"])
+    #expect(try alerts([("worker", "waiting", muted), chief]) == ["chief finished", "worker needs you"])
+    #expect(try alerts([("worker", "attention", muted)]) == ["worker finished"], "its supervisor is gone")
+    var unmuted = muted
+    unmuted["muteAlerts"] = false
+    #expect(try alerts([("worker", "attention", unmuted), chief]) == ["chief finished", "worker finished"])
 }

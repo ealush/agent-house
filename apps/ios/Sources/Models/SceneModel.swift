@@ -501,6 +501,7 @@ final class SceneModel {
     /// answered elsewhere. A list read from the cache at launch isn't a look: what changed
     /// since it was sealed is the Inbox's to show, not a nudge's. While the window is away a
     /// nudge is held, never shown beside the notification that told the same thing.
+    /// A worker's finish is its supervisor's to hear, and none of these.
     func notice(_ rows: [SessionRow], live: Bool = true, at time: Date = Date()) {
         finishCheck?.cancel()
         guard live else {
@@ -521,7 +522,7 @@ final class SceneModel {
             now[row.key] = row.word
             guard let before = seenWords[row.key], !shows(row.key) else { continue }
             let kind: Nudge.Kind? = row.word == .needsYou && before != .needsYou ? .needsYou : (row.word == .done && finished.contains(row.key) ? .finished : nil)
-            guard let kind else { continue }
+            guard let kind, kind == .needsYou || !row.finishIsSupervisors(among: rows) else { continue }
             held.removeAll { $0.key == row.key }
             if kind == .needsYou, awaySince == nil, readsRequest(of: row) {
                 pile.remove(at: Date()) { $0.key == row.key }
