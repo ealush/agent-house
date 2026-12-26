@@ -51,8 +51,20 @@ export function pressed(key: string, at: number, repeating = false, /** Held wit
   repeat = repeating;
 }
 
+/** Message boxes the page itself put the keyboard in, and when. */
+const brought = new WeakMap<Element, number>();
+let written = -Infinity;
+export const bring = (box: Element, at = performance.now()): void => void brought.set(box, at);
+/** Whether the Enter pressed now goes on with what brought you to this box: pressed twice in the palette, it isn't
+ *  the message begun here being sent. Not once you've written or clicked, or paused. */
+export const cameWith = (box: Element): boolean => {
+  const at = brought.get(box) ?? -Infinity;
+  return began < at && written < at;
+};
+
 /** What's written changed, by whatever means: words composed, pasted, cut, dictated, corrected. */
 export function edited(at: number): void {
+  written = at;
   if (at - last > PAUSE_MS || began === Infinity) began = at;
   last = at;
   by = 'key';
