@@ -216,6 +216,24 @@ func aRequestAnsweredElsewhereGoesWithOneQuietLine(_ code: String) async throws 
     #expect(!waits(hub))
 }
 
+/// What the finger is told of an answer: that it worked only when the host took it, and nothing for
+/// a press whose answer is on its way already.
+@MainActor
+@Test func onlyAnAnswerTheHostTookHasWorked() async throws {
+    for (status, code, worked) in [(200, "", true), (409, "prompt_changed", false), (409, "not_waiting", false), (500, "", false)] {
+        let host = StaleHost()
+        let (hub, session) = try await watching(host)
+        defer { hub.stop() }
+        if status != 200 { host.refuses(status, code) }
+        host.holds(true)
+        let first = Task { await hub.answer("s", "approve", prompt: "a1") { try await session.api.answer("s", approve: true, prompt: "a1") } }
+        try await soon("on its way") { host.answers == 1 }
+        #expect(await hub.answer("s", "approve", prompt: "a1") {}.worked == nil)
+        host.holds(false)
+        #expect(await first.value.worked == worked, "\(status) \(code)")
+    }
+}
+
 @MainActor
 @Test func anAnswerThatDidntGoThroughLeavesTheRequestToBeAnsweredAgain() async throws {
     let host = StaleHost()

@@ -615,7 +615,7 @@ private struct FileTextSheet: View {
                     // Says it worked: a check for a moment, and a tap under the finger.
                     Button {
                         UIPasteboard.general.string = file.text
-                        Haptics.success()
+                        Haptics.tap()
                         copied.say()
                     } label: {
                         Image(systemName: copied.isShown ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))

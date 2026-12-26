@@ -135,6 +135,8 @@ struct AskTarget {
     private func give(_ what: String, _ choice: String, last: Bool = true, _ send: () async throws -> Void) async -> Bool {
         gate?.answered()
         let outcome = await hub.answer(row.key, choice, prompt: row.dto.askId, last: last, send: send)
+        // Felt here and nowhere else, so an answer is felt once: the press was only a press.
+        if let worked = outcome.worked { worked ? Haptics.success() : Haptics.failure() }
         if let said = outcome.said(what) { notify(said.text, said.failed) }
         return outcome == .taken
     }
@@ -156,6 +158,7 @@ struct AskTarget {
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", true)
         }
+        Haptics.failure()
         return false
     }
 
@@ -742,10 +745,10 @@ struct ApproveDenyView: View {
 
     private func answer(_ approve: Bool) { Self.answer(approve, cursor: cursor, target: target) }
 
-    private static func answer(_ approve: Bool, cursor: RowCursor, target: AskTarget) {
+    static func answer(_ approve: Bool, cursor: RowCursor, target: AskTarget) {
         guard cursor.sent == nil else { return }
-        // Denying is an answer, not a failure: a firm tap, not the warning's double buzz.
-        if approve { Haptics.success() } else { Haptics.threshold() }
+        // Felt as pressed. Whether it worked is felt when the host has replied (`AskTarget.give`).
+        if approve { Haptics.tap() } else { Haptics.threshold() }
         cursor.sent = approve ? "approve" : "deny"
         Task {
             await target.answer(approve: approve)
@@ -842,7 +845,7 @@ struct ScreenChoiceRow: View {
 }
 
 /// A permission picker's rows as buttons; digits (or a row's own hotkey) pick, arrows move.
-private struct ScreenChoicesView: View {
+struct ScreenChoicesView: View {
     let target: AskTarget
     let options: [AskDTO.ScreenOption]
     let keys: AskKeyInput
@@ -905,7 +908,7 @@ private struct ScreenChoicesView: View {
         return true
     }
 
-    private static func pick(_ option: AskDTO.ScreenOption, cursor: RowCursor, target: AskTarget) {
+    static func pick(_ option: AskDTO.ScreenOption, cursor: RowCursor, target: AskTarget) {
         guard cursor.sent == nil else { return }
         cursor.sent = option.key
         Haptics.selection()
@@ -1006,7 +1009,11 @@ final class QuestionFormModel {
     }
 
     /// The Answer button. Only keys are held back (`AskKeyInput.press`): a tap is always meant.
-    func tapAnswer() { Task { await send() } }
+    func tapAnswer() {
+        guard form.complete, phase == .idle else { return }
+        Haptics.tap()
+        Task { await send() }
+    }
 
     func send() async {
         guard form.complete, phase == .idle else { return }
