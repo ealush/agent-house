@@ -216,3 +216,55 @@ test('Edit from the palette with the terminal open: the chat opens with the mess
   await until(async () => (await box(page).count()) === 1 && (await box(page).inputValue()) === 'queued pelican', 8000, 'in its box');
   assert.deepEqual(await queue(uid), []);
 });
+
+for (const open of [false, true])
+  test(`the host out of reach as you press Send, a request ${open ? 'open as it comes back' : 'asked and answered on another device meanwhile'}: it waits for you, and says why`, { skip, timeout: 60_000 }, async () => {
+    const uid = await session();
+    const me = async () => (await windows(ah)).find((w) => w.uid === uid);
+    const status = async () => (await me())?.status;
+    await until(async () => (await status()) !== 'busy', 20_000, 'at rest');
+    // Its hooks' own word, as the CLI reports it.
+    const { id } = await me();
+    const hook = (state: string, ask = '') => ah.tmux('set-option', '-w', '-t', id, '@ah-state', state, ';', 'set-option', '-w', '-t', id, '@ah-state-at', String(Math.floor(Date.now() / 1000)), ';', 'set-option', '-w', '-t', id, '@ah-ask', ask);
+    const ctx = await fresh();
+    // Hears nothing from here on, as a page with no line.
+    await ctx.addInitScript(() => {
+      const on = EventSource.prototype.addEventListener;
+      EventSource.prototype.addEventListener = function (this: EventSource, type: string, fn: any, o?: any) {
+        return on.call(this, type, (e: Event) => void ((window as any).deaf || fn.call(this, e)), o);
+      } as typeof on;
+    });
+    const page = await visit(ctx, uid);
+    await page.evaluate(() => void ((window as any).deaf = true));
+    const ids: string[] = [];
+    let line = () => {};
+    const back = new Promise<void>((r) => (line = r));
+    await ctx.route(/\/send$/, async (r) => {
+      ids.push(r.request().postDataJSON().id);
+      if (ids.length > 1) return r.continue();
+      await back;
+      await cut(r);
+    });
+    await box(page).fill('and after that the north pier');
+    await box(page).press('Enter');
+    await until(async () => ids.length === 1, 5000, 'pressed');
+    hook('waiting', JSON.stringify({ kind: 'command', text: 'rm -rf build' }));
+    await until(async () => (await status()) === 'waiting', 15_000, 'it asks');
+    const answered = async () => {
+      hook('done');
+      await until(async () => (await status()) !== 'waiting', 15_000, 'answered');
+    };
+    if (!open) await answered();
+    line();
+    await page.waitForTimeout(6000);
+    if (open) {
+      await answered();
+      await page.waitForTimeout(5000);
+    }
+    assert.equal(ids.length, 1, 'not sent by itself');
+    await page.getByText('Not sent: it asked something since').waitFor({ timeout: 15_000 });
+    assert.equal(await box(page).inputValue(), 'and after that the north pier');
+    await box(page).press('Enter');
+    await until(async () => ['delivered', 'queued'].includes((await http(ah, 'GET', `/api/sessions/${uid}/sent/${ids[0]}`)).json().state), 15_000, 'sent by your press');
+    assert.equal(new Set(ids).size, 1, 'the same message');
+  });

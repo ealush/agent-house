@@ -18,7 +18,7 @@ import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
-import { addOutgoing, dropFailed, failedSends, failSend, flights, forBox, landed, removeOutgoing, sendAgain, setBoxed, updateOutgoing, useOutbox, whereIs } from './outbox.ts';
+import { addOutgoing, askedById, dropFailed, failedSends, failSend, flights, forBox, removeOutgoing, sendAgain, setBoxed, updateOutgoing, useOutbox, whereIs } from './outbox.ts';
 import { OtherWords, withoutLost } from './OtherWords.tsx';
 import { dropOther, keepOther, letGo, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
 import { onlyHeld } from './pageChange.ts';
@@ -650,6 +650,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
     let at = Date.now();
     const asked = asks.current;
+    const lastAsk = w?.lastAskAt;
     if (!aside) {
       recent.current = [draft, ...recent.current.filter((r) => r !== draft)];
       cursor.current = -1;
@@ -704,6 +705,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         await took(await client.send(target, draft, true, named ? id : undefined));
       } catch (first) {
         let e = first;
+        let since = false;
         // No answer isn't no: the connection can drop after the host typed it in, and the words
         // back in the box were sent twice. Only that (not a refusal, nor an error the host
         // answered with) is settled before they come back: asked again under its id where the
@@ -711,20 +713,25 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         if (!(e instanceof ApiError)) {
           try {
             if (named) {
-              const result = await sendAgain(client, target, draft, id, 3, 2000, () => target === current.current && asks.current === asked);
+              // A page that was cut off never saw what was asked, and answered, meanwhile: the host says.
+              const still = async () => {
+                if (target !== current.current) return false;
+                const now = (await client.state()).windows.find((x) => x.uid === target);
+                return !(since = asks.current !== asked || (!!now && now.lastAskAt !== lastAsk));
+              };
+              const result = await sendAgain(client, target, draft, id, 3, 2000, still);
               if (result) return await took(result);
-              // Not asked again: it may still have gone the first time.
-              const there = await whereIs(client, target, { id, text: draft, at, named }, 1);
-              if (there) return updateOutgoing(id, { state: there, confirmedAt: Date.now() });
-            } else {
-              const there = await landed(client, target, { text: draft, at });
-              if (there) return updateOutgoing(id, { state: there, confirmedAt: Date.now() });
             }
+            // Not asked again: it may still have gone the first time.
+            const there = await whereIs(client, target, { id, text: draft, at, named }, named ? 1 : 3);
+            if (there) return updateOutgoing(id, { state: there, confirmedAt: Date.now() });
+            // Not there by its id: it never arrived. Not known, and it's said as ever.
+            if (since && (await askedById(client, target, id).catch(() => 0)) === null) e = new ApiError('It asked something since', 409, null);
           } catch (again) {
             e = again;
           }
         }
-        failSend(hub.base, target, { text: draft, id, named, maybe: !(e instanceof ApiError), on: machine, notice: errorToast(e, "Couldn't send") });
+        failSend(hub.base, target, { text: draft, id, named, maybe: !(e instanceof ApiError), asked: since, on: machine, notice: errorToast(e, "Couldn't send") });
         removeOutgoing([id]);
         // A newer draft keeps its own attachments. The failed send remains separately retryable.
         if (target === current.current && latest.current.boxEmpty()) {
@@ -985,7 +992,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     >
       {failures.map((f) => (
         <div key={f.id} className="failed-draft" role="status">
-          <span className="hint" title={f.maybe && !f.named ? 'Check the conversation before sending it again.' : undefined}>{f.maybe ? 'May have been sent' : 'Not sent'}</span>
+          <span className="hint" title={f.maybe && !f.named ? 'Check the conversation before sending it again.' : undefined}>{f.maybe ? 'May have been sent' : f.asked ? 'Not sent: it asked something since' : 'Not sent'}</span>
           {f.boxed && whole === f.text ? <span>In the box</span> : <bdi>{uploadSummary(f.text)}</bdi>}
           {/* In the box, it's sent from there: under its own id all the same. */}
           {!(f.boxed && whole === f.text) && <button type="button" className="btn" aria-label="Send this unsent message" disabled={busy} onClick={() => submit(false, undefined, { snippets: [], words: f.text, failed: f })}>Send</button>}

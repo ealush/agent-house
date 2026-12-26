@@ -66,12 +66,12 @@ const letGo = (base: string, target: string, text: string) => wordsOf('draft', b
 
 /**
  * Both this device and the host may have words for a box: whose are in it, and whose are kept beside it.
- * Never swapped under your hands: with the caret in it, what you're writing stays; else the newer. Nothing is kept twice: words the other has all of just go. Pure.
+ * Never swapped under your hands: with the caret in it, what you're writing stays; else the newer. An emptied one takes theirs in: emptying it was about the words it showed. Nothing is kept twice: words the other has all of just go. Pure.
  */
 export function meet(mine: { text: string; at: number }, d: Pick<Draft, 'text' | 'at'> | null, o: { known: string; typing: boolean }): { box: 'mine' | 'host' | 'same'; other?: 'mine' | 'host' } {
   if (!d || d.text === o.known) return { box: 'mine' };
   if (d.text === mine.text) return { box: 'same' };
-  const box = o.typing || (mine.text.trim() && mine.at >= d.at) ? 'mine' : 'host';
+  const box = mine.text.trim() && (o.typing || mine.at >= d.at) ? 'mine' : 'host';
   const [won, lost] = box === 'mine' ? [mine.text, d.text] : [d.text, mine.text];
   return holds(won, lost) ? { box } : { box, other: box === 'mine' ? 'host' : 'mine' };
 }
