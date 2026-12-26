@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, http, startAh, until } from './helpers.ts';
+import { type Ah, cleanup, http, startAh, until } from './helpers.ts';
 import { pr, world } from './reviewWorld.ts';
 
-test('an answer that comes while the watcher waits for GitHub ends the wait for it', { timeout: 220_000 }, async () => {
+/** #1 in review on a host of its own, and an agent at its prompt for its messages. */
+async function withLayer(run: (h: { ah: Ah; uid: string; stack: string; layer: () => Promise<any>; win: () => Promise<any>; asked: () => number; said: () => string[] }) => Promise<void>) {
   const w = await world();
   w.g('checkout', '-q', '-b', 'one');
   await w.commit('b.ts', 'export const b = 1;\n', 'one');
@@ -27,11 +28,21 @@ test('an answer that comes while the watcher waits for GitHub ends the wait for 
     await until(async () => (await layer()).current, 30_000, '#1 fetched');
     const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: w.local, label: 'Quick' } })).json();
     const win = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((x: { uid: string }) => x.uid === uid);
-    const ended = async () => Number(ah.tmux('show-options', '-w', '-v', '-q', '-t', (await win()).id, '@ah-done-at').trim() || 0);
     await until(async () => ['idle', 'attention'].includes((await win())?.status), 30_000, 'the agent is at its prompt');
+    await run({ ah, uid, stack: stack.id, layer, win, asked, said: () => readFileSync(`${w.stateFile}.said`, 'utf8').trim().split('\n') });
+  } finally {
+    Object.assign(process.env, saved);
+    if (saved.AH_GH_STATE === undefined) delete process.env.AH_GH_STATE;
+    await cleanup(ah);
+  }
+}
+
+test('an answer that comes while the watcher waits for GitHub ends the wait for it', { timeout: 220_000 }, () =>
+  withLayer(async ({ ah, uid, stack, layer, win, asked, said }) => {
+    const ended = async () => Number(ah.tmux('show-options', '-w', '-v', '-q', '-t', (await win()).id, '@ah-done-at').trim() || 0);
     const send = async (text: string) => {
       const at = Math.floor(Date.now() / 1000);
-      const r = await http(ah, 'POST', `/api/review/stacks/${stack.id}/layers/1/dispatch`, { body: { text, targetUid: uid } });
+      const r = await http(ah, 'POST', `/api/review/stacks/${stack}/layers/1/dispatch`, { body: { text, targetUid: uid } });
       assert.equal(r.status, 200, r.body);
       await until(async () => (await ended()) >= at, 20_000, 'answered');
       return r.json().dispatch.id as number;
@@ -40,15 +51,18 @@ test('an answer that comes while the watcher waits for GitHub ends the wait for 
     const before = asked();
     await until(() => asked() > before, 60_000, 'the watcher asks GitHub about the first');
     const second = await send('And a?');
-    await until(async () => { const { dispatch: d } = await layer(); return d.id === second && d.state === 'no-push'; }, 45_000, 'the second is over: finished without a push');
+    await until(async () => { const { dispatch: d } = await layer(); return d.id === second && d.state === 'no-push'; }, 60_000, 'the second is over: finished without a push');
     // Two at once: the second waits for the first's turn, and the end of that one isn't its own.
     const both: number[] = [];
-    for (const name of ['one', 'two']) both.push((await http(ah, 'POST', `/api/review/stacks/${stack.id}/layers/1/dispatch`, { body: { text: `WAIT ${name}`, targetUid: uid } })).json().dispatch.id);
+    for (const name of ['one', 'two']) both.push((await http(ah, 'POST', `/api/review/stacks/${stack}/layers/1/dispatch`, { body: { text: `WAIT ${name}`, targetUid: uid } })).json().dispatch.id);
     await until(async () => { const { dispatch: d } = await layer(); return d.id === both[1] && d.state === 'no-push'; }, 60_000, 'the last of two is over');
-    assert.deepEqual(readFileSync(`${w.stateFile}.said`, 'utf8').trim().split('\n'), ['at once', 'at once', 'one', 'two'], 'and not before its agent answered it');
-  } finally {
-    Object.assign(process.env, saved);
-    if (saved.AH_GH_STATE === undefined) delete process.env.AH_GH_STATE;
-    await cleanup(ah);
-  }
-});
+    assert.deepEqual(said(), ['at once', 'at once', 'one', 'two'], 'and not before its agent answered it');
+  }));
+
+test('a message in the conversation whose hook is late isn’t over by the end of the turn before it', { timeout: 150_000 }, () =>
+  withLayer(async ({ ah, uid, stack, layer, said }) => {
+    const both: number[] = [];
+    for (const text of ['WAIT one', 'LATE two']) both.push((await http(ah, 'POST', `/api/review/stacks/${stack}/layers/1/dispatch`, { body: { text, targetUid: uid } })).json().dispatch.id);
+    await until(async () => { const { dispatch: d } = await layer(); return d.id === both[1] && d.state === 'no-push'; }, 90_000, 'the last of two is over');
+    assert.deepEqual(said(), ['one', 'two'], 'not before its agent answered it');
+  }));

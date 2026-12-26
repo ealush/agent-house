@@ -1839,16 +1839,17 @@ export class Core {
 
   /**
    * How far the turn for message `id` is, by what's kept and what the agent's own hook said, however
-   * short the turn was: it `waits` (queued, or not in the conversation yet), it `ended`, or null where
-   * that can't be told: an agent with no such hook, another machine's. `sentAt` (epoch seconds) stands
-   * in for when it was typed after ah restarted.
+   * short the turn was: it `waits` (queued, not in the conversation yet, or only just), it `ended`, or
+   * null where that can't be told: an agent with no such hook, another machine's, or one typed in
+   * before ah restarted.
    */
-  async turnFor(uid: string, id: string, sentAt: number): Promise<'waits' | 'ended' | null> {
+  async turnFor(uid: string, id: string): Promise<'waits' | 'ended' | null> {
     const w = (await this.current()).windows.find((x) => x.uid === uid);
     const raw = w && (await t.listWindows()).find((x) => x.windowId === w.id);
     if (!raw?.doneAt) return null;
     if (this.queues.waits(uid, id)) return 'waits';
-    return turnSaid({ state: raw.hookState, at: raw.hookAt, doneAt: raw.doneAt }, this.queues.wasDelivered(uid, id) ? (this.sentAt.get(uid) ?? sentAt * 1000) : null, Date.now());
+    const typed = this.queues.wasDelivered(uid, id) ? (this.sentAt.get(uid) ?? null) : null;
+    return turnSaid({ state: raw.hookState, at: raw.hookAt, doneAt: raw.doneAt }, typed, Date.now());
   }
 
   private feedOf(uid: string, agent: string | null): string | undefined {

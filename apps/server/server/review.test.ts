@@ -559,6 +559,12 @@ test('review: a turn never seen working is over when its agent says so, and what
     turn = 'waits';
     await watch();
     assert.equal(await state(first), 'working');
+    // It asks for permission, and the hook has nothing more to say: that's no end either.
+    t.sessions[0].status = 'waiting';
+    turn = null;
+    await watch();
+    assert.equal(await state(first), 'working');
+    t.sessions[0].status = 'idle';
     turn = 'ended';
     await watch();
     assert.equal(await state(first), 'no-push');

@@ -22,16 +22,24 @@ export function tickClock(prev: TurnClock | null, working: boolean, ended: boole
 
 /** How long after a hook said a turn began a pass over the sessions may still not have seen it. Seconds. */
 const BEGUN = 10;
+/** How long a hook may take, on a busy machine, to say that the turn for a message has begun. Seconds. */
+const LATE = 30;
 
 /**
  * What the agent's own hook says of the turn for the last message typed in, at `typed` (ms; null: it
- * wasn't). `ended`: a turn ended since. The hook keeps whole seconds, so an answer within the second it
- * was asked in counts; the end of the turn before may fall in that second too, and then a turn that has
- * begun just now `waits` for its own. Null where it says neither. Pure.
+ * wasn't, or nobody knows when). It `ended` when a turn ended in a later second. Until then it `waits`
+ * for a while: the message can be in the conversation before the hook has said its turn began, and what
+ * the hook says still is the end of the turn before it. That one may fall in the very second the message
+ * was typed in, for the hook keeps whole seconds, so an end in it counts only after that while. Null
+ * where the hook says nothing of it. Pure.
  */
 export function turnSaid(hook: { state: string; at: number; doneAt: number }, typed: number | null, now: number): 'waits' | 'ended' | null {
   if (hook.state === 'working' || hook.state === 'waiting') return now / 1000 - hook.at < BEGUN ? 'waits' : null;
-  return typed !== null && hook.doneAt > 0 && hook.doneAt >= Math.floor(typed / 1000) ? 'ended' : null;
+  if (typed === null || !hook.doneAt) return null;
+  const second = Math.floor(typed / 1000);
+  if (hook.doneAt > second) return 'ended';
+  if (now - typed < LATE * 1000) return 'waits';
+  return hook.doneAt === second ? 'ended' : null;
 }
 
 type Meta = { get(id: string): { meta: Record<string, unknown> } | null | undefined; setMeta(id: string, key: string, value: unknown): void };

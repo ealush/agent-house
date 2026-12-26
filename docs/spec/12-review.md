@@ -201,7 +201,8 @@ finding (fixed, partly, not) and anything it changed that wasn't asked for;
 *Accept fixes* settles them. Some fixes need no push (a PR's description, a
 reply): when the agent finishes without one, the layer says so until you settle what it
 carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no Inbox card. However short the turn: it's over when the
-agent's own hook says one ended after that message went in. The end of the turn before it, while it waits its turn, is not that. An agent with no such hook that was never
+agent's own hook says one ended after that message went in. The end of the turn before it is not that:
+while the message waits its turn, and for 30 s after it went in unless a later end is said, nothing is settled. An agent with no such hook that was never
 seen working is waited for half an hour.
 
 ## REV-10 · Merge & next, and GitHub's own stacks — shipped

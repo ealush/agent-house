@@ -36,12 +36,19 @@ test('the next turn has a clock of its own', () => {
 });
 
 test('a message’s turn is over only when its agent’s hook said so since the message was typed in', () => {
-  const said = (state: string, at: number, doneAt: number, typed: number | null = 10_200) => turnSaid({ state, at, doneAt }, typed, 30_000);
-  assert.equal(said('', 0, 0), null, 'an agent that never says');
-  assert.equal(said('done', 9, 9), null, 'the turn before it, ended while the message waited its turn');
-  assert.equal(said('done', 10, 10), 'ended', 'within the very second');
-  assert.equal(said('idle', 14, 12), 'ended', 'cleared since');
-  assert.equal(said('done', 12, 12, null), null, 'not typed in');
-  assert.equal(said('working', 25, 10), 'waits', 'begun just now: that end is the turn before it');
-  assert.equal(said('working', 12, 12), null, 'long begun: the session’s own status says it works');
+  const said = (state: string, at: number, doneAt: number, now: number, typed: number | null = 100_300) => turnSaid({ state, at, doneAt }, typed, now * 1000);
+  assert.equal(said('done', 101, 101, 101), 'ended', 'in a later second: at once');
+  assert.equal(said('idle', 104, 102, 105), 'ended', 'cleared since');
+  // The end of the turn before it, with the message in the conversation and its own turn not said yet.
+  for (const before of [97, 100]) for (const now of [101, 112, 130]) assert.equal(said('done', before, before, now), 'waits', `ended at ${before}, now ${now}`);
+  assert.equal(said('working', 112, 100, 113), 'waits', 'begun just now, late');
+  assert.equal(said('done', 113, 113, 114), 'ended', 'and now its own');
+  assert.equal(said('done', 100, 100, 131), 'ended', 'asked and answered within one second: told apart by nothing else being said');
+  assert.equal(said('done', 97, 97, 131), null, 'nothing said of it at all');
+  // Asking for permission, however long: never an end.
+  assert.equal(said('waiting', 105, 100, 106), 'waits');
+  assert.equal(said('waiting', 105, 100, 900), null, 'the session itself says it waits for you');
+  assert.equal(said('working', 105, 100, 900), null);
+  assert.equal(said('', 0, 0, 101), null, 'an agent that never says');
+  assert.equal(said('done', 101, 101, 102, null), null, 'not typed in, or before a restart');
 });

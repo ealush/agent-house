@@ -290,7 +290,7 @@ const review = new ReviewService(getDb(), sidechat, {
   },
   send: (uid, text, id, by) => sessions.sendAs(uid, text, id, by),
   maySend: (uid, by) => void core.assertControl(sessionOf(by), uid, 'send'),
-  turnFor: (uid, id, sentAt) => core.turnFor(uid, id, sentAt),
+  turnFor: (uid, id) => core.turnFor(uid, id),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),
   readPlan: async (path) => readTextFile(await safePath(expandHome(path))),
