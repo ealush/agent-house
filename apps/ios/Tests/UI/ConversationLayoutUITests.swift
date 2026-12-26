@@ -1394,15 +1394,22 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(commentField.waitForExistence(timeout: 5), "no box for the comment")
         settle(2)
         keep("the commented line")
-        // The box starts with the line's place and words, over the field.
-        XCTAssertLessThan(changedLine.frame.maxY, commentField.frame.minY - 30, "the line is behind the box")
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box")
         XCTAssertGreaterThan(changedLine.frame.minY, closeChanges.frame.maxY, "the line is behind the title")
         commentField.typeText("Why three steps? Two were enough for the old one, and nobody asked for a third.\nAnd what does it say now?")
         settle(2)
-        keep("the commented line, a longer comment")
-        XCTAssertLessThan(changedLine.frame.maxY, commentField.frame.minY - 30, "the line is behind the box once it grew")
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box once it grew")
+        // As tall as the field gets.
+        commentField.typeText("\nIs the third one new?\nWho sees it?\nAnd can they skip it?")
+        settle(2)
+        keep("the commented line, the longest box")
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box at its tallest")
+        XCTAssertGreaterThan(changedLine.frame.minY, closeChanges.frame.maxY, "the line is behind the title, the box at its tallest")
         app.buttons["Cancel"].firstMatch.tap()
     }
+
+    /// Where the comment's box starts: a little over the line's place, its first words.
+    private var boxTop: CGFloat { app.staticTexts["README.md:10"].firstMatch.frame.minY - 10 }
 
     private var changedLine: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'line ' AND label CONTAINS 'New workspaces start'")).firstMatch }
 
