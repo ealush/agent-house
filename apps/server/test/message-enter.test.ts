@@ -18,12 +18,12 @@ before(async () => {
   for (const id of ['worker', 'grok']) writeFileSync(join(dir, `${id}.mjs`), `process.title = '${id}'; import { appendFileSync, readFileSync } from 'node:fs';
 const { on, turn, box, asks } = JSON.parse(readFileSync('screens.json', 'utf8')); let at = 'prompt', field = '', set = turn === null, shown = true;
 const rule = '─'.repeat(60); const REQUEST = [rule, ' Bash command', '', '   git push --force origin main', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'].join('\\r\\n');
-const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (at === 'prompt' ? (box ? [rule, '❯ ' + field, rule, '  ? for shortcuts'] : ['Ready.', '', ' say: ' + field]).join('\\r\\n') : asks?.split('\\n').join('\\r\\n') ?? REQUEST));
-process.stdout.write('\\x1b[?2004h'); process.stdin.setRawMode(true); process.stdin.on('data', (d) => { for (const k of d.toString().replace(/\\x1b\\[20[01]~/g, '').split(/(\\x1b\\[\\d+;\\d+R|\\r|\\x15)/).filter(Boolean)) {
+const typed = () => field.split('\\n').join('\\r\\n'); const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (at === 'prompt' ? (box ? [rule, '❯ ' + typed(), rule, '  ? for shortcuts'] : ['Ready.', '', ' say: ' + (box === null ? typed().slice(-150) : typed())]).join('\\r\\n') : asks?.split('\\n').join('\\r\\n') ?? REQUEST));
+process.stdout.write('\\x1b[?2004h'); process.stdin.setRawMode(true); process.stdin.on('data', (d) => { for (const k of d.toString().replace(/\\x1b\\[200~([^]*?)\\x1b\\[201~/g, (_, words) => words.replaceAll('\\r', '\\n')).split(/(\\x1b\\[\\d+;\\d+R|\\r|\\x15)/).filter(Boolean)) {
   if (/^\\x1b\\[\\d+;\\d+R$/.test(k)) { shown = true; continue; }
   if (at !== 'prompt') { if (k === '\\r') appendFileSync('sent.log', shown ? 'YES\\n' : 'YES, before the terminal had it\\n'); continue; }
   const lost = on === 'enter' && !set && k === '\\r';
-  if (k === '\\x15') field = ''; else if (k !== '\\r') field += k; else if (!lost) { appendFileSync('sent.log', field + '\\n'); field = ''; }
+  if (k === '\\x15') { appendFileSync('cleared.log', 'x'); field = ''; } else if (k !== '\\r') field += k; else if (!lost) { appendFileSync('sent.log', field + '\\n'); field = ''; }
   if (!set && (on === 'text' ? k !== '\\r' : lost)) { set = true; setTimeout(() => { at = 'request'; shown = false; draw(); process.stdout.write('\\x1b[6n'); }, turn); } draw(); } });
 process.on('SIGUSR2', () => { at = 'prompt'; draw(); }); draw();
 `);
@@ -32,7 +32,7 @@ process.on('SIGUSR2', () => { at = 'prompt'; draw(); }); draw();
 });
 after(() => cleanup(ah));
 
-async function atPrompt(o: { preset?: string; on?: 'text' | 'enter'; turn: number | null; box: boolean; asks?: string }) {
+async function atPrompt(o: { preset?: string; on?: 'text' | 'enter'; turn: number | null; box: /** null: one ah can't read, that shows only the end of what's typed. */ boolean | null; asks?: string }) {
   const cwd = join(dir, 'files', `worker${++n}`);
   mkdirSync(cwd, { recursive: true });
   writeFileSync(join(cwd, 'screens.json'), JSON.stringify({ on: o.on ?? 'text', turn: o.turn, box: o.box, asks: o.asks }));
@@ -45,6 +45,7 @@ async function atPrompt(o: { preset?: string; on?: 'text' | 'enter'; turn: numbe
     is, window, back: () => process.kill(pid, 'SIGUSR2'),
     send: async (text = NOTE) => (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json(),
     sent: () => (existsSync(join(cwd, 'sent.log')) ? readFileSync(join(cwd, 'sent.log'), 'utf8').trim().split('\n') : []),
+    cleared: () => (existsSync(join(cwd, 'cleared.log')) ? readFileSync(join(cwd, 'cleared.log'), 'utf8').length : 0),
     end: () => http(ah, 'DELETE', `/api/windows/${encodeURIComponent(id)}`),
   };
 }
@@ -91,14 +92,23 @@ for (const box of [true, false])
   });
 
 test('a message that reads like a request, or like a list of answers, goes in as any other', { timeout: 60_000 }, async () => {
-  for (const box of [true, false]) for (const text of ['Do you want to ship it?', '❯ 1. Yes, both of them', 'Why (y/N)?', 'It says "Do you want to proceed? ❯ 1. Yes 2. No": why?', 'Would you like to run the following command?']) {
+  for (const box of [true, false]) for (const text of ['Do you want to ship it?', '❯ 1. Yes, both of them', 'Why (y/N)?', 'It says "Do you want to proceed? ❯ 1. Yes 2. No": why?', 'Would you like to run the following command?', `It asks:\n${CODEX}`, CLAUDE]) {
     const s = await atPrompt({ turn: null, box });
     const r = await s.send(text);
     assert.equal(r.outcome, 'delivered', `${text}: ${JSON.stringify(r)}`);
     await until(() => (s.sent().length ? true : null), 5000, text);
-    assert.deepEqual(s.sent(), [text]);
+    assert.deepEqual(s.sent().join('\n'), text.trim());
     await s.end();
   }
+});
+
+test("a message ah can't find in its field, and that reads like a request, waits for you", { timeout: 60_000 }, async () => {
+  const s = await atPrompt({ turn: null, box: null });
+  const r = await s.send(`It asks:\n${CODEX}`);
+  assert.deepEqual([r.outcome, r.held], ['queued', 'picker']);
+  await new Promise((r) => setTimeout(r, 8000));
+  assert.deepEqual([s.sent(), s.cleared()], [[], 0], 'no Enter, and it is not typed again and again');
+  await s.end();
 });
 
 test("the queue's one more Enter, for a message its conversation never showed, isn't a request's answer either", { timeout: 90_000 }, async () => {
