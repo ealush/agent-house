@@ -22,6 +22,12 @@ struct MacInbox: View {
     @State private var allFinished = false
     /// The rows' order while the pointer moves over them (`HeldOrder`).
     @State private var heldOrder: [String]?
+    /// The requests' order, and with it which one is open, held while the page is on screen: you read one
+    /// with the pointer somewhere else, then go and click.
+    @State private var standing = StandingOrder()
+    @State private var here = false
+    /// Each request as it was when it came: one that has ended over an open one is still drawn.
+    @State private var seen: [String: Seen] = [:]
     @State private var lastMove = Date.distantPast
     @State private var release: Task<Void, Never>?
 
@@ -35,7 +41,8 @@ struct MacInbox: View {
         let quietShown = quietOpen ?? !scene.workspace.sidebarVisible
         let groups = groups(inbox)
         let requests = requests(sections)
-        let folded = requests.filter { !isOpen($0, in: requests) }.map(\.id)
+        let drawn = drawn(requests), cards = cards(requests), live = Set(requests.map(\.id))
+        let folded = drawn.filter { live.contains($0.id) && !isOpen($0, among: cards) }.map(\.id)
         let order = groups.flatMap { shown($0).map(\.key) }
         ScrollViewReader { proxy in
             List {
@@ -47,7 +54,7 @@ struct MacInbox: View {
                 if let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
-                needsYou(sections, requests)
+                needsYou(sections, drawn, live: live, cards: cards)
                 if let notices = hub.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
@@ -81,6 +88,12 @@ struct MacInbox: View {
             .onContinuousHover { phase in
                 if case .active = phase { hold(order) } else { letGo() }
             }
+            .onAppear { here = true }
+            .onDisappear { here = false }
+            .onChange(of: here) { settle(requests) }
+            .onChange(of: hub.showingCached) { settle(requests) }
+            .onChange(of: opened) { settle(requests) }
+            .onChange(of: requests.map(\.id), initial: true) { settle(requests) }
             .focusable()
             .focusEffectDisabled()
             .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete, .deleteForward, .escape], phases: .down) { press in
@@ -151,25 +164,52 @@ struct MacInbox: View {
     /// The first is open, and any you opened: only those are on the plum, so one answer at a time asks
     /// for the eye. What you opened stays open (folding it would move the page under the pointer).
     /// What was interrupted is a line with its two answers on it, so it never takes that place.
-    private func isOpen(_ request: Request, in all: [Request]) -> Bool {
-        opened.contains(request.id) || request.id == all.first { if case .interrupted = $0 { false } else { true } }?.id
+    private func cards(_ requests: [Request]) -> Set<String> {
+        let opens = requests.filter { if case .interrupted = $0 { false } else { true } }
+        return standing.cards(requests.map(\.id), opens: Set(opens.map(\.id)), chosen: opened)
     }
 
-    private func isCard(_ request: Request, in all: [Request]) -> Bool {
-        if case .interrupted = request { false } else { isOpen(request, in: all) }
+    private func isOpen(_ request: Request, among cards: Set<String>) -> Bool { cards.contains(request.id) || opened.contains(request.id) }
+
+    /// As drawn: one that has ended over an open card is still among them.
+    private func drawn(_ requests: [Request]) -> [Request] {
+        let ids = requests.map(\.id), byID = Self.byID(requests)
+        return standing.next(ids, open: cards(requests), held: here && !hub.showingCached).shown(ids).compactMap { byID[$0] ?? seen[$0]?.request }
     }
 
-    @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request]) -> some View {
-        if !requests.isEmpty || !inbox.reviews.isEmpty {
+    private func settle(_ requests: [Request]) {
+        let ids = requests.map(\.id), cards = cards(requests)
+        standing = standing.next(ids, open: cards, held: here && !hub.showingCached)
+        let kept = Set(standing.shown(ids))
+        seen = seen.filter { kept.contains($0.key) }
+        for request in requests { seen[request.id] = Seen(request: request, card: cards.contains(request.id)) }
+    }
+
+    private struct Seen {
+        let request: Request
+        let card: Bool
+    }
+
+    private static func byID(_ requests: [Request]) -> [String: Request] {
+        Dictionary(requests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// `live` are the ones that still ask; the others only keep their room over an open card.
+    @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request], live: Set<String>, cards: Set<String>) -> some View {
+        if !live.isEmpty || !inbox.reviews.isEmpty {
             Section {
-                heading("Needs you", requests.count + inbox.reviews.count)
+                heading("Needs you", live.count + inbox.reviews.count)
                 ForEach(requests) { request in
                     // Lines are told apart by a hairline; a card's own ground does it.
                     let after = requests.firstIndex { $0.id == request.id }.flatMap { $0 > 0 ? requests[$0 - 1] : nil }
-                    let ruled = after.map { !isCard($0, in: requests) } ?? false
-                    if isCard(request, in: requests) { card(request).modifier(MacCard(above: after != nil)) } else {
-                        line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
+                    let ruled = after.map { !isCard($0, cards, ended: !live.contains($0.id)) } ?? false
+                    let ended = !live.contains(request.id)
+                    SwiftUI.Group {
+                        if isCard(request, cards, ended: ended) { card(request).modifier(MacCard(above: after != nil)) } else {
+                            line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
+                        }
                     }
+                    .opacity(ended ? 0.4 : 1).disabled(ended).accessibilityHidden(ended)
                 }
                 ForEach(inbox.reviews, id: \.self) { alert in
                     MacRequestLine(title: alert.said, detail: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", symbol: "checkmark.rectangle.stack") {
@@ -179,6 +219,11 @@ struct MacInbox: View {
                 }
             }
         }
+    }
+
+    /// An ended one keeps the shape it had, and with it its height.
+    private func isCard(_ request: Request, _ cards: Set<String>, ended: Bool) -> Bool {
+        cards.contains(request.id) || (ended && seen[request.id]?.card == true)
     }
 
     @ViewBuilder private func card(_ request: Request) -> some View {
@@ -442,8 +487,8 @@ private struct MacRecoveryRow: View {
                 .accessibilityHint("Shows when and why")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 HStack(spacing: MacSpace.s) {
-                    Button("Dismiss") { Task { await model.dismiss(incident.id) } }.ahQuiet()
-                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }.buttonStyle(MacRaisedStyle())
+                    Button("Dismiss") { Task { await model.dismiss(incident.id) } }.ahQuiet().takesSteadyTaps()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
                 }
                 .lineLimit(1).fixedSize()
                 .disabled(restoring || incident.sessions.contains { model.busy.contains($0.dto.ref) })

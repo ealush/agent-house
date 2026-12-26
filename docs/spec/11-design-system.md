@@ -329,6 +329,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   the next takes its place, unless, on iPhone and iPad, the same session asks again within three seconds and you've
   opened nothing else: then it has its place back. The others are rows: who asks, what in one line, and
   since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
+- **What's over the open one stands still** (the app, `StandingOrder`): while its card is in sight, a request that comes
+  goes under it, whatever the list's order, and one that ends over it leaves its room: its row stays, faded, and
+  can't be tapped. So do the lines over the list (offline, an older host): one that comes stands under the
+  requests, one that goes leaves its height. The heading's count is right all along. The list's own order is
+  back once you answer, open another, scroll the card off or leave the Inbox; on a Mac it's held as long
+  as the Inbox is on screen, wherever the pointer is, and the one that's open stays that one until it ends.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
   Mac, as tall as what it says. The keyboard's place is a ring on the answer it's at (2 pt
   in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
