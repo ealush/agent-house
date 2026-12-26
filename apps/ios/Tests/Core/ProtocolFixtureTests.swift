@@ -268,7 +268,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     let state = try decode(HubStateDTO.self, "state.json")
     #expect(state.supports("jobs", version: 3))
     // How one ended (`askUser` 2): taken back, which nothing else tells.
-    let over = try #require(state.jobs?.over?.first)
+    let over = try #require(state.jobs?.over.first)
     #expect(state.supports("askUser", version: 2) && over.from.ahLabel == "Question withdrawn" && over.from.run == over.runId && !over.text.isEmpty)
     #expect(over.at > 1_000_000_000 && over.at < 10_000_000_000, "in seconds")
     let waiting = try #require(state.jobs?.waiting)
