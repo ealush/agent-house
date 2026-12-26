@@ -37,7 +37,15 @@ final class SceneModel {
     /// closing Creating Review sheet.
     var reviewOverSession: ReviewRoute?
     /// Compact width (iPhone, narrow Stage Manager): tabs and pushes instead of a sidebar and panes.
-    var narrow = false
+    var narrow = false {
+        didSet { if narrow != oldValue { keepReview() } }
+    }
+    /// The other layout builds the review's page anew, though nobody opened it: it stays on the layer in front, at the
+    /// commit that was shown. Beside the stack's list a layer is picked without the route naming it.
+    private func keepReview() {
+        guard case .review(let target) = route, target.pr != nil || narrow, let model = reviewModel?.model, let here = model.standsOver(target) else { return }
+        if here.pr != target.pr { route = .review(here) }
+    }
     /// How wide the page beside the sidebar is, for the Mac window's bar.
     var pageWidth: CGFloat = 1000
     var search: SearchQuery?

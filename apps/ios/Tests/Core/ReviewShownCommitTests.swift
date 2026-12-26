@@ -459,6 +459,75 @@ private func opened(_ host: PushedHost) async -> ReviewModel {
     #expect(model.turned == 1, "and at its top")
 }
 
+/// A window on the review of layer 7, wide (the stack's list beside the layer), as the host first had it.
+@MainActor private func window(_ host: PushedHost, at route: ReviewRoute) async throws -> (SceneModel, ReviewModel) {
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: URLSessionTransport(),
+        device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    let scene = SceneModel(sceneID: "review", app: AppModel(services: services))
+    let model = scene.review(for: HubStore(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c"))))
+    scene.route = .review(route)
+    await model.open(route)
+    return (scene, model)
+}
+
+/// What the window's other layout does as it appears: it opens where the window is.
+@MainActor private func appears(_ scene: SceneModel, _ model: ReviewModel) async {
+    guard case .review(let target) = scene.route else { return }
+    await model.open(target, selecting: !scene.narrow || target.pr != nil)
+}
+
+/// A window made half as wide (or a large phone turned) builds the layer's page anew in its other layout. You didn't open it:
+/// the commit you were shown stays, and nothing can be decided until you ask for the push.
+@MainActor
+@Test func theWindowsOtherLayoutStaysOnTheCommitYouWereShown() async throws {
+    let host = PushedHost(layer(rev(1)), names: true), (scene, model) = try await window(host, at: ReviewRoute(stack: "s1", pr: 7))
+    host.push(rev(2), status: .rereview)
+    await model.refresh()
+    for narrow in [true, false] {
+        scene.narrow = narrow
+        await appears(scene, model)
+        #expect(code(model).contains("this at head1") && model.shown?.head == "head1" && model.pushed != nil && !model.canDecide)
+        #expect(model.turned == 0, "and where it was")
+        await model.markReviewed()
+        #expect(host.sent.isEmpty)
+    }
+    await model.showPush()
+    #expect(model.shown?.head == "head2" && model.canDecide)
+}
+
+/// It says so of a push the page hears of only as the layout changes, too.
+@MainActor
+@Test func aPushHeardOfAsTheLayoutChangesWaitsToBeShown() async throws {
+    let host = PushedHost(layer(rev(1)), names: true), (scene, model) = try await window(host, at: ReviewRoute(stack: "s1", pr: 7))
+    host.push(rev(2))
+    scene.narrow = true
+    await appears(scene, model)
+    #expect(code(model).contains("this at head1") && model.pushed != nil && !model.canDecide)
+    // Coming back to it afterwards is opening it again: on the newest code, as ever.
+    await model.open(ReviewRoute(stack: "s1", pr: 7))
+    #expect(code(model).contains("at head2") && model.canDecide)
+}
+
+/// Beside the stack's list a layer is picked without the window's place naming it; the narrow layout opens on that one.
+@MainActor
+@Test func theNarrowLayoutOpensOnTheLayerInFront() async throws {
+    let host = PushedHost(layer(rev(1)), names: true), (scene, model) = try await window(host, at: ReviewRoute(stack: "s1"))
+    #expect(model.selectedPR == 7)
+    host.push(rev(2))
+    scene.narrow = true
+    #expect(scene.reviewPath == [ReviewRoute(stack: "s1"), ReviewRoute(stack: "s1", pr: 7)])
+    await appears(scene, model)
+    #expect(code(model).contains("this at head1") && !model.canDecide)
+    // On the stack's own page no layer is in front: made wide there, it opens as ever.
+    scene.reviewPath = [ReviewRoute(stack: "s1")]
+    scene.narrow = false
+    await appears(scene, model)
+    #expect(code(model).contains("at head2") && model.canDecide)
+}
+
 /// A push that puts back code you've reviewed is reviewed to the host at once; the code on screen isn't. Nothing on the page
 /// says otherwise, its place in the stack (the strip at the top) included.
 @MainActor

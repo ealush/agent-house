@@ -230,6 +230,8 @@ final class ReviewModel {
     @ObservationIgnored private var opening: String?
     /// The host has answered since the page was last opened: before that, what's here may be long gone there.
     private(set) var heard = false
+    /// The layer whose page the window is about to build anew in its other layout (`standsOver`).
+    @ObservationIgnored private var standing: ReviewRoute?
     /// Counts the times a page opened again had to read its layer anew: it starts over, at its top or where you left that commit.
     private(set) var turned = 0
     /// The revision you were on when you asked to see a push: what "New push" is compared with.
@@ -402,11 +404,23 @@ final class ReviewModel {
         }
     }
 
+    /// The window changes its layout with a layer of `route`'s stack on screen: opened next, that layer isn't one you
+    /// come back to, and a push waits to be shown as it did. The layer's own route; nil with no code of it up.
+    func standsOver(_ route: ReviewRoute) -> ReviewRoute? {
+        standing = nil
+        guard shown != nil, let id = stack?.id, id == route.stack, let pr = selectedPR else { return nil }
+        standing = ReviewRoute(stack: id, pr: pr)
+        return standing
+    }
+
     func select(_ pr: Int, again: Bool = false) async {
+        let stands = again && standing == ReviewRoute(stack: stack?.id, pr: pr)
+        // Taken once; not by an opening that was called off for the next.
+        if !Task.isCancelled { standing = nil }
         // The layer on screen, opened again (the page came back into view): what it shows
         // stays up while it refreshes, instead of blanking to a spinner on a slow link. Pushed
         // while you were away, it starts on the newest commit: only a page that stands open waits to be asked.
-        let behind = again && heard && pushed != nil
+        let behind = again && heard && pushed != nil && !stands
         if again, !behind, selectedPR == pr, diff != nil, let id = stack?.id {
             let describing = Task {
                 guard let fetched = try? await review.description(id, pr: pr) else { return }
