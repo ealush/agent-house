@@ -31,6 +31,8 @@ import { feedHeight, toFeedEnd } from './feedHeight.ts';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
 import { readAsk } from '../askView.ts';
+import { arrivedAt, isLed, useAsked } from '../asks.ts';
+import { AskedHere } from './AskedHere.tsx';
 import { haptic } from '../haptic.ts';
 import { AfterABeat } from '../loadingStates.tsx';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
@@ -311,7 +313,7 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
  * a control only when there's more, the rest of a long question or, for one that expired or was
  * closed, ah's words. What isn't about one (a note that it was interrupted) is a line that unfolds.
  */
-function AhView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq: number }) {
+function AhView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq?: number }) {
   const [open, setOpen] = useState(false);
   const { from } = block;
   const text = blockText(block);
@@ -551,6 +553,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // A new message makes one new block: the others stay the same objects, which BlockView skips.
   const [projectBlocks] = useState(projector);
   const blocks = useMemo(() => projectBlocks(state.entries), [state.entries]);
+  const { open: asks, over: asksOver } = useAsked(w);
   // What you sent from here, drawn as your bubble until the transcript has it (or a
   // while passes, for input the agent never records). Queued ones live in the tray.
   const outbox = useOutbox(w.uid);
@@ -629,6 +632,18 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const [shownCount, setShownCount] = useState(FIRST_BLOCKS);
   const shown = useMemo(() => (shownCount >= blocks.length ? blocks : blocks.slice(-shownCount)), [blocks, shownCount]);
   const allShown = shown.length === blocks.length;
+  // What became of a question the transcript doesn't tell of (yet): where it happened among what was said.
+  const untold = useMemo(() => {
+    const told = new Set(asksOver.length ? blocks.flatMap((b) => (b.kind === 'from' && b.from.run ? [b.from.run] : [])) : []);
+    return asksOver.filter((o) => !told.has(o.runId));
+  }, [asksOver, blocks]);
+  /** Those that belong right before `shown[i]`, or after the last. Older than all that's shown, they're of what isn't loaded, or of a conversation before this one. */
+  const overAt = (i: number) =>
+    untold.flatMap((o) => {
+      const next = shown.findIndex((b) => b.at > o.at * 1000);
+      if ((next < 0 ? shown.length : next) !== i || i === 0) return [];
+      return [<AhView key={`over:${o.runId}`} block={{ kind: 'from', key: `over:${o.runId}`, at: o.at * 1000, parts: [{ type: 'text', text: o.text }], from: o.from }} />];
+    });
   useEffect(() => {
     if (allShown) return;
     const t = setTimeout(() => startTransition(() => setShownCount((n) => (n + MORE_BLOCKS >= blocks.length ? Infinity : n + MORE_BLOCKS))), 0);
@@ -666,7 +681,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   }, []);
   const placeKey = `${w.host}\t${w.uid}`;
   // Where you were the last time this session was open, if not at its end.
-  const [restore] = useState(() => places.get(placeKey) ?? null);
+  const [restore] = useState(() => (isLed(w.key) ? null : (places.get(placeKey) ?? null)));
   const stick = useRef(!restore);
   // The message you're reading and how far below the room's top it is: held there while what's
   // above it grows (SES-08). Read whenever the feed scrolls.
@@ -690,7 +705,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const holdAnchor = () => {
     const el = scroller.current;
     const a = anchor.current;
-    if (!el || !a || stick.current || jumping()) return;
+    if (!el || stick.current || jumping()) return;
+    // Only questions in sight, no message: they stay, and what comes over them goes up.
+    if (!a) return void stay(el).hold();
     const top = room(el).top;
     let moved = feedHeight(el) - el.scrollTop - a.end;
     for (const { part, at } of [{ part: `.msg[data-seq="${a.seq}"]`, at: a.at }, ...a.near]) {
@@ -732,14 +749,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     lastTop.current = top;
   };
   const stays = useRef<Stay | null>(null);
-  const stay = (el: HTMLElement) => (stays.current?.box === el ? stays.current : (stays.current = new Stay(el, '.approval')));
+  const stay = (el: HTMLElement) => (stays.current?.box === el ? stays.current : (stays.current = new Stay(el, '.approval, .asks-you:not(:has(~ .approval))')));
   /** Onto the end, while the feed follows it and you aren't on your way up. */
   const followEnd = () => {
     const el = scroller.current;
     // On its way there already, to wherever the end is by then.
     if (!el || !stick.current || glide.current) return;
     // A request on show stays where it is, and what comes over it goes up.
-    if (atAsk.current && stay(el).hold()) return;
+    if ((atAsk.current || (atCard.current && !approval.current)) && stay(el).hold()) return;
     noteMove(el);
     clearTimeout(later.current);
     if (performance.now() - leaving.current < LEAVING_MS) {
@@ -761,11 +778,25 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // A question waiting below while you read above: the one button takes you to it instead (SES-02).
   const approval = useRef<HTMLDivElement>(null);
   const [askAway, setAskAway] = useState(false);
+  // The same for what the session asks you itself (AskedHere.tsx).
+  const atCard = useRef(false);
+  // Shown from its beginning, though that's near enough the end to count as it: until you scroll, or it goes.
+  const fromTop = useRef(false);
+  const cardBelow = useRef<HTMLElement | null>(null);
+  const [cardAway, setCardAway] = useState(false);
   // The request was on show: answering it, or part of it, leaves you at the end of the conversation.
   const atAsk = useRef(false);
   const measureAsk = () => {
     const el = scroller.current;
     const ask = approval.current;
+    // The first question of its own that's further down than you see.
+    const cards = el ? [...el.querySelectorAll<HTMLElement>('.asks-you:not([data-late])')].map((e) => ({ e, r: e.getBoundingClientRect() })) : [];
+    if (el) {
+      const { top, bottom } = room(el);
+      atCard.current = cards.some(({ r }) => Math.min(r.bottom, bottom) - Math.max(r.top, top) >= ASK_SEEN);
+      cardBelow.current = cards.find(({ r }) => bottom - r.top < ASK_SEEN)?.e ?? null;
+      setCardAway(!!cardBelow.current);
+    }
     if (!el || !ask) return setAskAway(false);
     const r = room(el);
     const a = ask.getBoundingClientRect();
@@ -778,6 +809,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
   function jumpLatest() {
     stick.current = true;
+    fromTop.current = false;
     // Asked for the end: the smooth scroll there is no scroll of the reader's own, whatever the wheel did just before.
     intent.current = leaving.current = -Infinity;
     setUnseen(false);
@@ -821,6 +853,21 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       el.scrollTo({ top: el.scrollTop + a.top - r.top - 8, behavior: el.closest('.mobile-chat') ? 'instant' : 'smooth' });
     } else jumpLatest();
     if (matchMedia('(pointer: fine)').matches) askRef.current?.focus({ preventScroll: true });
+  }
+  /** The same way to a question of its own. */
+  function jumpCard() {
+    const el = scroller.current;
+    const card = cardBelow.current;
+    if (!el || !card?.isConnected) return;
+    haptic('threshold');
+    const r = room(el);
+    const { top } = card.getBoundingClientRect();
+    if (el.scrollHeight - el.scrollTop - (top - el.getBoundingClientRect().top) > r.bottom - r.top - ASK_SLACK) {
+      stick.current = false;
+      fromTop.current = true;
+      el.scrollTo({ top: el.scrollTop + top - r.top - 8, behavior: el.closest('.mobile-chat') ? 'instant' : 'smooth' });
+    } else jumpLatest();
+    if (matchMedia('(pointer: fine)').matches) card.querySelector<HTMLElement>('.card-title')?.focus({ preventScroll: true });
   }
   // Typing into the agent's input goes through the same path as the terminal.
   useImperativeHandle(ref, () => ({
@@ -1043,7 +1090,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     noteMove(el);
     const atBottom = toFeedEnd(el) < 80;
     // Off the end only by your own hand: a script's or a focus's scroll leaves the feed following.
-    if (atBottom && !jumping()) stick.current = true;
+    if (touching.current || performance.now() - intent.current < INTENT_MS) fromTop.current = false;
+    if (atBottom && !jumping() && !fromTop.current) stick.current = true;
     else if (jumping() || touching.current || performance.now() - intent.current < INTENT_MS) stick.current = false;
     if (atBottom) setUnseen(false);
     setAway(!atBottom);
@@ -1101,18 +1149,53 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     stick.current = false;
     el.scrollTop += a.top - r.top - 8;
   }, [asked]);
-  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length]);
+  // A question of its own comes into view the same way, and moves nothing you're looking at: not the session's request,
+  // nor another question. Then it's below, and the button says so.
+  const askIds = asks.map((d) => d.runId).join(' ');
+  const askedBefore = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const now = askIds ? askIds.split(' ') : [];
+    const fresh = now.find((id) => !askedBefore.current.includes(id));
+    const some = askedBefore.current.length > 0;
+    // Without its messages the page can't say yet where they'll stand: they come into view with those.
+    if (state.status === 'connecting' && !blocks.length) return;
+    const gone = askedBefore.current.some((id) => !now.includes(id));
+    askedBefore.current = now;
+    if (gone && fromTop.current) {
+      fromTop.current = false;
+      stick.current = !now.length;
+      followEnd();
+    }
+    if (!fresh || !el) return;
+    const at = isLed(w.key);
+    arrivedAt(w.key);
+    if (asked && !at) return;
+    if (!stick.current || (some && atCard.current)) return;
+    followEnd();
+    const card = el.querySelector<HTMLElement>(`.asks-you[data-asks="${CSS.escape(fresh)}"]`);
+    if (!card) return;
+    const r = room(el);
+    const { top } = card.getBoundingClientRect();
+    if (top >= r.top) return;
+    stick.current = false;
+    fromTop.current = true;
+    el.scrollTop += top - r.top - 8;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askIds, state.status === 'connecting' && !blocks.length]);
+  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length, askIds]);
   // Drawn otherwise, by itself (its command, its title): neither the feed nor its end says so.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && !(stick.current && atAsk.current && stay(el).hold())) stay(el).remember();
+    const held = stick.current ? atAsk.current || (atCard.current && !waiting) : !anchor.current && !jumping();
+    if (el && !(held && stay(el).hold())) stay(el).remember();
   });
   // For a screen reader: working, once, as it starts. That it needs you or finished is said for
   // every session alike, this one too (App, announce.ts).
   const said = turn.kind === 'working' ? 'Working' : '';
   const empty = state.status !== 'unavailable' && !blocks.length;
   // A session nothing has been said in yet (its transcript starts with the first message).
-  const blank = !!recent && !blocks.length && !outgoing.length && turn.kind === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
+  const blank = !!recent && !blocks.length && !asks.length && !outgoing.length && turn.kind === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
 
   // Staying at the bottom also holds when the space changes under the feed: the queue
   // tray or a phone keyboard shortens it, and a waiting call opens its diff after render.
@@ -1311,9 +1394,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
               empty && <div className="gui-empty muted">{state.status === 'connecting' ? (w.runsOn?.online === false ? `${w.runsOn.name} is unavailable. The conversation shows once it's back.` : 'Connecting…') : 'No messages yet.'}</div>
             )}
 
-            {shown.map((b, i) => (
+            {shown.flatMap((b, i) => [
+              ...overAt(i),
               <BlockView key={b.key} block={b} newest={turn.kind === 'working' && i === shown.length - 1} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
-            ))}
+            ])}
+
+            {overAt(shown.length)}
 
             {outgoing.map((o) => (
               <div key={o.id} className="msg user pending" data-out={o.id}>
@@ -1332,13 +1418,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
               </div>
             ))}
 
+            {(turn.kind === 'working' || turn.kind === 'background') && <Working turn={turn} detail={w.status === 'busy' ? w.detail : null} />}
+
+            {/* Its own request stays nearest the box: what it asks besides stands over it, and moves nothing there. */}
+            <AskedHere uid={w.uid} open={asks} client={client} onReply={onReply} />
             {waiting && (
               <div className="approval" data-asks={`${w.askId ?? ''} ${w.ask?.dialog?.answered ?? ''}`} ref={approval}>
                 <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} onReply={onReply} onUseTerminal={onUseTerminal} />
               </div>
             )}
-            {(turn.kind === 'working' || turn.kind === 'background') && <Working turn={turn} detail={w.status === 'busy' ? w.detail : null} />}
-
           </div>
         </div>
         {railItems.length > 2 && (
@@ -1356,8 +1444,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           />
         )}
         {/* Where there's no room beside the words, they fade out under the button. */}
-        {((waiting && askAway) || (away && !waiting)) && <span className="gui-latest-ground" data-overlay-room="bottom -16" ref={overlayRoom} aria-hidden />}
-        {waiting && askAway ? (
+        {((waiting && askAway) || ((away || cardAway) && !waiting)) && <span className="gui-latest-ground" data-overlay-room="bottom -16" ref={overlayRoom} aria-hidden />}
+        {!waiting && cardAway ? (
+          <button key="card" data-overlay-room="bottom 8" ref={overlayRoom} className="gui-latest ask" onWheel={wheelOver} onClick={jumpCard} aria-label="Jump to what the agent asks you" title="Jump to the question">
+            <Icon name="arrow-down" size={16} />
+            Question
+          </button>
+        ) : waiting && askAway ? (
           <button key="ask" data-overlay-room="bottom 8" ref={overlayRoom} className="gui-latest ask" onWheel={wheelOver} onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
             <Icon name="arrow-down" size={16} />
             Question

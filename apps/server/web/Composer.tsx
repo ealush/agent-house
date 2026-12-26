@@ -1,4 +1,5 @@
 import { noFilesFor, REVIEW_THERE } from './machines.ts';
+import { offered, useLate } from './ownAnswers.ts';
 import { answersAsk, cameWith, mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
@@ -466,6 +467,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     window.addEventListener('ah:unsent', onUnsent);
     return () => window.removeEventListener('ah:unsent', onUnsent);
   }, [target]);
+  // An answer of yours that came too late (ownAnswers.ts): in here if there's nothing yet, and the keyboard stays where it is.
+  const tooLate = useLate().find((l) => l.d.from?.uid === target && l.sent && !l.picked && !l.offered);
+  useEffect(() => {
+    if (!tooLate) return;
+    const free = latest.current.boxEmpty() && !w?.draft;
+    if (free) setText(tooLate.words);
+    offered(tooLate.d.runId, free);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tooLate?.d.runId, target]);
   useEffect(() => {
     if (!text.trim() && !files.length && !snippets.length) requeueBefore.delete(target);
   }, [target, text, files, snippets]);

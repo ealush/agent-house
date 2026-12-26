@@ -2450,6 +2450,36 @@ a.side-session {
   margin: 8px;
 }
 
+/* Under a terminal: the session asks you something itself (ask_user), answered in its chat. */
+.asks-line {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  min-height: 32px;
+  margin: 8px 12px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--corner-button);
+  background: none;
+  color: var(--text);
+  font-size: var(--type-13);
+}
+
+:root[data-touch] .asks-line {
+  min-height: 44px;
+}
+
+:where(:root:not([data-touch])) .asks-line:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.asks-line > .icon:first-child {
+  color: var(--accent);
+}
+
 .ask-banner .actions {
   justify-content: flex-start;
 }
@@ -14240,6 +14270,13 @@ label:has(> input[type='checkbox'][switch]) {
 .decision-text {
   display: flex;
   gap: 8px;
+}
+/* What counted instead of your answer, and yours: said apart from the words round them. */
+.decision-counted,
+.decision-yours {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 .app:not(.narrow) .decision-text {
   max-width: 480px;

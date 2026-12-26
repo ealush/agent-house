@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "ad6d49d2-3d3a-40cc-ae6e-3d2e14b3c655",
+      "id": "62568737-84ea-4e46-9e67-61ac780a8ede",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1798055920,
+      "createdAt": 1798321480,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "fb5f743d-b3ce-4275-9557-ba0e3602af1a",
+      "id": "aed04227-4dd5-485c-b6a3-1a255ce1d7ab",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -85,8 +85,8 @@
           "feed": "codex"
         }
       ],
-      "createdAt": 1798055920,
-      "version": "f82b8a5fd",
+      "createdAt": 1798321481,
+      "version": "9900d1c30",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -95,7 +95,7 @@
         "portable": 1,
         "migration": 1,
         "jobs": 3,
-        "askUser": 1,
+        "askUser": 2,
         "notices": 1,
         "recovery": 1,
         "reviewPulls": 1,
@@ -110,6 +110,7 @@
         "reviewShownCommit": 1,
         "usage": 1,
         "activityPush": 1,
+        "pushRelay": 1,
         "interruptions": 2,
         "resumeInPlace": 1,
         "multiHostExecution": 9,
@@ -121,7 +122,6 @@
         "draftPreview": 1,
         "folderFiles": 1,
         "answerOnce": 1,
-        "pushRelay": 1,
         "queueHeld": 1,
         "cwdGone": 1,
         "sendId": 1,
@@ -142,11 +142,11 @@
         "houseUpdate": 1,
         "movePrepare": 1,
         "moveAccepted": 1,
-        "moveWork": 1,
         "messageFrom": 3,
         "trustOnce": 1,
         "trustList": 1,
-        "replyUserAt": 1
+        "replyUserAt": 1,
+        "moveWork": 1
       },
       "attention": []
     }

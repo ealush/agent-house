@@ -9,7 +9,7 @@
     "portable": 1,
     "migration": 1,
     "jobs": 3,
-    "askUser": 1,
+    "askUser": 2,
     "notices": 1,
     "recovery": 1,
     "reviewPulls": 1,
@@ -24,6 +24,7 @@
     "reviewShownCommit": 1,
     "usage": 1,
     "activityPush": 1,
+    "pushRelay": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
@@ -35,7 +36,6 @@
     "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
-    "pushRelay": 1,
     "queueHeld": 1,
     "cwdGone": 1,
     "sendId": 1,
@@ -56,11 +56,11 @@
     "houseUpdate": 1,
     "movePrepare": 1,
     "moveAccepted": 1,
-    "moveWork": 1,
     "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
-    "replyUserAt": 1
+    "replyUserAt": 1,
+    "moveWork": 1
   },
   "uploads": {
     "maxBytes": 4294967296,

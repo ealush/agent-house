@@ -29,6 +29,7 @@ export function ahLabel(from: MessageFrom): string {
   switch (from.event) {
     case 'expired': return 'Question expired';
     case 'closed': return 'You closed a question';
+    case 'withdrawn': return 'Question withdrawn';
     case 'decided': return 'You decided';
     case 'answered': return 'Answered';
     case 'interrupted': return 'Interrupted, then restarted';

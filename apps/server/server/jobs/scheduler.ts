@@ -22,7 +22,7 @@ import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
-import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
+import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, takenBack, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
@@ -273,7 +273,15 @@ export type JobsState = {
   /** `options`, `freeText`: how it's answered, when not by go ahead or stop. `from`: the session it's from. */
   waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null }; /** A question or a decision that came without a session, and by no one signed in. */ unknown?: true }>;
   uncertain: Array<{ id: string; name: string; runId: string }>;
+  /** Questions of the last day that are over, `from` and `text` as the session's feed has them once it has read them. When
+   *  that is, isn't known here (an answer may wait in its queue): a client leaves out what its feed already has. One taken
+   *  back is told nowhere else. */
+  over: Array<{ runId: string; uid: string; at: number; from: MessageFrom; text: string }>;
 };
+
+/** How long a question that's over is still in the state, and how many are. */
+const TOLD_SECONDS = 86_400;
+const TOLD_MAX = 30;
 
 export class Scheduler {
   private db: PrismaClient;
@@ -303,7 +311,7 @@ export class Scheduler {
   private overSince = new Map<string, number>();
   /** Last overlap signature seen per `${jobId}:${pairKey}` so the same overlap fires once. */
   private overlapSeen = new Map<string, string>();
-  private summary: JobsState = { next: [], running: [], waiting: [], uncertain: [] };
+  private summary: JobsState = { next: [], running: [], waiting: [], uncertain: [], over: [] };
 
   constructor(db: PrismaClient, deps: SchedulerDeps) {
     this.db = db;
@@ -1745,11 +1753,29 @@ export class Scheduler {
         });
       }
     }
-    const summary = { next, running, waiting, uncertain };
+    const summary = { next, running, waiting, uncertain, over: await this.overLately() };
     if (JSON.stringify(summary) !== JSON.stringify(this.summary)) {
       this.summary = summary;
       this.deps.changed();
     }
+  }
+
+  /** What a session asked and no longer waits for, as its conversation says it: what the session was told, or will be; or that it was taken back. */
+  private async overLately(): Promise<JobsState['over']> {
+    const runs = await this.db.jobRun.findMany({
+      where: { triggeredBy: 'ask', state: { not: 'waiting' }, updatedAt: { gt: now() - TOLD_SECONDS } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: TOLD_MAX,
+    });
+    const jobs = new Map((await this.db.job.findMany({ where: { id: { in: runs.map((r) => r.jobId) } } })).map((j) => [j.id, j]));
+    return runs.reverse().flatMap((r) => {
+      const job = jobs.get(r.jobId);
+      const uid = this.askedBy(job ?? null)?.uid;
+      const put = job && putTo(r, actionOf(job.actionJson));
+      if (!uid || !put) return [];
+      const how = parse<Partial<Answered>>(r.outcomeJson, {});
+      return [{ runId: r.id, uid, at: r.endedAt ?? r.updatedAt, ...(how.decision ? tellAsker(uid, r.id, put.title, how) : takenBack(uid, r.id, put.title)) }];
+    });
   }
 
   /** Cancels active jobs owned by `createdBy` (e.g. auto-subscribed Chief event wakes when that Chief ends). */
