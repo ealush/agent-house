@@ -16172,6 +16172,9 @@ select.space-select {
     margin-top: -12px;
   }
 }
+:root[data-touch] .ns-place-menu .picker-name {
+  padding-block: 12px;
+}
 .ns-place-menu .picker-name > span:first-child {
   flex: none;
   max-width: 70%;

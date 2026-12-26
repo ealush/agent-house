@@ -193,3 +193,15 @@ test('phone: a switch, a path, a file’s × and the terminal’s keys answer ac
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: New session’s folders to start in are as tall as a finger', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'new', 'light');
+  await page.locator('.ns-place').tap();
+  const folders = page.locator('.ns-place-menu .picker-name');
+  await folders.first().waitFor();
+  const high = await folders.evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
+  assert.ok(high.length >= 2, `${high.length} rows`);
+  assert.deepEqual(high.filter((h) => h < 44), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
