@@ -268,7 +268,7 @@ export function formatFeedEntries(entries: Array<Pick<Entry, 'role' | 'at' | 'pa
     // One ah typed for another session isn't the user's: it names that session.
     const sender = e.from ? `${e.from.title ? `"${e.from.title}" ` : ''}(${e.from.session})` : '';
     const who = e.from
-      ? e.from.kind === 'answer' ? `USER, ANSWERING "${e.from.question ?? ''}"` : e.from.by ? 'AGENT HOUSE' : e.from.kind === 'event' ? `HOST EVENT ABOUT ${sender}` : `${e.from.kind === 'mail' ? 'MAIL' : 'MESSAGE'} FROM ${sender}`
+      ? e.from.kind === 'answer' ? `USER, ANSWERING "${e.from.question ?? ''}"` : e.from.kind === 'message' && e.from.event === 'unknown' ? 'SENDER UNKNOWN' : e.from.by ? 'AGENT HOUSE' : e.from.kind === 'event' ? `HOST EVENT ABOUT ${sender}` : `${e.from.kind === 'mail' ? 'MAIL' : 'MESSAGE'} FROM ${sender}`
       : e.role === 'user' ? 'USER' : e.role === 'assistant' ? 'ASSISTANT' : String(e.role ?? 'ENTRY').toUpperCase();
     const when = e.at ? ` (${new Date(e.at).toLocaleTimeString()})` : '';
     const chunks: string[] = [];

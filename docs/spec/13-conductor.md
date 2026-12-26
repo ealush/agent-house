@@ -484,7 +484,7 @@ A session that ends first fails the run (retryable); so does the timeout.
 | `GET /api/jobs` | | `{ jobs: [Job], state: JobsState }` |
 | `POST /api/jobs` | `{ name, action, trigger, policy? }` | 201 `Job`; 400 `invalid_action` / `invalid_launch` / `invalid_trigger` / `invalid_policy` / `unknown_target` / `dangerous_mode` |
 | `GET /api/jobs/:id` | | `Job & { runs: [Run] }` (newest 100) |
-| `PATCH /api/jobs/:id` | `{ name?, action?, trigger?, policy? }` | `Job` (a new trigger re-arms it) |
+| `PATCH /api/jobs/:id` | `{ name?, action?, trigger?, policy? }` | `Job` (a new trigger re-arms it). A job of a person's is changed by a person, a session's by itself or a person: 403. What it says is from whoever last changed its `action` |
 | `POST /api/jobs/:id/pause` · `resume` · `cancel` · `run` | | `Job` (`run`: the new `Run`) |
 | `GET /api/jobs/runs/:run` | | `Run` |
 | `POST /api/jobs/runs/:run/decide` | one of `{ approve: boolean }`, `{ choice }`, `{ text }`; `note?` | `Run`; 400 `choice_required` / `unknown_choice` / `invalid_decision`, 409 `not_waiting` |

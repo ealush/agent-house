@@ -324,10 +324,12 @@ export function buildLaunch(preset: Preset, sel: LaunchSelection = {}): LaunchPl
   };
 }
 
+/** A model's id, as an agent takes one: never words. */
+const MODEL_ID = /^[A-Za-z0-9][\w.:/@-]{0,79}$/;
 /** A free-form model id, validated and turned into argv via the preset's template. */
 export function customModel(preset: Preset, id: string | undefined): ModelChoice | undefined {
   if (!id || id === 'default' || !preset.modelArgs) return undefined;
-  if (!/^[A-Za-z0-9][\w.:/@-]{0,79}$/.test(id)) throw new LaunchError(`invalid model id: ${id}`);
+  if (!MODEL_ID.test(id)) throw new LaunchError(`invalid model id: ${id}`);
   return { id, name: id, args: preset.modelArgs.map((a) => a.replace('{model}', id)) };
 }
 
@@ -335,6 +337,44 @@ function normalizeExtra(extra: LaunchSelection['extraArgs']): string[] {
   const list = Array.isArray(extra) ? extra : extra ? splitArgs(extra) : [];
   checkExtra(list);
   return list;
+}
+
+/** `words` from `at` on, as the preset writes them (`template`), with what stands where its `{slot}` is; null when they aren't. */
+function written(template: readonly string[], words: readonly string[], at: number, slot = ''): string | null {
+  let value = '';
+  for (const [i, part] of template.entries()) {
+    const word = words[at + i];
+    const j = slot ? part.indexOf(slot) : -1;
+    if (word === undefined || (j < 0 && word !== part)) return null;
+    if (j < 0) continue;
+    const [before, after] = [part.slice(0, j), part.slice(j + slot.length)];
+    if (word.length <= before.length + after.length || !word.startsWith(before) || !word.endsWith(after)) return null;
+    value = word.slice(before.length, word.length - after.length);
+  }
+  return template.length ? value : null;
+}
+
+/**
+ * Additional arguments that say no more than a start's own fields do, as those fields: the agent's
+ * model, its effort, or a mode that still asks. Null when anything else is among them. An agent's
+ * arguments carry a first message, a conversation, settings: whoever isn't the owner gets these only.
+ */
+export function plainArgs(preset: Pick<Preset, 'id' | 'modes' | 'modelArgs' | 'effort'>, extra: string): Pick<LaunchSelection, 'mode' | 'model' | 'effort'> | null {
+  const out: Pick<LaunchSelection, 'mode' | 'model' | 'effort'> = {};
+  if (preset.id === 'shell') return splitArgs(extra).length ? null : out;
+  const asks = (preset.modes ?? []).filter((m) => m.args?.length && looseness(preset, m.id) === PERMISSION_LEVELS.indexOf('ask'));
+  // `--model=opus` is `--model opus`.
+  const words = splitArgs(extra).flatMap((w) => (/^--[\w-]+=/.test(w) ? [w.slice(0, w.indexOf('=')), w.slice(w.indexOf('=') + 1)] : [w]));
+  for (let at = 0; at < words.length; ) {
+    const model = written(preset.modelArgs ?? [], words, at, '{model}');
+    const effort = written(preset.effort?.args ?? [], words, at, '{level}');
+    const mode = asks.find((m) => written(m.args!, words, at) !== null);
+    if (model !== null && MODEL_ID.test(model)) (out.model = model), (at += preset.modelArgs!.length);
+    else if (effort !== null && preset.effort!.levels.includes(effort)) (out.effort = effort), (at += preset.effort!.args.length);
+    else if (mode) (out.mode = mode.id), (at += mode.args!.length);
+    else return null;
+  }
+  return out;
 }
 
 /** Rebuild the launch flags for resume from stored registry meta (F42). */
