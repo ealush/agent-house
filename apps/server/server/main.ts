@@ -28,7 +28,7 @@ import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
-import { namedSession, titleAsSender } from './names.ts';
+import { namedSession, titleAmong } from './names.ts';
 import { ahSays, isUnknown, jobSession, recallPlain, setEnvelopeKey, type Says } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
@@ -411,7 +411,7 @@ function alertsMuted(uid: string, since: number): boolean {
 let titles = new Map<string, string>();
 const titleOf = (uid: string) => titles.get(uid);
 /** Its title where it says who something is from. */
-const senderTitle = (uid: string): string => titleAsSender(titleOf(uid) || core.registry.get(uid)?.title || '', uid);
+const senderTitle = (uid: string): string => titleAmong(titleOf(uid) || core.registry.get(uid)?.title || '', uid, titles);
 
 /** Ended for good: not cut off (it comes back), not being started again, moved, or going on in another window. */
 function sessionOver(uid: string): boolean {

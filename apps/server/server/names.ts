@@ -17,7 +17,7 @@ const TURNS = /[\u200f\u061c\u202b\u202d\u202e\u2066-\u2069]/;
 
 /** A name's words as an eye takes them: no case, accents, marks or look-alikes. */
 const wordsSeen = (name: string): string[] =>
-  [...name.normalize('NFKC')].map((c) => ALIKE[c] ?? c).join('').normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  [...name.normalize('NFKC')].map((c) => ALIKE[c] ?? c).join('').normalize('NFKD').replace(/[\p{M}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const seen = (name: string): string => wordsSeen(name).join('');
 
 /** Drawn as a session's id (`Registry.newId`, 8 of 0-9a-f): o, i and l pass for digits beside a real one. A date isn't one. */
@@ -25,17 +25,25 @@ const drawnAsId = (word: string): boolean =>
   /^[0-9a-foil]{8}$/.test(word) && (/\d/.test(word) || !/[oil]/.test(word)) && !/^(?:19|2[o0])\d\d(?:[o0][1-9]|1[o0-2])(?:[o0][1-9]|[12][\do]|3[o01])$/.test(word);
 /** It starts as a session told by its id does: "session 19e31447", or the id alone. */
 function readsAsId(words: string[]): boolean {
-  const rest = words.join(' ').replace(/^(?:session ?)+/, '').split(' ');
+  const rest = words.join(' ').replace(/^(?:(?:session|agent|worker|chief|supervisor|your|the) ?)+/, '').split(' ');
   return drawnAsId(rest[0]!) || drawnAsId(rest.join(''));
 }
 
-const TAKEN = new Set(['Agent House', 'ah', SENDER_UNKNOWN, 'You', 'User', 'Owner', 'Me'].map(seen));
+const TAKEN = new Set(['Agent House', 'ah', SENDER_UNKNOWN, 'You', 'User', 'Owner', 'Me', 'Your user', 'The user', 'Your owner', 'The owner'].map(seen));
+/** Digits that pass for letters ("Agent Hou5e"). Not in two or three letters: "M3" and "4h" are names. */
+const LETTERS: Record<string, string> = { 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' };
+const taken = (words: string[]): boolean => {
+  const name = words.join('');
+  return TAKEN.has(name) || (name.length > 3 && TAKEN.has(name.replace(/[13457]/g, (d) => LETTERS[d]!)));
+};
+/** What a name says first, before a bracket, a dot or a dash sets the rest off: "You (iPhone)" is You's, "You are here" isn't. */
+const opening = (name: string): string => /^[^\p{L}\p{N}]*(.+?)(?:\s*[([{:;,|·•–—@]|\s+[-/~]\s)/u.exec(name.normalize('NFKC'))?.[1] ?? name;
 
-/** It reads as Agent House's, as yours, as nobody's, or as the id of a session, whichever one's. */
-export function posesAs(name: string): boolean {
-  const poses = (words: string[]) => TAKEN.has(words.join('')) || readsAsId(words);
+/** It reads as Agent House's, as yours, as nobody's, or as the id of a session, whichever one's. `yours`: you gave it, and may say what it's about ("ah: fix hooks"). */
+export function posesAs(name: string, yours = false): boolean {
+  const poses = (words: string[]) => taken(words) || readsAsId(words);
   const words = wordsSeen(name);
-  return poses(words) || (TURNS.test(name) && poses(words.map((w) => [...w].reverse().join('')).reverse()));
+  return poses(words) || (!yours && taken(wordsSeen(opening(name)))) || seen(name).startsWith(seen(SENDER_UNKNOWN)) || (TURNS.test(name) && poses(words.map((w) => [...w].reverse().join('')).reverse()));
 }
 
 /** Its beginning, at most `max` long, cut between characters as they're drawn: never inside an emoji. */
@@ -63,6 +71,14 @@ export function titleAsSender(title: string | null | undefined, uid: string): st
   return !line || posesAs(title!) || posesAs(line) ? `session ${uid}` : line;
 }
 
+/** The same among `others` (id and title each): one that another session has too, to the eye, has its id beside it. */
+export function titleAmong(title: string | null | undefined, uid: string, others: Iterable<readonly [string, string | null | undefined]>): string {
+  const line = titleAsSender(title, uid);
+  const own = seen(line);
+  if (own) for (const [id, its] of others) if (id !== uid && its && seen(titleLine(its)) === own) return `${line} (${uid})`;
+  return line;
+}
+
 /** Where that title (`titleAsSender`) stands alone, as an alert's, it says it's a session's: once, when it's told by its id. */
 export const asSession = (title: string, uid: string): string => (title === `session ${uid}` ? `Session ${uid}` : `Session ${title}`);
 
@@ -72,12 +88,12 @@ export function namedSession(title: string | null | undefined, uid: string): str
   return line === `session ${uid}` ? line : `session "${line}" (${uid})`;
 }
 
-/** A session's name as asked for: one line, and nobody else's. '' when there's none. */
-export function sessionName(v: unknown, field: string): string {
+/** A session's name as asked for, by you or by anyone: one line, and nobody else's. '' when there's none. */
+export function sessionName(v: unknown, field: string, yours = false): string {
   if (typeof v !== 'string') throw new DomainError(400, `invalid ${field}`);
   if (v.length > 80) throw new DomainError(400, `${field} too long: ${v.length} characters, at most 80`, 'too_long');
   const name = v.trim();
   if (/[\p{Cc}\u2028\u2029]/u.test(name)) throw new DomainError(400, `${field} is one line of text`, 'invalid_name');
-  if (posesAs(name)) throw new DomainError(400, `a session can't be called "${name.replace(/\p{Cf}/gu, '')}": it would read as someone else's word`, 'invalid_name');
+  if (posesAs(name, yours)) throw new DomainError(400, `a session can't be called "${name.replace(/\p{Cf}/gu, '')}": it would read as someone else's word`, 'invalid_name');
   return name;
 }

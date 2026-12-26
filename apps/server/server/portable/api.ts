@@ -15,7 +15,7 @@ type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unkno
 const REF = '([\\w:.-]{1,80})';
 const LINK = '(lk-[0-9a-f]{8})';
 
-function options(body: Record<string, unknown>): ContinueOptions {
+function options(body: Record<string, unknown>, yours: boolean): ContinueOptions {
   const to = str(body.to, 'to', 48);
   const intent = body.intent === undefined ? undefined : body.intent === 'continue' || body.intent === 'fork' ? body.intent : null;
   if (intent === null) throw new HttpError(400, 'intent must be continue or fork', 'invalid_intent');
@@ -31,7 +31,7 @@ function options(body: Record<string, unknown>): ContinueOptions {
     effort: choice('effort', 20),
     mode: choice('mode', 40),
     worktree: body.worktree === undefined ? undefined : body.worktree === true,
-    name: body.name === undefined ? undefined : sessionName(body.name, 'name') || undefined,
+    name: body.name === undefined ? undefined : sessionName(body.name, 'name', yours) || undefined,
     budget,
     idempotencyKey: key,
     ...namedByHub(body),
@@ -58,13 +58,13 @@ export async function portableApi(req: IncomingMessage, res: ServerResponse, url
   if ((m = route('GET', `/conversations/${REF}/lineage`))) return send(res, 200, await svc.lineage(m[1]));
 
   if ((m = route('POST', `/conversations/${REF}/preview`))) {
-    const plan = await svc.preview(m[1], options(await readJson(req)));
+    const plan = await svc.preview(m[1], options(await readJson(req), ownerAsks(req)));
     const { text: _text, ...shown } = plan;
     return send(res, 200, shown);
   }
 
   if ((m = route('POST', `/conversations/${REF}/continue`))) {
-    const o = { ...options(await readJson(req)), owner: ownerAsks(req), by: saysWho(req) };
+    const o = { ...options(await readJson(req), ownerAsks(req)), owner: ownerAsks(req), by: saysWho(req) };
     const { link, existed } = await svc.continue(m[1], o);
     if (!existed) audit(req, 'portable.continue', { ref: m[1], to: o.to, link: link.id, strategy: link.strategy, uid: link.childUid });
     return send(res, existed ? 200 : 201, { operation: await svc.operation(link.id), existed });

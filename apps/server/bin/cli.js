@@ -65,9 +65,13 @@ export const HELP = `usage: ah <command>
   history [--json]                            ended and saved conversations
   new <harness> [--on HOST] [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
       [--mode M] [--model M] [--effort E] [--trust] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
+                                              start an agent. It reads --prompt as from "Sender unknown", or from the session that
+                                              ran this: only words you type in ah, signed in, are yours. --args other than a model,
+                                              an effort or a mode that asks: start it in ah
   attach <target>                             open a session in this terminal
   send <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
-                                              type in now, queue if busy, resume if dead (also: write)
+                                              type in now, queue if busy, resume if dead (also: write).
+                                              --no-enter is for a shell: only you, signed in, leave words in an agent's box
   write <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               write a message to a session (alias for send)
   read <target> [-n LINES] [--screen] [--last] [--feed [--before SEQ]] [--conversation] [--json]
@@ -108,7 +112,8 @@ export const HELP = `usage: ah <command>
                                               schedule agent work (no trigger: run it with \`job run\`)
   job edit <id> [--name N] [--every D | --cron E | --at T] [--skip-if-busy|--no-skip-if-busy] [--if-live|--no-if-live] [--json]
   job show|pause|resume|cancel|run <id> [--json]
-                                              one job and its runs; change what it does next
+                                              one job and its runs; change what it does next. A job you made in ah, signed in,
+                                              is edited, resumed and run there: here it can only be paused or cancelled
   job decide <run> (yes|no | --choice "…" | --text "…") [--note "…"] [--json]   (only where sign-in is off: otherwise you answer in ah, signed in)
                                               answer a job waiting on your decision: go ahead or stop, one of its options, or words
   job resolve <run> resend|leave [--json]     a run that may or may not have arrived
@@ -292,6 +297,14 @@ async function houseOutcome(to) {
   }
   return hosts;
 }
+
+/** How a paused job goes on: whoever may stop one can't always start it again. */
+const resumedBy = async (job) => {
+  const by = job.createdBy ?? '';
+  if (/^(?:session|system):/.test(by)) return '. The session that made it can resume it, or you, in ah';
+  const yours = /^(?:device:|open$|before$)/.test(by) && (await signInOn());
+  return yours ? '. Only you can resume it: in ah, signed in' : `. To go on: ah job resume ${job.id}`;
+};
 
 function fail(msg) {
   console.error(`ah: ${msg}`);
@@ -1395,7 +1408,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (['pause', 'resume', 'cancel', 'run'].includes(sub)) {
         const out = await call('POST', `/api/jobs/${encodeURIComponent(args[0] ?? '')}/${sub}`);
         if (json) return console.log(JSON.stringify(out, null, 2));
-        return console.log(`${out.id} ${out.state}`);
+        return console.log(`${out.id} ${out.state}${sub === 'pause' ? await resumedBy(out) : ''}`);
       }
       if (sub === 'decide') {
         const note = opt(args, '--note', undefined);
@@ -1450,7 +1463,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const id = args[0] || fail(`usage: ah heartbeat ${sub} <job-id>`);
         const out = await call('POST', `/api/jobs/${encodeURIComponent(id)}/${verb}`);
         if (json) return console.log(JSON.stringify(out, null, 2));
-        return console.log(`${out.id} ${out.state}`);
+        return console.log(`${out.id} ${out.state}${verb === 'pause' ? await resumedBy(out) : ''}`);
       }
       const targetArg = args.shift();
       const every = opt(args, '--every', undefined);

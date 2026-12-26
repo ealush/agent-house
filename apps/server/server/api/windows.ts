@@ -32,7 +32,7 @@ export function windowsRoutes({ audit, core, terminals }: WindowsRouteDeps): Rou
       const id = await existing(m[1]);
       const target = (await core.current()).windows.find((w) => w.id === id);
       if (target) core.assertControl(actorUid(req), target.uid, 'rename');
-      const name = sessionName((await readJson(req)).name, 'name');
+      const name = sessionName((await readJson(req)).name, 'name', ownerAsks(req));
       if (!name) throw new HttpError(400, 'name required');
       await t.renameWindow(id, name);
       audit(req, 'session.rename', { window: id });

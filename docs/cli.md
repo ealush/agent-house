@@ -29,6 +29,10 @@ ah terminate "flaky login"               # end it. The conversation stays in his
 | `--mode plan\|ask\|edits\|auto\|bypass` | how much it may do without asking |
 | `--model M`, `--effort E` | which model, and how hard it thinks |
 | `--on HOST` | run it on [another computer](features.md#several-computers) |
+| `--args "…"` | its model, its effort, or a mode that asks. Any other argument is yours to give in ah, signed in |
+
+The agent reads `--prompt`, and what `ah send` says, as from "Sender unknown": a command line looks the same
+whoever typed it. Only words you send in ah, signed in, are [yours](../SECURITY.md).
 
 ## See what's going on
 
@@ -55,6 +59,9 @@ ah job add --name review --send reviewer --text "Review the diff" --when-idle "f
 ah jobs                   # what's next, running or waiting for you
 ah job pause <id>         # also: show, resume, run, cancel, edit
 ```
+
+A job you made in ah, signed in, is edited, resumed and run there. From the command line it can only be paused
+or cancelled.
 
 ## Let agents drive agents
 
