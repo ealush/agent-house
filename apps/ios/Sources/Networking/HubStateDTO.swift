@@ -491,6 +491,13 @@ struct AskDTO: Codable, Equatable, Sendable {
         var preview: String? = nil
     }
 
+    /// Whether a message of just this picks one of the rows on screen, as the host takes it (its `pickerRow`).
+    func picks(_ text: String) -> Bool {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard typed.utf8.count == 1, let key = typed.utf8.first, (48...57).contains(key) || (97...122).contains(key) else { return false }
+        return (options ?? []).enumerated().contains { i, row in row.key == typed || (row.key.hasPrefix("nav:") && String(i + 1) == typed) }
+    }
+
     struct ScreenOption: Codable, Equatable, Sendable {
         let key: String
         let label: String

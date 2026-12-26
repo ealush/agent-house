@@ -151,13 +151,13 @@ private struct RecordingHost: HTTPTransport {
     // New session's box holds the first message (typed or dictated) with no session to keep a draft for.
     let new = ComposerModel(api: api, outbox: Outbox(), key: "new", uid: "", isShell: false, draftDebounce: .milliseconds(1))
     new.text = "fix the login page"
-    // A session's box saves its draft once typing stops.
+    // A session's box saves its draft once typing stops, having read what the host has.
     let session = ComposerModel(api: api, outbox: Outbox(), key: "u1", uid: "u1", isShell: false, draftDebounce: .milliseconds(1))
     session.text = "fix the login page"
     for _ in 0..<400 where await !requests.paths.contains(where: { $0.hasPrefix("PUT") }) { try await Task.sleep(for: .milliseconds(5)) }
     try await Task.sleep(for: .milliseconds(50))
     let paths = await requests.paths
-    #expect(paths.count == 1 && paths[0].hasPrefix("PUT") && paths[0].hasSuffix("u1/draft"), "only the session's draft: \(paths)")
+    #expect(paths.map { String($0.prefix(4)) } == ["GET ", "PUT "] && paths.allSatisfy { $0.hasSuffix("u1/draft") }, "only the session's draft: \(paths)")
 }
 
 @MainActor
@@ -180,7 +180,7 @@ private struct RecordingHost: HTTPTransport {
 @MainActor
 @Test func aMessageThatCouldntGoAfterItsBoxWasLeftComesBackToTheNextOne() {
     let outbox = Outbox()
-    outbox.returnToBox(key: "u1", text: "the plan", reason: "Couldn’t send: offline")
+    outbox.unsent.put(UnsentWords(id: "m1", origin: "https://desk.example.ts.net", key: "u1", kind: .failed, words: "the plan", text: "the plan", reason: "offline"))
     let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let composer = ComposerModel(api: api, outbox: outbox, key: "u1", uid: "u1", isShell: false, draftDebounce: .seconds(3600))
     #expect(composer.text == "the plan")
@@ -188,7 +188,7 @@ private struct RecordingHost: HTTPTransport {
     composer.dismissFailure()
     #expect(composer.failedMessage == nil && composer.text == "the plan")
     #expect(composer.takeEvents() == [.failed("Couldn’t send: offline")])
-    #expect(outbox.takeReturned("u1") == nil, "taken once")
+    #expect(outbox.unsent.shown.isEmpty, "taken once")
 }
 
 @MainActor

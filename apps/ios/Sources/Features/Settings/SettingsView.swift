@@ -267,6 +267,8 @@ private struct SecuritySection: View {
             AhSection {
                 LabeledContent("Enrolled as", value: account.account.label)
                 LabeledContent("Device ID", value: String(account.account.deviceId.prefix(12)))
+                let unsent = scene.app.outbox.unsent.count(origin: account.origin)
+                if unsent > 0 { Button("Unsent Messages (\(unsent))…", systemImage: "tray") { scene.sheet = .unsent } }
                 Button("Lock Now", systemImage: "lock") { Task { await account.lock() } }
                 Button("Remove this device from \(account.hostname)…", systemImage: "trash", role: .destructive) { confirmRemove = true }
             } header: {
@@ -403,7 +405,7 @@ private struct SecuritySection: View {
                 }
             }
         } message: {
-            Text("Every sign-in from this device ends and its key is deleted. You’ll need a new setup code to add it back.")
+            Text(["Every sign-in from this device ends and its key is deleted. You’ll need a new setup code to add it back.", scene.app.unsentWarning(account.origin)].compactMap { $0 }.joined(separator: " "))
         }
         .confirmationDialog("Sign out every other device?", isPresented: $confirmOthers, titleVisibility: .visible) {
             Button("Sign Out Others", role: .destructive) { Task { await model.signOutOthers() } }

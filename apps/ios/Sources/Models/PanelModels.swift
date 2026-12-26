@@ -102,6 +102,7 @@ final class DiffModel {
         return "Comment on \(where_)\(removed):\n> \(line.text.trimmingCharacters(in: .whitespaces))\n\n\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
 
+    @ObservationIgnored private var commentID = MessageID()
     func send(comment: String, file: String, line: DiffLine) async -> SendResult? {
         guard !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         sending += 1
@@ -111,7 +112,10 @@ final class DiffModel {
             heldChanged()
         }
         do {
-            return try await api.send(uid, text: Self.comment(file: file, line: line, text: comment))
+            let text = Self.comment(file: file, line: line, text: comment)
+            let result = try await api.send(uid, text: text, id: commentID.of(text, to: uid))
+            commentID.gone()
+            return result
         } catch {
             self.error = "Couldn’t send the comment: \(APIError.wrap(error).message)"
             return nil
