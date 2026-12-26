@@ -72,7 +72,7 @@ export function KeyBar({ ctrl, alt, shift, pasting, setCtrl, setAlt, setShift, s
         }
         const [label, seq, title] = k;
         return (
-          <button key={label} className="key" title={title} onPointerDown={keep} onClick={() => press(seq)}>
+          <button key={label} className={`key ${label === 'esc' || label === '^C' ? 'ends' : ''}`} title={title} onPointerDown={keep} onClick={() => press(seq)}>
             {label}
           </button>
         );
