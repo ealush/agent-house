@@ -138,11 +138,6 @@ struct AnswerField<Field: View>: View {
 /// What an agent wrote in a question or an answer: its `code` drawn as code, never with the ticks.
 /// Nothing else in it is read as Markdown: "*.ts" is a pattern here, not emphasis.
 struct AskWords {
-    /// The words alone, as they're read out.
-    static func spoken(_ words: String) -> String {
-        AskParts.codeSpans(words).map(\.words).joined()
-    }
-
     /// `style`: the size of the words around it, which the caller sets. `film`: behind `code`, where
     /// it isn't the card's (on the filled answer). A block of code stands on lines of its own; `oneLine`:
     /// in a row that has only one, among the words. `keepsPaths`: a path stays on one line; not where the text is

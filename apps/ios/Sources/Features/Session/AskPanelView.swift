@@ -1069,8 +1069,6 @@ struct QuestionFormView: View {
                                 // The whole question, however long: it's what you're answering.
                                 ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout, links: true)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
                                     .fixedSize(horizontal: false, vertical: true)
-                                    // The mark is for the eyes alone.
-                                    .accessibilityLabel(AskWords.spoken(question.question) + (question.multiSelect ? "  Pick any." : ""))
                             }
                             if question.hasPreviews {
                                 previewed(qi, question)

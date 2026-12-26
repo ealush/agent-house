@@ -288,6 +288,9 @@ final class AnswerUITests: XCTestCase {
         try open()
         guard answer("Postgres").waitForExistence(timeout: 10) else { throw Failure("no question") }
         attach("links-3-session")
+        // Read out as it's written: the mark before it is for the eyes alone.
+        let read = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'where should sessions be stored?'")).firstMatch
+        guard read.exists, read.label.trimmingCharacters(in: .whitespaces).hasPrefix("After ") else { throw Failure("read out as \(read.exists ? read.label : "nothing")") }
         try opens("orbit.example/notes")
         guard answer("Postgres").exists, !app.keyboards.firstMatch.exists else { throw Failure("the question isn't as it was") }
         guard try await host.isWaiting(Self.session) else { throw Failure("the question was answered") }
