@@ -47,7 +47,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
             <Icon name="flag" size={14} />
           </span>
         </span>
-        <span className="card-title" tabIndex={-1}><Coded text={d.title} /></span>
+        <span className="card-title" tabIndex={-1}><Coded text={d.title} links /></span>
         <span className="meta card-from">
           {asker && onOpen ? (
             <button className="linkish" onClick={onOpen}>
@@ -59,7 +59,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
         </span>
         {d.askedAt ? <span className="card-age">{age(d.askedAt)}</span> : null}
       </div>
-      {d.body && <p className="decision-body"><Coded text={long && !all ? cutText(d.body, 600) : d.body} /></p>}
+      {d.body && <p className="decision-body"><Coded text={long && !all ? cutText(d.body, 600) : d.body} links /></p>}
       {long && (
         <button className="linkish decision-more" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? 'Show less' : 'Show all'}
