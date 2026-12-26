@@ -1053,7 +1053,8 @@ test("phone: the box keeps its width when the agent starts working: Stop takes t
   await stop.waitFor({ timeout: 15_000 });
   assert.deepEqual(await place(), idle, 'the box and the microphone are where they were');
   const now = await at(stop);
-  assert.ok(Math.abs(now.left + now.right - options.left - options.right) <= 4, `Stop is where the options were: ${JSON.stringify({ now, options })}`);
+  assert.ok(Math.abs(now.left + now.right + 16 - options.left - options.right) <= 4, `Stop is where the options were, 8 px off from the microphone: ${JSON.stringify({ now, options })}`);
+  assert.ok((await at(mic)).left - now.right >= 8, `room between Stop and the microphone: ${JSON.stringify({ now, mic: await at(mic) })}`);
   if (shots) await composer.screenshot({ path: join(shots, 'phone-composer-working.png') });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.pressed), '1', 'it was pressed as it came in');
   await page.waitForTimeout(400);
