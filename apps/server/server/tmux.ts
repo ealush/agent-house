@@ -477,11 +477,16 @@ export async function hasSession(name: string): Promise<boolean> {
   return (await listSessions()).includes(name);
 }
 
+type NewWindow = { session: string; cwd: string; name: string; env?: Record<string, string>; /** Its options, there from its first moment. */ options?: Record<string, string> };
+
+/** On a window whose agent's line hasn't gone in yet: the start isn't finished (startsCutShort). */
+export const STARTING = '@ah-starting';
+
 /**
  * Creates a window (and its session if needed) running the user's default shell.
  * `env` is set for that window's shell only (tmux -e), not tmux's global environment.
  */
-export function createWindow(opts: { session: string; cwd: string; name: string; env?: Record<string, string> }): Promise<string> {
+export function createWindow(opts: NewWindow): Promise<string> {
   // Two creates into a session that doesn't exist yet would both see it missing and
   // both run new-session; the second fails ("duplicate session"). In this process
   // they take turns per session name; another process racing us is caught below.
@@ -515,12 +520,18 @@ export async function tmuxPrivately(...args: string[]): Promise<string> {
   }
 }
 
-async function createWindowNow(opts: { session: string; cwd: string; name: string; env?: Record<string, string> }): Promise<string> {
+async function createWindowNow(opts: NewWindow): Promise<string> {
   const env = Object.entries(opts.env ?? {});
   const fmt = ['-P', '-F', '#{window_id}', ...env.flatMap(([k, v]) => ['-e', `${k}=${v}`])];
   // With values in them, never on a command line (tmuxPrivately).
   const run = env.length ? tmuxPrivately : tmux;
-  const newWindow = async () => (await run('new-window', '-d', '-t', `=${opts.session}:`, '-n', opts.name, '-c', opts.cwd, ...fmt)).trim();
+  // Its options go on in the command that opens it: ah may be stopped right after, and a window that
+  // doesn't say whose it is comes back as another session. Until then it has a name no other has, to be found by.
+  const options = Object.entries(opts.options ?? {});
+  const first = options.length ? `ah-${randomUUID()}` : opts.name;
+  const made = `=${opts.session}:=${first}`;
+  const named = options.length ? [...options.flatMap(([k, v]) => [';', 'set-option', '-w', '-t', made, k, v]), ';', 'rename-window', '-t', made, '--', opts.name] : [];
+  const newWindow = async () => (await run('new-window', '-d', '-t', `=${opts.session}:`, '-n', first, '-c', opts.cwd, ...fmt, ...named)).trim();
   if (await hasSession(opts.session)) {
     try {
       return await newWindow();
@@ -542,7 +553,7 @@ async function createWindowNow(opts: { session: string; cwd: string; name: strin
     // Never the command that starts a server when it carries values: the server would keep it
     // as its own command line (tmuxPrivately); a bare one first, which source-file then needs.
     if (env.length && (await serverState()) !== 'up') await ensureServer();
-    out = await run('new-session', '-d', '-s', opts.session, '-n', opts.name, '-c', opts.cwd, ...fmt, ';', 'set-option', '-s', 'exit-empty', 'off');
+    out = await run('new-session', '-d', '-s', opts.session, '-n', first, '-c', opts.cwd, ...fmt, ...named, ';', 'set-option', '-s', 'exit-empty', 'off');
   } catch (err) {
     // Someone else (the CLI, another ah) made the session between our check and now.
     if (/duplicate session/i.test(String((err as { stderr?: string }).stderr ?? err))) return newWindow();
@@ -578,6 +589,41 @@ export async function sendLine(target: string, text: string): Promise<void> {
   if (Buffer.byteLength(text) > UNREAD_LINE) await lineEditor(target);
   await sendKeys(target, '-l', text);
   await sendKeys(target, 'Enter');
+}
+
+/** The line that starts a window's agent. Its Enter and the end of STARTING are one command: there's no telling them apart later. */
+export async function sendStartLine(target: string, text: string): Promise<void> {
+  if (Buffer.byteLength(text) > UNREAD_LINE) await lineEditor(target);
+  await sendKeys(target, '-l', text);
+  await sendKeys(target, 'Enter', ';', 'set-option', '-w', '-q', '-u', '-t', target, STARTING);
+}
+
+type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };
+
+/** Windows an ah opened and was stopped before their agent's line went in. Only asked before this ah starts any. */
+export async function startsCutShort(): Promise<CutStart[]> {
+  const out = await tmux('list-windows', '-a', '-F', ['#{window_id}', `#{${STARTING}}`, '#{pane_pid}', '#{@ah-created}', '#{window_activity}'].join(' ')).catch(() => '');
+  return out
+    .split('\n')
+    .map((l) => l.split(' '))
+    .filter((f) => f.length === 5 && f[1])
+    .map(([windowId, uid, pid, created, activity]) => ({ windowId, uid, panePid: Number(pid), created: Number(created), activity: Number(activity) }));
+}
+
+/**
+ * Closes a cut start's window if nobody has touched it: one pane, no terminal open on it, and nothing
+ * printed since the moments it was opened in (typing prints, and so does whatever runs). tmux looks and
+ * closes in one step. Otherwise it stays, unmarked. Answers whether it went.
+ */
+export async function closeUntouched(w: CutStart): Promise<boolean> {
+  if (w.activity <= w.created + 3) {
+    const same = (a: string, b: string) => `#{==:#{${a}},${b}}`;
+    const untouched = [same('window_panes', '1'), same('window_active_clients', '0'), same('window_activity', String(w.activity))].reduce((a, b) => `#{&&:${a},${b}}`);
+    await tmux('if-shell', '-F', '-t', w.windowId, untouched, `kill-window -t ${w.windowId}`);
+    if (!(await windowExists(w.windowId))) return true;
+  }
+  await tmux('set-option', '-w', '-q', '-u', '-t', w.windowId, STARTING);
+  return false;
 }
 
 /**
