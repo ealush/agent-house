@@ -137,40 +137,48 @@ struct ComposerView: View {
                               },
                               showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil)
             }
-            if let failed = composer.failures.first {
-                HStack(spacing: 8) {
-                    let inBox = composer.isInBox(failed)
-                    Text("\(Text(failed.asked ? "May have been sent" : "Not sent").foregroundStyle(theme.danger))\(inBox ? (failed.asked ? ": check the conversation first" : "") : ": " + Self.unsent(failed, of: composer.failures.count))")
-                        .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
-                    Spacer(minLength: 0)
-                    // Nobody can say it isn't there already: the button says it's again.
-                    Button(failed.asked ? "Send Again" : "Send") {
-                        if inBox { send() } else {
-                            composer.retry(failed, working: session.working)
-                            Haptics.tap()
+            if !composer.failures.isEmpty || !composer.aside.isEmpty {
+                VStack(spacing: 8) {
+                    if let failed = composer.failures.first {
+                        HStack(spacing: 8) {
+                            let inBox = composer.isInBox(failed)
+                            Text("\(Text(failed.asked ? "May have been sent" : "Not sent").foregroundStyle(theme.danger))\(inBox ? (failed.asked ? ": check the conversation first" : "") : ": " + Self.unsent(failed, of: composer.failures.count))")
+                                .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
+                            Spacer(minLength: 0)
+                            // Nobody can say it isn't there already: the button says it's again.
+                            Button(failed.asked ? "Send Again" : "Send") {
+                                if inBox { send() } else {
+                                    composer.retry(failed, working: session.working)
+                                    Haptics.tap()
+                                }
+                            }
+                            .accessibilityLabel(failed.asked ? "Send the message again" : "Send the unsent message")
+                            .accessibilityHint(failed.asked ? "It may be in the conversation already" : "").touchTarget()
+                            // In the box it's there to be changed already.
+                            if !inBox { Button("Edit") { composer.edit(failed) }.accessibilityHint("Puts it in the box, and what’s there here").touchTarget() }
+                            Button("Delete unsent message", systemImage: "xmark") {
+                                // Still in the box, nothing's gone but the line.
+                                if inBox { composer.letGo(failed) } else { delete(failed, "Unsent message deleted") }
+                            }
+                                .labelStyle(.iconOnly).touchTarget()
                         }
                     }
-                    .accessibilityLabel(failed.asked ? "Send the message again" : "Send the unsent message")
-                    .accessibilityHint(failed.asked ? "It may be in the conversation already" : "").touchTarget()
-                    // In the box it's there to be changed already.
-                    if !inBox { Button("Edit") { composer.edit(failed) }.accessibilityHint("Puts it in the box, and what’s there here").touchTarget() }
-                    Button("Delete unsent message", systemImage: "xmark") {
-                        // Still in the box, nothing's gone but the line.
-                        if inBox { composer.letGo(failed) } else { delete(failed, "Unsent message deleted") }
+                    if let other = composer.aside.first {
+                        HStack(spacing: 8) {
+                            Text("From \(other.device ?? Self.thisDevice), \(other.written): \(Self.unsent(other, of: composer.aside.count))")
+                                .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
+                            Spacer(minLength: 0)
+                            Button("Use") { composer.swap(other) }
+                                .accessibilityHint("Puts these words in the box, and what’s there here").touchTarget()
+                            Button("Delete these words", systemImage: "xmark") { delete(other, "Words deleted") }
+                                .labelStyle(.iconOnly).touchTarget()
+                        }
                     }
-                        .labelStyle(.iconOnly).touchTarget()
                 }
-            }
-            if let other = composer.aside.first {
-                HStack(spacing: 8) {
-                    Text("From \(other.device ?? Self.thisDevice), \(other.written): \(Self.unsent(other, of: composer.aside.count))")
-                        .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
-                    Spacer(minLength: 0)
-                    Button("Use") { composer.swap(other) }
-                        .accessibilityHint("Puts these words in the box, and what’s there here").touchTarget()
-                    Button("Delete these words", systemImage: "xmark") { delete(other, "Words deleted") }
-                        .labelStyle(.iconOnly).touchTarget()
-                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                // The queue's glass: the conversation scrolls under these, and read through them.
+                .ahGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             if let from = composer.drafts.from {
                 Label("Continued from \(from)", systemImage: "arrow.turn.down.right")
