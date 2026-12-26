@@ -1779,16 +1779,18 @@ struct DemoHost {
     let origin: URL
     let token: String
 
-    private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Any {
-        let data = try await read(method, path, body)
+    private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil, from session: String? = nil) async throws -> Any {
+        let data = try await read(method, path, body, from: session)
         return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
     }
 
-    private func read(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Data {
+    private func read(_ method: String, _ path: String, _ body: [String: Any]? = nil, from session: String? = nil) async throws -> Data {
         var request = URLRequest(url: origin.appendingPathComponent(path))
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("1", forHTTPHeaderField: "X-AH")
+        // As a session's own agent asks it.
+        if let session { request.setValue(session, forHTTPHeaderField: "X-AH-Session") }
         request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
@@ -1904,6 +1906,27 @@ struct DemoHost {
             throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the question \(title) wasn't put"])
         }
         return asked
+    }
+
+    /// A question the agent of session `uid` puts to you (`ah ask`); its run.
+    func question(_ title: String, options: [String], from uid: String) async throws -> String {
+        let answer = try await call("POST", "/api/jobs/ask", ["question": title, "options": options], from: uid) as? [String: Any]
+        guard let id = answer?["id"] as? String else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the question \(title) wasn't put"])
+        }
+        return id
+    }
+
+    /// A Space of its own for this session.
+    func space(_ name: String, for uid: String) async throws {
+        _ = try await call("POST", "/api/spaces", ["name": name])
+        _ = try await call("PUT", "/api/sessions/\(uid)/space", ["space": name])
+    }
+
+    /// The Space gone, and its session where its project puts it.
+    func remove(space name: String, of uid: String) async throws {
+        _ = try? await call("PUT", "/api/sessions/\(uid)/space", ["space": NSNull()])
+        _ = try await call("POST", "/api/spaces/remove", ["name": name])
     }
 
     /// How a question was answered (`outcome`: its `decision`, and the `choice` or `answer`); nil until it is.

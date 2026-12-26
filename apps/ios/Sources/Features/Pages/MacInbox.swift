@@ -34,7 +34,9 @@ struct MacInbox: View {
         let inbox = InboxAttention(sections)
         let quietShown = quietOpen ?? !scene.workspace.sidebarVisible
         let groups = groups(inbox)
-        let requests = requests(sections)
+        // Narrowed, only what belongs to that Space, of every kind: the sidebar counts the rest.
+        let waits = hub.needs.narrowed(to: project)
+        let requests = requests(sections, waits)
         let folded = requests.filter { !isOpen($0, in: requests) }.map(\.id)
         let order = groups.flatMap { shown($0).map(\.key) }
         ScrollViewReader { proxy in
@@ -48,7 +50,7 @@ struct MacInbox: View {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
                 needsYou(sections, requests)
-                if let notices = hub.notices, let jobs {
+                if let notices = waits.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
@@ -61,7 +63,7 @@ struct MacInbox: View {
                 } else if hub.rows.isEmpty {
                     empty
                 } else {
-                    if inbox.isEmpty, sections.waiting.isEmpty, sections.reviews.isEmpty, hub.jobDecisions.isEmpty, hub.interruptedIncidents.isEmpty {
+                    if inbox.isEmpty, waits.count == 0 {
                         Text(project == nil ? "Nothing needs you." : "Nothing needs you in \(project?.title ?? "").")
                             .font(.ah(.callout)).foregroundStyle(theme.muted)
                             .padding(.top, MacSpace.l)
@@ -142,10 +144,10 @@ struct MacInbox: View {
         }
     }
 
-    private func requests(_ inbox: InboxSections) -> [Request] {
-        (interruptions == nil ? [] : hub.interruptedIncidents.map(Request.interrupted))
+    private func requests(_ inbox: InboxSections, _ waits: SpaceNeeds) -> [Request] {
+        (interruptions == nil ? [] : waits.interrupted.map(Request.interrupted))
             + inbox.waiting.map(Request.ask)
-            + (jobs == nil ? [] : hub.jobDecisions.map(Request.job))
+            + (jobs == nil ? [] : waits.decisions.map(Request.job))
     }
 
     /// The first is open, and any you opened: only those are on the plum, so one answer at a time asks
@@ -442,8 +444,8 @@ private struct MacRecoveryRow: View {
                 .accessibilityHint("Shows when and why")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 HStack(spacing: MacSpace.s) {
-                    Button("Dismiss") { Task { await model.dismiss(incident.id) } }.ahQuiet()
-                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }.buttonStyle(MacRaisedStyle())
+                    Button("Dismiss") { Task { await model.dismiss(incident.id, only: incident.only) } }.ahQuiet()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id, only: incident.only) } }.buttonStyle(MacRaisedStyle())
                 }
                 .lineLimit(1).fixedSize()
                 .disabled(restoring || incident.sessions.contains { model.busy.contains($0.dto.ref) })

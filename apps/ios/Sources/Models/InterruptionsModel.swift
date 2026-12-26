@@ -18,9 +18,9 @@ final class InterruptionsModel {
         self.refresh = refresh
     }
 
-    func restoreAll(_ incident: String) async {
+    func restoreAll(_ incident: String, only: [String]? = nil) async {
         await run(incident, incident) {
-            let out = try await self.api.restoreInterrupted(incident: incident)
+            let out = try await self.api.restoreInterrupted(incident: incident, only: only)
             if let failed = out.failed, let first = failed.first { return "\(failed.count) couldn’t be restored: \(first.error)" }
             return nil
         }
@@ -33,9 +33,9 @@ final class InterruptionsModel {
         }
     }
 
-    func dismiss(_ incident: String) async {
+    func dismiss(_ incident: String, only: [String]? = nil) async {
         await run(incident, incident) {
-            _ = try await self.api.dismissInterrupted(incident: incident)
+            _ = try await self.api.dismissInterrupted(incident: incident, only: only)
             return nil
         }
     }

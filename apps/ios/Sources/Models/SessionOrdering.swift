@@ -68,6 +68,8 @@ struct InterruptedIncident: Equatable, Sendable, Identifiable {
     let incident: InterruptionsStateDTO.Incident
     /// Its sessions from History, the ones that were working first.
     let sessions: [HistoryRow]
+    /// In one Space's Inbox, its sessions there: what's restored or dismissed. Nil: all of them.
+    var only: [String]? = nil
     var id: String { incident.id }
 
     /// "3 sessions were interrupted", or one's own title; never "1 sessions" when its row isn't
@@ -306,10 +308,10 @@ struct InboxSections: Equatable, Sendable {
     /// The line by the Inbox's title. What needs you, works or finished is right under it, each
     /// under its own heading with its count, so this says only what those don't: that nothing
     /// needs you, and hosts that aren't there. `asked`: what else waits on you (a job's
-    /// decision, sessions cut off together).
-    func summary(asked: Int) -> String {
+    /// decision, sessions cut off together). `here`: narrowed to a Space, where that's all it can say.
+    func summary(asked: Int, here: Bool = false) -> String {
         let quiet = waiting.isEmpty && reviews.isEmpty && asked == 0 && !(running.isEmpty && rest.isEmpty)
-        return [hosts, quiet ? "Nothing needs you." : ""].filter { !$0.isEmpty }.joined(separator: " ")
+        return [hosts, quiet ? "Nothing needs you\(here ? " here" : "")." : ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     func visibleKeys(expanded: Set<String>, quiet showsQuiet: Bool = true) -> [String] {

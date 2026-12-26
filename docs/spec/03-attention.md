@@ -74,9 +74,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   host ("name — host" with several hosts); then **Space settings…** (with one
   shown) and **New Space…** (SPC-6). The choice is checked, kept per
   device, and falls back to All Spaces when its Space is gone or removed. With one
-  chosen, every list on the page is that project's: the cards of sessions
-  that need you (review and job cards stay, and count: they're the host's, not a
-  project's, so they show whatever the page is narrowed to), the sections, the Project/Host
+  chosen, every list on the page is that Space's: what needs you, with its count, the sections, the Project/Host
   blocks, and the search's Sessions, History and content hits. The title
   is its name in place of "Inbox" ("orbit-api." and the chevron, in the
   accent; a long name ends in an ellipsis), with "On mac" under it with several
@@ -86,6 +84,16 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   conversation, on its host (the global ⌃⇧↵ stays as it was). All Spaces
   brings "Inbox." back. The tab badge and the sidebar's count stay the
   whole Inbox's.
+- **What needs you belongs to one Space** (26 December 2026, asked for by the owner: "if you're in the
+  inbox, main inbox, it should show needs you of all spaces, if you're in a specific space, it should only
+  show cards of that specific space"). The whole Inbox shows everything. In a Space, a project or Not in a
+  Space: a session's own request as the session; a question, and what an agent told you, by the session it's from
+  (running, else in History; on its own host, where alone its id means something); sessions cut off together, those of this Space
+  alone, and Restore All and Dismiss there leave the others; a review by its layer's repository, where
+  sessions of that project are. What can't be placed (a scheduled job's question, one from a session nobody
+  knows any more, a repository the host has no checkout of) shows in the whole Inbox alone. Nothing gets lost: the
+  badges keep the total, and beside each Space, in the menu and on its block in the sidebar, stands how many need you
+  there, of every kind.
   Arrows, Enter and Escape work the menu, as the app's other menus.
 
 - **Group by** Status | Host | Space: at the end of the title's menu, per device

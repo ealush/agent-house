@@ -234,8 +234,10 @@ struct APIClient: Sendable {
         var dismissed: Int? = nil
     }
     /// Every session of one incident back, each in its own conversation (mid-turn ones told where they stopped).
-    func restoreInterrupted(incident: String) async throws -> InterruptionOutcome { try await call("POST", "/api/interruptions/restore", json: ["incident": incident]) }
-    func dismissInterrupted(incident: String) async throws -> InterruptionOutcome { try await call("POST", "/api/interruptions/dismiss", json: ["incident": incident]) }
+    /// `only`: these of its sessions, the others left as they are.
+    func restoreInterrupted(incident: String, only: [String]? = nil) async throws -> InterruptionOutcome { try await call("POST", "/api/interruptions/restore", json: InterruptionTarget(incident: incident, uids: only)) }
+    func dismissInterrupted(incident: String, only: [String]? = nil) async throws -> InterruptionOutcome { try await call("POST", "/api/interruptions/dismiss", json: InterruptionTarget(incident: incident, uids: only)) }
+    private struct InterruptionTarget: Encodable, Sendable { let incident: String; let uids: [String]? }
     /// One interrupted session back.
     func restoreSession(_ uid: String) async throws { let _: JSONValue = try await call("POST", "\(s(uid))/restore") }
     func forkInfo(_ ref: String) async throws -> ForkInfo { try await call("GET", "\(s(ref))/fork-info") }

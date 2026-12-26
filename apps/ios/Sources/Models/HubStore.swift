@@ -424,6 +424,31 @@ final class HubStore {
     /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and
     /// that heading count, so they always agree.
     var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + jobDecisions.count + interruptedIncidents.count }
+    /// All of that, with the Space each belongs to: what a Space's Inbox shows, and its count.
+    var needs: SpaceNeeds {
+        SpaceNeeds(asks: rows.filter { $0.dto.status == .waiting }, decisions: jobDecisions, interrupted: interruptedIncidents, reviews: reviewAlerts, notices: notices,
+                   sessions: allRows, history: history, branches: review?.branches ?? [], repos: reviewAlerts.isEmpty ? [:] : repoPlaces)
+    }
+    /// The Space sessions of each reviewed repository are in, once the host has said where its checkouts are.
+    private var repoPlaces: [String: InboxProject] {
+        _ = reviewableRepos()
+        guard let hostname else { return [:] }
+        let placing = placesSpaces(host: nil), list = spaces.list(host: hostname)?.spaces, home = state(host: nil)?.home
+        var places: [String: InboxProject] = [:]
+        for repo in reviewRepoList {
+            guard let place = SpaceNeeds.place(project: repo.root, host: hostname, placing: placing, spaces: list, home: home) else { continue }
+            // Of two checkouts, the one in a Space.
+            if places[repo.repo.lowercased()].map(\.isOutside) ?? true { places[repo.repo.lowercased()] = place }
+        }
+        return places
+    }
+    /// How many need you in one of the session list's blocks: a Space's, or with several hosts a host's (the
+    /// hub's has what's the hub's own).
+    func needsYou(in section: SessionOrdering.Section, _ needs: SpaceNeeds) -> Int {
+        guard let lead = section.rows.first else { return 0 }
+        guard multiHost else { return SpaceNeeds.place(lead).flatMap { needs.counts[$0] } ?? 0 }
+        return needs.asks.filter { $0.host == lead.host }.count + (lead.isLocal ? needs.asked + needs.reviews.count : 0)
+    }
     /// What agents want you to know (`features.notices`): nil from a host without it, or with none.
     var notices: NoticesStateDTO? {
         guard shownState?.supports("notices") == true, let notices = shownState?.notices, !notices.open.isEmpty else { return nil }
@@ -726,7 +751,7 @@ final class HubStore {
     /// Narrowed to one project, the sections and their summary are that project's; the badge
     /// stays everyone's (it asks `inbox(narrow:)`).
     func inbox(narrow: Bool, project: InboxProject? = nil) -> InboxSections {
-        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, reviews: reviewAlerts, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
     }
 
     func hide(_ key: String, _ on: Bool) {
