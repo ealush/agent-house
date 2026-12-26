@@ -163,8 +163,9 @@ test('a session that names itself decides none of these either', async () => {
 
 test("a dangerous command, and a yes that lasts, are approved by a person; a plain one as before", async () => {
   const s = await launch('claude');
-  const prompted = async (drawn: RegExp) => {
+  const prompted = async (drawn: RegExp, command: string) => {
     s.hook({ hook_event_name: 'UserPromptSubmit' });
+    tellsOf(ah, s.id, command);
     s.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
     await until(() => drawn.test(ah.tmux('capture-pane', '-p', '-J', '-t', s.id)), 10_000, 'its prompt drawn');
     return until(async () => {
@@ -172,8 +173,7 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
       return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null;
     }, 10_000, 'needs you');
   };
-  tellsOf(ah, s.id, 'mkdir -p build/x && cp README.md build/x/');
-  let w = await prompted(/mkdir -p/);
+  let w = await prompted(/mkdir -p/, 'mkdir -p build/x && cp README.md build/x/');
   const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
   for (const [who, call] of others()) {
     for (const key of ['2', '3']) refused(await http(ah, 'POST', at('choose'), { ...call, body: { key, prompt: w.askId } }), 'person_only', `${who}, row ${key}`);
@@ -181,7 +181,7 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
   }
   assert.equal(s.keys(), '', 'nothing typed');
   s.next();
-  w = await prompted(/git push --force/);
+  w = await prompted(/git push --force/, 'git push --force origin main');
   for (const [who, call] of others()) {
     refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', who);
     refused(await http(ah, 'POST', at('choose'), { ...call, body: { key: '1', prompt: w.askId } }), 'guardrail_blocked', who);
