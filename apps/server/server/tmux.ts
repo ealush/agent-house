@@ -654,6 +654,16 @@ export type Seen = { drawn: string[]; report: string[] };
 /** Rows of a screen, both ends of them too. */
 export type Rows = { from: number; to: number };
 
+/**
+ * Whether tmux can compare a paste's words (`buffer_full`, from 3.6 on) and has room for one more: at its limit
+ * (50, `buffer-limit`) the oldest thing the user copied would go for it. `said`: its version and limit, then a line for each it holds.
+ */
+export function readsAtOnce(said: string): boolean {
+  const [first, ...held] = said.trim().split('\n');
+  const [, major, minor, limit] = /^(?:next-)?(\d+)\.(\d+)\S* (\d+)$/.exec(first) ?? [];
+  return (Number(major) > 3 || (Number(major) === 3 && Number(minor) >= 6)) && held.length < Number(limit);
+}
+
 /** Names one look's options apart from another's, on the same window at the same time. */
 let looks = 0;
 
@@ -664,8 +674,10 @@ let looks = 0;
  * the next request to be drawn.
  *
  * `rows` from one to another: every row of a request, in its order and to the letter, the empty ones and those that stand
- * twice too. A tmux format finds a row only at the first place it stands, so it's read as a person would: in copy mode,
- * whose cursor's line a format gives, one after the other. Nobody sees that: tmux draws only when the step is over.
+ * twice too. A tmux format finds a row only at the first place it stands, so they're read at once, as a paste of tmux's
+ * own that is gone again in the same step (0.2 ms, however tall). Where that can't be (`readsAtOnce`), one after the other
+ * in copy mode, whose cursor's line a format gives: 5 ms for 10 rows, 8 for 40, in which what the agent draws isn't seen.
+ * Nobody sees either: tmux draws only when the step is over.
  * As a list: rows that are found anywhere, each at its first place, for a further key of an answer (stillAsked).
  */
 export async function sendKeysWhile(target: string, seen: Seen, rows: Rows | string[], ...keys: string[]): Promise<boolean> {
@@ -676,18 +688,24 @@ export async function sendKeysWhile(target: string, seen: Seen, rows: Rows | str
     if (!read.some(Boolean)) return false;
     const [now, was] = [`@ah-now-${process.pid}-${++looks}`, `@ah-was-${process.pid}-${looks}`];
     const set = (flags: string, name: string, value: string) => ['set-option', flags, '-t', target, name, value];
-    // All of it as it was, each row ended: a tmux command holds 16 KB, so a large screen goes in ahead, in parts.
+    const unset = (name: string) => [';', 'set-option', '-pu', '-t', target, name];
+    // All of it as it was, each row ended: a tmux command holds 16 KB, so it goes in ahead, in parts.
     const then = [...read, ...seen.report].map((row) => `${row}\n`).join('');
     const parts = then.match(/[^]{1,2000}/gu)!.map((part, i) => set(i ? '-pa' : '-p', was, part.replace(/;$/, '\\;')));
-    if (parts.length > 1) for (const part of parts) await tmux(...part);
+    for (const part of parts.slice(0, -1)) await tmux(...part);
+    const room = await tmux(...parts.at(-1)!, ';', 'display-message', '-p', '-t', target, '#{version} #{buffer-limit}', ';', 'list-buffers', '-F', '#{buffer_name}');
+    const same = (is: string) => ['if-shell', '-F', '-t', target, `#{==:${is},#{${was}}}`, type, 'display-message -p refused'];
+    const report = REPORT.map((o) => `#{${o}}\n`).join('');
+    if (readsAtOnce(room)) {
+      const out = await tmux('capture-pane', '-t', target, '-S', String(rows.from), '-E', String(rows.to), ';', ...same(`#{buffer_full}${report}`), ';', 'delete-buffer', ...unset(was));
+      return out.trim() === 'typed';
+    }
     const copy = (...args: string[]) => [';', 'send-keys', '-t', target, '-X', ...args];
-    const out = await tmux(
-      ...(parts.length > 1 ? [] : [...parts[0], ';']),
+    // From a file: a tall request's rows are more than one command line of tmux holds.
+    const out = await tmuxPrivately(
       'if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`, ';', 'copy-mode', '-t', target, ...copy('top-line'), ...(rows.from ? copy('-N', String(rows.from), 'cursor-down') : []),
       ...read.flatMap((_, i) => [...(i ? copy('cursor-down') : []), ';', ...set('-paF', now, '#{s/ +$//:copy_cursor_line}\n')]),
-      ...copy('cancel'), ';', ...set('-paF', now, REPORT.map((o) => `#{${o}}\n`).join('')),
-      ';', 'if-shell', '-F', '-t', target, `#{==:#{${now}},#{${was}}}`, type, 'display-message -p refused',
-      ';', 'set-option', '-pu', '-t', target, was, ';', 'set-option', '-pu', '-t', target, now,
+      ...copy('cancel'), ';', ...set('-paF', now, report), ';', ...same(`#{${now}}`), ...unset(was), ...unset(now),
     );
     return out.trim() === 'typed';
   }

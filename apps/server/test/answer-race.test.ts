@@ -279,6 +279,7 @@ const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'cut' | 'unpro
   ['more than a yes highlighted', 'claude', waits({ on: 2 }), 'deny'],
   ['a command that ends in a no-break space', 'claude', waits({}, 'sh run.sh\u00a0'), 'approve'],
   ['a command that ends in plain spaces', 'claude', waits({}, 'sh run.sh   '), 'approve'],
+  ['a command of 60 rows, all of it in a tall window', 'claude', waits({}, Array.from({ length: 60 }, (_, i) => `echo step ${i + 1}`).join('\n ')), 'approve'],
   ['no highlighted', 'claude', waits({ on: 4 }), 'deny'],
   ['no rows, and its yes is Enter', 'claude', waits({ rows: [] }), 'deny'],
   ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'deny'],
@@ -307,7 +308,7 @@ const YES: Record<string, string> = { claude: '\r', codex: 'y', gemini: '1' };
 for (const [name, preset, screen, offers] of OFFERS)
   test(`Approve, offered or refused by one rule: ${name}`, { timeout: 60_000 }, async () => {
     const at = async () => {
-      const s = await asking([screen], null, preset);
+      const s = await asking([screen], null, preset, [100, Math.max(45, screen.split('\n').length + 3)]);
       // What ah tells once the window has its size and the request is drawn in it: until then its line over it is another width.
       const rows = screen.split('\n').map((l) => l.trimEnd());
       await until(async () => { const seen = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n'); return rows.every((l, i) => (seen[i] ?? '').trimEnd() === l) || null; }, 10_000, 'drawn');

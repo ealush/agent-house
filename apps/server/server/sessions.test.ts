@@ -559,7 +559,7 @@ test('a waiting prompt has a stable fingerprint that changes with what it asks',
 /** What a screen asks, by its rows: its id, and what its wait is known by. */
 async function reading(rows: string[], o: { agent?: string; hook?: Ask; gate?: 'trust' | 'login'; cols?: number } = {}) {
   const { readRequest, requestOf } = await import('./sessions.ts');
-  const screen = screenLines(rows.join('\n'), 40, o.cols ?? 100);
+  const screen = screenLines(rows.join('\n'), Infinity, o.cols ?? 100);
   const read = readRequest({ screen, agent: o.agent ?? 'claude', begins: beginsOn({ id: o.agent ?? 'claude' }, screen), gate: o.gate ? { gate: { kind: o.gate }, text: rows.join('\n') } as any : null, hook: o.hook ? { ask: o.hook, at: 1000 } : null, asked: null });
   return { ...read, clock: requestOf(read.ask, null, read.still).key };
 }
@@ -771,6 +771,20 @@ test('nothing that was read is left out of what a request is known by, whatever 
     assert.equal(new Set(three.map((a) => requestOf(a, null).key)).size, 3, line);
   }
   assert.notEqual(askFingerprint(ask('· rm -rf ~')), askFingerprint(ask('rm -rf ~')), 'nor is the sign a line begins with');
+});
+
+test('a request is read from its beginning, however tall it is; what an agent does, from its last lines', async () => {
+  const steps = (n: number) => Array.from({ length: n }, (_, i) => `echo step ${i + 1}`);
+  for (const n of [1, 28, 30, 60, 150]) for (const [agent, draw] of [['claude', ruled], ['codex', codexed], ['gemini', agyed]] as const) {
+    const { ask } = await reading(['● Working on it.', '', ...draw(steps(n))], { agent });
+    assert.deepEqual([ask.unseen, ask.text.includes('echo step 1\n') || n === 1, ask.text.includes(`echo step ${n}`)], [undefined, true, true], `${agent}, ${n} rows`);
+  }
+  // An old list far up is no request, where the last lines have none.
+  const old = await reading([...ruled(['ls']), ...Array.from({ length: 45 }, (_, i) => `line ${i}`)], { hook: { kind: 'command', text: 'rm -rf data' } });
+  assert.equal(old.ask.options, undefined);
+  // Kept whole for that; those who ask what an agent does get the last lines, the second time too.
+  const read = stillScreen(async () => Array.from({ length: 50 }, (_, i) => `row ${i}`).join('\n'), 40);
+  for (const activity of [10, 10, 11]) assert.deepEqual([(await read('@1', activity)).length, (await read('@1', activity))[0], read.kept.get('@1')!.lines.length], [40, 'row 10', 50]);
 });
 
 test('a yes is offered on every recorded request that is whole, and on none that is cut or whose agent has no proof', async () => {

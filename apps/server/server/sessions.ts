@@ -616,12 +616,15 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
   const [screen, takes] = await Promise.all([capturePane(windowId, 0).catch(() => null), o.new ? takesPastes(windowId).catch(() => null) : null]);
   // Not read (its window went meanwhile): the paste itself says so.
   if (screen === null) return false;
-  const tail = screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+  const tail = screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-TAIL);
   return (o.new && notUp(tail, takes, o.launched)) || !tail.length || pickerAtBottom(tail) || pickerLast(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 
 /** agy's question, with nothing on screen that names it: its conversation does (agyAskingFor). */
 const unnamed = (tail: string[]) => isAgyQuestion(tail) && !parseQuestionDialog(tail) && !parseAgyQuestion(tail);
+
+/** How many of a screen's last lines tell what its agent is doing: what it asks may begin above them. */
+const TAIL = 40;
 
 type Read = { ask: Ask; /** Its words with what moves outside of them standing still: its id and its clock go by these. */ still: string; permission: Permission | null; askId: string | null };
 
@@ -631,9 +634,11 @@ type Read = { ask: Ask; /** Its words with what moves outside of them standing s
  */
 export function readRequest(o: { screen: Screen; agent: string | null; begins: Begins | null; gate: ReturnType<typeof readGate>; hook: { ask: Ask | null; at: number } | null; asked: AgyAsked[] | null }): Read {
   const { agent, gate, hook, begins } = o;
-  const tail = o.screen.lines;
+  const tail = o.screen.lines.slice(-TAIL);
+  // A request to approve is read from its beginning, however tall it is, once its answers are found at the bottom.
+  const all = parsePicker(tail) ? o.screen.lines : tail;
   // Its hook says something needs permission; what, only its screen does (permission.ts).
-  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(tail, hook.ask, begins ?? undefined) : null;
+  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(all, hook.ask, begins ?? undefined) : null;
   let ask: Ask;
   /** Where it isn't its text to the letter. */
   let still: string | undefined;
@@ -667,7 +672,7 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
       ask = { kind: 'choice', text: dialog?.question ?? (ask.kind === 'choice' ? ask.text : 'Asked a question'), ...(whole ? { questions: whole } : {}), ...(dialog ? { dialog } : {}) };
       still = undefined;
     } else if (agent) {
-      const picker = parsePicker(tail, 8, begins ?? undefined);
+      const picker = parsePicker(all, 8, begins ?? undefined);
       // What the picker is about (the command, a dialog's summary) beats the hook's one-liner.
       if (picker) {
         ask = { ...ask, options: picker.options, text: wholeQuestion(picker.context) || ask.text, cut: picker.cut };
@@ -752,8 +757,8 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const asked = preset?.questions === 'agy' && w.ask?.kind === 'choice' ? await agyAskingFor(config, preset.id, w.harnessId) : null;
   const above = w.ask?.gate ? (await captureHistory(w.id, 40).catch(() => '')).split('\n') : [];
   const { screen, width, drawn, report, hook: said } = await captureAsking(w.id);
-  const shown = screenLines(screen, 40, width);
-  const { lines } = shown;
+  const shown = screenLines(screen, Infinity, width);
+  const lines = shown.lines.slice(-TAIL);
   const begins = beginsOn(preset, shown);
   const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
   const gate = preset ? readGate(lines, compileGates(preset), above, { hooked: !!hook }) : null;
@@ -1041,15 +1046,16 @@ export function stillScreen(capture: (windowId: string) => Promise<string | { te
   const kept = new Map<string, { activity: number; asked: number } & Screen>();
   const read = async (windowId: string, activity: number): Promise<string[]> => {
     const hit = kept.get(windowId);
-    if (hit?.activity === activity && hit.asked > activity + 1) return hit.lines;
+    if (hit?.activity === activity && hit.asked > activity + 1) return hit.lines.slice(-last);
     const asked = Date.now() / 1000;
     const said = await capture(windowId).catch(() => null);
     // tmux didn't answer: nothing is known of the screen, so nothing is kept of it.
     if (said === null) return [];
     const { text, width } = typeof said === 'string' ? { text: said, width: 0 } : said;
-    const screen = screenLines(text, last, width);
+    // All of it is kept: a request may be taller than the lines that tell whether there is one.
+    const screen = screenLines(text, Infinity, width);
     kept.set(windowId, { activity, asked, ...screen });
-    return screen.lines;
+    return screen.lines.slice(-last);
   };
   return Object.assign(read, { kept });
 }
@@ -1058,7 +1064,7 @@ export function stillScreen(capture: (windowId: string) => Promise<string | { te
  * The bottom of its visible screen. More than screenAsks reads: a permission prompt's options
  * sit under its preview, and a question dialog with descriptions runs to ~30 lines.
  */
-const screenTail = stillScreen(captureScreen, 40);
+const screenTail = stillScreen(captureScreen, TAIL);
 
 function parseJson<T>(s: string): T | null {
   try {
