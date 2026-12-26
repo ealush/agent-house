@@ -57,6 +57,9 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    and with the message typed for it to copy when that's kept nowhere else. A Chief of Staff does
    too; one that started without its brief says that, and has the brief in its message box, to send. When it
    may have the brief already (the answer was lost, asked again too), it says to look there first.
+   What's written here and left is there the next time. Opened with words of its own meanwhile (Send to…,
+   a note, *Continue in* on an older host), New session sets it aside, and has it again once that one is
+   started or closed. Closed with changes, that one says *Message closed* for ten seconds, with Open.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and

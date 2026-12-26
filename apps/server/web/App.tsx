@@ -60,7 +60,7 @@ import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
-import { askConfirm, showError } from './ask.tsx';
+import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -473,6 +473,11 @@ export function App({ onLock }: { onLock: () => void }) {
     const samePane = () => layoutNow.current === split && paneNow.current?.join('/') === pane;
     return () => sameRoute(going.current, at) && creatingNow.current === over && (anyPane || samePane());
   }
+  /** New session over whatever is there: one open by then is set aside with what's in it (NewDialog.tsx). */
+  const openAnew = (next: typeof creating) => {
+    flushSync(() => setCreating(null));
+    setCreating(next);
+  };
   /**
    * New session with a first message from `w`. When that has to be put together first, it opens for whoever is still
    * there; gone elsewhere, a notice says it's ready, and opens it.
@@ -481,16 +486,8 @@ export function App({ onLock }: { onLock: () => void }) {
     const still = fromHere();
     const about = { cwd: w.projectPath, host: w.host, prompt: await prompt, preset };
     if (still()) return setCreating(about);
-    const run = async () => {
-      // New session has one message: what's written there by now isn't thrown away for this one.
-      const written = document.querySelector<HTMLTextAreaElement>('#ns-prompt')?.value.trim();
-      if (written && !(await askConfirm({ title: 'Replace what you wrote in New session?', body: 'The conversation takes its place.', confirm: 'Replace', danger: true }))) return ready();
-      // One that's open starts anew with it.
-      flushSync(() => setCreating(null));
-      setCreating(about);
-    };
-    const ready = () => void toast({ text: `Ready to continue${preset ? ` in ${look(preset).name}` : ''}`, detail: w.title, ms: 10_000, action: { label: 'Open', run: () => void run() } });
-    ready();
+    const run = () => openAnew(about);
+    toast({ text: `Ready to continue${preset ? ` in ${look(preset).name}` : ''}`, detail: w.title, ms: 10_000, action: { label: 'Open', run } });
   }
   /** New session gives way to where you go. What was typed and chosen in it is there when it opens again (NewDialog.tsx). */
   const leaveNew = (open: typeof creating) => setCreating((now) => (now === open ? null : now));
@@ -1928,6 +1925,7 @@ export function App({ onLock }: { onLock: () => void }) {
           spaceContext={creating.spaceContext}
           spaces={madeSpaces.lists}
           onClose={() => setCreating(null)}
+          onAgain={() => openAnew(creating)}
           onSent={sent}
           onCreated={async (host, id, uid, here) => {
             const noteId = creating.noteId;

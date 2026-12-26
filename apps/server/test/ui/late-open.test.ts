@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page, type Locator, type Route } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
@@ -299,6 +300,140 @@ const ready = (page: Page) => page.locator('.toast', { hasText: 'Ready to contin
 const words = (page: Page) => page.locator('#ns-prompt');
 const carried = (page: Page) => until(async () => /Count the boats/.test(await words(page).inputValue().catch(() => '')), 10_000, 'New session, with the conversation');
 
+const newSession = (page: Page) => page.getByRole('button', { name: 'New session', exact: true }).first().click();
+/** Closes New session and opens it again, with nothing of its own to say. */
+async function openAgain(page: Page) {
+  await page.keyboard.press('Escape');
+  await words(page).waitFor({ state: 'detached' });
+  await newSession(page);
+  await words(page).waitFor();
+}
+/** What opens New session with words of its own, from a session where something was said. */
+const sendTo = async (page: Page) => {
+  await palette(page, 'Send to…');
+  const send = page.locator('dialog.send-to[open]');
+  await send.getByLabel('Message').fill('Look at the pier');
+  await send.getByLabel('Session to send to').selectOption({ label: 'New session…' });
+  await send.getByRole('button', { name: 'New session…' }).click();
+  await until(async () => (await words(page).inputValue().catch(() => '')) === 'Look at the pier', 5000, 'New session, with what was sent to it');
+};
+/** What one closed with changes says, over a message left there. */
+const closed = (page: Page) => page.locator('.toast', { hasText: 'Message closed' });
+const GIVES = [
+  { what: 'Send to…', open: sendTo },
+  {
+    what: 'a note',
+    open: async (page: Page) => {
+      const id = randomUUID();
+      assert.ok((await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Pier', markdown: 'Look at the pier', project: null } })).status < 300);
+      await page.evaluate((id) => (location.hash = `#notes/${id}`), id);
+      await page.locator('.note-bar').getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: /Start a session from this/ }).click();
+      await until(async () => (await words(page).inputValue().catch(() => '')) === 'Look at the pier', 5000, 'New session, with the note');
+    },
+  },
+  {
+    what: 'Continue in with an older host',
+    open: async (page: Page) => {
+      await page.route('**/api/portable/conversations/*/preview', (r) => r.fulfill({ status: 404, json: { error: 'Not found' } }));
+      await palette(page, 'Continue in Codex');
+      await carried(page);
+    },
+  },
+];
+/** At a session where something was said; with `left` written in New session, and New session closed. */
+async function withLeft(left: string) {
+  const late = await asked({ asks: START });
+  const uid = await toFail();
+  await late.page.evaluate((uid) => (location.hash = `#${uid}`), uid);
+  await late.page.waitForTimeout(600);
+  if (left) {
+    await newSession(late.page);
+    await words(late.page).fill(left);
+    await late.page.keyboard.press('Escape');
+    await words(late.page).waitFor({ state: 'detached' });
+  }
+  return late;
+}
+for (const gives of GIVES)
+  test(`desktop: a message left in New session is there again after ${gives.what} opened it with words of its own`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await withLeft('Paint the buoys');
+    await gives.open(page);
+    await openAgain(page);
+    assert.equal(await words(page).inputValue(), 'Paint the buoys');
+    assert.equal(await closed(page).count(), 0, 'nothing of yours was in the other');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+test('desktop: one opened with words of its own over a message left in New session, changed and closed, comes back from its notice as it was', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await withLeft('Paint the buoys');
+  await sendTo(page);
+  const start = (agent: string) => page.locator('.ns-screen').getByRole('button', { name: `Start ${agent}` });
+  await page.locator('.ns-screen').getByRole('radio', { name: 'Codex' }).click();
+  await start('Codex').waitFor();
+  await words(page).fill('Look at the pier today');
+  await page.keyboard.press('Escape');
+  await words(page).waitFor({ state: 'detached' });
+  // Yours is open by then: it's set aside again.
+  await newSession(page);
+  await until(async () => (await words(page).inputValue().catch(() => '')) === 'Paint the buoys', 5000, 'yours');
+  await closed(page).getByRole('button', { name: 'Open' }).click();
+  await until(async () => (await words(page).inputValue().catch(() => '')) === 'Look at the pier today', 5000, 'the other, with its changes');
+  await start('Codex').waitFor();
+  await openAgain(page);
+  assert.equal(await words(page).inputValue(), 'Paint the buoys');
+  await closed(page).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a message left in New session is there again after one opened with words of its own has started', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, came, answer } = await withLeft('Paint the buoys');
+  await sendTo(page);
+  await page.locator('.ns-screen').getByRole('button', { name: /^Start / }).click();
+  const uid = await came();
+  answer();
+  await isOpen(page, uid);
+  await newSession(page);
+  await words(page).waitFor();
+  assert.equal(await words(page).inputValue(), 'Paint the buoys');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: one opened with words of its own over a message left in New session, closed and refused, gives its words back in its notice, and yours stay", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await withLeft('Paint the buoys');
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  let answer = () => {};
+  const answered = new Promise<void>((ok) => (answer = ok));
+  let held = 0;
+  await page.route((u) => START.test(u.pathname), async (r) => (r.request().method() === 'POST' ? (held++, await answered, r.fulfill(REFUSED)) : r.fallback()));
+  await sendTo(page);
+  await page.locator('.ns-screen').getByRole('button', { name: /^Start / }).click();
+  await until(async () => held > 0, 10_000, 'it was asked for');
+  await goTo(page, 'orbit-site');
+  await words(page).waitFor({ state: 'detached' });
+  answer();
+  await page.locator('.toast', { hasText: "Couldn't start the session" }).getByRole('button', { name: 'Copy its message' }).click();
+  await page.locator('.toast-stack').getByText('Copied its message').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Look at the pier');
+  await newSession(page);
+  await words(page).waitFor();
+  assert.equal(await words(page).inputValue(), 'Paint the buoys');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: with nothing left in New session, one opened with words of its own and closed is there again', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await withLeft('');
+  await sendTo(page);
+  await openAgain(page);
+  assert.equal(await words(page).inputValue(), 'Look at the pier');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: a conversation for an older host to carry on opens New session for whoever waited', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, answer } = await continuedHere('To hand on');
   answer();
@@ -325,20 +460,15 @@ test('desktop: a conversation for an older host to carry on opens nothing over w
 test('desktop: a conversation for an older host to carry on leaves the New session you opened meanwhile, and what you wrote in it', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, answer } = await continuedHere('To hand on after');
   await goTo(page, 'orbit-site');
-  await page.getByRole('button', { name: 'New session', exact: true }).first().click();
+  await newSession(page);
   await words(page).fill('Paint the buoys');
   answer();
   await page.waitForTimeout(1500);
   assert.equal(await words(page).inputValue(), 'Paint the buoys');
-  // Its button asks before it takes their place; told no, they stay, and so does the notice.
-  const replace = page.getByRole('dialog').filter({ hasText: 'Replace what you wrote in New session?' });
   await ready(page).getByRole('button', { name: 'Open' }).click();
-  await replace.getByRole('button', { name: 'Cancel' }).click();
-  await replace.waitFor({ state: 'detached' });
-  assert.equal(await words(page).inputValue(), 'Paint the buoys');
-  await ready(page).getByRole('button', { name: 'Open' }).click();
-  await replace.getByRole('button', { name: 'Replace' }).click();
   await carried(page);
+  await openAgain(page);
+  assert.equal(await words(page).inputValue(), 'Paint the buoys');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
