@@ -146,3 +146,72 @@ test('an answer half written holds the reload, and the page says so; once it’s
     await cleanup(bed);
   }
 });
+
+test('a split asked for before the panes’ code is here: what you go on writing stays in the session’s box, letter for letter, and so does the keyboard', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: null });
+  for (const middle of [false, true]) {
+    await http(host.ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'test', client: 'test' } });
+    const { ctx, page, errors } = await host.open(desktop, uid, 'light');
+    let come!: () => void;
+    const here = new Promise<void>((r) => (come = r));
+    let asked = 0;
+    await ctx.route('**/assets/Workspace-*.js', async (route) => (asked++, await here, route.continue()));
+    await page.reload();
+    await box(page).waitFor({ timeout: 20_000 });
+    // The round before may have saved its last words after they were cleared above.
+    await box(page).fill('x');
+    await box(page).fill('');
+    await page.waitForTimeout(600);
+    await box(page).click();
+    await page.keyboard.type('Rename the ledger ');
+    // Also with the caret in the middle of what's written.
+    if (middle) for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Control+Shift+\\');
+    await page.keyboard.type('and its tests ', { delay: 20 });
+    assert.ok(asked > 0, 'their code was asked for');
+    // The panes come between two letters.
+    const typed = page.keyboard.type('before the next release, all of them ', { delay: 25 });
+    await page.waitForTimeout(150);
+    come();
+    await typed;
+    const pick = page.locator('.ws-root > .pane .pane-picker-filter');
+    await pick.waitFor();
+    await page.waitForTimeout(1200);
+    const added = 'and its tests before the next release, all of them ';
+    assert.equal(await box(page).inputValue(), middle ? `Rename the ${added}ledger ` : `Rename the ledger ${added}`);
+    assert.equal(await pick.inputValue(), '', 'none of it in the new pane');
+    assert.equal(await box(page).evaluate((el) => el === document.activeElement), true, 'the keyboard where you write');
+    await page.keyboard.type('now');
+    assert.ok((await box(page).inputValue()).includes(`${added}now`), 'and the caret');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('tooltips whose code didn’t come the first time are there once it can: no reload, and not asked for at every step', { skip, timeout: 60_000 }, async () => {
+  await host.use({ speech: null });
+  const { ctx, page, errors } = await host.open(desktop, uid, 'light');
+  let gone = true;
+  let asked = 0;
+  await ctx.route('**/assets/tooltip-*.js', (route) => (asked++, gone ? route.abort() : route.continue()));
+  // The page that goes may still ask: only what the new one asks counts.
+  page.once('framenavigated', () => (asked = 0));
+  await page.reload();
+  let loads = 0;
+  page.on('load', () => loads++);
+  await box(page).waitFor({ timeout: 20_000 });
+  await until(() => asked >= 1, 10_000, 'their code was asked for');
+  loads = 0;
+  const step = async () => {
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(60);
+  };
+  for (let i = 0; i < 12; i++) await step();
+  assert.ok(asked <= 2, `asked ${asked} times in a dozen steps`);
+  gone = false;
+  const tip = page.locator('#ah-tooltip:popover-open');
+  await until(async () => (await step(), await tip.count()) > 0, 20_000, 'a tooltip at a control reached by the keyboard');
+  assert.equal(loads, 0, 'no reload for it');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

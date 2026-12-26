@@ -5,8 +5,11 @@ import { HttpError } from './http.ts';
 import { procTree, withArgv } from './procs.ts';
 import type { Registry } from './registry.ts';
 import { terminalView, type AttachedTerminal } from './sessions.ts';
-import { forgetCommands, lastCommand, markCommand, promptShown, screenText, type LastCommand } from './terminalCommands.ts';
+import { forgetCommands, lastCommand, markCommand, promptShown, screenText, takesCommand, type LastCommand } from './terminalCommands.ts';
 import * as t from './tmux.ts';
+
+/** How long a command waits for its shell to take it. */
+const READY_MS = 10_000;
 
 export class AttachedTerminals {
   private pending = new Map<string, Promise<unknown>>();
@@ -47,23 +50,33 @@ export class AttachedTerminals {
       const owner = this.registry.get(uid);
       if (!owner) throw new HttpError(404, 'session not found');
       let terminal = await this.get(uid);
+      let fresh = false;
       if (!terminal) {
         // Ended sessions can still own a shell (for inspecting results after an agent exits).
         const cwd = owner.tmux ? (await t.listWindows()).find((w) => w.windowId === owner.tmux!.windowId)?.path : undefined;
         await t.createWindow({ session: t.TERMINAL_PREFIX + uid, cwd: cwd ?? expandHome(owner.cwd), name: 'terminal', env: await this.env() });
-        // Shell startup may run profile commands in the foreground, or take a while in the
-        // shell itself. The first snippet waits for its prompt instead of being refused as a
-        // running server, or shown before the prompt (and then never found as the last command).
-        const until = Date.now() + 5000;
-        do {
-          await new Promise((r) => setTimeout(r, 100));
-          terminal = await this.get(uid);
-        } while (terminal && (terminal.busy || !(await promptShown(terminal.id))) && Date.now() < until);
+        fresh = true;
+      }
+      // A shell's startup may run profile commands in the foreground, take a while in the shell itself,
+      // or ask something. A command waits for the prompt, and isn't typed without one: shown before the
+      // prompt it was never found as the last command, and a long one was cut and run all the same.
+      let ready = false;
+      const until = Date.now() + (command === undefined ? 5000 : READY_MS);
+      while (fresh || command !== undefined) {
+        if (fresh) await new Promise((r) => setTimeout(r, 100));
+        terminal = await this.get(uid);
+        if (!terminal || (terminal.busy && !fresh)) break;
+        ready = !terminal.busy && (command === undefined || (await takesCommand(terminal.id, terminal.command, command)));
+        if ((ready && (!fresh || (await promptShown(terminal.id)))) || Date.now() >= until) break;
+        if (!fresh) await new Promise((r) => setTimeout(r, 100));
       }
       if (!terminal) throw new HttpError(409, 'the terminal exited; open it again');
       if (command !== undefined) {
         if (terminal.busy) {
           throw new HttpError(409, 'The attached terminal is running a command. Stop it or wait for it to finish.', 'terminal_busy');
+        }
+        if (!ready) {
+          throw new HttpError(409, "The terminal isn't at its prompt: its shell is still starting, or asks something. Nothing was typed; look at it, then try again.", 'terminal_not_ready');
         }
         await t.pasteText(terminal.id, command, false);
         if (run) {
