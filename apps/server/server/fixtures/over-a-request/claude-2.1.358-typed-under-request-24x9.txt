@@ -1,0 +1,9 @@
+────────────────────────
+ Bash command
+ Runs it
+ ↓ 7 more lines
+  Send or clear your me…
+
+────────────────────────
+❯ and then
+────────────────────────

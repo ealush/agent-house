@@ -269,10 +269,15 @@ export function inputBoxUp(tail: string[]): boolean {
   return !under.some((l) => /\besc to cancel\b|^\s*[❯↑↓]?\s*\d{1,2}\.\s|^\s*(?:do|would) you (?:want|like) to\b|^\s*↑ \d+ more line/i.test(l));
 }
 
+/** What Claude Code's conversation ends with, over its box: a marked row (what was said, what runs, how long a turn took) or a tool's result. */
+const TALK_ROW = /^(?:[●⏺•·∙*✢✳✶✻✽❯]\s|\s*⎿\s)/;
+/** The row is this sentence, or its beginning where a narrow window cut it off ("dialog wai…"). */
+const saysOrCut = (row: string, sentence: string) => row.includes(sentence) || (/^(.{4,}?)\s*…$/.test(row.trim()) && sentence.startsWith(row.trim().replace(/\s*…$/, '')));
 /**
  * Claude Code asks nothing: its input box is up, drawn from edge to edge as only it draws, with nothing that waits over it. The
- * box alone is no proof: with words of yours in it a request stands over it ("Send or clear your message to answer"), and a view
- * that lies over a request ("dialog waiting · Showing detailed transcript") may hold rows that look like a box.
+ * box alone is no proof: with words of yours in it a request stands over it ("Send or clear your message to answer", in a narrow
+ * window "Send or clear you…"), and a view that lies over a request ("dialog waiting · Showing detailed transcript") may hold rows
+ * that look like a box. So the row over it has to be one the conversation ends with: any other may be a request's last.
  */
 export function asksNothing(tail: string[], width: number): boolean {
   const lines = tail.filter((l) => l.trim());
@@ -280,7 +285,7 @@ export function asksNothing(tail: string[], width: number): boolean {
   const foot = lines.findLastIndex((l) => RULE.test(l));
   const top = lines.slice(0, Math.max(0, foot)).findLastIndex((l) => BOX_TOP.test(l));
   if (top < 1 || !edge(lines[foot]) || !edge(lines[top]) || !/^[❯!#]/.test(lines[top + 1]!) || !inputBoxUp(tail)) return false;
-  return !lines.slice(Math.max(0, top - 2), top).some((l) => /\bto answer\b|\bmore lines?\s*$/.test(l)) && !lines.slice(foot + 1).some((l) => /\bdialog waiting\b|\bShowing detailed transcript\b/.test(l));
+  return TALK_ROW.test(lines[top - 1]!) && !lines.slice(foot + 1).some((l) => saysOrCut(l, 'dialog waiting') || saysOrCut(l, 'Showing detailed transcript'));
 }
 
 /** What only a request says under a box: how to pick a row of it, its rows, its question, Grok's keys for it. */
