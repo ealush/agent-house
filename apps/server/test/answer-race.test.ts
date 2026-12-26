@@ -64,10 +64,13 @@ async function asking(screens: string[], asked: string | object | null = 'pnpm t
   };
   if (asked) asks(asked);
   let last = '';
+  let settling = '';
   /** The next request, once ah tells of it. */
   const waiting = () => until(async () => {
     const w = await window();
     if (w?.status !== 'waiting' || w.askId === last || (asked && w.statusSource !== 'hook')) return null;
+    // Known from the screen alone, and still drawn again for its window's size: what a person answers has settled.
+    if (!asked && settling !== w.askId) return void (settling = w.askId);
     last = w.askId;
     return w;
   }, 10_000, 'needs you');
