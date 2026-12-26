@@ -2,12 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { onHost, type HostApi, type State, type UsageLimits, type UsageReport, type UsageRow } from './api.ts';
 import { HOST_PAGES, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
-import { PageHead, SectionLabel } from './PageHead.tsx';
+import { SectionLabel } from './PageHead.tsx';
+import { PageHead } from './PageTitle.tsx';
 import { look } from './agents.ts';
 import { errorText } from './errors.ts';
 import { whenWords } from './jobWords.ts';
 import { ReadFailed } from './review/ReadFailed.tsx';
-import { Loading, useRoom } from './states.tsx';
+import { Loading, useRoom } from './loadingStates.tsx';
 import { modelName, short, usd } from './usageWords.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));

@@ -10,7 +10,7 @@ import { Icon } from './icons.tsx';
 import { askOnOpen, noteRowItems, NoteEditor, NoteRow, removeNote, type MenuItem, type NoteAsk } from './NotesView.tsx';
 import { NewButton, SectionLabel } from './PageHead.tsx';
 import { usePressMenu } from './PressMenu.tsx';
-import { EmptyState } from './states.tsx';
+import { EmptyState } from './loadingStates.tsx';
 import { Swipe } from './Swipe.tsx';
 import { noteTitle, type Note } from './notes.ts';
 import { useNotes } from './useNotes.ts';

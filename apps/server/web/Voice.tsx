@@ -4,7 +4,7 @@ import { showError } from './ask.tsx';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
 import { SettingRow } from './SettingRow.tsx';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 import {
   languageName,
   languages,

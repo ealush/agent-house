@@ -8,7 +8,7 @@ import { Icon } from './icons.tsx';
 import { age, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
-import { historyLine } from './sessionLine.tsx';
+import { historyLine } from './historyLine.tsx';
 
 /**
  * Ended and saved conversations from every host, as rows; one tap resumes on the host that

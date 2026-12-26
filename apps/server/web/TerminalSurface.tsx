@@ -1,13 +1,14 @@
 import { forwardRef, useCallback, useContext, useImperativeHandle, useRef, useState } from 'react';
 import { showError, showNotice } from './ask.tsx';
-import { clipboardFiles, readClipboard } from './clipboard.ts';
+import { clipboardFiles } from './clipboard.ts';
+import { readClipboard } from './clipboardRead.ts';
 import { shellQuote } from './api.ts';
 import { useStanding } from './standing.ts';
 import { RESTS, useMayAnswer, useRests } from './askGuard.ts';
 import { useStill } from './still.ts';
 import { Terminal, type TerminalHandle } from './Terminal.tsx';
 import { KeyBar } from './KeyBar.tsx';
-import { applyModifiers } from './keyboard.ts';
+import { applyModifiers } from './terminalKeys.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { AskPanel, AskSummary, useKeyboardBack, type AskHandle } from './AskPanel.tsx';

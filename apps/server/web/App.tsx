@@ -87,11 +87,9 @@ import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
-import { reviewHash } from './reviewApi.ts';
-import { CreatingReview } from './CreatingReview.tsx';
+import { reviewHash } from './reviewCalls.ts';
 import { ReviewContext } from './reviewContext.ts';
-import { notesBook } from './useNotes.ts';
-import { noteTitle } from './notes.ts';
+import { notesHere, withNotes, withNotesLater } from './notesLater.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
 import { AgentLogo } from './logos.tsx';
@@ -113,6 +111,7 @@ const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ def
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
 // Not needed at first paint: they load right after, off the critical path.
+const CreatingReview = lazyRetry(() => import('./CreatingReview.tsx').then((m) => ({ default: m.CreatingReview })));
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
 const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
 const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
@@ -405,20 +404,23 @@ export function App({ onLock }: { onLock: () => void }) {
   const notesOn = (state?.features?.notes ?? 0) > 0;
   /** A session started from a note: the note says so, here at once and on the host when it keeps notes' sessions (SCR-8). */
   function noteStarted(noteId: string, host: string, uid: string) {
-    const book = notesBook();
-    const note = book.get(noteId);
-    if (!note || !state) return;
-    const title = hostState(host)?.windows.find((w) => w.uid === uid)?.title ?? noteTitle(note);
-    book.recordSession(noteId, { uid, host, title, via: 'start', at: Math.floor(Date.now() / 1000) });
-    if (note.revision > 0 && (state.features?.notes ?? 0) >= 2) {
-      void clientFor(state.hostname)
-        .noteSession(noteId, host === state.hostname ? { uid } : { uid, host, title })
-        .then((dto) => book.merge(dto))
-        .catch(() => {});
-    }
+    if (!state) return;
+    withNotes(({ notesBook, noteTitle }) => {
+      const book = notesBook();
+      const note = book.get(noteId);
+      if (!note) return;
+      const title = hostState(host)?.windows.find((w) => w.uid === uid)?.title ?? noteTitle(note);
+      book.recordSession(noteId, { uid, host, title, via: 'start', at: Math.floor(Date.now() / 1000) });
+      if (note.revision > 0 && (state.features?.notes ?? 0) >= 2) {
+        void clientFor(state.hostname)
+          .noteSession(noteId, host === state.hostname ? { uid } : { uid, host, title })
+          .then((dto) => book.merge(dto))
+          .catch(() => {});
+      }
+    });
   }
   useEffect(() => {
-    if (notesOn) notesBook().heard(state?.notes);
+    if (notesOn) withNotesLater((m) => m.notesBook().heard(lastState.current?.notes));
   }, [notesOn, state?.notes?.cursor]);
   const savedGroups = useSavedGroups((state?.hosts.length ?? 0) > 1);
   // The sidebar's order (Sort sessions): the next and previous session walk it as it's drawn.
@@ -646,6 +648,8 @@ export function App({ onLock }: { onLock: () => void }) {
     }
     if (o.focus) focusWhenThere('.note-text', 350);
   };
+  const openNoteRef = useRef(openNote);
+  openNoteRef.current = openNote;
 
   const focusPane = (dir: PaneDir) => {
     if (!layout) return;
@@ -718,7 +722,19 @@ export function App({ onLock }: { onLock: () => void }) {
   useCommand('go-jobs', () => showPage('jobs'));
   useCommand('go-usage', () => showPage('usage'));
   useCommand('go-notes', () => showPage('notes'), notesOn);
-  useCommand('new-note', () => openNote(notesBook().create().id, { focus: true }), notesOn);
+  useCommand(
+    'new-note',
+    () => {
+      // Asked for before the notes are here: their page at once, and the note in it as they come, if that's still where you are.
+      const asked = !notesHere();
+      if (asked) showPage('notes');
+      withNotes(
+        (m) => (!asked || readHash(location.hash).path === 'notes') && openNoteRef.current(m.notesBook().create().id, { focus: true }),
+        () => showMissing('Couldn’t open a new note'),
+      );
+    },
+    notesOn,
+  );
   useCommand('go-settings', () => showPage('settings'));
   // Search is the Inbox's field: the command shows the Inbox and puts the keyboard there.
   useCommand('go-search', () => {
@@ -1002,10 +1018,11 @@ export function App({ onLock }: { onLock: () => void }) {
   // Palette → Go to: every note, the latest written first.
   usePaletteProvider(
     'notes',
-    () =>
-      notesBook()
-        .list()
-        .map((n) => ({ key: `note:${n.id}`, label: noteTitle(n), icon: 'note' as const, detail: n.project ? `Note · ${n.project.path.split('/').pop()}` : 'Note', terms: ['note'] as const, run: () => openNote(n.id) })),
+    () => {
+      const notes = notesHere();
+      if (!notes) return [];
+      return notes.notesBook().list().map((n) => ({ key: `note:${n.id}`, label: notes.noteTitle(n), icon: 'note' as const, detail: n.project ? `Note · ${n.project.path.split('/').pop()}` : 'Note', terms: ['note'] as const, run: () => openNote(n.id) }));
+    },
     notesOn,
   );
 
@@ -1989,9 +2006,9 @@ export function App({ onLock }: { onLock: () => void }) {
               setShared(null);
               setCreating({ prompt: text });
             }}
-            onNote={(text) => {
+            onNote={(id) => {
               setShared(null);
-              openNote(notesBook().create({ markdown: text }).id, { focus: true });
+              openNote(id, { focus: true });
             }}
           />
         </Suspense>
@@ -2235,7 +2252,9 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
 
-      <CreatingReview />
+      <Suspense fallback={null}>
+        <CreatingReview />
+      </Suspense>
       <Suspense fallback={null}>
         <UpdateOffer />
         <Reach error={error} host={state?.hostname ?? null} />

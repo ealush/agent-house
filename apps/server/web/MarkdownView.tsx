@@ -3,8 +3,8 @@
 import { memo, useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { rehypeDirection } from './bidi.ts';
-import { LinkMarkIcon } from './icons.tsx';
+import { rehypeDirection } from './bidiRuns.ts';
+import { LinkMarkIcon } from './linkMarkIcon.tsx';
 import { linkMark } from './linkMarks.ts';
 import { Cell, TableBox } from './TableBox.tsx';
 

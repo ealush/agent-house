@@ -1,7 +1,8 @@
 // The stack drawn as a line, each layer with one dot in the shared status vocabulary: a rail beside
 // the overview and a layer, with the trunk at the bottom; a phone's list of them over a layer's title.
 import { useEffect, useRef } from 'react';
-import { reviewHash, toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
+import { toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
+import { reviewHash } from '../reviewCalls.ts';
 import { Icon } from '../icons.tsx';
 import { look } from '../agents.ts';
 import { Popover } from '../ModelPicker.tsx';

@@ -16,7 +16,8 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
  * KiB of brotli script on the critical path. 226 before the markdown renderer and dialogs left
  * it (190 then). 195 for the design system's shared pieces (web parity stack 3: one physics for
  * every drag and the springs, toasts, which must show offline, the press, dialogs, the status
- * dot); React Aria loads apart, never here.
+ * dot); React Aria loads apart, never here. 184 once what only later screens use had left it,
+ * the notes on this device with them: the limit stays, the room is for what the first screen needs.
  */
 const ENTRY_BUDGET = 195;
 

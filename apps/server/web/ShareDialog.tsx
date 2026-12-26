@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { notesBook } from './useNotes.ts';
 
 /**
  * What another app shared, as the manifest's share target hands it over (`/share?title&text&url`,
@@ -14,7 +15,7 @@ export function sharedText(params: URLSearchParams): string {
   return parts.join('\n\n');
 }
 
-type Props = { query: string; notes: boolean; onSession: (text: string) => void; onNote: (text: string) => void; onClose: () => void };
+type Props = { query: string; notes: boolean; onSession: (text: string) => void; /** Kept as this note. */ onNote: (id: string) => void; onClose: () => void };
 
 /** Shared to ah: start a session with it, or keep it as a note (as the app's share extension sends it into a session). */
 export function ShareDialog({ query, notes, onSession, onNote, onClose }: Props) {
@@ -32,7 +33,7 @@ export function ShareDialog({ query, notes, onSession, onNote, onClose }: Props)
             Cancel
           </button>
           {notes && (
-            <button type="button" className="btn" onClick={() => onNote(text)}>
+            <button type="button" className="btn" onClick={() => onNote(notesBook().create({ markdown: text }).id)}>
               Note
             </button>
           )}

@@ -7,7 +7,8 @@ import { reviewApi, toneOf, type SessionStack, type Tone } from '../reviewApi.ts
 import { ReviewContext } from '../reviewContext.ts';
 import { showError } from '../ask.tsx';
 import { Dot } from './Spine.tsx';
-import { GitHubLink, PullAnchor } from '../PullAnchor.tsx';
+import { PullAnchor } from '../PullAnchor.tsx';
+import { GitHubLink } from '../GitHubLink.tsx';
 import './review.css';
 import { every } from '../poll.ts';
 import { age } from '../agents.ts';

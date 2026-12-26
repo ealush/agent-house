@@ -61,7 +61,8 @@ test('withAttachments puts each path where its chip is, and the rest in front', 
 });
 
 test('namePictures: a picture the agent took out of the words ("[Image #3]") is a token where it was', async () => {
-  const { namePictures, placeUploads } = await import('../web/uploads.ts');
+  const { placeUploads } = await import('../web/uploads.ts');
+  const { namePictures } = await import('../web/uploadNames.ts');
   // As Claude Code keeps it: three paths taken out, a fourth left glued to the third.
   const named = namePictures(`[Image #4] [Image #5] [Image #6]${dir}/2026-11-21T23-52-41-065Z-photo-1.png\nJust testing`, 3);
   assert.deepEqual(named.tokens, ['Picture-1', 'Picture-2', 'Picture-3']);

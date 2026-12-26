@@ -4,7 +4,7 @@ import { look } from './agents.ts';
 import { api, type EnvState, type EnvVar } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { errorText } from './errors.ts';
-import { RoomWait, useRoom } from './states.tsx';
+import { RoomWait, useRoom } from './loadingStates.tsx';
 
 // Session environment (server/env.ts): variables every session window starts
 // with, and chat subscriptions whose key sessions get too. A running process
