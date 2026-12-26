@@ -16,7 +16,7 @@ private actor SlowHost {
     private var open = false
     func letGo() { open = true }
     func record(_ text: String) { sent.append(text) }
-    func waitToOpen() async { while !open { try? await Task.sleep(for: .milliseconds(5)) } }
+    func waitToOpen() async throws { try await comes("the host, let go") { open } }
 }
 
 private struct SlowUploads: HTTPTransport {
@@ -35,7 +35,7 @@ private struct SlowUploads: HTTPTransport {
 
     func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
         progress(0.5)
-        await host.waitToOpen()
+        try await host.waitToOpen()
         progress(1)
         return (Data(#"{"path":"/up/photo.png"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
@@ -225,7 +225,7 @@ private struct SlowAnswer: HTTPTransport {
         if request.url!.path.hasSuffix("/send") {
             let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
             await host.record(body?["text"] as? String ?? "")
-            await host.waitToOpen()
+            try await host.waitToOpen()
             return (Data(#"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"#.utf8), ok)
         }
         return (Data(#"{"draft":null}"#.utf8), ok)
