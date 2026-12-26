@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
+import { askMovedOn, tellMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
@@ -264,7 +264,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       {head && progress && <span className="ask-progress">{progress}</span>}
       {ask.kind === 'choice' && ask.questions?.length ? (
         // Its picks are for this request: another one, however alike, starts afresh.
-        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
+        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => tellMovedOn(w, client.answerQuestions(w.uid, answers, w.askId))} onChat={chat} onUseTerminal={onUseTerminal} />
       ) : dialog ? (
         <QuestionForm
           // As above: the same words with other rows are another request, and a pick is a row's number.
@@ -278,7 +278,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           initial={[dialog.options.flatMap((o, i) => (o.checked ? [i] : []))]}
           progress={head ? undefined : progress}
           more={dialog.total > 1}
-          onSubmit={([answer]) => client.answerQuestion(w.uid, dialog.question, answer, w.askId)}
+          onSubmit={([answer]) => tellMovedOn(w, client.answerQuestion(w.uid, dialog.question, answer, w.askId))}
           onChat={chat}
           onUseTerminal={onUseTerminal}
         />
@@ -376,7 +376,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     haptic('selection');
     setSent(key);
     try {
-      await client.choose(w.uid, key, w.askId);
+      await tellMovedOn(w, client.choose(w.uid, key, w.askId));
     } catch (e) {
       setSent(null);
       if (!askMovedOn(e)) showError(e, "Couldn't answer");

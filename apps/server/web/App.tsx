@@ -57,7 +57,7 @@ import { onItsWayOut } from './letGo.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Branch.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
-import { API_VERSION, askMovedOn } from './api.ts';
+import { API_VERSION, askMovedOn, tellMovedOn } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError } from './ask.tsx';
@@ -1229,14 +1229,40 @@ export function App({ onLock }: { onLock: () => void }) {
 
   async function answer(w: Win, a: 'approve' | 'deny') {
     try {
-      await clientFor(w.host).answer(w.uid, a, w.askId);
+      await tellMovedOn(w, clientFor(w.host).answer(w.uid, a, w.askId));
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
-      if (!askMovedOn(e)) void showError(e, "Couldn't answer");
+      if (askMovedOn(e)) return;
+      void showError(e, "Couldn't answer");
     }
     refresh(w.host);
   }
+
+  /**
+   * The host refused an answer because its request has gone, so what this page shows is old: it asks
+   * at once, and what's there now takes the old card's place. Still there a moment later (the host's
+   * list is its last look), or no answer to that either: said in a line, in the app's words.
+   */
+  const movedOn = async (w: Win, code: string) => {
+    for (const wait of [0, 1000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      const s = await refresh(w.host);
+      const now = s?.windows.find((x) => x.uid === w.uid);
+      if (s && !(now?.status === 'waiting' && now.askId === w.askId && now.ask?.text === w.ask?.text)) return;
+    }
+    toast(code === 'not_waiting' ? 'It’s no longer waiting on that.' : 'It’s asking something else now. Your answer wasn’t sent.');
+  };
+  const latestMovedOn = useRef(movedOn);
+  latestMovedOn.current = movedOn;
+  useEffect(() => {
+    const heard = (e: Event) => {
+      const { w, code } = (e as CustomEvent<{ w: Win; code: string }>).detail;
+      void latestMovedOn.current(w, code);
+    };
+    window.addEventListener('ah:moved-on', heard);
+    return () => window.removeEventListener('ah:moved-on', heard);
+  }, []);
 
   /** The key the session came back under; null when it failed (already reported). */
   async function resumeKey(host: string, ref: string) {

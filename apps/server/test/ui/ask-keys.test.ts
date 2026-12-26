@@ -73,7 +73,16 @@ async function asking(name: string, { gate = '', view = 'gui', plain = false } =
   writeFileSync(log, '');
   ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' ${plain ? 'plain' : ''}`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-  await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
+  await page.addInitScript((v) => {
+    localStorage.setItem('ah.view', v);
+    // Once `dead`, its streams stay open and nothing they say arrives.
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, o?: EventSourceInit) {
+        super(url, o);
+        for (const name of ['state', 'patch', 'ping', 'snapshot', 'append']) this.addEventListener(name, (e) => (window as { dead?: boolean }).dead && e.stopImmediatePropagation());
+      }
+    };
+  }, view);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   await page.locator('.side-session', { hasText: name }).first().click({ timeout: 30_000 });
   return { page, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
@@ -259,7 +268,30 @@ for (const [how, plain] of [['1 and Enter on the question after a click beside t
     await page.context().close();
   });
 
-test('an answer names the request it was drawn for; refused because that one has gone, it says nothing', { skip, timeout: 60_000 }, async () => {
+test('a yes refused because another request is up: the page asks what is so, and shows that one, though its stream is dead', { skip, timeout: 90_000 }, async () => {
+  const { page, answers } = await asking('zz-dead');
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
+  // Nothing more is heard, and nothing says so: a network that went away under an open connection.
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  // Answered from another device meanwhile.
+  const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-dead');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+  await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((x: any) => x.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
+  await page.waitForTimeout(1500);
+  assert.equal(await on(page, 1).count(), 1, 'the page has not heard');
+  const refused = page.waitForResponse((r) => r.url().endsWith('/choose'));
+  await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click();
+  assert.equal((await refused).status(), 409);
+  await on(page, 2).waitFor({ timeout: 4000 });
+  assert.equal(await on(page, 1).count(), 0);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('.toast').count(), 0, 'the new request says it');
+  assert.deepEqual(answers(), ['1:1'], 'and the yes went to neither');
+  await page.context().close();
+});
+
+test('an answer names the request it was drawn for; refused while that one is still there, it says so in a line', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-named');
   const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
   await yes.waitFor({ timeout: 30_000 });
@@ -274,9 +306,9 @@ test('an answer names the request it was drawn for; refused because that one has
   });
   await yes.click();
   await until(async () => sent.length > 0, 5000, 'the answer sent');
-  await page.waitForTimeout(500);
+  await page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' }).waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('.toast').count(), 1, 'once');
   assert.deepEqual(sent, [{ key: '1', prompt: askId }]);
-  assert.equal(await page.locator('.toast').count(), 0, 'no error');
   await page.unroute('**/choose');
   await yes.click();
   await until(async () => answers().length > 0, 10_000, 'and it can be answered still');
@@ -454,10 +486,9 @@ for (const [how, mode, questions] of [
         });
         await card.locator('.ask-submit').click();
         await until(async () => sent.length > 0, 5000, 'the answers sent');
-        await page.waitForTimeout(500);
         assert.ok(askId);
         assert.equal(sent[0].prompt, askId);
-        assert.equal(await page.locator('.toast').count(), 0, 'no error');
+        await page.locator('.toast', { hasText: 'Your answer wasn’t sent.' }).waitFor({ timeout: 5000 });
       }
       assert.equal(await card.locator('.ask-row.on', { hasText: 'Olives' }).count(), 1);
       // A click from outside the card brings the keyboard to it and answers at once.
