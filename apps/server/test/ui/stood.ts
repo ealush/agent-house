@@ -23,3 +23,18 @@ export async function stood(on: Locator, ms = 500): Promise<void> {
     look();
   }), ms);
 }
+
+/**
+ * Presses it as a person would: once it stands still, and once more if the page says that press wasn't sent, because
+ * something moved it at that very moment (what's queued only comes in once the host has it). A press that gives nothing
+ * and says nothing is not made again: that's a fault.
+ */
+export async function pressed(on: Locator): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await stood(on);
+    await on.click();
+    // The press that's taken takes back what the one before it said.
+    if (!(await on.page().locator('[data-not-sent]').count())) return;
+  }
+  throw new Error('never sent: something moved it each time');
+}
