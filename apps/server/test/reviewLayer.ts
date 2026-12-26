@@ -23,7 +23,7 @@ export async function layer(file: string | null, text: string) {
   const db = getDb(dbPath);
   const sessions: SessionLite[] = [{ uid: 'u-agent', key: 'k', title: 'Accounts', agent: 'claude', status: 'idle', cwd: w.local, branch: 'close', live: true }];
   const svc = new ReviewService(db, new SideChatStore(dbPath), {
-    sessions: async () => sessions, send: async () => ({ outcome: 'queued', queueId: 'q1' }), alert: () => {}, changed: () => {}, readPlan: readTextFile, transcript: async () => null,
+    sessions: async () => sessions, maySend: () => {}, send: async () => ({ outcome: 'queued', queueId: 'q1' }), alert: () => {}, changed: () => {}, readPlan: readTextFile, transcript: async () => null,
     launch: async () => sessions[0],
   });
   let id = '';
