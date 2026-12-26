@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { primaryButton, registerConfirm } from '../web/confirm.ts';
 
 // A tiny DOM stand-in: just what primaryButton reads.
@@ -47,4 +48,25 @@ test('⌘↵ presses the confirm button of the context the keyboard is in', () =
   offOk();
   off();
   assert.equal(primaryButton(field, doc), null, 'unmounted buttons are gone');
+});
+
+const pages = readdirSync(new URL('../web/', import.meta.url), { recursive: true, encoding: 'utf8' })
+  .filter((f) => f.endsWith('.tsx') && !f.startsWith('dist/'))
+  .map((f) => [f, readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8')] as const);
+
+test('a button that shows ⌘↵ stands where those keys reach it: a dialog, or a page marked data-confirm', () => {
+  const buttons = pages.filter(([, s]) => /<ConfirmButton\b/.test(s));
+  assert.ok(buttons.length > 10, 'the pages were read');
+  assert.deepEqual(buttons.filter(([, s]) => !/useAhDialog\(|<AhDialog\b|\bdata-confirm\b/.test(s)).map(([f]) => f), []);
+});
+
+test('a title names keys only where its own page listens for them', () => {
+  // Each with the place that answers.
+  const heard: Record<string, string> = {
+    'AskPanel.tsx': 'its form takes Ctrl or ⌘ with Return',
+    'DraftEditor.tsx': 'its field takes them',
+    'Composer.tsx': 'its field takes Return',
+  };
+  const named = pages.filter(([, s]) => /\btitle=(\{[^\n]*|"[^"\n]*)(returnKey\(\)|↵|Ctrl\+Enter|Cmd\+Enter)/.test(s)).map(([f]) => f);
+  assert.deepEqual(named.sort(), Object.keys(heard).sort());
 });
