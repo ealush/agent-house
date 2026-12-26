@@ -6,9 +6,9 @@ import { Icon } from './icons.tsx';
 // Nudges, as the app's (Overlays.swift NudgeStack): a card for a session you aren't looking at
 // that just started needing you or finished, with Open and ×. Two or three take one card's room:
 // the one in front whole (attention.ts says which), the others' edges past it, and what's there in
-// words. The mouse on it, the keyboard in it or a tap fans them out: the front one stays where it is,
-// the others slide away from the window's edge, each with its own Open and ×. Put away folded, all
-// go: they're in the Inbox still. Said aloud already (attention.ts), so the cards themselves stay
+// words, those past the third counted with them. The mouse on it, the keyboard in it or a tap fans them out: the front one stays where it is,
+// the others slide away from the window's edge, each with its own Open and ×, and a line for the
+// rest leads to the Inbox. Put away folded, all go: they're in the Inbox still. Said aloud already (attention.ts), so the cards themselves stay
 // quiet. The page's own parts come in attention.ts's `kit`, for the reason given there.
 
 /** Finished nudges go together, this long after the last one came; one that needs you stays until it doesn't. */
@@ -43,7 +43,8 @@ function noTap(down: PointerEvent) {
   down.stopImmediatePropagation();
 }
 
-type Put = (ids: number[], byKey: boolean) => void;
+/** `down`: when the finger or the mouse came down; a key does it now. */
+type Put = (of: readonly Nudge[], byKey: boolean, down?: number) => void;
 
 /** What's in the stack, in words: "1 needs you", "2 finished". */
 function counts(all: readonly Nudge[]) {
@@ -57,11 +58,13 @@ function counts(all: readonly Nudge[]) {
 
 export const Nudges = memo(function Nudges() {
   const all = useSyncExternalStore(nudges.subscribe, nudges.get);
+  const rest = nudges.rest();
   const stack = useRef<HTMLElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
   const [fan, setFan] = useState(false);
   /** A mouse, the keyboard or a finger is on it: nothing goes by itself. */
   const [on, setOn] = useState(false);
+  const mouse = useRef(false);
   const many = all.length > 1;
   const open = fan && many;
 
@@ -69,7 +72,8 @@ export const Nudges = memo(function Nudges() {
   // In the top layer, so a card shows over an open sheet as the app's overlay window does; below
   // a session's header, never over its buttons (as toasts sit, toast.tsx). Shown anew only when
   // something has come over it: that takes the keyboard out of it, and its movement with it.
-  const newest = all.reduce((id, n) => Math.max(id, n.id), 0);
+  const every = [...all, ...rest];
+  const newest = every.reduce((id, n) => Math.max(id, n.id), 0);
   useLayoutEffect(() => {
     const el = stack.current;
     if (!el || !some) return;
@@ -94,10 +98,12 @@ export const Nudges = memo(function Nudges() {
     box.style.setProperty('--card', `${h}px`);
     const r = el.getBoundingClientRect();
     const room = (el.hasAttribute('data-corner') ? r.bottom : window.innerHeight - r.top) - EDGE;
-    const tall = open && all.length * (h + GAP) - GAP > room;
+    const line = box.querySelector<HTMLElement>('.nudge-more')?.offsetHeight ?? 0;
+    box.style.setProperty('--line', `${line && line + GAP}px`);
+    const tall = open && all.length * (h + GAP) - GAP + (line && line + GAP) > room;
     el.toggleAttribute('data-scroll', tall);
     el.style.maxHeight = tall ? `${Math.round(room)}px` : '';
-  }, [open, all.length]);
+  }, [open, all.length, rest.length]);
   useLayoutEffect(() => {
     fit();
     // Folded out past the room there is: the front one is what you see first.
@@ -112,7 +118,7 @@ export const Nudges = memo(function Nudges() {
   useEffect(() => {
     if (newest <= felt.current) return;
     felt.current = newest;
-    kit.haptic(all.find((n) => n.id === newest)!.kind === 'needs' ? 'warning' : 'success');
+    kit.haptic(every.find((n) => n.id === newest)!.kind === 'needs' ? 'warning' : 'success');
   }, [all, newest]);
 
   // Fanned out, each stays where it is (attention.ts `hold`).
@@ -120,10 +126,13 @@ export const Nudges = memo(function Nudges() {
   useEffect(() => {
     if (many) return;
     setFan(false);
-    if (!some) setOn(false);
+    if (some) return;
+    setOn(false);
+    // It went from under the mouse: no leave comes of that.
+    mouse.current = false;
   }, [many, some]);
 
-  const finished = all.filter((n) => n.kind === 'finished').map((n) => n.id).join(' ');
+  const finished = every.filter((n) => n.kind === 'finished').map((n) => n.id).join(' ');
   useEffect(() => {
     if (!finished || on || open) return;
     const t = window.setTimeout(() => nudges.dismiss(finished.split(' ').map(Number)), FINISHED_MS);
@@ -136,7 +145,6 @@ export const Nudges = memo(function Nudges() {
     later.current = window.setTimeout(fn, ms);
   };
   useEffect(() => () => window.clearTimeout(later.current), []);
-  const mouse = useRef(false);
   const keys = () => !!stack.current?.querySelector(':focus-visible');
   const leave = () => soon(() => {
     if (mouse.current || keys()) return;
@@ -176,8 +184,15 @@ export const Nudges = memo(function Nudges() {
   }, [all]);
   const stood = useCallback((n: Nudge) => performance.now() - (since.current.get(n.key)?.from ?? Infinity) >= SETTLE_MS, []);
 
-  const put = useCallback<Put>((ids, byKey) => {
+  // Since when each has been there at all: one that lands as you put the stack away isn't what you put away.
+  const came = useRef(new Map<number, number>());
+  useLayoutEffect(() => {
+    const was = came.current;
+    came.current = new Map([...all, ...nudges.rest()].map((n) => [n.id, was.get(n.id) ?? performance.now()]));
+  }, [all]);
+  const put = useCallback<Put>((of, byKey, down = performance.now()) => {
     const el = stack.current;
+    const ids = of.map((n) => n.id).filter((id) => of.length === 1 || down - (came.current.get(id) ?? Infinity) >= SETTLE_MS);
     const next = byKey ? [...(el?.querySelectorAll<HTMLElement>('.nudge-x') ?? [])].find((x) => x !== document.activeElement && !x.closest('[inert]')) : undefined;
     nudges.dismiss(ids);
     next?.focus();
@@ -186,7 +201,7 @@ export const Nudges = memo(function Nudges() {
   }, []);
 
   if (!some) return null;
-  const what = many ? counts(all) : null;
+  const what = many ? counts(every) : null;
   return (
     <section
       ref={stack}
@@ -215,8 +230,13 @@ export const Nudges = memo(function Nudges() {
     >
       <div ref={cards} className="nudge-cards" role={open ? 'list' : undefined} style={{ '--n': all.length } as React.CSSProperties}>
         {all.map((n, i) => (
-          <NudgeCard key={n.key} n={n} i={i} what={i === 0 && !open ? what : null} all={open || !many ? null : all} behind={many && !open && i > 0} listed={open} stood={stood} put={put} fan={setFan} held={setOn} />
+          <NudgeCard key={n.key} n={n} i={i} what={i === 0 && !open ? what : null} all={open || !many ? null : every} behind={many && !open && i > 0} listed={open} stood={stood} put={put} fan={setFan} held={setOn} />
         ))}
+        {rest.length > 0 && (
+          <div className="nudge-more" role={open ? 'listitem' : undefined} inert={!open}>
+            <kit.Pressable haptic="tap" onClick={() => nudges.inbox()}>{`${rest.length} more in the Inbox`}</kit.Pressable>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -241,13 +261,13 @@ function NudgeCard({ n, i, what, all, behind, listed, stood, put, fan, held }: C
   const { AgentLogo, Pressable, gesture } = kit;
   const { Drag, project, settle } = gesture;
   const el = useRef<HTMLDivElement>(null);
-  const ids = () => (all ?? [n]).map((x) => x.id);
+  const these = all ?? [n];
 
   // Swiped away: sideways or off its own edge, from anywhere on it but its buttons (toast.tsx's physics). Folded, the whole stack.
-  const drag = useRef<{ d: InstanceType<typeof Drag>; node: HTMLElement } | null>(null);
+  const drag = useRef<{ d: InstanceType<typeof Drag>; node: HTMLElement; of: readonly Nudge[]; down: number } | null>(null);
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || (e.target as Element).closest('.nudge-open, .nudge-x')) return;
-    drag.current = { d: new Drag(e.clientX, e.clientY, e.timeStamp), node: all ? el.current!.closest<HTMLElement>('.nudge-stack')! : el.current! };
+    drag.current = { d: new Drag(e.clientX, e.clientY, e.timeStamp), node: all ? el.current!.closest<HTMLElement>('.nudge-stack')! : el.current!, of: these, down: performance.now() };
     if (e.pointerType !== 'mouse') held(true);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
@@ -261,7 +281,7 @@ function NudgeCard({ n, i, what, all, behind, listed, stood, put, fan, held }: C
   };
   const onUp = (e: React.PointerEvent) => {
     if (!drag.current) return;
-    const { d, node } = drag.current;
+    const { d, node, of, down } = drag.current;
     drag.current = null;
     if (e.pointerType !== 'mouse') held(false);
     // The browser took the finger, to scroll with it.
@@ -271,9 +291,8 @@ function NudgeCard({ n, i, what, all, behind, listed, stood, put, fan, held }: C
     const sideways = Math.abs(project(d.dx, v.x)) > node.offsetWidth * 0.4;
     const off = Math.abs(project(outward(node, d.dy), outward(node, v.y))) > 40;
     if (!taken && (sideways || off)) {
-      const gone = ids();
       const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : `translate3d(0, ${outward(node, 1) ? 120 : -120}%, 0)`;
-      const done = () => put(gone, false);
+      const done = () => put(of, false, down);
       settle(node, { transform: to, opacity: '0' }, { speed: Math.abs(sideways ? v.x : v.y), distance: node.offsetWidth }).finished.then(done, done);
       return;
     }
@@ -288,6 +307,8 @@ function NudgeCard({ n, i, what, all, behind, listed, stood, put, fan, held }: C
 
   /** The press on Open: whose card it came down on, had that stood there. A key's or a screen reader's comes down nowhere. */
   const press = useRef(false);
+  /** When the press on × came down. */
+  const away = useRef<number | undefined>(undefined);
   const needs = n.kind === 'needs';
   const says = needs ? 'needs you' : 'finished';
   const text = (
@@ -342,7 +363,7 @@ function NudgeCard({ n, i, what, all, behind, listed, stood, put, fan, held }: C
       >
         Open
       </Pressable>
-      <Pressable className="icon-btn small nudge-x" aria-label={all ? `Dismiss all ${all.length}` : 'Dismiss'} onClick={(e: React.MouseEvent) => put(ids(), e.detail === 0)}>
+      <Pressable className="icon-btn small nudge-x" aria-label={all ? `Dismiss all ${all.length}` : 'Dismiss'} onPointerDown={() => (away.current = performance.now())} onClick={(e: React.MouseEvent) => put(these, e.detail === 0, e.detail === 0 ? undefined : away.current)}>
         <Icon name="close" size={14} />
       </Pressable>
     </div>

@@ -27,14 +27,17 @@ export type Row = { key: string; title: string; agent: string | null; status: st
 /** What became of one alert: a nudge, the device's notification, held until the page is back, or nothing (on screen). */
 export type Told = { row: Row; kind: NudgeKind; how: 'nudge' | 'notify' | 'held' | 'none' };
 
-/** At most this many nudges at once. */
+/** At most this many cards at once; the others are counted. */
 const MAX = 3;
 /** The one in front first: what needs you before what's finished, then the newest. */
 const ahead = (a: Nudge, b: Nudge) => Number(b.kind === 'needs') - Number(a.kind === 'needs') || b.id - a.id;
 
 /** Which sessions to tell about, and how. No DOM: test/attention.test.ts drives it. */
 export class Attention {
+  /** The cards. */
   nudges: Nudge[] = [];
+  /** What has no card of its own but counts in the stack: in the Inbox. */
+  rest: Nudge[] = [];
   private still = false;
   private held: Nudge[] = [];
   private seen = new Map<string, string>();
@@ -67,7 +70,7 @@ export class Attention {
       const nudge = { id: ++this.id, key: row.key, title: row.title, agent: row.agent, kind };
       if (o.front) this.show([nudge]);
       else {
-        this.nudges = this.nudges.filter((n) => n.key !== row.key);
+        this.drop((n) => n.key === row.key);
         if (!o.notifies) this.held.push(nudge);
       }
       told.push({ row, kind, how: o.front ? 'nudge' : o.notifies ? 'notify' : 'held' });
@@ -80,7 +83,7 @@ export class Attention {
   /** Nudges whose session is on screen, gone or (needing you) answered go. */
   prune(shown: (key: string) => boolean) {
     const stale = (n: Nudge) => shown(n.key) || !this.seen.has(n.key) || (n.kind === 'needs' && this.seen.get(n.key) !== 'waiting');
-    if (this.nudges.some(stale)) this.nudges = this.nudges.filter((n) => !stale(n));
+    this.drop(stale);
     this.held = this.held.filter((n) => !stale(n));
   }
 
@@ -98,7 +101,14 @@ export class Attention {
   }
 
   dismiss(ids: readonly number[]) {
-    this.nudges = this.nudges.filter((n) => !ids.includes(n.id));
+    this.drop((n) => ids.includes(n.id));
+  }
+
+  private drop(goes: (n: Nudge) => boolean) {
+    if (![...this.nudges, ...this.rest].some(goes)) return;
+    this.nudges = this.nudges.filter((n) => !goes(n));
+    this.rest = this.rest.filter((n) => !goes(n));
+    this.show([]);
   }
 
   /** Fanned out, under a finger or a mouse: each stays where it is, and one that comes joins at the end. In order, and three, once that's over. */
@@ -109,13 +119,17 @@ export class Attention {
   }
 
   private show(fresh: Nudge[]) {
-    const all = [...this.nudges];
+    const cards = [...this.nudges];
     for (const n of fresh) {
-      const at = all.findIndex((o) => o.key === n.key);
-      if (at < 0) all.push(n);
-      else all[at] = n;
+      const at = cards.findIndex((o) => o.key === n.key);
+      if (at < 0) cards.push(n);
+      else cards[at] = n;
     }
-    this.nudges = this.still ? all : all.sort(ahead).slice(0, MAX);
+    const all = [...cards, ...this.rest.filter((n) => !cards.some((c) => c.key === n.key))];
+    const room = this.still ? Math.max(cards.length, MAX) : MAX;
+    if (!this.still) all.sort(ahead);
+    this.nudges = all.slice(0, room);
+    this.rest = all.slice(room);
   }
 }
 
@@ -127,6 +141,7 @@ let state: State | null = null;
 let onScreen = new Set<string>();
 let finishTimer = 0;
 let openKey: (key: string) => void = () => {};
+let toInbox = () => {};
 let pushOn: () => boolean = () => false;
 /** The page's own parts, from App. */
 export let kit: Kit;
@@ -144,7 +159,15 @@ export const nudges = {
     listeners.add(l);
     return () => void listeners.delete(l);
   },
+  /** The cards: new ones whenever anything in the stack is. */
   get: () => core.nudges,
+  rest: () => core.rest,
+  /** The Inbox has them all. */
+  inbox() {
+    core.dismiss([...core.nudges, ...core.rest].map((n) => n.id));
+    emit();
+    toInbox();
+  },
   open(n: Nudge) {
     core.dismiss([n.id]);
     emit();
@@ -160,9 +183,10 @@ export const nudges = {
   },
 };
 
-/** Started once, by App: how to open a session, and whether Web Push is on (it alerts by itself). */
-export function attend(o: { open: (key: string) => void; pushOn: () => boolean; kit: Kit }) {
+/** Started once, by App: how to open a session and the Inbox, and whether Web Push is on (it alerts by itself). */
+export function attend(o: { open: (key: string) => void; inbox: () => void; pushOn: () => boolean; kit: Kit }) {
   openKey = o.open;
+  toInbox = o.inbox;
   pushOn = o.pushOn;
   kit = o.kit;
   document.addEventListener('visibilitychange', () => {

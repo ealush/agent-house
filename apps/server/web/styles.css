@@ -11671,7 +11671,7 @@ select:not([multiple]) {
 }
 
 [data-fan] > .nudge-cards {
-  height: calc(var(--n) * (var(--card, 0px) + 8px) - 8px);
+  height: calc(var(--n) * (var(--card, 0px) + 8px) - 8px + var(--line, 0px));
 }
 
 .nudge-stack[data-corner] {
@@ -11764,6 +11764,44 @@ select:not([multiple]) {
 
 .nudge[inert]::after {
   opacity: 1;
+}
+
+/* Those past the third card, as a line past it: quiet, and as solid as they are. */
+.nudge-more {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  transition:
+    translate var(--dur-snappy) var(--spring-snappy),
+    opacity var(--dur-snappy) var(--spring-snappy);
+}
+
+[data-corner] .nudge-more {
+  inset: auto 0 0;
+}
+
+[data-fan] .nudge-more {
+  translate: 0 calc(var(--way) * var(--n) * (var(--card, 0px) + 8px));
+  opacity: 1;
+}
+
+.nudge-more > button {
+  width: 100%;
+  min-height: calc(32rem / 14);
+  border: 0;
+  border-radius: var(--corner-card);
+  background: var(--glass-sheen) var(--surface);
+  box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--text) 14%, transparent), var(--glass-elev-1);
+  color: var(--muted);
+  font: 500 var(--type-12) var(--ui);
+}
+
+:where(:root:not([data-touch])) .nudge-more > button:hover {
+  color: var(--text);
+}
+
+:root[data-touch] .nudge-more > button {
+  min-height: 44px;
 }
 
 .nudge.finished,

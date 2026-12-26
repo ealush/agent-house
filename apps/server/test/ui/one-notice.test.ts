@@ -48,8 +48,8 @@ before(async () => {
   url = `http://localhost:${ah.port}/`;
   browser = await chromium.launch({ executablePath: CHROME });
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-  for (const x of ['orbit', 'atlas', 'studio', 'harbour']) ah.tmux('new-window', '-d', '-t', 'it', '-n', x, 'claude');
-  for (const x of ['orbit', 'atlas', 'studio', 'harbour']) await uidOf(x);
+  for (const x of ['orbit', 'atlas', 'studio', 'harbour', 'meadow']) ah.tmux('new-window', '-d', '-t', 'it', '-n', x, 'claude');
+  for (const x of ['orbit', 'atlas', 'studio', 'harbour', 'meadow']) await uidOf(x);
 });
 
 after(async () => {
@@ -184,6 +184,8 @@ for (const [where, o] of [['a window', WIDE], ['a phone', PHONE]] as const) {
     at(o, async (page) => {
       await finish(page, ['orbit', 'studio'], ['atlas']);
       await until(async () => (await cards(page).count()) === 3, 5000, 'three');
+      // There long enough to be what's meant.
+      await page.waitForTimeout(500);
       // Pressed where it stands, before a mouse on it has fanned them out.
       await cards(page).first().locator('.nudge-x').dispatchEvent('click', { detail: 1 });
       await page.waitForTimeout(500);
@@ -191,12 +193,12 @@ for (const [where, o] of [['a window', WIDE], ['a phone', PHONE]] as const) {
     }));
 }
 
-test('one that needs you is in front of those that finished, and a third of them doesn’t push it out', { skip, timeout: 60_000 }, () =>
+test('one that needs you is in front of those that finished, and a third of them doesn’t push it out, but counts', { skip, timeout: 60_000 }, () =>
   at(WIDE, async (page) => {
     await finish(page, ['orbit', 'studio', 'harbour'], ['atlas']);
     await until(async () => (await cards(page).count()) === 3, 5000, 'three');
     assert.equal((await names(page))[0], 'atlas');
-    assert.match(await cards(page).first().innerText(), /1 needs you\s*2 finished/);
+    assert.match(await cards(page).first().innerText(), /1 needs you\s*3 finished/);
   }));
 
 test('the mouse on it fans them out: the front one stays, the others stand free above it, nothing goes by itself; it folds as the mouse leaves, and on Escape', { skip, timeout: 60_000 }, () =>
@@ -322,6 +324,95 @@ test('one that comes while they’re fanned out joins at the end and moves none'
     assert.deepEqual(await places(), before);
     await page.mouse.move(400, 300);
     await until(async () => (await names(page)).join() === 'harbour,atlas,studio', 5000, 'in order, and three, once folded');
+  }));
+
+test('five that finish are three cards that say five; fanned out the rest is a line that goes to the Inbox, and the stack with it', { skip, timeout: 60_000 }, () =>
+  at(WIDE, async (page) => {
+    await page.evaluate(() => void (location.hash = 'settings'));
+    await finish(page, ['orbit', 'atlas', 'studio', 'harbour', 'meadow']);
+    await until(async () => (await cards(page).count()) === 3, 5000, 'three cards');
+    await still(page);
+    assert.match(await cards(page).first().innerText(), /5 finished/);
+    assert.deepEqual(await heard(page), ['meadow. 5 finished. Show each', 'Open', 'Dismiss all 5']);
+    const front = await box(page, '.nudge');
+    const folded = await box(page);
+    assert.ok(folded.height <= front.height + 20, `folded, the line takes no room: ${folded.height}`);
+    await card(page, 'meadow').locator('.nudge-title').hover();
+    await until(() => fanned(page), 3000, 'fanned');
+    await still(page);
+    assert.deepEqual(await names(page), ['meadow', 'harbour', 'studio']);
+    assert.equal((await box(page, '.nudge')).y, front.y, 'the front one stays');
+    const more = page.getByRole('button', { name: '2 more in the Inbox' });
+    const [line, last, all] = [(await more.boundingBox())!, (await cards(page).nth(2).boundingBox())!, await box(page)];
+    assert.ok(line.y + line.height <= last.y && line.y >= all.y - 1, 'past the last card, in the stack');
+    assert.equal((await heard(page)).at(-1), '2 more in the Inbox');
+    // One put away: the next takes the end, and the line counts on.
+    await cards(page).nth(1).getByRole('button', { name: 'Dismiss' }).click();
+    await until(async () => (await names(page)).join() === 'meadow,studio,atlas', 3000, 'the next one joins at the end');
+    await page.getByRole('button', { name: '1 more in the Inbox' }).click();
+    await none(page);
+    assert.match(await page.evaluate(() => location.hash), /^(#(inbox)?)?$/);
+    await page.locator('h1, h2', { hasText: 'Inbox' }).first().waitFor();
+  }));
+
+test('× on the stack takes every one it counts; one that comes as you press stays', { skip, timeout: 60_000 }, () =>
+  at(PHONE, async (page) => {
+    await finish(page, ['orbit', 'atlas', 'studio', 'meadow']);
+    await until(async () => (await cards(page).count()) === 3, 5000, 'three cards, for four');
+    await turn(page, { harbour: 'busy' });
+    await page.waitForTimeout(600);
+    const x = (await cards(page).first().locator('.nudge-x').boundingBox())!;
+    // It lands just before the finger does.
+    await turn(page, { harbour: 'waiting' });
+    await until(async () => (await names(page))[0] === 'harbour', 2000, 'harbour is in front');
+    await page.touchscreen.tap(x.x + x.width / 2, x.y + x.height / 2);
+    await page.waitForTimeout(600);
+    assert.deepEqual(await names(page), ['harbour'], 'the four that stood there went, and it stays');
+    assert.equal(await page.locator('.nudge-stack').evaluate((el) => (el as HTMLElement).style.transform), '');
+    await page.touchscreen.tap(x.x + x.width / 2, x.y + x.height / 2);
+    await none(page);
+  }));
+
+test('a swipe on the stack takes what stood there as the finger came down', { skip, timeout: 60_000 }, () =>
+  at(PHONE, async (page) => {
+    await finish(page, ['orbit', 'atlas']);
+    await until(async () => (await cards(page).count()) === 2, 5000, 'two');
+    await turn(page, { harbour: 'busy' });
+    await page.waitForTimeout(600);
+    const f = await box(page, '.nudge');
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: f.x + 90 + x, y: f.y + 20 }] });
+    await touch('touchStart');
+    for (const x of [20, 60, 110]) await touch('touchMove', x);
+    await turn(page, { harbour: 'waiting' });
+    await until(async () => (await names(page))[0] === 'harbour', 2000, 'harbour came');
+    for (const x of [160, 210, 260]) await touch('touchMove', x);
+    await touch('touchEnd');
+    await page.waitForTimeout(900);
+    assert.deepEqual(await names(page), ['harbour']);
+    assert.ok(Math.abs((await box(page, '.nudge')).x - f.x) < 1, 'in its place');
+  }));
+
+test('a card that goes under the mouse leaves nothing behind: later the keyboard’s stack folds, and goes by itself', { skip, timeout: 60_000 }, () =>
+  at(WIDE, async (page) => {
+    await turn(page, { atlas: 'busy' });
+    await turn(page, { atlas: 'waiting' });
+    await cards(page).waitFor();
+    await still(page);
+    await card(page, 'atlas').locator('.nudge-title').hover();
+    await page.waitForTimeout(200);
+    // Answered elsewhere, the mouse still there.
+    await turn(page, { atlas: 'busy' });
+    await none(page);
+    await page.mouse.move(400, 300);
+    await finish(page, ['orbit', 'studio']);
+    await until(async () => (await cards(page).count()) === 2, 5000, 'two');
+    await page.keyboard.press('Shift');
+    await cards(page).first().getByRole('button', { name: 'Open' }).focus();
+    await until(() => fanned(page), 3000, 'fanned');
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await until(async () => !(await fanned(page)), 3000, 'folded');
+    await none(page);
   }));
 
 test('a press on Open as another card takes the front opens neither; a moment later it opens the one you read', { skip, timeout: 60_000 }, () =>
