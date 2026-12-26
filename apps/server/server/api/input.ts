@@ -186,12 +186,12 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
     }),
     // Unsent composer text, so a draft follows you between devices (server/drafts.ts), and its session to
     // the id a relaunch gave it: a device that hadn't caught up still saves under the old one.
-    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ req, res, m, caller }) => send(res, 200, { draft: drafts.get(core.registry.goesOnAs(m[1]), signinOf(req, caller)) })),
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ req, res, m, caller }) => send(res, 200, { draft: drafts.get(core.draftId(m[1]), signinOf(req, caller)) })),
     route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
       const writer = writerOf(req, caller);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
-      const uid = core.registry.goesOnAs(m[1]);
+      const uid = core.draftId(m[1]);
       // Nobody ah can name writes over what you've written, or empties it: it'd be gone wherever no page has it open.
       if (writer && writer.by.kind !== 'you' && drafts.yours(uid)) throw new HttpError(403, yoursOnly('change what you’ve written there'), PERSON_ONLY);
       // `over`: the draft it was written over, so another device's it never saw isn't lost to it. Left out, it's written as ever.

@@ -411,6 +411,8 @@ export class Core {
   private onChiefActive: CoreConnections['onChiefActive'] | null = null;
   private onChiefInactive: CoreConnections['onChiefInactive'] | null = null;
   private relaunching = new Set<string>();
+  /** The id each will go on under, from before that can be seen until what's kept of it has followed. */
+  private following = new Map<string, string>();
   private connected = false;
 
   /**
@@ -443,6 +445,19 @@ export class Core {
   }
 
   /** True while `uid` is being hot-swapped via `relaunch()` (prevents premature teardown in `ended`). */
+  /**
+   * The id a session's draft is under. While a relaunch is on, both of its ids are the old one's, here or on another
+   * machine: one written under the new id as soon as it's seen would take the place of yours, or be left behind.
+   */
+  draftId(id: string): string {
+    for (const [old, next] of this.following) if (id === old || id === next) return old;
+    const replaces = (uid: string) => this.registry.get(uid)?.meta['ah.replaces'];
+    const old = replaces(id);
+    if (typeof old === 'string') return old;
+    const on = this.registry.goesOnAs(id);
+    return replaces(on) === id ? id : on;
+  }
+
   isRelaunching(uid: string): boolean {
     return this.relaunching.has(uid);
   }
@@ -966,6 +981,8 @@ export class Core {
     name: string;
     command: string;
     uid?: string;
+    /** Told the id it goes by, before anything can see it. */
+    chose?: (uid: string) => void;
     harnessId?: string;
     /** Resumed by an agent that can't resume: it starts a conversation of its own (Core.resume). */
     newConversation?: boolean;
@@ -980,6 +997,7 @@ export class Core {
   }) {
     if (o.session.startsWith(t.TERMINAL_PREFIX)) throw new CoreError(400, 'reserved terminal session name');
     const uid = o.uid ?? this.registry.freshId();
+    o.chose?.(uid);
     let meta = o.meta;
     // A new agent conversation has no id yet: snapshot the transcript ids that
     // already exist so adoption binds by novelty (session identity), never by
@@ -1594,7 +1612,10 @@ export class Core {
       const sup = supervisionOf(child.meta as Record<string, unknown>);
       if (sup?.managedBy === oldUid) this.registry.setMeta(child.id, 'ah.supervision', { ...sup, managedBy: newUid });
     }
-    await Promise.resolve(this.onRekey?.(oldUid, newUid)).catch(() => {});
+    // Its draft moves in this step, and its ids are read as they are from here.
+    const followed = Promise.resolve(this.onRekey?.(oldUid, newUid));
+    this.following.delete(oldUid);
+    await followed.catch(() => {});
   }
 
   // ---------- send (F8 alive/dead branch, F22 durable queue)
@@ -3077,6 +3098,7 @@ export class Core {
         harnessId,
         pendingResume: true,
         ...(opts.uid ? { uid: opts.uid } : {}),
+        chose: (next) => void this.following.set(uid, next),
         env: preparedSpace?.env,
         addedSpace: preparedSpace ? preparedSpace.added : null,
         meta: { ...kept, ...plan.meta },
@@ -3100,6 +3122,9 @@ export class Core {
             }
           }),
       });
+    } catch (err) {
+      this.following.delete(uid);
+      throw err;
     } finally {
       this.relaunching.delete(uid);
     }
