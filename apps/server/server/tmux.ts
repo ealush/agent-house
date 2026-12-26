@@ -571,18 +571,33 @@ async function createWindowNow(opts: NewWindow): Promise<string> {
  * after 1,024 bytes, its Enter too, Linux after 4,096. A shell still starting (a slow prompt, a
  * version manager) reads nothing yet, and a start command with its instructions is longer.
  */
-const UNREAD_LINE = 1000;
+export const UNREAD_LINE = 1000;
 const LINE_EDITOR_MS = 10_000;
+
+const ttyOf = async (target: string) => (await tmux('display-message', '-p', '-t', target, '#{pane_tty}')).trim();
+/** How a terminal is set, as `stty -a` says it; '' where it can't. */
+const ttyModes = async (tty: string) => (await run('stty', [process.platform === 'linux' ? '-F' : '-f', tty, '-a'], { timeout: 2000 }).catch(() => ({ stdout: '' }))).stdout;
 
 /** Waits until the shell's own line editor reads its terminal. One that has none never does: typed anyway. */
 async function lineEditor(target: string): Promise<void> {
-  const tty = (await tmux('display-message', '-p', '-t', target, '#{pane_tty}')).trim();
+  const tty = await ttyOf(target);
   const until = Date.now() + LINE_EDITOR_MS;
   while (tty && Date.now() < until) {
-    const { stdout } = await run('stty', [process.platform === 'linux' ? '-F' : '-f', tty, '-a'], { timeout: 2000 }).catch(() => ({ stdout: '' }));
-    if (!stdout || /(^|\s)-icanon\b/.test(stdout)) return;
+    const modes = await ttyModes(tty);
+    if (!modes || /(^|\s)-icanon\b/.test(modes)) return;
     await new Promise((r) => setTimeout(r, 50));
   }
+}
+
+/**
+ * Whether a shell's own line editor reads its terminal now: it takes each key as it comes and shows it
+ * itself. A question that takes one key ("Update? [y/N]") takes it as it comes too, but leaves showing it
+ * to the terminal. Null where that can't be read.
+ */
+export async function editsLine(target: string): Promise<boolean | null> {
+  const tty = await ttyOf(target);
+  const modes = tty ? await ttyModes(tty) : '';
+  return modes ? /(^|\s)-icanon\b/.test(modes) && /(^|\s)-echo\b/.test(modes) : null;
 }
 
 export async function sendLine(target: string, text: string): Promise<void> {

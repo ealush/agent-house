@@ -16,6 +16,10 @@ native bearer auth and `/h/:host` peer forwarding, use the existing protections:
   with `run: false` it is only typed, to look at or change before pressing Return.
   A foreground program returns HTTP 409 with
   `code: "terminal_busy"`; commands are never queued or sent to an unrelated shell.
+  A shell that isn't at its prompt within 10 seconds (still starting, or its profile asks
+  something) returns 409 with `code: "terminal_not_ready"`, and nothing is typed. A shell with
+  no line editor of its own (a plain `sh`) also refuses a line over 1,000 bytes, which its
+  terminal could cut.
 - `GET /api/sessions/:uid/terminal/text` → `{ terminal, last: null | LastCommand,
   screen: null | string }`, for a client to put in the chat: the newest command run in
   the shell with what it printed, and the visible screen. `LastCommand` is `{ command, line, output, running, truncated }`: `line` is the
