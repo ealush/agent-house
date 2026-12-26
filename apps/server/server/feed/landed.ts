@@ -103,11 +103,12 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const found: Array<Landing | null> = sought.map(() => null);
   const messages = sought.map((s) => reading(s.text));
   const besides = sought.map((s) => (s.beside ? reading(s.beside) : null));
+  const mails = mailsOf(sought);
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
   for (const turn of turns) {
     if (turn.entry.role !== 'user') continue;
-    const said = turnReading(turn.entry);
+    const said = turnReading(turn.entry, mails);
     const open = sought.flatMap((s, i) => (!found[i] && since[i].came(turn) && !s.taken?.includes(turn.key) ? [i] : []));
     const both = (i: number) => {
       const [m, b] = [messages[i], besides[i]];
@@ -120,7 +121,7 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
-  const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text).words.includes(messages[i].words));
+  const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text, mails).words.includes(messages[i].words));
   return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
 }
 
@@ -249,26 +250,41 @@ type Reading = { words: string; pictures: Array<string | null> };
  * the tags around a paste, a picture (an agent swaps its path for its own token). A message ah
  * typed for a session starts with who it's from: the same words from another aren't it.
  */
-function reading(text: string): Reading {
+function reading(text: string, mails?: Mails): Reading {
   const known = readMessage(text);
-  return known ? read(known.body, envelopeKey(known.from)) : read(text);
+  return known ? read(known.body, envelopeKey(known.from)) : read(text, '', mails);
 }
 
-function turnReading(e: Entry): Reading {
+/** What ah typed for a session, by its tag, signature and words without its pictures: who each is from. */
+type Mails = Map<string, string>;
+const withoutPictures = (tagged: string) => squash(tagged.replace(TAGS, ' ').replace(PICTURE, ' '));
+/**
+ * A mail that names a picture comes back with the agent's token for its path, so its signature
+ * doesn't match what's there: it's known by being, the signature too, one that ah typed.
+ */
+const mailsOf = (sought: Sought[]): Mails =>
+  new Map(sought.flatMap(({ text }) => {
+    const known = readMessage(text);
+    return known ? [[withoutPictures(text), envelopeKey(known.from)] as const] : [];
+  }));
+
+function turnReading(e: Entry, mails: Mails): Reading {
   const text = turnText(e, false);
-  const said = read(text, e.from ? envelopeKey(e.from) : '');
+  const said = read(text, e.from ? envelopeKey(e.from) : '', mails);
   // A picture kept beside the words, with no token where it was.
   const beside = e.parts.filter((p) => p.type === 'media').length;
   return beside && !said.pictures.length ? { ...said, pictures: Array(beside).fill(null) } : said;
 }
 
-function read(text: string, key = ''): Reading {
+function read(text: string, key = '', mails?: Mails): Reading {
   const pictures: Array<string | null> = [];
   const words = text
     // One ah typed for a session, joined with others in one turn: read like one alone.
     .replace(ENVELOPED, (tagged) => {
       const known = readMessage(tagged);
-      return known ? `\n${envelopeKey(known.from)}\n${known.body}\n` : tagged;
+      if (known) return `\n${envelopeKey(known.from)}\n${known.body}\n`;
+      const from = mails?.get(withoutPictures(tagged));
+      return from ? `\n${from}\n${tagged.split('\n').slice(1, -1).join('\n')}\n` : tagged;
     })
     .replace(TAGS, ' ')
     .split('\n')
