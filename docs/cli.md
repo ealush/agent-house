@@ -29,6 +29,10 @@ ah terminate "flaky login"               # end it. The conversation stays in his
 | `--mode plan\|ask\|edits\|auto\|bypass` | how much it may do without asking |
 | `--model M`, `--effort E` | which model, and how hard it thinks |
 | `--on HOST` | run it on [another computer](features.md#several-computers) |
+| `--args "…"` | its model, its effort, or a mode that asks. Any other argument is yours to give in ah, signed in |
+
+The agent reads `--prompt`, and what `ah send` says, as from "Sender unknown": a command line looks the same
+whoever typed it. Only words you send in ah, signed in, are [yours](../SECURITY.md).
 
 ## See what's going on
 
@@ -56,6 +60,9 @@ ah jobs                   # what's next, running or waiting for you
 ah job pause <id>         # also: show, resume, run, cancel, edit
 ```
 
+A job you made in ah, signed in, is edited, resumed and run there. From the command line it can only be paused
+or cancelled.
+
 ## Let agents drive agents
 
 An agent in a session can run `ah` too. These are the building blocks:
@@ -70,7 +77,7 @@ ah notify "The release is out"                      # tells you, and needs no an
 
 - `ah wait <target>` returns when the session finishes, needs input or ends.
 - `ah mail` leaves messages for other sessions, and `ah tasks` keeps a shared task list.
-- `ah supervise` sets which session manages which.
+- `ah supervise` sets which session manages which, for a Chief among its own; otherwise do it in ah, signed in.
 - Claude Code, Codex and others get the same abilities as tools, through a built-in MCP server.
 
 ## Look after the host

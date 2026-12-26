@@ -4,6 +4,8 @@ import type { HostApi } from './api.ts';
 import { errorText } from './errors.ts';
 import { useAhDialog } from './dialog.tsx';
 import { toast, toastsShown } from './toast.tsx';
+import { unsent } from './unsent.ts';
+import { settleDrafts } from './useDraftSync.ts';
 
 // In-app stand-in for alert, confirm, and prompt. One dialog at a time,
 // drawn with the same chrome as the other dialogs.
@@ -63,6 +65,17 @@ export function showError(error: unknown, title = "Couldn't do that"): Promise<v
   if (!toastsShown()) return showNotice(title, errorText(error));
   errorToast(error, title);
   return Promise.resolve();
+}
+
+/** Something needs a part of the page that's gone, and loading the page again just now didn't bring it (newBuild.ts). */
+export function showMissing(title: string) {
+  toast({ text: title, detail: 'A part of this page is missing. Reload the page and try again.', tone: 'error', action: { label: 'Reload', run: () => void reloadAsked() } });
+}
+
+/** Reload, pressed: the message box is kept first, and what only this page has isn't lost without a word. */
+async function reloadAsked() {
+  const kept = await settleDrafts();
+  if ((kept && !unsent()) || (await askConfirm({ title: 'Reload anyway?', body: "What you've written may not be saved yet.", confirm: 'Reload anyway', cancel: 'Keep writing' }))) location.reload();
 }
 
 /** Returns the toast id so an explicit retry can dismiss its own error. */

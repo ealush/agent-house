@@ -8,6 +8,7 @@ import { sessionLine } from './sessionLine.tsx';
 import { StatusDot } from './states.tsx';
 import { useCombobox } from './combobox.ts';
 import { useHeldPick, useStand } from './heldPick.ts';
+import { screenOver } from './paneFocus.ts';
 
 // What goes in a new or replaced pane, chosen inside the pane itself (not a
 // modal): your other sessions, a new shell, or a new session with options.
@@ -49,7 +50,7 @@ export function PanePicker({
   // Take the first keystroke before painting; waiting for compositing frames can
   // lose it on a busy glass surface. Reclaim after the neighbouring terminal mounts.
   useLayoutEffect(() => {
-    if (!focus) return;
+    if (!focus || screenOver()) return;
     input.current?.focus({ preventScroll: true });
     let inner = 0;
     const outer = requestAnimationFrame(() => {

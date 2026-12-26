@@ -32,9 +32,13 @@ import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import {
   buildSpaceChiefBrief,
+  checkWords,
   chiefsInSpace,
+  doneButFailed,
   expandSpacePath,
   notesInSpace,
+  taskClosed,
+  tasksInOrder,
   unmanagedInSpace,
   workersOf,
 } from './spacePortal.ts';
@@ -326,7 +330,7 @@ export function SpacePortal({
     }
   }
 
-  const openTaskCount = tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
+  const openTaskCount = tasks.filter((t) => !taskClosed(t)).length;
   const tabs: Array<{ id: PortalTab; label: string; count?: number }> = [
     { id: 'overview', label: 'Sessions', count: windows.length },
     ...(absPath ? [{ id: 'notes' as const, label: 'Notes', count: spaceNotes.length }] : []),
@@ -736,10 +740,11 @@ function SpaceFilesPane({
 function TaskState({ task, onStatus, onDelete }: { task: FleetTask; onStatus: (s: FleetTaskStatus) => void; onDelete: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const now = TASK_STATUSES.find((s) => s.id === task.status)?.label ?? task.status;
+  const failed = doneButFailed(task);
+  const now = failed ? 'Says done, check failed' : (TASK_STATUSES.find((s) => s.id === task.status)?.label ?? task.status);
   return (
     <>
-      <button ref={button} type="button" className="btn ghost small task-state" aria-haspopup="menu" aria-expanded={open} aria-label={`${task.title}: ${now}`} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className={`btn ghost small task-state${failed ? ' check-failed' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={`${task.title}: ${now}`} onClick={() => setOpen(!open)}>
         {now}
         <Icon name="chevron-down" size={14} />
       </button>
@@ -884,11 +889,10 @@ function SpaceTasksPane({
         <EmptyState icon="queue" title="No tasks yet" detail="What's to be done here. The Chief of Staff sees them, takes them on and ticks them off." />
       ) : (
         <ul className="space-task-list">
-          {tasks.map((t) => {
+          {tasksInOrder(tasks).map((t) => {
             const assignee = t.assignedUid ? sessions.find((w) => w.uid === t.assignedUid) : null;
-            const done = t.status === 'done' || t.status === 'cancelled';
             return (
-              <li key={t.id} className={`space-task-row${done ? ' is-done' : ''}`}>
+              <li key={t.id} className={`space-task-row${taskClosed(t) ? ' is-done' : ''}`}>
                 <span className="space-task-info">
                   <span className="name" dir="auto" title={t.id}>
                     {t.title}
@@ -912,7 +916,7 @@ function SpaceTasksPane({
                     ) : (
                       'Unassigned'
                     )}
-                    {t.lastVerify && ` · Verify ${t.lastVerify.ok ? '✓' : `✗ (${t.lastVerify.exitCode})`}`}
+                    {t.lastVerify && ` · ${checkWords(t.lastVerify)}`}
                     {t.result && ` · ${t.result}`}
                   </span>
                 </span>

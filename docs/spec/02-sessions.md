@@ -49,7 +49,8 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
 4. **The box**, the same as a session's: + for files, the microphone, Send. The
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
-   couldn't start, everything is as you left it.
+   couldn't start, everything is as you left it. Gone elsewhere while it starts, you stay there, and it's
+   in the list once it's up.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and

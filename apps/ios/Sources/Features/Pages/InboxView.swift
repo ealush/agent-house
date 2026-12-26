@@ -724,18 +724,6 @@ extension InboxView {
 
 }
 
-extension ReviewStateDTO.Alert {
-    /// Why it's in the Inbox.
-    var said: String {
-        switch kind {
-        case .rereview: return "Changed since your review"
-        case .nopush: return "The agent finished without pushing"
-        case .ready: return "Ready to merge"
-        case .restack: return "Needs a restack"
-        }
-    }
-}
-
 extension ReviewStateDTO.Alert: Hashable {
     func hash(into hasher: inout Hasher) {
         hasher.combine(stackId)
@@ -837,7 +825,7 @@ private struct NeedsYouSection: View {
             }
             .contextMenu { Button("Open Session", systemImage: "arrow.up.right") { scene.open(row.key) } }
         case .decision(let decision):
-            NeedsYouRow(title: decision.title, line: decision.from.map { $0.title.isEmpty ? "An agent" : $0.title } ?? decision.name, open: { choose(need) }) { symbol("flag") }
+            NeedsYouRow(title: decision.title, line: decision.asker, open: { choose(need) }) { symbol("flag") }
         case .review(let alert):
             NeedsYouRow(title: alert.said, line: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", hint: "Opens the review", open: { scene.openReview(ReviewRoute(stack: alert.stackId, pr: alert.pr)) }) {
                 symbol("checkmark.seal")

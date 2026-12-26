@@ -35,6 +35,43 @@ export type Hints = Partial<Record<(typeof HINTS)[number], string>>;
 /** ah's own word to `session`. Titled, so an app that doesn't know `by` still names who said it. */
 export const ahSays = (session: string, o: { kind: 'event' | 'answer' } & Pick<MessageFrom, 'event' | 'question' | 'run' | 'mail' | 'subject'>): MessageFrom => ({ ...o, session, title: 'Agent House', by: 'ah' });
 
+/**
+ * Words sent without a session and by no one signed in: from the command line, or with an API token.
+ * They go in, and say that who sent them isn't known. A `message` with a title, so an app or a host
+ * from before this names it so too. `session`: the one it's typed into (Core.senderOf), never a sender.
+ */
+export const SENDER_UNKNOWN = 'Sender unknown';
+export const unknownSender = (session = ''): MessageFrom => ({ kind: 'message', event: 'unknown', session, title: SENDER_UNKNOWN });
+/** Who a message is from, as its sender names it: the rest (title, agent, role, Space) is looked up. */
+export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail' | 'by' | 'question' | 'run'>;
+/**
+ * Whose words are being sent. Everything that sends must say (there's no default): the owner's go in
+ * bare, so words whose sender was left out would read as theirs.
+ * `command`: ah's own typing for the agent's program (`/model opus`), which works only bare. Nobody's
+ * words, and never an answer of the owner's.
+ */
+export type Says = 'owner' | 'command' | Sender;
+/** The words of a session, as its own message. */
+export const saidBySession = (session: string): Sender => ({ kind: 'message', session });
+/**
+ * Who asked, as it's kept in a row (`callerTag`, http.ts): `device:<label>`, `open` (sign-in off),
+ * `session:<uid>`, `system:chief:<uid>` (ah's own watch for a Chief), `local`, `token:<name>`,
+ * `preview:<device>`, `unknown`. `before`: a row from before this was kept, as the migration that
+ * added it marked them (20261226010000_whose_words); nothing writes it today.
+ */
+export const jobSession = (tag: string | undefined): string | null => tag?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
+/** The only tags that are the owner's. Any other, one ah doesn't know or none at all, is nobody ah can name. */
+const isOwners = (tag: string | undefined): boolean => tag === 'open' || tag === 'before' || !!tag?.startsWith('device:');
+/** Whose words are those of who asked, by what was kept of them. */
+export function saysOf(tag: string): Says {
+  const session = jobSession(tag);
+  return session ? saidBySession(session) : isOwners(tag) ? 'owner' : unknownSender();
+}
+/** Kept as from someone ah can't name: not a session, and not the owner. */
+export const madeByUnknown = (tag: string): boolean => !jobSession(tag) && !isOwners(tag);
+
+export const isUnknown = (from: Pick<MessageFrom, 'kind' | 'event'> | null | undefined): boolean => from?.kind === 'message' && from.event === 'unknown';
+
 const OPEN = /^<ah-message((?:\s+[a-z-]+="[^"]*")*)\s*>[ \t]*\n/;
 const CLOSE = /\n[ \t]*<\/ah-message>\s*$/;
 const ATTR = /([a-z-]+)="([^"]*)"/g;

@@ -31,7 +31,7 @@ import {
   startingMemory,
   startingPreferences,
   stillRemoved,
-  upsertMemoryIndex,
+  upsertMemoryIndex, writtenBy,
   type Placed,
   type ProjectView,
   type Removed,
@@ -665,7 +665,7 @@ export class SpacesService {
     return { files };
   }
 
-  async setMemory(name: unknown, fileIn: unknown, textIn: unknown, expectedUpdatedAt?: number): Promise<MemoryFile> {
+  async setMemory(name: unknown, fileIn: unknown, textIn: unknown, expectedUpdatedAt?: number, by?: string | null): Promise<MemoryFile> {
     const { dir: base } = await this.contextDir(name, true);
     const dir = join(base, 'memory');
     const file = memoryFile(fileIn);
@@ -675,7 +675,7 @@ export class SpacesService {
         throw new SpaceError(409, 'space_conflict', `${file} was updated concurrently; reload and retry`);
       }
     }
-    const text = memoryText(textIn);
+    const text = writtenBy(memoryText(textIn), by);
     const at = await this.d.fs.write(join(dir, file), text);
     await this.context(name, { sync: true }).catch(() => {});
     return { name: file, text, bytes: Buffer.byteLength(text), updatedAt: at };
@@ -711,11 +711,11 @@ export class SpacesService {
     }
     const source = typeof input.source === 'string' ? input.source.trim().slice(0, 200) : undefined;
     const formatted = formatPromotedKnowledge({ title, markdown: rawMarkdown, source, promotedAt: this.now(), by: input.by });
-    const saved = await this.setMemory(space.name, file, formatted);
+    const saved = await this.setMemory(space.name, file, formatted, undefined, input.by);
     const idxPath = join(base, 'memory', MEMORY_INDEX);
     const curIndex = (await this.d.fs.read(idxPath, MAX_MEMORY))?.text ?? '';
     const nextIndex = upsertMemoryIndex(curIndex, space.name, file, title);
-    const index = await this.setMemory(space.name, MEMORY_INDEX, nextIndex);
+    const index = await this.setMemory(space.name, MEMORY_INDEX, nextIndex, undefined, input.by);
     return { file: saved, index };
   }
 

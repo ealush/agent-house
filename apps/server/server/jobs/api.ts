@@ -3,8 +3,8 @@
 // as starting a session (it will, later, unattended), so it's audited, and jobs only
 // ever launch configured agents.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Caller } from '../auth.ts';
-import { actorUid, HttpError, readJson, send, str } from '../http.ts';
+import { askerOf, assertOwner, actorUid, callerTag, HttpError, ownerAsks, readJson, send, str } from '../http.ts';
+import { jobSession, madeByUnknown } from '../envelope.ts';
 import { checkSessionControl, isAncestor, type SupervisionGraph } from '../supervision.ts';
 import { ANSWER_MAX, isQuestion } from './question.ts';
 import { type Action, type Scheduler } from './scheduler.ts';
@@ -13,13 +13,6 @@ type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unkno
 
 const JOB = '(jb-[0-9a-f]{8})';
 const RUN = '(jr-[0-9a-f]{8})';
-
-function who(caller: Caller | null, actor: string | null): string {
-  if (actor) return `session:${actor}`;
-  if (caller?.kind === 'token') return `token:${caller.token.name}`;
-  if (caller?.kind === 'session') return `device:${caller.session.label || caller.session.id}`;
-  return 'local';
-}
 
 function checkJobAction(actor: string | null, action: unknown, graph: SupervisionGraph, spaceOf?: (uid: string) => string | null): void {
   if (!actor || !action || typeof action !== 'object') return;
@@ -107,11 +100,22 @@ function checkJobOwnership(actor: string | null, createdBy: string, action: Acti
   checkJobAction(actor, action, graph, spaceOf);
 }
 
+/**
+ * Whose words a job says and when it says them is its maker's: a person changes any job, a session its
+ * own, and a caller nobody can name only what such a caller made. Its supervisor may stop it.
+ */
+function assertOwnWords(req: IncomingMessage, actor: string | null, job: { createdBy: string; wordsBy: string }): void {
+  if (ownerAsks(req)) return;
+  if (actor) {
+    const maker = jobSession(job.createdBy);
+    if (maker !== actor) throw new HttpError(403, `session ${actor} may stop a job ${maker ?? 'a person'} made, not change what it does`, 'not_managed_by_caller');
+  } else if (!madeByUnknown(job.createdBy) || (job.wordsBy && !madeByUnknown(job.wordsBy))) assertOwner(req, 'change or run this job');
+}
+
 export async function jobsApi(
   req: IncomingMessage,
   res: ServerResponse,
   path: string,
-  caller: Caller | null,
   svc: Scheduler,
   audit: Audit,
   graph?: () => SupervisionGraph,
@@ -129,7 +133,7 @@ export async function jobsApi(
     checkJobAction(actor, body.action, g, spaceOf);
     checkJobTrigger(actor, body.trigger, g, spaceOf);
     checkJobPolicy(actor, body.policy);
-    const job = await svc.create({ name: body.name === undefined ? 'Job' : str(body.name, 'name', 120), action: body.action, trigger: body.trigger, policy: body.policy, createdBy: who(caller, actor) });
+    const job = await svc.create({ name: body.name === undefined ? 'Job' : str(body.name, 'name', 120), action: body.action, trigger: body.trigger, policy: body.policy, createdBy: callerTag(req) });
     audit(req, 'job.create', { id: job.id, name: job.name, action: job.action.kind, trigger: job.trigger.kind });
     return send(res, 201, job);
   }
@@ -137,7 +141,7 @@ export async function jobsApi(
   if (route('POST', '/ask')) {
     const body = await readJson(req);
     if (body.options !== undefined && !(Array.isArray(body.options) && body.options.every((o: unknown) => typeof o === 'string'))) throw new HttpError(400, 'options must be a list of labels', 'invalid_action');
-    const { run, existed } = await svc.ask({ question: str(body.question, 'question', 500), context: body.context === undefined ? undefined : str(body.context, 'context', 16_000), options: body.options, expiresSeconds: body.expiresSeconds as number | undefined, createdBy: who(caller, actor) });
+    const { run, existed } = await svc.ask({ question: str(body.question, 'question', 500), context: body.context === undefined ? undefined : str(body.context, 'context', 16_000), options: body.options, expiresSeconds: body.expiresSeconds as number | undefined, createdBy: callerTag(req) });
     if (!existed) audit(req, 'job.ask', { run: run.id });
     return send(res, existed ? 200 : 201, { id: run.id, jobId: run.jobId, state: run.state, existed });
   }
@@ -153,10 +157,11 @@ export async function jobsApi(
   if ((m = route('GET', `/runs/${RUN}`))) return send(res, 200, await svc.run(m[1]));
   if ((m = route('POST', `/runs/${RUN}/decide`))) {
     if (actor) throw new HttpError(403, 'only the user can answer decision requests', 'self_control_denied');
+    assertOwner(req, 'answer this');
     const body = await readJson(req);
     if (body.approve !== undefined && typeof body.approve !== 'boolean') throw new HttpError(400, 'approve must be true or false', 'invalid_decision');
     const said = (k: 'choice' | 'text' | 'note', max: number) => (body[k] === undefined ? undefined : str(body[k], k, max));
-    const out = await svc.decide(m[1], { approve: body.approve, choice: said('choice', 200), text: said('text', ANSWER_MAX), note: said('note', 2000) });
+    const out = await svc.decide(m[1], { approve: body.approve, choice: said('choice', 200), text: said('text', ANSWER_MAX), note: said('note', 2000) }, askerOf(req).kind === 'person');
     audit(req, 'job.decide', { run: m[1], decision: out.outcome.decision });
     return send(res, 200, out);
   }
@@ -182,7 +187,8 @@ export async function jobsApi(
       if (body.trigger !== undefined) checkJobTrigger(actor, body.trigger, g, spaceOf);
       if (body.policy !== undefined) checkJobPolicy(actor, body.policy);
     }
-    const job = await svc.update(m[1], { name: body.name === undefined ? undefined : str(body.name, 'name', 120), action: body.action, trigger: body.trigger, policy: body.policy });
+    assertOwnWords(req, actor, await svc.madeBy(m[1]));
+    const job = await svc.update(m[1], { by: callerTag(req), name: body.name === undefined ? undefined : str(body.name, 'name', 120), action: body.action, trigger: body.trigger, policy: body.policy });
     audit(req, 'job.edit', { id: m[1] });
     return send(res, 200, job);
   }
@@ -192,6 +198,8 @@ export async function jobsApi(
       const existing = await svc.get(m[1]);
       checkJobOwnership(actor, existing.createdBy, existing.action, supGraph(), spaceOf);
     }
+    // Stopping one is anybody's; its words going out now is not.
+    if (!actor && (verb === 'run' || verb === 'resume')) assertOwnWords(req, actor, await svc.madeBy(m[1]));
     const out = verb === 'pause' ? await svc.pause(m[1]) : verb === 'resume' ? await svc.resume(m[1]) : verb === 'cancel' ? await svc.cancel(m[1]) : await svc.runNow(m[1]);
     audit(req, `job.${verb}`, { id: m[1] });
     return send(res, 200, out);
