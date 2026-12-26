@@ -89,7 +89,9 @@ the project roots), and its sessions are the Space's history.
 `PUT` `{ text, expectedUpdatedAt? }` writes the whole file (at most 65 536 characters, else
 **413 `preferences_too_long`**; stale `expectedUpdatedAt` returns **409 `space_conflict`**)
 and answers the same. A session already running reads it again when its agent does (most
-read instructions when a conversation starts or compacts).
+read instructions when a conversation starts or compacts). Every session in the Space reads them as
+yours, so they're written by you, signed in, or by that Space's own Chief: **403 `person_only`** to a
+call that names no session, **403 `not_managed_by_caller`** to any other session.
 
 A Space keeps them in `<space>/AGENTS.md`; a project's own files are never touched. A name
 that is no Space: **404 `space_not_found`**.
@@ -108,6 +110,9 @@ topic a file, never a secret) and by the person.
   `space_conflict`**); `DELETE` removes one (`MEMORY.md` can't be removed: **409
   `memory_index`**). A file name is 1–80 letters, digits, `.`, `_`, `-`, ending in `.md`
   (`invalid_memory_file`, 400); one that isn't there to remove is **404 `memory_not_found`**.
+- Written through ah by a session, a file's last line says so (`<!-- Last written by session "Docs" (ab12cd34) -->`),
+  replaced each time and gone when you write it. A call that names no session writes none (**403 `person_only`**).
+  The files are in a folder: an agent that edits one there leaves no name.
 
 A session in the Space reads them wherever it works: its harness gets `--add-dir` to the
 Space's folder and the Space's pointer (SPC-7), so nothing is written into a project.
@@ -202,9 +207,19 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
     launch, so one started in the Space knows its Chief from its first line. A Space with
     several Chiefs is owned by the earliest opened; a session's own live supervisor keeps
     it; one whose supervisor ended is taken over; shells, and a session that supervises the
-    Chief, are never taken. Its alerts stay as they were (muting is asked for, per session).
+    Chief, are never taken. The alert of what it asks waits for its Chief as any supervised
+    session's does ([03-attention.md](03-attention.md)); muting the rest is asked for, per session.
     Against an older host the clients still offer *Adopt N* and adoption when starting a
     Chief.
+  - **New session says whose it will be, before it starts** (web): **Supervision** names the
+    Space's Chief, the one the host will give it to, however the form was opened, and follows its
+    Space and folder as they change. *Independent* is offered only where it's true: in no Space, in
+    one without a Chief, or on a host from before `spaceChief`. Under the choice: what the Chief may
+    do, and that No Space is the way to a session without one. A shell is nobody's.
+  - **A Chief's workers are counted one way** (web): all its live ones, whatever their Space and
+    wherever each is listed. The line under its row in the Inbox ("6 workers · 2 working"), its card
+    on the Space's page and the bar over its conversation say the same number. The line opens to all
+    of them; one that's working, asks or has a queue keeps its own row above as well.
   - **Both clients** keep the Space's sessions first, right under the search: a **Sessions ·
     Notes** switch (each with its count) is all that stands between them, so a Space's notes
     are a tap away instead of after every session (the app's whole Inbox has the same switch

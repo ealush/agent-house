@@ -4,6 +4,7 @@
 // component handlers, so a list with its own keys (the question form) wins.
 
 import { mayAnswer } from './askGuard.ts';
+import { takesBack } from './pressAnswers.ts';
 
 const ITEMS = 'button, a[href], [tabindex="0"]';
 
@@ -136,6 +137,7 @@ export function handTo(el: HTMLElement, options?: FocusOptions) {
   // Now, not the key that did it: that one is older than this too.
   given = { el, at: performance.now() };
   el.focus(options);
+  takesBack(el);
 }
 
 /**

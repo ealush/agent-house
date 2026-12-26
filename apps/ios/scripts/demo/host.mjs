@@ -285,13 +285,17 @@ const call = async (method, path, body) => {
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
   return res.status === 204 ? null : res.json();
 };
-// The scripted model, on a new port each start: point the demo's subscription at it.
+// The scripted model, on a new port each start: point the demo's subscription at it. Written into
+// its database: connecting a model is yours alone, signed in, and nobody is in the demo.
 const model = await startModel();
 {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(join(dir, 'state', 'ah', 'ah.db'), { timeout: 15_000 });
   const name = 'Demo model (scripted)';
-  const existing = (await call('GET', '/api/subscriptions')).find((s) => s.name === name);
-  const saved = await call('POST', '/api/subscriptions', { ...(existing ? { id: existing.id } : {}), name, baseUrl: `http://127.0.0.1:${model.port}/v1`, model: 'demo-briefer', apiKey: 'demo' });
-  if (!existing) await call('POST', '/api/subscriptions/default', { id: saved.id });
+  const id = db.prepare('SELECT id FROM Subscription WHERE name = ?').get(name)?.id ?? 'demo-model';
+  db.prepare("INSERT INTO Subscription (id, name, baseUrl, model, apiKey) VALUES (?, ?, ?, 'demo-briefer', 'demo') ON CONFLICT (id) DO UPDATE SET baseUrl = excluded.baseUrl").run(id, name, `http://127.0.0.1:${model.port}/v1`);
+  db.prepare("INSERT INTO Setting (key, value) VALUES ('sidechat.defaultId', ?) ON CONFLICT (key) DO NOTHING").run(id);
+  db.close();
 }
 // In the project itself unless a session asks for a worktree: the scripted agent's scenario is its
 // folder's (a new agent in a repository gets a worktree of its own by default).

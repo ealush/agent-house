@@ -169,6 +169,10 @@ with a key the host hands out per sign-in), so that screen shows none of it. An
 open page that loses the host keeps what it shows, says "Can't reach <host>" (or
 "This device is offline") until it's back, and a part of the page asked for
 meanwhile loads once the host answers, without a reload.
+Nothing waits on the worker alone: a page and its files take the first good
+answer, the host's or the worker's, and `/api` never asks it. So ah opens in a new
+tab right after one of its tabs crashed, while the browser still waits for the
+worker that went with it (Chrome and others with static routes; elsewhere as before).
 
 **Installing.** The manifest names the app (`id`), gives Android and Chrome a
 maskable icon and a 192 px one, and the icon's menu New session, Search, Inbox

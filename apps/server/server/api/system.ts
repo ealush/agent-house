@@ -5,7 +5,7 @@ import { BUNDLE_ENTRIES, clientInfo, devlog } from '../devlog.ts';
 import { desktopStatus, installDesktop, removeDesktop } from '../desktop.ts';
 import { clearUploadDir } from '../files.ts';
 import { hooksStatus, installClaude, installCodex, uninstallClaude, uninstallCodex } from '../hooks.ts';
-import { actorUid, HttpError, readJson, send, str } from '../http.ts';
+import { actorUid, HttpError, readJson, send, str, assertOwner } from '../http.ts';
 import type { HouseUpdate } from '../houseUpdate.ts';
 import { omarchyTheme } from '../omarchy.ts';
 import { rebuildFailure, rebuildWeb } from '../rebuild.ts';
@@ -238,6 +238,7 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       return send(res, 200, core.harnessList());
     }),
     route('POST', /^\/api\/harnesses\/custom$/, async ({ req, res }) => {
+      assertOwner(req, 'add an agent');
       const body = await readJson(req);
       let added;
       try {
@@ -251,6 +252,7 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       return send(res, 200, core.harnessList());
     }),
     route('DELETE', /^\/api\/harnesses\/custom\/([\w-]{1,48})$/, async ({ req, res, m }) => {
+      assertOwner(req, 'remove an agent you added');
       if (!harnesses.removeCustom(m[1])) throw new HttpError(404, 'no such agent');
       audit(req, 'harnesses.remove', { id: m[1] });
       core.applyHarnesses();

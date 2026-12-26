@@ -242,7 +242,7 @@ test('only a signed-in person sends what looks like a secret: not a session, a t
     const c = await http(h.hub, 'POST', '/api/windows', { token, body: { preset: 'claude', cwd: h.project, label: 'Chief' } });
     const chief = c.json().uid as string;
     await until(async () => (await windowOf(h, chief))?.harnessId, 20_000, 'the Chief up');
-    for (const [uid, role] of [[chief, { role: 'chief' }], [s.uid, { role: 'worker', managedBy: chief }]] as const) assert.equal((await http(h.hub, 'PUT', `/api/sessions/${uid}/supervision`, { token, body: role })).status, 200);
+    for (const [uid, role] of [[chief, { role: 'chief' }], [s.uid, { role: 'worker', managedBy: chief }]] as const) assert.equal((await http(h.hub, 'PUT', `/api/sessions/${uid}/supervision`, { cookie, body: role })).status, 200);
     // Taken now: the Chief's own start made a worktree in the same repository.
     const before = b.source();
     const bearer = { authorization: `Bearer ${token}` };

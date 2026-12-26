@@ -78,6 +78,21 @@ test('one press of Start keeps its id while its answer may still come; any other
   presses.failed(new ApiError('mac is unavailable', 503, 'host_unavailable', { code: 'host_unavailable' }));
   assert.equal(presses.id(body), 'p2', 'nothing was started');
   assert.equal(presses.id({ cwd: '~/other' }), 'p3', 'something else was asked');
+  // The folder the first press made is there by the second: the same choices ask the same all the same.
+  assert.deepEqual(presses.press(['~/new'], { cwd: '~/new', create: true }), { cwd: '~/new', create: true, requestId: 'p4' });
+  assert.equal(presses.unsure, false);
+  presses.failed(new TypeError('Failed to fetch'));
+  assert.equal(presses.unsure, true);
+  assert.deepEqual(presses.press(['~/new'], { cwd: '~/new' }), { cwd: '~/new', create: true, requestId: 'p4' });
+  presses.failed(new TypeError('Failed to fetch'));
+  assert.deepEqual(presses.press(['~/new', 'opus'], { cwd: '~/new', model: 'opus' }), { cwd: '~/new', model: 'opus', requestId: 'p5' }, 'chosen differently');
+  presses.failed(new ApiError('no such model', 400, 'bad_request', { code: 'bad_request' }));
+  assert.equal(presses.unsure, true, 'this one was refused; the first may still have started');
+  assert.equal(presses.press(['~/new'], { cwd: '~/new' }).requestId, 'p4', 'and chosen as it was, it is that one');
+  assert.equal(presses.repeated, true);
+  presses.over();
+  assert.deepEqual(presses.press(['~/new'], { cwd: '~/new' }), { cwd: '~/new', requestId: 'p6' }, 'that one ended: a new one, asked as it is now');
+  assert.equal(presses.repeated, false);
 });
 
 test('a row says the machine it runs on, and that it’s offline; this ah only beside its peers', () => {

@@ -14,8 +14,8 @@ const refusal = (p: Promise<unknown>) => p.then(() => assert.fail('it was taken'
 /** Reviewed once, a finding sent, and the fix for it pushed: `fix` is the commit the page shows. */
 async function fixed(t: T) {
   const id = await t.open();
-  const f = await t.svc.addFinding(id, { ownerPr: 1, title: 'Name the unit', severity: 'should' });
-  await t.svc.dispatch(id, 1, { targetUid: 'u-agent', findingIds: [f.id], text: 'Please fix' });
+  const f = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Name the unit', severity: 'should' });
+  await t.svc.dispatch(id, 1, { by: 'device:Mac', targetUid: 'u-agent', findingIds: [f.id], text: 'Please fix' });
   await t.w.commit('close.py', 'LIMIT_PER_MINUTE = 100\n', 'Name the unit');
   const fix = (await t.push()).current!;
   return { id, f, shown: { head: fix.headSha, base: fix.baseSha } };
@@ -72,7 +72,7 @@ test('review: an approval posted to GitHub names the commit too, and nothing is 
     await unread(t);
     // Someone else's pull request: your own can't be approved at all, and that is said first.
     putState(t.w.stateFile, { ...JSON.parse(readFileSync(t.w.stateFile, 'utf8')), viewer: 'someone' });
-    assert.deepEqual(await refusal(t.svc.reviewOnGitHub(id, 1, { event: 'APPROVE', body: '', findingIds: [] })), { status: 409, code: 'commit_not_named' });
+    assert.deepEqual(await refusal(t.svc.reviewOnGitHub(id, 1, { by: 'device:Mac', event: 'APPROVE', body: '', findingIds: [] })), { status: 409, code: 'commit_not_named' });
     assert.equal((await t.at()).status, 'rereview');
     assert.doesNotMatch(readFileSync(`${t.w.stateFile}.log`, 'utf8'), /pulls\/1\/reviews/);
   });
@@ -82,8 +82,8 @@ test('review: a comment for GitHub that names a commit never here is refused bef
   const t = await layer(null, 'LIMIT = 100\n');
   await withGh(t.w, async () => {
     const id = await t.open();
-    const f = await t.svc.addFinding(id, { ownerPr: 1, title: 'Name the unit' });
-    const say = (head?: string) => t.svc.reviewOnGitHub(id, 1, { event: 'COMMENT', body: 'One thing.', findingIds: [f.id], ...(head ? { head } : {}) });
+    const f = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Name the unit' });
+    const say = (head?: string) => t.svc.reviewOnGitHub(id, 1, { by: 'device:Mac', event: 'COMMENT', body: 'One thing.', findingIds: [f.id], ...(head ? { head } : {}) });
     const posts = () => (readFileSync(`${t.w.stateFile}.log`, 'utf8').match(/pulls\/1\/reviews/g) ?? []).length;
     const before = posts();
     assert.deepEqual(await refusal(say('b'.repeat(40))), { status: 404, code: 'revision_not_found' });
@@ -111,10 +111,10 @@ test("review: words sent to the agent never mark a push you hadn't read as revie
     const id = await t.open();
     const was = (await t.at()).current!;
     await unread(t);
-    await t.svc.dispatch(id, 1, { targetUid: 'u-agent', findingIds: [], text: 'The build fails' });
+    await t.svc.dispatch(id, 1, { by: 'device:Mac', targetUid: 'u-agent', findingIds: [], text: 'The build fails' });
     assert.equal((await t.at()).gates[0].ok, false, 'naming no commit');
     // Sent from a page that still showed the commit before: what's compared next is from there.
-    await t.svc.dispatch(id, 1, { targetUid: 'u-agent', findingIds: [], text: 'The build fails', shown: { head: was.headSha, base: was.baseSha } });
+    await t.svc.dispatch(id, 1, { by: 'device:Mac', targetUid: 'u-agent', findingIds: [], text: 'The build fails', shown: { head: was.headSha, base: was.baseSha } });
     assert.equal((await t.at()).reviewed!.headSha, was.headSha);
     assert.match((await t.svc.layerDiff(id, 1, 'since')).text, /^\+ADMIN_BYPASS = True$/m);
   });
@@ -124,8 +124,53 @@ test('review: words sent about the very commit you reviewed keep it reviewed', a
   const t = await layer(null, 'LIMIT = 100\n');
   await withGh(t.w, async () => {
     const id = await t.open();
-    await t.svc.dispatch(id, 1, { targetUid: 'u-agent', findingIds: [], text: 'Thanks' });
+    await t.svc.dispatch(id, 1, { by: 'device:Mac', targetUid: 'u-agent', findingIds: [], text: 'Thanks' });
     assert.equal((await t.at()).gates[0].ok, true);
+  });
+});
+
+test('review: somebody else’s words about a layer, and its own reviewer’s, leave what you reviewed as it was', async () => {
+  const t = await layer(null, 'LIMIT = 100\n');
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    const was = (await t.at()).current!;
+    const yours = async () => { const l = await t.at(); return [l.approved, l.reviewed!.headSha, l.gates[0].ok]; };
+    const f = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Name the unit' });
+    await t.svc.dispatch(id, 1, { by: 'device:Mac', targetUid: 'u-agent', findingIds: [f.id], text: 'Please fix' });
+    const now = (await unread(t)).current!;
+    const others = ['local', 'session:u-chief', 'token:script', 'unknown'];
+    const shown = { head: now.headSha, base: now.baseSha };
+    for (const by of others) {
+      await t.svc.dispatch(id, 1, { by, targetUid: 'u-agent', findingIds: [], text: 'The build fails' });
+      await t.svc.dispatch(id, 1, { by, targetUid: 'u-agent', findingIds: [], text: 'The build fails', shown });
+      await t.svc.reviewOnGitHub(id, 1, { by, event: 'COMMENT', body: 'Looks fine', findingIds: [], head: now.headSha });
+      assert.deepEqual(await yours(), [true, was.headSha, false], `${by}: reviewed by you as it was, and not at the push since`);
+    }
+    assert.match((await t.svc.layerDiff(id, 1, 'since')).text, /^\+ADMIN_BYPASS = True$/m, 'what you have not read is still told');
+    // Its own reviewer: a finding it proposes, and what it makes of the fix.
+    Object.assign((t.svc as unknown as { chat: object }).chat, { defaultId: async () => 'any', subscription: async () => ({}), converse: async () => JSON.stringify({ items: [{ id: f.id, verdict: 'addressed', evidence: 'close.py:1' }], unrequested: [], summary: 'Done' }) });
+    await t.svc.addFinding(id, { by: 'reviewer', ownerPr: 1, title: 'Who may bypass?', state: 'proposed' });
+    await t.svc.recheck(id, 1);
+    assert.equal((await t.at()).current!.verdict?.summary, 'Done', 'it had its say');
+    assert.deepEqual(await yours(), [true, was.headSha, false], 'the reviewer');
+    // Reviewed at the newest: words about an older commit don't take that back either.
+    await t.svc.approve(id, 1, true, now.headSha, now.baseSha);
+    for (const by of others) await t.svc.dispatch(id, 1, { by, targetUid: 'u-agent', findingIds: [], text: 'And this', shown: { head: was.headSha, base: was.baseSha } });
+    assert.deepEqual(await yours(), [true, now.headSha, true]);
+  });
+});
+
+test('review: where you have reviewed nothing, a Chief’s words are what its fix is compared with, and mark nothing', async () => {
+  const t = await layer(null, 'LIMIT = 100\n');
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    await t.db.reviewLayer.updateMany({ where: { stackId: id }, data: { approved: false, reviewedRevId: null } });
+    assert.equal((await t.at()).status, 'unreviewed');
+    const was = (await t.at()).current!;
+    await t.svc.dispatch(id, 1, { by: 'session:u-chief', targetUid: 'u-agent', findingIds: [], text: 'Name the unit' });
+    await t.w.commit('close.py', 'LIMIT_PER_MINUTE = 100\n', 'Name the unit');
+    const l = await t.push();
+    assert.deepEqual([l.status, l.approved, l.gates[0].ok, l.reviewed!.headSha], ['rereview', false, false, was.headSha]);
   });
 });
 
@@ -163,11 +208,11 @@ test('review: a comment on a line stays with the commit it was written on: store
     const shown = { head: read.headSha, base: read.baseSha };
     await t.w.commit('close.py', ten('line 10', 'import os\n'), 'a line above');
     const now = (await t.push()).current!;
-    const f = await t.svc.addFinding(id, { ownerPr: 1, title: 'Why ten?', path: 'close.py', lineStart: 10, shown });
+    const f = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Why ten?', path: 'close.py', lineStart: 10, shown });
     assert.equal(f.head, read.headSha);
     assert.equal((await t.svc.findings(id))[0].head, read.headSha);
     const old = new RegExp(`close\\.py:10 at ${read.headSha.slice(0, 7)}`);
-    const { dispatch, finding } = await t.svc.dispatch(id, 1, { findingIds: [f.id], targetUid: 'u-agent', shown, comment: { title: 'And here', path: 'close.py', lineStart: 11 }, postToGitHub: true });
+    const { dispatch, finding } = await t.svc.dispatch(id, 1, { by: 'device:Mac', findingIds: [f.id], targetUid: 'u-agent', shown, comment: { title: 'And here', path: 'close.py', lineStart: 11 }, postToGitHub: true });
     assert.equal(finding!.head, read.headSha);
     assert.match(dispatch.text, old);
     assert.match(dispatch.text, new RegExp(`at ${read.headSha.slice(0, 8)} \\(${now.headSha.slice(0, 8)} was pushed since\\)`));
@@ -176,8 +221,8 @@ test('review: a comment on a line stays with the commit it was written on: store
     // The words' draft for a page says the same.
     assert.match(await t.svc.dispatchText(id, 1, [f.id], '', false, shown), old);
     // One written on the newest code goes on its line, and needs no commit named.
-    const g = await t.svc.addFinding(id, { ownerPr: 1, title: 'Now here', path: 'close.py', lineStart: 11, shown: { head: now.headSha, base: now.baseSha } });
-    const sent = await t.svc.dispatch(id, 1, { findingIds: [g.id], targetUid: 'u-agent', postToGitHub: true });
+    const g = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Now here', path: 'close.py', lineStart: 11, shown: { head: now.headSha, base: now.baseSha } });
+    const sent = await t.svc.dispatch(id, 1, { by: 'device:Mac', findingIds: [g.id], targetUid: 'u-agent', postToGitHub: true });
     assert.deepEqual(posted(t).at, [['close.py', 11, 11]]);
     assert.doesNotMatch(sent.dispatch.text, / at [0-9a-f]{7}\b(?!\w)/);
   });
@@ -190,19 +235,19 @@ test('review: a comment follows its line through a clean rebase, and stays on it
     const id = await t.open();
     const read = (await t.at()).current!;
     const shown = { head: read.headSha, base: read.baseSha };
-    const f = await t.svc.addFinding(id, { ownerPr: 1, title: 'Check twice', path: 'close.py', lineStart: 9, lineEnd: 10, shown });
+    const f = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Check twice', path: 'close.py', lineStart: 9, lineEnd: 10, shown });
     // Another file changes: these lines are where they were.
     await t.w.commit('other.py', 'x\n', 'another file');
     await t.push();
-    await t.svc.dispatch(id, 1, { findingIds: [f.id], targetUid: 'u-agent', postToGitHub: true });
+    await t.svc.dispatch(id, 1, { by: 'device:Mac', findingIds: [f.id], targetUid: 'u-agent', postToGitHub: true });
     assert.deepEqual(posted(t).at, [['close.py', 9, 10]]);
     // main puts three lines above: line 10 is 13 now.
     await t.main('close.py', 'a\nb\nc\n' + before);
     t.w.g('reset', '-q', '--hard', 'main');
     await t.w.commit('close.py', 'a\nb\nc\n' + before + 'check(acct)\n', 'Close empty accounts');
     assert.equal((await t.push()).current!.patchId, read.patchId, 'the same change');
-    const g = await t.svc.addFinding(id, { ownerPr: 1, title: 'And log it', path: 'close.py', lineStart: 10, shown });
-    await t.svc.dispatch(id, 1, { findingIds: [g.id], targetUid: 'u-agent', postToGitHub: true });
+    const g = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'And log it', path: 'close.py', lineStart: 10, shown });
+    await t.svc.dispatch(id, 1, { by: 'device:Mac', findingIds: [g.id], targetUid: 'u-agent', postToGitHub: true });
     assert.deepEqual(posted(t).at, [['close.py', 13, 13]]);
   });
 });
@@ -213,10 +258,10 @@ test('review: a comment on a commit this layer never had is refused, and nothing
     const id = await t.open();
     const shown = { head: 'a'.repeat(40) };
     const gone = { status: 404, code: 'revision_not_found' };
-    assert.deepEqual(await refusal(t.svc.addFinding(id, { ownerPr: 1, title: 'x', path: 'close.py', lineStart: 1, shown })), gone);
-    assert.deepEqual(await refusal(t.svc.dispatch(id, 1, { findingIds: [], targetUid: 'u-agent', shown, comment: { title: 'x', path: 'close.py', lineStart: 1 } })), gone);
+    assert.deepEqual(await refusal(t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'x', path: 'close.py', lineStart: 1, shown })), gone);
+    assert.deepEqual(await refusal(t.svc.dispatch(id, 1, { by: 'device:Mac', findingIds: [], targetUid: 'u-agent', shown, comment: { title: 'x', path: 'close.py', lineStart: 1 } })), gone);
     assert.deepEqual([await t.db.reviewFinding.count(), await t.db.reviewDispatch.count()], [0, 0]);
-    assert.equal((await t.svc.addFinding(id, { ownerPr: 1, title: 'x', path: 'close.py', lineStart: 1 })).head, (await t.at()).headSha, 'without one, the newest, as ever');
+    assert.equal((await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'x', path: 'close.py', lineStart: 1 })).head, (await t.at()).headSha, 'without one, the newest, as ever');
   });
 });
 

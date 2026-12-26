@@ -1132,6 +1132,21 @@ test('a Chief of Staff runs on the machine picked for it', { skip, timeout: 60_0
   await dialog.getByRole('button', { name: 'Start Chief of Staff' }).click();
   const chief = await until(async () => (await state(hub)).windows.find((w: any) => w.supervision?.role === 'chief'), 15_000, 'a Chief');
   assert.deepEqual([chief.host?.id, chief.space], [farId, 'Harbour']);
+  // A session started there in its Space is that Chief's, and New session says so first; in no Space, nobody's.
+  await openNew(page);
+  await pick(page, 'far');
+  const whose = async (space: string) => {
+    await setting(page, 'Space').click();
+    await choices(page, 'Space').getByRole('button', { name: space }).click();
+    return (await setting(page, 'Supervision').locator('.ns-set-value').innerText()).trim();
+  };
+  assert.equal(await whose('Harbour'), chief.title);
+  assert.equal(await whose('No Space'), 'Independent');
+  assert.equal(await whose('Harbour'), chief.title);
+  const before = new Set((await state(hub)).windows.map((w: any) => w.uid));
+  await form(page).getByRole('button', { name: /^Start / }).click();
+  const made = await until(async () => (await state(hub)).windows.find((w: any) => !before.has(w.uid)), 15_000, 'started');
+  assert.deepEqual([made.host?.id, made.supervision?.managedBy], [farId, chief.uid], 'the one it named');
   await page.context().close();
 });
 

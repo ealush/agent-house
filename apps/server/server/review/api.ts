@@ -1,7 +1,7 @@
 // HTTP for stack review, under /api/review. Thin: validation here, behavior in
 // service.ts. Every GitHub write and every send to an agent is audited.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { HttpError, readJson, send, str } from '../http.ts';
+import { assertOwner, callerTag, HttpError, readJson, send, str } from '../http.ts';
 
 import { KNOWN_PULLS_MAX } from './gh.ts';
 import { type AskContext, type MergePlan, type ReviewService, type Shown } from './service.ts';
@@ -221,28 +221,39 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/github-review`))) {
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const event = body.event === 'APPROVE' || body.event === 'REQUEST_CHANGES' ? body.event : 'COMMENT';
+    // Under your name on GitHub.
+    if (event !== 'COMMENT') assertOwner(req, event === 'APPROVE' ? 'approve on GitHub' : 'ask for changes on GitHub');
     const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is number => Number.isInteger(x)).slice(0, 200) : [];
-    return send(res, 200, await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) }));
+    const out = await svc.reviewOnGitHub(m[1], Number(m[2]), { by: callerTag(req), event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) });
+    audit(req, 'review.github', { stack: m[1], pr: Number(m[2]), event });
+    return send(res, 200, out);
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/approve`))) {
+    assertOwner(req, 'mark a layer reviewed');
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const { head, base } = shownOf(body);
-    return send(res, 200, await svc.approve(m[1], Number(m[2]), body.approved !== false, head, base));
+    const out = await svc.approve(m[1], Number(m[2]), body.approved !== false, head, base);
+    audit(req, 'review.approve', { stack: m[1], pr: Number(m[2]), approved: body.approved !== false });
+    return send(res, 200, out);
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/accept`))) {
+    assertOwner(req, 'accept a verdict');
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const overrides: Record<number, 'addressed' | 'open'> = {};
     if (body.overrides && typeof body.overrides === 'object') {
       for (const [k, v] of Object.entries(body.overrides as Record<string, unknown>)) if (v === 'addressed' || v === 'open') overrides[int(k, 'finding')] = v;
     }
-    return send(res, 200, await svc.acceptVerdict(m[1], Number(m[2]), overrides, shownOf(body)));
+    const out = await svc.acceptVerdict(m[1], Number(m[2]), overrides, shownOf(body));
+    audit(req, 'review.accept', { stack: m[1], pr: Number(m[2]) });
+    return send(res, 200, out);
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/threads`))) return send(res, 200, await svc.importThreads(m[1], Number(m[2])));
 
   if ((m = route('POST', `/stacks/${ID}/merge`))) {
+    assertOwner(req, 'merge');
     const body = await readJson(req);
     const out = await svc.mergeStack(m[1], {
       method: opt(body.method, (x) => str(x, 'method', 10)),
@@ -256,6 +267,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
   }
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/merge`))) {
+    assertOwner(req, 'merge');
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const out = await svc.merge(m[1], Number(m[2]), {
       outOfOrder: body.outOfOrder === true,
@@ -312,6 +324,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     const ids = Array.isArray(body.findingIds) ? body.findingIds.slice(0, 50).map((x) => int(x, 'finding')) : [];
     const fresh = body.newSession && typeof body.newSession === 'object' ? { preset: str((body.newSession as Record<string, unknown>).preset, 'preset', 40) } : undefined;
     const kind = body.kind === 'merge' ? ('merge' as const) : undefined;
+    if (kind) assertOwner(req, 'ask a session to merge');
     if (kind && ids.length) throw new HttpError(400, 'a merge request carries no findings');
     const rawComment = body.comment && typeof body.comment === 'object' ? (body.comment as Record<string, unknown>) : undefined;
     const comment = rawComment
@@ -333,7 +346,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
           return path;
         })
       : undefined;
-    const out = await svc.dispatch(m[1], Number(m[2]), { findingIds: ids, text, targetUid: opt(body.targetUid, (x) => str(x, 'targetUid', 80)), newSession: fresh, kind, comment, postToGitHub: body.postToGitHub === true, attachments, shown: shownOf(body) });
+    const out = await svc.dispatch(m[1], Number(m[2]), { by: callerTag(req), findingIds: ids, text, targetUid: opt(body.targetUid, (x) => str(x, 'targetUid', 80)), newSession: fresh, kind, comment, postToGitHub: body.postToGitHub === true, attachments, shown: shownOf(body) });
     if (fresh) audit(req, 'session.create', { uid: out.dispatch.targetUid, preset: fresh.preset, for: `review ${m[1]}/${m[2]}` });
     audit(req, 'review.dispatch', { stack: m[1], pr: Number(m[2]), to: out.dispatch.targetUid, findings: ids.length + (comment ? 1 : 0), new: !!fresh, ...(kind ? { kind } : {}), ...(out.github ? { github: out.github.posted ? 'posted' : 'failed' } : {}) });
     return send(res, 200, out);
@@ -351,6 +364,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
       res,
       200,
       await svc.addFinding(m[1], {
+        by: callerTag(req),
         ownerPr: int(body.ownerPr, 'ownerPr'),
         foundOnPr: body.foundOnPr === undefined ? undefined : int(body.foundOnPr, 'foundOnPr'),
         title: str(body.title, 'title', 140),
@@ -370,6 +384,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
       res,
       200,
       await svc.updateFinding(m[1], Number(m[2]), {
+        by: callerTag(req),
         state: opt(body.state, (x) => str(x, 'state', 12)),
         severity: opt(body.severity, (x) => str(x, 'severity', 10)),
         title: opt(body.title, (x) => str(x, 'title', 140)),
@@ -398,10 +413,10 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
 
   if ((m = route('POST', `/stacks/${ID}/decisions`))) {
     const body = await readJson(req);
-    return send(res, 200, await svc.addDecision(m[1], str(body.text, 'text', 500), body.fromPr === undefined || body.fromPr === null ? null : int(body.fromPr, 'fromPr')));
+    return send(res, 200, await svc.addDecision(m[1], str(body.text, 'text', 500), body.fromPr === undefined || body.fromPr === null ? null : int(body.fromPr, 'fromPr'), callerTag(req)));
   }
 
-  if ((m = route('DELETE', `/stacks/${ID}/decisions/(\\d{1,9})`))) return send(res, 200, await svc.removeDecision(m[1], Number(m[2])));
+  if ((m = route('DELETE', `/stacks/${ID}/decisions/(\\d{1,9})`))) return send(res, 200, await svc.removeDecision(m[1], Number(m[2]), callerTag(req)));
 
   // The stack's one conversation with the reviewer. `pr` on a question is the layer you're on.
   if ((m = route('GET', `/stacks/${ID}/chat`))) return send(res, 200, await svc.thread(m[1]));
