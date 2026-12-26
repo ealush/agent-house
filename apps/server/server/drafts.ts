@@ -73,6 +73,18 @@ export class Drafts {
   }
 
   /**
+   * A session that goes on under a new id (a relaunch) takes its draft along. One already written there in the
+   * seconds the relaunch took stays, and the old one is then out of reach: reads of the old id go to the new.
+   */
+  async rekey(oldUid: string, newUid: string): Promise<void> {
+    const d = this.map.get(oldUid);
+    if (!d || this.map.has(newUid)) return;
+    this.map.delete(oldUid);
+    this.map.set(newUid, d);
+    await this.save();
+  }
+
+  /**
    * On disk, with every change made before this was asked: only then is a draft said to be saved, as the
    * device that wrote it lets go of its own copy. False when the disk didn't take it. One write at a time;
    * those asked meanwhile share the next one. Written beside the file, then put in its place, so a host

@@ -36,6 +36,7 @@ import { ReviewContext } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
 import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
+import { mayStop, SPENT_MS } from './spentKey.ts';
 import { lazyRetry } from './hostReach.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { SnippetChips } from './SnippetChips.tsx';
@@ -116,7 +117,7 @@ type Props = {
   onNotice?: (msg: string) => void;
   onSettingsOpen?: () => void;
   /** Hot swap finished: open the replacement window id on this host. */
-  onRelaunched?: (uid: string) => void;
+  onRelaunched?: () => void;
   /** Bumped to pull focus here (e.g. "Reply" on an ask). */
   focusKey?: number;
   /** The focused pane's composer takes the model/effort commands. */
@@ -144,6 +145,18 @@ const snippetsBy = new Map<string, Snippet[]>();
 // A queued message taken out to edit: the one it goes back in front of when it's
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
+/** What this page has in a session's box, as one text: its words with their chips and files. The box of its ended page is the same one (Ended.tsx). */
+export const boxOf = (uid: string) => combine(snippetsBy.get(uid) ?? [], withAttachments((attachments.get(uid) ?? []).filter((f) => f.path), drafts.get(uid) ?? ''));
+/** What its ended page has in it by now, for when it runs again. */
+export function leaveBox(uid: string, text: string) {
+  if (boxOf(uid) === text) return;
+  drafts.set(uid, text);
+  // Its uploaded files are in the text by now; one still on its way, or named there since, keeps its place and its tile.
+  attachments.set(uid, (attachments.get(uid) ?? []).filter((f) => !f.path || (f.token && text.includes(`@${f.token}`))));
+  snippetsBy.delete(uid);
+}
+/** Its files not on the host yet, by what the text calls them. */
+export const uploadingIn = (uid: string) => (attachments.get(uid) ?? []).filter((f) => !f.path).map((f) => f.token ?? f.name);
 // Signed out: nothing you wrote is left for whoever signs in next.
 onCleared(() => [drafts, places, attachments, snippetsBy, requeueBefore].forEach((m) => m.clear()));
 
@@ -177,7 +190,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const [justSent, setJustSent] = useState(false);
   useEffect(() => {
     if (!justSent) return;
-    const t = setTimeout(() => setJustSent(false), 700);
+    const t = setTimeout(() => setJustSent(false), SPENT_MS);
     return () => clearTimeout(t);
   }, [justSent]);
   const recent = useRef<string[]>([]);
@@ -198,6 +211,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const [files, setFiles] = useState(() => attachments.get(target) ?? []);
   const current = useRef(target);
   current.current = target;
+  /** Whether this box is still on the page: its session may have ended, moved or been left while a message was on its way. */
+  const here = useRef(true);
+  useEffect(() => ((here.current = true), () => void (here.current = false)), []);
   function editFiles(uid: string, edit: (list: Attachment[]) => Attachment[]) {
     const next = edit(attachments.get(uid) ?? []);
     attachments.set(uid, next);
@@ -320,7 +336,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // the box that takes it back has the files again, not chips naming files it doesn't have.
   // Its chips too, first: as the host's `parts` where it keeps them (draftParts), else as words.
   const keepsParts = !!w && (features(w.host)?.draftParts ?? 0) > 0;
-  const draftSync = useDraftSync(hub, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at);
+  const draftSync = useDraftSync(hub, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at, w?.agent && w.harnessId ? `${w.agent}:${w.harnessId}` : undefined);
   /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
   function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1], lost?: string[]) {
     const { snippets: chips, words: all } = fromDraft(draft, parts);
@@ -336,10 +352,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
     if (others.length) void findAttachments(client, back, others, (edit) => editFiles(target, edit));
   }
-  /** Words kept beside the box put in it, and what was there kept in their place. */
-  function takeOther(o: Words) {
+  /** What's in the box, kept beside it: other words are about to be put there. */
+  function aside() {
     const here = combine(snippets, withAttachments(files.filter((f) => f.path), text));
     if (here.trim()) keepOther({ kind: 'draft', base: hub.base, uid: target, text: here, parts: toParts(snippets) });
+  }
+  /** Words kept beside the box put in it, and what was there kept in their place. */
+  function takeOther(o: Words) {
+    aside();
     dropOther(o);
     restoreDraft(o.text, o.parts, o.lost);
     requestAnimationFrame(() => area.current?.focus());
@@ -354,8 +374,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     dismissFailed(f);
     offerUndo('Unsent message deleted', async () => back());
   }
-  /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. */
+  /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. What was in the box stands over it. */
   function compose(message: string, before?: string) {
+    aside();
+    editSnippets(target, () => []);
+    editFiles(target, (l) => l.filter((f) => !f.path));
     // Each upload back where it was in the text, as its chip.
     const { uploads, text: rest } = placeUploads(message, new Set((attachments.get(target) ?? []).flatMap((f) => (f.token ? [f.token] : []))));
     if (before) requeueBefore.set(target, before);
@@ -473,7 +496,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const onCompose = (e: Event) => {
       const d = (e as CustomEvent<{ uid: string; text: string; before?: string }>).detail;
       if (d.uid !== target) return;
-      compose(d.text, d.before);
+      latest.current.compose(d.text, d.before);
     };
     window.addEventListener('ah:compose', onCompose);
     return () => window.removeEventListener('ah:compose', onCompose);
@@ -504,6 +527,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const onUnsent = (e: Event) => {
       const d = (e as CustomEvent<{ uid: string; text: string }>).detail;
       if (d.uid !== target) return;
+      e.preventDefault();
       if (latest.current.boxEmpty()) compose(d.text);
       else editSnippets(target, (list) => addSnippet(list, 'reuse', d.text));
     };
@@ -644,11 +668,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           stopWatching();
           const made = sentFiles.filter((f) => f.path);
           const whole = combine(sentSnippets, withAttachments(made, typed));
-          if (target === current.current && latest.current.boxEmpty()) {
+          if (here.current && target === current.current && latest.current.boxEmpty()) {
             setText(typed);
             editFiles(target, (list) => (list.length ? list : (attachments.get(target) ?? []).concat(made)));
             editSnippets(target, () => sentSnippets);
-          } else if (drafts.get(target)?.trim() || !leaveDraft(hub, target, whole, toParts(sentSnippets))) keepOther({ kind: 'draft', base: hub.base, uid: target, text: whole, parts: toParts(sentSnippets) });
+          } else if (!leaveDraft(hub, target, whole, toParts(sentSnippets))) keepOther({ kind: 'draft', base: hub.base, uid: target, text: whole, parts: toParts(sentSnippets) });
           removeOutgoing([id]);
           showError(e, "Couldn't send");
           return;
@@ -1019,7 +1043,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               if (e.key === 'Escape' && !text && !files.length && !snippets.length && working && !isShell) {
                 // Like the agent's own Esc: an empty composer stops the turn.
                 e.preventDefault();
-                stop();
+                if (mayStop()) stop();
               } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && working && !empty && !isShell) {
                 // Send Now, as the app's ⌘↩: past the queue, stopping the turn.
                 e.preventDefault();
@@ -1030,7 +1054,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
                 // An empty box steers the next queued message, like its Steer button; with none, it says why.
                 if (mic.writing) mic.arm();
                 else if (empty) {
-                  if (!tray.current?.steerFirst()) refused();
+                  if (mayStop() && !tray.current?.steerFirst()) refused();
                 } else submit();
               } else if (e.key === 'ArrowUp' && (!text || cursor.current >= 0)) {
                 e.preventDefault();
