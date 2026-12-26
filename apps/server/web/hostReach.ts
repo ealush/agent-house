@@ -61,6 +61,25 @@ let ahead = 0;
 /** Pages nobody has opened yet are loading: one that's missing is no reason to reload (main.tsx). */
 export const fetchingAhead = () => ahead > 0;
 
+/**
+ * A part nobody asks for by name (tooltips): `load` runs now and, while it fails, again as you go on, five seconds
+ * apart at least. It's never a reason to load the page again.
+ */
+export function untilHere(load: () => Promise<unknown>) {
+  let next = 0;
+  const attempt = () => {
+    if (performance.now() < next) return;
+    next = Infinity;
+    ahead++;
+    void load()
+      .then(() => STEPS.forEach((step) => removeEventListener(step, attempt, true)), () => void (next = performance.now() + AGAIN_MS))
+      .finally(() => ahead--);
+  };
+  STEPS.forEach((step) => addEventListener(step, attempt, true));
+  attempt();
+}
+const STEPS = ['focusin', 'pointerover', 'online', 'ah:host-back'];
+
 /** The same wait for a part a component holds itself (Inbox.tsx's Space page). `whole`: it really arrived. */
 export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => boolean): Promise<M> {
   for (;;) {
@@ -81,6 +100,7 @@ export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => bool
 /**
  * lazyRetry for a page, which `fetch` can bring ahead of its first visit. Once it's here it's drawn
  * at once: React.lazy would still show its placeholder first, and React holds one for 300 ms.
+ * `wait` is for who'd rather leave what's on screen till it's `here` than show a placeholder.
  */
 export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
   let here: T | null = null;
@@ -96,5 +116,6 @@ export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ def
     ahead++;
     void get().catch(() => {}).finally(() => ahead--);
   };
-  return Object.assign(Page, { fetch });
+  const wait = () => loadRetry(get, (m) => !!m?.default).then(() => {});
+  return Object.assign(Page, { fetch, wait, here: () => !!here });
 }
