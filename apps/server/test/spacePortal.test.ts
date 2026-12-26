@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildSpaceChiefBrief,
+  checkWords,
   chiefsInSpace,
   expandSpacePath,
   notesInSpace,
   sameSpacePath,
+  taskClosed,
+  tasksInOrder,
   unmanagedInSpace,
   workersOf,
 } from '../web/spacePortal.ts';
@@ -167,4 +170,30 @@ test('the # completion leads with the most recently active session', () => {
     ['#other-2 ', '#peer-2 ', '#sub-1 ', '#peer-1 ', '#other-1 '],
   );
   assert.deepEqual(rankSessions(sessions, 'copy', 'chief-1', 'Launch').map((i) => [i.value, i.label]), [['#sub-1 ', 'Copywriter']]);
+});
+
+test('a task said to be done whose last check failed is open, and on top', () => {
+  const check = (ok: boolean) => ({ at: 0, command: 'pnpm test', exitCode: ok ? 0 : 1, ok });
+  const tasks = [
+    { id: 'todo', status: 'todo' as const, lastVerify: null },
+    { id: 'failed before, at work', status: 'in_progress' as const, lastVerify: check(false) },
+    { id: 'done', status: 'done' as const, lastVerify: null },
+    { id: 'done, failed', status: 'done' as const, lastVerify: check(false) },
+    { id: 'done, passed', status: 'done' as const, lastVerify: check(true) },
+    { id: 'cancelled, failed', status: 'cancelled' as const, lastVerify: check(false) },
+  ];
+  assert.deepEqual(tasksInOrder(tasks).map((t) => t.id), ['done, failed', 'todo', 'failed before, at work', 'done', 'done, passed', 'cancelled, failed']);
+  assert.deepEqual(tasks.filter((t) => !taskClosed(t)).map((t) => t.id), ['todo', 'failed before, at work', 'done, failed']);
+});
+
+test('a check says how it went, when, and that it was reported', () => {
+  const now = new Date(2026, 5, 10, 15, 0).getTime();
+  const said = (secondsAgo: number, exitCode = 0) => checkWords({ at: now / 1000 - secondsAgo, command: 'pnpm test', exitCode, ok: exitCode === 0 }, now);
+  assert.equal(said(5), 'Check passed, reported just now');
+  assert.equal(said(300, 2), 'Check failed (exit\u00a02), reported 5m ago');
+  assert.equal(said(7200), 'Check passed, reported 2h ago');
+  assert.match(said(8 * 3600), /^Check passed, reported at 07:00$/);
+  assert.equal(said(24 * 3600), 'Check passed, reported yesterday');
+  assert.match(said(5 * 86400), /^Check passed, reported \S+ \S+$/);
+  assert.equal(checkWords({ at: 0, command: 'x', exitCode: 1, ok: false }, now), 'Check failed (exit\u00a01), reported');
 });
