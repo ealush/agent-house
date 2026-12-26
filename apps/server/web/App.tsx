@@ -1346,8 +1346,11 @@ export function App({ onLock }: { onLock: () => void }) {
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
       if (!askMovedOn(e)) void showError(e, "Couldn't answer");
+      return false;
+    } finally {
+      refresh(w.host);
     }
-    refresh(w.host);
+    return true;
   }
 
   /** The key the session came back under; null when it failed (already reported). */

@@ -4,7 +4,7 @@ import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, nameOf, useAskShown } from './askGuard.ts';
-import { asksAnew, leftByPress, quiet, takesBack } from './pressAnswers.ts';
+import { asksAnew, byPointer, leftByPress, quiet, takesBack } from './pressAnswers.ts';
 import { Coded } from './Coded.tsx';
 import { uncoded } from './codeSpans.ts';
 import { haptic } from './haptic.ts';
@@ -13,6 +13,7 @@ import { Icon } from './icons.tsx';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
 import { useStanding } from './standing.ts';
+import { useStill } from './still.ts';
 import { useUnsent } from './unsent.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
@@ -167,7 +168,7 @@ function Approves({ text, command }: { text: string; command: boolean }) {
         {text}
       </pre>
       {(more || open) && (
-        <button type="button" className="ask-all" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <button type="button" className="ask-all" data-harmless aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : lines > 8 ? `Show all ${lines} lines` : 'Show all'}
         </button>
       )}
@@ -188,6 +189,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   }));
   const shown = useAskShown(w);
   const standing = useStanding(w, guarded);
+  // (`guarded`: the card around it does this already.)
+  const nowhere = useRef<HTMLDivElement>(null);
+  useStill(guarded ? nowhere : root, w);
   // When the keyboard came to the panel, and to the choice in it that it's on.
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);
@@ -254,8 +258,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
           return;
         }
-        // Not by a digit, after a press: the arrows go to a choice first.
-        if (quiet(target) && !/^Arrow/.test(e.key)) return;
+        // Not by a digit, after a press: the arrows go to a choice first. (Ctrl+Enter sends a form from anywhere.)
+        if (quiet(target) && !/^Arrow/.test(e.key) && !(e.key === 'Enter' && (e.ctrlKey || e.metaKey))) return;
         keys.current?.(e);
       }}
     >
@@ -294,7 +298,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           ) : (
             onReply && (
               <div className="actions">
-                <button className="btn primary" title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
+                <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
                   Reply
                 </button>
               </div>
@@ -438,7 +442,7 @@ function MoreWays({ onChat, onUseTerminal, text }: { onChat?: () => void; onUseT
     <>
       {/* Its keys are its own: a digit or an arrow in it never reaches the answers. */}
       <span className="ask-more" onKeyDown={(e) => open && e.stopPropagation()}>
-        <button ref={button} type="button" className="ask-way-out" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={button} type="button" className="ask-way-out" data-harmless aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
           More ways to answer
         </button>
         <AhMenu label="More ways to answer" trigger={button} align="start" open={open} onOpenChange={setOpen} sheet={matchMedia('(max-width: 760px)').matches} items={items} />
@@ -525,8 +529,11 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
 
   const focusQuestion = (qi: number) => {
     requestAnimationFrame(() => {
-      const el = form.current?.querySelector<HTMLElement>(`[data-q="${qi}"] [data-row]`) ?? form.current?.querySelector<HTMLElement>('.ask-submit');
-      el?.focus();
+      const next = form.current?.querySelector<HTMLElement>(`[data-q="${qi}"] [data-row]`);
+      if (next || !byPointer()) return (next ?? form.current?.querySelector<HTMLElement>('.ask-submit'))?.focus();
+      const panel = form.current?.closest<HTMLElement>('.ask-panel') ?? null;
+      panel?.focus({ preventScroll: true });
+      takesBack(panel);
     });
   };
 
@@ -550,6 +557,8 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // On a button a press left it on (the other ways' menu): as on the panel, an arrow comes first.
+    if (quiet(target) && !/^Arrow/.test(e.key)) return;
     const qEl = target.closest<HTMLElement>('[data-q]');
     const qi = qEl ? Number(qEl.dataset.q) : latest.current.findIndex((d, i) => !answered(d, questions[i]));
     const q = questions[qi];

@@ -1,16 +1,17 @@
 import { useLayoutEffect, useRef } from 'react';
 import { calm, DUR, EASE } from './motion.ts';
+import { holdStay } from './stay.ts';
 
 type Spots = Map<string, { x: number; y: number }>;
 
-/** Where each `[data-flip]` item inside `box` sits, in the box's scrolled coordinates. */
+/** Where each `[data-flip]` item inside `box` is seen. */
 function measure(box: HTMLElement): Spots {
   const b = box.getBoundingClientRect();
   const out: Spots = new Map();
   for (const el of box.querySelectorAll<HTMLElement>('[data-flip]')) {
     const r = el.getBoundingClientRect();
     if (r.height === 0 && r.width === 0) continue;
-    out.set(el.dataset.flip!, { x: r.left - b.left + box.scrollLeft, y: r.top - b.top + box.scrollTop });
+    out.set(el.dataset.flip!, { x: r.left - b.left, y: r.top - b.top });
   }
   return out;
 }
@@ -48,6 +49,7 @@ export function useFlip<T extends HTMLElement>(order: string, whole = true) {
     shown.current = order;
     if (!box || !from) return;
     for (const el of box.querySelectorAll<HTMLElement>('[data-flip]')) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
+    holdStay(box);
     const now = measure(box);
     // A wholly new list (another page, a new filter) is not a move.
     if (![...now.keys()].some((k) => from.has(k))) return;

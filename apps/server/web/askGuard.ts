@@ -65,11 +65,20 @@ export function edited(at: number): void {
   by = 'key';
 }
 
+/** What was pressed before the last press of a pointer. */
+let before: { began: number; last: number; by: 'pointer' | 'digit' | 'key'; repeat: boolean } = { began, last, by, repeat };
+
 export function pointed(at: number): void {
+  before = { began, last, by, repeat };
   began = at;
   last = -Infinity;
   by = 'pointer';
   repeat = false;
+}
+
+/** That press isn't taken (still.ts): it never was, and words being typed go on. */
+export function unpointed(): void {
+  ({ began, last, by, repeat } = before);
 }
 
 /**
@@ -126,6 +135,8 @@ export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
 /** A card that opens by itself, or asks something else than it did, takes no press for the first 400 ms it
  *  stands: it came under a finger that was after something else, or pressed twice. */
 export const SETTLE_MS = 400;
+/** One that comes up into the place of a request you've just answered: a second, for the second press of an impatient finger. */
+const AFTER_MS = 1000;
 
 /** The request you last pressed something in, whichever card it stood in: that card may have gone since. */
 let usedIn: string | null = null;
@@ -142,39 +153,46 @@ export const nextPart = (was?: Win, now?: Win): boolean => {
   return !!a && !!b && was!.uid === now!.uid && !!now!.turnSince && was!.turnSince === now!.turnSince && b.total === a.total && b.answered === a.answered + 1;
 };
 
+/** That next part, of a question you were answering yourself: `before` is what it asked last. */
+export const yourNextPart = (before?: Win, now?: Win): boolean => wasUsed(before) && nextPart(before, now);
+
 /**
  * That rule for one card, made `inert` while `held`; tell it with `used` when you press something in it.
  * `itself`: it opened by itself. `before`: what it asked when it last stood here.
  * The next part of a question you answered counts from your last press, however late it comes: nothing is
  * sent before the look back, so a wrong pick there can be put right. One answered elsewhere came unasked.
+ * `after`: it opened in the place of one you've just answered.
  */
-export function useSettling(w: Win | undefined, itself: boolean, before?: Win): { asked: number; held: boolean; used: () => void } {
+export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after = false): { asked: number; held: boolean; used: () => void } {
   const asked = useAskShown(w);
   // Counted, so one that changes again while it waits waits from then.
   const [wait, setWait] = useState(itself ? 1 : 0);
-  const [was, setWas] = useState({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w) });
+  const [was, setWas] = useState({ at: asked, by: w, part: yourNextPart(before, w) });
   const now = useRef(w);
   now.current = w;
   if (asked !== was.at) {
-    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w) });
+    setWas({ at: asked, by: w, part: yourNextPart(was.by, w) });
     // The host's name for a request stays when its screen is only drawn again. An older host has none, and there
     // the words may change under your eyes: only once you used it.
     if (w?.askId || wasUsed(was.by)) setWait(wait + 1);
   }
   const part = was.part;
+  // Only as it opens: what it asks next waits as any other does.
+  const [opened] = useState(asked);
+  const ms = after && asked === opened ? AFTER_MS : SETTLE_MS;
   // Before it's drawn: a part that comes late enough is never seen taking no press.
   useLayoutEffect(() => {
     if (!wait) return;
     const stood = performance.now();
     let t: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
-      const left = (part ? lastPress() : stood) + SETTLE_MS - performance.now();
+      const left = (part ? lastPress() : stood) + ms - performance.now();
       if (left <= 0) setWait(0);
       else t = setTimeout(look, left);
     };
     look();
     return () => clearTimeout(t);
-  }, [wait, part]);
+  }, [wait, part, ms]);
   const [used] = useState(() => () => void (usedIn = requestOf(now.current)));
   return { asked, held: !!wait, used };
 }

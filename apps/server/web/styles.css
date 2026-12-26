@@ -390,6 +390,52 @@ html {
   padding: 18px 16px 24px;
 }
 
+/* A card went from over one that stays where it is (stay.ts): the room it left says whose it was, where its title stood. */
+.need-gone {
+  display: none;
+}
+
+.need-open[data-stay-over] {
+  position: relative;
+}
+
+.need-open[data-stay-over] > .need-gone {
+  display: block;
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  height: var(--stay-over);
+  padding-block: 16px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+/* A phone's card has its mark inside, before the title. */
+.narrow .need-open[data-stay-over] > .need-gone {
+  padding-inline: 44px 16px;
+}
+
+.need-gone > p {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  line-height: 1.85;
+  white-space: nowrap;
+}
+
+.need-gone bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Empty room that keeps an open request's answers in place (stay.ts), under everything: to scroll into. */
+[data-stay-last]::after {
+  content: '';
+  display: block;
+  flex: none;
+  height: var(--stay-under);
+}
+
 /* A wide screen keeps lists and settings to a readable measure in the middle: at 1920px
    a session's status sat 1300px from its name. Padding, not a max-width, so the page
    still scrolls from the window's edge. Review's diffs take the width they get. */
@@ -2357,7 +2403,7 @@ a.side-session {
   background: var(--answer-hover);
 }
 
-:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled):active {
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled, [data-missed]):active {
   background: var(--answer-press);
 }
 
@@ -8708,6 +8754,82 @@ ul.queue-items {
   cursor: default;
 }
 
+/* ---------- a press that wasn't taken (still.ts) */
+
+/* It says so over a line that's already there, or in room that's free: nothing moves for it, and no answer is marked. */
+[data-not-sent]::after {
+  content: var(--not-sent);
+  content: var(--not-sent) / '';
+  color: var(--text);
+  font-size: var(--type-13);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+[data-not-sent='over'] {
+  position: relative;
+  /* Longer than the line it stands over. */
+  overflow: visible !important;
+  /* Every card has its own color for these, by a longer selector. */
+  color: transparent !important;
+}
+
+/* Not to be seen, but still there to press: a session's name, the other ways to answer. */
+[data-not-sent='over'] > :not(.glow),
+.card-head:has(> .card-from[data-not-sent]) > .card-age {
+  opacity: 0;
+}
+
+[data-not-sent='over']::after,
+[data-not-sent='under']::after,
+[data-not-sent='edge']::after {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: var(--not-sent-from);
+  max-width: var(--not-sent-room);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline-start: inherit;
+}
+
+/* One row, in its middle. */
+:is(.card-head, .card-from, .ask-more)[data-not-sent='over']::after {
+  inset-block-start: 50%;
+  translate: 0 -50%;
+}
+
+/* After the last button: it takes no room of its own. */
+[data-not-sent='beside']::after {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 0;
+  display: flex;
+  align-items: center;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+/* In the gap under it. */
+:is([data-not-sent='under'], [data-not-sent='edge']) {
+  position: relative;
+}
+
+[data-not-sent='under']::after {
+  inset-block-start: calc(100% + 4px);
+  line-height: calc(16rem / 14);
+}
+
+/* In the card's own edge, over its question. */
+
+[data-not-sent='edge']::after {
+  inset-block-start: 4px;
+  inset-inline-start: 16px;
+  padding: 0;
+  font-size: var(--type-12);
+  line-height: calc(16rem / 14);
+}
+
 /* ---------- branch picker (header pill dropdown) */
 
 .branch-picker {
@@ -9150,6 +9272,8 @@ ul.queue-items {
 
 /* ---------- answering a waiting agent (AskPanel) */
 
+/* (A press on an answer that only just slid under the finger, `data-missed` (still.ts), isn't drawn either:
+   each :active of an answer leaves it out.) */
 /* What a session asks, while it's new there: nothing in it takes a press yet, or looks pressed (standing.ts). */
 :is([data-new], [data-moved]) > * {
   pointer-events: none;
@@ -9316,7 +9440,7 @@ ul.queue-items {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-:is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, .ask-other) {
+:is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, [data-missed], .ask-other) {
   background: var(--answer-press);
   transform: scale(0.985);
 }
@@ -9381,7 +9505,7 @@ ul.queue-items {
   box-shadow: none;
 }
 
-.ask-option.lead:active:not([aria-disabled='true']) {
+.ask-option.lead:active:not([aria-disabled='true'], [data-missed]) {
   background: color-mix(in srgb, #000 16%, var(--accent-strong));
 }
 
@@ -11441,8 +11565,8 @@ li:first-child > .palette-section {
   transition: transform var(--dur-1) var(--ease), border-color var(--dur-1), background-color var(--dur-1), filter var(--dur-1);
 }
 
-.btn:active:not(:disabled),
-.icon-btn:active:not(:disabled) {
+.btn:active:not(:disabled, [data-missed]),
+.icon-btn:active:not(:disabled, [data-missed]) {
   transform: scale(0.97);
 }
 

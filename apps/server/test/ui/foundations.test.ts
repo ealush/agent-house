@@ -15,6 +15,7 @@ import palettes from '../../../../packages/design/palettes.json' with { type: 'j
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { openLevel } from './menus.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { stood } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p): p is string => !!p && existsSync(p));
@@ -269,7 +270,11 @@ test("phone: each haptic is the app's kind: a held row lifts (rigid), a full swi
   await still(page);
   const before = await felt(page);
   assert.ok([0, 1].includes(before.length - 3) && before.slice(3).every((p) => JSON.stringify(p) === '[12,60,12]'), `only a nudge's warning before the pick: ${JSON.stringify(before.slice(3))}`);
-  await card.getByRole('button', { name: /Yes/ }).tap();
+  const yes = card.getByRole('button', { name: /Yes/ });
+  // Brought into sight first: the browser's helper scrolls and presses in the same moment, which no finger does.
+  await yes.scrollIntoViewIfNeeded();
+  await stood(yes);
+  await yes.tap();
   assert.deepEqual((await felt(page)).slice(before.length), [6], 'a choice picked is a selection');
   assert.deepEqual(errors, []);
   await ctx.close();

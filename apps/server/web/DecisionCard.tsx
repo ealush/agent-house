@@ -8,6 +8,7 @@ import { Icon } from './icons.tsx';
 import { SENDER_UNKNOWN } from './messageFrom.ts';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
+import { useStill } from './still.ts';
 
 const until = (at: number) => stamp(at * 1000);
 
@@ -26,6 +27,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
   const field = useId();
   const card = useRef<HTMLElement>(null);
   useAnswerShape(card);
+  useStill(card);
   const question = !!d.options?.length || !!d.freeText;
   const answer = async (said: DecisionAnswer) => {
     setBusy(true);
@@ -50,7 +52,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
         <span className="card-title" tabIndex={-1}><Coded text={d.title} links /></span>
         <span className="meta card-from">
           {asker && onOpen ? (
-            <button className="linkish" onClick={onOpen}>
+            <button className="linkish" data-harmless onClick={onOpen}>
               <bdi>{asker}</bdi>
             </button>
           ) : (
@@ -61,7 +63,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
       </div>
       {d.body && <p className="decision-body"><Coded text={long && !all ? cutText(d.body, 600) : d.body} links /></p>}
       {long && (
-        <button className="linkish decision-more" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button className="linkish decision-more" data-harmless aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? 'Show less' : 'Show all'}
         </button>
       )}

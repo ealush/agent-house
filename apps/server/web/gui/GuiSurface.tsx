@@ -1,4 +1,5 @@
 import { elapsed } from '../activity.ts';
+import { Stay } from '../stay.ts';
 // The session as a GUI: a separate component tree that never touches the terminal.
 // It renders the agent's typed event stream (server/feed) and talks back through
 // the same send/answer API the terminal path uses.
@@ -727,11 +728,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (yours && top < lastTop.current - 1 && toFeedEnd(el) > 1) leaving.current = performance.now();
     lastTop.current = top;
   };
+  const stays = useRef<Stay | null>(null);
+  const stay = (el: HTMLElement) => (stays.current?.box === el ? stays.current : (stays.current = new Stay(el, '.approval')));
   /** Onto the end, while the feed follows it and you aren't on your way up. */
   const followEnd = () => {
     const el = scroller.current;
     // On its way there already, to wherever the end is by then.
     if (!el || !stick.current || glide.current) return;
+    // A request on show stays where it is, and what comes over it goes up.
+    if (atAsk.current && stay(el).hold()) return;
     noteMove(el);
     clearTimeout(later.current);
     if (performance.now() - leaving.current < LEAVING_MS) {
@@ -1094,6 +1099,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     el.scrollTop += a.top - r.top - 8;
   }, [asked]);
   useLayoutEffect(measureAsk, [waiting, shown, outgoing.length]);
+  // Drawn otherwise, by itself (its command, its title): neither the feed nor its end says so.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && !(stick.current && atAsk.current && stay(el).hold())) stay(el).remember();
+  });
   // For a screen reader: working, once, as it starts. That it needs you or finished is said for
   // every session alike, this one too (App, announce.ts).
   const said = turn.kind === 'working' ? 'Working' : '';
@@ -1320,7 +1330,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             ))}
 
             {waiting && (
-              <div className="approval" ref={approval}>
+              <div className="approval" data-asks={`${w.askId ?? ''} ${w.ask?.dialog?.answered ?? ''}`} ref={approval}>
                 <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} onReply={onReply} onUseTerminal={onUseTerminal} />
               </div>
             )}

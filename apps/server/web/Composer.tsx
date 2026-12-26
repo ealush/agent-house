@@ -865,6 +865,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       <QueueTray
         key={target}
         ref={tray}
+        asks={w.status === 'waiting' && !!w.ask}
         slot={queueSlot}
         client={client}
         uid={target}
