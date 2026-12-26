@@ -2350,7 +2350,8 @@ extension TranscriptController {
         /// How often it wasn't there to be seen: nothing is known of those frames.
         var lost = 0
         /// How often it wasn't there in a page that was in and not laid out yet, which no frame shows. Once at a time:
-        /// if it isn't there at the next look either, that one is lost, laid out or not.
+        /// if it isn't there at the next look either, that one is lost, laid out or not. An empty frame just before a
+        /// page goes in passes for one of these.
         var skipped = 0
     }
 

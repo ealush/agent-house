@@ -581,6 +581,28 @@ func aPageGoingInAboveAConversationAsTallAsTheScreenMovesNothing(_ finger: Trans
     }
 }
 
+/// What the watcher can't tell: an empty frame on the screen, and a page in right after it, before the look. That one
+/// look passes for a skipped one, and the next doesn't. So the UI tests allow only a few (`EarlierMessagesUITests`).
+@MainActor
+@Test func anEmptyFrameJustBeforeAPagePassesForOneSkippedLook() async throws {
+    let rest = (21...26).map { said($0, paragraphs: 2) }
+    let reader = try Reader(rest)
+    let controller = try await reader.open(), list = try reader.view(controller)
+    list.contentOffset.y = -list.contentInset.top
+    list.layoutIfNeeded()
+    controller.seeWords()
+    controller.seeWords()
+    try #require(controller.rest?.frames == 1 && controller.rest?.lost == 0)
+    // Laid out and drawn without the words.
+    for cell in list.visibleCells { cell.isHidden = true }
+    controller.update(TranscriptContent(blocks: (7...20).map { said($0, paragraphs: 3) } + rest))
+    try #require(list.layer.needsLayout(), "the page was laid out at once: this says nothing")
+    controller.seeWords()
+    #expect(controller.rest?.skipped == 1 && controller.rest?.lost == 0, "\(controller.rest.map { "\($0)" } ?? "nothing seen")")
+    controller.seeWords()
+    #expect(controller.rest?.skipped == 1 && controller.rest?.lost == 1, "\(controller.rest.map { "\($0)" } ?? "nothing seen")")
+}
+
 /// The button over the oldest message is as tall in every state, and at the usual text size a line, as ever.
 @MainActor
 @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func theButtonForEarlierMessagesKeepsItsHeight(_ size: DynamicTypeSize) {
