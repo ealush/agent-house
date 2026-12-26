@@ -4854,6 +4854,7 @@ extension EnvironmentValues {
 #if !targetEnvironment(macCatalyst)
 /// The code's own touches on an iPad: that there was one, and a finger from its left edge, which pulls the stack's list
 /// in over it as Back does on a phone. UIKit's, to go before the scroll views under it and the sidebar's own swipe.
+/// What's under the finger comes first while it has a use for it: a table scrolled sideways goes back, a held finger picks words.
 private struct CodeTouches: UIGestureRecognizerRepresentable {
     /// Where the code's left edge is in the window: with the sidebar open, not the screen's.
     let left: CGFloat
@@ -4887,17 +4888,36 @@ private struct CodeTouches: UIGestureRecognizerRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var now: CodeTouches
+        private weak var under: UIView?
+        private var began: TimeInterval = 0
         init(_ now: CodeTouches) { self.now = now }
+
+        /// A finger that aims beside the sidebar's edge lands anywhere up to here: over the lines' numbers, short of their words.
+        static let strip: CGFloat = 44
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             let x = touch.location(in: nil).x - now.left
             if x >= 0 { now.touched() }
-            return now.pulls && (0..<24).contains(x)
+            (under, began) = (touch.view, touch.timestamp)
+            return now.pulls && (0..<Self.strip).contains(x)
         }
 
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let speed = (gesture as? UIPanGestureRecognizer)?.velocity(in: nil) else { return true }
-            return speed.x > abs(speed.y)
+            return speed.x > abs(speed.y) && !wanted
+        }
+
+        /// The finger is for what it's on.
+        private var wanted: Bool {
+            // As long as a press takes to pick a word.
+            if ProcessInfo.processInfo.systemUptime - began > 0.5 { return true }
+            if let text = UIResponder.current as? any UITextInput, text.selectedTextRange?.isEmpty == false { return true }
+            var view = under
+            while let on = view {
+                if let page = on as? UIScrollView, page.contentOffset.x > 1 - page.adjustedContentInset.left { return true }
+                view = on.superview
+            }
+            return false
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }

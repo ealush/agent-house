@@ -52,7 +52,8 @@ running checks, findings, a draft) is on its row in the rail, and nowhere else o
 phone, which has no rail beside it, the rail is in the page, under Up next. On an iPad the list
 stands beside the layer where the page has 700 points or more for the two. With less (upright, with the
 sidebar open) they come one at a time: the code has the whole page, and *‹ Stack · 1 of 3 reviewed* over it, or a
-swipe from its left edge, brings the list, which has the whole page then, the layer you came from marked. The bar
+swipe from its left edge (the first 44 points: over the lines' numbers; not from a table that can still scroll
+back, nor a finger picking words), brings the list, which has the whole page then, the layer you came from marked. The bar
 says the layer's title beside its number then, as there's no list to say it. A layer
 pressed there brings its code; Esc goes back to the code you left, at the line you left. Where a layer's
 title doesn't fit on a line beside its button, the button is under it. The rest
