@@ -132,12 +132,13 @@ for (const [how, keys] of DIALOGS)
     });
 
 for (const [how, keys] of DIALOGS)
-  test(`${how}: a session left a moment after it was opened doesn't take the keyboard back`, { skip, timeout: 60_000 }, async () => {
+  test(`${how}: a session left a moment after it was opened doesn't take the keyboard back`, { skip, timeout: 90_000 }, async () => {
     const { ctx, page } = await open();
     const wrong: string[] = [];
     let n = 0;
-    for (const held of [0, 300])
-      for (const wait of [0, 50, 90]) {
+    // `past`: its time to see to that ran out in the dialog, and its last frame is still to come.
+    for (const [held, past, waits] of [[0, false, [0, 50, 90]], [300, false, [0, 50, 90]], [300, true, [50, 110]]] as const)
+      for (const wait of waits) {
         // Opened, and left while it still sees to it that it has the keyboard: it stands down for a dialog, but only
         // once a frame comes while that's open.
         await hold(page, 0);
@@ -153,6 +154,7 @@ for (const [how, keys] of DIALOGS)
         await hold(page, held);
         await page.evaluate(() => void ((window as unknown as { still: boolean }).still = true));
         await find(page, keys, NAMES[2]);
+        if (past) await page.waitForTimeout(1600);
         await page.keyboard.press('Enter');
         assert.ok(await page.evaluate(() => (window as unknown as { late: number }).late), 'frames were kept back');
         await page.waitForTimeout(wait);
@@ -160,7 +162,7 @@ for (const [how, keys] of DIALOGS)
         await until(async () => (await shown(page)) === uids[2], 5000, 'the third opened');
         await page.waitForTimeout(1000);
         const now = await draft(1);
-        if (now !== words) wrong.push(`held ${held}, ${wait} ms after: "${words}" is "${now}"`);
+        if (now !== words) wrong.push(`held ${held}${past ? ', its time past' : ''}, ${wait} ms after: "${words}" is "${now}"`);
       }
     await ctx.close();
     assert.deepEqual(wrong, []);

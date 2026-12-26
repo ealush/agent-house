@@ -482,9 +482,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const claim = () => {
       // Not from under a press, which gives it back itself.
       if (pressingWords() && performance.now() < until) return void (raf = requestAnimationFrame(claim));
-      // Nor while it's being left, or something chosen in a dialog is still to come: opened a moment ago, it would take back
-      // the keyboard that was just let go of.
-      if ((leaving() || document.querySelector('dialog[data-leaving]')) && performance.now() < until) return void (raf = requestAnimationFrame(claim));
+      // Nor while it's being left, or something chosen in a dialog is still to come: it would take back the keyboard that
+      // was just let go of. A crowded machine's first frame since the dialog opened may come only now, its time long past.
+      if (leaving() || document.querySelector('dialog[data-leaving]')) return performance.now() < until ? void (raf = requestAnimationFrame(claim)) : release();
       // A screen over the session (New session) owns the keyboard: stop, or keys
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
