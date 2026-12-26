@@ -18,29 +18,29 @@ private func makeComposer() -> ComposerModel {
 }
 
 @MainActor
-@Test func quoteAndReuseChipsKeepTypedDraftCleanAndExpandOnSend() {
+@Test func aQuoteGoesUnderTheWordsAndIsSentThere() {
     let composer = makeComposer()
     composer.text = "Please simplify this part"
 
     let quote = composer.addSnippet(kind: .quote, body: "Line one\nLine two")
     #expect(quote != nil)
-    // Existing typed draft is untouched and free of raw `>` arrows.
-    #expect(composer.text == "Please simplify this part")
+    // Under what was typed, one mark in the text and no raw `>` arrows.
+    #expect(composer.text == "Please simplify this part\n\u{FFFC}\n" && composer.caret == composer.text.utf16.count)
     #expect(composer.snippets.count == 1)
-    #expect(composer.draftText == "> Line one\n> Line two\n\nPlease simplify this part")
+    #expect(composer.draftText == "Please simplify this part\n\n> Line one\n> Line two")
 
     // Editing a chip updates its body; clearing it removes the chip.
     composer.updateSnippet(quote!.id, body: "Trimmed excerpt")
     #expect(composer.snippets.first?.body == "Trimmed excerpt")
-    #expect(composer.draftText == "> Trimmed excerpt\n\nPlease simplify this part")
+    #expect(composer.draftText == "Please simplify this part\n\n> Trimmed excerpt")
 
     composer.updateSnippet(quote!.id, body: "   \n  ")
     #expect(composer.snippets.isEmpty)
-    #expect(composer.draftText == "Please simplify this part")
+    #expect(composer.draftText.trimmingCharacters(in: .newlines) == "Please simplify this part")
 }
 
 @MainActor
-@Test func aBlockQuotedTwiceIsOneQuote() {
+@Test func aBlockQuotedTwiceInARowIsOneQuote() {
     let composer = makeComposer()
     let first = composer.addSnippet(kind: .quote, body: "- Point 3 of the list")
     let again = composer.addSnippet(kind: .quote, body: "- Point 3 of the list\n")
@@ -49,7 +49,7 @@ private func makeComposer() -> ComposerModel {
     // Another block is another quote; the same words pasted are a paste.
     composer.addSnippet(kind: .quote, body: "- Point 4 of the list")
     composer.addSnippet(kind: .paste, body: "- Point 3 of the list")
-    #expect(composer.snippets.map(\.kind) == [.quote, .quote, .paste])
+    #expect(composer.snippets.map(\.kind) == [.paste, .quote, .quote])
 }
 
 @Test func aQuotesCardShowsItsLinesWithoutTheFence() {
@@ -94,7 +94,7 @@ private func makeComposer() -> ComposerModel {
 }
 
 @MainActor
-@Test func aBoxsMessageIsItsChipsThenItsWords() {
+@Test func aBoxsMessageIsItsChipsThenItsWordsAndQuotesAsTheyStand() {
     let composer = makeComposer()
     #expect(composer.message == "")
     composer.addSnippet(kind: .paste, body: "line one\nline two")
@@ -102,5 +102,53 @@ private func makeComposer() -> ComposerModel {
     composer.text = "What does this say?"
     composer.addSnippet(kind: .quote, body: "Quoted")
     // What New session starts with and Review sends: the chips' text first, then the words.
-    #expect(composer.message == "line one\nline two\n\n> Quoted\n\nWhat does this say?")
+    #expect(composer.message == "line one\nline two\n\nWhat does this say?\n\n> Quoted")
+}
+
+/// Typed at the caret, as the box tells it.
+@MainActor
+private func type(_ words: String, in composer: ComposerModel) {
+    composer.insert(words)
+}
+
+@MainActor
+@Test func aReplyToEachParagraphStandsUnderItsQuote() {
+    let composer = makeComposer()
+    let first = composer.addSnippet(kind: .quote, body: "The cache misses.", source: "Claude")
+    #expect(composer.text == "\u{FFFC}\n" && composer.placeCaret == 2)
+    type("Why?", in: composer)
+    composer.addSnippet(kind: .quote, body: "It is rebuilt at night.")
+    type("Make it hourly.", in: composer)
+    #expect(composer.message == "> The cache misses.\n\nWhy?\n\n> It is rebuilt at night.\n\nMake it hourly.")
+
+    // Between two: at the caret, not at the end.
+    composer.caret = 4
+    composer.addSnippet(kind: .quote, body: "Between")
+    #expect(composer.snippets.map(\.body) == ["The cache misses.", "Between", "It is rebuilt at night."])
+    #expect(composer.message == "> The cache misses.\n\nWhy?\n\n> Between\n\n> It is rebuilt at night.\n\nMake it hourly.")
+
+    // One taken out leaves the words of both sides.
+    composer.removeSnippet(first!.id)
+    #expect(composer.message == "Why?\n\n> Between\n\n> It is rebuilt at night.\n\nMake it hourly.")
+    // The text set from elsewhere takes the quotes with it.
+    composer.text = "Something else"
+    #expect(composer.snippets.isEmpty && composer.message == "Something else")
+}
+
+@MainActor
+@Test func wordsPutAsideComeBackWithTheirQuotesInPlace() {
+    let composer = makeComposer()
+    composer.addSnippet(kind: .reuse, body: "Do it again")
+    composer.text = "Before"
+    composer.addSnippet(kind: .quote, body: "Quoted", source: "Claude")
+    type("After", in: composer)
+    let held = composer.words
+    #expect(held == "Before\n\n> Quoted\n\nAfter")
+    composer.words = held
+    #expect(composer.snippets.map(\.kind) == [.reuse, .quote] && composer.snippets.last?.source == "Claude")
+    #expect(composer.message == "Do it again\n\nBefore\n\n> Quoted\n\nAfter")
+
+    let other = makeComposer()
+    other.take(composer)
+    #expect(other.message == composer.message && other.text == composer.text)
 }
