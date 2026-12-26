@@ -167,8 +167,9 @@ Grok by the bar its dialog stands on. A preset of your own that runs Claude Code
 Codex or Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
 the top, in the middle or at the end, it isn't whole either (`ask.cut`), whatever a hook
 told of the command, which may be another agent's. Without that proof `ask.unseen` is set:
-its rows that say yes aren't given, Deny is, and the page says that the yes is given in the
-terminal.
+its rows that say yes aren't given, Deny is, and the page says where all of it can be seen and
+approved: in the terminal, or on a phone, where only Claude Code's dialog is known to scroll up
+to its beginning, on a computer (and then without the button).
 
 Two requests that are cut off and show the same rows are one to ah: a Deny given for the
 first can reach the second, which then asks again. A yes can't: neither has one.

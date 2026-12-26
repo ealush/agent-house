@@ -290,7 +290,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
           ) : w.denies ? (
-            <DenyOnly key={w.askId ?? ask.text} unseen={ask.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} onTerminal={onUseTerminal} />
+            <DenyOnly key={w.askId ?? ask.text} w={w} may={may} onDeny={() => onAnswer(w, 'deny')} onTerminal={onUseTerminal} />
           ) : (
             onReply && (
               <div className="actions">
@@ -312,14 +312,28 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   );
 });
 
-/** A phone's terminal can't be made wider: turned on its side it's 80 columns wide or so, and two rows high under the request. */
 const onAPhone = () => matchMedia(PHONE).matches && matchMedia('(pointer: coarse)').matches;
 
+/**
+ * Where a yes is given that can't be given here, and why; `button`: whether its terminal on this device is a way to it.
+ * A finger scrolls Claude Code's dialog up to its first line, seen with the real one. Codex's doesn't scroll, and others'
+ * aren't known to: on a phone, whose terminal can't be made wider, those are approved on a computer. Nor is wider said
+ * to be enough for any but Claude: Codex leaves the middle of a long command out of a wide terminal too.
+ */
+function whereToApprove({ agent, ask }: Pick<Win, 'agent' | 'ask'>): { words: string; button: boolean } {
+  if (!ask?.unseen) return { words: "Approve this one in its terminal: its answers aren't in sight here.", button: true };
+  const why = ask.cut ? 'only part of it is in sight here' : 'part of it may be missing here';
+  const claude = agent === 'claude';
+  if (onAPhone()) return claude ? { words: `Scroll up in its terminal to see the whole request, then approve it there: ${why}.`, button: true } : { words: `See the whole request and approve it on a computer: ${why}.`, button: false };
+  return { words: `${claude ? 'Open its terminal wider to see the whole request' : 'See the whole request in its terminal'}, then approve it there: ${why}.`, button: true };
+}
+
 /** Where a yes can only be given in the terminal: which answer Enter would pick, or all of what's asked (`unseen`), isn't in sight. Deny's key only says no. */
-export function DenyOnly({ unseen, may, onDeny, onTerminal }: { unseen?: true; may: May; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
+export function DenyOnly({ w, may, onDeny, onTerminal }: { w: Pick<Win, 'agent' | 'ask'>; may: May; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
+  const { words, button } = whereToApprove(w);
   return (
     <>
-      <p className="ask-asked">{unseen ? `${onAPhone() ? 'See the whole request and approve it on a computer' : 'Open its terminal wider to see the whole request, then approve it there'}: only part of it is in sight here.` : "Approve this one in its terminal: its answers aren't in sight here."}</p>
+      <p className="ask-asked">{words}</p>
       <div className="actions">
         <Pressable
           className="btn"
@@ -332,7 +346,7 @@ export function DenyOnly({ unseen, may, onDeny, onTerminal }: { unseen?: true; m
         >
           Deny
         </Pressable>
-        {onTerminal && <Pressable className="btn" onClick={onTerminal}>Open terminal</Pressable>}
+        {onTerminal && button && <Pressable className="btn" onClick={onTerminal}>Open terminal</Pressable>}
       </div>
     </>
   );
