@@ -31,7 +31,20 @@ private struct Shown {
     }
 
     func wait(_ done: () -> Bool) async throws {
-        for _ in 0..<60 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    /// Till nothing moves any more: the same is up for ten looks on end, and none of it on its way in or out. By then
+    /// a slow machine has got there too; one that never comes to rest is looked at as it is, after 300.
+    func settle() async throws {
+        var last: [ObjectIdentifier] = [], still = 0
+        for _ in 0..<300 where still < 10 {
+            try await Task.sleep(for: .milliseconds(50))
+            let up = Array(sequence(first: root as UIViewController) { $0.presentedViewController }.dropFirst())
+            let now = up.map { ObjectIdentifier($0) }
+            still = now == last && !up.contains { $0.isBeingPresented || $0.isBeingDismissed } ? still + 1 : 0
+            last = now
+        }
     }
 }
 
@@ -52,8 +65,7 @@ func whatsAskedForLastIsWhatsUp(gaps: [Int]) async throws {
             try await Task.sleep(for: .milliseconds(gap))
             ask(turn % 2 == 1)
         }
-        // Long after every move is over.
-        try await Task.sleep(for: .seconds(2))
+        try await shown.settle()
         #expect(palette ? scene.palette != nil : scene.sheet == .jobs, "\(what): still wanted")
         #expect(root.presentedViewController?.isBeingDismissed == false, "\(what): on screen")
         #expect(root.presentedViewController?.presentedViewController == nil, "\(what): one only")
@@ -76,7 +88,7 @@ func aSheetIsUpAfterOneThatClosedItself(after: Int) async throws {
     first.dismiss(animated: true)
     try await Task.sleep(for: .milliseconds(after))
     scene.sheet = .usage
-    try await Task.sleep(for: .seconds(2))
+    try await shown.settle()
     #expect(scene.sheet == .usage, "after \(after) ms: still wanted")
     #expect(root.presentedViewController != nil && root.presentedViewController !== first, "after \(after) ms: on screen")
     #expect(root.presentedViewController?.presentedViewController == nil, "after \(after) ms: one only")
