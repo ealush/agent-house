@@ -19,8 +19,10 @@ export type HostStream = {
   close: () => void;
 };
 
-/** One has opened from this page: the host has it, and a failure is the connection's. */
+/** One has opened from this page: nothing between refuses to carry it, and a failure is the connection's. */
 let worked = false;
+/** The one that's up. */
+let up: WebSocket | null = null;
 let misses = 0;
 let overHttp = false;
 const open = new Set<Stream>();
@@ -31,18 +33,20 @@ function fallBack() {
   for (const s of [...open]) s.start();
 }
 
-/** It didn't open. An older host says so; one that's away says nothing, and is tried again. */
+/** It didn't open. An older host says so (it may have been put back to one since); one that's away says nothing, and is tried again. */
 async function missed() {
   try {
     const res = await fetch('/api/hello', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-    if (!res.ok || worked) return;
+    if (!res.ok) return;
     const { features } = await res.json();
-    if (!features?.live || ++misses >= MISSES) fallBack();
+    if (up) return;
+    if (!features?.live || (!worked && ++misses >= MISSES)) fallBack();
   } catch {}
 }
 
 const dial: Dial = (heard) => {
   let ws: WebSocket;
+  let opened = false;
   try {
     ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws/live`);
   } catch {
@@ -51,13 +55,16 @@ const dial: Dial = (heard) => {
     return { send: () => {}, close: () => {} };
   }
   ws.onopen = () => {
-    worked = true;
+    worked = opened = true;
+    up = ws;
     heard.up();
   };
   ws.onmessage = (e) => heard.text(e.data as string);
   ws.onclose = (e) => {
+    // One given up for dead may say so long after the next is up.
+    if (up === ws) up = null;
     heard.down(e.code === SIGNED_OUT);
-    if (!worked) void missed();
+    if (!opened) void missed();
   };
   return { send: (s) => ws.readyState === WebSocket.OPEN && ws.send(s), close: () => ws.close() };
 };
@@ -80,10 +87,10 @@ class Stream extends EventTarget implements HostStream {
     return this.inner?.readyState ?? CLOSED;
   }
 
-  /** Over what this page uses now; again when that changes. */
+  /** Over what this page uses now; again when that changes. One the connection has no place for goes by itself. */
   start() {
     this.inner?.close();
-    const inner = (this.inner = overHttp ? counted(this.path()) : (client.open(this.path) as HostStream));
+    const inner = (this.inner = overHttp || client.full ? counted(this.path()) : (client.open(this.path) as HostStream));
     for (const name of this.names) this.pass(inner, name);
     inner.onerror = () => {
       if (this.inner !== inner) return;

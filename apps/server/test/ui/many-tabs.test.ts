@@ -187,3 +187,41 @@ test('a host from before it: the page goes on over event streams, and a new sess
     await own.close();
   }
 });
+
+test('the host is put back to one from before it while a page is open: the page goes on over event streams', { skip, timeout: 60_000 }, async () => {
+  const own = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    // From `older` on: the connection is cut, and refused for real, as an older host refuses an address it doesn't know.
+    await own.addInitScript(() => {
+      const made: WebSocket[] = [];
+      let older = false;
+      Object.assign(window, { putBack: () => ((older = true), made.forEach((w) => w.close())) });
+      window.WebSocket = class extends WebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(older ? String(url).replace('/ws/live', '/ws/unknown') : url, protocols);
+          made.push(this);
+        }
+      };
+    });
+    let older = false;
+    await own.route('**/api/hello', async (r) => {
+      const res = await r.fetch();
+      const hello = await res.json();
+      if (older) delete hello.features.live;
+      await r.fulfill({ response: res, json: hello });
+    });
+    const page = await own.newPage();
+    const streams: string[] = [];
+    page.on('request', (r) => r.resourceType() === 'eventsource' && streams.push(new URL(r.url()).pathname));
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'commit' });
+    assert.ok(await shows(page, 'zz-first'));
+    assert.deepEqual(streams, []);
+    older = true;
+    await page.evaluate(() => (window as unknown as { putBack: () => void }).putBack());
+    await until(() => streams.includes('/api/events'), 10_000, 'an event stream');
+    ah.tmux('new-window', '-d', '-t', 'it', '-n', 'zz-put-back');
+    assert.ok(await shows(page, 'zz-put-back'));
+  } finally {
+    await own.close();
+  }
+});
