@@ -23,6 +23,8 @@ export type TaskView = {
   status: TaskStatus;
   priority: number;
   ownerUid: string | null;
+  /** Whose it was said to be, by a caller ah couldn't name (server/fleet/api.ts): never taken for its owner. */
+  claimedOwner?: string;
   assignedUid: string | null;
   space: string | null;
   checkoutId: string | null;
@@ -64,6 +66,7 @@ function view(r: TaskRow): TaskView {
     status: (TASK_STATUSES as readonly string[]).includes(r.status) ? (r.status as TaskStatus) : 'todo',
     priority: r.priority,
     ownerUid: r.ownerUid,
+    ...(r.claimedOwner ? { claimedOwner: r.claimedOwner } : {}),
     assignedUid: r.assignedUid,
     space: r.space,
     checkoutId: r.checkoutId,
@@ -116,6 +119,7 @@ export class TaskStore {
     status?: string;
     priority?: number;
     ownerUid?: string | null;
+    claimedOwner?: string | null;
     assignedUid?: string | null;
     space?: string | null;
     checkoutId?: string | null;
@@ -145,6 +149,7 @@ export class TaskStore {
         status,
         priority,
         ownerUid,
+        claimedOwner: checkUid(input.claimedOwner, 'ownerUid'),
         assignedUid,
         space,
         checkoutId,

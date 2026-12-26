@@ -9281,6 +9281,11 @@ ul.queue-items {
   opacity: 1;
 }
 
+/* After a mouse's press they answer nothing (pressAnswers.ts). */
+:is(.ask-panel[data-quiet], .need-open:has(.card-title[data-quiet])) :is(.ask-row, .ask-option) kbd {
+  opacity: 0;
+}
+
 .ask-row-text {
   display: flex;
   flex-direction: column;
@@ -9612,8 +9617,10 @@ ul.queue-items {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.gate-text a {
+/* A link in what an agent wrote (Coded.tsx): its host is the part to read, so it's never cut away. */
+.said-link {
   color: var(--link);
+  overflow-wrap: anywhere;
 }
 .gate-code {
   display: flex;

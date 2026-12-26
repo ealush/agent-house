@@ -113,6 +113,12 @@ being typed, the delivered-id ledger, the dispatch row). ah told to stop finishe
 and its Enter, the next ah presses it or types it again. A slash command is in no conversation to
 be looked for: only the first of the two covers it.
 
+A start is finished before ah stops too, and answered (15 s at most). Killed in the middle of one,
+the next ah knows it by its window: the command that opens it gives it its uid and `@ah-starting`, and
+the one that presses Enter on the agent's line takes that off. Found still on it, no agent is coming:
+the start is `never_started`, and the shell is closed if nobody has touched it (`Core.undoStartsCutShort`,
+before the first pass). A worktree made for it stays, for the usual sweep.
+
 Reading tmux into windows (`buildWindows`) is one read at a time: a read registers what
 it finds (a new window gets its uid), so two overlapping reads could register one
 window twice. The list counts only when it's whole (every field of every row, and as many

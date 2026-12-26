@@ -37,13 +37,15 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `subagent_read_only` | 409 | A subagent its parent agent runs: nothing reaches it on its own (`docs/spec/16-subagents.md`). | Send to the parent instead. |
 | `subagent_running` | 409 | A spawned thread whose tree still runs: it can't go on as a session of its own yet. | Wait for the parent to stop. |
 | `no_subagents` | 404 | This session's agent has no subagents ah can read. | Hide the Subagents entry. |
-| `guardrail_blocked` | 403 | An external safety guardrail refused delegated approval of a destructive command or sign-in gate. | Forward the prompt to the user. |
+| `person_only` | 403 | Only a person signed in (a browser or the app) decides this: a question put to the owner, a go-ahead, a yes that lasts, a mode that asks nothing, an agent's own arguments, words left unsent in its box, what lands on the trunk, a layer marked reviewed, what a job of theirs does, a Space's rules. | Show the message; it says where to do it. |
+| `guardrail_blocked` | 403 | A destructive command or sign-in gate, approved by anyone but a person signed in. | Forward the prompt to the user. |
 | `self_control_denied` | 403 | A session tried to answer its own prompt, change its own permission mode, modify its own supervision, or decide a user decision. | Forward to the user or supervisor. |
 | `upward_control_denied` | 403 | Unidirectional hierarchy (`CoS > session`): a session tried to control its supervisor/ancestor or a chief session. | Communicate up via `ah mail send` (non-directive) or safe live `ah send`. |
 | `lateral_control_denied` | 403 | A supervised session tried to directly drive or message a sibling or peer outside its subtree. | Communicate up to its supervisor or broadcast via `ah mail broadcast`. |
 | `not_managed_by_caller` | 403 | The target session is supervised by a different session than the caller, or outside the caller's subtree. | Ask its supervising session instead. |
 | `supervision_cycle` | 400 | Setting `managedBy` would create a self-loop or cycle in the supervision tree. | Pick an acyclic supervisor. |
 | `invalid_session_token` | 403 | `X-AH-Session` named a launched session without a matching `X-AH-Session-Token`. | Include the session's `AH_SESSION_TOKEN` header. |
+| `invalid_name` | 400 | A session's name with a line break, or one that reads as Agent House's, yours, nobody's or a session's id ("Agent House", "ah", "You", "Me", "User", "Owner", "Sender unknown", "session 19e31447", or letters that look the same). | Show the message; ask for another name. |
 | `invalid_space_name` | 400 | Space name is empty, too long, or contains path separators (`/` or `..`). | Use a plain Space name (1–64 chars, no `/`). |
 | `space_not_found` | 404 | A session was put in (or started in) a Space this host doesn't have (`docs/spec/17-spaces.md`). | Refresh the Spaces list; offer the ones there are. |
 
@@ -62,7 +64,7 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `not_on_host` | 400 | That host said it doesn't have the agent, model, mode or effort asked for. It wasn't asked, and nothing was started. | Show the message: it names the machine, what it lacks and what to do. Offer that host's `presets`. |
 | `outside_roots` | 403 | The folder isn't one sessions may start in on that host. | Show the host's `roots`. |
 | `placement_unsupported` | 400 | A constraint on where it runs that this ah can't keep (`requires`, `source`). Nothing was started. | Leave it out, or pick a host. |
-| `never_started` | 503 | The start was lost on the way: the host has no record of it. | Start it again, as a new request. |
+| `never_started` | 503 | Nothing was started: it was lost on the way, or ah stopped before its agent ran, or is stopping now. | Start it again, as a new request. |
 | `launch_uncertain` | 504 | The host was asked to start it and the answer was lost. ah settles it when the host is back, and never starts it again. | Ask again with the same `requestId`. |
 | `request_reused` | 409 | That `requestId` was used for a different session. | Make a new one. |
 | `session_busy` | 409 | It's working, waiting for an answer, or has messages queued, so it can't be moved. | Say so; move it once it's idle. |

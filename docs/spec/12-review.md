@@ -187,6 +187,10 @@ is still with the agent, the layers above are restacked on what that leaves, not
 heads about to move) (words of your own are put inside that
 frame, so the agent never has to guess which layer they meant).
 
+What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
+when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
+sends or its reviewer reads until you pin it yourself.
+
 What you send can go on the PR too (*Also post on GitHub*, under the message,
 on until you turn it off, then remembered): one review at the head you reviewed, each finding on its line and the
 rest, with your own words, in the review's body (all of it there when GitHub
