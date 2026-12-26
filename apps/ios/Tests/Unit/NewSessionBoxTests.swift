@@ -52,6 +52,8 @@ func aNewSessionBegunWhileAnotherStartsHasABoxOfItsOwn() async throws {
 
     let first = NewSessionDraft(scene: scene, context: SceneModel.NewSessionContext(cwd: "~/app"))
     await first.load()
+    // Known from a live host only.
+    first.newTmux = "main"
     first.text = "Fix the login page"
     try #require(first.canStart, "\(String(describing: first.preset)) \(first.cwd) \(first.dirProblem ?? "")")
     let starting = Task { await first.start(animated: false) }
