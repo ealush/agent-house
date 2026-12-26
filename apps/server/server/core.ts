@@ -36,7 +36,7 @@ import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, list
 import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
-import { boxHoldsOnly, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
+import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
@@ -1741,10 +1741,12 @@ export class Core {
           const typedNothing = err instanceof t.PasteError && !err.typed;
           // Nothing for it to work on.
           if (typedNothing) this.sentAt.delete(w.uid);
+          else if (w.agent) this.queues.mayBeLeft(target.uid, text);
           // Some of it landed: it counts as typed (never twice), and still fails here.
           if (o.id && !typedNothing) this.queues.noteDelivered(target.uid, o.id);
           // Nothing reached it: the question is still unanswered.
           if (answering && enter && typedNothing) this.answers.release(w.uid, w.askId ?? null);
+          if (err instanceof t.BoxHeld) throw new CoreError(409, err.message);
           // Its agent exited meanwhile, or asks something now: queued like one sent after it had (below).
           if (!(err instanceof AgentExited || err instanceof t.PromptUp)) throw err;
           exited = true;
@@ -2347,6 +2349,7 @@ export class Core {
       // Claude Code draws a request 6 s before its hook speaks of it, and a subagent's may come at any time.
       throw new t.PromptUp();
     }
+    if (w.agent) await this.clearLeft(w);
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
       await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell });
@@ -3274,15 +3277,39 @@ export class Core {
     return this.boxReader(windowId)(windowId);
   }
 
-  /** Takes `text` back out of the agent's input box, when it's what's there. A box ah can't read gets a Ctrl+U for each of its lines, which does nothing to an empty one. */
+  /** Takes `text` back out of the agent's input box, when it's what's there. A box ah can't read gets a Ctrl+U for each of its lines, only where the screen shows it: it would take your own words. */
   private async emptyOf(w: WindowView, text: string): Promise<void> {
     const box = await this.inputBox(w.id);
     if (box === null) {
+      if (!showsEnd(await t.tmux('capture-pane', '-p', '-t', w.id), text)) return;
       const lines = Math.min(40, text.split('\n').length * 2);
       await t.sendKeys(w.id, ...Array<string>(lines).fill('C-u'));
     } else if (box && boxHolds(box, text) && !(await t.clearInput(w.id, 1000, this.boxReader(w.id)))) {
       throw new CoreError(409, "it's still in the terminal's box and couldn't be taken out; send it there with Enter");
     }
+  }
+
+  /**
+   * Before anything is typed: a message not confirmed may still stand in the agent's box (its Enter lost), and
+   * what goes in next would be one turn with it. Taken out; words of somebody's own beside it, or a box that
+   * won't empty: BoxHeld. Where it doesn't show any more nothing is taken out, and what's there is as it always was.
+   */
+  private async clearLeft(w: WindowView): Promise<void> {
+    const left = this.queues.leftIn(w.uid);
+    if (!left.length) return;
+    const box = await this.inputBox(w.id);
+    try {
+      if (box === null) for (const text of left) await this.emptyOf(w, text);
+      else if (boxHoldsOnly(box, left)) {
+        if (!(await t.clearInput(w.id, 1000, this.boxReader(w.id)))) throw new t.BoxHeld();
+      } else if (box) {
+        const rows = await t.boxRows(w.id, w.agent === 'codex');
+        if (left.some((text) => leftStands(rows, text))) throw new t.BoxHeld();
+      }
+    } catch {
+      throw new t.BoxHeld();
+    }
+    this.queues.outOfBox(w.uid);
   }
 
   /** Sends the interrupt keys; resolves once a hooked turn has visibly stopped. */
@@ -3437,11 +3464,15 @@ export class Core {
         // goes back first in line. Once any text landed it stays delivered
         // (never twice).
         if (err instanceof t.PasteError && !err.typed) this.queues.requeue(uid, going);
-        else if (next.named) this.queues.noteDelivered(uid, next.id);
+        else {
+          if (next.named) this.queues.noteDelivered(uid, next.id);
+          if (live.agent) this.queues.mayBeLeft(uid, text);
+        }
         if (mark) this.queues.leave(uid, going);
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
         if (err instanceof t.PromptUp) throw new CoreError(409, 'answer the prompt on screen first; the message stays queued', 'answer_first');
+        if (err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
         throw err;
       } finally {
         this.queues.typed(uid);
