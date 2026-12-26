@@ -594,22 +594,13 @@ async function createWindowNow(opts: NewWindow): Promise<string> {
  * version manager) reads nothing yet, and a start command with its instructions is longer.
  */
 export const UNREAD_LINE = 1000;
+/** What it keeps whole here, less the Enter. */
+const KEPT_UNREAD = process.platform === 'linux' ? 4095 : UNREAD_LINE;
 const LINE_EDITOR_MS = 10_000;
 
 const ttyOf = async (target: string) => (await tmux('display-message', '-p', '-t', target, '#{pane_tty}')).trim();
 /** How a terminal is set, as `stty -a` says it; '' where it can't. */
 const ttyModes = async (tty: string) => (await run('stty', [process.platform === 'linux' ? '-F' : '-f', tty, '-a'], { timeout: 2000 }).catch(() => ({ stdout: '' }))).stdout;
-
-/** Waits until the shell's own line editor reads its terminal. One that has none never does: typed anyway. */
-async function lineEditor(target: string): Promise<void> {
-  const tty = await ttyOf(target);
-  const until = Date.now() + LINE_EDITOR_MS;
-  while (tty && Date.now() < until) {
-    const modes = await ttyModes(tty);
-    if (!modes || /(^|\s)-icanon\b/.test(modes)) return;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
 
 /**
  * Whether a shell's own line editor reads its terminal now: it takes each key as it comes and shows it
@@ -622,15 +613,38 @@ export async function editsLine(target: string): Promise<boolean | null> {
   return modes ? /(^|\s)-icanon\b/.test(modes) && /(^|\s)-echo\b/.test(modes) : null;
 }
 
+/** A start line too long for a shell that never came to take it: nothing was typed. */
+export class ShellNotReady extends DomainError {
+  constructor() {
+    super(409, `Its shell wasn't ready for a start line this long after ${LINE_EDITOR_MS / 1000} seconds, so nothing was started. Try again; if it happens again, look at what your shell runs or asks as it starts.`, 'shell_not_ready');
+  }
+}
+
+/**
+ * Before a long line starts an agent: waits until the shell's own line editor reads its terminal. Without
+ * one, a line the terminal keeps whole is typed anyway; it would cut a longer one, and the shell run what's left.
+ */
+export async function readyForLine(target: string, text: string): Promise<void> {
+  const bytes = Buffer.byteLength(text);
+  if (bytes <= UNREAD_LINE) return;
+  const until = Date.now() + LINE_EDITOR_MS;
+  while ((await editsLine(target)) === false) {
+    if (Date.now() >= until) {
+      if (bytes <= KEPT_UNREAD) return;
+      throw new ShellNotReady();
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 export async function sendLine(target: string, text: string): Promise<void> {
-  if (Buffer.byteLength(text) > UNREAD_LINE) await lineEditor(target);
+  await readyForLine(target, text);
   await sendKeys(target, '-l', text);
   await sendKeys(target, 'Enter');
 }
 
-/** The line that starts a window's agent. Its Enter and the end of STARTING are one command: there's no telling them apart later. */
+/** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
-  if (Buffer.byteLength(text) > UNREAD_LINE) await lineEditor(target);
   await sendKeys(target, '-l', text);
   await sendKeys(target, 'Enter', ';', 'set-option', '-w', '-q', '-u', '-t', target, STARTING);
 }

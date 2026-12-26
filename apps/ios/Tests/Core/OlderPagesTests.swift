@@ -201,13 +201,63 @@ private func until(_ what: () async -> Bool) async throws {
     Issue.record("waited for nothing")
 }
 
-private func feed(_ host: SlowHost) async throws -> FeedStream {
+private func feed(_ host: any HTTPTransport) async throws -> FeedStream {
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let feed = FeedStream(api: api, ref: "s", agent: "claude")
     #expect(try await feed.loadOlder() == .notAsked)
     await feed.start()
     try await until { await feed.current.status == .live }
     return feed
+}
+
+/// Its first connection hears late that it's over, as on a device that's behind; the next is up by then.
+private final class LateHost: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = 0
+    private var said = false
+    private var ending: CheckedContinuation<Void, Never>?
+    private var second: AsyncThrowingStream<Data, any Error>.Continuation?
+    var connections: Int { lock.withLock { opened } }
+    var firstIsOpen: Bool { lock.withLock { ending != nil } }
+
+    func endTheFirst() { lock.withLock { defer { ending = nil }; return ending }?.resume() }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.timedOut) }
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
+        let isFirst = lock.withLock { opened += 1; return opened == 1 }
+        let head = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
+        guard isFirst else {
+            let (stream, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+            continuation.yield(SlowHost.snapshot(9))
+            lock.withLock { second = continuation }
+            return (head, stream)
+        }
+        return (head, AsyncThrowingStream(unfolding: { [self] in
+            if lock.withLock({ defer { said = true }; return !said }) { return SlowHost.snapshot(9) }
+            await withCheckedContinuation { go in lock.withLock { ending = go } }
+            return nil
+        }))
+    }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+}
+
+/// The end of a connection that was given up says nothing about the one that took its place: it read
+/// "Connecting…" till the next message came, and no page before was asked for.
+@Test func aConnectionThatEndsLateDoesNotTakeTheNextOneDown() async throws {
+    let host = LateHost(), feed = try await feed(host)
+    try await until { host.firstIsOpen }
+    await feed.resync()
+    try await until { await feed.current.status == .live }
+    let up = await feed.current
+    #expect(host.connections == 2)
+    host.endTheFirst()
+    // Time for it to be heard: too little could only hide a fault, never make one up.
+    try await Task.sleep(for: .milliseconds(200))
+    let later = await feed.current
+    #expect(later.status == .live && later.losses == up.losses)
+    await feed.stop()
+    #expect(await feed.current.status == .connecting, "stopped, it isn't live")
+    await feed.close()
 }
 
 @Test func whoeverAsksForThePageBeforeMeanwhileWaitsForTheSameOne() async throws {

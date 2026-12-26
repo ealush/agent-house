@@ -752,6 +752,69 @@ final class ConversationLayoutUITests: XCTestCase {
         }
     }
 
+    /// 48. Two that finish take one card's room; a tap on it fans them out, and the next tap anywhere else
+    /// only folds them: what's under it isn't pressed till they're folded.
+    func test48ATapBesideTheFannedNoticesOnlyFoldsThem() async throws {
+        guard isPhone else { throw XCTSkip("the tabs are the phone's") }
+        app.tabBars.buttons["Review"].firstMatch.tap()
+        let inbox = app.tabBars.buttons["Inbox"].firstMatch, review = app.tabBars.buttons["Review"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5) && review.isSelected, "not in Review")
+        let tab = spot(inbox)
+        try await fanTwoNotices()
+        keep("notices-fanned")
+        tab.tap()
+        settle()
+        XCTAssertEqual(crosses.count, 0, "a tap elsewhere didn't fold them")
+        XCTAssertTrue(review.isSelected, "the tap that folds them went through to the tab under it")
+        tab.tap()
+        settle()
+        XCTAssertTrue(inbox.isSelected, "folded, a tap doesn't reach the tab bar")
+    }
+
+    /// 49. The same tap on a request's Yes answers nothing while they're fanned; folded, that very tap does.
+    func test49ATapOnAnAnswerBesideTheFannedNoticesAnswersNothing() async throws {
+        guard isPhone else { throw XCTSkip("the notices lie over the phone's Inbox") }
+        let asking = "Rotate API keys"
+        if try await !host.isWaiting(asking) { try await host.send(asking, ["/rotate"]) }
+        let asked = try await host.waits(asking, true)
+        XCTAssertTrue(asked, "nothing is asked")
+        app.tabBars.buttons["Inbox"].firstMatch.tap()
+        let yes = app.buttons["Yes"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 10), "the request's Yes isn't in the Inbox")
+        try await fanTwoNotices()
+        keep("notices-fanned-over-a-request")
+        let answer = spot(yes)
+        XCTAssertGreaterThan(yes.frame.midY, crosses.element(boundBy: 1).frame.maxY + 20, "a card lies on the Yes itself")
+        answer.tap()
+        settle()
+        XCTAssertEqual(crosses.count, 0, "a tap on the Yes didn't fold them")
+        let answered = try await host.waits(asking, false, for: 4)
+        XCTAssertFalse(answered, "the tap that folds them answered the request under it")
+        answer.tap()
+        let then = try await host.waits(asking, false)
+        XCTAssertTrue(then, "folded, the same tap doesn't answer")
+        try await host.send(asking, ["/rotate"])
+    }
+
+    private var crosses: XCUIElementQuery { app.buttons.matching(NSPredicate(format: "label == 'Dismiss'")) }
+    private func spot(_ element: XCUIElement) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: element.frame.midX, dy: element.frame.midY))
+    }
+
+    /// Two sessions finish (told half a minute after both have stopped), and a tap fans their card out.
+    private func fanTwoNotices() async throws {
+        try await host.send(Self.main, ["Look at the index."])
+        try await host.send(Self.other, ["Look at the copy."])
+        let pile = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH ', 2 finished'")).firstMatch
+        XCTAssertTrue(pile.waitForExistence(timeout: 75), "two that finished aren't one card")
+        // Once it has come down from above the screen: on its way, a tap lands where it just was.
+        settle()
+        XCTAssertEqual(crosses.count, 0, "folded, each has a cross of its own")
+        pile.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).tap()
+        settle()
+        XCTAssertEqual(crosses.count, 2, "a tap didn't fan them out")
+    }
+
     /// 43. Every line of a pull request's menu does what it says, those that lie over the page's foot
     /// too: they opened the menu again (the foot's buttons shared one glass container).
     func test43EveryLineOfAPullRequestsMenuIsMade() throws {

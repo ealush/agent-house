@@ -162,6 +162,28 @@ extension View {
 }
 
 extension View {
+    /// An action beside words, small, that isn't the one you're waited for: its edge makes the button, as an
+    /// answer's does. One size with `ahFilled`.
+    func ahOutlined(on place: AnswerTones.Place) -> some View { modifier(AhOutlined(place: place)) }
+}
+
+private struct AhOutlined: ViewModifier {
+    let place: AnswerTones.Place
+    @Environment(\.theme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let edge = theme.answer(contrast == .increased ? \.strong : \.edge, on: place)
+        #if targetEnvironment(macCatalyst)
+        content.buttonStyle(MacQuietStyle()).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(edge, lineWidth: 1).allowsHitTesting(false))
+        #else
+        content.buttonStyle(.borderedProminent).tint(theme.answer(\.ground, on: place)).foregroundStyle(theme.text)
+            .overlay(Capsule().strokeBorder(edge, lineWidth: 1).allowsHitTesting(false))
+        #endif
+    }
+}
+
+extension View {
     /// The other answers beside the filled one. The system's bordered button; drawn here on the Mac,
     /// whose own is a grey that hardly stands off a card.
     @ViewBuilder func ahQuiet() -> some View {

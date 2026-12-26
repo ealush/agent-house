@@ -31,6 +31,7 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `busy` | 409 | It's working; this needs it idle (relaunch, fork, restore without interrupt). | Offer to wait or stop. |
 | `did_not_stop` | 409 | It was told to stop and didn't. | Offer Stop again. |
 | `agent_gone` | 409 | Its agent isn't running in its window (it exited, its shell is left); the message stays queued. | Offer Resume: `POST /api/sessions/:uid/resume` starts it again in its window, on its conversation, where the host has `resumeInPlace`; the queued message goes in once it's back. |
+| `shell_not_ready` | 409 | The line that starts its agent is longer than a terminal keeps for a shell that isn't reading yet, and the shell wasn't ready after 10 seconds. Nothing was typed or started; a relaunch leaves the running agent as it was. | Show the message; offer to try again. |
 | `running` | 409 | It's running; this needs it ended. | — |
 | `queue_item_gone` | 404 | That queued message was sent or removed already, or can't be put back any more. | Refresh the queue. |
 | `snapshot_not_found` | 404 | No snapshot by that turn. | Refresh the list. |

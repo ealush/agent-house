@@ -43,11 +43,20 @@ enum AlertRules {
     }
 }
 
+extension SessionRow {
+    /// Its "finished" is its supervisor's to hear, not yours: a worker's whose alerts are muted, while
+    /// its supervisor is there. As the host's push has it (`server/supervision.ts shouldMuteAlert`).
+    func finishIsSupervisors(among rows: [SessionRow]) -> Bool {
+        guard dto.supervision?.muteAlerts == true, let by = dto.supervision?.managedBy else { return false }
+        return rows.contains { $0.uid == by && $0.host == host }
+    }
+}
+
 /// The alerts ah's host sends (`server/push.ts observe`), worked out by the app from the
 /// session lists it already has: for a build that can't receive the host's push (no APNs
 /// capability), or a device that didn't register for it. A session that starts needing
 /// you (at most once every 30 seconds), or whose turn has stayed finished a while
-/// (`Finishes`); and the first look at a list alerts nothing.
+/// (`Finishes`), unless that's its supervisor's to hear; and the first look at a list alerts nothing.
 struct AlertWatcher {
     enum Event: String, Equatable, Sendable { case waiting, done }
 
@@ -99,7 +108,7 @@ struct AlertWatcher {
             if row.dto.status == .waiting, previous != .waiting {
                 if let sent = sentAt[id], now.timeIntervalSince(sent) < Self.cooldown { continue }
                 event = .waiting
-            } else if finished.contains(row.key) {
+            } else if finished.contains(row.key), !row.finishIsSupervisors(among: rows) {
                 event = .done
             } else {
                 continue
