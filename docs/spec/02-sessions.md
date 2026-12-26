@@ -55,7 +55,8 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    conversation picked in a blank session, a fork, *Continue in*, a relaunch. A session, a fork or
    *Continue in* that couldn't start after its window was closed says so where you are, with the reason,
    and with the message typed for it to copy when that's kept nowhere else. A Chief of Staff does
-   too; one that started without its brief says that, and has the brief in its message box, to send.
+   too; one that started without its brief says that, and has the brief in its message box, to send. When it
+   may have the brief already (the answer was lost, asked again too), it says to look there first.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and

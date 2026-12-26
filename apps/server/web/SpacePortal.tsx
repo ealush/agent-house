@@ -1158,7 +1158,10 @@ async function sendBrief(client: HostApi, uid: string, brief: string, named: boo
     unsent.set(uid, brief);
     window.dispatchEvent(new CustomEvent('ah:unsent', { detail: { uid } }));
     void client.saveDraft(uid, brief).catch(() => {});
-    sayNotStarted(`${sentence(e)} The brief is in its message box, to send from there.`, brief, `The Chief of Staff ${mayHaveStarted(e) ? 'may have started' : 'started'} without its brief`);
+    // Its answer lost each time, it may have it: sent from the box as well, it would have it twice.
+    const maybe = mayHaveStarted(e);
+    const next = maybe ? "If it isn't there already, send it from its message box." : 'The brief is in its message box, to send from there.';
+    sayNotStarted(`${sentence(e)} ${next}`, brief, `The Chief of Staff ${maybe ? 'may have started' : 'started'} without its brief`);
   }
 }
 

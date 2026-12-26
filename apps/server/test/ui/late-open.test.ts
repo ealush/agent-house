@@ -533,6 +533,24 @@ for (const gone of [true, false])
     await c.ctx.close();
   });
 
+test("desktop: a Chief of Staff's brief that nobody can say arrived: look there first, then send it from its box", { skip, timeout: 60_000 }, async () => {
+  const c = await startChief('Jetty', BRIEF, [(r) => r.abort()]);
+  const was = await c.leave();
+  c.answer();
+  await c.says('The Chief of Staff may have started without its brief');
+  await c.says("If it isn't there already, send it from its message box.");
+  assert.equal(await c.notices.filter({ hasText: 'to send from there' }).count(), 0);
+  assert.equal(new Set(c.asked.map((a) => a.id)).size, 1, 'asked under one id each time');
+  assert.ok(c.asked.length > 1 && c.asked[0].id);
+  assert.deepEqual(await view(c.page), was);
+  assert.equal(await c.copied(), c.asked[0].text);
+  const [chief] = await c.chiefs();
+  await c.page.evaluate((uid) => (location.hash = `#${uid}`), chief.uid);
+  await until(async () => (await chiefBox(c.page).inputValue()).trim() === c.asked[0].text!.trim(), 10_000, 'the brief is in its box');
+  assert.deepEqual(c.errors, []);
+  await c.ctx.close();
+});
+
 test("desktop: a Chief of Staff's brief whose answer was lost is asked again as the same one, and nothing is said", { skip, timeout: 60_000 }, async () => {
   const c = await startChief('Weir', BRIEF, [async (r) => (await r.fetch(), await r.abort()), (r) => r.fallback()]);
   c.answer();
