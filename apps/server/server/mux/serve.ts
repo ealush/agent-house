@@ -1,7 +1,7 @@
 // The host's end of many event streams over one connection (frames.ts). It knows neither what
 // carries it nor what a stream says: `line` sends text, `open` starts what a path names. Whether
 // the caller may read that path is `open`'s to decide, by the same checks as over HTTP.
-import { MAX_STREAMS, cut, frame, readAsk } from './frames.ts';
+import { BUSY, MAX_STREAMS, cut, frame, readAsk } from './frames.ts';
 
 export type Line = {
   /** `sent` once it has left for the other end, which is what lets the next go. */
@@ -25,6 +25,8 @@ export class MuxServer {
   /** Those with something to say, the next to speak first. */
   private turns: number[] = [];
   private ahead = 0;
+  /** Refused, and the other end hasn't taken that yet. */
+  private refusals = 0;
   private over = false;
   private line: Line;
   private start: Open;
@@ -47,7 +49,7 @@ export class MuxServer {
     if (!ask) return this.fail('not understood');
     if ('close' in ask) return this.drop(ask.close);
     if (this.streams.has(ask.open)) return this.fail('that stream is open');
-    if (this.streams.size >= MAX_STREAMS) return this.fail('too many streams');
+    if (this.streams.size >= MAX_STREAMS) return this.refuse(ask.open);
     this.open(ask.open, ask.path);
   }
 
@@ -63,6 +65,12 @@ export class MuxServer {
     for (const s of this.streams.values()) s.stop();
     this.streams.clear();
     this.turns = [];
+  }
+
+  /** One stream too many ends by itself, the others go on; asking on without reading that ends them all. */
+  private refuse(id: number) {
+    if (++this.refusals > MAX_STREAMS) return this.fail('too many streams');
+    this.say(frame(id, 'x', BUSY), () => this.refusals--);
   }
 
   private fail(why: string) {
@@ -145,13 +153,14 @@ export class MuxServer {
     }
   }
 
-  private say(text: string) {
+  private say(text: string, taken?: () => void) {
     this.ahead += text.length;
     let once = false;
     this.line.send(text, () => {
       if (once) return;
       once = true;
       this.ahead -= text.length;
+      taken?.();
       this.pump();
     });
   }

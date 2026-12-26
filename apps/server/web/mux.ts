@@ -2,7 +2,7 @@
 // is used as an EventSource is: it says `error` when the connection drops and comes back by
 // itself, asking then for what it missed (`path` is read anew each time). It knows nothing of
 // what carries it (`dial`).
-import { readFrame } from '../server/mux/frames.ts';
+import { BUSY, readFrame } from '../server/mux/frames.ts';
 
 /** One connection being made: `up`, then `text` for each message, `down` once, however it ends. `refused`: don't try again. */
 export type Heard = { up: () => void; text: (s: string) => void; down: (refused: boolean) => void };
@@ -12,7 +12,12 @@ const CONNECTING = 0;
 const OPEN = 1;
 const CLOSED = 2;
 const RETRY_MS = 1000;
-const RETRY_MOST_MS = 15_000;
+/** The longest pause between two tries, about a browser's own for an event stream: a host that's back is seen soon. */
+const RETRY_MOST_MS = 3000;
+/** A connection that isn't up after this long, or is and has said nothing yet (the host's first word is a ping, at once), is given up. */
+const GIVE_UP_MS = 10_000;
+/** The same once the device wakes: whoever looks at it has waited for this one long enough. */
+const WAKE_MS = 3000;
 
 /** What subscribe() and useFeed() use of an EventSource, and no more. */
 export class MuxSource extends EventTarget {
@@ -62,6 +67,7 @@ export class MuxClient {
   private watch: ReturnType<typeof setInterval> | undefined;
   /** Takes the connection now up for dead. */
   private lose: (() => void) | null = null;
+  /** When it was last heard from; not up yet: when it was dialled. */
   private heardAt = 0;
   private every = 0;
   private retryMs: number;
@@ -84,7 +90,8 @@ export class MuxClient {
   wake() {
     if (!this.sources.size) return;
     // Quiet past its next ping: it died in the sleep, and saying so would take the watch longer.
-    if (this.isUp && this.every && Date.now() - this.heardAt > this.every * 1.3) this.lose?.();
+    // Or it hangs half made, dialled when there was no network.
+    if (this.line && Date.now() - this.heardAt > (this.every ? this.every * 1.3 : WAKE_MS)) this.lose?.();
     if (!this.line) this.connect();
   }
 
@@ -94,6 +101,8 @@ export class MuxClient {
     let mine: ReturnType<Dial> | null = null;
     let over = false;
     const current = () => !over && (mine === null || this.line === mine);
+    this.heardAt = Date.now();
+    this.every = 0;
     const down = (refused: boolean) => {
       if (!current()) return;
       over = true;
@@ -104,7 +113,6 @@ export class MuxClient {
         if (!current()) return;
         this.isUp = true;
         this.heardAt = Date.now();
-        this.every = 0;
         for (const s of this.sources.keys()) this.ask(s);
       },
       text: (t) => current() && this.hear(t),
@@ -117,9 +125,10 @@ export class MuxClient {
       mine!.close();
     };
     clearInterval(this.watch);
-    // A connection can die without a word (a laptop that slept): silent for longer than its pings allow, it's dead.
+    // A connection can die without a word (a laptop that slept, a phone in a lift), while it's made
+    // too: silent for longer than its pings allow, or before the first of them, it's dead.
     this.watch = setInterval(() => {
-      if (this.isUp && this.every && Date.now() - this.heardAt >= this.every * 2.5) this.lose?.();
+      if (Date.now() - this.heardAt >= (this.every ? this.every * 2.5 : GIVE_UP_MS)) this.lose?.();
     }, 1000);
   }
 
@@ -168,9 +177,12 @@ export class MuxClient {
     if (!s || !x) return;
     if (f.mark === 'x') {
       this.byId.delete(f.id);
-      if (f.text) this.sources.delete(s);
-      else x.again = setTimeout(() => this.isUp && this.sources.has(s) && this.ask(s), this.retryMs);
-      return s.fail(!!f.text);
+      // One too many: it has a place when another is closed.
+      const busy = f.text === BUSY;
+      const refused = !!f.text && !busy;
+      if (refused) this.sources.delete(s);
+      else x.again = setTimeout(() => this.isUp && this.sources.has(s) && this.ask(s), busy ? RETRY_MOST_MS : this.retryMs);
+      return s.fail(refused);
     }
     x.parts.push(f.text);
     if (f.mark === '+') return;
