@@ -1512,15 +1512,12 @@ struct ComposerTextField: UIViewRepresentable {
         }
         let editable = role.editable
         if view.isEditable != editable { view.isEditable = editable }
-        if !editable, view.isFirstResponder { view.resignFirstResponder() }
+        if !editable, view.isFirstResponder { DispatchQueue.main.async { if !view.isEditable { view.resignFirstResponder() } } }
         if let keyboardAsk {
             if keyboardAsk != context.coordinator.handledAsk {
                 context.coordinator.handledAsk = keyboardAsk
-                // Now, and again once it's in its window: a view not yet in one can't take it.
-                if editable {
-                    view.becomeFirstResponder()
-                    DispatchQueue.main.async { if role.editable { view.becomeFirstResponder() } }
-                }
+                // Once it's in its window, and never inside the update: taken from another box there, the app can freeze.
+                if editable { DispatchQueue.main.async { if role.editable { view.becomeFirstResponder() } } }
             }
         } else if let request = scene.focusRequest, request.nonce != context.coordinator.handledFocus {
             context.coordinator.handledFocus = request.nonce
