@@ -144,7 +144,7 @@ private final class Stops: HTTPTransport, @unchecked Sendable {
 }
 
 /// In a working session's empty box Escape stops the agent. While the notices are fanned it folds them and
-/// goes no further; pressed again, it's the box's.
+/// goes no further, nor does its second press right after it (`SpentKey`); pressed again later, it's the box's.
 @Test @MainActor
 func escapeFoldsTheNoticesAndDoesNotStopTheAgent() async throws {
     let scene = try window(), root = SceneRootController(scene: scene), stops = Stops()
@@ -154,24 +154,34 @@ func escapeFoldsTheNoticesAndDoesNotStopTheAgent() async throws {
     hub.useCache(HubStore.StateCache(load: { working }, store: { _ in }))
     let session = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
     let box = ComposerTextField.Coordinator(parent: ComposerTextField(composer: session.composer, role: .session(session), scene: scene))
+    let keys = SpentKey()
+    box.spent = keys
     #expect(session.working)
     scene.notice(try rows("busy"))
     scene.notice(try rows("waiting"))
     scene.fanNudges()
     #expect(scene.nudges.count == 3 && scene.pile.isFanned)
-    func escape() async throws {
+    func escape(at: ContinuousClock.Instant) async throws {
         let event = EscapeEvent(), press = EscapePress()
         press.escape = EscapeKey()
         event.presses = [press]
-        if !root.foldsNudges(event) { _ = box.handle(KeyPress(hidUsage: 0x29, characters: "", modifiers: []), in: ComposerTextView()) }
+        if !root.foldsNudges(event, spent: keys) {
+            // What the window tells of a key that isn't the notices'.
+            keys.down(0x29, at: at)
+            _ = box.handle(KeyPress(hidUsage: 0x29, characters: "", modifiers: []), in: ComposerTextView())
+            keys.up(0x29)
+        }
         press.at = .ended
-        _ = root.foldsNudges(event)
+        _ = root.foldsNudges(event, spent: keys)
         try await Task.sleep(for: .milliseconds(200))
     }
-    try await escape()
+    let folding = ContinuousClock.now
+    try await escape(at: folding)
     #expect(!scene.pile.isFanned, "Escape folds them")
     #expect(stops.count == 0, "the Escape that folds them stopped the agent")
-    try await escape()
+    try await escape(at: folding + .milliseconds(100))
+    #expect(stops.count == 0, "its second press stopped the agent")
+    try await escape(at: .now + .seconds(1))
     #expect(stops.count == 1, "folded, Escape is the agent's")
 }
 

@@ -733,12 +733,16 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     }
 
     /// Escape folds the notices that are fanned out, and does nothing else: from its going down to its
-    /// coming up nobody hears of it, or it would deny a request or stop an agent as well.
-    func foldsNudges(_ event: UIPressesEvent) -> Bool {
+    /// coming up nobody hears of it, or it would deny a request or stop an agent as well. Only `spent` does: its
+    /// second press stops none either.
+    func foldsNudges(_ event: UIPressesEvent, spent: SpentKey = .shared) -> Bool {
         guard let press = event.allPresses.first(where: { $0.key?.keyCode == .keyboardEscape }), event.allPresses.count == 1 else { return false }
         if press.phase == .began {
             escapeFolds = scene.pile.isFanned && press.key?.modifierFlags.intersection([.command, .control, .alternate, .shift]).isEmpty == true
-            if escapeFolds { scene.foldNudges() }
+            if escapeFolds {
+                scene.foldNudges()
+                spent.acted()
+            }
         }
         return escapeFolds
     }
