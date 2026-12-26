@@ -13,6 +13,7 @@ import { Icon } from './icons.tsx';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
 import { useStanding } from './standing.ts';
+import { useStill } from './still.ts';
 import { useUnsent } from './unsent.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
@@ -167,7 +168,7 @@ function Approves({ text, command }: { text: string; command: boolean }) {
         {text}
       </pre>
       {(more || open) && (
-        <button type="button" className="ask-all" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <button type="button" className="ask-all" data-harmless aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : lines > 8 ? `Show all ${lines} lines` : 'Show all'}
         </button>
       )}
@@ -188,6 +189,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   }));
   const shown = useAskShown(w);
   const standing = useStanding(w, guarded);
+  // (`guarded`: the card around it does this already.)
+  const nowhere = useRef<HTMLDivElement>(null);
+  useStill(guarded ? nowhere : root, w);
   // When the keyboard came to the panel, and to the choice in it that it's on.
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);
@@ -289,7 +293,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           ) : (
             onReply && (
               <div className="actions">
-                <button className="btn primary" title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
+                <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
                   Reply
                 </button>
               </div>
@@ -433,7 +437,7 @@ function MoreWays({ onChat, onUseTerminal, text }: { onChat?: () => void; onUseT
     <>
       {/* Its keys are its own: a digit or an arrow in it never reaches the answers. */}
       <span className="ask-more" onKeyDown={(e) => open && e.stopPropagation()}>
-        <button ref={button} type="button" className="ask-way-out" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={button} type="button" className="ask-way-out" data-harmless aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
           More ways to answer
         </button>
         <AhMenu label="More ways to answer" trigger={button} align="start" open={open} onOpenChange={setOpen} sheet={matchMedia('(max-width: 760px)').matches} items={items} />

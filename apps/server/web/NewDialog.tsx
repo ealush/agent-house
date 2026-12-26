@@ -32,6 +32,7 @@ import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useCompose
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import { alsoUnsent } from './unsent.ts';
+import { useStill } from './still.ts';
 
 type Props = {
   /** Online machines; starting "here or there" is the same code path (F4). */
@@ -563,6 +564,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [trusting, setTrusting] = useState<Record<string, boolean>>({});
   const trusts = !!preset && (trusting[preset.id] ?? remembered(preset.id).trust !== false);
   const asksTrust = !isShell && !!preset?.trust;
+  const trustRow = useRef<HTMLLabelElement>(null);
+  useStill(trustRow);
   function trustFolder(on: boolean) {
     if (!preset) return;
     setTrusting((now) => ({ ...now, [preset.id]: on }));
@@ -1361,7 +1364,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         )}
         {activeMode?.description && activeMode.id !== 'default' && <p className={activeMode.dangerous ? 'warn' : 'hint'}>{activeMode.description}</p>}
         {asksTrust && (
-          <label className="check ns-trust" title={trustSays}>
+          <label ref={trustRow} className="check ns-trust" title={trustSays}>
             <input type="checkbox" checked={trusts} aria-description={trustSays} onChange={(e) => trustFolder(e.target.checked)} />
             <span className="ns-trust-says">
               <span>Trust the folder automatically</span>

@@ -40,11 +40,20 @@ export function edited(at: number): void {
   by = 'key';
 }
 
+/** What was pressed before the last press of a pointer. */
+let before: { began: number; last: number; by: 'pointer' | 'digit' | 'key'; repeat: boolean } = { began, last, by, repeat };
+
 export function pointed(at: number): void {
+  before = { began, last, by, repeat };
   began = at;
   last = -Infinity;
   by = 'pointer';
   repeat = false;
+}
+
+/** That press isn't taken (still.ts): it never was, and words being typed go on. */
+export function unpointed(): void {
+  ({ began, last, by, repeat } = before);
 }
 
 /**

@@ -10,6 +10,7 @@ import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { landing, mayAnswer, useSettling, useMayAnswer } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
+import { useStill } from './still.ts';
 import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
@@ -719,6 +720,8 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
 function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
   const { asked, held, used } = useSettling(asks, settle, before);
+  const box = useRef<HTMLDivElement>(null);
+  useStill(box, asks);
   const landed = useRef(-Infinity);
   const waited = useRef(false);
   useEffect(() => {
@@ -728,6 +731,7 @@ function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: strin
   return (
     <div
       className="need-open"
+      ref={box}
       data-need={id}
       inert={held || undefined}
       onFocusCapture={() => void (landed.current = landing())}
@@ -809,7 +813,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
               </button>
             </>
           ) : (
-            <button className="btn primary" title={shortcutTitle('Reply', 'reply')} onClick={() => onOpen(w, true)}>
+            <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={() => onOpen(w, true)}>
               Reply
             </button>
           )}
@@ -838,7 +842,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
             <Icon name="diff" size={14} />
           </span>
         </span>
-        <button className="card-title" onClick={onOpen}>
+        <button className="card-title" data-harmless onClick={onOpen}>
           {r.role ? `${r.role} · ` : ''}
           <bdi>{r.title}</bdi>
         </button>
@@ -849,7 +853,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
       </div>
       <div className="card-kind">{k.line}</div>
       <div className="card-foot">
-        <button className="btn primary" onClick={onOpen}>
+        <button className="btn primary" data-harmless onClick={onOpen}>
           {k.action}
         </button>
       </div>

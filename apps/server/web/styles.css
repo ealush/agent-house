@@ -2357,7 +2357,7 @@ a.side-session {
   background: var(--answer-hover);
 }
 
-:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled):active {
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled, [data-missed]):active {
   background: var(--answer-press);
 }
 
@@ -9088,6 +9088,8 @@ ul.queue-items {
 
 /* ---------- answering a waiting agent (AskPanel) */
 
+/* (A press on an answer that only just slid under the finger, `data-missed` (still.ts), isn't drawn either:
+   each :active of an answer leaves it out.) */
 /* What a session asks, while it's new there: nothing in it takes a press yet, or looks pressed (standing.ts). */
 :is([data-new], [data-moved]) > * {
   pointer-events: none;
@@ -9254,7 +9256,7 @@ ul.queue-items {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-:is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, .ask-other) {
+:is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, [data-missed], .ask-other) {
   background: var(--answer-press);
   transform: scale(0.985);
 }
@@ -9319,7 +9321,7 @@ ul.queue-items {
   box-shadow: none;
 }
 
-.ask-option.lead:active:not([aria-disabled='true']) {
+.ask-option.lead:active:not([aria-disabled='true'], [data-missed]) {
   background: color-mix(in srgb, #000 16%, var(--accent-strong));
 }
 
@@ -11377,8 +11379,8 @@ li:first-child > .palette-section {
   transition: transform var(--dur-1) var(--ease), border-color var(--dur-1), background-color var(--dur-1), filter var(--dur-1);
 }
 
-.btn:active:not(:disabled),
-.icon-btn:active:not(:disabled) {
+.btn:active:not(:disabled, [data-missed]),
+.icon-btn:active:not(:disabled, [data-missed]) {
   transform: scale(0.97);
 }
 

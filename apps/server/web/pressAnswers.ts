@@ -131,7 +131,8 @@ export function installPressAnswers(): void {
     // A finger's takes the keyboard to what it pressed: the host may not have taken that answer.
     if (finger && e.detail !== 0) setTimeout(() => !document.activeElement?.matches(`${PICKS}, ${OPENS}, ${FIELDS}`) && leave());
     const { on, card, had, was } = press ?? {};
-    if (!press || !on || e.detail === 0 || !(e.target instanceof Element) || e.target.closest(CONTROLS) !== on) return;
+    // Nor one that isn't taken (still.ts, which hears it first).
+    if (!press || !on || e.defaultPrevented || e.detail === 0 || !(e.target instanceof Element) || e.target.closest(CONTROLS) !== on) return;
     if (on.matches(PICKS) || (was && on.matches(OPENS))) {
       press.stays = true;
       on.focus({ preventScroll: true });

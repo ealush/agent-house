@@ -289,6 +289,20 @@ no press looks taken that wasn't. A sign-in stays the same request while the wor
 choices move. The decisions on the Jobs page hold the same when one moves up. On the web a request stands
 at the end, over the box, however short the conversation: it's often drawn before that has come, which then moves nothing.
 
+**A press is for what stood under it**, on the web, wherever there is something to answer: the Inbox, a conversation,
+under the terminal, a decision, interrupted sessions, every notice at once, Review's next step, trusting a folder. (What only
+opens, unfolds or puts away one thing takes every press.) As a finger
+or the mouse comes down, the answer there must be the one that has been at that point for 400 ms; if something else
+slid it there (a card above that goes, a machine out of reach, the queue, a command drawn longer), the press is
+nobody's: nothing is sent, and it neither looks nor feels pressed. When the finger came down is what counts, also on
+a page too busy to hear of it at once. And the press stays that answer's, by session, request and answer: lifted over
+another one, or come down on plain words, it gives nothing, however long the other has stood by then. The same goes for
+an answer that was covered: when a toast, a card, a menu or a sheet over it goes, by itself, by a key or by your own
+press, it takes no press there until that's out of
+sight, and for 400 ms more; under a modal, which dims the whole page, no answer does. An answer that moved but is still under the finger
+takes the press, so answers that keep moving never lock, and what the agent goes on writing holds nothing back. Who moved
+it isn't asked: an answer you scrolled to takes its press once it has been under that point for 400 ms, like any other. Keys and a screen reader press no point, and work as always.
+
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description
