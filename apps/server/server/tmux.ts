@@ -95,6 +95,10 @@ export type RawWindow = {
   /** JSON from hooks: what the agent is doing / what it's blocked on. */
   hookDetail: string;
   hookAsk: string;
+  /** Its pane's cells in a row; 0 if tmux didn't say. */
+  width: number;
+  /** What its hook told of the requests it asked last, the newest first (`@ah-told`, permission.ts); '' for nothing. */
+  told: string;
 };
 
 const WINDOW_FIELDS = [
@@ -128,6 +132,8 @@ const WINDOW_FIELDS = [
   // How many rows there should be: a list cut between two of them has only whole ones.
   'session_windows',
   'server_sessions',
+  'pane_width',
+  '@ah-told',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -230,6 +236,8 @@ export async function listWindows(): Promise<RawWindow[]> {
       hookDetail: f[22] ?? '',
       hookAsk: f[23] ?? '',
       doneAt: Number(f[24]) || 0,
+      width: Number(f[28]) || 0,
+      told: f[29] ?? '',
     });
   }
   if (pid) {
@@ -672,17 +680,17 @@ export async function captureWithCursor(target: string, rows = false): Promise<{
 }
 const CURSOR = '#{cursor_x}.#{cursor_y}';
 
-/** What of a screen must still stand: how one row begins, if one can be named (it shows in `ps`: never one with a secret in it), and its cursor's place. */
-export type There = { row?: string; cursor: string };
+/** What of a screen must still stand: how one row begins, if one can be named, and its cursor's place. It goes to tmux in a file, not on a command line: it may be a one-time code. */
+export type There = { row?: string; cursor?: string };
 const isThere = ({ row, cursor }: There) => {
-  const still = `#{==:${CURSOR},${cursor}}`;
+  const still = cursor ? `#{==:${CURSOR},${cursor}}` : '1';
   return row ? `#{&&:#{C/r:${`^ *${row.trim().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`.replace(/[#,}]/g, '#$&')}},${still}}` : still;
 };
 
-/** Text, without an Enter, only while `there` still stands: tmux looks and types in one step. False: it moved, and nothing was typed. */
-export async function pasteWhileThere(target: string, text: string, there: There): Promise<boolean> {
+/** Text, without an Enter, only while `there` still stands: tmux looks and types in one step. False: it moved, and nothing was typed. `clear`: Ctrl+U before it, in that same step. */
+export async function pasteWhileThere(target: string, text: string, there: There, clear = false): Promise<boolean> {
   await leaveCopyMode(target);
-  return pasteOnce(target, text, { there }).then(() => true, (err) => {
+  return pasteOnce(target, text, { there, clear }).then(() => true, (err) => {
     if (err instanceof PasteError && !err.typed) return false;
     throw err;
   });
@@ -740,6 +748,11 @@ export async function sendKeysWhile(target: string, seen: Seen, rows: Rows | str
   return (await tmux('if-shell', '-F', '-t', target, `#{==:${is},${was}}`, type, 'display-message -p refused')).trim() === 'typed';
 }
 
+/** Forgets what was told of a request that is over, unless another was told since. */
+export async function forgetTold(windowId: string, told: string): Promise<void> {
+  if (/^[\w: ]+$/.test(told)) await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -u -t ${windowId} @ah-told`);
+}
+
 export async function setWindowOption(windowId: string, key: string, value: string): Promise<void> {
   await tmux('set-option', '-w', '-q', '-t', windowId, key, value);
 }
@@ -789,16 +802,17 @@ async function leaveCopyMode(target: string): Promise<void> {
 }
 
 /** A window's screen and what its agent's hook last reported, as they are at one moment: tmux answers both in one go. */
-export async function captureAsking(windowId: string): Promise<Seen & { screen: string; width: number; hook: { state: string; at: number; harness: string; ask: string } }> {
-  const format = [...REPORT.map((o) => `#{${o}}`), '#{pane_width}'].join(SEP) + END;
+export async function captureAsking(windowId: string): Promise<Seen & { screen: string; width: number; hook: { state: string; at: number; harness: string; ask: string; told: string } }> {
+  const format = [...REPORT.map((o) => `#{${o}}`), '#{@ah-told}', '#{pane_width}'].join(SEP) + END;
   const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId);
   // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
   const [said, screen, drawn] = out.split(`${END}\n`);
   if (drawn === undefined) throw new Error('tmux did not answer whole');
   const report = fields(said);
   const width = Number(report.pop()) || 0;
+  const told = report.pop() ?? '';
   const [state, at, harness, ask] = report;
-  return { screen, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask } };
+  return { screen, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask, told } };
 }
 
 /** A pane's screen row by row, a line longer than the window broken where the window breaks it. */
@@ -1140,7 +1154,7 @@ export const typeable = (text: string): string => text.replace(/\r\n?/g, '\n').r
  * the buffer says which. Still there to be taken away, nothing was typed, nor will be by a paste that comes
  * late; gone, the text is in. Typed again on a lost answer, it went in twice, as one message.
  */
-async function pasteOnce(target: string, text: string, { agent = false, shell = false, there }: { agent?: boolean; shell?: boolean; there?: There } = {}): Promise<void> {
+async function pasteOnce(target: string, text: string, { agent = false, shell = false, there, clear = false }: { agent?: boolean; shell?: boolean; there?: There; clear?: boolean } = {}): Promise<void> {
   const buffer = `ah-${process.pid}-${randomUUID()}`;
   const drop = () => tmux('delete-buffer', '-b', buffer).then(() => 'was there', (err) => (/\b(?:unknown|no) buffer\b/.test(String(err?.stderr ?? err)) ? 'gone' : 'no answer'));
   await new Promise<void>((resolve, reject) => {
@@ -1155,7 +1169,7 @@ async function pasteOnce(target: string, text: string, { agent = false, shell = 
     throw err;
   });
   const paste = `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`;
-  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : there ? tmux('if-shell', '-F', '-t', target, isThere(there), paste) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
+  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : there ? tmuxPrivately('if-shell', '-F', '-t', target, isThere(there), `${clear ? `send-keys -t ${q(target)} C-u ; ` : ''}${paste}`) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
   const left = await drop();
   if (failed instanceof ShellBehind || failed instanceof NotItsShell) throw failed;
   if (left === 'gone') return void (failed && console.warn(`${target}: tmux's answer to a paste was lost (${failed.message.trim().split('\n')[0]}); the text is in, so it isn't typed again`));

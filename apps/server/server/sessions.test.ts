@@ -706,6 +706,15 @@ test('a screen is read again unless it was asked for after the second of its las
   assert.equal(asked, 2, 'a still screen is not captured again');
 });
 
+test('a screen that stands still is read again once its window has another width', async () => {
+  let width = 80;
+  const read = stillScreen(async () => ({ text: '─'.repeat(100), width }));
+  await read('@1', 100, 80);
+  width = 100;
+  await read('@1', 100, 100);
+  assert.equal(read.kept.get('@1')!.width, 100);
+});
+
 test('a screen tmux did not answer for is asked for again', async () => {
   let up = false;
   const read = stillScreen(async () => {

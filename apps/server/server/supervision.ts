@@ -306,21 +306,30 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
   return broken ? { rule: broken, reason: `blocked by external guardrail (${broken}): forward this prompt to the user instead of auto-approving` } : null;
 }
 
-/** Its agent says that it left lines out, or the hook told a command that isn't all there. */
-const UNSEEN = { rule: 'not_on_screen', reason: "part of it isn't on its screen, so it can't be checked: forward this prompt to the user instead" };
+/** Claude Code's heading over a command, or over a subagent's request of any kind. */
+const CALLS = /^\s*bash command\b|\S\s+·\s+from\s/im;
+
+/** Its agent says that it left lines out; or it asks for a command, and it isn't proven that all of it stands there. */
+const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its screen shows all of what it asks: forward this prompt to the user instead" };
+
+/** Its hook says nothing of what it asks: hooks from before they did (`ah hooks install`), or a Claude Code that can't. */
+const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which command this is, so it can't be checked that the screen shows all of it (run `ah hooks install` and restart the session, or update Claude Code): forward this prompt to the user instead" };
 
 /**
- * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and what its agent's hook told of
- * it (`told`, permission.ts), either one enough to refuse. So is a request some of which isn't on the screen: it can't
- * be judged. An agent's question to its user isn't one to approve.
+ * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and nobody can judge what isn't known to
+ * be all there. `told` (permission.ts) proves that of a command; without the proof the last command its hook told is judged as
+ * well. `tells`: its agent's hooks tell its commands (Claude Code), so one that wasn't told isn't known. Of any other request only
+ * the agent's own signs for lines left out tell. An agent's question to its user isn't one to approve.
  */
-export function guarded(ask: Ask | null | undefined, told: Told | null, cwd: string | null = null, places: Places = NO_PLACES): { rule: string; reason: string } | null {
+export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = null, places = NO_PLACES, tells = false }: { cwd?: string | null; places?: Places; tells?: boolean } = {}): { rule: string; reason: string } | null {
   const drawn = checkApprovalGuardrail(ask, cwd, places);
   // Cut can be its beginning or, by its own signs, any part of it: said as what it is, below.
-  if (!ask || (drawn && drawn.rule !== 'not_seen_whole')) return drawn;
-  const said = told && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
+  if (!ask || told?.proven || (drawn && drawn.rule !== 'not_seen_whole')) return drawn;
+  const said = told?.command && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
   if (said) return said;
-  return told?.shown === 'part' || (ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '')) ? UNSEEN : drawn;
+  const command = ask.kind === 'command' || CALLS.test(ask.text ?? '');
+  if (told?.command || (tells && command)) return tells && command && !told?.named ? UNTOLD : UNSEEN;
+  return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : drawn;
 }
 
 export type ControlAction =

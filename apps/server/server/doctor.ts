@@ -161,7 +161,9 @@ async function agents(m: Machine): Promise<Check[]> {
     const { claude, codex } = m.hooks();
     const without = [...(m.has('claude') && claude.wired < claude.of ? ['Claude Code'] : []), ...(m.has('codex') && !codex.wired && !codex.otherNotify ? ['Codex'] : [])];
     const wired = [...(m.has('claude') && claude.wired >= claude.of ? ['Claude Code'] : []), ...(m.has('codex') && codex.wired ? ['Codex'] : [])];
-    if (without.length) hooks = [{ id: 'hooks', name: 'Agent hooks', state: 'missing', need: 'advised', detail: `${without.join(' and ')} ${without.length > 1 ? "don't" : "doesn't"} tell ah when it's waiting for you, so ah reads the screen, later and less exactly`, fix: 'ah hooks install' }];
+    const some = m.has('claude') && claude.wired > 0 && claude.wired < claude.of && without.length === 1;
+    if (some) hooks = [{ id: 'hooks', name: 'Agent hooks', state: 'missing', need: 'advised', detail: `Claude Code has ${claude.wired} of ${claude.of}: until the rest are in and its sessions restarted, only you can approve their commands, not another session`, fix: 'ah hooks install' }];
+    else if (without.length) hooks = [{ id: 'hooks', name: 'Agent hooks', state: 'missing', need: 'advised', detail: `${without.join(' and ')} ${without.length > 1 ? "don't" : "doesn't"} tell ah when it's waiting for you, so ah reads the screen, later and less exactly`, fix: 'ah hooks install' }];
     else if (wired.length) hooks = [{ id: 'hooks', name: 'Agent hooks', state: 'ok', need: 'advised', detail: wired.join(', ') }];
     else if (m.has('codex') && codex.otherNotify) hooks = [{ id: 'hooks', name: 'Agent hooks', state: 'unknown', need: 'advised', detail: "Codex has another notify program, and it allows only one" }];
   } catch (err) {

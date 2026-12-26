@@ -7,6 +7,7 @@
 //
 // Never fails loudly: a broken hook must not break the agent.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -98,6 +99,21 @@ function toolWords(tool) {
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
+/**
+ * What Claude asks permission for, told as a digest (`@ah-told`, server/permission.ts): a command may hold a secret, and an
+ * option stands in `ps` and in tmux. Spaces and line breaks don't count, since the window makes its own; nothing else is left out.
+ * A command with a sign that shows as nothing, or turns the writing round, is never told: its screen can't say what it is.
+ */
+async function tellRequest(p) {
+  const command = p.tool_name === 'Bash' && typeof p.tool_input?.command === 'string' ? p.tool_input.command : '';
+  const bare = command.replace(/\r\n/g, '\n').replace(/[ \t\n]+/g, '');
+  const known = bare && !/\p{C}/u.test(bare);
+  const told = [...(known ? [p.agent_id ? 'sub' : 'main', bare.length, createHash('sha256').update(bare).digest('hex')] : ['none', 0, '']), Math.floor(Date.now() / 1000)].join(':');
+  // Before it, those told last: several may wait at once, and the first of them is drawn. tmux joins them itself, so two hooks at once lose none.
+  await new Promise((done) => execFile('tmux', ['set-option', '-w', '-q', '-F', '-t', pane, '@ah-told', `${told} #{=350:@ah-told}`], { timeout: 2000 }, done));
+  process.exit(0);
+}
+
 /** One line describing a tool call, relative to the session's directory. */
 function describe(tool, input = {}, cwd = '') {
   const rel = (p) => (typeof p === 'string' && cwd && p.startsWith(cwd + '/') ? p.slice(cwd.length + 1) : p);
@@ -161,6 +177,8 @@ function ownThread(id) {
 
 if (harness === 'claude') {
   const p = parse(await readStdin());
+  // The very call Claude is about to ask permission for, whoever's it is: the one word that names it.
+  if (p.hook_event_name === 'PermissionRequest') await tellRequest(p);
   // A subagent's own events (`agent_id`): one started in the background goes on after the turn
   // that started it has stopped, and its tool calls said "working" over that finished turn. ah
   // then held every message behind it, Send Now waited for a stop that never came, and an

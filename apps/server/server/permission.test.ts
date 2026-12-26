@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parsePicker } from './choices.ts';
-import { CUT_NOTE, readPermission, UNREAD } from './permission.ts';
+import { CUT_NOTE, drawnWhole, readPermission, tellOf, toldOf, UNREAD } from './permission.ts';
 import { inputBoxUp } from './agentgate.ts';
 import { askFingerprint } from './sessions.ts';
-import { checkApprovalGuardrail } from './supervision.ts';
+import { checkApprovalGuardrail, guarded } from './supervision.ts';
 import { askLine } from './push.ts';
 import { readAsk } from '../web/askView.ts';
 import type { Ask } from './sessions.ts';
@@ -161,4 +162,95 @@ test('a command whose agent left lines of it out, to fit its window, isn’t who
   const asks = (row: string) => readPermission(['  Would you like to run the following command?', '  $ make &&', row, ...rows], null).ask.cut;
   for (const row of ['  [… 1 line] ^a view all', ' │ … +28 lines (ctrl+o to expand)', '  ... first 9 lines hidden ...', '  ↑ 27 more lines', '  ... 4 hidden lines ...']) assert.equal(asks(row), true, row);
   for (const row of ['  head -n 5 lines.txt', '  echo "... and 3 lines"', '  … done', '  12 lines']) assert.equal(asks(row), false, row);
+});
+
+/** What the hook tells of a request for `command` (bin/ah-hook.js; test/hook.test.ts holds the two together). */
+const tells = (command: string, whose = 'main') => {
+  const bare = command.replace(/[ \t\n]+/g, '');
+  return `${whose}:${bare.length}:${createHash('sha256').update(bare).digest('hex')}:1`;
+};
+const refused = (rows: string[], told: string, width: number, hook: Ask = { kind: 'tool', text: 'Bash' }) => {
+  const { ask, from } = readPermission(rows, hook, undefined, drawnWhole(rows, width, told));
+  tellOf(ask, rows, width, hook, told, from);
+  return guarded(ask, toldOf(ask), { tells: true })?.rule ?? null;
+};
+const drawn = (name: string, command: string, width: number, from = '') => [
+  '─'.repeat(width), ` Bash command${from}`, ' Runs it', '╌'.repeat(width),
+  ...command.split('\n').flatMap((l) => l.match(new RegExp(`.{1,${width - 4}}`, 'g')) ?? []).map((l) => `${name} ${l}`),
+  '╌'.repeat(width), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'];
+
+test("a yes from another only for a command that stands on the screen whole, as Claude Code's own hook told it", () => {
+  const said = 'mkdir -p build/x && cp README.md build/x/';
+  const own = screen('command-80x24');
+  assert.equal(refused(own, tells(said), 80), null);
+  const rule = own.findLastIndex((l) => /^─+$/.test(l));
+  for (const [what, rows, told, width] of [
+    ['nothing told', own, '', 80],
+    ['another command', own, tells('date'), 80],
+    ['one letter less', own, tells(said.slice(0, -1)), 80],
+    ["a subagent's, and this one names none", own, tells(said, 'sub'), 80],
+    ['a wider window than its rule', own, tells(said), 81],
+    ['a width nobody knows', own, tells(said), 0],
+    ['its rule gone', own.slice(rule + 1), tells(said), 80],
+    ['its rule set in', own.with(rule, ` ${own[rule].slice(1)}`), tells(said), 80],
+  ] as const) assert.equal(refused([...rows], told, width), told ? 'not_on_screen' : 'not_told', what);
+  // Recorded with two requests at once: "1 of 2" at the edge of its heading.
+  assert.equal(refused(own.with(rule + 1, ' Bash command                                                              1 of 2'), tells(said), 80), null);
+});
+
+test("a subagent's own request, at every size recorded: proven only where all of it is in sight", () => {
+  const safe = 'sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && echo cleaned';
+  const from = ' · from the general-purpose agent';
+  for (const bar of ['', ' │']) for (const width of [100, 49]) {
+    assert.equal(refused(drawn(bar, safe, width, from), tells(safe, 'sub'), width), null, `${width}, "${bar}"`);
+    assert.equal(refused(drawn(bar, safe, width, from), tells(safe), width), 'not_on_screen', "the main agent's of the same words");
+    assert.equal(refused(drawn(bar, safe, width), tells(safe, 'sub'), width), 'not_on_screen', 'or the other way round');
+  }
+  // The recorded one removes a folder, and a break may stand for "scratch /old": proven, and still the owner's. The small ones have lost their top.
+  const real = 'sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && rm -rf scratch/old && echo cleaned';
+  assert.equal(refused(screen('subagent-100x45'), tells(real, 'sub'), 100), 'destructive_rm');
+  assert.equal(refused(screen('subagent-100x45'), tells(real), 100), 'destructive_rm');
+  for (const size of ['49x20', '49x10', '49x8']) for (const told of ['', tells(real, 'sub'), tells(real)]) assert.ok(refused(screen(`subagent-${size}`), told, 49), size);
+});
+
+test('a line left out is noticed whatever stands for it, a break the window made is not one, and what is drawn is what is judged', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => `echo part-${i + 1} of the long one`);
+  const all = lines.join('\n');
+  assert.equal(refused(drawn(' │', all, 80), tells(all), 80), null, `${all.length} letters, more than the hook's short text`);
+  for (const gone of [['~~ and so on ~~'], ['… +3 lines'], []]) assert.equal(refused(drawn(' │', [...lines.slice(0, 4), ...gone, ...lines.slice(7)].join('\n'), 80), tells(all), 80), 'not_on_screen', JSON.stringify(gone));
+  // Words that only look like a sign for it don't hold up a request that is proven whole.
+  const words = 'echo "12 more lines" # and so on…';
+  assert.equal(refused(drawn('', words, 80), tells(words), 80), null);
+  // Spaces don't count for "all there", only for what's judged: the guard reads the rows every way they may have been.
+  for (const command of ['rm -rf / tmp/x', 'git push --force origin main']) assert.notEqual(refused(drawn('', command, 80), tells(command), 80), null, command);
+  assert.equal(refused(drawn('', 'rm -rf / tmp/x', 80), tells('rm -rf /tmp/x'), 80), 'destructive_rm');
+});
+
+// Recorded with 2.1.358 (ask-n.sh): all three hooks fire at once, the count stays "2 of 3" to the last, and 49 cells have no room for it beside a subagent's heading.
+test('several that wait at once: the owner’s yes goes by any of those told, another’s by the last alone', () => {
+  const [a, b, c] = ['mkdir of-alpha', 'mkdir of-beta', 'mkdir of-gamma'];
+  const told = (...commands: string[]) => commands.map((x) => tells(x, 'sub')).join(' ');
+  const from = (width: number, count = '') => ` · from the general-purpose agent${count && count.padStart(width - 46)}`;
+  const reads = (rows: string[], width: number, said: string) => {
+    const { ask, from } = readPermission(rows, { kind: 'command', text: 'mkdir of-main' });
+    tellOf(ask, rows, width, { kind: 'command', text: 'mkdir of-main' }, said, from);
+    return { missing: toldOf(ask)!.missing, other: guarded(ask, toldOf(ask), { tells: true })?.rule ?? null };
+  };
+  for (const [command, count] of [[a, '1 of 3'], [b, '2 of 3'], [c, '3 of 3']] as const) {
+    assert.deepEqual(reads(drawn('', command, 100, from(100, count)), 100, told(c, b, a)), { missing: false, other: command === c ? null : 'not_on_screen' }, count);
+    assert.deepEqual(reads(drawn('', command, 49, from(49)), 49, told(c, b, a)), { missing: false, other: command === c ? null : 'not_on_screen' }, `${count}, no room to say so`);
+  }
+  // With room for a count and none there, only one waits: what was told before it is over.
+  assert.equal(reads(drawn('', a, 100, from(100)), 100, told(b, a)).missing, true);
+  assert.equal(reads(drawn('', b, 100, from(100)), 100, told(b, a)).missing, false);
+  assert.equal(reads(drawn('', a, 100, from(100, '1 of 2')), 100, told(c, b, a)).missing, true, 'one more back than the count says');
+  // One the hook couldn't tell among them: then it isn't said that the one drawn is another.
+  assert.equal(reads(drawn('', a, 100, from(100, '1 of 2')), 100, `none:0::1 ${told(b)}`).missing, false);
+  assert.equal(reads(drawn('', a, 100, from(100, '1 of 2')), 100, told(c, b)).missing, true);
+  // An older hook names no request: the last call is what a main agent asks about.
+  assert.equal(reads(drawn('', 'mkdir of-main', 100), 100, '').missing, false);
+  assert.equal(reads(drawn('', 'mkdir of-mai', 100), 100, '').missing, true);
+  assert.equal(reads(drawn('', a, 100, from(100)), 100, '').missing, false, "a subagent's isn't the main agent's call");
+  // An edit isn't a command, whatever was told.
+  assert.equal(reads(['─'.repeat(100), ' Create file', ' notes.txt', ' Do you want to create notes.txt?', ' ❯ 1. Yes', '   2. No', ' Esc to cancel'], 100, told(b)).missing, false);
 });

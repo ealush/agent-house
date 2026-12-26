@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESETS } from '../../server/config.ts';
-import { cleanup, http, signIn, startAh, until, type Ah, type Res } from '../helpers.ts';
+import { cleanup, http, signIn, startAh, tellsOf, until, type Ah, type Res } from '../helpers.ts';
 import { fakePresets } from '../fake-agents.ts';
 import { identityOf, startHouse } from '../hosts-bed.ts';
 
@@ -176,6 +176,7 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
       return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null;
     }, 10_000, 'needs you');
   };
+  tellsOf(ah, s.id, 'mkdir -p build/x && cp README.md build/x/');
   let w = await prompted(/mkdir -p/);
   const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
   for (const [who, call] of others()) {
@@ -195,6 +196,7 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
     assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], `${who}, cut off: ${r.body}`);
   }
   assert.equal(s.keys(), '', 'nothing typed');
+  tellsOf(ah, s.id, 'git push --force origin main');
   s.next();
   w = await prompted(/^(?![\s\S]*&& git push)[\s\S]*git push --force/);
   for (const [who, call] of others()) {
