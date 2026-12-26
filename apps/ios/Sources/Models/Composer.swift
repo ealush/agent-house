@@ -123,6 +123,15 @@ final class Outbox {
         }
     }
 
+    /// Whether the same words went to its session just before, so close that a clock a little off leaves open whose they are.
+    func isTwin(_ message: UnsentWords) -> Bool {
+        let now = Date().timeIntervalSince1970
+        lately.removeAll { $0.at < now - 20 }
+        defer { if !lately.contains(where: { $0.id == message.id }) { lately.append((message.id, message.origin + message.key, message.text, now)) } }
+        return lately.contains { $0.id != message.id && $0.session == message.origin + message.key && Self.sameText($0.text, message.text) }
+    }
+    @ObservationIgnored private var lately: [(id: String, session: String, text: String, at: Double)] = []
+
     /// How long after its answer a message is looked for: past what a host needs to write it down.
     @ObservationIgnored var seenAfter: Duration = .seconds(1)
 
@@ -135,6 +144,7 @@ final class Outbox {
         message.text = text
         message.place = api.scope
         message.asked = true
+        if isTwin(message) { message.twin = true }
         unsent.put(message, owner: self)
         await unsent.written()
         do {
@@ -284,7 +294,7 @@ final class DraftSync {
     private var timer: Task<Void, Never>?
     /// The save going out: each waits for the one before, so a late PUT of a message can't
     /// land after the clear that sent it (the box then filled with it again on the next open).
-    private var saving: Task<Bool, Never>?
+    private var saving: Task<Void, Never>?
     /// The device a pulled draft came from ("Continued from iPhone"), when it's another one.
     private(set) var from: String?
 
@@ -319,7 +329,7 @@ final class DraftSync {
         unsure = false
         if hasCaret, pending == nil, !here.isEmpty {
             guard let draft, draft.client != api.device.client, draft.text != here, draft.text != synced else { return nil }
-            if !here.hasPrefix(draft.text) { await setAside(draft) }
+            if !Self.holds(here, draft.text) { await setAside(draft) }
             // Seen. The box's words go to the host with the next one typed.
             synced = draft.text
             changed()
@@ -363,7 +373,7 @@ final class DraftSync {
         guard case .success(let draft) = await read() else { return nil }
         guard let mine = pending else { return here.flatMap { adopt(draft, current: $0) } }
         let theirs = draft?.text ?? ""
-        if let draft, !theirs.isEmpty, theirs != synced, theirs != tried, !mine.hasPrefix(theirs) {
+        if let draft, !theirs.isEmpty, theirs != synced, theirs != tried, !Self.holds(mine, theirs) {
             let blank = mine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if here != nil, blank || (!hasCaret && editedAt == asked && draft.at / 1000 > editedAt) {
                 if !blank { await setAside(nil) }
@@ -384,6 +394,13 @@ final class DraftSync {
         unsure = false
         await put()
         return nil
+    }
+
+    /// Whether `words` go on from all of the other's, to its last word: "not now" isn't "no" with more behind it.
+    nonisolated static func holds(_ words: String, _ other: String) -> Bool {
+        guard words.hasPrefix(other) else { return false }
+        guard let last = other.last, let next = words.dropFirst(other.count).first else { return true }
+        return !(last.isLetter || last.isNumber) || !(next.isLetter || next.isNumber)
     }
 
     /// Applies a fetched draft (testable without the network).
@@ -455,21 +472,23 @@ final class DraftSync {
         let previous = saving
         let put = Task { [api, uid] in
             _ = await previous?.value
-            // An empty one saved answers with no draft: that's no failure.
-            do { self.seen = max(self.seen, try await api.saveDraft(uid, text: text, parts: parts)?.at ?? 0) } catch { return false }
-            return true
+            // Noted in here: whoever waits for this save finds it noted.
+            defer { changed() }
+            do {
+                // An empty one saved answers with no draft: that's no failure.
+                let saved = try await api.saveDraft(uid, text: text, parts: parts)
+                seen = max(seen, saved?.at ?? 0)
+                synced = text
+                if tried == text { tried = nil }
+            } catch {
+                unsure = true
+                // Not on the host: still typed here, so the host's older copy (or none) isn't taken
+                // for its echo and put over it, and the next save tries again.
+                if pending == nil { pending = text }
+            }
         }
         saving = put
-        if await put.value {
-            synced = text
-            if tried == text { tried = nil }
-        } else {
-            unsure = true
-            // Not on the host: still typed here, so the host's older copy (or none) isn't taken
-            // for its echo and put over it, and the next save tries again.
-            if pending == nil { pending = text }
-        }
-        changed()
+        await put.value
     }
 }
 
@@ -658,13 +677,23 @@ final class QueueModel {
         let shown = items
         // One that never went in was ahead of everything queued: queued again, it goes first.
         let next = unsent.contains(item) ? shown.first?.id : shown.firstIndex { $0.id == item.id }.flatMap { shown.indices.contains($0 + 1) ? shown[$0 + 1].id : nil }
+        // Written down first: once the host lets go of it, it's nowhere else.
+        let copy = composer.keepCopy(of: item.text)
         do {
             try await api.clearQueue(uid, item: item.id)
-            await load()
-            composer.compose(item.text)
-            composer.requeueBefore = next
+            composer.takeBack(queued: copy, before: next)
             failed = nil
+            await load()
         } catch {
+            await load()
+            // Out of its queue all the same: only the answer was lost.
+            if unreadable == nil, !(listed + unsent).contains(where: { $0.id == item.id }) {
+                composer.takeBack(queued: copy, before: next)
+                failed = nil
+                return
+            }
+            // It says which: there still, or not to be read, and then the copy stays over the box.
+            if unreadable == nil { composer.letGo(copy) }
             failed = "Couldn’t edit it: \(APIError.wrap(error).message)"
         }
     }
@@ -997,7 +1026,7 @@ final class ComposerModel {
             if await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid, tries: 1) != nil { outbox.unsent.remove([message.id]) }
         }
         for message in failures where message.asked {
-            guard await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid, tries: 1) != nil else { continue }
+            guard await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid, tries: 1) != nil else { continue }
             // Unless it's been sent again, or let go, meanwhile.
             guard failures.contains(where: { $0.id == message.id }) else { continue }
             outbox.unsent.asOne {
@@ -1073,6 +1102,44 @@ final class ComposerModel {
             fill(message)
         }
         resumeUploads()
+    }
+
+    /// A queued message about to be edited, over the box until it's in it.
+    func keepCopy(of queued: String) -> UnsentWords {
+        var copy = UnsentWords(id: UUID().uuidString.lowercased(), origin: origin, key: key, kind: .aside)
+        copy.words = queued
+        copy.text = queued
+        copy.place = api.scope
+        outbox.unsent.put(copy)
+        return copy
+    }
+
+    /// It's out of the queue and in the box; what was there is set aside for it.
+    func takeBack(queued copy: UnsentWords, before next: String?) {
+        outbox.unsent.asOne {
+            if !isEmpty {
+                putAside(written(.aside, id: UUID().uuidString.lowercased()))
+                empty()
+            }
+            letGo(copy)
+            compose(copy.text)
+            requeueBefore = next
+        }
+    }
+
+    /// Its session goes on under another id (started again with another model): what's in the box and over it goes along.
+    func goOn(as key: String) {
+        outbox.unsent.asOne {
+            if !isEmpty {
+                var box = written(.box, id: UUID().uuidString.lowercased())
+                box.key = key
+                box.synced = nil
+                box.tried = nil
+                outbox.unsent.put(box)
+                empty()
+            }
+            outbox.unsent.move(origin: origin, from: self.key, to: key)
+        }
     }
 
     /// Emptied from the list of what's unsent.
@@ -1348,6 +1415,7 @@ final class ComposerModel {
     private func go(_ sent: UnsentWords, tasks: [Task<String, any Error>?], uploads: [Int?] = [], working: Bool, steer: Bool = false) {
         var sent = sent
         sent.text = Self.composed(sent)
+        if outbox.isTwin(sent) { sent.twin = true }
         let choice = sent.files.isEmpty && choosing(sent.text)
         if choice { outbox.unsent.remove([sent.id]) } else { outbox.unsent.put(sent, owner: outbox) }
         // The server decides; this only picks where it shows until the server says.
@@ -1368,7 +1436,7 @@ final class ComposerModel {
             var message = sent
             // One that may have been sent: there by now, it isn't sent again. The host answers for the last ids it was
             // given only, and an older one doesn't at all.
-            if message.asked, let state = await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid, tries: 1) {
+            if message.asked, let state = await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid, tries: 1) {
                 outbox.unsent.remove([message.id])
                 outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
                 return
@@ -1419,7 +1487,7 @@ final class ComposerModel {
                 // when you sent it again. As the host has it: a row in its queue, or your turn in the
                 // conversation (shown as sent while also queued, it was there twice).
                 message.asked = message.asked && Self.mayHaveArrived(error, before: sent.asked)
-                if message.asked, let state = await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid) {
+                if message.asked, let state = await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid) {
                     outbox.unsent.remove([message.id])
                     outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
                     return
@@ -1460,7 +1528,7 @@ final class ComposerModel {
         outbox.unsent.put(message, owner: outbox)
         let id = outbox.add(key: key, text: message.text, state: .sending, message: message.id, at: message.at)
         chain = Task { [weak self, api, uid, outbox] in
-            let state = await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid)
+            let state = await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid)
             outbox.remove([id])
             if state == nil {
                 Self.failed(message, APIError.transport("The app was closed before it was answered"), box: self, outbox: outbox)
@@ -1473,10 +1541,12 @@ final class ComposerModel {
     /// Where the host has `text`, sent at `since`: `.queued` in its queue, `.sent` a turn of yours
     /// in its transcript; nil when it has neither. Asked a few times, as a turn takes a moment
     /// to be written.
-    static func landed(_ text: String, id: String, since: Double, api: APIClient, uid: String, tries: Int = 3, apart: Duration = .seconds(2)) async -> Outbox.Item.State? {
+    /// `twin`: the same words went just before it, and can't be told from these: only its id says it's there.
+    static func landed(_ text: String, id: String, twin: Bool? = nil, since: Double, api: APIClient, uid: String, tries: Int = 3, apart: Duration = .seconds(2)) async -> Outbox.Item.State? {
         for attempt in 0..<tries {
             if attempt > 0 { try? await Task.sleep(for: apart) }
-            if let queued = try? await api.queue(uid), queued.contains(where: { $0.id == id || ($0.at >= since - 10 && Outbox.sameText($0.text, text)) }) { return .queued }
+            if let queued = try? await api.queue(uid), queued.contains(where: { $0.id == id || (twin != true && $0.at >= since - 10 && Outbox.sameText($0.text, text)) }) { return .queued }
+            if twin == true { continue }
             // Back to when it was sent, however much has been said since (within reason).
             var before: Int?
             for page in 0..<10 {

@@ -91,6 +91,15 @@ final class UnsentStore {
     }
 
     func put(_ words: UnsentWords, owner: AnyObject? = nil) { change([words.id: words], owner: owner) }
+    /// What's over a session's box goes with the session to its new id. A message on its way is the outbox's still.
+    func move(origin: String, from: String, to: String) {
+        change(Dictionary(uniqueKeysWithValues: shown.filter { $0.origin == origin && Self.same($0.key, from) }.map { words in
+            var words = words
+            words.key = to
+            return (words.id, words)
+        }), owner: nil)
+    }
+
     /// Deleted at a press that can be taken back (`put` again): the copies of its files stay a minute for that.
     func discard(_ words: UnsentWords) {
         let files = Set(words.files.compactMap(\.copy))

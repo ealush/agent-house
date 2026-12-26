@@ -2421,8 +2421,9 @@ final class SceneModel {
 
     func runPlan(_ plan: LaunchState.Plan, on s: SessionModel) async {
         if let replacement = await s.apply(plan) {
-            let host = SessionKey(s.key)?.host
-            open(host.map { "\($0)/\(replacement)" } ?? replacement)
+            let host = SessionKey(s.key)?.host, key = host.map { "\($0)/\(replacement)" } ?? replacement
+            s.composer.goOn(as: key)
+            open(key)
         }
     }
 
