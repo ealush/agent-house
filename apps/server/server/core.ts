@@ -413,6 +413,8 @@ export class Core {
   private relaunching = new Set<string>();
   /** The id each will go on under, from before that can be seen until what's kept of it has followed. */
   private following = new Map<string, string>();
+  /** What a relaunched session goes on as, where its old record goes (another machine's): a save on its way still names the old one. */
+  private wentOnAs = new Map<string, string>();
   private connected = false;
 
   /**
@@ -449,6 +451,8 @@ export class Core {
    * machine: one written under the new id as soon as it's seen would take the place of yours, or be left behind.
    */
   draftId(id: string): string {
+    const rec = this.registry.get(id);
+    if (!rec || !this.registry.isLocal(rec)) id = this.wentOnAs.get(id) ?? id;
     for (const [old, next] of this.following) if (id === old || id === next) return old;
     const replaces = (uid: string) => this.registry.get(uid)?.meta['ah.replaces'];
     const old = replaces(id);
@@ -1615,6 +1619,9 @@ export class Core {
     // Its draft moves in this step, and its ids are read as they are from here.
     const followed = Promise.resolve(this.onRekey?.(oldUid, newUid));
     this.following.delete(oldUid);
+    for (const [from, to] of this.wentOnAs) if (to === oldUid) this.wentOnAs.set(from, newUid);
+    this.wentOnAs.set(oldUid, newUid);
+    if (this.wentOnAs.size > 500) this.wentOnAs.delete(this.wentOnAs.keys().next().value!);
     await followed.catch(() => {});
   }
 
