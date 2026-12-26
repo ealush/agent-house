@@ -193,9 +193,10 @@ test("a subagent's request is approved when its own hook told it and all of it i
 });
 
 test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 60_000 }, async () => {
+  const works = '● Reading the notes.\n\n✻ Working…';
   const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
   const secret = `deploy --key=orbit-secret-${'9'.repeat(8)} ${'--part=x '.repeat(40)}--tail=last-words`;
-  const s = await asking('claude', [claude(secret.match(/.{1,90}(?:\s|$)/g)!.map((l) => l.trimEnd())), box], secret);
+  const s = await asking('claude', [claude(secret.match(/.{1,90}(?:\s|$)/g)!.map((l) => l.trimEnd())), works, box], secret);
   await s.waiting();
   const told = () => ah.tmux('show-options', '-w', '-v', '-q', '-t', s.id, '@ah-told').trim();
   assert.match(told(), /^tells main:\d+:[0-9a-f]{64}:\d+$/, 'a digest, not the command');
@@ -208,8 +209,11 @@ test('what a hook told of a request is in no answer, no file of ah and no log, a
   const files = (at: string): string[] => readdirSync(at, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(join(at, f.name)) : f.isFile() ? [join(at, f.name)] : []));
   for (const f of files(ah.dir)) assert.ok(!readFileSync(f).includes(digest), f);
   assert.ok(!ah.log().includes(digest));
+  // A no in its terminal: no hook says so, and it works on.
   s.next();
-  s.hook({ hook_event_name: 'Stop' });
+  await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once nothing is asked');
+  s.asks('pnpm lint', 't3');
+  s.next();
   await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once its input box is back');
   await s.end();
 });

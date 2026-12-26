@@ -129,7 +129,7 @@ async function tellRequest(p) {
 
 /** Once a call has ended, or the main agent's turn, what was told of it is over; once another agent starts here, all of it. The dots stand for colons, which end a pattern of tmux's. */
 function untell(p) {
-  const over = /^PostToolUse/.test(p.hook_event_name) ? callOf(p).join('.') : !p.agent_id && /^(?:Stop|UserPromptSubmit)$/.test(p.hook_event_name) ? 'main.[^ ]*' : null;
+  const over = /^PostToolUse/.test(p.hook_event_name) ? (p.tool_input ? callOf(p).join('.') : `${p.agent_id ? 'sub' : 'main'}.[^ ]*`) : !p.agent_id && /^(?:Stop|UserPromptSubmit)$/.test(p.hook_event_name) ? 'main.[^ ]*' : null;
   if (over) return retell(`#{s/${over}${over.endsWith('*') ? '' : '.[0-9]+'} ?//:@ah-told}`);
   return !p.agent_id && ((p.hook_event_name === 'SessionEnd' && p.reason !== 'clear') || (p.hook_event_name === 'SessionStart' && !['compact', 'clear'].includes(p.source))) ? ['set-option', '-w', '-q', '-u', '-t', pane, '@ah-told'] : null;
 }

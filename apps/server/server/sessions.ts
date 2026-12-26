@@ -1061,8 +1061,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         }
       }
       if (ask && !gate && ask.kind !== 'choice' && ask.kind !== 'question') ask = tellOf(ask, tail, w.width, hookAsk, w.told);
-      // Its input box is back, so that request is over. Not one told this very moment: it may not be drawn yet.
-      else if (/:/.test(w.told) && status !== 'waiting' && inputBoxUp(tail) && Date.now() / 1000 - Number(/:(\d+)(?: |$)/.exec(w.told)?.[1]) > 3) forgetTold(w.windowId, w.told).catch(() => {});
+      // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment: it may not be drawn yet.
+      if (/:/.test(w.told) && tail.length && (!parsePicker(tail) || (status !== 'waiting' && inputBoxUp(tail))) && Date.now() / 1000 - Number(/:(\d+)(?: |$)/.exec(w.told)?.[1]) > 3) forgetTold(w.windowId, w.told).catch(() => {});
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a
       // default mode from the agent's own settings, changes it without ah.
