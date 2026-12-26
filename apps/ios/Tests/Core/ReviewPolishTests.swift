@@ -492,3 +492,31 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     #expect(ready?.ready == [7])
     #expect(host.readyAllCalls == 1)
 }
+
+// MARK: The stack's list beside the layer, or over it
+
+@Test func onAnIPadTheListStandsBesideTheCodeOnlyWhereBothHaveRoom() {
+    // An 11-inch iPad upright: its sidebar open leaves the page 514 points, closed all 834.
+    #expect(!ReviewStack.listStandsBeside(width: 514))
+    #expect(ReviewStack.listStandsBeside(width: 834))
+    // Sideways, the sidebar open.
+    #expect(ReviewStack.listStandsBeside(width: 890))
+    // Wherever it stands, the code keeps more than half of the page.
+    for width in stride(from: 300.0, through: 1400, by: 1) where ReviewStack.listStandsBeside(width: width) {
+        #expect(width - 320 > width / 2)
+    }
+}
+
+@Test func theStacksProgressIsSaidInWords() {
+    func said(_ statuses: LayerStatus...) -> String {
+        let layers = statuses.enumerated().map { i, status in
+            Layer(pr: i + 1, role: "", position: i, title: "PR", url: "", author: "a", state: "open", draft: false, headRef: "b", baseRef: "main", headSha: "h", mergeable: "MERGEABLE", checks: Checks(pass: 1, fail: 0, pending: 0, failing: []), needs: "", status: status, approved: status == .approved, samePatch: true, rebased: false, current: nil, reviewed: nil, open: 0, followups: 0, blocking: 0, dispatch: nil, gates: [], ownerUid: nil, ghStack: nil, ghPos: nil)
+        }
+        return ReviewStack(id: "s", title: "S", repo: "o/r", repoRoot: "/r", trunk: "main", mergeMethod: "merge", methods: ["merge"], source: "tree", ghStack: nil, origin: nil, link: nil, planPath: nil, state: "open", syncedAt: 0, syncError: nil, syncing: false, owner: nil, layers: layers, next: nil, decisions: []).progress
+    }
+    #expect(said(.unreviewed, .approved, .rereview) == "1 of 3 reviewed")
+    #expect(said(.approved, .merged) == "All 2 reviewed")
+    // Closed and skipped layers aren't yours to read.
+    #expect(said(.approved, .closed, .skipped, .unreviewed) == "1 of 2 reviewed")
+    #expect(said(.closed) == "No open layers")
+}

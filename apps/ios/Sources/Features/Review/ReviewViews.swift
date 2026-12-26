@@ -509,6 +509,8 @@ struct StackCockpitView: View {
     private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
     private var hostReadiesAll: Bool { scene.hub?.state(host: nil)?.supports("reviewReady") == true }
     @State private var showingReviewer = false
+    /// The list, over a page with no room for it.
+    @State private var showingStack = false
     @State private var reviewerDispatch: StackDispatchRequest?
     @State private var decision = ""
     /// The layers' list has the keyboard, for j/k (and the arrows) to walk them.
@@ -523,15 +525,7 @@ struct StackCockpitView: View {
                 macPage(stack)
                 #else
                 if besideCode {
-                    HStack(spacing: 0) {
-                        spine(stack).frame(width: 320)
-                        Divider()
-                        if model.layer != nil {
-                            LayerView(scene: scene, model: model)
-                        } else {
-                            EmptyState(symbol: "square.stack.3d.up", title: "Pick a Layer", message: "Its evidence and decision show here.")
-                        }
-                    }
+                    padPage(stack)
                 } else {
                     spine(stack)
                 }
@@ -559,7 +553,9 @@ struct StackCockpitView: View {
         // On a phone the page opens on the stack's card, its title in full: the bar names
         // the place (a truncated second copy of the title read as a mistake).
         .navigationTitle(scene.narrow ? "Stack" : (model.stack?.title ?? "Stack"))
-        .navigationBarTitleDisplayMode(scene.narrow ? .inline : .automatic)
+        // Beside the code too, where the bar says the layer's number: a large one took the presses under it until
+        // the page was scrolled, and the stack's menu stands there.
+        .navigationBarTitleDisplayMode(scene.narrow || besideCode ? .inline : .automatic)
         #if targetEnvironment(macCatalyst)
         // The window's bar has the title and these actions, and asks for them here.
         .toolbar(.hidden, for: .navigationBar)
@@ -628,6 +624,66 @@ struct StackCockpitView: View {
             DispatchSheet(scene: scene, model: model, layer: req.layer, initialExtra: req.initialExtra)
         }
     }
+
+    #if !targetEnvironment(macCatalyst)
+    /// The list beside the layer it picked, where both have room: by the room the page has, as "regular" is also
+    /// said of an upright iPad with its sidebar open, and the code was left some 200 points there. Without it, a
+    /// menu over the layer. The layer's page is the same view either way, so it keeps its place and what's open.
+    private func padPage(_ stack: ReviewStack) -> some View {
+        GeometryReader { room in
+            let folded = !ReviewStack.listStandsBeside(width: Double(room.size.width))
+            HStack(spacing: 0) {
+                if !folded {
+                    spine(stack).frame(width: 320)
+                    Divider()
+                }
+                VStack(spacing: 0) {
+                    if folded { layersMenu(stack) }
+                    if model.layer != nil {
+                        LayerView(scene: scene, model: model)
+                    } else {
+                        EmptyState(symbol: "square.stack.3d.up", title: "Pick a Layer", message: "Its evidence and decision show here.")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.stackListFolded, folded)
+            }
+            .onChange(of: folded) { if !folded { showingStack = false } }
+        }
+        .onChange(of: model.selectedPR) { showingStack = false }
+        .sheet(isPresented: $showingStack) {
+            NavigationStack {
+                spine(stack).navigationTitle("Stack").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { showingStack = false } } }
+            }
+        }
+    }
+
+    private func layersMenu(_ stack: ReviewStack) -> some View {
+        Menu {
+            ForEach(Array(stack.layers.reversed())) { layer in
+                Toggle(isOn: Binding(get: { layer.pr == model.selectedPR }, set: { _ in Task { await model.select(layer.pr) } })) {
+                    Text(layer.title)
+                    Text("#\(String(layer.pr)) · \(layer.status.word)")
+                }
+            }
+            Divider()
+            Button("Stack Details", systemImage: "list.bullet.below.rectangle") { showingStack = true }
+        } label: {
+            HStack(spacing: 6) {
+                Text("Stack · \(stack.progress)").monospacedDigit()
+                Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold))
+            }
+            .font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.muted)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Layers, \(stack.progress)")
+        .accessibilityIdentifier("review-layers")
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    #endif
 
     #if targetEnvironment(macCatalyst)
     /// The rail beside what it picked; with no room for it, its menu starts the page's own row.
@@ -1134,6 +1190,7 @@ struct LayerView: View {
     private static func startSection(_ layer: Layer) -> ContextSection { .changes }
     @Environment(\.macRailFolded) var railFolded
     #else
+    @Environment(\.stackListFolded) private var listFolded
     private enum ContextSection: String, CaseIterable { case overview = "Overview", changes = "Changes", conversation = "Conversation", history = "History" }
     @State private var contextSection: ContextSection = .overview
     /// A first read starts on why; a layer that came back starts on what changed.
@@ -1185,7 +1242,7 @@ struct LayerView: View {
                         #else
                         header(layer).padding(.bottom, 10)
                         // Beside the stack's rail its place is there already.
-                        if stack.layers.count > 1, scene.narrow || overSession {
+                        if stack.layers.count > 1, scene.narrow || overSession || listFolded {
                             ReviewOrientationStrip(stack: stack, layer: layer, openLayer: { go(to: $0) }).padding(.bottom, 6)
                         }
                         verdictStrip(layer, confidence, stack, proxy).padding(.bottom, 16)
@@ -4712,4 +4769,9 @@ private struct StarterEdge: ViewModifier {
 enum ReviewHeading {
     static var font: Font { MacCheck.on ? .ah(.caption).weight(.semibold) : .ah(.headline) }
     static func color(_ theme: Theme) -> Color { MacCheck.on ? theme.text2 : theme.text }
+}
+
+extension EnvironmentValues {
+    /// An iPad's page has no room for the stack's list beside the layer: the layer's page says where it is in it.
+    @Entry var stackListFolded = false
 }
