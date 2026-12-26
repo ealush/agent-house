@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "62568737-84ea-4e46-9e67-61ac780a8ede",
+      "id": "4f672f5d-82e7-4677-9c19-dae00049776e",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1798321480,
+      "createdAt": 1798322019,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "aed04227-4dd5-485c-b6a3-1a255ce1d7ab",
+      "id": "d5522a8c-bd08-4637-9a86-7870269b68db",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -85,8 +85,8 @@
           "feed": "codex"
         }
       ],
-      "createdAt": 1798321481,
-      "version": "9900d1c30",
+      "createdAt": 1798322020,
+      "version": "4175f17fe",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -119,12 +119,14 @@
         "voice": 3,
         "notes": 2,
         "draftParts": 1,
+        "draftOver": 1,
+        "lastAsk": 1,
         "draftPreview": 1,
         "folderFiles": 1,
         "answerOnce": 1,
         "queueHeld": 1,
         "cwdGone": 1,
-        "sendId": 1,
+        "sendId": 2,
         "subagents": 1,
         "spaces": 4,
         "checkouts": 1,
