@@ -100,6 +100,7 @@ export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => bool
 /**
  * lazyRetry for a page, which `fetch` can bring ahead of its first visit. Once it's here it's drawn
  * at once: React.lazy would still show its placeholder first, and React holds one for 300 ms.
+ * `wait` is for who'd rather leave what's on screen till it's `here` than show a placeholder.
  */
 export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
   let here: T | null = null;
@@ -115,5 +116,6 @@ export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ def
     ahead++;
     void get().catch(() => {}).finally(() => ahead--);
   };
-  return Object.assign(Page, { fetch });
+  const wait = () => loadRetry(get, (m) => !!m?.default).then(() => {});
+  return Object.assign(Page, { fetch, wait, here: () => !!here });
 }

@@ -50,7 +50,9 @@ import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
-import { Workspace, focusPaneNow } from './Workspace.tsx';
+import { focusPaneNow, keepWriting } from './paneFocus.ts';
+import { useLaterPanes } from './laterPanes.ts';
+import { PaneFrames } from './paneFrames.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
 import { onItsWayOut } from './letGo.ts';
@@ -61,7 +63,7 @@ import { API_VERSION, askMovedOn } from './api.ts';
 import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
-import { showError } from './ask.tsx';
+import { showError, showMissing } from './ask.tsx';
 import { nameOf, refused } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
@@ -96,6 +98,7 @@ import { Pressable } from './Pressable.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
+const Workspace = lazyPage(() => import('./Workspace.tsx').then((m) => ({ default: m.Workspace })));
 const Settings = lazyPage(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
 // New session and the switcher (⌘K): fetched once the page is idle, not in its first load, and drawn as
 // soon as they're asked for, so the words typed right after their keys land in them.
@@ -117,6 +120,8 @@ const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ d
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
 whenIdle(Switcher.fetch);
 whenIdle(NewDialog.fetch);
+// Split panes: once idle too, so the first split draws at once.
+whenIdle(Workspace.fetch);
 // The pages too, so the first visit to one isn't a blank page; not where data is being saved.
 if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData)
   whenIdle(() => {
@@ -333,6 +338,8 @@ export function App({ onLock }: { onLock: () => void }) {
     try {
       const parsed = parseLayout(JSON.parse(readLayout() ?? 'null'));
       const split = normalizeSplit(parsed);
+      // Panes are up as the page opens: their code is asked for now, not once the page is idle.
+      if (split) Workspace.fetch();
       if (parsed && !split) resumeSolo.current = paneLeaves(parsed)[0]?.sessionKey ?? null;
       return split;
     } catch {
@@ -340,6 +347,21 @@ export function App({ onLock }: { onLock: () => void }) {
     }
   });
   const [focusPath, setFocusPath] = useState<Path | null>(null);
+  // Only a page that opens with a split can have one before the panes' code is here: their frames show meanwhile. Any
+  // other split is asked for through `later` (laterPanes.ts). Missing for good, the split gives way to one of its sessions.
+  const [, panesCame] = useState(false);
+  const withoutPanes = useRef(() => {});
+  withoutPanes.current = () => {
+    if (!layout) return;
+    const keys = paneLeaves(layout).map((p) => p.sessionKey);
+    setLayoutState(null);
+    setFocusPath(null);
+    go({ selected: keys.find((key) => state?.windows.some((w) => w.key === key)) ?? null }, { history: 'replace', still: true });
+    showMissing('Couldn’t open the split');
+  };
+  useEffect(() => {
+    if (layout && !Workspace.here()) Workspace.wait().then(() => panesCame(true), () => withoutPanes.current());
+  }, []);
   // The single session a split was just made from, so its pane grows out of the full view.
   const splitOrigin = useRef<string | null>(null);
   /** The session open last, which a note opened as a pane goes beside. */
@@ -712,6 +734,9 @@ export function App({ onLock }: { onLock: () => void }) {
     setSpacesState(next);
     saveSpaces(next);
   };
+  const later = useLaterPanes(Workspace, !!layout, `${page} ${selected} ${spaces.current}`);
+  /** As they are when a message's Open is pressed, not when it came up. */
+  const lateRef = useRef({ switchWorkspace: (_: number) => {}, openNoteAsPane });
   const nowSlot = (): Slot => ({ layout, selected: layout ? null : selected });
   const showSlot = (slot: Slot, how: { still?: boolean } = {}) => {
     setZoom(false);
@@ -719,16 +744,21 @@ export function App({ onLock }: { onLock: () => void }) {
     if (!slot.layout) go({ page: 'inbox', selected: slot.selected }, how);
   };
   const switchWorkspace = (n: number) => {
-    if (n === spaces.current) return;
+    if (n === spaces.current) return later.drop();
     const r = switchTo(spaces, n, nowSlot());
-    transition(() => {
-      setSpaces(r.spaces);
-      showSlot(r.show, { still: true });
-    }, n > spaces.current ? 'next' : 'prev');
-    // The sidebar's workspace row and the slide already say where you are; only a
-    // collapsed sidebar leaves the number unsaid.
-    if (!sideOpen || narrow) flash(`Workspace ${n}`);
+    const show = () => {
+      transition(() => {
+        setSpaces(r.spaces);
+        showSlot(r.show, { still: true });
+      }, n > spaces.current ? 'next' : 'prev');
+      // The sidebar's workspace row and the slide already say where you are; only a
+      // collapsed sidebar leaves the number unsaid.
+      if (!sideOpen || narrow) flash(`Workspace ${n}`);
+    };
+    if (!r.show.layout) return show();
+    later.ask({ what: `workspace ${n}`, says: `Opening workspace ${n}…`, ready: { says: `Workspace ${n} is ready`, go: () => lateRef.current.switchWorkspace(n) }, run: show });
   };
+  lateRef.current = { switchWorkspace, openNoteAsPane };
   const sendToWorkspace = (n: number) => {
     const key = layout ? focusKey : selected;
     if (!key || n === spaces.current) return;
@@ -846,8 +876,7 @@ export function App({ onLock }: { onLock: () => void }) {
       setLayout(splitLeaf(layout, at, dir === 'right' ? 'horizontal' : 'vertical', key));
       setFocusPath([...at, 'second']);
     } else if (selected && selected !== key) {
-      splitFrom(selected, dir, key);
-      setFocusPath(['second']);
+      splitFrom(selected, dir, key, false, true);
     } else open(key);
   }
 
@@ -1001,7 +1030,9 @@ export function App({ onLock }: { onLock: () => void }) {
    * first one in the sidebar; with no session at all, beside a pane that asks what goes there.
    */
   function openNoteAsPane(id: string) {
-    const note = `note:${id}`;
+    later.ask({ what: `note ${id}`, says: 'Opening the split…', ready: { says: 'The note’s split is ready', go: () => lateRef.current.openNoteAsPane(id) }, run: () => noteBeside(`note:${id}`) });
+  }
+  function noteBeside(note: string) {
     const live = (k: string | null) => !!k && !!state?.windows.some((w) => w.key === k);
     const base = live(lastSession.current) ? lastSession.current : (sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort, sessionOrder)[0]?.key ?? null);
     if (!base) {
@@ -1010,16 +1041,25 @@ export function App({ onLock }: { onLock: () => void }) {
       return go({ page: 'inbox', selected: null });
     }
     go({ page: 'inbox', selected: base });
-    splitFrom(base, 'right', note);
-    setFocusPath(['second']);
+    splitFrom(base, 'right', note, false, true);
   }
 
-  /** Enter split view from the single session. Without a session to show, the new half asks what goes there. `before`: on its left, or above. */
-  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string, before = false) {
-    const other = otherKey ?? pickKey();
-    setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', other, before ? 'before' : 'after'));
-    splitOrigin.current = key;
-    setFocusPath(otherKey ? [before ? 'second' : 'first'] : [before ? 'first' : 'second']);
+  /**
+   * Enter split view from the single session. Without a session to show, the new half asks what goes there. `before`: on
+   * its left, or above. The keyboard goes to the half that asks, or to the other one with `toOther`; where you've gone on
+   * writing since you asked, it stays.
+   */
+  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string, before = false, toOther = !otherKey) {
+    const split = (writing: boolean) => {
+      setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', otherKey ?? pickKey(), before ? 'before' : 'after'));
+      splitOrigin.current = key;
+      setFocusPath([before === (toOther && !writing) ? 'first' : 'second']);
+    };
+    later.ask({
+      what: `split ${key} ${dir} ${otherKey} ${before}`,
+      says: 'Opening the split…',
+      run: (writing) => (writing ? keepWriting(() => flushSync(() => split(true))) : split(false)),
+    });
   }
 
   /** The session nearest a chooser pane (its split sibling first): where a new shell or session starts. */
@@ -1745,7 +1785,9 @@ export function App({ onLock }: { onLock: () => void }) {
             </button>
           </div>
         )}
-        {layout && state ? (
+        {layout && state && !Workspace.here() ? (
+          <PaneFrames layout={layout} fold={fold} narrow={narrow} onExit={exitSplit} />
+        ) : layout && state ? (
           <Workspace
             layout={layout}
             fold={fold}
