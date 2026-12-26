@@ -134,7 +134,7 @@ actor WordsHost {
             return Data(#"{"ok":true,"removed":\#(removed)}"#.utf8)
         }
         if path.hasSuffix("/queue") {
-            return try JSONSerialization.data(withJSONObject: waiting.filter { $0.session == session }.map { ["id": $0.id ?? "x", "text": $0.text, "enter": true, "at": (waitingSince[$0.id ?? "x"] ?? .now).timeIntervalSince1970, "unsent": stuck.contains($0.id ?? "")] as [String: Any] })
+            return try JSONSerialization.data(withJSONObject: waiting.filter { $0.session == session && (request.url!.query == "unsent=1" || !stuck.contains($0.id ?? "")) }.map { ["id": $0.id ?? "x", "text": $0.text, "enter": true, "at": (waitingSince[$0.id ?? "x"] ?? .now).timeIntervalSince1970, "unsent": stuck.contains($0.id ?? "")] as [String: Any] })
         }
         if path.hasSuffix("/feed") {
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -626,6 +626,27 @@ func whoseWordsTheyAreDoesntGoByTheClock(hostAhead: Double, arrives: Bool) async
     box.submit(working: false)
     await box.settle()
     #expect(box.failures.map(\.after) == [3])
+}
+
+// Seen in the app (2026-12-26): the host had it in its own list of what the agent never took, to send again or let go, and it
+// stood over the box as well, once more to send again.
+@MainActor
+@Test(arguments: [false, true])
+func whatTheHostListsAsNeverTakenIsTheHosts(appEnds: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.queue(true)
+    box.text = "Half a thought sent offline"
+    box.submit(working: false)
+    await box.settle()
+    await host.getStuck()
+    if appEnds { try device.launch() } else { await eventually("it's looked for") { device.app.outbox.unsent.isEmpty } }
+    let again = appEnds ? device.box("u1", on: host) : box
+    await again.open()
+    await again.settle()
+    #expect(again.failures.isEmpty && again.isEmpty)
+    #expect(device.app.outbox.unsent.isEmpty)
+    #expect(await host.sends == 1)
 }
 
 // The ✕ over the box, and its Undo: what was attached and isn't up yet comes back with it.
