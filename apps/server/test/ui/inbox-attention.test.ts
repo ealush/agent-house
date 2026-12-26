@@ -92,7 +92,12 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
 /** The page's own clock stands still from here, but for the time let pass: a pause of 600 ms can't run out between two looks from out here. */
 async function still(page: Page) {
   await page.clock.install();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 50);
+  const now = () => page.evaluate(() => Date.now());
+  await page.clock.pauseAt(await now() + 50).catch(async (e: Error) => {
+    // On a busy machine those 50 ms are over before it's asked. The clock stands still by then all the same: the time it shows can't be over.
+    if (!e.message.includes('Cannot fast-forward to the past')) throw e;
+    await page.clock.pauseAt(await now());
+  });
   return (ms: number) => page.clock.runFor(ms);
 }
 
