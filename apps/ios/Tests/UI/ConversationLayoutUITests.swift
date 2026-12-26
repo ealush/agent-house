@@ -1895,8 +1895,10 @@ struct DemoHost {
     }
 
     /// A job's question put to you now; its run.
-    func question(_ title: String, body: String = "", options: [String]) async throws -> String {
-        let action: [String: Any] = ["kind": "decide", "title": title, "body": body, "options": options, "freeText": true]
+    func question(_ title: String, body: String? = nil, options: [String]) async throws -> String {
+        var action: [String: Any] = ["kind": "decide", "title": title, "options": options, "freeText": true]
+        // The host refuses an empty one.
+        if let body { action["body"] = body }
         let job = try await call("POST", "/api/jobs", ["name": "UI tests", "trigger": ["kind": "manual"], "action": action]) as? [String: Any]
         guard let id = job?["id"] as? String, let run = try await call("POST", "/api/jobs/\(id)/run", [:]) as? [String: Any], let asked = run["id"] as? String else {
             throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the question \(title) wasn't put"])

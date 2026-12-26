@@ -308,7 +308,7 @@ final class AnswerUITests: XCTestCase {
 
     private static let question = "Which database should the job queue use?"
 
-    private func askFromAJob(_ question: String = question, body: String = "") async throws {
+    private func askFromAJob(_ question: String = question, body: String? = nil) async throws {
         try launch(touch: true)
         asked = try await host.question(question, body: body, options: ["Postgres", "SQLite"])
         // Under another request it's a row, and a tap opens its card.
