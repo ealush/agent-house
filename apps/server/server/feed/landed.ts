@@ -35,6 +35,11 @@ export type Sought = {
   times?: number;
   /** Turns (`Landing.turn`) that were another message of ah's: they say nothing of this one. */
   taken?: number[];
+  /**
+   * Another message of ah's that may have gone in as one with it, run together: a prompt a stop hands
+   * back is put in front of what's typed by then. The two in one turn are both; that one alone isn't this.
+   */
+  beside?: string;
 };
 
 /**
@@ -79,6 +84,17 @@ export async function conversationAnswered(file: string, sought: Sought[]): Prom
   return turns.some((t) => t.key > turn! && (t.entry.role === 'assistant' || t.entry.role === 'tool'));
 }
 
+/**
+ * Whether a stop just now may still hand the first of `sought` back, its turn ended before a word of
+ * answer: nothing of the agent's stands after it, nor that the turn was interrupted (Claude Code writes
+ * that of a prompt it keeps, and nothing of one it hands back). Not where it can't be told.
+ */
+export async function mayComeBack(file: string, sought: Sought[]): Promise<boolean> {
+  const { turns, found } = await look(file, sought);
+  const { landed, turn = -1 } = found[0];
+  return landed !== 'unsure' && !turns.some(({ key, entry }) => key > turn && (entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted')));
+}
+
 /** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). */
 type Turn = { key: number; entry: Entry };
 
@@ -86,16 +102,21 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const { turns, since, queued } = await turnsAfter(file, sought.map((s) => s.mark));
   const found: Array<Landing | null> = sought.map(() => null);
   const messages = sought.map((s) => reading(s.text));
+  const besides = sought.map((s) => (s.beside ? reading(s.beside) : null));
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
   for (const turn of turns) {
     if (turn.entry.role !== 'user') continue;
     const said = turnReading(turn.entry);
     const open = sought.flatMap((s, i) => (!found[i] && since[i].came(turn) && !s.taken?.includes(turn.key) ? [i] : []));
-    const one = open.find((i) => messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]]));
+    const both = (i: number) => {
+      const [m, b] = [messages[i], besides[i]];
+      return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
+    };
+    const one = open.find((i) => (messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i));
     const are = one !== undefined ? [one] : joined(said, open, messages, sought);
     for (const i of are) found[i] = { landed: 'yes', turn: turn.key };
-    if (!are.length) others.push({ turn, open });
+    if (!are.length) others.push({ turn, open: open.filter((i) => !said.words || besides[i]?.words !== said.words) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
