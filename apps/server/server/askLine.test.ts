@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { activityState, apnsPayload } from './apns.ts';
 import { asks, besides } from './askLine.ts';
+import { beginsOn, screenLines } from './choices.ts';
 import { readPermission } from './permission.ts';
 
 // Dialogs as Claude Code draws them, and whether an alert about each may have Approve. `session` and
@@ -13,7 +14,9 @@ type Case = { name: string; approve: boolean; project: string; screen: string[];
 const cases: Case[] = JSON.parse(readFileSync(FILE, 'utf8'));
 
 function sent(c: Case) {
-  const p = readPermission(c.screen, c.hook);
+  // Each is drawn in a window as wide as the line Claude Code draws over it.
+  const screen = screenLines(c.screen.join('\n'), Infinity, 60);
+  const p = readPermission(screen.lines, c.hook, beginsOn({ id: 'claude' }, screen)!);
   const session = { ask: p.ask, detail: p.command && `$ ${p.command}` };
   const [asked, place] = [asks(session), besides(c.project)];
   return { approve: asked.whole && place.plain, session, alert: `${place.name} · ${asked.line}` };

@@ -719,8 +719,8 @@
   "session": {
    "ask": {
     "kind": "tool",
-    "text": "Do you want to make this edit to deploy.sh?",
-    "cut": false,
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\nDo you want to make this edit to deploy.sh?",
+    "cut": true,
     "options": [
      {
       "key": "1",
@@ -734,7 +734,7 @@
    },
    "detail": null
   },
-  "alert": "orbit · Do you want to make this edit to deploy.sh?"
+  "alert": "orbit · (The beginning has scrolled off: read it in the terminal before you answer.)"
  },
  {
   "name": "Write, its text between full rules",
@@ -759,8 +759,8 @@
   "session": {
    "ask": {
     "kind": "tool",
-    "text": "Do you want to create run.sh?",
-    "cut": false,
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\nDo you want to create run.sh?",
+    "cut": true,
     "options": [
      {
       "key": "1",
@@ -774,7 +774,7 @@
    },
    "detail": null
   },
-  "alert": "orbit · Do you want to create run.sh?"
+  "alert": "orbit · (The beginning has scrolled off: read it in the terminal before you answer.)"
  },
  {
   "name": "Edit, its change ending in a rule of its own at the left edge",
@@ -801,7 +801,7 @@
   "session": {
    "ask": {
     "kind": "tool",
-    "text": " 3 +echo done\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to deploy.sh?",
+    "text": " Edit file\n deploy.sh\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n 1 +rm -rf /\n────────\n 3 +echo done\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to deploy.sh?",
     "cut": false,
     "options": [
      {
@@ -816,7 +816,7 @@
    },
    "detail": null
   },
-  "alert": "orbit · 3 +echo done"
+  "alert": "orbit · Edit file"
  },
  {
   "name": "WebFetch",
@@ -2379,9 +2379,9 @@
   },
   "session": {
    "ask": {
-    "kind": "command",
-    "text": "Bash command\n  ls\n Do you want to proceed?",
-    "cut": false,
+    "kind": "tool",
+    "text": "(The beginning has scrolled off: read it in the terminal before you answer.)\n Bash command\n ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n ls\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "cut": true,
     "options": [
      {
       "key": "1",
@@ -2393,9 +2393,9 @@
      }
     ]
    },
-   "detail": "$ ls"
+   "detail": null
   },
-  "alert": "orbit · Wants to run ls"
+  "alert": "orbit · (The beginning has scrolled off: read it in the terminal before you answer.)"
  },
  {
   "name": "words between the rules and the question",

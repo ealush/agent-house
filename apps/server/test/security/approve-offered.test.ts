@@ -24,7 +24,8 @@ after(() => cleanup(ah));
 async function answered(c: Case, hooked: boolean): Promise<string> {
   const cwd = join(dir, 'files', `orbit${++n}`);
   mkdirSync(cwd, { recursive: true });
-  writeFileSync(join(cwd, 'one.txt'), c.screen.join('\n'));
+  // The line over a dialog is as wide as its window, whatever width the table draws it at.
+  writeFileSync(join(cwd, 'one.txt'), c.screen.map((l) => (/^─{60}$/.test(l) ? '─'.repeat(220) : l)).join('\n'));
   const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd } })).json();
   try {
     ah.tmux('resize-window', '-t', id, '-x', '220', '-y', '60');
