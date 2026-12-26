@@ -170,12 +170,14 @@ final class HubStore {
     @ObservationIgnored private var lastCached = Date.distantPast
     static let cacheInterval: TimeInterval = 10
 
-    @ObservationIgnored private var hubStream: StateStream?
+    @ObservationIgnored private let source: @MainActor (APIClient) -> any StateSource
+    @ObservationIgnored private var hubStream: (any StateSource)?
     @ObservationIgnored private var hubTask: Task<Void, Never>?
-    @ObservationIgnored private var peerStreams: [String: (stream: StateStream, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var peerStreams: [String: (stream: any StateSource, task: Task<Void, Never>)] = [:]
 
-    init(api: APIClient) {
+    init(api: APIClient, source: @escaping @MainActor (APIClient) -> any StateSource = { StateStream(api: $0) }) {
         self.api = api
+        self.source = source
         hostUpdate = HostUpdater(api: api)
     }
 
@@ -190,16 +192,30 @@ final class HubStore {
 
     func start() {
         guard hubStream == nil else { return }
-        let stream = StateStream(api: api)
+        let stream = source(api)
         hubStream = stream
         hubTask = Task { [weak self] in
-            let updates = await stream.updates()
-            await stream.start()
-            for await update in updates {
-                guard let self else { return }
+            await Self.follow(stream) { update in
+                guard let self else { return false }
                 self.apply(hub: update)
+                return true
             }
         }
+    }
+
+    /// Each update of `stream` to `take`, until the task is cancelled or `take` has had enough; the stream ends with it. An update
+    /// can have come before the cancel and be waiting for its turn: it's dropped. Taken, it put a machine's sessions back that had
+    /// just gone with the machine, and nothing took them away again.
+    private static func follow(_ stream: any StateSource, _ take: (StateUpdate) -> Bool) async {
+        let updates = await stream.updates()
+        // Cancelled before it began: started now, nobody would stop it.
+        guard !Task.isCancelled else { return }
+        await stream.start()
+        for await update in updates {
+            guard !Task.isCancelled, take(update) else { break }
+        }
+        // The stop that came with the cancel may have been there before the start.
+        await stream.stop()
     }
 
     func stop() {
@@ -298,17 +314,16 @@ final class HubStore {
             peers[name] = nil
         }
         for name in wanted where peerStreams[name] == nil {
-            let stream = StateStream(api: api.peer(name))
+            let stream = source(api.peer(name))
             let task = Task { [weak self] in
-                let updates = await stream.updates()
-                await stream.start()
-                for await update in updates {
-                    guard let self else { return }
+                await Self.follow(stream) { update in
+                    guard let self else { return false }
                     // A peer's sign-in is the hub's own token: only the hub's 401 signs out.
                     if self.peers[name] != update {
                         self.peers[name] = update
                         self.spaces.observe(host: name, state: update.state, client: self.api.peer(name))
                     }
+                    return true
                 }
             }
             peerStreams[name] = (stream, task)
