@@ -35,6 +35,8 @@ export type ToastOptions = {
   focusUndo?: boolean;
   /** It holds the only copy of something: there until it's closed or its button is pressed, and no other takes its place. */
   stays?: boolean;
+  /** It has × too, and this runs when it's put away by hand: what it says is coming is called off. */
+  onClose?: () => void;
   /** How long it stays (ms); by default four seconds, a failure ten. */
   ms?: number;
 };
@@ -102,7 +104,7 @@ export function dismissToast(id: number) {
 export const toastsShown = () => mounted > 0;
 
 /** Whether one of them `stays`: it holds what is nowhere else (unsent.ts). */
-alsoUnsent(() => items.some((i) => i.stays && !i.leaving));
+alsoUnsent(() => items.some((i) => i.stays && !i.leaving), 'page');
 
 function useToasts() {
   return useSyncExternalStore(
@@ -253,7 +255,7 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     if (sideways || off) {
       const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : `translate3d(0, ${outward(node, 1) ? 120 : -120}%, 0)`;
       settle(node, { transform: to, opacity: '0' }, { speed: Math.abs(sideways ? v.x : v.y), distance: node.offsetWidth });
-      dismissToast(t.id);
+      close();
       return;
     }
     settle(node, { transform: 'translate3d(0, 0, 0)', opacity: '1' }, { commit: false }).finished.then(
@@ -265,6 +267,10 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     );
   };
 
+  const close = () => {
+    dismissToast(t.id);
+    t.onClose?.();
+  };
   const glyph = t.icon ?? GLYPH[t.tone];
   const run = (fn: () => void) => () => {
     dismissToast(t.id);
@@ -298,8 +304,8 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
           {t.action.label}
         </Pressable>
       )}
-      {(t.tone === 'error' || t.stays) && (
-        <Pressable className="toast-x icon-btn small" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
+      {(t.tone === 'error' || t.stays || t.onClose) && (
+        <Pressable className="toast-x icon-btn small" aria-label="Dismiss" onClick={close}>
           <Icon name="close" size={14} />
         </Pressable>
       )}

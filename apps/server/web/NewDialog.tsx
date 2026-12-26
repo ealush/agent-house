@@ -91,7 +91,7 @@ type Chosen = {
 /** 'given': opened with words of its own (a note's, Send to…) over a message left here, which stays set aside meanwhile. */
 type DraftKey = 'session' | 'given';
 const kept = new Map<DraftKey, Kept>();
-alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
+alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()), 'page');
 /** A message left here, for the next New session opened without words of its own. */
 const leftOne = () => {
   const draft = kept.get('session');
@@ -474,6 +474,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const screenRef = useRef<HTMLElement>(null);
   const { dismiss } = useAhDialog<HTMLElement>(screenRef, onClose);
 
+  // Until then it's nobody's: an Enter in between was the message's underneath.
+  useLayoutEffect(() => {
+    const on = document.activeElement;
+    if (on instanceof HTMLElement && on.closest('.session-body')) on.blur();
+  }, []);
   // A screen is no dialog, so nothing moves the keyboard into it: start on the agent
   // chosen, where the arrows pick another (and never on the page underneath). Once.
   // No agent to choose (none installed): the Project field, or with a finger, where a

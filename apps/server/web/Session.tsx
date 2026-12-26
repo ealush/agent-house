@@ -4,9 +4,9 @@ import { broughtByKey } from './pointer.ts';
 import { pressingWords, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { lazyRetry } from './hostReach.ts';
+import { lazyRetry, loadRetry } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showNotice, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, showNotice, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -18,7 +18,6 @@ import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { AgentLogo } from './logos.tsx';
-import { continuePrompt } from './handoff.ts';
 import type { Recovery } from './api.ts';
 import { HostFeaturesContext, HostPresetsContext } from './ModelPicker.tsx';
 import { recentFor, ResumeContext } from './recent.ts';
@@ -65,6 +64,7 @@ import { runCommand } from './shortcuts.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useBriefly } from './useBriefly.ts';
 import { Glide } from './Glide.tsx';
+import { leaving } from './motion.ts';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
@@ -485,6 +485,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const claim = () => {
       // Not from under a press, which gives it back itself.
       if (pressingWords() && performance.now() < until) return void (raf = requestAnimationFrame(claim));
+      // Nor while it's being left, or something chosen in a dialog is still to come: it would take back the keyboard that
+      // was just let go of. A crowded machine's first frame since the dialog opened may come only now, its time long past.
+      if (leaving() || document.querySelector('dialog[data-leaving]')) return performance.now() < until ? void (raf = requestAnimationFrame(claim)) : release();
       // A screen over the session (New session) owns the keyboard: stop, or keys
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
@@ -505,7 +508,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       if (performance.now() < until) raf = requestAnimationFrame(claim);
       else release();
     };
-    raf = requestAnimationFrame(claim);
+    // At once when nothing has the keyboard: a page change holds back the next frame, and a letter typed until then is lost.
+    // Not with a request there, which a digit would answer that much sooner.
+    if (document.activeElement === document.body && live.current.status !== 'waiting') claim();
+    else raf = requestAnimationFrame(claim);
     return release;
   }
 
@@ -815,9 +821,19 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   async function continueHere(preset: string) {
     if (!onStartSession) return;
     onToast('Reading the conversation…');
+    // Loading that part and reading are one wait: it opens only for who is still here after both.
+    let missing = false;
+    const words = loadRetry(() => import('./handoff.ts'), (m) => !!m?.continuePrompt).then(
+      (part) => part.continuePrompt(client, w),
+      (e) => {
+        missing = true;
+        throw e;
+      },
+    );
     try {
-      await onStartSession(continuePrompt(client, w), preset);
+      await onStartSession(words, preset);
     } catch (e) {
+      if (missing) return showMissing(`Couldn’t continue in ${otherAgents.find((p) => p.id === preset)?.name ?? 'another agent'}`);
       showError(e, "Couldn't read the conversation");
     }
   }
