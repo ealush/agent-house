@@ -266,6 +266,9 @@ const settled = async (page: Page) => {
 test('two questions and their review are answered with the keyboard alone, and none takes a key pressed for the one before', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-keys', { asks: 'questions' });
   await settled(page);
+  // Opened by its address, the message box has the keyboard; Reply takes it to the question.
+  assert.equal(await keyboard(page), 'the box');
+  await page.keyboard.press('Control+Alt+r');
   for (const [asked, key] of [['Pick a color', '1'], ['Pick a size', '2'], ['Ready to submit', '1']]) {
     await page.locator('.approval', { hasText: asked }).waitFor({ timeout: 20_000 });
     // Read, then answered.

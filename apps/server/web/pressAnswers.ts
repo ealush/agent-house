@@ -20,13 +20,19 @@ const OPENS = '[aria-expanded], [aria-haspopup]';
 const nowhere = (el: Element | null | undefined) => !el || el === document.body;
 /** Where a press left the keyboard on a card, while it's there: its digits answer nothing. */
 let quietly: Element | null = null;
+/** Nor do they show there (styles.css). */
+const hush = (el: Element | null): void => {
+  if (el !== quietly) quietly?.removeAttribute('data-quiet');
+  quietly = el;
+  el?.setAttribute('data-quiet', '');
+};
 export const quiet = (el: EventTarget | null): boolean => !!el && el === quietly;
 /** It's a pointer that brought the keyboard to the card it's on, and no Tab or arrow since: what's asked next is as quiet. */
 let pointed = false;
 /** The panel asks something else now. */
-export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && (quietly = null));
-/** The panel takes the keyboard back from a choice that went. */
-export const takesBack = (panel: Element | null): void => void (pointed && panel === document.activeElement && (quietly = panel));
+export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && hush(null));
+/** The page puts the keyboard back on a card by itself: on its panel, from a choice that went, or on its title (rove.ts handTo). */
+export const takesBack = (el: Element | null): void => void (pointed && el === document.activeElement && cardOf(el) && hush(el));
 /** A press is taking the keyboard somewhere, this very moment. */
 let taking = false;
 export const leftByPress = (): boolean => taking;
@@ -40,10 +46,12 @@ const isOn = (card: Element | null, el: Element | null) => {
   return all.contains(el);
 };
 
-type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; stays: boolean; /** It was a pointer that had brought it there. */ quiet: boolean };
+type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; stays: boolean; /** It was a pointer that had brought it there. */ quiet: boolean; /** Where the keyboard was as the first key came after it. */ keyed?: Element | null };
 /** The mouse's press on a card: on which of its controls, if any, and where the keyboard was. */
 let press: Press | null = null;
 let down = false;
+/** The press just let go of, until it has given the keyboard back for the last time. */
+let released: Press | null = null;
 /** The button is down on a card's words, which takes the keyboard from what you write in: it comes back as you let go. */
 export const pressingWords = (): boolean => down;
 
@@ -88,10 +96,10 @@ export function installPressAnswers(): void {
     if (on) {
       if (finger) return;
       e.preventDefault();
-      if (had?.matches('.ask-panel') && isOn(card, had)) (quietly = had, pointed = true);
+      if (had?.matches('.ask-panel') && isOn(card, had)) (hush(had), pointed = true);
     } else if (card && !(isOn(card, had) && ringed === had)) {
       const panel = isOn(card, had) ? at.closest('.ask-panel') : null;
-      quietly = panel;
+      hush(panel);
       pointed = !!panel;
       // Its words can still be selected; what holds them just isn't there for the keyboard at the moment.
       const took: Array<[Element, string]> = [];
@@ -110,20 +118,26 @@ export function installPressAnswers(): void {
     if (on.matches(PICKS) || (was && on.matches(OPENS))) {
       press.stays = true;
       on.focus({ preventScroll: true });
-      if (!on.matches(PICKS)) quietly = on;
+      if (!on.matches(PICKS)) hush(on);
       pointed = !live;
     } else if (card && !on.matches(OPENS) && (was || nowhere(had))) {
       press.stays = true;
       const panel = on.closest<HTMLElement>('.ask-panel');
       if (!panel) return void (was && (had as HTMLElement).blur());
       panel.focus({ preventScroll: true });
-      quietly = panel;
+      hush(panel);
       pointed = !live;
     }
   }, true);
-  window.addEventListener('keydown', (e) => /^(Tab|Arrow)/.test(e.key) && (pointed = false), true);
+  window.addEventListener('keydown', (e) => {
+    if (released && released.keyed === undefined) released.keyed = document.activeElement;
+    if (!/^(Tab|Arrow)/.test(e.key)) return;
+    pointed = false;
+    // On a panel they go to a choice, which ends it; on a title they may have nowhere to go.
+    if (quietly?.matches('.card-title')) hush(null);
+  }, true);
   window.addEventListener('focusin', (e) => !cardOf(e.target as Element) && (pointed = false), true);
-  window.addEventListener('focusout', (e) => void (e.target === quietly && (quietly = null)), true);
+  window.addEventListener('focusout', (e) => void (e.target === quietly && hush(null)), true);
   window.addEventListener('mouseup', (e) => {
     down = false;
     const p = press;
@@ -132,7 +146,12 @@ export function installPressAnswers(): void {
     if (e.button === 1) e.preventDefault();
     // At once, for a key right behind it, and after its click, which a label passes on to its box.
     if (!p.on) giveBack(p);
-    setTimeout(() => giveBack(p));
+    released = p;
+    setTimeout(() => {
+      if (released === p) released = null;
+      // Not from where a key has taken it since (Tab, on a busy page).
+      if (p.keyed === undefined || p.keyed === document.activeElement) giveBack(p);
+    });
   }, true);
   window.addEventListener('blur', () => (down = false));
 }

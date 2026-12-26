@@ -1337,7 +1337,7 @@ test('phone: a session has no tab strip; Files and the other panels open from ·
   await ctx.close();
 });
 
-test('desktop: a waiting session gives the keyboard to its question with nothing picked: Enter alone sends nothing', { skip, timeout: 90_000 }, async () => {
+test('desktop: a waiting session opened by a key gives the keyboard to its question with nothing picked: Enter alone sends nothing; by a click, to the message box', { skip, timeout: 90_000 }, async () => {
   ah.tmux('new-window', '-t', 'it', '-n', 'zz-agent-open', 'claude');
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
@@ -1348,18 +1348,26 @@ test('desktop: a waiting session gives the keyboard to its question with nothing
   const onAChoice = () => page.evaluate(() => !!document.activeElement?.closest('.ask-panel button, .ask-panel a, .ask-panel input'));
   const onThePanel = () => page.evaluate(() => !!document.activeElement?.classList.contains('ask-panel'));
   const screen = () => ah.tmux('capture-pane', '-p', '-t', 'it:zz-agent-open');
-  // Opened (the first time, while the conversation view still loads, and again once it has)
-  // and by Reply: the keyboard is on the question itself, never on a choice nor the composer.
+  // By a click (the first time, while the conversation view still loads, and again once it has) it's in the message
+  // box: you may be about to write. By Enter and by Reply it's on the question itself, never on a choice nor the composer.
+  const inTheBox = () => page.evaluate(() => !!document.activeElement?.matches('.composer textarea'));
   await row.click();
   await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1600);
-  assert.ok(await onThePanel(), `opened with the keyboard on ${await focused(page)}`);
+  assert.ok(await inTheBox(), `opened with the keyboard on ${await focused(page)}`);
   await page.keyboard.press('Control+Shift+1');
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await row.click();
   await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1600);
-  assert.ok(await onThePanel(), `opened again with the keyboard on ${await focused(page)}`);
+  assert.ok(await inTheBox(), `opened again with the keyboard on ${await focused(page)}`);
+  await page.keyboard.press('Control+Shift+1');
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1600);
+  assert.ok(await onThePanel(), `opened by Enter with the keyboard on ${await focused(page)}`);
   assert.ok(!(await onAChoice()));
   await page.locator('.approval .ask-panel').evaluate((el) => (el as HTMLElement).blur());
   await page.keyboard.press('Control+Alt+r');
@@ -1568,6 +1576,8 @@ test("desktop: Escape on a question's choice hands the keyboard back to the box"
   const panel = page.locator('.approval .ask-panel');
   await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1600);
+  // Opened by a click, the box has the keyboard; Reply takes it to the question.
+  await page.keyboard.press('Control+Alt+r');
   await page.keyboard.press('ArrowDown');
   assert.match(await focused(page), /button\.ask-option/);
   await page.keyboard.press('Escape');

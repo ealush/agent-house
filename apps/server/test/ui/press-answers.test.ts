@@ -34,7 +34,7 @@ const engineOf = async (name: string) => {
 };
 
 type Status = 'waiting' | 'busy' | 'idle';
-type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; approve?: boolean; pick?: boolean; one?: boolean; chat?: boolean };
+type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; chat?: boolean };
 const now = Math.floor(Date.now() / 1000);
 const ANSWERS = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
 const OPTIONS = [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }];
@@ -44,7 +44,7 @@ function stateOf(c: Change) {
   const one = state.windows[0];
   Object.assign(state, { review: null, interruptions: null, history: [] });
   state.jobs = c.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'j', runId: 'r', name: 'Nightly', title: c.decision, body: 'It would go out.', askedAt: now, options: ['Deploy', 'Skip'], freeText: true }] } : null;
-  state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: null })), count: c.notices.length } : null;
+  state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: c.from ? { uid: c.from, title: 'B', agent: 'claude' } : null })), count: c.notices.length } : null;
   const ask = c.approve ? { kind: 'approval', text: 'May I go on?' } : c.one ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which key?', multiSelect: false, options: OPTIONS, total: 1, answered: 0 } } : c.pick ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which of these?', multiSelect: true, options: OPTIONS, total: 1, answered: 0 } }
     : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: ANSWERS };
   state.windows = Object.entries(c.sessions ?? { A: 'waiting' }).map(([name, status], i) => ({
@@ -411,17 +411,22 @@ for (const [name, , path] of ENGINES) test(`${name}: the keyboard is on the card
     return [r.x + 12, r.y + r.height / 2] as const;
   };
   const type = async (page: Page) => (await page.keyboard.type('Take 2 of them', { delay: 15 }), await page.waitForTimeout(700), await page.keyboard.type('2'), await page.waitForTimeout(100));
-  // As it comes up, the card has the keyboard.
+  /** Opened by its address, the message box has the keyboard; Reply takes it to the question. */
+  const reply = async (page: Page) => (await page.waitForTimeout(1200), await page.keyboard.press('Control+Alt+r'), await page.waitForTimeout(100));
+  // By Reply, on the card itself.
   for (const slides of [false, true]) {
     const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
-    await page.waitForTimeout(1200);
+    await reply(page);
     assert.equal(await page.evaluate(() => document.activeElement!.matches('.ask-panel')), true, 'it has the keyboard');
     if (slides) await WAYS[0][1](page, ...(await words(page, '.gui .ask-option')));
     else await page.mouse.click(...(await words(page, '.gui .ask-desc')));
+    const digits = () => page.locator('.gui .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await digits(), '0', 'no digit shows that would answer nothing');
     await type(page);
     assert.deepEqual(sent, [], slides ? 'slid off' : 'its words');
     // An arrow brings them back.
     await page.keyboard.press('ArrowDown');
+    assert.equal(await digits(), '1');
     await page.waitForTimeout(650);
     await page.keyboard.press('2');
     await page.waitForTimeout(100);
@@ -441,7 +446,7 @@ for (const [name, , path] of ENGINES) test(`${name}: the keyboard is on the card
   // On a choice by an arrow, with its ring.
   {
     const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
-    await page.waitForTimeout(1200);
+    await reply(page);
     await page.keyboard.press('ArrowDown');
     await page.mouse.click(...(await words(page, '.gui .ask-desc')));
     await page.waitForTimeout(700);
@@ -465,6 +470,9 @@ for (const [name, , path] of ENGINES) test(`${name}: the keyboard is on the card
 for (const [name, , path] of ENGINES) test(`${name}: a press beside the card takes the keyboard from it for good, whatever the host says that moment`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
   const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
   await page.waitForTimeout(1200);
+  await page.keyboard.press('Control+Alt+r');
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => document.activeElement!.matches('.ask-panel')), true, 'it has the keyboard');
   const next = stateOf({});
   next.windows[0].title = 'Another name';
   await page.evaluate((next) => {
@@ -528,6 +536,160 @@ for (const [name, , path] of ENGINES) test(`${name}: who only pointed gets no di
       await page.waitForTimeout(100);
       assert.deepEqual(sent, ['choose', 'choose'], 'as it was');
     }
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a waiting session opened by a pointer has the keyboard in its message box, by a key on its question`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const sessions = { A: 'busy', B: 'waiting' } as const;
+  const row = '.side-session:has-text("B")';
+  const onAsk = (page: Page) => page.evaluate(() => !!document.activeElement!.closest('.ask-panel'));
+  for (const wait of [0, 500, 2000]) {
+    const { ctx, page, sent } = await open(name, { sessions }, '#bbe90020', row);
+    await page.waitForTimeout(1200);
+    await page.locator(row).first().click();
+    if (wait) await page.waitForTimeout(wait);
+    else await page.locator('.gui .ask-option').first().waitFor();
+    await page.keyboard.type('Take 2 of them', { delay: 15 });
+    await page.waitForTimeout(2000);
+    await page.keyboard.type(' 2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, [], `after ${wait} ms`);
+    // (Words typed while the page still changes may be lost: not this rule's.)
+    if (wait) assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Take 2 of them 2', `after ${wait} ms`);
+    await ctx.close();
+  }
+  // By Enter on its row, and by a screen reader, which presses it with no pointer.
+  for (const how of ['Enter', 'a screen reader']) {
+    const { ctx, page, sent } = await open(name, { sessions }, '#bbe90020', row);
+    await page.waitForTimeout(1200);
+    await page.locator(row).first().focus();
+    if (how === 'Enter') await page.keyboard.press('Enter');
+    else await page.locator(row).first().evaluate((el: HTMLElement) => el.click());
+    await page.locator('.gui .ask-option').first().waitFor();
+    await page.waitForTimeout(1800);
+    assert.equal(await onAsk(page), true, how);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], how);
+    await ctx.close();
+  }
+  // From the message box, Reply goes to the question.
+  {
+    const { ctx, page } = await open(name, { sessions }, '#bbe90020', row);
+    await page.waitForTimeout(1200);
+    await page.locator(row).first().click();
+    await page.waitForTimeout(1800);
+    assert.equal(await onAsk(page), false);
+    await page.keyboard.press('Control+Alt+r');
+    await page.waitForTimeout(200);
+    assert.equal(await onAsk(page), true, 'Reply');
+    await ctx.close();
+  }
+});
+
+const WAITING = { A: 'busy', B: 'waiting' } as const;
+const TO_B = '#bbe90021';
+const OPENINGS: Array<[string, Change, string, (page: Page) => Promise<unknown>]> = [
+  ['the sidebar', { sessions: WAITING }, '#bbe90020', (page) => page.locator('.side-session:has-text("B")').first().click()],
+  ['its card in the Inbox', { sessions: WAITING }, '', (page) => page.locator('.need-open a.card-title').first().click()],
+  ['a notice', { sessions: WAITING, notices: ['The keys are old'], from: 'bbe90021' }, '', (page) => page.locator('section[aria-label="Notices"] .notice', { hasText: 'The keys are old' }).getByRole('button', { name: /Open|B/ }).first().click()],
+  // As a link or a notification changes the address of a page that's open.
+  ['a link', { sessions: WAITING }, '#bbe90020', (page) => page.evaluate((to) => void (location.hash = to), TO_B)],
+  ['a reload', { sessions: WAITING }, TO_B, (page) => page.reload()],
+];
+for (const [name, , path] of ENGINES) for (const [way, state, at, go] of OPENINGS) test(`${name}: opened by ${way} and answered by the mouse, the next request isn't answered by what you write`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, state, at, '.side-session:has-text("B")');
+  await page.waitForTimeout(1200);
+  await go(page);
+  const yes = page.locator('.gui .approval .ask-option').first();
+  await yes.waitFor();
+  await page.waitForTimeout(1800);
+  const inBox = await page.evaluate(() => document.activeElement!.matches('.composer textarea'));
+  await yes.click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(sent, ['choose']);
+  const next = stateOf(state);
+  Object.assign(next.windows[1], { askId: 'ask-next', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Publish the keys\n\nDo you want to proceed?', options: ANSWERS } });
+  await page.evaluate((next) => (window as any).says(next), next);
+  await page.locator('.gui .approval', { hasText: 'publish.sh' }).waitFor();
+  await page.waitForTimeout(1500);
+  await page.keyboard.type('Take 2 of them', { delay: 15 });
+  await page.waitForTimeout(100);
+  assert.deepEqual(sent, ['choose']);
+  assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Take 2 of them');
+  assert.equal(inBox, true, 'the message box had the keyboard once it was open');
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed gets the next question's title, on a busy page too, and no digit there until a Tab or an arrow`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const next = stateOf({ sessions: { A: 'waiting' } });
+  Object.assign(next.windows[0], { askId: 'ask-publish', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Next\n\nDo you want to proceed?', options: ANSWERS.slice(0, 2) } });
+  for (const busy of [false, true]) for (const key of ['Tab', 'ArrowDown']) {
+    const why = `${busy ? 'busy' : 'calm'}, ${key}`;
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting' } }, '', '.need-open .ask-option');
+    // Whatever waits as long as a card does runs in one go, as on a page that was busy when it came due.
+    if (busy) await page.evaluate(() => {
+      const real = window.setTimeout;
+      let due: Array<() => void> = [];
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => {
+        if (ms <= 300 || ms > 400) return real(f, ms, ...rest);
+        if (due.push(f) === 1) real(() => due.splice(0).forEach((g) => g()), ms + 20);
+        return 0;
+      }) as typeof window.setTimeout;
+    });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.locator('.need-open .ask-option').first().click();
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], why);
+    await page.evaluate((next) => (window as any).says(next), next);
+    await page.locator('.need-open:not([inert])', { hasText: 'publish.sh' }).waitFor();
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => document.activeElement!.className), 'card-title', why);
+    await page.keyboard.type('Take 2 of them', { delay: 15 });
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], `${why}: words and a digit`);
+    const digit = () => page.locator('.need-open .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await digit(), '0', `${why}: no digit shows that would answer nothing`);
+    await page.keyboard.press(key);
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose', 'choose'], `${why}: asked for by a key`);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a key right behind a press that gave nothing takes the keyboard where it goes, on a busy page too`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const key of ['Tab', 'Shift+Tab', 'Control+Alt+r']) {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      // What is to run right after the button comes up waits, as on a page that's busy then.
+      const real = window.setTimeout;
+      let up = false;
+      window.addEventListener('pointerup', () => ((up = true), real(() => (up = false), 30)), true);
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => real(f, up && !ms ? 200 : ms, ...rest)) as typeof window.setTimeout;
+    });
+    const second = (await page.locator('.gui .approval .ask-option').nth(1).boundingBox())!;
+    await page.mouse.move(second.x + 30, second.y + second.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await page.keyboard.press(key);
+    await page.waitForTimeout(40);
+    const at = () => page.evaluate(() => { const a = document.activeElement!; return `${a.tagName}.${a.className} ${a.closest('.ask-option')?.textContent ?? ''}`; });
+    const went = await at();
+    await page.waitForTimeout(700);
+    assert.equal(await at(), went, `${key}: it stays where the key took it`);
+    if (key === 'Control+Alt+r') await page.keyboard.press('2');
+    else if (went.includes('ask-option')) await page.keyboard.press('Space');
+    else assert.notEqual(name, 'Chromium', `${key} goes to an answer: ${went}`);
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, key === 'Control+Alt+r' || went.includes('ask-option') ? ['choose'] : [], `${key}: ${went}`);
     await ctx.close();
   }
 });
