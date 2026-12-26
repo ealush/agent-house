@@ -752,6 +752,38 @@ final class ConversationLayoutUITests: XCTestCase {
         }
     }
 
+    /// 47. A swipe back from a pull request, let go halfway, leaves it whole and the tabs away; carried
+    /// through, it brings the stack's page and the tabs back.
+    func test47ASwipeBackLetGoHalfwayKeepsThePullRequest() throws {
+        guard isPhone else { throw XCTSkip("an iPad has the pull request beside its stack") }
+        app.open(URL(string: "agenthub://local/review")!)
+        let stack = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cache the users query'")).firstMatch
+        XCTAssertTrue(stack.waitForExistence(timeout: 15), "no demo stack in Review")
+        stack.tap()
+        let layer = app.buttons["Review #101"].firstMatch
+        XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
+        let tab = app.tabBars.buttons["Inbox"].firstMatch
+        XCTAssertTrue(tab.exists && tab.isHittable, "no tabs on the stack's page")
+        layer.tap()
+        let more = app.buttons["More for #101"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
+        settle()
+        let foot = more.frame, window = app.windows.firstMatch.frame
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 3, dy: window.height * 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.3, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        settle(1.5)
+        XCTAssertTrue(more.exists && more.isHittable, "let go halfway, the swipe went back")
+        XCTAssertEqual(more.frame.minX, foot.minX, accuracy: 1, "the page isn't back in its place")
+        XCTAssertEqual(more.frame.minY, foot.minY, accuracy: 1, "the page's foot moved")
+        XCTAssertFalse(tab.exists && tab.isHittable, "the tab bar is over the pull request's foot")
+        keep("swipe-let-go-halfway")
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.75, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5), "a swipe carried through didn't go back")
+        settle(1.5)
+        XCTAssertTrue(layer.exists && layer.isHittable, "Back didn't come to the stack's page")
+        XCTAssertTrue(tab.exists && tab.isHittable, "the tab bar didn't come back with the stack's page")
+    }
+
     /// 43. Every line of a pull request's menu does what it says, those that lie over the page's foot
     /// too: they opened the menu again (the foot's buttons shared one glass container).
     func test43EveryLineOfAPullRequestsMenuIsMade() throws {

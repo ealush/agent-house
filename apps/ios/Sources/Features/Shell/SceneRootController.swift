@@ -1068,7 +1068,9 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         // A pull request's foot has its decision: the tabs make way, as they do for a session. It's
         // pushed in SwiftUI's stack, which can't put away a bar that is UIKit's.
         let covered = id == "review" && scene.reviewPath.last?.pr != nil
-        if tabBar.isTabBarHidden != covered { tabBar.setTabBarHidden(covered, animated: !UIAccessibility.isReduceMotionEnabled) }
+        // Away at once: animated, it took the first layout of the page being pushed along, which flew
+        // in from above the screen. It fades back in when the page has gone.
+        if tabBar.isTabBarHidden != covered { tabBar.setTabBarHidden(covered, animated: !covered && !UIAccessibility.isReduceMotionEnabled) }
         let nav = nav(for: id, route: route)
         // UIKit holds a push back until a running transition (a sheet going away, another
         // push) ends, and the stack doesn't list it till then: pushing on every update meanwhile
