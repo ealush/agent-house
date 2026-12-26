@@ -1802,9 +1802,11 @@ export class Core {
     return waiting ? answer(waiting, 'queued') : null;
   }
 
-  /** What became of the message its sender named `id`: waiting; being typed in, or watched for; in the conversation; or not here (never arrived, or taken out). */
+  /** What became of the message its sender named `id`: waiting; being typed in, or watched for; in the conversation; or not here (never arrived, or taken out). A session that isn't this host's, it can't say that of. */
   messageNamed(ref: string, id: string): 'queued' | 'delivering' | 'delivered' | null {
-    if (this.recordsOf(ref).some((r) => this.queues.inHand(r.id, id))) return 'delivering';
+    const records = this.recordsOf(ref);
+    if (!records.length) throw new CoreError(404, 'session not found', 'session_not_found');
+    if (records.some((r) => this.queues.inHand(r.id, id))) return 'delivering';
     const known = this.namedAgain(ref, id);
     return known && (known.outcome === 'queued' ? 'queued' : 'delivered');
   }

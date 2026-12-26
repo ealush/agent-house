@@ -29,7 +29,9 @@ test('waiting, taken out, typed in, never arrived; the same words are another me
   assert.deepEqual([...seen], ['queued', 'delivering', 'delivered'], 'never in no place on its way');
   assert.ok((await transcriptOf(ah, uid))?.includes('carry on'));
   assert.deepEqual([await state('out-1'), await state('out-3')], ['delivered', null]);
-  assert.equal((await http(ah, 'GET', '/api/sessions/nobody/sent/out-1')).json().state, null);
+  // Not "never arrived": a session ah doesn't know, it can't speak for.
+  const nobody = await http(ah, 'GET', '/api/sessions/nobody/sent/out-1');
+  assert.deepEqual([nobody.status, nobody.json().code], [404, 'session_not_found']);
 });
 
 test('relaunched, a message is the same asked about under either id, all its way', { timeout: 90_000 }, async () => {
