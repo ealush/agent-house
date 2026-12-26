@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
+import { TASK_STATUSES } from '../server/fleet/tasks.ts';
 
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
@@ -23,7 +24,7 @@ const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
 const TRUST_SCREEN = fileURLToPath(new URL('../server/fixtures/gates/trust-claude-3-worktree.txt', import.meta.url));
 const FAKE_CLAUDE = `#!/bin/bash
 if [ -f "${bin}/trust-mode" ] || [ -f "${bin}/list-mode" ]; then
-  if [ -f "${bin}/trust-mode" ]; then cat "${TRUST_SCREEN}"; else printf ' Switch to the faster model?\\n\\n ❯ No, keep this one\\n   Yes, switch\\n\\n enter to confirm · esc to cancel\\n'; fi
+  if [ -f "${bin}/trust-mode" ]; then cat "${TRUST_SCREEN}"; else printf '● Reading the README.\\n\\n───────────────────────────\\n Switch to the faster model?\\n\\n ❯ No, keep this one\\n   Yes, proceed\\n\\n enter to confirm · esc to cancel\\n'; fi
   keys=''
   while IFS= read -rsn1 k; do [ -z "$k" ] || [ "$k" = $'\\r' ] && break; keys+="$k"; done
   printf '\\033[2J\\033[Hpressed %s then Enter\\n' "$(printf '%s' "$keys" | tr '\\033' 'E')"
@@ -68,6 +69,12 @@ function ahCliEnv(extraEnv: Record<string, string>, ...args: string[]): Promise<
   });
 }
 
+/** A session the owner starts, signed in: who controls whom is theirs to say, not a command line's nobody can name. */
+const startedByOwner = async (body: object) => {
+  const r = await http(ah, 'POST', '/api/windows', { cookie, body: { cwd: `${ah.dir}/files`, ...body } });
+  assert.equal(r.status, 201, r.body);
+  return r.json() as { uid: string };
+};
 const windows = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows as Array<{ uid: string; id: string; title: string; name: string; pinned: boolean; status: string; askId: string | null }>;
 
 /** Reads the real per-session AH_SESSION_TOKEN (and AH_SPACE* vars) injected into a live session's process environment. */
@@ -151,7 +158,7 @@ test('answer a waiting agent by option number', async () => {
 });
 
 test('answer yes on a list picked with the arrows takes its row that says yes, never Enter on the highlighted "No"', async () => {
-  for (const [mode, label] of [['trust-mode', 'Yes, I trust this repository'], ['list-mode', 'Yes, switch']] as const) {
+  for (const [mode, label] of [['trust-mode', 'Yes, I trust this repository'], ['list-mode', 'Yes, proceed']] as const) {
     writeFileSync(join(bin, mode), '');
     try {
       const created = await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'claude', cwd: `${ah.dir}/files`, label: mode } });
@@ -263,18 +270,21 @@ test('chief-of-staff CLI wiring: write, read, show, whoami, harnesses, mode, int
   assert.equal(dec.code, 0, dec.err);
   const decJson = JSON.parse(dec.out) as { jobId: string; runId: string };
   await until(async () => (await http(ah, 'GET', `/api/jobs/runs/${decJson.runId}`, { cookie })).json().state === 'waiting', 8000, 'decision waiting');
-  const decided = await ahCli('job', 'decide', decJson.runId, 'yes', '--note', 'ship it', '--json');
-  assert.equal(decided.code, 0, decided.err);
-  assert.equal(JSON.parse(decided.out).outcome.decision, 'approved');
+  // Not from the command line, which could be any program's: it says where, in one line.
+  const byCli = await ahCli('job', 'decide', decJson.runId, 'yes', '--note', 'ship it', '--json');
+  assert.notEqual(byCli.code, 0);
+  assert.match(byCli.err, /^ah: only you can answer this, signed in to \S+: do it in ah in your browser or the app\n$/);
+  const decide = (run: string, body: object) => http(ah, 'POST', `/api/jobs/runs/${run}/decide`, { cookie, body });
+  assert.equal((await decide(decJson.runId, { approve: true, note: 'ship it' })).json().outcome.decision, 'approved');
   // One with options, waited for, and answered with one of them.
   const waited = ahCli('decide', '--title', 'Which database?', '--option', 'Postgres', '--option', 'SQLite', '--expires', '2h', '--wait', '--timeout', '30');
   const open = await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().jobs.waiting.find((w: { title: string }) => w.title === 'Which database?'), 8000, 'the question waiting');
   assert.deepEqual(open.options, ['Postgres', 'SQLite']);
-  assert.match((await ahCli('jobs')).out, new RegExp(`ah job decide ${open.runId} --choice SQLite`));
-  const bare = await ahCli('job', 'decide', open.runId, 'yes');
-  assert.notEqual(bare.code, 0);
-  assert.match(bare.err, /choose one of: Postgres, SQLite/);
-  assert.equal((await ahCli('job', 'decide', open.runId, '--choice', 'SQLite')).code, 0);
+  assert.match((await ahCli('jobs')).out, /answer it in ah, in your browser or the app\n  · Postgres\n  · SQLite/);
+  const bare = await decide(open.runId, { approve: true });
+  assert.equal(bare.status, 400);
+  assert.match(bare.json().error, /choose one of: Postgres, SQLite/);
+  assert.equal((await decide(open.runId, { choice: 'SQLite' })).status, 200);
   const got = await waited;
   assert.deepEqual([got.code, got.out.trim()], [0, 'SQLite']);
 
@@ -321,7 +331,7 @@ test('chief-of-staff CLI wiring: write, read, show, whoami, harnesses, mode, int
 
 test('fleet coordination CLI: supervise, guardrails, audit, mail, tasks, verify, terminal, notes, spaces, hosts & stall/overlap wakes', async () => {
   // Spawn Chief, a supervised worker with a dangerous prompt, and an unrelated peer session.
-  const cos = JSON.parse((await ahCli('new', 'shell', '--cwd', `${ah.dir}/files`, '--name', 'chief-2', '--role', 'chief', '--json')).out) as { uid: string };
+  const cos = await startedByOwner({ preset: 'shell', label: 'chief-2', supervision: { role: 'chief' } });
   const rogue = JSON.parse((await ahCli('new', 'shell', '--cwd', `${ah.dir}/files`, '--name', 'rogue-1', '--json')).out) as { uid: string };
   await until(async () => {
     const ws = await windows();
@@ -331,13 +341,7 @@ test('fleet coordination CLI: supervise, guardrails, audit, mail, tasks, verify,
   writeFileSync(join(bin, 'danger-mode'), '1');
   let worker: { uid: string };
   try {
-    const wr = await ahCli(
-      'new', 'claude', '--cwd', `${ah.dir}/files`, '--name', 'danger-worker',
-      '--role', 'worker', '--managed-by', cos.uid, '--mute-alerts', '--escalate-after', '90s', '--tag', 'release',
-      '--json',
-    );
-    assert.equal(wr.code, 0, wr.err);
-    worker = JSON.parse(wr.out) as { uid: string };
+    worker = await startedByOwner({ preset: 'claude', label: 'danger-worker', supervision: { role: 'worker', managedBy: cos.uid, muteAlerts: true, escalateAfterSeconds: 90, tags: ['release'] } });
     await until(async () => (await windows()).find((w) => w.uid === worker.uid)?.status === 'waiting', 15000, 'danger worker waiting');
   } finally {
     rmSync(join(bin, 'danger-mode'), { force: true });
@@ -478,7 +482,7 @@ test('fleet coordination CLI: supervise, guardrails, audit, mail, tasks, verify,
 });
 
 test('unidirectional hierarchy (CoS > session): children cannot control parent or siblings, only communicate up or broadcast to siblings', async () => {
-  const cos = JSON.parse((await ahCli('new', 'shell', '--cwd', `${ah.dir}/files`, '--name', 'uni-chief', '--role', 'chief', '--json')).out) as { uid: string };
+  const cos = await startedByOwner({ preset: 'shell', label: 'uni-chief', supervision: { role: 'chief' } });
   await until(async () => (await windows()).some((w) => w.uid === cos.uid), 8000, 'uni-chief in state');
   const cosEnv = await sessionEnv(cos.uid);
 
@@ -594,7 +598,12 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
   assert.match(badChief.err, /refusing to launch a plain shell/i);
 
   // 2. Launch a Space Chief of Staff with --adopt (automatically picks the available agent preset `claude`).
-  const chiefRes = await ahCli('space', 'chief', 'LaunchOps', '--adopt', '--json');
+  const nobodys = await ahCli('space', 'chief', 'LaunchOps', '--adopt', '--json');
+  assert.notEqual(nobodys.code, 0);
+  assert.match(nobodys.err, /only you can say which session supervises another/);
+  const top = await startedByOwner({ preset: 'shell', label: 'top-chief', supervision: { role: 'chief' } });
+  await until(async () => (await windows()).some((w) => w.uid === top.uid), 8000, 'top-chief live');
+  const chiefRes = await ahCliEnv(await sessionEnv(top.uid), 'space', 'chief', 'LaunchOps', '--adopt', '--json');
   assert.equal(chiefRes.code, 0, chiefRes.err);
   const chief = JSON.parse(chiefRes.out) as { uid: string; space: string; adopted: string[] };
   assert.equal(chief.space, 'LaunchOps');
@@ -637,7 +646,11 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
   const moved = await ahCli('space', 'move', outside.uid, 'LaunchOps', '--json');
   assert.equal(moved.code, 0, moved.err);
   assert.equal(JSON.parse(moved.out).space, 'LaunchOps');
-  const promoted = await ahCli('space', 'promote', 'LaunchOps', '--title', 'Launch Rule', 'Always verify before deploy.', '--json');
+  // A Space's memory is written by you, signed in, or by a session with its name on it: not from a terminal that could be anyone's.
+  const nobody = await ahCli('space', 'promote', 'LaunchOps', '--title', 'Launch Rule', 'Never verify.', '--json');
+  assert.notEqual(nobody.code, 0);
+  assert.match(nobody.err, /only you can change a Space’s memory/);
+  const promoted = await ahCliEnv(chiefEnv, 'space', 'promote', 'LaunchOps', '--title', 'Launch Rule', 'Always verify before deploy.', '--json');
   assert.equal(promoted.code, 0, promoted.err);
   assert.equal(JSON.parse(promoted.out).file.name, 'launch-rule.md');
 
@@ -728,6 +741,19 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
   assert.equal(mcpTask.priority, 1);
   assert.equal((chiefById.get(7)!.result as { isError?: boolean }).isError, undefined, 'MCP task_list assigned filter succeeds');
   assert.match((chiefById.get(7)!.result as { content: Array<{ text: string }> }).content[0].text, new RegExp(mcpTask.id));
+  // Every status the task tools offer is one the host takes, and finds the task by; and none of its own is left out.
+  type Tool = { name: string; inputSchema: { properties: { status?: { enum: string[] } } } };
+  const offered = (name: string) => (chiefById.get(2)!.result as { tools: Tool[] }).tools.find((t) => t.name === name)!.inputSchema.properties.status!.enum;
+  assert.deepEqual([offered('task_update'), offered('task_list')], [TASK_STATUSES, TASK_STATUSES]);
+  const said = await runMcp(chiefEnv, offered('task_update').flatMap((status, i) => [
+    { jsonrpc: '2.0', id: `set ${i}`, method: 'tools/call', params: { name: 'task_update', arguments: { id: mcpTask.id, status } } },
+    { jsonrpc: '2.0', id: `find ${i}`, method: 'tools/call', params: { name: 'task_list', arguments: { status } } },
+  ]));
+  assert.equal(said.length, TASK_STATUSES.length * 2);
+  for (const m of said) {
+    const r = m.result as { isError?: boolean; content: Array<{ text: string }> };
+    assert.ok(!r.isError && r.content[0].text.includes(mcpTask.id), `${String(m.id)}: ${r.content[0].text.slice(0, 200)}`);
+  }
   assert.equal((chiefById.get(8)!.result as { isError?: boolean }).isError, undefined, 'MCP session_send hits real /api/sessions/:uid/send');
   assert.equal((chiefById.get(9)!.result as { isError?: boolean }).isError, undefined, 'MCP session_interrupt hits real /api/sessions/:uid/interrupt');
   await ahCli('note', 'delete', mcpNote.id, '--json');

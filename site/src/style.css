@@ -119,7 +119,7 @@ small { font-size: 15px; color: var(--dim); }
 [data-said=no] .if-no, html:not(.js) #no:target ~ main .if-no { display: block; }
 .rows li:not(.new, .not) { display: flex; }
 .rows li { align-items: center; gap: 14px; min-height: 72px; color: var(--on); }
-.rows li + li { border-top: 1px solid var(--on-rule); }
+.rows :is(.new, .not) { border-bottom: 1px solid var(--on-rule); }
 .rows li > span { flex: 1; line-height: 1.35; }
 .rows b { display: block; }
 .rows span span { display: block; font-size: 16px; color: var(--on-dim); }
@@ -132,16 +132,33 @@ small { font-size: 15px; color: var(--dim); }
 [data-said=yes] .working .one, [data-said=always] .working .one, html:not(.js) :is(#yes, #always):target ~ main .working .one,
 [data-said=no] .finished .one, html:not(.js) #no:target ~ main .finished .one { display: none; }
 [data-said] .inbox, html:not(.js) .said:target ~ main .inbox { padding-bottom: 28px; }
+/* In the sidebar it trades its badge for a dot, and is no longer bold once it's back at work. */
+[data-said] .badge, html:not(.js) .said:target ~ main .badge { display: none; }
+[data-said=yes] .mine b, [data-said=always] .mine b, html:not(.js) :is(#yes, #always):target ~ main .mine b { font-weight: 400; }
 [data-calm]:not([data-said]) .request { pointer-events: none; }
 
 /* The pink leaves, and comes back, through the point that was pressed. */
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.wipe::view-transition-old(root), .wipe::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 .wipe[data-calm]::view-transition-old(root) { z-index: 1; }
 
 /* Below it, the same two columns. */
 /* Every screenshot stands on a field of color, so it can't be mistaken for the page. */
 .shot, .drafts { margin-top: 36px; padding: 44px; border-radius: 20px; background: var(--field, var(--blush)); }
 .shot img { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px #1a1b2514, 0 20px 44px -10px #1a1b2540; }
+/* Every picture opens larger. The mark for that stands in the corner of its field, clear of the picture. */
+.zoom { position: relative; display: block; }
+.js .zoom { cursor: zoom-in; }
+.zoom::after { content: ''; position: absolute; top: -31px; right: -31px; width: 18px; height: 18px; background: currentColor; opacity: .62; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 2h5v5M16 2l-6 6M7 16H2v-5M2 16l6-6'/%3E%3C/svg%3E") center / contain no-repeat; }
+.solid .zoom::after { background: #fff; opacity: 1; }
+.big { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 68px 24px 24px; border: 0; background: none; overflow: auto; overscroll-behavior: contain; }
+.big[open] { display: grid; }
+.big::backdrop { background: #14151deb; }
+.big div { margin: auto; }
+.big img { max-width: none; height: auto; border-radius: 12px; }
+.big.fits { cursor: zoom-out; }
+.big button { position: fixed; right: 16px; top: 12px; z-index: 1; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #fff; color: var(--ink); font-weight: 600; font-size: 16px; }
+.big :focus-visible { outline-color: #fff; }
+::view-transition-group(shot) { animation-duration: .28s; animation-timing-function: var(--out); }
 .mist { --field: var(--mist); }
 .solid { --field: var(--pink); }
 .native { margin-top: 0; padding: 44px 44px 0; overflow: hidden; }
@@ -163,6 +180,8 @@ small { font-size: 15px; color: var(--dim); }
 .pad img { border: 11px solid #14151d; border-radius: 26px; }
 .devices .phone { left: 36.5%; width: 17.5%; }
 .phone img { border: 7px solid #14151d; border-radius: 34px; }
+:is(.pad, .phone, .sheet) .zoom::after { display: none; }
+.desk .zoom::after { top: auto; bottom: -38px; right: auto; left: 0; }
 
 .who { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px 56px; align-items: end; padding-block: 112px 40px; }
 .who h2 { max-width: 9em; }
@@ -180,9 +199,8 @@ small { font-size: 15px; color: var(--dim); }
 .pair h3 { margin-top: 7px; }
 .first { grid-template-rows: auto 1fr; row-gap: 0; }
 .first .shot { grid-area: 1 / 2 / 3 / 3; }
-/* The one picture that needs the whole width, so the heading in its way doesn't stay. */
-#working > h2 { position: static; }
-.wide { margin-left: calc(-1 * (var(--side) + var(--gap))); }
+/* The one picture that needs the whole width. The heading beside the text goes under it, and is back after it. */
+.wide { position: relative; z-index: 1; margin-left: calc(-1 * (var(--side) + var(--gap))); }
 .body .between { margin-top: 32px; color: var(--ink); font-size: 20px; font-weight: 500; }
 .between + .shot { margin-top: 20px; }
 .drafts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -305,8 +323,12 @@ footer p { flex-basis: 100%; font-size: 15px; }
   .inbox { padding: 20px 16px 100px; }
   .shot, .over, .drafts { padding: 20px; border-radius: 18px; }
   .native { padding: 32px 32px 0; }
+  .zoom::after { top: -17px; right: -17px; width: 14px; height: 14px; }
+  .native .zoom::after { top: -23px; right: -23px; }
+  .big { padding: 68px 12px 12px; }
   .over > .shot:first-child { display: none; }
   .over .sheet { position: static; width: auto; }
+  .sheet img { border-radius: 26px; }
   .screens { padding: 72px 0 40px; }
   .devices { margin-top: 32px; padding-bottom: 46%; }
   .desk { width: 150%; }

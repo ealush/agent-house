@@ -2,6 +2,7 @@ import { withCaret } from '../withCaret.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import type { Attachment, Finding, Followup, Layer, ReviewApi, ThreadMsg } from '../reviewApi.ts';
+import { askReviewer, askedOf, dropAsked, isAsking, keepWriting, onAsked, writingOf, type Asked, type Question } from './questions.ts';
 import { askConfirm, showError, showNotice } from '../ask.tsx';
 import { Icon } from '../icons.tsx';
 import { Markdown } from '../Markdown.tsx';
@@ -12,9 +13,14 @@ import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useComposerMic 
 import { SnippetChips } from '../SnippetChips.tsx';
 import { addSnippet, combine, type Snippet } from '../snippets.ts';
 
-/** A question as it was asked: its words, the layer it was about and what was attached. A retry sends exactly this. */
-type Question = { text: string; pr: number | null; attached: Attachment[] };
 type Row = ThreadMsg & { key: string; pending?: boolean; failed?: string; question?: Question; followups?: Followup[] };
+
+/** One you've asked, as the conversation shows it: your words, and the reviewer reading or why it couldn't be asked. */
+function askedRows(q: Asked): Row[] {
+  const context = q.attached.map((a) => ({ ...a.ctx, label: a.label })) as ThreadMsg['context'];
+  const mine: Row = { role: 'user', text: q.text, at: q.at, id: -1, pr: q.pr, context, key: q.key, question: q, failed: q.failed };
+  return q.failed ? [mine] : [mine, { role: 'assistant', text: '', at: q.at, id: -2, pr: q.pr, context: [], key: 'pending', pending: true }];
+}
 
 function Thinking({ since }: { since: number }) {
   const [, tick] = useState(0);
@@ -53,6 +59,9 @@ function AskedOn({ m, layers }: { m: ThreadMsg; layers: Layer[] }) {
 
 const STARTERS_LAYER = ['Should I merge this?', 'What could break here?', 'Summarize what changed and the risks', 'What should I ask the agent to fix?'];
 const STARTERS_STACK = ['Should I merge this stack?', 'What are the biggest risks across layers?', 'Walk me through how the layers fit together', 'What should I look at first?'];
+
+/** Notes already in the field: drawn again, it doesn't take them twice. */
+const brought = new WeakSet<object>();
 
 /**
  * The stack's one conversation with the reviewer, beside whatever you're
@@ -99,15 +108,23 @@ export function Thread({
   onDecision: (text: string) => void;
   onChanged: () => void;
 }) {
-  const [rows, setRows] = useState<Row[]>([]);
+  /** What the host has of the conversation, and under it what you've asked that it hasn't (questions.ts). */
+  const [said, setSaid] = useState<Row[]>([]);
+  const [asks, setAsks] = useState(() => askedOf(stackId));
+  const rows = [...said, ...asks.flatMap(askedRows)];
   const [cards, setCards] = useState<Finding[]>([]);
   /** What was said is read: until then the first questions aren't shown, to be swapped for it. */
   const [read, setRead] = useState(false);
   const [subs, setSubs] = useState<Subscription[] | null>(null);
   const [subId, setSubId] = useState<string | undefined>(undefined);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => writingOf(stackId).draft);
   // The box's chips (a long paste) and its mic: the same box as a session's (CMP-05, the app's ComposerBox).
-  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [snippets, setSnippets] = useState<Snippet[]>(() => writingOf(stackId).snippets);
+  // The layer you're on is the question's scope until you take its chip off; a new layer puts it back.
+  const [whole, setWhole] = useState(() => writingOf(stackId).whole);
+  const scoped = whole === null || whole !== pr;
+  useEffect(() => setWhole((w) => (w === pr ? w : null)), [pr]);
+  useEffect(() => keepWriting(stackId, { draft, snippets, whole }), [stackId, draft, snippets, whole]);
   // Heard by the review host's speech subscription when it has one (D10, the app's reviewer box): the
   // session box's dictation whole, its ✓ in an empty box asking what's said once it's written.
   const mic = useComposerMic(
@@ -122,38 +139,32 @@ export function Thread({
     { client },
   );
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const busy = asks.some((q) => !q.failed);
   const logRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  /** Answers that came while this was open. */
+  const came = useRef(0);
+  /** Another stack, or cleared: a list still on its way is of the conversation before. */
   const gen = useRef(0);
-  const sending = useRef(false);
-  // Which messages came by an answer here, and when (a count): a list read before that hasn't got them.
-  const clock = useRef(0);
-  const answered = useRef(new Map<number, number>());
-  // The layer you're on is the question's scope until you take its chip off; a new layer puts it back.
-  const [scoped, setScoped] = useState(true);
-  useEffect(() => setScoped(true), [pr]);
   useEffect(() => {
     if (!focus.n) return;
-    if (focus.text) setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${focus.text}` : focus.text));
+    if (focus.text && !brought.has(focus)) setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${focus.text}` : focus.text));
+    brought.add(focus);
     areaRef.current?.focus({ preventScroll: true });
     areaRef.current?.scrollIntoView({ block: 'nearest' });
   }, [focus.n]);
 
-  const load = () => {
-    // One for the stack you left, or read before Clear, is not this conversation any more.
+  const load = (): Promise<void> => {
+    const before = came.current;
     const mine = gen.current;
-    const since = clock.current;
     return api
       .thread(stackId)
       .then((t) => {
         if (mine !== gen.current) return;
-        // What you asked while this was read isn't in it: it stays, below, with its Retry if it failed,
-        // and with its answer and findings if they came first. Anything else it lacks is gone.
-        const has = new Set(t.messages.map((m) => m.id));
-        const came = (id: number | null | undefined) => id != null && (answered.current.get(id) ?? 0) > since;
-        setRows((r) => [...t.messages.map((m) => ({ ...m, key: `m${m.id}` })), ...r.filter((x) => x.id < 0 || (!has.has(x.id) && came(x.id)))]);
-        setCards((c) => [...t.findings, ...c.filter((f) => came(f.messageId) && !t.findings.some((x) => x.id === f.id))]);
+        // An answer came while it was read, which it may not have.
+        if (came.current !== before) return load();
+        setSaid(t.messages.map((m) => ({ ...m, key: `m${m.id}` })));
+        setCards(t.findings);
         setRead(true);
         // This thread's own pick, else the active subscription.
         setSubId(t.subscriptionId ?? undefined);
@@ -163,13 +174,27 @@ export function Thread({
 
   useEffect(() => {
     gen.current++;
-    setRows([]);
+    setSaid([]);
     setCards([]);
     setRead(false);
     setError(null);
     setSubId(undefined);
     void load();
     client.subscriptions().then(setSubs, () => setSubs([]));
+  }, [stackId]);
+
+  // Asked from here or from a panel that has gone since: its answer comes to the one that's open.
+  useEffect(() => {
+    setAsks(askedOf(stackId));
+    return onAsked((id, answer) => {
+      if (id !== stackId) return;
+      setAsks(askedOf(stackId));
+      if (!answer) return;
+      came.current++;
+      const { asked, message, followups, findings } = answer;
+      setSaid((r) => [...r.filter((x) => x.id !== asked.id && x.id !== message.id), { ...asked, key: `m${asked.id}` }, { ...message, key: `m${message.id}`, followups }]);
+      setCards((c) => [...c.filter((x) => !findings.some((f) => f.id === x.id)), ...findings]);
+    });
   }, [stackId]);
 
   useLayoutEffect(() => {
@@ -187,56 +212,28 @@ export function Thread({
   /** Ask about the layer you're on (unless you took its chip off), with what you attached. */
   function ask(text: string, chips: Snippet[] = []) {
     const t = combine(chips, text).trim();
-    if (!t || sending.current) return;
+    if (!t || isAsking(stackId)) return;
     setDraft('');
     setSnippets([]);
     // What goes with it leaves the field now; the question keeps it, for a retry.
     onDetach(null);
-    return put({ text: t, pr: scoped ? pr : null, attached });
-  }
-
-  async function put(q: Question) {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    const mine = gen.current;
-    const at = Math.floor(Date.now() / 1000);
-    const key = `u${Date.now()}`;
-    const shown = q.attached.map((a) => ({ ...a.ctx, label: a.label })) as ThreadMsg['context'];
-    setRows((r) => [...r, { role: 'user', text: q.text, at, id: -1, pr: q.pr, context: shown, key, question: q }, { role: 'assistant', text: '', at, id: -2, pr: q.pr, context: [], key: 'pending', pending: true }]);
-    try {
-      const out = await api.ask(stackId, q.pr, q.text, subId, q.attached.map((a) => a.ctx));
-      if (mine !== gen.current) return;
-      // By id: a list read meanwhile may have them already.
-      const pair = [out.asked.id, out.message.id];
-      clock.current++;
-      for (const id of pair) answered.current.set(id, clock.current);
-      setRows((r) => [...r.filter((x) => !x.pending && x.key !== key && !pair.includes(x.id)), { ...out.asked, key: `m${out.asked.id}` }, { ...out.message, key: `m${out.message.id}`, followups: out.followups }]);
-      setCards((c) => [...c.filter((f) => !out.findings.some((x) => x.id === f.id)), ...out.findings]);
-    } catch (e) {
-      if (mine !== gen.current) return;
-      setRows((r) => r.filter((x) => !x.pending).map((x) => (x.key === key ? { ...x, failed: (e as Error).message } : x)));
-    } finally {
-      sending.current = false;
-      setBusy(false);
-    }
+    return askReviewer(api, stackId, { text: t, pr: scoped ? pr : null, attached }, subId);
   }
 
   async function clear() {
     if (!rows.length) return;
     if (!(await askConfirm({ title: 'Clear the conversation?', body: "The stack's whole conversation with the reviewer goes. Kept findings stay; proposals from it go.", confirm: 'Clear', danger: true }))) return;
     try {
-      gen.current++;
       await api.clearThread(stackId);
-      setRows([]);
+      gen.current++;
+      setRead(true);
+      setSaid([]);
+      dropAsked(stackId);
       setSubId(undefined);
       setCards([]);
-      setRead(true);
       onChanged();
     } catch (e) {
       showError(e, "Couldn't clear the thread");
-      // A list on its way was turned away for it: read it again.
-      void load();
     }
   }
 
@@ -308,8 +305,8 @@ export function Thread({
                     disabled={busy}
                     title={m.pr !== pr ? `Asks ${m.pr === null ? 'about the stack' : `about ${layers.find((l) => l.pr === m.pr)?.role || `#${m.pr}`}`} again, with what was attached` : undefined}
                     onClick={() => {
-                      setRows((r) => r.filter((x) => x.key !== m.key));
-                      void put(m.question ?? { text: m.text, pr: m.pr, attached: [] });
+                      dropAsked(stackId, m.key);
+                      void askReviewer(api, stackId, m.question!, subId);
                     }}
                   >
                     Retry
@@ -393,7 +390,7 @@ export function Thread({
             {on && (
               <span className="ctx-chip scope" title={`${on.title}: the reviewer reads this layer first. Take it off to ask about the whole stack.`}>
                 <span className="mono">{on.role || `#${on.pr}`}</span>
-                <button type="button" className="chip-x" aria-label={`Ask about the whole stack, not ${on.role || `#${on.pr}`}`} onClick={() => setScoped(false)}>
+                <button type="button" className="chip-x" aria-label={`Ask about the whole stack, not ${on.role || `#${on.pr}`}`} onClick={() => setWhole(pr)}>
                   <Icon name="close" size={12} />
                 </button>
               </span>
@@ -410,7 +407,7 @@ export function Thread({
           </div>
         )}
         {!on && layer && (
-          <button type="button" className="btn ghost small rescope" onClick={() => setScoped(true)}>
+          <button type="button" className="btn ghost small rescope" onClick={() => setWhole(null)}>
             Asking about the whole stack · <span className="mono">{layer.role || `#${layer.pr}`}</span> again
           </button>
         )}

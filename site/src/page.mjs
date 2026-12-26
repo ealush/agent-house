@@ -78,7 +78,7 @@ const sidebar = (logo) => `<div class="bar" aria-hidden="true">
         <p>${logo('claude')}Nightly tests<span class="run"></span></p>
         <p>${logo('claude')}Payments review</p>
         <p class="in">orbit-infra</p>
-        <p><b>${logo('claude')}Rotate API keys</b><span class="asks badge">Needs you</span></p>
+        <p class="mine"><b>${logo('claude')}Rotate API keys</b><span class="asks badge">Needs you</span><span class="run new"></span><span class="fin not"></span></p>
         <p>${logo('gemini')}Terraform upgrade</p>
         <p class="in">orbit-web</p>
         <p><b>${logo('openai')}Search ranking</b><span class="fin"></span></p>
@@ -158,8 +158,8 @@ export function page({ shot, logo }) {
       ${shot('iphone', 'Agent House on an iPhone. The Inbox shows three sessions that need you. One asks: Deploy orbit-web to staging? Its buttons are Go Ahead and Stop Here.', { sizes: '(max-width: 700px) 54vw, 220px', cls: 'phone' })}
     </div>
     <dl class="clients">
-      <div><dt>iPhone and iPad</dt><dd>A native app, behind Face ID or Touch ID. iOS 26 or later.</dd><dd>${apple}</dd></div>
-      <div><dt>Any browser</dt><dd>The whole of Agent House. Add it to your Home Screen for alerts.</dd><dd><a href="${doc('docs/install.md#any-browser')}">Use it in a browser</a></dd></div>
+      <div><dt>iPhone and iPad</dt><dd>A native app, behind Face ID or Touch ID. It alerts you only while it’s open. iOS&nbsp;26 or later.</dd><dd>${apple}</dd></div>
+      <div><dt>Any browser</dt><dd>The whole of Agent House. On your Home Screen, it alerts you while it’s closed too.</dd><dd><a href="${doc('docs/install.md#any-browser')}">Use it in a browser</a></dd></div>
       <div><dt>Mac</dt><dd>A native app with panes and shortcuts. You build it with Xcode, for now.</dd><dd><a href="${doc('docs/install.md#the-mac-app')}">Build the Mac app</a></dd></div>
     </dl>
   </div>

@@ -42,6 +42,9 @@ const holds = (el: Element, x: number, y: number) => {
   return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 };
 
+/** The next page isn't in place yet. */
+export const onTheWay = () => !!change?.end;
+
 /** A change begins; the function returned is for its end. */
 export function changing(land: () => void, end: (() => void) | null): () => void {
   const now = performance.now();

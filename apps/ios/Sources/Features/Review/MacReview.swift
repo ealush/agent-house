@@ -192,7 +192,7 @@ enum StackWords {
     static func exceptions(_ layer: Layer) -> [(words: String, tone: Tone)] {
         var out: [(String, Tone)] = []
         switch layer.status {
-        case .rereview: out.append(("Changed since your review", .needs))
+        case .rereview: out.append((layer.cameBack, .needs))
         case .changes: out.append(("Changes to send", .needs))
         case .fixing: out.append(("Being fixed", .busy))
         case .merged: out.append(("Merged", .quiet))
@@ -388,7 +388,10 @@ struct MacStackDetails: View {
                 part("Decisions") {
                     ForEach(stack.decisions) { decision in
                         HStack(alignment: .firstTextBaseline, spacing: MacSpace.s) {
-                            Text(decision.text).font(.ah(.body)).fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(decision.text).font(.ah(.body)).fixedSize(horizontal: false, vertical: true)
+                                if let origin = decision.origin { Text(origin).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                            }
                             Spacer(minLength: MacSpace.s)
                             Button { Task { await model.removeDecision(decision.id) } } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).foregroundStyle(theme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
                                 .buttonStyle(.plain).help("Unpin").accessibilityLabel("Unpin \(decision.text)")

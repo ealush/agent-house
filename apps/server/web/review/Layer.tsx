@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
-import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { attachKey, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
@@ -13,6 +13,7 @@ import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
 import { ReviewDiff } from './Diff.tsx';
+import { useCodePlace } from './place.ts';
 import { FindingsList } from './Findings.tsx';
 import { DispatchDialog } from './Dispatch.tsx';
 import { RejectDialog, type Rejection } from './Reject.tsx';
@@ -29,7 +30,7 @@ import { toast } from '../toast.tsx';
 import { MOD } from '../shortcuts.tsx';
 import { returnKey } from '../shortcuts.ts';
 
-type Mode = 'this' | 'since' | 'cumulative';
+type Mode = 'this' | 'since' | 'cumulative' | 'push';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
 /** Under a layer's context on a desktop: what it changes, what was said on it, what happened to it. */
 type View = 'changes' | 'talk' | 'history' | 'architecture';
@@ -79,14 +80,34 @@ function Seg<T extends string>({ value, options, onChange, label, flat = false }
 }
 
 const SCOPES: [Mode, string][] = [['since', 'Since review'], ['this', 'This PR'], ['cumulative', 'From trunk']];
+/** Why nothing can be marked or merged while the page shows a commit that isn't the newest. */
+const NEW_PUSH_FIRST = 'A new push came after the code you see. Show it first.';
+/** What the diff can show; the push you asked to see is one of them until you leave the layer. */
+const scopesOf = (pushed: boolean): [Mode, string][] => (pushed ? [['push', 'New push'], ...SCOPES] : SCOPES);
 
-/** What the diff is against: one button that says it, and the three to pick from. */
-function ScopePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
+/**
+ * The layer as it was at the commit you opened. A push while you read changes none of it, neither the
+ * code nor what the button does, until you ask for it (`show`): `newer` is the layer as it is now. A
+ * clean rebase is the same change to the character (the host's word: one patch id), so it's followed.
+ */
+function useOpened(now: Layer): { layer: Layer; newer: Layer | null; show: () => void } {
+  const [opened, setOpened] = useState(now);
+  const follows = opened.pr !== now.pr || opened.state !== now.state || !opened.current || !now.current || opened.current.id === now.current.id || opened.current.patchId === now.current.patchId;
+  if (follows && opened !== now) setOpened(now);
+  if (follows) return { layer: now, newer: null, show: () => {} };
+  const { current, reviewed, status, gates, checks, samePatch, rebased, headSha } = opened;
+  // What you do yourself still shows: a review taken back, words sent since.
+  const mine = { approved: opened.approved && now.approved, dispatch: opened.dispatch?.id === now.dispatch?.id ? opened.dispatch : now.dispatch };
+  return { layer: { ...now, current, reviewed, status, gates, checks, samePatch, rebased, headSha, ...mine }, newer: now, show: () => setOpened(now) };
+}
+
+/** What the diff is against: one button that says it, and the others to pick from. */
+function ScopePicker({ value, scopes, onChange }: { value: Mode; scopes: [Mode, string][]; onChange: (m: Mode) => void }) {
   return (
     <Popover
       label={
         <>
-          {SCOPES.find(([m]) => m === value)?.[1]} <Icon name="chevron-down" size={12} />
+          {scopes.find(([m]) => m === value)?.[1]} <Icon name="chevron-down" size={12} />
         </>
       }
       className="btn small scope-btn"
@@ -97,7 +118,7 @@ function ScopePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => 
     >
       {(close) => (
         <div className="review-menu">
-          {SCOPES.map(([m, text]) => (
+          {scopes.map(([m, text]) => (
             <button key={m} role="menuitemradio" aria-checked={m === value} onClick={() => (close(), onChange(m))}>
               {text}
               {m === value && <Icon name="check" size={14} />}
@@ -159,7 +180,7 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
           <Icon name="reload" size={16} />
           <span className="grow">
             {d ? `${who} pushed fixes` : 'Pushed'}
-            {d?.doneAt ? ` ${when(d.doneAt)}` : ''} · {since ? `${since.lines} line${since.lines === 1 ? '' : 's'} in ${since.files} file${since.files === 1 ? '' : 's'} since your review` : 'changed since your review'}
+            {d?.doneAt ? ` ${when(d.doneAt)}` : ''} · {since ? `${since.lines} line${since.lines === 1 ? '' : 's'} in ${since.files} file${since.files === 1 ? '' : 's'} since your review` : layer.reviewed ? 'changed since your review' : "you haven't reviewed this layer yet"}
           </span>
           {verdict && <span className="hint" title="A model read the fixes against each finding. It can be wrong: it has called a finding fixed with one of its cases still failing. Check before you accept.">The reviewer model's verdict: check before you accept</span>}
         </div>
@@ -264,7 +285,7 @@ export function LayerView({
   client,
   api,
   stack,
-  layer,
+  layer: now,
   findings,
   findingsRead,
   onRetryFindings,
@@ -312,6 +333,7 @@ export function LayerView({
   /** Bring something to the reviewer's conversation, with the start of a question. */
   onDiscuss: (a: Attachment, note?: string) => void;
 }) {
+  const { layer, newer, show } = useOpened(now);
   const [mode, setMode] = useState<Mode>(layer.status === 'rereview' && layer.reviewed ? 'since' : 'this');
   // Kept with what it's the diff of: moving to another layer (or mode, or revision) shows it
   // loading, never the last one's diff under the new one's name and line actions.
@@ -341,6 +363,13 @@ export function LayerView({
   const firstCard = (): 'briefing' | null => (narrow && (layer.status === 'unreviewed' || layer.status === 'changes') ? 'briefing' : null);
   const [card, setCard] = useState(firstCard);
   const briefOpen = card === 'briefing';
+  // Each layout opens its own way: made narrow or wide, the layer starts as it would have there.
+  const laidOut = useRef(narrow);
+  useLayoutEffect(() => {
+    if (laidOut.current === narrow) return;
+    laidOut.current = narrow;
+    setCard(firstCard());
+  }, [narrow]);
   const [view, setView] = useState<View>('changes');
   // Who opened it, when and why, and what happened to it: read when the layer opens, kept per head.
   // A read that fails keeps the last one's answer on show (marked old), and says why.
@@ -376,6 +405,26 @@ export function LayerView({
   const [since, setSince] = useState<{ pr: number; lines: number; files: number } | null>(null);
   const label = layer.role || `#${layer.pr}`;
   const rev = layer.current;
+  // What was pushed since, counted for the line that says so; and the revision you came from when you asked to see it.
+  const [ahead, setAhead] = useState<{ id: number; text: string } | null>(null);
+  const [cameFrom, setCameFrom] = useState<{ pr: number; id: number } | null>(null);
+  const from = cameFrom?.pr === layer.pr ? cameFrom.id : null;
+  useEffect(() => {
+    if (!newer?.current || !rev) return;
+    const id = newer.current.id;
+    let live = true;
+    api.diff(stack.id, layer.pr, 'push', newer.current, rev.id).then(
+      (d) => {
+        const lines = d.text.split('\n');
+        const n = (sign: string) => lines.filter((x) => x.startsWith(sign) && !/^(\+\+\+|---) /.test(x)).length;
+        if (live) setAhead({ id, text: d.kind === 'range' ? 'rebased, with changes' : `+${n('+')} −${n('-')}` });
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [newer?.current?.id, rev?.id]);
   const linkedSession = stack.owner ?? stack.origin;
   const sessionDisplay = linkedSession?.title ?? (linkedSession?.agent ? look(linkedSession.agent).name : null);
 
@@ -396,6 +445,7 @@ export function LayerView({
 
   // Fetch detailed check runs & failure logs when the checks tray is open.
   const checksKey = `${layer.pr}:${rev?.headSha ?? layer.headSha}`;
+  useCodePlace(layerBoxRef, checksKey);
   useEffect(() => {
     if (!checksOpen || (checksDetail?.key === checksKey && 'data' in checksDetail)) return;
     let live = true;
@@ -448,9 +498,12 @@ export function LayerView({
   }, [layer.status]);
 
   // A phone's code scrolls sideways in its file: wrapped, six lines take eight and lose their indentation.
-  const [wrapLines, setWrapLines] = stored<'on' | 'off'>(narrow ? 'ah.review.wrap.phone' : 'ah.review.wrap', narrow ? 'off' : 'on');
-  const diffMode = mode === 'since' && !layer.reviewed ? 'this' : mode;
-  const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
+  // Each layout has its own: a window made narrow goes over to the phone's.
+  const wrapWide = stored<'on' | 'off'>('ah.review.wrap', 'on');
+  const wrapPhone = stored<'on' | 'off'>('ah.review.wrap.phone', 'off');
+  const [wrapLines, setWrapLines] = narrow ? wrapPhone : wrapWide;
+  const diffMode = (mode === 'since' && !layer.reviewed) || (mode === 'push' && !from) ? 'this' : mode;
+  const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}:${diffMode === 'push' ? from : ''}`;
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
   const diffError = loaded?.key === diffKey && 'error' in loaded ? loaded.error : null;
   const image = useCallback((src: string) => api.imageUrl(stack.id, src), [api, stack.id]);
@@ -462,7 +515,7 @@ export function LayerView({
     let live = true;
     setDiffLoading(true);
     const m = diffMode;
-    api.diff(stack.id, layer.pr, m).then(
+    api.diff(stack.id, layer.pr, m, rev, m === 'push' && from ? from : undefined).then(
       (d) => {
         if (!live) return;
         setDiff({ key: diffKey, diff: d });
@@ -541,10 +594,15 @@ export function LayerView({
     }
   };
 
+  /** Refused for a push the page hadn't heard of: it reads the stack again, to say there is one. */
+  const moved = (e: unknown): never => {
+    onStack();
+    throw e;
+  };
   const approve = (on: boolean) =>
     run(
       async () => {
-        onStack(await api.approve(stack.id, layer.pr, on, rev?.headSha));
+        onStack(await api.approve(stack.id, layer.pr, on, rev).catch(moved));
         toast(on ? `Marked ${label} reviewed` : 'Review withdrawn');
       },
       "Couldn't update review state",
@@ -553,7 +611,7 @@ export function LayerView({
   const accept = () =>
     run(
       async () => {
-        onStack(await api.accept(stack.id, layer.pr));
+        onStack(await api.accept(stack.id, layer.pr, rev).catch(moved));
         onFindings();
         toast('Fixes accepted');
       },
@@ -641,7 +699,7 @@ export function LayerView({
   };
   const addFinding = async (f: { path: string; lineStart: number; lineEnd: number; title: string; body: string; severity: string }) => {
     try {
-      await api.addFinding(stack.id, { ownerPr: layer.pr, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd });
+      await api.addFinding(stack.id, { ownerPr: layer.pr, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd, ...shownAt(rev) });
       toast('Comment queued');
       onFindings();
       onStack();
@@ -659,6 +717,7 @@ export function LayerView({
     }
     try {
       const out = await api.dispatch(stack.id, layer.pr, {
+        ...shownAt(rev),
         findingIds: [],
         comment: { title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd },
       });
@@ -710,6 +769,9 @@ export function LayerView({
     onDiscuss({ ctx, label: f.title, key: attachKey(ctx) });
   };
 
+  // With a newer push known, these would only be refused: off, in place, and they say why. Show is the way on.
+  const behind = newer ? { disabled: true, title: NEW_PUSH_FIRST, 'aria-describedby': 'new-push-first' } : null;
+
   // The one button that moves the layer forward (⌘↵).
   const agent = sessionDisplay || (stack.owner?.agent ? look(stack.owner.agent).name : 'session');
   // On a button: the agent's name, short; its session's title (which can be a sentence) is the tooltip.
@@ -743,6 +805,12 @@ export function LayerView({
   const prev = stack.layers[all.indexOf(layer.pr) - 1] ?? null;
   const next = stack.layers[all.indexOf(layer.pr) + 1] ?? null;
 
+  const rejectItem = (close: () => void) =>
+    layer.state === 'open' && (
+      <button role="menuitem" className="danger" disabled={busy} onClick={() => (close(), setRejecting(true))}>
+        Reject #{layer.pr}…
+      </button>
+    );
   // Second to the main action: on the bar beside it on a desktop, in the ··· menu on a phone.
   const secondaryItems = (close: () => void) => (
     <>
@@ -757,17 +825,17 @@ export function LayerView({
         </button>
       )}
       {rev && layer.state === 'open' && !reviewedNow && main?.text !== 'Mark reviewed' && (
-        <button role="menuitem" disabled={busy} onClick={() => (close(), void approve(true))}>
+        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void approve(true))}>
           Mark reviewed (without merging)
         </button>
       )}
       {onlyNeedsReview && main?.text === 'Mark reviewed' && (
-        <button role="menuitem" disabled={busy} onClick={() => (close(), void merge(false, true))}>
+        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void merge(false, true))}>
           Approve & merge to {stack.trunk}…
         </button>
       )}
       {onlyOrder && (
-        <button role="menuitem" disabled={busy} onClick={() => (close(), void merge(true, false))}>
+        <button role="menuitem" disabled={busy} {...behind} onClick={() => (close(), void merge(true, false))}>
           {under.length ? `Merge with ${names(under)}` : 'Merge out of order'}
         </button>
       )}
@@ -776,11 +844,7 @@ export function LayerView({
           Ready for review
         </button>
       )}
-      {layer.state === 'open' && (
-        <button role="menuitem" className="danger" disabled={busy} onClick={() => (close(), setRejecting(true))}>
-          Reject #{layer.pr}…
-        </button>
-      )}
+      {!narrow && rejectItem(close)}
       {layer.state === 'open' && rev && (
         <button role="menuitem" disabled={busy} onClick={() => (close(), reviewOnGitHub(chosen.length ? chosen : [...openIds]))}>
           Review on GitHub…
@@ -789,6 +853,8 @@ export function LayerView({
       <a role="menuitem" href={layer.url} target="_blank" rel="noreferrer" onClick={close}>
         Open on GitHub
       </a>
+      {/* Under a finger, not beside Ready for review: GitHub hears that one at once. */}
+      {narrow && rejectItem(close)}
     </>
   );
   const secondText = toAuthor
@@ -843,7 +909,7 @@ export function LayerView({
       {narrow && tab === 'diff' && (
         <>
           <h3 className="section-label">What the diff shows</h3>
-          {SCOPES.map(([m, text]) => (
+          {scopesOf(!!from).map(([m, text]) => (
             <button key={m} role="menuitemradio" aria-checked={m === mode} onClick={() => (close(), setMode(m))}>
               {text}
               {m === mode && <Icon name="check" size={14} />}
@@ -943,11 +1009,11 @@ export function LayerView({
       </Popover>
       {main &&
         (send ? (
-          <button className="btn primary" disabled={busy} onClick={main.act}>
+          <button className="btn primary" disabled={busy} {...behind} onClick={main.act}>
             {busyLabel ?? main.text}
           </button>
         ) : (
-          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`}>
+          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`} {...behind}>
             {busyLabel ?? main.text}
           </ConfirmButton>
         ))}
@@ -972,10 +1038,29 @@ export function LayerView({
   const away = layer.dispatch?.state === 'sent' || layer.dispatch?.state === 'working';
   const pushed = narrow && layer.state === 'open' && layer.status === 'rereview' && !away && !layer.current?.verdict;
   const cameBack = pushed && tab === 'diff';
+  const showPush = () => {
+    if (!rev) return;
+    setCameFrom({ pr: layer.pr, id: rev.id });
+    setMode('push');
+    setView('changes');
+    setTab('diff');
+    show();
+  };
+  const newPush = newer && (
+    <>
+      <button type="button" className="glance-pill clickable came-back new-push" onClick={showPush} title="The page stays on the commit you opened until you ask for this one">
+        New push{ahead?.id === newer.current?.id ? `: ${ahead?.text}` : ''} · Show
+      </button>
+      <span id="new-push-first" className="sr-only">
+        {NEW_PUSH_FIRST}
+      </span>
+    </>
+  );
   const says = [
+    narrow && newPush,
     cameBack && (
       <span key="came-back" className="glance-pill came-back">
-        {since?.pr === layer.pr ? plural(since.lines, 'line') : 'Changed'} since your review
+        {!layer.reviewed ? 'Pushed · not reviewed yet' : `${since?.pr === layer.pr ? plural(since.lines, 'line') : 'Changed'} since your review`}
       </span>
     ),
     narrow && linkedSession && (
@@ -1323,7 +1408,7 @@ export function LayerView({
     </section>
   );
 
-  const scopes = <ScopePicker value={mode} onChange={setMode} />;
+  const scopes = <ScopePicker value={diffMode} scopes={scopesOf(!!from)} onChange={setMode} />;
   const patch = (
     <>
       {diffError ? (
@@ -1332,11 +1417,13 @@ export function LayerView({
         <p className="panel-msg">Loading diff…</p>
       ) : diff.kind === 'range' ? (
         <>
-          <p className="hint range-note">Rebased since your review: git range-diff pairs the old and new commits and shows how each one's patch changed.</p>
+          <p className="hint range-note">Rebased {mode === 'push' ? 'in this push' : 'since your review'}: git range-diff pairs the old and new commits and shows how each one's patch changed.</p>
           <pre className="range-diff">{diff.text || 'No changes.'}</pre>
         </>
       ) : mode === 'since' && !layer.reviewed ? (
         <p className="panel-msg">You haven't reviewed this layer yet, so there's no earlier review to compare with.</p>
+      ) : mode === 'push' && !diff.text ? (
+        <p className="panel-msg">No line of the code changed in this push, only what it's compared with.</p>
       ) : mode === 'since' && !diff.text ? (
         <p className="panel-msg">Nothing changed since your review.</p>
       ) : (
@@ -1369,7 +1456,7 @@ export function LayerView({
   const phoneDiff = narrow && (
     <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${wrapLines === 'off' ? ' no-wrap' : ''}`}>
       {((mode !== 'this' && !(cameBack && mode === 'since')) || diff?.truncated) && (
-        <p className="hint phone-scope">{[mode !== 'this' && !(cameBack && mode === 'since') && SCOPES.find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
+        <p className="hint phone-scope">{[mode !== 'this' && !(cameBack && mode === 'since') && scopesOf(true).find(([m]) => m === mode)![1], diff?.truncated && 'First 400 KB'].filter(Boolean).join(' · ')}</p>
       )}
       {patch}
     </div>
@@ -1384,6 +1471,8 @@ export function LayerView({
       findings={findings.filter((f) => openIds.has(f.id))}
       picked={onGitHub.ids}
       own={own}
+      behind={newer ? NEW_PUSH_FIRST : null}
+      onRefused={() => onStack()}
       start={onGitHub.start}
       onClose={() => setOnGitHub(null)}
       onPosted={(s, url, verdict) => {
@@ -1456,7 +1545,7 @@ export function LayerView({
         <footer className="merge-bar layer-bar">
           {nav(prev, 'prev')}
           {send ?? main ? (
-            <button className={`btn primary ${(send ?? main)!.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={(send ?? main)!.act}>
+            <button className={`btn primary ${(send ?? main)!.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} {...(send ? null : behind)} onClick={(send ?? main)!.act}>
               {busyLabel ?? (send ?? main)!.text}
             </button>
           ) : (
@@ -1466,7 +1555,7 @@ export function LayerView({
             <Icon name="sparkle" size={18} />
             {attached > 0 && <span className="badge">{attached}</span>}
           </button>
-          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up title="More" menu="More">
+          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up title="More" menu="More" sheet>
             {more}
           </Popover>
           {nav(next, 'next')}
@@ -1496,6 +1585,7 @@ export function LayerView({
             ]}
           />
           <span className="spacer" />
+          {newPush}
           {view === 'changes' && (
             <>
               {diff?.truncated && <span className="hint">First 400 KB</span>}

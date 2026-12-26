@@ -4,9 +4,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { devices } from 'playwright-core';
+import { devices, type Locator } from 'playwright-core';
 import { http, until } from '../helpers.ts';
-import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
+import { chrome, markReviewed, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_REVIEW_READING_SHOTS');
@@ -30,7 +30,7 @@ const fetched = (...prs: number[]) => until(async () => (await stack()).layers.f
 async function cameBack() {
   await fetched(2, 3);
   if ((await stack()).layers.find((l) => l.pr === 2)?.status === 'rereview') return;
-  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/2/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(host.ah, host.stackId, 2), 200);
   await host.push(2, 'c.ts', 'export const c = () => 2;\n');
   await until(async () => (await stack()).layers.find((l) => l.pr === 2)?.status === 'rereview', 20_000, '#2 came back');
 }
@@ -228,14 +228,18 @@ async function askedEarly(answer: 'ok' | 'fails', list: { messages: unknown[]; f
     return { shut: new Promise<void>((r) => (open = r)), open: () => open() };
   };
   const [read, reply] = [gate(), gate()];
+  let answered = false;
   await page.route(`**/stacks/${host.stackId}/chat`, async (route) => {
     const method = route.request().method();
     if (method === 'DELETE') return route.fulfill({ json: { ok: true } });
     if (method === 'GET') {
+      // Read before it was asked: a list read after the answer has both, as the host's has.
+      const late = answered && !list.messages.includes(QUESTION);
       await read.shut;
-      return route.fulfill({ json: { ...list, subscriptionId: null } });
+      return route.fulfill({ json: { messages: late ? [...list.messages, QUESTION, ANSWER] : list.messages, findings: late ? [...list.findings, CARD] : list.findings, subscriptionId: null } });
     }
     await reply.shut;
+    answered = answer === 'ok';
     return answer === 'fails' ? route.fulfill({ status: 502, json: { error: 'The model had trouble answering' } }) : route.fulfill({ json: { asked: QUESTION, message: ANSWER, followups: [], findings: [CARD] } });
   });
   await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}/2`);
@@ -591,6 +595,59 @@ test('phone: Overview says what changed, by folder and size, and a file opens in
   await ctx.close();
 });
 
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['iPad', { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } }], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const)
+  test(`${name}: a press anywhere on a file's Viewed ticks it, one on its name folds it, also while its row stands at the top`, { skip, timeout: 120_000 }, async () => {
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}/2`);
+    const open = page.locator('.review-diff section[data-path]', { has: page.locator('.dl') }).first();
+    await open.waitFor({ timeout: 20_000 });
+    const file = page.locator(`.review-diff section[data-path="${await open.getAttribute('data-path')}"]`);
+    const row = file.locator('.diff-file-row');
+    const box = file.getByRole('checkbox', { name: /^Viewed / });
+    // Where a finger or the pointer lands: at coordinates, never on an element, which would skip what lies over it.
+    const press = async (x: number, y: number) => (name === 'desktop' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y));
+    /** Of 42 points inside the label, those that reach something else. */
+    const missed = () => file.locator('.viewed-box').evaluate((label) => {
+      const r = label.getBoundingClientRect();
+      const out: string[] = [];
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 7; j++) {
+        const on = document.elementFromPoint(r.left + (r.width * (i + 0.5)) / 6, r.top + (r.height * (j + 0.5)) / 7);
+        if (!on || !label.contains(on)) out.push(on?.className ?? 'nothing');
+      }
+      return out;
+    });
+    const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+    await row.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await missed(), []);
+    const lines = await file.locator('.dl').count();
+    await press(...(await middle(file.locator('.viewed-box'))));
+    await until(async () => box.isChecked(), 3000, 'ticked');
+    assert.equal(await file.locator('.dl').count(), 0, 'and folded');
+    await press(...(await middle(file.locator('.viewed-box'))));
+    await until(async () => !(await box.isChecked()), 3000, 'unticked');
+    assert.equal(await file.locator('.dl').count(), lines);
+    await press(...(await middle(file.locator('.file-path'))));
+    await until(async () => (await file.locator('.dl').count()) === 0, 3000, 'its name folds it');
+    assert.equal(await box.isChecked(), false, 'and is no tick');
+    await press(...(await middle(file.locator('.file-path'))));
+    await until(async () => (await file.locator('.dl').count()) === lines, 3000, 'and opens it');
+    // Read on, its row stays at the top, over the lines, and is pressed there as well.
+    await file.evaluate((section) => {
+      const head = section.querySelector('.diff-file-row')!;
+      // Room to read on, however short the layer is.
+      section.parentElement!.style.paddingBottom = '100vh';
+      let s: HTMLElement | null = section.parentElement;
+      while (s && !(s.scrollHeight > s.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement;
+      for (let i = 0; s && i < 400 && head.getBoundingClientRect().top - section.getBoundingClientRect().top <= 12; i++) s.scrollTop += 4;
+    });
+    await page.waitForTimeout(300);
+    assert.ok((await row.boundingBox())!.y - (await file.boundingBox())!.y > 12, 'its lines have gone under it');
+    assert.deepEqual(await missed(), [], 'while it stands at the top');
+    if (shots) await page.screenshot({ path: join(shots, `viewed-${name}.png`) });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, and a new head starts over', { skip, timeout: 120_000 }, async () => {
   await deepFinding();
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
@@ -757,7 +814,7 @@ new file mode 100644
 /** #2's This PR diff answered with ORBIT, at #2's real head. */
 async function orbit(page: import('playwright-core').Page) {
   const head = (await stack()).layers.find((l) => l.pr === 2) as unknown as { current: { headSha: string } };
-  await page.route('**/layers/2/diff?mode=this', (route) => route.fulfill({ json: { kind: 'patch', text: ORBIT, truncated: false, from: 'base', to: head.current.headSha } }));
+  await page.route('**/layers/2/diff?mode=this*', (route) => route.fulfill({ json: { kind: 'patch', text: ORBIT, truncated: false, from: 'base', to: head.current.headSha } }));
   return head.current.headSha;
 }
 
@@ -877,7 +934,7 @@ test('phone: over a layer’s title, where you are in the stack on every tab, an
 test('phone: Back from a layer opened on its stack’s page is that page, however many layers you went through, then the list', { skip, timeout: 120_000 }, async () => {
   // With nothing waiting on it: a stack that came back from its agent opens straight at that layer.
   await fetched(2);
-  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/2/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(host.ah, host.stackId, 2), 200);
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'review', 'dark');
   const at = (hash: string, why: string) => until(async () => page.url().endsWith(hash), 20_000, why);
   await page.locator('.stack-row').first().tap();

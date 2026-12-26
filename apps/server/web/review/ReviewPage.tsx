@@ -11,6 +11,7 @@ import { copyReviewLink, shareReviewLink } from '../reviewLinks.ts';
 import { canShare } from '../share.ts';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
+import { forgetQuestions, keepWriting, writingOf } from './questions.ts';
 import { Thread } from './Thread.tsx';
 import { LayerView, stored } from './Layer.tsx';
 import { DispatchDialog, PlanDialog } from './Dispatch.tsx';
@@ -195,9 +196,9 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
       return {
         tone: 'needs',
         title: `${name(al)} came back from ${who(al)}`,
-        body: v ? `The reviewer checked the push: ${v.summary || `${fixed} fixed${partly ? `, ${partly} not fully` : ''}.`}` : "It changed since your review. The diff shows what's new.",
+        body: v ? `The reviewer checked the push: ${v.summary || `${fixed} fixed${partly ? `, ${partly} not fully` : ''}.`}` : al.reviewed ? "It changed since your review. The diff shows what's new." : "You haven't reviewed this layer yet, so it opens whole.",
         pr: al.pr,
-        action: `Re-review ${name(al)}`,
+        action: `${al.reviewed ? 'Re-review' : 'Review'} ${name(al)}`,
       };
     }
     if (a.kind === 'nopush') return { tone: 'needs', title: `${who(al)} finished ${name(al)} without pushing`, body: 'Look at the session, or send the findings again.', pr: al.pr, action: `Open ${name(al)}` };
@@ -387,7 +388,10 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
             <ul className="decisions">
               {stack.decisions.map((d) => (
                 <li key={d.id}>
-                  <span className="grow">{d.text}</span>
+                  <span className="grow">
+                    {d.text}
+                    {d.from && <small className="dim">{d.from}. Not a rule until you pin it yourself.</small>}
+                  </span>
                   <button
                     className="icon-btn small"
                     aria-label="Unpin decision"
@@ -447,7 +451,8 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   const shown = compact ? floating : panel === 'open';
   const showPanel = (on: boolean) => (compact ? setFloating(on) : setPanel(on ? 'open' : 'closed'));
   // What you've brought to the reviewer and not asked about yet; it waits while you move between layers.
-  const [attached, setAttached] = useState<Attachment[]>([]);
+  const [attached, setAttached] = useState<Attachment[]>(() => writingOf(id).attached);
+  useEffect(() => keepWriting(id, { attached }), [id, attached]);
   const [focus, setFocus] = useState({ n: 0, text: '' });
   // A reviewer answer you're sending to the agent, from the layer you're on.
   const [handing, setHanding] = useState<string | null>(null);
@@ -655,6 +660,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           if (!(await askConfirm({ title: `Remove "${stack.title}" from Review?`, body: 'Its findings, threads and pinned revisions are removed from Review. Nothing changes on GitHub.', confirm: 'Remove', danger: true }))) return;
           try {
             await api.remove(stack.id);
+            forgetQuestions(stack.id);
             toast('Removed from Review');
             go(null, null);
           } catch (e) {
@@ -892,7 +898,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         </button>
       )}
       {reviewerButton}
-      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack">
+      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack" sheet={narrow}>
         {(close) => (
           <div className="review-menu">
             <button role="menuitem" disabled={syncing} onClick={() => (close(), sync())}>
@@ -938,7 +944,11 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   if (narrow)
     return layer ? (
       <div className="review-stack layer-mode page phone" data-title={`${layer.role || `#${layer.pr}`} · ${stack.title}`}>
-        <div className="review-grid">{layerView}</div>
+        {/* The layer's place among the desktop's three columns: a change of width keeps it, with all it has read and shown. */}
+        <div className="review-grid">
+          {null}
+          {layerView}
+        </div>
         {asking && (
           <ReviewerSheet onClose={() => setAsking(false)} opener={opener.current}>
             {reviewer}

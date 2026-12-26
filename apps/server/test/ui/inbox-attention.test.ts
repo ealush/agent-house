@@ -92,7 +92,12 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
 /** The page's own clock stands still from here, but for the time let pass: a pause of 600 ms can't run out between two looks from out here. */
 async function still(page: Page) {
   await page.clock.install();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 50);
+  const now = () => page.evaluate(() => Date.now());
+  await page.clock.pauseAt(await now() + 50).catch(async (e: Error) => {
+    // On a busy machine those 50 ms are over before it's asked. The clock stands still by then all the same: the time it shows can't be over.
+    if (!e.message.includes('Cannot fast-forward to the past')) throw e;
+    await page.clock.pauseAt(await now());
+  });
   return (ms: number) => page.clock.runFor(ms);
 }
 
@@ -369,6 +374,55 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await ctx.close();
   });
 
+  await t.test('a question read off the screen: its answer names its request, and its ticks go with it, not on to the same words with other rows', async () => {
+    const asks = (labels: string[], askId: string, more = {}): More => ({ askId, dialog: { A: { question: 'Which ones go?', multiSelect: true, options: labels.map((label) => ({ label })), total: 1, answered: 0, ...more } } });
+    const { ctx, page, errors, push } = await open(browser, dist, { width: 1440, height: 900 }, { A: 'waiting' }, asks(['The old logs', 'The drafts'], 'ask-1'));
+    const bodies: unknown[] = [];
+    page.on('request', (r) => void (r.method() === 'POST' && r.url().endsWith('/questions') && bodies.push(r.postDataJSON())));
+    const row = (label: string) => page.locator('.ask-row', { hasText: label });
+    const ticked = () => page.locator('.ask-row.on').allInnerTexts();
+    await row('The old logs').waitFor();
+    await page.waitForTimeout(700);
+    await row('The old logs').click();
+    assert.equal((await ticked()).length, 1);
+    // The same request, drawn again with the cursor elsewhere: what's ticked stays.
+    await push({ A: 'waiting' }, asks(['The old logs', 'The drafts'], 'ask-1', { cursor: 2 }));
+    await page.waitForTimeout(200);
+    assert.match((await ticked()).join(), /The old logs/, 'the same request keeps its tick');
+    // Asked again in the same words, about other things.
+    await push({ A: 'waiting' }, asks(['The database', 'The drafts'], 'ask-2'));
+    await row('The database').waitFor();
+    assert.deepEqual(await ticked(), [], 'nothing is ticked that was ticked for the one before');
+    assert.deepEqual(bodies, []);
+    await page.waitForTimeout(700);
+    await row('The drafts').click();
+    await page.locator('.need-open .ask-submit').click();
+    await until(() => bodies.length === 1, 'the answer');
+    assert.deepEqual(bodies, [{ current: { question: 'Which ones go?', answer: { picked: [1] } }, prompt: 'ask-2' }]);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('a question open on the page is begun in the terminal: what was ticked there is ticked here, and stays in the answer', async () => {
+    const q = { question: 'Which ones go?', multiSelect: true, options: [{ label: 'The old logs' }, { label: 'The drafts' }] };
+    const whole: More = { askId: 'ask-1', requests: { A: { kind: 'choice', text: q.question, questions: [q] } as Ask } };
+    const begun: More = { askId: 'ask-1', dialog: { A: { ...q, options: [{ label: 'The old logs', checked: true }, { label: 'The drafts', checked: false }], total: 1, answered: 0 } } };
+    const { ctx, page, errors, push } = await open(browser, dist, { width: 1440, height: 900 }, { A: 'waiting' }, whole);
+    const bodies: unknown[] = [];
+    page.on('request', (r) => void (r.method() === 'POST' && r.url().endsWith('/questions') && bodies.push(r.postDataJSON())));
+    await page.locator('.ask-row', { hasText: 'The old logs' }).waitFor();
+    await page.waitForTimeout(700);
+    await push({ A: 'waiting' }, begun);
+    await page.waitForTimeout(700);
+    assert.match((await page.locator('.ask-row.on').allInnerTexts()).join(), /The old logs/, 'ticked in the terminal');
+    await page.locator('.ask-row', { hasText: 'The drafts' }).click();
+    await page.locator('.need-open .ask-submit').click();
+    await until(() => bodies.length === 1, 'the answer');
+    assert.deepEqual((bodies[0] as { current: { answer: unknown } }).current.answer, { picked: [0, 1] });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   await t.test('phone: the next part of a question counts from your last tap, another request from when it stands', async (t) => {
     const part = (n: number, total = 3) => ({ question: `Part ${n + 1}: which one?`, multiSelect: false, options: [{ label: `First of ${n + 1}` }, { label: `Second of ${n + 1}` }], total, answered: n });
     const asks = (dialog: ReturnType<typeof part>) => ({ dialog: { A: dialog } });
@@ -584,6 +638,32 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     assert.equal(await next({ A: 'waiting' }, asks(part(0)), 'Part 1'), true, 'another question, at its first part');
     await page.locator('.need-open:not([inert])').waitFor();
     assert.equal(sent.length, 3, 'the tap on the look back before it could be read sent nothing');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('on a busy page too, the next question’s title has the keyboard once it takes a press', async () => {
+    const { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { asks: { A: 'Read the file?' } });
+    // Whatever waits as long as a card does runs in one go, as on a page that was busy when it came due.
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      let due: Array<() => void> = [];
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => {
+        if (ms <= 300 || ms > 400) return real(f, ms, ...rest);
+        if (due.push(f) === 1) real(() => due.splice(0).forEach((g) => g()), ms + 20);
+        return 0;
+      }) as typeof window.setTimeout;
+    });
+    await page.locator('.card-needs .card-title').focus();
+    await page.keyboard.press('1');
+    await until(() => sent.length === 1, 'answered');
+    await push({ A: 'waiting' }, { asks: { A: 'Write the file?' } });
+    const card = page.locator('.need-open', { hasText: 'Write the file?' });
+    await card.waitFor();
+    await page.locator('.need-open[inert]').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => !!document.activeElement?.closest('.need-open'));
+    assert.match(await page.evaluate(() => document.activeElement!.className), /card-title/);
+    assert.equal(sent.length, 1);
     assert.deepEqual(errors, []);
     await ctx.close();
   });
