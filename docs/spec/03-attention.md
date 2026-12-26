@@ -85,6 +85,15 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   conversation, on its host (the global ⌃⇧↵ stays as it was). All Spaces
   brings "Inbox." back. The tab badge and the sidebar's count stay the
   whole Inbox's.
+- **What needs you, by Space**: the main Inbox has all of it; a Space (or *Not in a
+  Space*) only what belongs there. A session's request and its question, and what it
+  told you, are where that session is, also once it has ended (its row in History says
+  where); a review is where its repository's sessions are (the alert's `project` and
+  `space`, placed by the host); of sessions cut off together each Space has its own, and
+  *Restore all* and *Dismiss* there are for those. What can't be placed (a scheduled
+  job's question, a session nobody knows any more, another machine's session with the
+  same id) shows in the main Inbox only. So that nothing is missed, the title's menu
+  says beside each Space how many need you there, and the sidebar beside its block.
   Arrows, Enter and Escape work the menu, as the app's other menus.
 - **What needs you, by Space**: the main Inbox has all of it; a Space (or *Not in a
   Space*) only what belongs there. A session's request and its question, and what it

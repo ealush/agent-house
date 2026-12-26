@@ -233,7 +233,7 @@ function fromHash(): { page: Page; selected: string | null } {
   // Notes keep the open note after the page: #notes/<id> (web/NotesView.tsx).
   if (h.startsWith('notes/')) h = 'notes';
   // A notification about sessions a crash cut off (server/interruptions): their card is on the Inbox.
-  if (h === 'interrupted' || h === 'sessions') return { page: 'inbox', selected: null };
+  if (h === 'interrupted' || h === 'sessions' || h === 'all') return { page: 'inbox', selected: null };
   if (searchLink() || newLink()) return { page: 'inbox', selected: null };
   if ((PAGES as readonly string[]).includes(h)) return { page: h as Page, selected: null };
   if (isSessionKey(h)) return { page: 'inbox', selected: h };
@@ -1169,6 +1169,13 @@ export function App({ onLock }: { onLock: () => void }) {
       goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
       handLinkPlace();
       startFromLink();
+      allFromLink();
+    };
+    /** An alert that leads to the Inbox shows all of it: what it's about may belong to another Space than the one chosen. The address goes back, or a second alert would change nothing. */
+    const allFromLink = () => {
+      if (!['all', 'interrupted'].includes(readHash(location.hash).path)) return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      setInboxProject('');
     };
     /** #new: New session, and the address back to the Inbox's (Back doesn't open it again). */
     const startFromLink = () => {
@@ -1178,6 +1185,7 @@ export function App({ onLock }: { onLock: () => void }) {
     };
     handLinkPlace();
     startFromLink();
+    allFromLink();
     // The installed app already open takes a launch (a shortcut, a share) in this window
     // (launch_handler focus-existing): its address, as if it had been opened.
     (window as Window & { launchQueue?: { setConsumer: (f: (p: { targetURL?: string }) => void) => void } }).launchQueue?.setConsumer(({ targetURL }) => {
@@ -1208,7 +1216,7 @@ export function App({ onLock }: { onLock: () => void }) {
   openRef.current = open;
   useEffect(() => {
     void import('./attention.ts').then((m) => {
-      m.attend({ open: (key) => openRef.current(key), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, toast, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
+      m.attend({ open: (key) => openRef.current(key), inbox: () => (setInboxProject(''), goRef.current({ page: 'inbox', selected: null })), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
       attention.current = m;
       m.showing(onScreenRef.current);
       if (lastState.current) m.observe(lastState.current);

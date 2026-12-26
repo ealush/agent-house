@@ -11,6 +11,9 @@ import { stamp } from './dates.ts';
 
 const until = (at: number) => stamp(at * 1000);
 
+/** Your own words so far, by what they answer: its card goes while another Space is on the page. */
+const begun = new Map<string, string>();
+
 /**
  * What waits on you (server/jobs): a scheduled workflow's go-ahead, or a question, one an agent
  * asked itself (`ask_user`) included. What it asks, what led here, and the answers it takes: its
@@ -22,7 +25,8 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
   const [all, setAll] = useState(false);
   const long = d.body.length > 600;
   const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => begun.get(d.runId) ?? '');
+  const write = (words: string) => (begun.set(d.runId, words), setText(words));
   const field = useId();
   const card = useRef<HTMLElement>(null);
   useAnswerShape(card);
@@ -86,7 +90,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
             <label className="sr-only" htmlFor={field}>
               Your answer to “{uncoded(d.title)}”
             </label>
-            <input id={field} dir="auto" maxLength={4000} value={text} placeholder={d.options?.length ? 'Or in your own words' : 'Your answer'} onChange={(e) => setText(e.target.value)} />
+            <input id={field} dir="auto" maxLength={4000} value={text} placeholder={d.options?.length ? 'Or in your own words' : 'Your answer'} onChange={(e) => write(e.target.value)} />
           </div>
           {text.trim() && (
             <button className="btn primary" type="submit" disabled={busy}>

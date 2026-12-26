@@ -71,14 +71,14 @@ export function parsePicker(lines: string[], max = 8, begins?: Begins): Picker |
 export type Picker = { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; from?: number; start?: number; end: number; clipped?: true };
 
 /** The line a request to approve begins on, whose answers begin on line `start`. Null: nothing proves that its beginning is in sight. */
-export type Begins = (start: number) => number | null;
+export type Begins = ((start: number) => number | null) & { /** It's a plan to approve, all of it in sight or not. */ plan?: (start: number) => boolean };
 
 /** The request from its proven beginning, whatever in it looks like another; without one it's cut off. */
 function proven(lines: string[], picker: Picker, begins: Begins): Picker {
   const from = picker.start === undefined ? null : begins(picker.start);
   if (from === null) return { ...picker, cut: true, from: undefined };
   if (from === picker.from) return picker;
-  const shown = lines.slice(EDGE.test(lines[from]) ? from + 1 : from, picker.start).map(unboxed).filter((l) => l.trim());
+  const shown = lines.slice(EDGE.test(lines[from]) || /^▔/.test(lines[from]) ? from + 1 : from, picker.start).map(unboxed).filter((l) => l.trim());
   const context = dedent(shown).join('\n');
   return { ...picker, context, cut: leftOut(context), from };
 }
@@ -91,13 +91,16 @@ function proven(lines: string[], picker: Picker, begins: Begins): Picker {
 const CODEX_HEADING = /^ {2}Would you like to (?:run the following command|grant these permissions|send input to (?:terminal \d+|the existing terminal))\?$/;
 /** An edge as wide as the window, from its very left: what a command draws stands further in, so it can't be one of its rows. */
 const fullEdge = (line: string, width: number) => width > 0 && line.length === width && /^─+$/.test(line);
+/** The one Claude Code (2.1.358) draws over a plan. */
+const planEdge = (line: string, width: number) => width > 0 && line.length === width && /^▔+$/.test(line);
 
 /**
  * How each agent's request to approve proves its beginning, by its preset's id: never because nothing speaks against it.
  * An agent that isn't here has none that is known. `lines`, `at`, `width`: screenLines, and its window's.
  *
  * Claude Code (2.1.358) and Antigravity (1.5.23): the edge over the dialog, with more under it than the question. Antigravity's has its heading right under it,
- * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for.
+ * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for. Claude Code's plan has an edge and a heading
+ * of its own; one longer than its window scrolls inside it, with an arrow in the last column for as long as there's more.
  *
  * Codex (0.180) draws no edge. It never lets its heading go: a dialog taller than the window loses rows of its command
  * instead, and says how many (`leftOut`); seen from 150x42 down to 34 columns, in both its ways of drawing. Its rows are set
@@ -107,7 +110,8 @@ const fullEdge = (line: string, width: number) => width > 0 && line.length === w
  */
 const BEGINS: Record<string, (screen: Screen, start: number) => number | null> = {
   claude: ({ lines, width }, start) => {
-    const top = lines.findLastIndex((l, i) => i < start && fullEdge(l, width));
+    const top = lines.findLastIndex((l, i) => i < start && (fullEdge(l, width) || planEdge(l, width)));
+    if (top >= 0 && planEdge(lines[top], width)) return /^ {3}Ready to code\?$/.test(lines[top + 1]) && !lines.slice(top, start).some((l) => /[↑↓]$/.test(l)) ? top : null;
     return top >= 0 && top + 1 < start && !/^\s*(?:do|would) you (?:want|like) to\b/i.test(lines[top + 1]) ? top : null;
   },
   gemini: ({ lines, width }, start) => {
@@ -134,7 +138,16 @@ const BEGINS: Record<string, (screen: Screen, start: number) => number | null> =
 /** For a request on this screen of an agent's; null for one without a proof. `questions`: whose dialogs its preset says it draws. */
 export function beginsOn(preset: Pick<Preset, 'id' | 'questions'> | undefined, screen: Screen): Begins | null {
   const proof = preset && BEGINS[preset.questions === 'agy' ? 'gemini' : (preset.questions ?? preset.id)];
-  return proof ? (start) => proof(screen, start) : null;
+  return proof ? Object.assign((start: number) => proof(screen, start), proof === BEGINS.claude ? { plan: (start: number) => aPlan(screen, start) } : {}) : null;
+}
+
+/**
+ * Claude Code's plan (2.1.358), at its first rows or scrolled further: its own edge, under it its heading or a row with more
+ * over it, and its question between a rule and the answers. A request of any other kind stands under another edge.
+ */
+function aPlan({ lines, width }: Screen, start: number): boolean {
+  const top = lines.findLastIndex((l, i) => i < start && (fullEdge(l, width) || planEdge(l, width)));
+  return top >= 0 && top + 2 < start && planEdge(lines[top], width) && /^ {3}Ready to code\?$|↑$/.test(lines[top + 1]) && /^ {2}─+$/.test(lines[start - 2]) && /^ {3}Would you like to proceed\?$/.test(lines[start - 1]);
 }
 
 /** What Claude Code (2.1.358) says under a dialog taller than its pane: "↑ 9 more lines". */

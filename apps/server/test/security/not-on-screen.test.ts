@@ -108,6 +108,20 @@ test('lines its agent left out: nobody says yes from here, and anyone may still 
   await s.end();
 });
 
+test("a plan longer than its window: the owner's yes goes in, nobody else's does", { timeout: 60_000 }, async () => {
+  const plan = readFileSync(new URL('../../server/fixtures/plan/claude-2.1.358-long-100x45.txt', import.meta.url), 'utf8').trimEnd();
+  const s = await asking('claude', [plan]);
+  s.hook({ hook_event_name: 'PreToolUse', tool_name: 'ExitPlanMode', tool_input: {}, tool_use_id: 'p1' });
+  s.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+  const w = await s.waiting();
+  assert.deepEqual([w.ask.cut, w.ask.unseen, w.ask.options[0].label, w.answerable], [true, undefined, 'Yes, and use auto mode', false]);
+  await s.refused(/can't be checked|only you can.*not_seen_whole/i, 'a plan');
+  const own = await s.say('owner', 'choose', { key: '2', prompt: w.askId });
+  assert.equal(own.status, 200, own.body);
+  assert.deepEqual(await pressed(s), ['"2"']);
+  await s.end();
+});
+
 test('a whole request is approved as before, however its window broke it, and by the owner alone when it is dangerous', { timeout: 120_000 }, async () => {
   const long = `node build.mjs ${Array.from({ length: 40 }, (_, i) => `--part=${i}`).join(' ')}`;
   assert.ok(long.length > 240, "longer than what the hook sends of it");

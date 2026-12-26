@@ -9,13 +9,12 @@
 // and a lazy chunk both import becomes a file of its own on the critical path (test/ui/bundle.test.ts).
 import { Finishes } from '../server/finishes.ts';
 import { look } from './agents.ts';
-import type { State } from './api.ts';
+import type { State, Supervision } from './api.ts';
 import type { HapticKind } from './haptic.ts';
 
 export type Kit = {
   say: (text: string) => void;
   notify: typeof import('./notify.ts').notifyFromPage;
-  toast: typeof import('./toast.tsx').toast;
   haptic: (kind: HapticKind) => void;
   AgentLogo: typeof import('./logos.tsx').AgentLogo;
   Pressable: typeof import('./Pressable.tsx').Pressable;
@@ -24,16 +23,32 @@ export type Kit = {
 
 export type NudgeKind = 'needs' | 'finished';
 export type Nudge = { id: number; key: string; title: string; agent: string | null; kind: NudgeKind };
-export type Row = { key: string; title: string; agent: string | null; status: string; subagents?: { active: number } | null };
+export type Row = { key: string; title: string; agent: string | null; status: string; subagents?: { active: number } | null; supervised?: boolean };
 /** What became of one alert: a nudge, the device's notification, held until the page is back, or nothing (on screen). */
 export type Told = { row: Row; kind: NudgeKind; how: 'nudge' | 'notify' | 'held' | 'none' };
 
-/** At most this many nudges at once, newest last. */
+/** At most this many cards at once; the others are counted. */
 const MAX = 3;
+/** The one in front first: what needs you before what's finished, then the newest. */
+const ahead = (a: Nudge, b: Nudge) => Number(b.kind === 'needs') - Number(a.kind === 'needs') || b.id - a.id;
+
+type Supervised = { host: string; uid: string; supervision?: Supervision | null };
+/**
+ * Whether a session's "finished" is its supervisor's to hear, not yours: a worker's whose alerts are muted, while its
+ * supervisor is there. As the host's push has it (server/supervision.ts shouldMuteAlert), whose module isn't the page's.
+ */
+export function finishIsSupervisors(w: Supervised, all: readonly Supervised[]): boolean {
+  const by = w.supervision?.muteAlerts === true ? w.supervision.managedBy : null;
+  return !!by && all.some((x) => x.uid === by && x.host === w.host);
+}
 
 /** Which sessions to tell about, and how. No DOM: test/attention.test.ts drives it. */
 export class Attention {
+  /** The cards. */
   nudges: Nudge[] = [];
+  /** What has no card of its own but counts in the stack: in the Inbox. */
+  rest: Nudge[] = [];
+  private still = false;
   private held: Nudge[] = [];
   private seen = new Map<string, string>();
   private finishes: Finishes;
@@ -49,6 +64,7 @@ export class Attention {
    * nudge when the page is in front; while it's away a notification when one can be made
    * (`notifies`), else a nudge held until it's back. The first look tells nothing. Nudges and
    * held ones go once their session is on screen, gone, or (needing you) answered anywhere.
+   * A finish that's its supervisor's to hear (`supervised`) is none of these.
    */
   notice(rows: Row[], now: number, o: { shown: (key: string) => boolean; front: boolean; notifies: boolean }): Told[] {
     const finished = new Set(this.finishes.observe(rows.map((r) => ({ uid: r.key, status: r.status, subagents: r.subagents })), now));
@@ -61,11 +77,14 @@ export class Attention {
         told.push({ row, kind, how: 'none' });
         continue;
       }
-      this.nudges = this.nudges.filter((n) => n.key !== row.key);
+      if (kind === 'finished' && row.supervised) continue;
       this.held = this.held.filter((n) => n.key !== row.key);
       const nudge = { id: ++this.id, key: row.key, title: row.title, agent: row.agent, kind };
       if (o.front) this.show([nudge]);
-      else if (!o.notifies) this.held.push(nudge);
+      else {
+        this.drop((n) => n.key === row.key);
+        if (!o.notifies) this.held.push(nudge);
+      }
       told.push({ row, kind, how: o.front ? 'nudge' : o.notifies ? 'notify' : 'held' });
     }
     this.seen = new Map(rows.map((r) => [r.key, r.status]));
@@ -76,7 +95,7 @@ export class Attention {
   /** Nudges whose session is on screen, gone or (needing you) answered go. */
   prune(shown: (key: string) => boolean) {
     const stale = (n: Nudge) => shown(n.key) || !this.seen.has(n.key) || (n.kind === 'needs' && this.seen.get(n.key) !== 'waiting');
-    if (this.nudges.some(stale)) this.nudges = this.nudges.filter((n) => !stale(n));
+    this.drop(stale);
     this.held = this.held.filter((n) => !stale(n));
   }
 
@@ -93,18 +112,36 @@ export class Attention {
     return this.finishes.next();
   }
 
-  dismiss(id: number) {
-    this.nudges = this.nudges.filter((n) => n.id !== id);
+  dismiss(ids: readonly number[]) {
+    this.drop((n) => ids.includes(n.id));
   }
 
-  /** Undo of a dismiss: back, unless its session is on screen now or was nudged again. */
-  restore(nudge: Nudge, shown: (key: string) => boolean) {
-    if (shown(nudge.key) || this.nudges.some((n) => n.key === nudge.key)) return;
-    this.show([nudge]);
+  private drop(goes: (n: Nudge) => boolean) {
+    if (![...this.nudges, ...this.rest].some(goes)) return;
+    this.nudges = this.nudges.filter((n) => !goes(n));
+    this.rest = this.rest.filter((n) => !goes(n));
+    this.show([]);
+  }
+
+  /** Fanned out, under a finger or a mouse: each stays where it is, and one that comes joins at the end. In order, and three, once that's over. */
+  hold(still: boolean) {
+    if (this.still === still) return;
+    this.still = still;
+    if (!still) this.show([]);
   }
 
   private show(fresh: Nudge[]) {
-    this.nudges = [...this.nudges, ...fresh].slice(-MAX);
+    const cards = [...this.nudges];
+    for (const n of fresh) {
+      const at = cards.findIndex((o) => o.key === n.key);
+      if (at < 0) cards.push(n);
+      else cards[at] = n;
+    }
+    const all = [...cards, ...this.rest.filter((n) => !cards.some((c) => c.key === n.key))];
+    const room = this.still ? Math.max(cards.length, MAX) : MAX;
+    if (!this.still) all.sort(ahead);
+    this.nudges = all.slice(0, room);
+    this.rest = all.slice(room);
   }
 }
 
@@ -116,6 +153,7 @@ let state: State | null = null;
 let onScreen = new Set<string>();
 let finishTimer = 0;
 let openKey: (key: string) => void = () => {};
+let toInbox = () => {};
 let pushOn: () => boolean = () => false;
 /** The page's own parts, from App. */
 export let kit: Kit;
@@ -133,25 +171,34 @@ export const nudges = {
     listeners.add(l);
     return () => void listeners.delete(l);
   },
+  /** The cards: new ones whenever anything in the stack is. */
   get: () => core.nudges,
+  rest: () => core.rest,
+  /** The Inbox has them all. */
+  inbox() {
+    core.dismiss([...core.nudges, ...core.rest].map((n) => n.id));
+    emit();
+    toInbox();
+  },
   open(n: Nudge) {
-    core.dismiss(n.id);
+    core.dismiss([n.id]);
     emit();
     openKey(n.key);
   },
-  dismiss(id: number) {
-    core.dismiss(id);
+  dismiss(ids: readonly number[]) {
+    core.dismiss(ids);
     emit();
   },
-  restore(n: Nudge) {
-    core.restore(n, shown);
+  hold(still: boolean) {
+    core.hold(still);
     emit();
   },
 };
 
-/** Started once, by App: how to open a session, and whether Web Push is on (it alerts by itself). */
-export function attend(o: { open: (key: string) => void; pushOn: () => boolean; kit: Kit }) {
+/** Started once, by App: how to open a session and the Inbox, and whether Web Push is on (it alerts by itself). */
+export function attend(o: { open: (key: string) => void; inbox: () => void; pushOn: () => boolean; kit: Kit }) {
   openKey = o.open;
+  toInbox = o.inbox;
   pushOn = o.pushOn;
   kit = o.kit;
   document.addEventListener('visibilitychange', () => {
@@ -191,7 +238,7 @@ export function observe(next: State) {
   state = next;
   window.clearTimeout(finishTimer);
   const before = core.nudges;
-  const rows = next.windows.map((w) => ({ key: w.key, title: w.title, agent: w.agent, status: w.status, subagents: w.subagents }));
+  const rows = next.windows.map((w) => ({ key: w.key, title: w.title, agent: w.agent, status: w.status, subagents: w.subagents, supervised: finishIsSupervisors(w, next.windows) }));
   const told = core.notice(rows, Date.now() / 1000, { shown, front: front(), notifies: notifies() });
   const due = core.next();
   if (due !== null) finishTimer = window.setTimeout(() => state && observe(state), Math.max(0, due - Date.now() / 1000) * 1000 + 100);
