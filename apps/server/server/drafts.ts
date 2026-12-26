@@ -73,6 +73,21 @@ export class Drafts {
     return by && by === signin ? { ...draft, device: said ?? draft.device, by: { kind: 'you', here: true } } : draft;
   }
 
+  /**
+   * The draft a save would write over without its writer having seen it: another window's, and not the one the
+   * words were written over (`over`, its `at`; null for none). The same words are no loss, nor its own earlier ones.
+   */
+  unseen(uid: string, over: number | null, text: string, client: string, signin?: string): Draft | null {
+    const d = this.map.get(uid);
+    return d && d.at !== over && d.client !== client.slice(0, 40) && d.text !== text ? this.get(uid, signin) : null;
+  }
+
+  /** Words in the box that may be a person's: all but those ah knew no name for. One from before it kept that counts as yours. */
+  yours(uid: string): boolean {
+    const kept = this.map.get(uid);
+    return !!kept && kept.by?.kind !== 'unknown';
+  }
+
   /** What lists show of it (`WindowView.draft`): its words plain and clipped, as a last message is. */
   preview(uid: string): { text: string; at: number } | null {
     const d = this.map.get(uid);
@@ -80,13 +95,13 @@ export class Drafts {
     return d && text ? { text, at: d.at } : null;
   }
 
-  /** In memory: `save` puts it on disk. Blank text clears the draft. Saved without `parts` (a client with no chips), it has none. */
+  /** In memory: `save` puts it on disk. Its `at` is another each time: a save names the one it's over by it. Blank text clears the draft. Saved without `parts` (a client with no chips), it has none. */
   set(uid: string, text: string, device: string, client: string, parts?: DraftPart[], writer: DraftWriter = null): Draft | null {
     if (!text.trim()) this.map.delete(uid);
     else {
       const said = device.replace(/[^\w .-]/g, '').slice(0, 24) || 'browser';
       this.map.set(uid, {
-        text: text.slice(0, MESSAGE_MAX), at: Date.now(), device: writer ? named(writer.name) || 'another device' : said, client: client.slice(0, 40),
+        text: text.slice(0, MESSAGE_MAX), at: Math.max(Date.now(), (this.map.get(uid)?.at ?? 0) + 1), device: writer ? named(writer.name) || 'another device' : said, client: client.slice(0, 40),
         ...(parts ? { parts } : {}), ...(writer ? { by: writer.by } : {}), ...(writer?.signin ? { said, signin: writer.signin } : {}),
       });
     }

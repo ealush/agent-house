@@ -112,3 +112,17 @@ test('saved means on disk: every change made before it was asked, and no half-wr
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a save says which draft it was written over: one its writer hasn’t seen isn’t lost to it', () => {
+  const d = new Drafts(join(tmpdir(), 'ah-no-such-folder', 'drafts.json'));
+  assert.equal(d.unseen('a1', null, 'mine', 'c1'), null, 'nothing there');
+  const first = d.set('a1', 'from the phone', 'iPhone', 'phone')!;
+  assert.equal(d.unseen('a1', null, 'mine', 'c1')?.text, 'from the phone', 'written over nothing, as far as it knew');
+  assert.equal(d.unseen('a1', first.at, 'mine', 'c1'), null, 'seen');
+  const second = d.set('a1', 'from the phone, more', 'iPhone', 'phone')!;
+  assert.ok(second.at > first.at, 'each has a time of its own, in the same millisecond too');
+  assert.equal(d.unseen('a1', first.at, 'mine', 'c1')?.at, second.at, 'changed since');
+  assert.equal(d.unseen('a1', first.at, '', 'c1')?.at, second.at, 'nor is it cleared unseen');
+  assert.equal(d.unseen('a1', first.at, 'from the phone, more', 'c1'), null, 'the same words');
+  assert.equal(d.unseen('a1', first.at, 'mine', 'phone'), null, 'its own earlier words');
+});

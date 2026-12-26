@@ -26,6 +26,7 @@ GET /api/capabilities.features.capabilities: number
 GET /api/capabilities.features.checkouts: number
 GET /api/capabilities.features.concurrentCreate: number
 GET /api/capabilities.features.cwdGone: number
+GET /api/capabilities.features.draftOver: number
 GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
 GET /api/capabilities.features.fleet: number
@@ -126,6 +127,7 @@ GET /api/hello.features.capabilities: number
 GET /api/hello.features.checkouts: number
 GET /api/hello.features.concurrentCreate: number
 GET /api/hello.features.cwdGone: number
+GET /api/hello.features.draftOver: number
 GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
 GET /api/hello.features.fleet: number
@@ -268,6 +270,7 @@ GET /api/state.features.capabilities: number
 GET /api/state.features.checkouts: number
 GET /api/state.features.concurrentCreate: number
 GET /api/state.features.cwdGone: number
+GET /api/state.features.draftOver: number
 GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
 GET /api/state.features.fleet: number
@@ -622,6 +625,7 @@ House GET /api/state.features.capabilities: number
 House GET /api/state.features.checkouts: number
 House GET /api/state.features.concurrentCreate: number
 House GET /api/state.features.cwdGone: number
+House GET /api/state.features.draftOver: number
 House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
 House GET /api/state.features.fleet: number
@@ -1060,6 +1064,7 @@ SSE /api/events state.features.capabilities: number
 SSE /api/events state.features.checkouts: number
 SSE /api/events state.features.concurrentCreate: number
 SSE /api/events state.features.cwdGone: number
+SSE /api/events state.features.draftOver: number
 SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
 SSE /api/events state.features.fleet: number

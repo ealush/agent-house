@@ -192,6 +192,13 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const writer = writerOf(req, caller);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
       const uid = core.registry.goesOnAs(m[1]);
+      // Nobody ah can name writes over what you've written, or empties it: it'd be gone wherever no page has it open.
+      if (writer && writer.by.kind !== 'you' && drafts.yours(uid)) throw new HttpError(403, yoursOnly('change what you’ve written there'), PERSON_ONLY);
+      // `over`: the draft it was written over, so another device's it never saw isn't lost to it. Left out, it's written as ever.
+      const over = body.over as number | null | undefined;
+      if (over !== undefined && over !== null && !Number.isSafeInteger(over)) throw new HttpError(400, 'over must be the time of a draft, or null');
+      const unseen = over === undefined ? null : drafts.unseen(uid, over, text, str(body.client ?? '', 'client', 40), writer?.signin);
+      if (unseen) throw new HttpError(409, `another draft is there by now, from ${unseen.device}`, 'draft_newer', { draft: unseen });
       const draft = drafts.set(uid, text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer);
       // Words put in your box by anyone else are said to be, there and in the log: from here they're in it, on disk or not.
       if (writer && writer.by.kind !== 'you') audit(req, 'session.draft', { uid, ...(text.trim() ? {} : { cleared: true }) });

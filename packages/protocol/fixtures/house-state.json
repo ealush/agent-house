@@ -379,6 +379,7 @@
     "relaunchInterrupt": 1,
     "voice": 3,
     "notes": 2,
+    "draftOver": 1,
     "draftParts": 1,
     "draftPreview": 1,
     "folderFiles": 1,

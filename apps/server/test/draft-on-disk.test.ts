@@ -20,3 +20,23 @@ test('the host killed right after it said a draft is saved has it when it starts
     await cleanup(ah);
   }
 });
+
+test('a draft saved over one its writer hasn’t seen is refused with that one, and nothing is written; without saying so, it’s written as ever', { timeout: 60_000 }, async () => {
+  const ah = await startAh({ auth: { mode: 'off' } });
+  try {
+    const put = (client: string, text: string, over?: unknown) => http(ah, 'PUT', '/api/sessions/a1/draft', { body: { text, device: client, client, ...(over === undefined ? {} : { over }) } });
+    const there = async () => (await http(ah, 'GET', '/api/sessions/a1/draft')).json().draft?.text ?? null;
+    const phone = (await put('phone', 'from the phone', null)).json().draft;
+    for (const text of ['from the desk', '']) {
+      const no = await put('desk', text, null);
+      assert.deepEqual([no.status, no.json().code, no.json().draft], [409, 'draft_newer', phone]);
+      assert.equal(await there(), 'from the phone');
+    }
+    assert.equal((await put('desk', 'from the desk', phone.at)).status, 200, 'over the one it has seen');
+    assert.equal((await put('desk', 'x', 'yesterday')).status, 400);
+    assert.equal((await put('phone', 'an older app')).status, 200);
+    assert.equal(await there(), 'an older app');
+  } finally {
+    await cleanup(ah);
+  }
+});
