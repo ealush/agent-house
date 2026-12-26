@@ -20,13 +20,19 @@ const OPENS = '[aria-expanded], [aria-haspopup]';
 const nowhere = (el: Element | null | undefined) => !el || el === document.body;
 /** Where a press left the keyboard on a card, while it's there: its digits answer nothing. */
 let quietly: Element | null = null;
+/** Nor do they show there (styles.css). */
+const hush = (el: Element | null): void => {
+  if (el !== quietly) quietly?.removeAttribute('data-quiet');
+  quietly = el;
+  el?.setAttribute('data-quiet', '');
+};
 export const quiet = (el: EventTarget | null): boolean => !!el && el === quietly;
 /** It's a pointer that brought the keyboard to the card it's on, and no Tab or arrow since: what's asked next is as quiet. */
 let pointed = false;
 /** The panel asks something else now. */
-export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && (quietly = null));
+export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && hush(null));
 /** The panel takes the keyboard back from a choice that went. */
-export const takesBack = (panel: Element | null): void => void (pointed && panel === document.activeElement && (quietly = panel));
+export const takesBack = (panel: Element | null): void => void (pointed && panel === document.activeElement && hush(panel));
 /** A press is taking the keyboard somewhere, this very moment. */
 let taking = false;
 export const leftByPress = (): boolean => taking;
@@ -88,10 +94,10 @@ export function installPressAnswers(): void {
     if (on) {
       if (finger) return;
       e.preventDefault();
-      if (had?.matches('.ask-panel') && isOn(card, had)) (quietly = had, pointed = true);
+      if (had?.matches('.ask-panel') && isOn(card, had)) (hush(had), pointed = true);
     } else if (card && !(isOn(card, had) && ringed === had)) {
       const panel = isOn(card, had) ? at.closest('.ask-panel') : null;
-      quietly = panel;
+      hush(panel);
       pointed = !!panel;
       // Its words can still be selected; what holds them just isn't there for the keyboard at the moment.
       const took: Array<[Element, string]> = [];
@@ -110,20 +116,20 @@ export function installPressAnswers(): void {
     if (on.matches(PICKS) || (was && on.matches(OPENS))) {
       press.stays = true;
       on.focus({ preventScroll: true });
-      if (!on.matches(PICKS)) quietly = on;
+      if (!on.matches(PICKS)) hush(on);
       pointed = !live;
     } else if (card && !on.matches(OPENS) && (was || nowhere(had))) {
       press.stays = true;
       const panel = on.closest<HTMLElement>('.ask-panel');
       if (!panel) return void (was && (had as HTMLElement).blur());
       panel.focus({ preventScroll: true });
-      quietly = panel;
+      hush(panel);
       pointed = !live;
     }
   }, true);
   window.addEventListener('keydown', (e) => /^(Tab|Arrow)/.test(e.key) && (pointed = false), true);
   window.addEventListener('focusin', (e) => !cardOf(e.target as Element) && (pointed = false), true);
-  window.addEventListener('focusout', (e) => void (e.target === quietly && (quietly = null)), true);
+  window.addEventListener('focusout', (e) => void (e.target === quietly && hush(null)), true);
   window.addEventListener('mouseup', (e) => {
     down = false;
     const p = press;
