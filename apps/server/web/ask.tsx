@@ -65,6 +65,11 @@ export function showError(error: unknown, title = "Couldn't do that"): Promise<v
   return Promise.resolve();
 }
 
+/** Something needs a part of the page that's gone, and loading the page again just now didn't bring it (newBuild.ts). */
+export function showMissing(title: string) {
+  toast({ text: title, detail: 'A part of this page is missing. Reload the page and try again.', tone: 'error', action: { label: 'Reload', run: () => location.reload() } });
+}
+
 /** Returns the toast id so an explicit retry can dismiss its own error. */
 export function errorToast(error: unknown, title: string): number {
   const reason = errorText(error);

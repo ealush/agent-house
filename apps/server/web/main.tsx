@@ -16,7 +16,7 @@ import { installPointer } from './pointer.ts';
 import { installPressAnswers } from './pressAnswers.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
-import { fetchingAhead, lazyRetry } from './hostReach.ts';
+import { fetchingAhead, lazyRetry, untilHere } from './hostReach.ts';
 import { loadNewBuild } from './newBuild.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
@@ -147,7 +147,7 @@ whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
 whenIdle(() => void loadMenus().catch(() => {}));
 // A control's title shows to the keyboard too.
-whenIdle(() => void import('./tooltip.ts').then((m) => m.installTooltips(), () => {}));
+whenIdle(() => untilHere(() => import('./tooltip.ts').then((m) => m.installTooltips())));
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
 whenIdle(() => void loadCommandViews().catch(() => {}));
 // iOS Safari: the message box rides the keyboard (keyboardRide.ts).
