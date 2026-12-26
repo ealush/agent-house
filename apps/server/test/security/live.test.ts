@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { connect as tcp } from 'node:net';
 import WebSocket from 'ws';
-import { MAX_STREAMS, readFrame } from '../../server/mux/frames.ts';
+import { BUSY, MAX_STREAMS, readFrame } from '../../server/mux/frames.ts';
 import { OWNER, TAILNET_DNS, asOwner, cleanup, http, signIn, sleep, startAh, until, type Ah } from '../helpers.ts';
 
 let ah: Ah;
@@ -221,11 +221,19 @@ test('garbled, binary, oversized: the socket closes and the host goes on', async
   assert.equal((await http(ah, 'GET', '/api/hello')).status, 200);
 });
 
-test('a flood: past the most a connection may have it closes, opening and closing without end leaves nothing running', async () => {
+test('a flood: past the most a connection may have each is refused, opening and closing without end leaves nothing running', async () => {
   const flood = await opened();
-  for (let i = 1; i <= MAX_STREAMS + 1; i++) flood.open(i, '/api/events');
-  await flood.done;
-  assert.equal(flood.code, 4400);
+  for (let i = 1; i <= MAX_STREAMS * 3; i++) flood.open(i, '/api/events');
+  const refused = () => flood.ends.map((e) => `${e.id} ${e.status}`);
+  await until(() => refused().length === MAX_STREAMS * 2, 15_000, 'every one too many');
+  assert.deepEqual(refused(), Array.from({ length: MAX_STREAMS * 2 }, (_, i) => `${MAX_STREAMS + i + 1} ${BUSY}`), 'and only those');
+  await until(() => heard(flood, 1) && heard(flood, MAX_STREAMS), 15_000, 'the others are served');
+  assert.ok(!flood.events.some((e) => e.id > MAX_STREAMS), 'nothing is said on one refused');
+  // A place that's free again is given.
+  flood.ws.send(JSON.stringify({ close: 1 }));
+  flood.open(9000, '/api/events');
+  await until(() => heard(flood, 9000), 15_000, 'the place that came free');
+  flood.ws.close();
   const c = await opened();
   for (let i = 1; i <= 2000; i++) {
     c.open(i, '/api/events');

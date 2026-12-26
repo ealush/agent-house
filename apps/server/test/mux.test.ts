@@ -1,8 +1,8 @@
 // Many event streams over one connection: server/mux and web/mux.ts against each other, over a
 // line this test can slow, cut or silence. Nothing here knows what will carry it.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_ASK, MAX_STREAMS, cut, readAsk, readFrame } from '../server/mux/frames.ts';
+import { MAX_ASK, MAX_STREAMS, cut, frame, readAsk, readFrame } from '../server/mux/frames.ts';
 import { MuxServer, type Sink } from '../server/mux/serve.ts';
 import { MuxClient, type Heard } from '../web/mux.ts';
 import { sleep, until } from './helpers.ts';
@@ -226,16 +226,106 @@ test('awake again: a connection quiet past its ping is made anew at once, a live
   x.s.close();
 });
 
-test('a page that sends nonsense, opens one twice, or too many loses the connection, and all of it stops', () => {
-  const run = (asks: string[]) => {
+/** A client on a clock of the test's own, with the waits a page has. `on` is what each dial does; `at` when each was made, `shut` when it was let go. */
+function clocked(t: TestContext, on: (heard: Heard, n: number) => void) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
+  const now = () => Date.now() - 1_000_000;
+  const at: number[] = [];
+  const shut: number[] = [];
+  const asked: string[] = [];
+  const client = new MuxClient((heard) => {
+    at.push(now());
+    queueMicrotask(() => on(heard, at.length));
+    return { send: (m) => asked.push(m), close: () => shut.push(now()) };
+  });
+  const run = async (ms: number) => {
+    for (let gone = 0; gone < ms; gone += 100) {
+      t.mock.timers.tick(100);
+      await Promise.resolve();
+    }
+  };
+  return { client, at, shut, asked, run };
+}
+
+test('a dial that hangs is given up and made again, and the late answer to the first is nobody’s', async (t) => {
+  const dialled: Heard[] = [];
+  const c = clocked(t, (heard, n) => (dialled.push(heard), n === 2 && heard.up()));
+  const s = c.client.open('/x');
+  await c.run(9000);
+  assert.equal(c.at.length, 1, 'a slow network has its time');
+  await c.run(6000);
+  assert.equal(c.at.length, 2, `dialled at ${c.at}`);
+  assert.equal(c.shut.length, 1, 'the first is let go');
+  assert.equal(c.asked.length, 1);
+  dialled[0].up();
+  dialled[0].text(frame(1, '.', 'a\nnot this'));
+  assert.equal(c.asked.length, 1);
+  assert.equal(s.readyState, 0);
+  dialled[1].text(frame(1, '.', 'a\nthis'));
+  assert.equal(s.readyState, 1);
+  s.close();
+});
+
+test('awake again while a dial hangs: a new one at once, and not for one just begun', async (t) => {
+  const c = clocked(t, () => {});
+  const s = c.client.open('/x');
+  await c.run(1000);
+  c.client.wake();
+  assert.equal(c.at.length, 1, 'just begun');
+  await c.run(3000);
+  c.client.wake();
+  assert.deepEqual([c.at.length, c.shut.length], [2, 1]);
+  s.close();
+});
+
+test('up, and silent before its first ping: dead too', async (t) => {
+  const c = clocked(t, (heard) => heard.up());
+  const errors: number[] = [];
+  const s = c.client.open('/x');
+  s.onerror = () => errors.push(s.readyState);
+  await c.run(14_000);
+  assert.deepEqual([c.at.length, errors.length], [2, 1], `dialled at ${c.at}`);
+  s.close();
+});
+
+test('however long the host was away, the next try is a few seconds off, and not every tab’s at once', async (t) => {
+  const c = clocked(t, (heard) => heard.down(false));
+  const s = c.client.open('/x');
+  await c.run(120_000);
+  const gaps = c.at.slice(1).map((x, i) => x - c.at[i]);
+  assert.ok(Math.max(...gaps) <= 3900, `the longest pause: ${Math.max(...gaps)} ms`);
+  assert.ok(gaps[0] >= 700 && gaps.length < 60, `${gaps.length} tries in two minutes, the first after ${gaps[0]} ms`);
+  assert.ok(new Set(gaps.slice(5)).size > 3, 'spread');
+  s.close();
+});
+
+test('one stream too many waits its turn; the others, and the connection, never notice', async () => {
+  const b = bed({ ahead: 1e6 });
+  const all = Array.from({ length: MAX_STREAMS + 2 }, (_, i) => b.listen(`/${i}`));
+  await tick();
+  assert.deepEqual([b.dials, b.server!.size, b.closedFor], [1, MAX_STREAMS, '']);
+  for (const sink of b.sinks.values()) sink.event('a', 'hello');
+  await tick();
+  assert.equal(all.filter((x) => x.got.length === 1).length, MAX_STREAMS);
+  assert.deepEqual(all.slice(-2).map((x) => x.s.readyState), [0, 0], 'still coming');
+  all[0].s.close();
+  await until(() => b.server!.size === MAX_STREAMS && b.opened.length === MAX_STREAMS + 1, 8000, 'one of the two has the place that came free');
+  assert.equal(b.dials, 1);
+  for (const x of all) x.s.close();
+});
+
+test('a page that sends nonsense, opens one twice, or never stops asking loses the connection, and all of it stops', () => {
+  const run = (asks: string[], reads = true) => {
     let why = '';
     let stopped = 0;
-    const s = new MuxServer({ send: (_t, sent) => sent(), close: (w) => (why = w) }, () => () => stopped++);
+    const s = new MuxServer({ send: (_t, sent) => reads && sent(), close: (w) => (why = w) }, () => () => stopped++);
     for (const a of asks) s.hear(a);
     return { why, stopped, size: s.size };
   };
   const open = (n: number) => JSON.stringify({ open: n, path: '/x' });
+  const many = (n: number) => Array.from({ length: n }, (_, i) => open(i + 1));
   assert.deepEqual(run([open(1), 'hello']), { why: 'not understood', stopped: 1, size: 0 });
   assert.deepEqual(run([open(1), open(1)]), { why: 'that stream is open', stopped: 1, size: 0 });
-  assert.deepEqual(run(Array.from({ length: MAX_STREAMS + 1 }, (_, i) => open(i + 1))), { why: 'too many streams', stopped: MAX_STREAMS, size: 0 });
+  assert.deepEqual(run(many(MAX_STREAMS * 4)), { why: '', stopped: 0, size: MAX_STREAMS }, 'too many are refused, each by itself');
+  assert.deepEqual(run(many(MAX_STREAMS * 4), false), { why: 'too many streams', stopped: MAX_STREAMS, size: 0 }, 'and it doesn’t even read that');
 });

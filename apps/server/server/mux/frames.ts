@@ -13,6 +13,8 @@
 export const PIECE = 32 * 1024;
 /** Streams one connection may have open. */
 export const MAX_STREAMS = 64;
+/** The status one more than that ends with: not now, rather than not at all. */
+export const BUSY = '429';
 /** The longest message a page has reason to send. */
 export const MAX_ASK = 4096;
 
