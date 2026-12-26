@@ -26,6 +26,8 @@ final class AnswerUITests: XCTestCase {
     private var others: Set<String> = []
     /// The notice this test put.
     private var told: String?
+    /// The Spaces this test made, and the session in each.
+    private var made: [(space: String, uid: String)] = []
 
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
@@ -44,6 +46,7 @@ final class AnswerUITests: XCTestCase {
         if let host { for session in others.union([Self.session]) { try? await host.reset(session) } }
         if let host, let asked, try await host.decision(asked) == nil { try? await host.dismiss(asked) }
         if let host, let told { try? await host.dismiss(notice: told) }
+        if let host { for one in made { try? await host.remove(space: one.space, of: one.uid) } }
     }
 
     func testYesInTheSession() async throws {
@@ -69,6 +72,41 @@ final class AnswerUITests: XCTestCase {
         if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
         try tap(answer("Yes"))
         try await answered("Yes, tapped on the Inbox's card", .once)
+    }
+
+    /// Two Spaces, one question: it's in its own Space's Inbox and in the whole one, not in the other's, and the
+    /// menu says where it waits.
+    func testAQuestionShowsInItsOwnSpaceAndTheWholeInboxOnly() async throws {
+        for (space, session) in [("Orchard", "Welcome flow"), ("Garden", "Users latency")] {
+            let uid = try await host.uid(session)
+            made.append((space, uid))
+            try await host.space(space, for: uid)
+        }
+        asked = try await host.question("Which apples first?", by: "Welcome flow")
+        try launch(touch: true)
+        let question = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Which apples first?'")).firstMatch
+        guard question.waitForExistence(timeout: 15) else { throw Failure("the whole Inbox doesn't show it") }
+        attach("spaces-1-all")
+        try show("Garden", picture: "spaces-2-menu")
+        try await Task.sleep(for: .seconds(2))
+        attach("spaces-3-garden")
+        if question.exists { throw Failure("Garden shows Orchard's question") }
+        try show("Orchard")
+        guard question.waitForExistence(timeout: 5) else { throw Failure("its own Space doesn't show it") }
+        attach("spaces-4-orchard")
+        // The demo's scheduled job asks one too: no session's, so no Space's.
+        if app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Deploy orbit-web to staging?'")).firstMatch.exists { throw Failure("Orchard shows a scheduled job's question") }
+        try show("All ")
+        guard question.waitForExistence(timeout: 5) else { throw Failure("the whole Inbox doesn't show it again") }
+    }
+
+    /// Narrows the Inbox, by its title's menu.
+    private func show(_ space: String, picture: String? = nil) throws {
+        try tap(app.descendants(matching: .any)["inbox-project"].firstMatch)
+        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", space)).firstMatch
+        guard entry.waitForExistence(timeout: 8) else { throw Failure("\(space) isn't in the menu") }
+        if let picture { attach(picture) }
+        entry.tap()
     }
 
     /// A question by itself is the card's title, said once, with what leads up to it under it.

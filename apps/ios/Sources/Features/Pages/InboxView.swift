@@ -177,10 +177,11 @@ struct InboxView: View {
         let notes = project.map { p in hub.notes(scene.notes.summaries, in: p) } ?? scene.notes.summaries
         // "Not in a Space" is a filter, not a Space: no portal of its own.
         let space = project.flatMap { $0.isOutside ? nil : $0 }
-        // A job's decision is the host's, not a project's: shown whatever the Inbox is narrowed to.
-        let decisions = hub.jobDecisions
-        // Sessions cut off together (a tmux stop, a restart): the host's too, as the web's Inbox shows them.
-        let interrupted = hub.interruptedIncidents
+        // Narrowed, only what belongs to that Space, of every kind: the badge and the menu count the rest.
+        let waits = hub.needs.narrowed(to: project)
+        let decisions = waits.decisions
+        // Sessions cut off together (a tmux stop, a restart).
+        let interrupted = waits.interrupted
         // Sessions or notes, when there are notes to show (a Space can always have one).
         let switches = space != nil || !notes.isEmpty
         let showingNotes = showsNotes && switches
@@ -228,7 +229,7 @@ struct InboxView: View {
                 #if !targetEnvironment(macCatalyst)
                 // Sessions or notes on the title's line.
                 HStack(spacing: 12) {
-                    InboxTitle(scene: scene, hub: hub, project: project, held: standing.holds, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
+                    InboxTitle(scene: scene, hub: hub, project: project, held: standing.holds, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: waits.asked, here: project != nil))
                         .modifier(InboxTextEdge())
                     if switches && !searching {
                         InboxListSwitch(showsNotes: $scene.inboxShowsNotes)
@@ -272,7 +273,7 @@ struct InboxView: View {
                     Section { InboxLines(hub: hub, standing: standing, under: true).padding(.top, cards ? InboxView.cardStep : 0) }
                         .listSectionSeparator(.hidden)
                 }
-                if let notices = hub.notices, let jobs {
+                if let notices = waits.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
@@ -531,29 +532,38 @@ struct InboxTitle: View {
     /// the menu it had (its projects too, and "All Spaces").
     private var placing: Bool { !hub.placingHosts.isEmpty }
 
-    /// A Space's entry: its name (and host, with more than one), its projects' names beneath.
+    /// A Space's entry: its name (and host, with more than one), beneath it how many need you there and its
+    /// projects' names.
     @ViewBuilder
-    private func spaceLabel(_ choice: InboxProject) -> some View {
+    private func entry(_ choice: InboxProject, symbol: String, needing: Int) -> some View {
         let projects = (hub.spaces.space(choice)?.projects ?? []).map(SpacePlacement.name)
+        let beneath = [SpaceNeeds.words(needing), projects.isEmpty ? nil : projects.joined(separator: ", ")].compactMap { $0 }
         Label {
-            Text(hub.multiHost ? "\(choice.name) — \(choice.host)" : choice.name)
-            if !projects.isEmpty { Text(projects.joined(separator: ", ")) }
+            Text(hub.multiHost && !choice.isOutside ? "\(choice.name) — \(choice.host)" : choice.title)
+            if !beneath.isEmpty { Text(beneath.joined(separator: " · ")) }
         } icon: {
-            Image(systemName: "square.stack.3d.up")
+            Image(systemName: symbol)
         }
     }
 
     var body: some View {
         let menu = hub.inboxMenu
+        let needs = hub.needs, needing = needs.counts
         let selection = Binding(get: { project }, set: { scene.inboxProject = $0 })
         let title = Menu {
             Picker("Show", selection: selection) {
-                Label(placing ? "All Sessions" : "All Spaces", systemImage: "square.stack").tag(InboxProject?.none)
+                Label {
+                    Text(placing ? "All Sessions" : "All Spaces")
+                    if let words = SpaceNeeds.words(needs.count) { Text(words) }
+                } icon: {
+                    Image(systemName: "square.stack")
+                }
+                .tag(InboxProject?.none)
             }
             if !menu.spaces.isEmpty {
                 MenuSection("Spaces") {
                     Picker("Spaces", selection: selection) {
-                        ForEach(menu.spaces, id: \.self) { choice in spaceLabel(choice).tag(Optional(choice)) }
+                        ForEach(menu.spaces, id: \.self) { choice in entry(choice, symbol: "square.stack.3d.up", needing: needing[choice] ?? 0).tag(Optional(choice)) }
                     }
                 }
             }
@@ -562,7 +572,7 @@ struct InboxTitle: View {
                 MenuSection("Projects") {
                     Picker("Projects", selection: selection) {
                         ForEach(menu.projects, id: \.self) { choice in
-                            Label(hub.multiHost ? "\(choice.name) — \(choice.host)" : choice.name, systemImage: "folder").tag(Optional(choice))
+                            entry(choice, symbol: "folder", needing: needing[choice] ?? 0).tag(Optional(choice))
                         }
                     }
                 }
@@ -570,7 +580,7 @@ struct InboxTitle: View {
             if menu.outside {
                 Section {
                     Picker(InboxProject.outsideTitle, selection: selection) {
-                        Label(InboxProject.outsideTitle, systemImage: "tray").tag(Optional(InboxProject.outside))
+                        entry(.outside, symbol: "tray", needing: needing[.outside] ?? 0).tag(Optional(InboxProject.outside))
                     }
                 }
             }
@@ -1279,6 +1289,10 @@ private struct GroupHeader: View {
     let section: SessionOrdering.Section
     let first: Bool
     let last: Bool
+    /// How many need you there, of every kind.
+    let waiting: Int
+    /// Said while it's open too: in the sidebar no card beside it does.
+    let sidebar: Bool
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.inboxCards) private var cards
@@ -1294,7 +1308,6 @@ private struct GroupHeader: View {
     #endif
 
     private var collapsed: Bool { scene.isGroupCollapsed(section.id) }
-    private var waiting: Int { section.rows.filter { $0.dto.status == .waiting }.count }
 
     private var newHere: SceneModel.NewSessionContext {
         if hub.multiHost {
@@ -1305,6 +1318,13 @@ private struct GroupHeader: View {
         // A `spaces` 3 host's block is a Space (or none): a new session here is in it.
         let space: String? = lead.flatMap { $0.hostPlacesSpaces ? ($0.spaceName ?? "") : nil }
         return SceneModel.NewSessionContext(cwd: lead?.dto.projectPath, host: lead.flatMap { $0.isLocal ? nil : $0.host }, spaceName: space)
+    }
+
+    private func number(_ count: Int, _ color: Color) -> some View {
+        Text("\(count)")
+            .font(.ah(.caption2).weight(.semibold))
+            .foregroundStyle(color)
+            .monospacedDigit()
     }
 
     var body: some View {
@@ -1323,19 +1343,16 @@ private struct GroupHeader: View {
                         .font(.ah(cards ? .subheadline : .footnote).weight(.semibold))
                         .foregroundStyle(cards ? theme.text : theme.muted)
                         .lineLimit(1)
-                    if collapsed {
-                        Text("\(section.rows.count)")
-                            .font(.ah(.caption2).weight(.semibold))
-                            .foregroundStyle(waiting > 0 ? theme.accent : theme.faint)
-                            .monospacedDigit()
-                    }
+                    // Closed, how many it holds; in the accent, how many need you there.
+                    if collapsed { number(section.rows.count, theme.faint) }
+                    if waiting > 0, sidebar || collapsed { number(waiting, theme.accent) }
                 }
                 .frame(minHeight: Self.height)
                 .contentShape(Rectangle().inset(by: Self.reach))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(section.id)
-            .accessibilityValue(collapsed ? "Collapsed, \(section.rows.count) sessions\(waiting > 0 ? ", \(waiting) need you" : "")" : "Expanded")
+            .accessibilityValue([collapsed ? "Collapsed, \(section.rows.count) sessions" : "Expanded", SpaceNeeds.words(waiting)].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint(collapsed ? "Shows its sessions" : "Hides its sessions")
             .accessibilityIdentifier("group:\(section.id)")
             Spacer(minLength: 4)
@@ -1526,6 +1543,7 @@ struct SessionBlocks: View {
         // A block whose every session needs you would be a header with nothing under it.
         let sections = leavesOutWaiting ? sections.filter { $0.rows.contains { $0.dto.status != .waiting } } : sections
         let notes = NoteGrouping.place(notes ?? scene.notes.summaries, sections: sections, multiHost: hub.multiHost)
+        let needs = hub.needs
         // With no Spaces, a heading saying these are in none says nothing.
         let onlyOutside = sidebar && sections.count == 1 && sections[0].id == InboxProject.outsideTitle
         ForEach(sections) { section in
@@ -1555,7 +1573,7 @@ struct SessionBlocks: View {
                 }
             } header: {
                 if !recent, !onlyOutside {
-                    let header = GroupHeader(scene: scene, hub: hub, section: section, first: section.id == sections.first?.id, last: section.id == sections.last?.id)
+                    let header = GroupHeader(scene: scene, hub: hub, section: section, first: section.id == sections.first?.id, last: section.id == sections.last?.id, waiting: hub.needsYou(in: section, needs), sidebar: sidebar)
                     if cards { header.cardHeading() } else { header }
                 }
             }

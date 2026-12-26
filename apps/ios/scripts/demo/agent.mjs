@@ -10,7 +10,7 @@
 // Typing /delegate [seconds] hands a refactor to subagents the way Claude Code writes them (each one's transcript
 // and sidecar under <session>/subagents/, one nested, three in the background), working for about that long (60).
 // Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered; /rotate cut, a prompt its screen shows only the end of; /rotate wide or tall, a command wider than a phone or taller than its card; /rotate stale, whose prompt stays on screen 8 s after its answer, so ah goes on saying it waits); /plan or /trust, its plan approval or
-// folder-trust picker, for the app's answer-from-anywhere views. /stream [n] works for a minute and more, a step
+// folder-trust picker, for the app's answer-from-anywhere views. /question <words> asks you them through ah (`ah ask`), with two answers, as an agent that goes on working does. /stream [n] works for a minute and more, a step
 // about every second (the app's layout tests type and queue under it), /burst [n] 15 steps a second; /long [n]
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
 // leaves it working, and ah answers did_not_stop (for the tray saying why it wasn't sent); /media sends attachments (pictures, a clip, a recording, a PDF, a log) as the app's
@@ -21,7 +21,7 @@
 // A folder holding `.demo-deaf` loses every Enter: what's typed stays typed and never goes in, as a
 // message whose Enter a busy terminal dropped (for the app's "Not confirmed" row).
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { demoRecording, demoUploads } from './media.mjs';
@@ -1075,6 +1075,11 @@ function keys(chunk) {
     const prompt = typed.trim();
     typed = '';
     if (!prompt) continue;
+    if (prompt.startsWith('/question ') && process.env.AH_DEMO_HOOK) {
+      // By the CLI beside the hook, as this session: ah knows it by what it was started with.
+      spawnSync(process.execPath, [join(dirname(process.env.AH_DEMO_HOOK), 'ah.js'), 'ask', prompt.slice('/question '.length), '--option', 'The red ones', '--option', 'The green ones'], { stdio: 'ignore' });
+      continue;
+    }
     const command = words(prompt);
     const opens = { '/ask': 'ask', '/ask link': 'link', '/design': 'design', '/plan': 'plan', '/trust': 'trust', '/folder': 'folder' }[command];
     if (opens && !busy) {

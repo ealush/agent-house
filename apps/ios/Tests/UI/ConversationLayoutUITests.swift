@@ -2134,6 +2134,33 @@ struct DemoHost {
         return asked
     }
 
+    /// A question the demo's agent in this session puts to you itself (`/question`, with `ah ask`); its run.
+    func question(_ title: String, by session: String) async throws -> String {
+        let uid = try await uid(session)
+        try await send(session, ["/question \(title)"])
+        for _ in 0..<40 {
+            let state = try await call("GET", "/api/state") as? [String: Any]
+            let waiting = (state?["jobs"] as? [String: Any])?["waiting"] as? [[String: Any]] ?? []
+            if let asked = waiting.first(where: { $0["title"] as? String == title && ($0["from"] as? [String: Any])?["uid"] as? String == uid }), let run = asked["runId"] as? String { return run }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "\(session) didn't ask \(title)"])
+    }
+
+    /// A Space of its own for this session; one an earlier test removed comes back, its name being taken.
+    func space(_ name: String, for uid: String) async throws {
+        do { _ = try await call("POST", "/api/spaces", ["name": name]) } catch let error as NSError where error.code == 409 {
+            _ = try await call("POST", "/api/spaces/restore", ["name": name])
+        }
+        _ = try await call("PUT", "/api/sessions/\(uid)/space", ["space": name])
+    }
+
+    /// The Space gone, and its session where its project puts it.
+    func remove(space name: String, of uid: String) async throws {
+        _ = try? await call("PUT", "/api/sessions/\(uid)/space", ["space": NSNull()])
+        _ = try await call("POST", "/api/spaces/remove", ["name": name])
+    }
+
     /// How a question was answered (`outcome`: its `decision`, and the `choice` or `answer`); nil until it is.
     func decision(_ run: String) async throws -> [String: String]? {
         let outcome = (try await call("GET", "/api/jobs/runs/\(run)") as? [String: Any])?["outcome"] as? [String: Any]
