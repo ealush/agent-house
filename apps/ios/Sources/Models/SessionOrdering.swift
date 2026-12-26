@@ -331,6 +331,6 @@ struct InboxSections: Equatable, Sendable {
 
 extension SessionRow {
     /// Which request it waits on (the host's fingerprint of it, or its words from an older host);
-    /// nil when it waits on none.
-    var asking: String? { dto.status == .waiting ? dto.askId ?? dto.ask?.text ?? "waiting" : nil }
+    /// nil when it waits on none. The same request whose yes comes back, once all of it is in sight, is as new to a key as another.
+    var asking: String? { dto.status == .waiting ? (dto.askId ?? dto.ask?.text ?? "waiting") + (dto.ask?.cut == true ? "\ncut" : "") : nil }
 }

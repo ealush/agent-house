@@ -248,10 +248,10 @@ test("ah killed before a message's Enter: the next ah presses it, and the rest g
 // A restart (an update's too) between the paste and its Enter. A slash command can't be looked for
 // in a conversation, so nothing but this Enter would ever send it.
 test('ah told to stop presses the Enter of what it is typing first, and answers whoever sent it', { timeout: 90_000, skip: process.platform !== 'linux' && 'reads /proc' }, async () => {
-  // Every Enter takes a second to reach tmux, and never does once ah is gone.
+  // Every Enter takes a second to reach tmux, on its command line or in a file for it, and never does once ah is gone.
   const bin = mkdtempSync(join(tmpdir(), 'ah-slow-enter-'));
   const tmux = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
-  writeFileSync(join(bin, 'tmux'), `#!/bin/sh\ncase "$*" in *send-keys*Enter*) sleep 1; kill -0 $PPID 2>/dev/null || exit 1;; esac\nexec '${tmux}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'tmux'), `#!/bin/sh\nfor last; do :; done\ncase "$*" in *send-keys*Enter*) ;; *source-file*) grep -q Enter "$last";; *) false;; esac && { sleep 1; kill -0 $PPID 2>/dev/null || exit 1; }\nexec '${tmux}' "$@"\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${path}`;
   const starting = startAh(config());

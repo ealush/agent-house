@@ -508,7 +508,9 @@ for (const [how, mode, questions] of [
         const declined = page.waitForResponse((r) => r.url().endsWith('/questions'));
         await menu.getByRole('menuitem', { name: 'Chat about this' }).click();
         const answer = await declined;
-        assert.deepEqual(answer.request().postDataJSON(), { chat: true, question: 'Pick toppings' });
+        const { askId } = await window();
+        assert.ok(askId);
+        assert.deepEqual(answer.request().postDataJSON(), { chat: true, question: 'Pick toppings', prompt: askId });
         assert.equal(answer.status(), 200, await answer.text());
         const typed = () => readFileSync(join(dir, 'keys.log'), 'utf8');
         await until(() => typed().trimEnd().endsWith(`KEY:${JSON.stringify('\x1b')}`), 5000, 'the dialog closed without an answer');

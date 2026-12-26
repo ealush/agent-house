@@ -20,12 +20,18 @@ decides what a session is doing.
 
 - Every process lives in a tmux window. ah's per-window metadata lives in
   tmux user options (`@ah-harness`, `@ah-harness-id`, `@ah-state`,
-  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`).
+  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`,
+  `@ah-size`).
 - Each viewer is its own throwaway tmux session grouped with the target
   (`server/terminal.ts`), so devices look at different windows independently,
   and tmux reaps a viewer when its connection goes.
 - **Multi-writer policy: last active wins.** `window-size latest` gives the
   window's size to whoever typed last. No locks or leases.
+- **A window isn't left small.** tmux keeps the last size when the last terminal on a window
+  closes, so a phone's would leave an agent drawing for 49 columns, half of what it asks cut off.
+  Three seconds after nobody's terminal is open on it, ah's or your own, a window under 80×24 gets
+  the last full size it had (`@ah-size`); what it draws again for that doesn't make it unread. One
+  you gave a size, or a rule for it, yourself keeps that.
 
 ## FND-3 · Registry — shipped
 
@@ -223,6 +229,19 @@ touches only its own entries. The hook writes state, conversation id, model,
 what the agent is doing, and what it is blocked on into the window's options.
 It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
+
+`PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
+command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
+command, in front of those that wait already. Claude Code draws a request while that hook still
+runs but waits for the one before a call, so `PreToolUse` writes the digest of a command as it
+begins (with a capital), and what the same agent asked before is over. A digest goes when its call
+ends (`PostToolUse`, `PostToolUseFailure`), its turn ends, it's answered from ah, or nothing is
+asked any more. A yes from anyone but the owner needs the digest of the one request that waits to
+match the rows on screen, and no other command begun; else it is the owner's. A heading of a tool
+that runs no command counts only under Claude Code's own rule. The owner's card says that part of
+a request may be missing (`ask.cut`) where none that waits matches, once this agent's hooks have
+told anything (`tells`, until another agent starts there); hooks that never did change nothing on it.
+The warning changes neither the request's id nor its clock.
 
 ## FND-13 · Hosts — shipped
 

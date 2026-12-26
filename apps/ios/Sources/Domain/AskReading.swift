@@ -214,7 +214,7 @@ struct AskParts: Equatable, Sendable {
     /// without the ticks and a fence's language. `block`: from between fences, on lines of its own; the
     /// line breaks round it are its. A tick with no partner on its line stays what it is, and so does a
     /// fence with no end. As the web reads them (`web/codeSpans.ts`). `limit`: at most so many letters,
-    /// never with half of a code run's ticks.
+    /// never with half of a code run's ticks or of a link.
     static func codeSpans(_ text: String, limit: Int? = nil) -> [(words: String, code: Bool, block: Bool)] {
         var out: [(words: String, code: Bool, block: Bool)] = []
         var plain = text.startIndex
@@ -231,14 +231,21 @@ struct AskParts: Equatable, Sendable {
         var left = limit, kept: [(words: String, code: Bool, block: Bool)] = []
         for span in out {
             if span.words.count > left {
-                kept.append((String(span.words.prefix(left)), span.code, span.block))
-                kept.append(("…", false, false))
+                let words = span.code ? span.words.prefix(left) : WordLinks.prefix(span.words, left, first: kept.isEmpty)
+                if !words.isEmpty { kept.append((String(words), span.code, span.block)) }
+                // One link and nothing else: whole, with nothing left out.
+                if out.count > 1 || words.count < span.words.count { kept.append(("…", false, false)) }
                 break
             }
             kept.append(span)
             left -= span.words.count
         }
         return kept
+    }
+
+    /// Whether that limit leaves something out.
+    static func isCut(_ text: String, limit: Int) -> Bool {
+        text.count > limit && codeSpans(text, limit: limit).map(\.words) != codeSpans(text).map(\.words)
     }
 
     /// Where code stands in a text, its ticks included, and the code within that. Read once from end to
@@ -384,7 +391,7 @@ private struct PermissionDialog {
 
     init(_ text: String, question: String?) {
         // What the host says of a cut request in words, for apps that know no `cut`.
-        var lines = text.split(separator: "\n").map(String.init).filter { $0.range(of: #"^\(The beginning has scrolled off: .*\)$"#, options: .regularExpression) == nil }
+        var lines = text.split(separator: "\n").map(String.init).filter { $0.range(of: #"^\((?:The beginning has scrolled off|Part of this may be missing): .*\)$"#, options: .regularExpression) == nil }
         unread = lines.count == 1 && lines[0].hasPrefix("Needs your permission, for something ah can't read")
         // Under its question stand its answers, which are buttons here.
         if let question, let at = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == question }) {

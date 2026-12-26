@@ -86,3 +86,25 @@ private func at(_ seconds: Double) -> ContinuousClock.Instant { start + .seconds
     keys.forget()
     #expect(gate.takes(at: at(61)), "a tap, or an on-screen key: no hardware key is down")
 }
+
+/// The host keeps a request's name while it finds more of it in sight, or less, and its Approve comes or goes with that.
+@MainActor
+@Test func anApproveThatComesBackIsAsNewToAKeyAsAnotherRequest() throws {
+    func row(cut: Bool) throws -> SessionRow {
+        let object: [String: Any] = [
+            "id": "%1", "uid": "u1", "name": "u1", "title": "u1", "agent": "claude", "statusSource": "hook", "project": "orbit",
+            "projectPath": "/p/orbit", "status": "waiting", "command": "node", "queued": 0, "askId": "a",
+            "ask": ["kind": "command", "text": "Bash command\n  git push\nDo you want to proceed?", "cut": cut],
+        ]
+        let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
+        return SessionRow(key: "u1", host: "studio", isLocal: true, dto: dto)
+    }
+    let keys = KeysDown(), gate = AnswerGate(keys: keys)
+    gate.asks(try row(cut: true).asking, at: at(0))
+    gate.asks(try row(cut: false).asking, at: at(3))
+    keys.down(enter, at: at(3.1))
+    #expect(!gate.takes(at: at(3.1)), "it came up under the key")
+    keys.up(enter)
+    keys.down(enter, at: at(4))
+    #expect(gate.takes(at: at(4)))
+}
