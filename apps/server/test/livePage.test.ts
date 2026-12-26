@@ -9,7 +9,9 @@ import { until } from './helpers.ts';
 const sockets: FakeSocket[] = [];
 const events: FakeEvents[] = [];
 /** The host: what it says of itself, and whether it opens the connection. */
-const host = { features: { live: 1 } as Record<string, number>, opens: true, asked: 0 };
+const host = { features: { live: 1 } as Record<string, number>, opens: true, answers: true, asked: 0 };
+/** What the page hears of its device: awake again, on another network. */
+const device = Object.assign(new EventTarget(), { visibilityState: 'visible' });
 
 class FakeSocket {
   static OPEN = 1;
@@ -52,7 +54,9 @@ Object.assign(globalThis, {
   WebSocket: FakeSocket,
   EventSource: FakeEvents,
   location: { origin: 'http://localhost' },
-  fetch: async () => (host.asked++, Response.json({ features: host.features })),
+  document: device,
+  window: device,
+  fetch: async () => (host.asked++, Response.json({ features: host.features }, { status: host.answers ? 200 : 502 })),
 });
 const { openStream } = await import('../web/live.ts');
 const heard = (s: ReturnType<typeof openStream>) => {
@@ -82,7 +86,7 @@ test('any answer of the host’s to the page is word that it’s there; a proxy�
   const { request } = await import('../web/api.ts');
   const fetched = globalThis.fetch;
   events.length = sockets.length = 0;
-  host.opens = false;
+  host.opens = host.answers = false;
   const s = openStream('/api/events');
   try {
     // The third try has just failed: about three seconds till the next.
@@ -100,7 +104,7 @@ test('any answer of the host’s to the page is word that it’s there; a proxy�
     await until(() => sockets.length === 4 && sockets[3].sent.length === 1, 600, 'the line is made');
   } finally {
     globalThis.fetch = fetched;
-    host.opens = true;
+    host.opens = host.answers = true;
     s.close();
   }
 });
@@ -113,12 +117,13 @@ test('the host is put back to an ah from before it: a page it once worked for go
   sockets[0].onmessage!({ data: frame(sockets[0].sent[0].open!, '.', 'state\none') });
   assert.deepEqual(got, ['one']);
 
-  // Away and back, as an update or a restart is: still the connection's, however often it's tried.
-  host.opens = false;
+  // Away, as while it's updated or restarted: still the connection's, however often it's tried.
+  host.opens = host.answers = false;
   sockets[0].drop();
-  await until(() => sockets.length === 4, 15_000, 'three tries');
-  assert.equal(events.length, 0, 'the host has it, and was only busy starting');
+  await until(() => sockets.length === 5, 20_000, 'four tries');
+  assert.equal(events.length, 0, 'the host is away, and nothing refuses');
   host.features = {};
+  host.answers = true;
   await until(() => events.length === 1, 8000, 'an event stream');
   events[0].dispatchEvent(new MessageEvent('state', { data: 'two' }));
   assert.deepEqual(got, ['one', 'two']);
@@ -127,3 +132,58 @@ test('the host is put back to an ah from before it: a page it once worked for go
   assert.equal(sockets.length, n, 'and no more tries of the other');
   s.close();
 });
+
+/** Its first word on a connection, then one event of the stream it was asked for last. */
+const speaks = (s: FakeSocket, text: string) => {
+  s.onmessage!({ data: frame(0, '.', 'ping\n{"every":10000}') });
+  s.onmessage!({ data: frame(s.sent.filter((x) => x.open).at(-1)!.open!, '.', `state\n${text}`) });
+};
+
+for (const how of ['refused', 'opened, and then silent'] as const) {
+  test(`a network that carries everything but the connection, met after it had worked (${how}): event streams within 15 s, and back without a gap when it carries it again`, { timeout: 60_000 }, async () => {
+    Object.assign(host, { features: { live: 1 }, opens: true, answers: true });
+    // The one before left this page over event streams: it goes back with the first word.
+    device.dispatchEvent(new Event('online'));
+    events.length = sockets.length = 0;
+    const s = openStream('/api/events');
+    const got = heard(s);
+    await until(() => (device.dispatchEvent(new Event('online')), sockets.at(-1)?.sent.length === 1), 5000, 'asked');
+    speaks(sockets.at(-1)!, 'one');
+    assert.deepEqual(got, ['one']);
+    assert.ok(events.every((e) => e.readyState === 2), 'nothing left on an event stream');
+
+    events.length = 0;
+    const cut = sockets.length;
+    if (how === 'refused') host.opens = false;
+    const began = Date.now();
+    sockets.at(-1)!.drop();
+    await until(() => events.length === 1, 15_000, 'an event stream');
+    assert.ok(Date.now() - began < 13_000, `${Date.now() - began} ms`);
+    if (how === 'refused') assert.equal(sockets.length - cut, 3, 'refused three times');
+    events[0].dispatchEvent(new MessageEvent('state', { data: 'two' }));
+    const tried = sockets.length;
+    await new Promise((r) => setTimeout(r, 4000));
+    assert.equal(sockets.length, tried, 'not tried on and on');
+
+    // Another network, which doesn't carry it either: tried once, and the event stream never notices.
+    let down = 0;
+    s.onerror = () => down++;
+    host.opens = false;
+    device.dispatchEvent(new Event('online'));
+    await until(() => sockets.length === tried + 1 && sockets.at(-1)!.readyState === 3, 3000, 'tried again');
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual([sockets.length, events.length, events[0].readyState, down], [tried + 1, 1, 1, 0]);
+
+    // One that does: until the connection's first word, the event stream carries it.
+    host.opens = true;
+    device.dispatchEvent(new Event('visibilitychange'));
+    await until(() => sockets.length === tried + 2 && sockets.at(-1)!.sent.length === 1, 3000, 'and again');
+    events[0].dispatchEvent(new MessageEvent('state', { data: 'three' }));
+    assert.equal(events[0].readyState, 1);
+    speaks(sockets.at(-1)!, 'four');
+    assert.deepEqual([got, events[0].readyState, down], [['one', 'two', 'three', 'four'], 2, 0]);
+    sockets.at(-1)!.onmessage!({ data: frame(sockets.at(-1)!.sent[0].open!, '.', 'state\nfive') });
+    assert.equal(got.at(-1), 'five');
+    s.close();
+  });
+}
