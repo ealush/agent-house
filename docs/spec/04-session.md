@@ -375,7 +375,7 @@ conversation's "Working" line say so.
   narrower than a phone's).
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
   that the agent can't read or change files in it. You can still write to it.
-- **Draft** kept on the host (CON-4); "from iPhone" when it came from another
+- **Draft** kept on the host (CON-4), and whose it is as the host knows it: "Sender unknown" when it can't say, and no session writes one; "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.
 
