@@ -3,7 +3,10 @@
 // newline in the input, the way a real agent can drop one, leaving the prompt unsent.
 // Ctrl+U takes the box a line at a time, as Claude Code's does. --restore: a turn
 // works until it's stopped, and Esc puts its prompt back in the box, as Claude Code
-// stopped before its first word does. --transcript: each prompt it takes is written to
+// stopped before its first word does; with --late=<ms>, only that long after its window reads as
+// done (a loaded machine draws it late), and with --keeps not at all: its transcript says it was
+// interrupted, as Claude Code's does then. Both speak as Claude Code's hooks, and the turn after
+// ends by itself. --transcript: each prompt it takes is written to
 // a Claude Code-shaped transcript, so ah can watch for it. --turn=<ms>: how long a turn
 // works. --deaf=<n>: its n-th paste won't submit, however often Enter is pressed (a busy
 // TUI), until the box is emptied with Ctrl+U. --images: a paste of image paths alone turns
@@ -17,13 +20,15 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 function state(value) {
-  execFileSync('tmux', ['set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-harness', 'test-agent',
+  execFileSync('tmux', ['set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-harness', flag('late') !== undefined || keeps ? 'claude' : 'test-agent',
     ';', 'set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-state', value,
     ';', 'set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-state-at', String(Math.floor(Date.now() / 1000))]);
 }
 const restore = process.argv.includes('--restore');
+const keeps = process.argv.includes('--keeps');
 const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 const turnMs = Number(flag('turn') ?? 300);
+const late = flag('late');
 const deafOn = Number(flag('deaf') ?? 0);
 const images = process.argv.includes('--images');
 const prompt = flag('prompt') ?? '❯';
@@ -77,7 +82,21 @@ process.stdin.on('data', (chunk) => {
     }
     if (s[0] === '\x1b' && s[1] !== '[') {
       s = s.slice(1);
-      if (asked) { log.push('INTERRUPTED'); input = asked; asked = ''; }
+      if (asked) {
+        log.push('INTERRUPTED');
+        const back = asked;
+        asked = '';
+        if (keeps) transcript?.('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
+        else if (late === undefined) input = back;
+        else {
+          const over = setInterval(() => {
+            if (execFileSync('tmux', ['show-options', '-wqv', '-t', process.env.TMUX_PANE, '@ah-state']).toString().trim() !== 'done') return;
+            clearInterval(over);
+            // Behind what was typed meanwhile it would stand in front, as Claude Code's does.
+            setTimeout(() => { input = back + input; draw(); }, Number(late));
+          }, 50);
+        }
+      }
       continue;
     }
     const c = s[0];
@@ -91,11 +110,12 @@ process.stdin.on('data', (chunk) => {
     else if (c === '\r') {
       if (!input.trim()) continue;
       log.push(`RECEIVED:${input.trim().replace(/\n/g, ' ')}`);
-      if (restore) asked = input.trim();
+      const ends = !restore || ((late !== undefined || keeps) && log.includes('INTERRUPTED'));
+      if (!ends) asked = input.trim();
       transcript?.('user', input.trim());
       input = '';
       state('working');
-      if (!restore) setTimeout(() => { transcript?.('assistant', [{ type: 'text', text: 'Done.' }]); state('done'); }, turnMs);
+      if (ends) setTimeout(() => { transcript?.('assistant', [{ type: 'text', text: 'Done.' }]); state('done'); }, turnMs);
     } else input += c;
   }
   draw();
