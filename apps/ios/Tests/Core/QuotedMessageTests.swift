@@ -70,16 +70,16 @@ private func box(_ drawing: String, _ quotes: String...) -> (QuotedMessage, Int)
 }
 
 @Test func aQuoteTakenOutLeavesTheWordsALineApart() throws {
-    func without(_ index: Int, _ drawing: String, _ quotes: String...) throws -> (String, [String]) {
+    func without(_ index: Int, _ drawing: String, _ quotes: String...) throws -> String {
         var message = QuotedMessage(text: drawing.replacingOccurrences(of: "¶", with: String(QuotedMessage.mark)), quotes: quotes)
         let caret = try #require(message.remove(index))
-        return (shown(message, caret), message.quotes)
+        return ([shown(message, caret)] + message.quotes).joined(separator: " ")
     }
-    #expect(try without(0, "¶\n", "q") == ("|", []))
-    #expect(try without(0, "One\n¶", "q") == ("One|", []))
-    #expect(try without(0, "¶\n\n¶\nx", "a", "b") == ("|¶\nx", ["b"]))
-    #expect(try without(1, "¶\n\n¶\nx", "a", "b") == ("¶\n|x", ["a"]))
-    #expect(try without(0, "a\n¶\n\n¶\nx", "a", "b") == ("a|\n¶\nx", ["b"]))
+    #expect(try without(0, "¶\n", "q") == "|")
+    #expect(try without(0, "One\n¶", "q") == "One|")
+    #expect(try without(0, "¶\n\n¶\nx", "a", "b") == "|¶\nx b")
+    #expect(try without(1, "¶\n\n¶\nx", "a", "b") == "¶\n|x a")
+    #expect(try without(0, "a\n¶\n\n¶\nx", "a", "b") == "a|\n¶\nx b")
     var none = QuotedMessage(text: "words")
     #expect(none.remove(0) == nil && none.text == "words")
 }
@@ -114,7 +114,7 @@ private func box(_ drawing: String, _ quotes: String...) -> (QuotedMessage, Int)
         let read = QuotedMessage(reading: text)
         #expect(read.quotes.isEmpty && read.text == text && read.message == text)
     }
-    // One of them doesn't keep the others from being quotes.
+    // Words that only look like one don't keep a quote from being one.
     let mixed = "> a\nright under it\n\n> b\n\nYes"
     #expect(QuotedMessage(reading: mixed).quotes == ["b"] && QuotedMessage(reading: mixed).message == mixed)
 }
@@ -137,7 +137,7 @@ private func box(_ drawing: String, _ quotes: String...) -> (QuotedMessage, Int)
 // MARK: The list both clients are held to
 
 /// `packages/protocol/quotes-in-place-cases.json`: the web's box and this one, step by step.
-private struct Cases: Decodable {
+struct QuoteCases: Decodable {
     enum Piece: Decodable, Equatable {
         case words(String), quote(String)
         private enum Keys: String, CodingKey { case quote }
@@ -149,12 +149,14 @@ private struct Cases: Decodable {
         var quote: String?, type: String?, caret: [Int]?, noCaret: Bool?, backspace: Bool?, remove: Int?, undo: Bool?
     }
     struct Case: Decodable { let name: String; let start: [Piece]; let steps: [Step]; let message: [Piece]; let caret: [Int]; let marked: Int?; let text: String }
-    struct Text: Decodable { let name: String; let text: String; let message: [Piece]; let again: String? }
-    let cases: [Case], texts: [Text]
+    struct Text: Decodable { let name: String; let text: String; let message: [Piece] }
+    /// The chips in front and the message, and what the host keeps of them.
+    struct Kept: Decodable { let name: String; let chips: [DraftPart]; let message: [Piece]; let text: String; let parts: [DraftPart]? }
+    let cases: [Case], texts: [Text], drafts: [Kept], oldDrafts: [Kept]
 
-    static func read() throws -> Cases {
+    static func read() throws -> QuoteCases {
         let root = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
-        return try JSONDecoder().decode(Cases.self, from: Data(contentsOf: root.appendingPathComponent("packages/protocol/quotes-in-place-cases.json")))
+        return try JSONDecoder().decode(QuoteCases.self, from: Data(contentsOf: root.appendingPathComponent("packages/protocol/quotes-in-place-cases.json")))
     }
 
     /// The pieces as the box has them: each on lines of its own, nothing for no words at the top.
@@ -179,10 +181,10 @@ private struct Cases: Decodable {
 }
 
 @Test func theBoxDoesWhatTheSharedListSays() throws {
-    let cases = try Cases.read().cases
+    let cases = try QuoteCases.read().cases
     #expect(cases.count >= 29)
     for one in cases {
-        var box = Cases.box(one.start)
+        var box = QuoteCases.box(one.start)
         var caret = box.text.utf16.count
         var marked: Int?
         var undo: [(QuotedMessage, Int)] = []
@@ -196,7 +198,7 @@ private struct Cases: Decodable {
                 box = QuotedMessage(text: String(decoding: units[..<caret] + Array(words.utf16) + units[caret...], as: UTF16.self), quotes: box.quotes)
                 caret += words.utf16.count
             }
-            if let to = step.caret { caret = Cases.offset(to, in: box) }
+            if let to = step.caret { caret = QuoteCases.offset(to, in: box) }
             if step.noCaret == true { caret = box.text.utf16.count }
             if step.backspace == true {
                 if let quote = box.quote(endingAt: caret) {
@@ -215,20 +217,31 @@ private struct Cases: Decodable {
                 undo.append(before)
             }
         }
-        let wanted = Cases.box(one.message)
+        let wanted = QuoteCases.box(one.message)
         #expect(box == wanted, "\(one.name)")
-        #expect(caret == Cases.offset(one.caret, in: wanted), "\(one.name): the caret")
+        #expect(caret == QuoteCases.offset(one.caret, in: wanted), "\(one.name): the caret")
         #expect(marked.map { $0 * 2 + 1 } == one.marked, "\(one.name): the quote marked")
         #expect(box.message == one.text, "\(one.name): what's sent")
     }
 }
 
 @Test func aDraftsTextIsReadAsTheSharedListSays() throws {
-    let texts = try Cases.read().texts
-    #expect(texts.count >= 13)
+    let texts = try QuoteCases.read().texts
+    #expect(texts.count >= 17)
     for one in texts {
         let read = QuotedMessage(reading: one.text)
-        #expect(read == Cases.box(one.message), "\(one.name)")
-        #expect(read.message == one.again ?? one.text, "\(one.name): sent again")
+        #expect(read == QuoteCases.box(one.message), "\(one.name)")
+        #expect(read.message == one.text, "\(one.name): sent again")
+    }
+}
+
+@Test func whatAnEarlierVersionKeptOpensAsTheSharedListSays() throws {
+    let list = try QuoteCases.read()
+    for one in list.oldDrafts + list.drafts {
+        let read = ComposerModel.chips(one.parts, in: one.text)
+        let wanted = QuoteCases.box(one.message)
+        #expect(read.words == wanted.text, "\(one.name)")
+        #expect(read.chips.filter { $0.kind != "quote" } == one.chips, "\(one.name): the chips over it")
+        #expect(read.chips.filter { $0.kind == "quote" }.map(\.body) == wanted.quotes, "\(one.name): its quotes")
     }
 }

@@ -78,6 +78,24 @@ private func box(_ host: DraftHost, keepsParts: Bool) -> ComposerModel {
     #expect(later.draftText == "line one\nline two\n\n> The cache misses on every\n> second request.\n\nWhy?\n\n> Rebuilt at night.\n\nHourly.")
 }
 
+/// The text and the parts, as both clients keep them.
+@MainActor
+@Test func aDraftIsKeptAsTheSharedListSays() async throws {
+    struct Saved: Decodable { let text: String; let parts: [DraftPart]? }
+    for one in try QuoteCases.read().drafts {
+        let host = DraftHost(), composer = box(host, keepsParts: true)
+        for chip in one.chips { composer.addSnippet(kind: ComposerModel.Snippet.Kind(rawValue: chip.kind)!, body: chip.body) }
+        let message = QuoteCases.box(one.message)
+        let quotes = message.quotes.enumerated().map { ComposerModel.Snippet(id: 100 + $0, kind: .quote, body: $1) }
+        composer.update(message.text, snippets: composer.snippets + quotes)
+        await composer.background()
+        let draft = await host.draft
+        let saved = try JSONDecoder().decode(Saved.self, from: #require(draft))
+        #expect(saved.text == one.text, "\(one.name)")
+        #expect((saved.parts ?? []) == one.parts, "\(one.name): its parts")
+    }
+}
+
 @MainActor
 @Test func aDraftEditedWhereThereAreNoChipsKeepsItsWordsAndItsQuotes() async {
     let host = DraftHost()

@@ -57,8 +57,8 @@ struct QuotedMessage: Equatable, Sendable {
     }
 
     /// A message (a draft, one taken out of the queue) as the box shows it. A run of `> ` lines
-    /// is a quote when it's written as this would send it, one empty line between it and its
-    /// neighbours; any other is left as words, so nothing changes by being opened.
+    /// is a quote with an empty line, or nothing, over and under it. It's all words when sending
+    /// that wouldn't give the same text, so nothing changes by being opened.
     init(reading message: String) {
         let lines = message.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var shown: [String] = []
@@ -77,9 +77,7 @@ struct QuotedMessage: Equatable, Sendable {
             }
             let run = Array(lines[i..<end])
             let quote = run.map { String($0.dropFirst($0 == ">" ? 1 : 2)) }.joined(separator: "\n")
-            let clearBefore = i == 0 || (i >= 2 && lines[i - 1].isEmpty && !Self.isBlank(lines[i - 2]))
-            let clearAfter = end == lines.count || (end + 1 < lines.count && lines[end].isEmpty && !Self.isBlank(lines[end + 1]))
-            guard clearBefore, clearAfter, Self.rendered(quote) == run.joined(separator: "\n") else {
+            guard i == 0 || lines[i - 1].isEmpty, end == lines.count || lines[end].isEmpty else {
                 words += run
                 i = end
                 continue
