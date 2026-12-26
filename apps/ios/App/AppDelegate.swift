@@ -303,19 +303,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             }
         case .reply(let origin, let key, let text):
             guard let account = account(origin) else { return }
+            // "2" is an answer to what it asks now, and to nothing it asks later.
+            let keeps = account.hub.row(key)?.dto.ask?.picks(text) != true
             do {
-                _ = try await account.hub.client(forKey: key).send(SessionKey(key)?.uid ?? key, text: text)
+                _ = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key), keeps: keeps)
                 SessionActivities.began(key: key, app: app)
             } catch {
-                // Not delivered (ended, signed out, unreachable): a note that opens it with
-                // the words in the box. Opening a window from the background isn't possible.
-                if let failure = NotificationResponses.failure(plan, error: APIError.wrap(error), hostname: account.hostname) {
-                    NotificationNotes.post(failure, about: payload, draft: text)
+                // Not delivered (ended, signed out, unreachable): a note that opens it, where the words
+                // wait (`Outbox.send`). Opening a window from the background isn't possible.
+                if let failure = NotificationResponses.failure(plan, error: APIError.wrap(error), hostname: account.hostname, keeps: keeps) {
+                    NotificationNotes.post(failure, about: payload)
                 }
-                if UIApplication.shared.applicationState == .active {
-                    SceneDelegate.open(payload.link, origin: account.origin)
-                    SceneDelegate.draft(text, into: key)
-                }
+                if UIApplication.shared.applicationState == .active { SceneDelegate.open(payload.link, origin: account.origin) }
             }
         }
     }

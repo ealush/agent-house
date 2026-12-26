@@ -152,7 +152,7 @@ enum NotificationResponses {
         let body: String
     }
 
-    static func failure(_ plan: NotificationPlan, error: APIError?, hostname: String?) -> Failure? {
+    static func failure(_ plan: NotificationPlan, error: APIError?, hostname: String?, keeps: Bool = true) -> Failure? {
         let host = hostname ?? "its host"
         switch plan {
         case .notSignedIn(let name):
@@ -174,13 +174,14 @@ enum NotificationResponses {
             }
         case .reply:
             guard let error else { return nil }
+            let kept = keeps ? "Your words are kept: tap" : "Tap"
             switch error {
             case .unauthorized:
-                return Failure(title: "Reply not sent", body: "Your sign-in to \(host) ended. Your words are kept: tap to open it.")
+                return Failure(title: "Reply not sent", body: "Your sign-in to \(host) ended. \(kept) to open it.")
             case .transport:
-                return Failure(title: "Couldn’t reach \(host)", body: "Agent House couldn’t confirm your reply was sent. Your words are kept: tap to check.")
+                return Failure(title: "Couldn’t reach \(host)", body: "Agent House couldn’t confirm your reply was sent. \(kept) to check.")
             default:
-                return Failure(title: "Reply not sent", body: "\(error.message) Your words are kept: tap to open it.")
+                return Failure(title: "Reply not sent", body: "\(error.message) \(kept) to open it.")
             }
         case .openInstead(_, _, .unnamed):
             return Failure(title: "Nothing was sent", body: "This alert doesn’t say which request it’s about, so it can’t be answered from here. Open it to see what’s asked.")

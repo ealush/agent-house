@@ -57,7 +57,7 @@ struct MacInbox: View {
                 if hub.awaitingState {
                     ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).modifier(Plain()) }
                 } else if hub.unreached {
-                    NotConnected().modifier(Plain())
+                    NotConnected(scene: scene).modifier(Plain())
                 } else if hub.rows.isEmpty {
                     empty
                 } else {

@@ -6,11 +6,14 @@ import GRDB
 /// never authoritative here. A `DatabasePool` (WAL) lets every window read while one writes.
 final class AppDatabase: Sendable {
     let pool: DatabasePool
+    /// Where it is, with that protection: files that belong to its rows go beside it.
+    let directory: URL
 
     /// `directory` nil: Application Support/AgentHub, excluded from backups, Data
     /// Protection until first unlock (the app needs it to restore after a reboot).
     init(directory: URL? = nil) throws {
         let root = try directory ?? AppDatabase.defaultDirectory()
+        self.directory = root
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
@@ -123,6 +126,15 @@ final class AppDatabase: Sendable {
         // The sessions a note went to (SCR-8).
         migrator.registerMigration("v4.note-sessions") { db in
             try db.alter(table: "note") { t in t.add(column: "sessionsJson", .text).notNull().defaults(to: "[]") }
+        }
+        // Words the host doesn't have yet (`UnsentWords`). Plain, as notes are: the person's own writing.
+        migrator.registerMigration("v5.unsent-words") { db in
+            try db.create(table: "unsentWords") { t in
+                t.primaryKey("id", .text)
+                t.column("origin", .text).notNull()
+                t.column("payload", .blob).notNull()
+                t.column("at", .double).notNull()
+            }
         }
         return migrator
     }

@@ -84,6 +84,8 @@ final class AccountSession: Identifiable {
     @ObservationIgnored private let services: AppServices
     /// Signed in again (Face ID): the platform registers this device's push with it again.
     @ObservationIgnored var didSignIn: (() -> Void)?
+    /// Forgotten by this device: what was written for it and never sent goes too.
+    @ObservationIgnored var didForget: (() -> Void)?
 
     init(account: Account, credential: NativeCredential?, services: AppServices) {
         self.account = account
@@ -177,6 +179,7 @@ final class AccountSession: Identifiable {
         try? services.cache.clear(origin: origin)
         cacheKey = nil
         status = .unenrolled("Removed from this device.")
+        didForget?()
     }
 
     /// Ends this sign-in on the host. Unreachable (offline, Tailscale down), the bearer is kept
@@ -266,7 +269,7 @@ struct AppServices: Sendable {
 final class AppModel {
     let services: AppServices
     private(set) var accounts: [AccountSession] = []
-    let outbox = Outbox()
+    let outbox: Outbox
     /// Every scratchpad on this device, for every window (`NotesModel`).
     let notes: NotesModel
     var preferences: DevicePreferences {
@@ -327,6 +330,7 @@ final class AppModel {
         keyBindings = services.preferences.keyBindings()
         let saved = (try? services.accounts.all()) ?? []
         accounts = saved.map { AccountSession(account: $0, credential: try? services.vault.credential(origin: $0.origin), services: services) }
+        outbox = Outbox(unsent: UnsentStore(UnsentRepository(database: services.database)))
         notes = NotesModel(repository: NoteRepository(database: services.database), outbox: outbox)
         notes.host = { [weak self] origin in
             guard let account = self?.account(origin: origin), account.origin == origin, account.status == .signedIn else { return nil }
@@ -348,9 +352,11 @@ final class AppModel {
         accounts.forEach(wireNotes)
     }
 
-    /// A host's notes moved, or it's back: its synced notes go both ways.
+    /// A host's notes moved, or it's back: its synced notes go both ways. Forgotten, its unsent words go.
     private func wireNotes(_ session: AccountSession) {
-        let origin = session.origin
+        let origin = session.origin, unsent = outbox.unsent
+        unsent.welcome(origin: origin)
+        session.didForget = { unsent.forget(origin: origin) }
         session.hub.onNotes = { [weak self] in
             guard let self else { return }
             Task { await self.notes.sync(origin) }
@@ -413,6 +419,12 @@ final class AppModel {
             guard let self, let session else { return }
             self.didSignIn?(session)
         }
+    }
+
+    /// What leaving a host takes with it, for the question before it; nil: nothing.
+    func unsentWarning(_ origin: String) -> String? {
+        let n = outbox.unsent.count(origin: origin)
+        return n == 0 ? nil : n == 1 ? "A message you wrote and haven’t sent is deleted too." : "\(n) messages you wrote and haven’t sent are deleted too."
     }
 
     /// Sessions that need you, on every signed-in host.
@@ -484,6 +496,8 @@ final class AppModel {
     /// A host that removed this device: forget it here and pair again with a new code.
     func pairAgain(_ session: AccountSession) async {
         pairAgainAddress = session.origin
+        // It's coming back: what's unsent waits here for it.
+        session.didForget = nil
         await removeLocally(session)
     }
 }

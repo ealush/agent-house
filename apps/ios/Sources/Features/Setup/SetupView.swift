@@ -423,7 +423,7 @@ struct SignInView: View {
         .confirmationDialog("Forget \(account.hostname)?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await app.removeLocally(account) } }
         } message: {
-            Text("This device’s key is deleted. The host still lists it until you remove it there.")
+            Text(["This device’s key is deleted. The host still lists it until you remove it there.", app.unsentWarning(account.origin)].compactMap { $0 }.joined(separator: " "))
         }
         .task {
             #if targetEnvironment(macCatalyst)

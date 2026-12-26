@@ -123,6 +123,13 @@ final class SessionModel: Identifiable {
             return [nil] + machines.joined.map(\.id)
         }
         composer.drafts.sendsParts = { [weak hub] in hub?.state(host: stateHost)?.supports("draftParts") ?? false }
+        composer.drafts.listed = { [weak hub] in hub?.row(key)?.dto.draft?.at }
+        composer.conversation = { [weak self] in
+            guard let self else { return (nil, []) }
+            return (feed.status == .live ? feed.entries.last?.seq ?? -1 : nil, (queue.listed + queue.unsent).map(\.text))
+        }
+        composer.asking = { [weak hub, asks] in "\(asks.count) \(hub?.row(key)?.dto.askId ?? hub?.row(key)?.dto.ask?.text ?? "")" }
+        composer.choosing = { [weak self] text in self.map { $0.waiting && $0.row?.dto.ask?.picks(text) == true } ?? false }
         composer.sessionsProvider = { [weak self] in
             self?.sameHostSessions ?? []
         }
@@ -216,10 +223,23 @@ final class SessionModel: Identifiable {
         takeRow(row)
     }
 
+    /// How often what it asks has changed: asked and answered between two looks, it asks nothing at both.
+    @MainActor private final class Asks {
+        private(set) var count = 0
+        private var last: String?
+        func note(_ now: String?) {
+            guard now != last else { return }
+            last = now
+            count += 1
+        }
+    }
+    @ObservationIgnored private let asks = Asks()
+
     private func takeRow(_ row: SessionRow?) {
         // Told first when the row is gone: the same request back again is one that has just come up.
         answerGate.asks(row?.asking)
         guard let row else { return }
+        asks.note(row.dto.askId ?? row.dto.ask?.text)
         // Answered or withdrawn: asked again in the same words, it's a new form.
         if row.asking == nil { askForms.forget() }
         subagents.rowChanged(rev: row.dto.subagents?.rev)
@@ -571,12 +591,15 @@ final class SessionModel: Identifiable {
                 guard let self else { return }
                 self.feed = state
                 self.cacheFeed(state)
-                // Only with a bubble waiting for it: each update joined every turn you'd sent.
-                guard self.outbox.items.contains(where: { $0.key == self.key && ($0.state == .sent || $0.state == .sending) }) else { continue }
-                self.outbox.retireSent(key: self.key, userTurns: self.blocks.compactMap { block in
-                    guard case .user = block else { return nil }
-                    return (block.at / 1000, block.text)
-                })
+                // Only with a bubble or a line over the box waiting for it: each update joined every turn you'd sent.
+                let bubbles = self.outbox.items.contains(where: { $0.key == self.key && ($0.state == .sent || $0.state == .sending) })
+                guard bubbles || self.composer.waitsToBeShown else { continue }
+                let turns: [(seq: Int, at: Double, text: String)] = self.blocks.compactMap { block in
+                    guard case .user(_, let seq, _, _) = block else { return nil }
+                    return (seq, block.at / 1000, block.text)
+                }
+                if bubbles { self.outbox.retireSent(key: self.key, userTurns: turns.map { ($0.at, $0.text) }) }
+                self.composer.shown(turns: turns)
             }
         }
     }
@@ -685,9 +708,11 @@ final class SessionModel: Identifiable {
     }
 
     /// A widget's choice or card action: an ordinary message from you.
+    @ObservationIgnored private var replyID = MessageID()
     func reply(_ text: String) async {
         await run("send") {
-            let result = try await api.send(ref, text: text)
+            let result = try await api.send(ref, text: text, id: replyID.of(text, to: ref))
+            replyID.gone()
             if result.outcome == .queued { notify("Queued until the agent is free.") }
         }
     }

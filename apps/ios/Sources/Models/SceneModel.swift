@@ -209,7 +209,16 @@ final class SceneModel {
     /// (nil, this one) and the box (`NewSessionDraft`). The sheet's (a pane, a project, a split)
     /// keeps its words.
     @ObservationIgnored var newSessionBox: (host: String?, box: ComposerModel)?
-    @ObservationIgnored var newSessionSheetPrompt = ""
+    var newSessionSheetPrompt: String {
+        get { app.outbox.unsent[newSessionSheet]?.words ?? "" }
+        set {
+            guard let origin = accountOrigin else { return }
+            var words = UnsentWords(id: newSessionSheet, origin: origin, key: Self.newSessionKey, kind: .sheet)
+            words.words = newValue
+            if words.isEmpty { app.outbox.unsent.remove([words.id]) } else { app.outbox.unsent.put(words) }
+        }
+    }
+    private var newSessionSheet: String { "new-session-sheet \(accountOrigin ?? "")" }
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var toastID = 0
     @ObservationIgnored private var toastUndos: [Int: @MainActor () -> Void] = [:]
@@ -276,6 +285,8 @@ final class SceneModel {
         case jobs
         /// What the agents on the host used (`features.usage`).
         case usage
+        /// What was written here and never got to the host (`UnsentWordsView`).
+        case unsent
         /// One conversation's usage, per model (by the session's key).
         case sessionUsage(String)
         case settings(String?)
@@ -332,6 +343,7 @@ final class SceneModel {
             case .worktrees: return "worktrees"
             case .jobs: return "jobs"
             case .usage: return "usage"
+            case .unsent: return "unsent"
             case .sessionUsage(let k): return "usage:\(k)"
             case .settings(let s): return "settings:\(s ?? "")"
             case .confirmTerminate(let k): return "terminate:\(k)"
@@ -949,7 +961,7 @@ final class SceneModel {
     func closeAllSessions() {
         for model in sessions.values { model.close() }
         sessions = [:]
-        // Their words are on the host (`close` saved them); the boxes read through a sign-in that's gone.
+        // Their words are on the host or written down here; the boxes read through a sign-in that's gone.
         keptComposers = [:]
         newSessionBox = nil
     }
@@ -2409,8 +2421,9 @@ final class SceneModel {
 
     func runPlan(_ plan: LaunchState.Plan, on s: SessionModel) async {
         if let replacement = await s.apply(plan) {
-            let host = SessionKey(s.key)?.host
-            open(host.map { "\($0)/\(replacement)" } ?? replacement)
+            let host = SessionKey(s.key)?.host, key = host.map { "\($0)/\(replacement)" } ?? replacement
+            s.composer.goOn(as: key)
+            open(key)
         }
     }
 
@@ -2515,13 +2528,11 @@ final class SceneModel {
         // Reported as not started, the sheet stayed and a second Start made a second session.
         if let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             do {
-                let result = try await api.send(created.uid, text: prompt)
+                let result = try await app.outbox.send(prompt, key: key, uid: created.uid, api: api)
                 toast(result.outcome == .queued ? "Your prompt goes in once it’s ready" : "Sent your prompt")
             } catch {
-                // Not lost: it waits in the new session's box (its draft on the host, which the
-                // box reads on opening) to look at and send again.
-                let kept = (try? await api.saveDraft(created.uid, text: prompt)) != nil
-                toast("Started, but your prompt didn’t go: \(APIError.wrap(error).message)" + (kept ? ". It’s in the box to send." : ""), error: true)
+                // Not lost: it waits in the new session's box to look at and send again.
+                toast("Started, but your prompt didn’t go: \(APIError.wrap(error).message). It’s in the box to send.", error: true)
             }
         }
         app.preferences.noteAgent(request.preset)

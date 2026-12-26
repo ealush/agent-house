@@ -91,6 +91,26 @@ struct IntegrationTests {
         #expect(screen.contains("RECEIVED:third"))
     }
 
+    /// A message whose answer was lost is asked for again under its id (`UnsentWords.id`): in the queue or typed, it's there once.
+    @Test func aMessageAskedForAgainUnderItsIDIsThereOnce() async throws {
+        let device = try await LiveHost.enrolled()
+        let api = device.api
+        let agent = try await LiveHost.launch(api, preset: "test-agent", label: "once-agent")
+        _ = try await until("agent idle", timeout: 20) { try await api.state().windows.first { $0.uid == agent.uid && $0.status != .busy } }
+
+        let typed = MessageID.new(), waiting = MessageID.new()
+        #expect(try await api.send(agent.uid, text: "only once", id: typed).outcome == .delivered)
+        #expect(try await api.send(agent.uid, text: "only once", id: typed).outcome == .delivered)
+        #expect(try await api.queue(agent.uid).isEmpty, "the second wasn't a message")
+        for _ in 0..<2 { #expect(try await api.send(agent.uid, text: "then this", id: waiting).queueId == waiting) }
+        #expect(try await api.queue(agent.uid).map(\.id) == [waiting])
+        // As a box looks for one it can't tell of.
+        #expect(await ComposerModel.search("then this", id: waiting, since: Date().timeIntervalSince1970, api: api, uid: agent.uid, tries: 3, apart: .seconds(2)).state == .queued)
+        try await api.clearQueue(agent.uid)
+        let screen = try await api.capture(agent.uid)
+        #expect(screen.components(separatedBy: "RECEIVED:only once").count == 2, "\(screen)")
+    }
+
     @Test func approvesAPermissionPromptOnlyWhileItIsShowing() async throws {
         let device = try await LiveHost.enrolled()
         let api = device.api

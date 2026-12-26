@@ -137,7 +137,7 @@ enum NoteHandoff {
     /// A host older than notes: its ordinary send, which can't be asked about later.
     private static func plainSend(_ record: NoteHandoffRecord, to: Destination, api: APIClient) async -> Outcome {
         do {
-            let result = try await api.send(to.ref, text: record.sentText)
+            let result = try await api.send(to.ref, text: record.sentText, id: record.id)
             return result.outcome == .queued ? .queued(resumed: result.resumed) : .delivered(resumed: result.resumed)
         } catch {
             if case .transport(let why) = APIError.wrap(error) { return .uncertain("\(why); this host can’t say, so look in the session before sending again") }
