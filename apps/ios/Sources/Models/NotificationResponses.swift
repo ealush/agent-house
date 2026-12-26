@@ -188,6 +188,8 @@ enum NotificationResponses {
             switch error {
             case .promptChanged:
                 return Failure(title: "Not \(verb)", body: "It’s asking something else now. Open it to see what.")
+            case .notAYes:
+                return Failure(title: "Not \(verb)", body: AnswerOutcome.notAYesWords)
             case .notWaiting, .conflict, .notFound:
                 return Failure(title: "Not \(verb)", body: "It’s no longer waiting on that: answered elsewhere, or it moved on.")
             case .unauthorized:

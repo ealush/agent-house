@@ -104,6 +104,7 @@ enum SessionActivities {
         switch outcome {
         case .taken, .alreadyHere: break
         case .changed: throw LiveAnswer.Refused(reason: "It’s asking something else now. Open it to see what.")
+        case .refused(.notAYes): throw LiveAnswer.Refused(reason: AnswerOutcome.notAYesWords)
         case .over, .refused(.conflict): throw LiveAnswer.Refused(reason: AnswerOutcome.overWords)
         case .refused(let error): throw error
         }
