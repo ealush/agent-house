@@ -216,9 +216,10 @@ test('a request turned down in its terminal takes what was told of it along, tho
   await late.refused(/guardrail|only you can|can't be checked/, 'and told');
   await late.end();
   // Another agent's command that has begun, and may ask yet.
-  const other = await asking('claude', [claude(['pnpm lint'])], 'pnpm lint');
+  const other = await asking('claude', [claude(['pnpm lint'], ' · from the general-purpose agent')]);
+  other.asks('pnpm lint', 't1', 'a1');
   await other.waiting();
-  const call = { tool_name: 'Bash', tool_input: { command: 'sleep 9' }, tool_use_id: 't9', agent_id: 'a9' };
+  const call = { tool_name: 'Bash', tool_input: { command: 'pnpm lint && sleep 9' }, tool_use_id: 't9', agent_id: 'a9' };
   other.hook({ hook_event_name: 'PreToolUse', ...call });
   await other.refused(UNSEEN, 'while it runs');
   other.hook({ hook_event_name: 'PostToolUse', ...call });
