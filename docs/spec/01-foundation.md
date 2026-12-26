@@ -237,7 +237,9 @@ runs but waits for the one before a call, so `PreToolUse` writes the digest of a
 begins (with a capital), and what the same agent asked before is over. A digest goes when its call
 ends (`PostToolUse`, `PostToolUseFailure`), its turn ends, it's answered from ah, or nothing is
 asked any more. A yes from anyone but the owner needs the digest of the one request that waits to
-match the rows on screen, and no other command begun; else it is the owner's. A heading of a tool
+match the rows on screen, and no command begun that those rows may be a part of (one longer than what's
+drawn, or any where a sign for lines left out stands there; the main agent's never under a heading
+that names a subagent); else it is the owner's. A heading of a tool
 that runs no command counts only under Claude Code's own rule. The owner's card says that part of
 a request may be missing (`ask.cut`) where none that waits matches, once this agent's hooks have
 told anything (`tells`, until another agent starts there); hooks that never did change nothing on it.
