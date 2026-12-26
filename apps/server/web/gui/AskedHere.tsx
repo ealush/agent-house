@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, JobsState } from '../api.ts';
 import { landing, mayAnswer, useSettling } from '../askGuard.ts';
 import { DecisionCard } from '../DecisionCard.tsx';
 import { keyboardFirst } from '../hardwareKeyboard.ts';
-import { offered, useLate, withLate } from '../ownAnswers.ts';
+import { useLate, withLate } from '../ownAnswers.ts';
 
 /**
  * What this session asks you itself, at the foot of its conversation: the Inbox's cards, oldest first. Answered here or
@@ -21,10 +21,6 @@ export function AskedHere({ uid, open, client, onReply }: { uid: string; open: J
     // Not to the box: a second Enter there would send the words that have just come back to it.
     if (held.current && lost.split(' ').includes(held.current) && !document.activeElement?.closest('.asks-you')) document.querySelector<HTMLElement>(`.asks-you[data-asks="${CSS.escape(held.current)}"] .card-title`)?.focus({ preventScroll: true });
   }, [lost]);
-  useEffect(() => {
-    for (const l of late) if (l.sent && !l.picked && !l.offered) offered(l.d.runId, !window.dispatchEvent(new CustomEvent('ah:give-back', { cancelable: true, detail: { uid, text: l.words } })));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lost, uid]);
   useLayoutEffect(() => {
     if (!held.current || ids.split(' ').includes(held.current)) return;
     held.current = null;
