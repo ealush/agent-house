@@ -52,7 +52,7 @@ const isLeft = (base: string, target: string) => {
 /** The boxes on the page, by session. */
 type OpenBox = { text: () => string; writing: () => boolean; show: (text: string, parts?: DraftPart[], from?: string | null) => void; meets: (w: Words) => string | null; bring: () => void };
 const open = new Map<string, OpenBox>();
-/** The host's words that won while their box was closed: in it when it opens. */
+/** What the host has for a box that was closed when this page saved it there, or found it: in it when it opens. */
 const theirs = new Map<string, Draft>();
 /** Sessions written to on this page since the host's copy last filled their box. */
 const typed = new Set<string>();
@@ -85,7 +85,8 @@ function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'ta
   if (v.other === 'mine') keepOther({ ...at, text: mine.text, parts: mine.parts, at: mine.at });
   synced.set(target, d?.text ?? '');
   if (v.box !== 'mine') letGo(client.base, target, mine.text);
-  if (v.box === 'host') box ? box.show(d!.text, d!.parts, d!.device) : theirs.set(target, d!);
+  if (v.box === 'host' && box) box.show(d!.text, d!.parts, d!.device);
+  if (v.box !== 'mine' && !box) theirs.set(target, d!);
   return v.box;
 }
 
@@ -131,7 +132,11 @@ function save(next: Save) {
           }
           ours.set(s.target, (ours.get(s.target) ?? new Set()).add(CLIENT_ID));
           const kept = (await s.client.saveDraft(s.target, s.text, s.parts)).draft;
-          if (kept) seenAt.set(s.target, kept.at);
+          if (kept) {
+            seenAt.set(s.target, kept.at);
+            // Never in its box yet, and let go of here in a moment: in it when it opens.
+            if (!open.has(s.target) && isLeft(s.client.base, s.target)) theirs.set(s.target, kept);
+          }
         } catch (e) {
           looked.delete(s.target);
           s.again = true;
@@ -302,6 +307,9 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
   const pending = useRef<Save | null>(null);
   const textRef = useRef(text);
   textRef.current = text;
+  // The session whose words this box has had. Empty before that, it isn't because you emptied it: it never saves so.
+  const filled = useRef<string | null>(null);
+  if (text) filled.current = target;
   // A box's chips go with its text (they're in it too, first), for a host that keeps them.
   const partsRef = useRef(parts);
   partsRef.current = parts;
@@ -358,7 +366,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         const d = theirs.get(target);
         if (d) {
           theirs.delete(target);
-          return box.show(d.text, d.parts, d.device);
+          return void (d.text !== textRef.current && box.show(d.text, d.parts, d.device));
         }
         const w = wordsOf('draft', client.base, target);
         if (!w || !left.delete(w)) return;
@@ -375,6 +383,12 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
       },
     };
     open.set(target, box);
+    if (!textRef.current && !theirs.has(target)) {
+      // It opens empty. Words kept here go in it; else it has none of the host's, whoever wrote those.
+      const w = wordsOf('draft', client.base, target);
+      if (w?.text) left.add(w);
+      else if (!w) for (const m of [synced, ours]) m.delete(target);
+    }
     // Once the box has taken what this page remembers of the session (Composer), which would write over it.
     queueMicrotask(() => open.get(target) === box && box.bring());
     return () => {
@@ -409,7 +423,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           if (acts.current !== since || inBox()) return void (d && !earlier(target, d) && d.text !== here ? looked.delete(target) : looked.add(target));
           looked.add(target);
           // No draft there means it was sent or cleared elsewhere: an untouched box follows.
-          const there = !d ? '' : d.client === CLIENT_ID ? null : d.text;
+          const there = !d ? '' : d.client === CLIENT_ID && earlier(target, d) ? null : d.text;
           if (there === null || there === here) return;
           // Written over from another device by something else altogether: yours is kept beside it.
           if (there && typed.has(target) && !related(here, there)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current });
@@ -441,7 +455,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
   // Push: on this device at once, to the host shortly after typing stops.
   useEffect(() => {
     // A closed window's words are about to be in it (`bring`): it isn't empty because you emptied it.
-    if (isLeft(client.base, target) || theirs.has(target)) return;
+    if (isLeft(client.base, target) || theirs.has(target) || (!text && filled.current !== target)) return;
     const b = brought.current;
     if (b) {
       // Not drawn yet: what's in the box is still what was there before.

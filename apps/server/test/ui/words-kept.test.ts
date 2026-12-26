@@ -566,3 +566,88 @@ test("a file still uploading can't be kept: the words come back, and it says whi
   await page.locator('.toast-text', { hasText: "photo.png wasn't uploaded. Attach it again." }).waitFor({ timeout: 8000 });
   await until(async () => (await box(page).inputValue()).trim() === 'look at this', 5000, 'the words, without its chip');
 });
+
+/** Every draft the page saves for a session, as it asks. */
+const savedFor = (ctx: BrowserContext, of: () => string) => {
+  const texts: string[] = [];
+  ctx.on('request', (r) => r.method() === 'PUT' && r.url().endsWith(`/api/sessions/${of()}/draft`) && void texts.push(r.postDataJSON().text));
+  return texts;
+};
+const draftOf = async (u: string) => (await http(ah, 'GET', `/api/sessions/${u}/draft`)).json().draft?.text ?? '';
+const starter = async (label: string) => (await http(ah, 'POST', '/api/windows', { body: { preset: 'starter', cwd: `${ah.dir}/files`, label } })).json().uid as string;
+const goTo = async (page: Page, u: string) => {
+  await page.evaluate((u) => void (location.hash = u), u);
+  await until(async () => (await page.evaluate(() => location.hash)).includes(u), 5000, 'there');
+  await page.waitForTimeout(400);
+};
+
+test('words a closed tab left in two sessions: the one you open later has its own still, here and on the host', { skip, timeout: 60_000 }, async () => {
+  const elsewhere = await starter('Tide table');
+  const ctx = await fresh();
+  const saved = savedFor(ctx, () => uid);
+  const back = await away(ctx);
+  const one = await visit(ctx);
+  await box(one).fill('for the first session');
+  await goTo(one, elsewhere);
+  await box(one).fill('for the second');
+  await one.waitForTimeout(300);
+  await one.close();
+  await back();
+  const two = await visit(ctx, elsewhere);
+  await inBox(two, 'for the second', 'the open one’s');
+  await until(async () => (await draft()) === 'for the first session', 10_000, 'the other’s on the host');
+  await two.waitForTimeout(500);
+  saved.length = 0;
+  await goTo(two, uid);
+  await inBox(two, 'for the first session', 'in its box as it opens').catch((e) => assert.fail(`${e.message}; saved since: ${JSON.stringify(saved)}`));
+  await two.waitForTimeout(1500);
+  assert.deepEqual([saved.filter((t) => t !== 'for the first session'), await draft()], [[], 'for the first session']);
+  // And emptied by you, it's empty.
+  await box(two).fill('');
+  await until(async () => (await draft()) === '', 5000, 'cleared by you');
+});
+
+test('a first message that couldn’t go, its session left by then: in its box as you open it, and still on the host', { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  const page = await visit(ctx);
+  let fail = () => {};
+  const held = new Promise<void>((r) => (fail = r));
+  await page.route('**/api/sessions/*/send', async (r) => {
+    await held;
+    await r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Host trouble' }) });
+  });
+  await page.keyboard.press('Control+Shift+Enter');
+  await page.locator('.ns-tile', { hasText: 'Starter' }).click();
+  await page.locator('#ns-prompt').fill('begin with the harbour');
+  const was = await page.evaluate(() => location.hash);
+  await page.locator('.new-session').getByRole('button', { name: /^Start/ }).click();
+  await until(async () => (await page.evaluate(() => location.hash)) !== was, 10_000, 'the new session open');
+  const made = (await page.evaluate(() => location.hash)).slice(1);
+  const saved = savedFor(ctx, () => made);
+  await goTo(page, uid);
+  fail();
+  await until(async () => (await draftOf(made)) === 'begin with the harbour', 10_000, 'kept on the host');
+  await page.waitForTimeout(500);
+  saved.length = 0;
+  await goTo(page, made);
+  await inBox(page, 'begin with the harbour', 'in its box').catch((e) => assert.fail(`${e.message}; saved since: ${JSON.stringify(saved)}`));
+  await page.waitForTimeout(1500);
+  assert.deepEqual([saved.filter((t) => t !== 'begin with the harbour'), await draftOf(made)], [[], 'begin with the harbour']);
+});
+
+test('a session that ended opens with an empty box: the words this page saved for it aren’t cleared, and come into it', { skip, timeout: 60_000 }, async () => {
+  const mine = await starter('Night watch');
+  const ctx = await fresh();
+  const saved = savedFor(ctx, () => mine);
+  const page = await visit(ctx, mine);
+  await box(page).fill('half a thought');
+  await until(async () => (await draftOf(mine)) === 'half a thought', 10_000, 'on the host');
+  await page.waitForTimeout(500);
+  saved.length = 0;
+  ah.tmux('kill-window', '-t', (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === mine).id);
+  await until(async () => !(await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.uid === mine), 15_000, 'ended');
+  await page.evaluate((u) => void (location.hash = u), mine);
+  await page.waitForTimeout(3500);
+  assert.deepEqual([saved.filter((t) => !t), await draftOf(mine)], [[], 'half a thought']);
+  assert.equal(await page.locator('.ended-bar textarea').inputValue(), 'half a thought');
+});
