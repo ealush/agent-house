@@ -743,6 +743,12 @@ export function LayerView({
   const prev = stack.layers[all.indexOf(layer.pr) - 1] ?? null;
   const next = stack.layers[all.indexOf(layer.pr) + 1] ?? null;
 
+  const rejectItem = (close: () => void) =>
+    layer.state === 'open' && (
+      <button role="menuitem" className="danger" disabled={busy} onClick={() => (close(), setRejecting(true))}>
+        Reject #{layer.pr}…
+      </button>
+    );
   // Second to the main action: on the bar beside it on a desktop, in the ··· menu on a phone.
   const secondaryItems = (close: () => void) => (
     <>
@@ -776,11 +782,7 @@ export function LayerView({
           Ready for review
         </button>
       )}
-      {layer.state === 'open' && (
-        <button role="menuitem" className="danger" disabled={busy} onClick={() => (close(), setRejecting(true))}>
-          Reject #{layer.pr}…
-        </button>
-      )}
+      {!narrow && rejectItem(close)}
       {layer.state === 'open' && rev && (
         <button role="menuitem" disabled={busy} onClick={() => (close(), reviewOnGitHub(chosen.length ? chosen : [...openIds]))}>
           Review on GitHub…
@@ -789,6 +791,8 @@ export function LayerView({
       <a role="menuitem" href={layer.url} target="_blank" rel="noreferrer" onClick={close}>
         Open on GitHub
       </a>
+      {/* Under a finger, not beside Ready for review: GitHub hears that one at once. */}
+      {narrow && rejectItem(close)}
     </>
   );
   const secondText = toAuthor
@@ -1466,7 +1470,7 @@ export function LayerView({
             <Icon name="sparkle" size={18} />
             {attached > 0 && <span className="badge">{attached}</span>}
           </button>
-          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up title="More" menu="More">
+          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up title="More" menu="More" sheet>
             {more}
           </Popover>
           {nav(next, 'next')}

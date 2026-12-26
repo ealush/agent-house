@@ -1,4 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { menuRoot } from './AhMenu.tsx';
+import { ActionSheet } from './sheet.tsx';
 import type { Preset } from './api.ts';
 import { effectiveModel, effortsFor } from './presets.ts';
 import type { CommandId } from './shortcuts.ts';
@@ -109,7 +112,7 @@ export function EffortPicker({ levels, value, onPick, disabled = false, footer }
 }
 
 /** A button that opens a popover; a press outside it, or Escape, closes it and does nothing else. */
-export function Popover({ label, name, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false, menu }: { label: React.ReactNode; /** What a screen reader calls it, when its label is a value (a branch). */ name?: string; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean; /** A menu of actions (its name): a menu to a screen reader, its buttons role="menuitem". */ menu?: string }) {
+export function Popover({ label, name, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false, menu, sheet = false }: { label: React.ReactNode; /** What a screen reader calls it, when its label is a value (a branch). */ name?: string; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean; /** A menu of actions (its name): a menu to a screen reader, its buttons role="menuitem". */ menu?: string; /** A phone's: it rises from the bottom edge, as AhMenu's does. */ sheet?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -132,7 +135,8 @@ export function Popover({ label, name, className, children, up = true, align = '
       e.preventDefault();
       setOpen(false);
     };
-    const unpress = onPressOutside((t) => !!ref.current?.contains(t), () => setOpen(false));
+    // A sheet has its own ways out: Cancel, the page behind it, a finger down.
+    const unpress = sheet ? () => {} : onPressOutside((t) => !!ref.current?.contains(t), () => setOpen(false));
     document.addEventListener('keydown', esc);
     return () => {
       unpress();
@@ -150,7 +154,15 @@ export function Popover({ label, name, className, children, up = true, align = '
       <button ref={button} type="button" className={className} tabIndex={tabIndex} aria-label={name} aria-expanded={open} aria-haspopup={menu ? 'menu' : undefined} title={command ? shortcutTitle(title ?? '', command) : title} onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={() => setOpen(!open)}>
         {label}
       </button>
-      {open && (
+      {open && sheet && createPortal(
+        <ActionSheet label={menu ?? title ?? ''} onClose={() => setOpen(false)}>
+          <div ref={body} data-rove role={menu ? 'menu' : undefined} aria-label={menu} className="menu sheet">
+            {children(() => setOpen(false))}
+          </div>
+        </ActionSheet>,
+        menuRoot(button),
+      )}
+      {open && !sheet && (
         <div ref={body} data-rove role={menu ? 'menu' : undefined} aria-label={menu} className={`popover ${up ? 'up' : 'down'} ${align === 'right' ? 'right' : ''}`}>
           {children(() => setOpen(false))}
         </div>
