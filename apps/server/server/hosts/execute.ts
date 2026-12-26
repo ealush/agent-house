@@ -223,7 +223,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       // This host stopped in between, and is back: its windows say how it ended.
       return await d.settleLaunch(row).then(
         (result) => ({ status: 200, body: { state: 'started', result } }),
-        (err) => ({ status: 200, body: { state: 'failed', status: err instanceof DomainError ? err.status : 500, result: { error: err instanceof DomainError ? err.message : "it didn't start" } } }),
+        (err) => ({ status: 200, body: { state: 'failed', status: err instanceof DomainError ? err.status : 500, result: { error: err instanceof DomainError ? err.message : "it didn't start", ...(err instanceof DomainError && err.code ? { code: err.code } : {}) } } }),
       );
     },
 

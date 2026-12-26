@@ -1282,8 +1282,15 @@ export class Scheduler {
     this.deps.changed();
   }
 
+  private stopped = false;
+  /** ah is stopping: no pass from here on. What is due is found by the next ah. */
+  stop(): void {
+    this.stopped = true;
+  }
+
   /** One pass, from the core tick: due triggers, dependencies, starts within limits, watches. */
   tick(windows: WindowView[]): Promise<void> {
+    if (this.stopped) return this.ticking ?? Promise.resolve();
     this.ticking ??= this.pass(windows)
       .catch((err) => console.error('scheduler pass failed:', err))
       .finally(() => (this.ticking = null));
