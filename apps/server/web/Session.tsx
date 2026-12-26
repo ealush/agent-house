@@ -13,7 +13,7 @@ import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
 import { statusWord } from './status.ts';
-import { workersOf } from './spacePortal.ts';
+import { workersOf } from './spaceWins.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';

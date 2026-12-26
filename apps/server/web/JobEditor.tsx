@@ -8,7 +8,7 @@ import { catalogOf, effortsFor, fitting } from './presets.ts';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
 import { cronWords } from './jobWords.ts';
-import { knownProjects, projectName } from './spaces.ts';
+import { knownProjects, projectName } from './spaceProjects.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { MachineSelect } from './MachineSelect.tsx';

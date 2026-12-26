@@ -31,18 +31,8 @@ import { sendAgain, unsent } from './outbox.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
-import {
-  buildSpaceChiefBrief,
-  checkWords,
-  chiefsInSpace,
-  doneButFailed,
-  expandSpacePath,
-  notesInSpace,
-  taskClosed,
-  tasksInOrder,
-  unmanagedInSpace,
-  workersOf,
-} from './spacePortal.ts';
+import { buildSpaceChiefBrief, checkWords, doneButFailed, expandSpacePath, notesInSpace, taskClosed, tasksInOrder, unmanagedInSpace } from './spacePortal.ts';
+import { chiefsInSpace, workersOf } from './spaceWins.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
 import { catalogOf } from './presets.ts';
