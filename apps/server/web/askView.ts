@@ -45,7 +45,7 @@ const RULE = /^\s*[─━═╌╍┄┅┈┉╴╶]{3,}\s*$/;
 const OLD_MAX = 8;
 
 /** What the host says of a cut request in words, for apps that know no `cut` (server/permission.ts): here `cut` says it. */
-const CUT_NOTE = /^\(The beginning has scrolled off: .*\)$/;
+const CUT_NOTE = /^\((?:The beginning has scrolled off|Part of this may be missing): .*\)$/;
 
 const tight = (s: string) => s.replace(/\s+/g, '');
 

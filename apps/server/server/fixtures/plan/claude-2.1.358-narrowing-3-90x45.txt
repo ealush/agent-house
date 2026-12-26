@@ -1,0 +1,45 @@
+
+  ⎿  /plan to preview
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Ready to code?
+   Here is Claude's plan:
+
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   Long
+
+   1. Step 1 of the work
+   2. Step 2 of the work
+   3. Step 3 of the work
+   4. Step 4 of the work
+   5. Step 5 of the work
+   6. Step 6 of the work
+   7. Step 7 of the work
+   8. Step 8 of the work
+   9. Step 9 of the work
+   10. Step 10 of the work
+   11. Step 11 of the work
+   12. Step 12 of the work
+   13. Step 13 of the work
+   14. Step 14 of the work
+   15. Step 15 of the work
+   16. Step 16 of the work
+   17. Step 17 of the work
+   18. Step 18 of the work
+   19. Step 19 of the work
+   20. Step 20 of the work
+   21. Step 21 of the work
+   22. Step 22 of the work
+   23. Step 23 of the work
+   24. Step 24 of the work
+   25. Step 25 of the work
+   26. Step 26 of the work
+   27. Step 27 of the work
+  ────────────────────────────────────────────────────────────────────────────────────────
+   Would you like to proceed?
+
+   ❯ 1. Yes, and use auto mode
+     2. Yes, manually approve edits
+     3. Tell Claude what to change
+        shift+tab to approve with this feedback
+
+   ctrl+g to edit in Vim · ~/.claude/plans/quiet-river.md · esc to cancel

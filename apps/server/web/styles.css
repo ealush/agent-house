@@ -2404,6 +2404,10 @@ a.side-session {
   margin: 8px;
 }
 
+/* A Deny on its own begins where the words over it do, in the Inbox as in a conversation. */
+.card-needs > .actions {
+  justify-content: flex-start;
+}
 .ask-banner .actions {
   justify-content: flex-start;
 }

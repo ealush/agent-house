@@ -3,11 +3,12 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Locator } from 'playwright-core';
+import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -15,6 +16,8 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 const ANSWERS = [' ❯ 1. Yes', '   2. No, and tell Claude what to do differently (esc)'];
+/** Codex draws no line over a request: its heading stands under an empty row. */
+const CODEX = ['', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for commands that start with `./keys/rotate.sh --all` (p)", '  3. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel'];
 const LONG = Array.from({ length: 5 }, (_, i) => `   ./keys/rotate.sh --step ${i + 1} --because "the old key of service ${i + 1} ran out"`);
 const PROMPTS: Record<string, { screen: string[]; shows: RegExp[] }> = {
   command: { screen: [' Bash command', '   ./keys/rotate.sh', '   Rotate the keys', ' Do you want to proceed?'], shows: [/^\$ \.\/keys\/rotate\.sh$/] },
@@ -23,6 +26,8 @@ const PROMPTS: Record<string, { screen: string[]; shows: RegExp[] }> = {
   tool: { screen: [' Tool use', '   github - create_issue(title: "x")', ' Do you want to proceed?'], shows: [/create_issue\(title: "x"\)/] },
   long: { screen: [' Bash command', ...LONG, ' Do you want to proceed?'], shows: [/--step 1 /, /--step 5 /] },
   gone: { screen: [...Array.from({ length: 60 }, (_, i) => `   echo ${i}`), ' Do you want to proceed?'], shows: [/echo 59/] },
+  // As server/fixtures/plan has a real one: more of it is a scroll away.
+  plan: { screen: ['   Ready to code?', '   1. Move the sessions  ↓', `  ${'─'.repeat(40)}`, '   Would you like to proceed?'], shows: [] },
 };
 
 let ah: Ah;
@@ -39,8 +44,9 @@ before(async () => {
   }
   const bin = join(scratch, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'claude'), '#!/bin/bash\nprintf "\\033[2J\\033[H"\ncat "$1"\nread -rsn1 key\nsleep 600\n');
+  writeFileSync(join(bin, 'claude'), `#!/bin/bash\n${ASKS}draw() { printf '\\033[2J\\033[H'; case $file in */gone) cols=$(wide);; */plan) cols=$(wide); printf '▔%.0s' $(seq $cols); echo;; */codex) cols=$(wide); echo;; *) edge;; esac; cat "$file"; }\nfile=$1; ask\nsleep 600\n`);
   chmodSync(join(bin, 'claude'), 0o755);
+  copyFileSync(join(bin, 'claude'), join(bin, 'codex'));
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
@@ -53,8 +59,8 @@ before(async () => {
   }
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle', '-x', '120', '-y', '40');
   for (const [name, { screen }] of Object.entries(PROMPTS)) {
-    writeFileSync(join(scratch, name), [...screen, ...ANSWERS].join('\n') + '\n');
-    ah.tmux('new-window', '-t', 'it', '-n', `asks-${name}`, `claude ${join(scratch, name)}`);
+    writeFileSync(join(scratch, name), [...screen, ...(name === 'codex' ? CODEX : ANSWERS)].join('\n') + '\n');
+    ah.tmux('new-window', '-t', 'it', '-n', `asks-${name}`, `${name === 'codex' ? 'codex' : 'claude'} ${join(scratch, name)}`);
   }
   const waiting = async () => (await http(ah, 'GET', '/api/state')).json().windows.filter((w: { status: string }) => w.status === 'waiting').length;
   await until(async () => (await waiting()) === Object.keys(PROMPTS).length, 40_000, 'every prompt is read');
@@ -128,6 +134,15 @@ test('more than eight lines says so and opens; a beginning that scrolled away is
   await long.ctx.close();
 
   const gone = await open(await uidOf('gone'), 'gui');
-  await gone.page.locator('.ask-cut', { hasText: 'Read it in the terminal' }).waitFor();
+  await gone.page.locator('.approval .ask-asked', { hasText: 'only part of it is in sight here' }).waitFor();
+  assert.match(await gone.page.locator('.approval .ask-command').innerText(), /echo 59/, 'what there is of it');
+  assert.equal(await gone.page.locator('.approval').getByRole('button', { name: 'Approve' }).count(), 0, 'and no yes to it');
   await gone.ctx.close();
+  // A plan longer than its window is the owner's to approve all the same, told that there's more.
+  for (const [at, view, card] of [[await uidOf('plan'), 'gui', '.approval'], [await uidOf('plan'), 'terminal', '.ask-banner']] as const) {
+    const plan = await open(at, view);
+    await plan.page.locator(`${card} .ask-cut`, { hasText: 'Part of this may be missing' }).waitFor();
+    assert.equal(await plan.page.locator(`${card} .ask-option`, { hasText: 'Yes' }).count(), 1, view);
+    await plan.ctx.close();
+  }
 });

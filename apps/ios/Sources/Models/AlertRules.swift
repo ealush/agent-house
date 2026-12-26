@@ -69,7 +69,7 @@ struct AlertWatcher {
         /// Where the alert opens (`ah` payload: host and route).
         let host: String
         let uid: String
-        /// One-tap Approve / Deny is safe (a plain permission prompt).
+        /// One-tap Approve / Deny is safe: a plain permission prompt, and `body` says all a yes would do.
         let answerable: Bool
         /// The prompt it's about (the host's `askId`), sent back with Approve / Deny.
         var prompt: String? = nil
@@ -84,6 +84,13 @@ struct AlertWatcher {
 
     /// When a finish still waiting could be due: look again then, even if nothing changes.
     var next: Date? { finishes.values.compactMap(\.next).min() }
+
+    /// What an alert says a waiting session asks, as the host's do (`server/push.ts`): empty with nothing to
+    /// say of it. `whole`: Approve may stand under it.
+    static func asks(_ dto: SessionDTO) -> (line: String, whole: Bool) {
+        let asked = AskParts.said(dto.ask, detail: dto.detail), place = AskParts.besides(dto.project)
+        return (asked.line.isEmpty ? "" : "\(place.name) · \(asked.line)", asked.whole && place.plain)
+    }
 
     /// One host's session list, as it is now. `origin` names the host's sign-in;
     /// `agentName` turns an agent id into its name ("Claude Code").
@@ -108,17 +115,17 @@ struct AlertWatcher {
             }
             sentAt[id] = now
             let title = row.title
-            let detail = event == .waiting ? AskParts.line(row.dto.ask, detail: row.dto.detail) : ""
+            let asked = Self.asks(row.dto)
             // What was said last, as the host's alerts have it (`server/push.ts`), not the tool it ran.
             let fallback = row.dto.limit ?? SessionActivityRules.lastSaid(row.dto.reply, max: 240) ?? row.dto.agent.map(agentName) ?? "Shell"
             alerts.append(Alert(
                 id: id,
                 event: event,
                 title: event == .waiting ? "\(title) needs you" : row.dto.limit != nil ? "\(title) hit its usage limit" : "\(title) finished",
-                body: "\(row.dto.project) · \(detail.isEmpty ? fallback : detail)",
+                body: event == .waiting && !asked.line.isEmpty ? asked.line : "\(row.dto.project) · \(fallback)",
                 host: row.host,
                 uid: row.uid,
-                answerable: event == .waiting && row.dto.answerable,
+                answerable: event == .waiting && row.dto.answerable && asked.whole,
                 prompt: event == .waiting ? row.dto.askId : nil
             ))
         }

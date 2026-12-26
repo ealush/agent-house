@@ -60,6 +60,7 @@ enum AnswerOutcome: Equatable, Sendable {
 
     static let changedWords = "It’s asking something else now. Your answer wasn’t sent."
     static let overWords = "It’s no longer waiting on that."
+    static let notAYesWords = "Approve wouldn’t pick a plain yes here. Choose an answer in the session."
 
     /// The line that says so, and whether it's a failure. `what`: "approve", "answer".
     func said(_ what: String) -> (text: String, failed: Bool)? {
@@ -67,6 +68,7 @@ enum AnswerOutcome: Equatable, Sendable {
         case .taken, .alreadyHere: return nil
         case .changed: return (Self.changedWords, false)
         case .over: return (Self.overWords, false)
+        case .refused(.notAYes): return (Self.notAYesWords, false)
         case .refused(let error): return ("Couldn’t \(what): \(error.message)", true)
         }
     }

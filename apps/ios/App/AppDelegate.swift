@@ -260,20 +260,31 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         let action = response.actionIdentifier
         let reply = (response as? UNTextInputNotificationResponse)?.userText
         let id = NotificationClaims.id(response)
+        let shown = response.notification.request.content.body
         Task { @MainActor in
-            if let payload, NotificationClaims.claim(id) { await self.respond(payload, action: action, reply: reply) }
+            if let payload, NotificationClaims.claim(id) { await self.respond(payload, action: action, reply: reply, shown: shown) }
             completionHandler()
         }
     }
 
-    private func respond(_ payload: PushPayload, action: String, reply: String?) async {
+    private func respond(_ payload: PushPayload, action: String, reply: String?, shown: String) async {
         guard let app else { return }
         let signedIn = app.accounts.filter { $0.status == .signedIn }
-        let plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, relayed: SealedAlerts.relayed)
+        var plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, relayed: SealedAlerts.relayed)
         let account = { (origin: String) in signedIn.first { $0.origin == origin } }
         // An answer from the Lock Screen outlives the moment iOS gives a background app.
         let task = UIApplication.shared.beginBackgroundTask(withName: "Answering from a notification")
         defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        // An Approve goes only where the alert said all of what a yes would do: this device's row of the
+        // session says, or its host, asked first when the app was just launched for this.
+        if case .answer(let origin, let key, true, let prompt) = plan, let account = account(origin) {
+            do {
+                plan = NotificationResponses.checked(plan, shown: shown, asks: try await account.hub.asked(key, prompt: prompt), link: payload.link)
+            } catch {
+                if let failure = NotificationResponses.failure(plan, error: APIError.wrap(error), hostname: account.hostname) { NotificationNotes.post(failure, about: payload) }
+                return
+            }
+        }
         switch plan {
         case .nothing:
             return

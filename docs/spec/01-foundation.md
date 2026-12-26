@@ -156,10 +156,45 @@ screen; for an idle shell, the command it last ran) and, when waiting, an
 | `question` | an elicitation | the question, Reply |
 | `screen` | anything else read off the screen | the screen text, unwrapped |
 
-`answerable` is true when one-tap Approve/Deny applies (a permission prompt
-with known keys). Approve that presses Enter goes through only when the
-highlighted row says yes; on any other row (a trust prompt's "No, exit") it's
-refused (`not_a_yes`) and nothing is typed. On a list picked with the arrows,
+`answerable` is true when one-tap Approve/Deny applies: a permission prompt whose
+Approve is a plain yes. One rule (`approves` in `server/choices.ts`) offers it and
+sends it, so what's offered isn't refused on a screen that stands still. The answer's
+row that the agent's keys pick has to be in sight and say a plain yes and nothing more
+("Yes" for Claude Code, never "No, exit" or "Yes, and don't ask again"). With no rows
+at all ("Allow? (y/n)") nothing shows what a key does, and there's no Approve. Where it
+isn't offered, `denies` says that Deny can still be given, and the page says that the yes
+is given in the terminal and has a button beside Deny that opens it. An Approve that comes too late is refused (`not_a_yes`)
+and nothing is typed.
+
+A request gets a yes only where its beginning is proved to be in sight, never because
+nothing speaks against it. Each agent shows that its own way (`BEGINS` in
+`server/choices.ts`): Claude Code and Antigravity by the line they draw over a dialog, as
+wide as the window from its very left; Codex by its heading, with an empty row over it
+(for a command, permissions and input to a terminal; its question about edits leaves the edit out);
+Grok by the bar its dialog stands on. A preset of your own that runs Claude Code,
+Codex or Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
+the top, in the middle or at the end, it isn't whole either (`ask.cut`), whatever a hook
+told of the command, which may be another agent's. Without that proof `ask.unseen` is set:
+its rows that say yes aren't given, Deny is, and the page says where all of it can be seen and
+approved: in the terminal, or on a phone, where only Claude Code's dialog is known to scroll up
+to its beginning, on a computer (and then without the button).
+
+Two requests that are cut off and show the same rows are one to ah: a Deny given for the
+first can reach the second, which then asks again. A yes can't: neither has one.
+
+Nothing inside a request is ever taken for something that moves: only a spinner over it or
+under it, and the countdown under the line that ends Claude Code's command. Right before
+the key goes in, every row of the request is compared with the one the answer was given for.
+
+An answer goes only to the request it was given for. Right before its key the
+screen and the hook's report are read once more, in one answer from tmux, and
+the request's `askId` is worked out from them again; tmux itself looks, in the
+same step as it types, that the request's rows still stand where they were read,
+every sign and accent to the letter, and that the hook has reported nothing since
+(`sendKeysWhile`). An answer of several keys (ticks, words of your own, Enter) looks
+again before each: the question's own rows must still stand there, and before the
+last Enter the words typed too. With no question on the screen, no further key goes in. Another request by then: `prompt_changed`, and nothing is
+typed. What can't be seen is an agent that has moved on and not drawn it yet. On a list picked with the arrows,
 `ah answer yes` takes the one row that says yes.
 
 ## FND-10 · Agents (harnesses and presets) — shipped
@@ -196,6 +231,26 @@ touches only its own entries. The hook writes state, conversation id, model,
 what the agent is doing, and what it is blocked on into the window's options.
 It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
+
+`PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
+command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
+command, in front of those that wait already. Claude Code draws a request while that hook still
+runs but waits for the one before a call, so `PreToolUse` writes the digest of a command as it
+begins (with a capital). What the same agent asked before is kept then (all in capitals): it may be
+over, or still be drawn, and as long as nothing asked since it counts for the owner's card. A command with a hidden sign, in it or in what's said of it, is told as
+unknown (`x`), and while one waits or runs no heading is trusted. A digest goes when its call
+ends (`PostToolUse`, `PostToolUseFailure`), its turn or its subagent (`SubagentStop`) ends, it's
+answered from ah, or Claude Code's input box has stood for a second with nothing over it. That no
+request is in sight says nothing: its transcript lies over one ("dialog waiting"), and one stands
+over the box while words are in it. What is more than 2000 characters is cut off, oldest first;
+`full` after `tells` says so until nothing is left, and as long only the owner says yes. A yes from anyone but the owner needs the digest of the one request that waits to
+match the rows on screen, and no command begun that those rows may be a part of (one longer than what's
+drawn, or any where a sign for lines left out stands there; the main agent's never under a heading
+that names a subagent); else it is the owner's. A heading of a tool
+that runs no command counts only right under the rule over this very request. The owner's card says that part of
+a request may be missing (`ask.cut`) where none that waits matches, once this agent's hooks have
+told anything (`tells`, until another agent starts there); hooks that never did change nothing on it.
+The warning changes neither the request's id nor its clock.
 
 ## FND-13 · Hosts — shipped
 

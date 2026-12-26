@@ -251,5 +251,6 @@ test('a sign-in is the same one while its words move, and another with another c
   assert.notEqual(from('Sign in with ChatGPT'), from('Sign in with GitHub'), 'another provider');
   assert.equal(nameOf({ ask: { kind: 'permission', text: 'Run it?' }, askId: 'z' }), 'z');
   assert.equal(nameOf({ ask: { kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, askId: 't' }), 't');
+  assert.notEqual(nameOf({ ask: { kind: 'command', text: 'Run it?', unseen: true }, askId: 'z' }), 'z', 'its yes comes back once all of it is in sight: not under a finger already on its way');
   assert.equal(nameOf(undefined), null);
 });

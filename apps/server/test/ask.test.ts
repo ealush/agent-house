@@ -103,7 +103,7 @@ test('an answer never goes into a prompt the session has up', async () => {
   const keys = mkdtempSync(join(tmpdir(), 'ah-keys-'));
   const picker = fileURLToPath(new URL('./fixtures/picker.js', import.meta.url));
   const { bin } = bedDir();
-  const ah = await startBed({ presets: [...fakePresets(bin), { id: 'asker', name: 'Asker', command: `exec ${process.execPath} ${picker} permission ${keys}/keys.log`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }] });
+  const ah = await startBed({ presets: [...fakePresets(bin), { id: 'asker', name: 'Asker', command: `exec ${process.execPath} ${picker} permission ${keys}/keys.log`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }] });
   try {
     const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'asker', cwd: ah.project } })).json();
     const at = async () => (await state(ah)).windows.find((w: any) => w.uid === uid);

@@ -1,0 +1,13 @@
+
+  Would you like to send input to terminal
+  79590?
+
+  Environment: local
+
+  Reason: Send input to an existing terminal.
+  This terminal was launched outside the
+  [… 13 lines] ^a view all
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently
+     (esc)
+  Press enter to confirm or esc to cancel

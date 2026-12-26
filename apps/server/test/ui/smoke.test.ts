@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { menuEntries, openLevel } from './menus.ts';
 
@@ -35,8 +36,8 @@ let builtDist: string | null = null;
 // A stand-in agent: named `claude` so ah detects it, drawing Claude's permission
 // prompt, and reporting the key it gets.
 const FAKE_CLAUDE = `#!/bin/bash
-printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
-IFS= read -rsn1 key
+${ASKS}draw() { printf '\\033[2J\\033[H'; edge; printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'; }
+ask
 # Like the real one, the prompt goes away once it is answered.
 printf '\\033[2J\\033[Hanswered\\n'
 sleep 600
