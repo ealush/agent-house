@@ -446,6 +446,74 @@ test("a box left open while another device writes a draft: typed in later, their
   assert.equal(await box(page).inputValue(), 'typed later');
 });
 
+test("a page whose stream says nothing, as after a sleep: another device's draft it never heard of isn't written over", { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  // Connected, and deaf from then on: the state it has is the one before the other device wrote.
+  await ctx.addInitScript(() => {
+    const on = EventSource.prototype.addEventListener;
+    EventSource.prototype.addEventListener = function (this: EventSource, type: string, fn: any, o?: any) {
+      return on.call(this, type, (e: Event) => void ((window as any).deaf || fn.call(this, e)), o);
+    } as typeof on;
+  });
+  const page = await visit(ctx);
+  await box(page).click();
+  await page.keyboard.type('mine, saved');
+  await until(async () => (await draft()) === 'mine, saved', 8000, 'saved');
+  await page.evaluate(() => void ((window as any).deaf = true));
+  await leave('Check the tides');
+  const told: number[] = [];
+  page.on('response', (r) => void (r.request().method() === 'PUT' && r.url().endsWith('/draft') && told.push(r.status())));
+  await page.keyboard.type(' and more');
+  await until(async () => (await draft()) === 'mine, saved and more', 8000, 'yours saved, once theirs is kept');
+  assert.deepEqual([await box(page).inputValue(), await other(page).locator('bdi').allInnerTexts(), told[0]], ['mine, saved and more', ['Check the tides'], 409]);
+  // Emptied here: that was about the words it showed. Theirs, never seen, is in it instead, and still on the host.
+  await leave('Pack the lamps');
+  await box(page).fill('');
+  await inBox(page, 'Pack the lamps', 'in sight');
+  await page.waitForTimeout(1000);
+  assert.deepEqual([await box(page).inputValue(), await draft()], ['Pack the lamps', 'Pack the lamps']);
+  // Seen now, emptying it clears it.
+  await box(page).fill('');
+  await until(async () => (await draft()) === '', 8000, 'cleared');
+  await page.waitForTimeout(1000);
+  assert.equal(await box(page).inputValue(), '');
+});
+
+test('a box emptied on one device clears only what it showed: what the other wrote since is in both', { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  await leave('start');
+  const page = await visit(ctx);
+  await inBox(page, 'start', 'the draft');
+  await box(page).click();
+  await leave('start, and more from the other device');
+  // Heard of or not, the caret keeps it out of the box.
+  await page.waitForTimeout(1500);
+  assert.equal(await box(page).inputValue(), 'start');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await inBox(page, 'start, and more from the other device', 'the newer words');
+  await page.waitForTimeout(1000);
+  assert.equal(await draft(), 'start, and more from the other device');
+});
+
+test('emptied on another device, a box keeps what you wrote since', { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  await leave('start');
+  const page = await visit(ctx);
+  await inBox(page, 'start', 'the draft');
+  const back = await away(ctx);
+  await box(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(', and more here');
+  await page.waitForTimeout(1000);
+  await leave('');
+  await page.waitForTimeout(500);
+  await back();
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus')); });
+  await until(async () => (await draft()) === 'start, and more here', 10_000, 'on the host again');
+  assert.equal(await box(page).inputValue(), 'start, and more here');
+});
+
 test('two tabs: one never takes what the other is writing, nor brings back what it sent; a closed one leaves its words', { skip, timeout: 90_000 }, async () => {
   const ctx = await fresh();
   const back = await away(ctx);

@@ -78,7 +78,7 @@ export function removeOutgoing(ids: string[]) {
 /** The toast that said a message couldn't go, put away with it. */
 const notices = new Map<string, number>();
 /** A message that couldn't go: kept on this device, with its id, until it's sent again or let go. */
-export function failSend(base: string, uid: string, m: { id: string; text: string; named: boolean; maybe?: boolean; on?: string; notice?: number }) {
+export function failSend(base: string, uid: string, m: { id: string; text: string; named: boolean; maybe?: boolean; asked?: boolean; on?: string; notice?: number }) {
   const { notice, ...kept } = m;
   if (notice !== undefined) notices.set(m.id, notice);
   keepWords({ kind: 'send', base, uid, ...kept, failed: true });
@@ -240,11 +240,11 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * A refusal is thrown, as the send's own would be. Not once `still` says no: the session has asked
  * something since, and would take the message for its answer.
  */
-export async function sendAgain(client: HostApi, uid: string, text: string, id: string, tries = 3, apart = 2000, still: () => boolean = () => true): Promise<SendResult | null> {
+export async function sendAgain(client: HostApi, uid: string, text: string, id: string, tries = 3, apart = 2000, still: () => boolean | Promise<boolean> = () => true): Promise<SendResult | null> {
   for (let i = 0; i < tries; i++) {
     if (i) await sleep(apart);
-    if (!still()) return null;
     try {
+      if (!(await still())) return null;
       return await client.send(uid, text, true, id);
     } catch (e) {
       if (e instanceof ApiError) throw e;

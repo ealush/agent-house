@@ -256,10 +256,15 @@ test('both sides have words: who is in the box, and whether the other is kept be
   assert.deepEqual(on('mine', host('theirs')), { box: 'host', other: 'mine' }, 'theirs is newer');
   assert.deepEqual(on('mine', host('theirs', -1)), { box: 'mine', other: 'host' }, 'mine is newer');
   assert.deepEqual(on('mine', host('theirs'), { typing: true }), { box: 'mine', other: 'host' }, 'what you type now stays in the box');
+  assert.deepEqual(on('', host('theirs'), { known: 'old', typing: true }), { box: 'host' }, 'emptied, that was about the old words');
   assert.deepEqual(on('fix the login', host('fix the login page')), { box: 'host' }, 'nothing of mine is missing there');
   assert.deepEqual(on('fix the login page', host('fix the', -1)), { box: 'mine' });
   assert.deepEqual(on('', host('theirs')), { box: 'host' }, 'emptied here, written there');
   assert.deepEqual(on('no', host('not now')), { box: 'host', other: 'mine' }, 'letters inside other words are not these words');
+  // Newer, and nobody's the host can name: beside yours, never in their place.
+  const nobody = { ...host('push it'), by: { kind: 'unknown' as const } };
+  assert.deepEqual(on('mine', nobody), { box: 'mine', other: 'host' }, 'yours stay in the box');
+  assert.deepEqual(on('', nobody), { box: 'host' }, 'an empty box takes them, and says whose they are');
   assert.deepEqual(on('no', host('no, not now')), { box: 'host' });
 });
 

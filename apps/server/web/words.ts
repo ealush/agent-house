@@ -35,6 +35,8 @@ export type Words = {
   lost?: string[];
   /** Written elsewhere, on this device. */
   from?: string;
+  /** The host has no name for who wrote them: said wherever they stand. */
+  unknown?: boolean;
   /** The machine its session runs on. */
   on?: string;
   /** Its session's conversation, once that's known: a relaunch goes on with it under a new id (`goesOn`). */
@@ -46,6 +48,8 @@ export type Words = {
   named?: boolean;
   /** It may have arrived, on a host that couldn't tell a second one from the first. */
   maybe?: boolean;
+  /** It asked something after you pressed Send, so this didn't go by itself: it would have been taken for the answer. */
+  asked?: boolean;
   /** It couldn't go, and ah put its words in the box: sent from there as they are, they're this message, not another that says the same. */
   boxed?: boolean;
   /** What else a box keeps with its words. */
