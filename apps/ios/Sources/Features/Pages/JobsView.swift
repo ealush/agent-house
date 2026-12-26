@@ -279,7 +279,7 @@ struct JobDecisionCard: View {
     private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
     /// Who asks, and until when.
     private var source: String {
-        let who = decision.from.map { $0.title.isEmpty ? "An agent" : $0.title } ?? decision.name
+        let who = decision.asker
         guard let until = decision.expiresAt else { return who }
         return "\(who) · until \(Date(timeIntervalSince1970: until).formatted(date: .abbreviated, time: .shortened))"
     }
@@ -431,7 +431,7 @@ struct NoticesSection: View {
 
     private func line(_ notice: NoticesStateDTO.Notice) -> String {
         let when = Date(timeIntervalSince1970: notice.at).formatted(.relative(presentation: .named))
-        return [notice.needsAttention ? "Needs attention" : nil, notice.from.map { $0.title.isEmpty ? "An agent" : $0.title }, when].compactMap { $0 }.joined(separator: " · ")
+        return [notice.needsAttention ? "Needs attention" : nil, notice.teller, when].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

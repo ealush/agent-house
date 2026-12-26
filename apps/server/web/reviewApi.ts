@@ -139,7 +139,8 @@ export type Stack = {
   owner: Owner;
   layers: Layer[];
   next: number | null;
-  decisions: { id: number; text: string; fromPr: number | null; at: number }[];
+  /** `from`: who put it there when it wasn't you: a note, holding nobody. */
+  decisions: { id: number; text: string; fromPr: number | null; at: number; from?: string }[];
 };
 export type StackSummary = {
   id: string;

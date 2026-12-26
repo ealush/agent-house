@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { startAh, cleanup, http, signIn, until, type Ah } from '../helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, until, type Ah } from '../helpers.ts';
 
 let peer: Ah;
 let hub: Ah;
@@ -25,7 +25,7 @@ const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1'
 
 before(async () => {
   peer = await startAh();
-  const token = (await http(peer, 'POST', '/api/auth/tokens', { token: peer.localToken(), body: { name: 'hub' } })).json().token;
+  const token = (await http(peer, 'POST', '/api/auth/tokens', { ...(await asOwner(peer)), body: { name: 'hub' } })).json().token;
 
   // A server that records any credential it receives.
   evil = createServer((req, res) => {
@@ -94,8 +94,8 @@ test('plain-http peers off loopback are never contacted', async () => {
 
 test("revoking the peer's token cuts the hub off, even with a valid hub session", async () => {
   const cookie = await signIn(hub);
-  const tokens = (await http(peer, 'GET', '/api/auth/overview', { token: peer.localToken() })).json().tokens;
-  await http(peer, 'DELETE', `/api/auth/tokens/${tokens[0].id}`, { token: peer.localToken() });
+  const tokens = (await http(peer, 'GET', '/api/auth/overview', { ...(await asOwner(peer)) })).json().tokens;
+  await http(peer, 'DELETE', `/api/auth/tokens/${tokens[0].id}`, { ...(await asOwner(peer)) });
   assert.equal((await http(hub, 'GET', '/h/peer/api/state', { cookie })).status, 401);
 });
 

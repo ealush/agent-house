@@ -322,7 +322,12 @@ struct IntegrationTests {
         await terminal.start()
         _ = try await until("terminal connected", timeout: 10) { await terminal.isConnected ? true : nil }
 
-        _ = try await LiveHost.hostCall("DELETE", "/api/auth/sessions/\(device.credential.sessionId)")
+        // The host's own token can't end a sign-in; another device of yours can.
+        await #expect { try await LiveHost.hostCall("DELETE", "/api/auth/sessions/\(device.credential.sessionId)") } throws: { error in
+            if case .forbidden = error as? APIError { true } else { false }
+        }
+        #expect(await terminal.isConnected)
+        try await LiveHost.enrolled(label: "Other").api.revokeSession(device.credential.sessionId)
         let ended = try await next(events, "terminal ends signed out") { $0 == .ended(.signedOut) }
         #expect(ended == .ended(.signedOut))
         let out = try await next(updates, "state stream signed out") { $0.phase == .signedOut }

@@ -3,7 +3,8 @@
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { basename } from 'node:path';
-import { actorUid, HttpError, readBody, send } from '../http.ts';
+import { actorUid, assertOwner, HttpError, readBody, send, sessionAsking } from '../http.ts';
+import { namedSession } from '../names.ts';
 import type { Config } from '../config.ts';
 import { receive } from '../files.ts';
 import { vouched } from '../hosts/asks.ts';
@@ -100,6 +101,22 @@ function decoded(seg: string): string {
 export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, renamed, elsewhere, config }: SpacesRouteDeps): Route[] {
   // A session started before a rename asks by the name it was given.
   const named = (seg: string) => spaces.nameNow(decoded(seg));
+  /** What every session of a Space reads as the owner's word: theirs, or its own Chief's. */
+  const assertRules = async (req: IncomingMessage, space: string) => {
+    assertSpaceWriteAllowed(req, graph, space);
+    const actor = sessionAsking(req);
+    if (!actor) return assertOwner(req, 'change a Space’s rules');
+    const own = graph?.().get(actor)?.space ?? (await whereIs?.(actor))?.space;
+    if (own?.toLowerCase() !== space.toLowerCase()) throw new HttpError(403, `chief ${actor} isn't this Space's own Chief: only you or its Chief change its rules`, 'not_managed_by_caller');
+  };
+  /** Its memory is written by a session with its name on it, or by you. */
+  const memoryWriter = async (req: IncomingMessage, space: string): Promise<string | null> => {
+    assertSpaceWriteAllowed(req, graph, space);
+    const actor = sessionAsking(req);
+    if (!actor) return assertOwner(req, 'change a Space’s memory'), null;
+    const title = (await whereIs?.(actor))?.title;
+    return namedSession(title, actor);
+  };
   return [
     route('GET', /^\/api\/spaces$/, async ({ req, res }) => {
       const actor = actorUid(req);
@@ -109,6 +126,7 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, r
     route('POST', /^\/api\/spaces$/, async ({ req, res }) => {
       assertSpaceWriteAllowed(req, graph, null, true);
       const body = await json(req);
+      if (body.preferences !== undefined && body.preferences !== null && !actorUid(req)) assertOwner(req, 'write a Space’s rules');
       const space = await spaces.create(body.name, body.preferences, body.projects);
       audit(req, 'space.create', { name: space.name, projects: space.projects?.length ?? 0 });
       return send(res, 201, { space });
@@ -151,7 +169,7 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, r
     }),
     route('PUT', /^\/api\/spaces\/([^/]{1,600})\/preferences$/, async ({ req, res, m }) => {
       const name = named(m[1]);
-      assertSpaceWriteAllowed(req, graph, name);
+      await assertRules(req, name);
       const body = await json(req);
       const expected = typeof body.expectedUpdatedAt === 'number' ? body.expectedUpdatedAt : undefined;
       const out = await spaces.setPreferences(name, body.text, expected);
@@ -165,16 +183,16 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, r
     }),
     route('PUT', /^\/api\/spaces\/([^/]{1,600})\/memory\/([^/]{1,200})$/, async ({ req, res, m }) => {
       const name = named(m[1]);
-      assertSpaceWriteAllowed(req, graph, name);
+      const by = await memoryWriter(req, name);
       const body = await json(req);
       const expected = typeof body.expectedUpdatedAt === 'number' ? body.expectedUpdatedAt : undefined;
-      const file = await spaces.setMemory(name, decoded(m[2]), body.text, expected);
+      const file = await spaces.setMemory(name, decoded(m[2]), body.text, expected, by);
       audit(req, 'space.memory.save', { name, file: file.name });
       return send(res, 200, file);
     }),
     route('DELETE', /^\/api\/spaces\/([^/]{1,600})\/memory\/([^/]{1,200})$/, async ({ req, res, m }) => {
       const name = named(m[1]);
-      assertSpaceWriteAllowed(req, graph, name);
+      await memoryWriter(req, name);
       const file = decoded(m[2]);
       await spaces.deleteMemory(name, file);
       audit(req, 'space.memory.delete', { name, file });
@@ -183,14 +201,14 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, r
     // Promote a note, task outcome, or artifact into Space memory/knowledge and index it in MEMORY.md.
     route('POST', /^\/api\/spaces\/([^/]{1,600})\/knowledge\/promote$/, async ({ req, res, m }) => {
       const name = named(m[1]);
-      assertSpaceWriteAllowed(req, graph, name);
+      const by = await memoryWriter(req, name);
       const body = await json(req);
       const out = await spaces.promoteKnowledge(name, {
         title: body.title,
         markdown: body.markdown,
         file: body.file,
         source: body.source,
-        by: actorUid(req),
+        by,
       });
       audit(req, 'space.knowledge.promote', { name, file: out.file.name });
       return send(res, 201, out);

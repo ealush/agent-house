@@ -100,6 +100,9 @@ export class Gate {
       if (who !== this.tailnet.owner) return { ok: false, status: 403, reason: 'this ah belongs to another Tailscale user: sign in to Tailscale on this device as the user its machine is signed in as' };
       return { ok: true, via: 'serve' };
     }
+    // Serve alone says who a device's owner is, and nothing that came past it: a local call that says so
+    // itself is not to be written down as them.
+    for (const h of Object.keys(req.headers)) if (h.startsWith('tailscale-')) delete req.headers[h];
     return { ok: true, via: 'local' };
   }
 

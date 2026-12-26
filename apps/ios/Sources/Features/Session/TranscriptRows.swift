@@ -186,7 +186,7 @@ struct BlockRow: View {
             }
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { scene.copy(text, say: "the message") }
-                if !from.isAh {
+                if !from.isAh, !from.isUnknown {
                     Button("Open \(from.title ?? "Session")", systemImage: "arrow.up.right.square") {
                         scene.open(session.sessionKey(for: from.session))
                     }
@@ -433,18 +433,25 @@ struct FromCard: View {
         // The head stays where it is; under it, the words or their one line.
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                AgentMark(agent: from.agent, size: 18)
-                Button {
-                    scene.open(session.sessionKey(for: from.session))
-                } label: {
-                    Text((from.role == "chief" ? "♛ " : "#") + name)
+                FromMark(from: from, size: 18)
+                if from.isUnknown {
+                    Text(MessageFrom.senderUnknown)
                         .font(.ah(.subheadline).weight(.semibold))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.text2)
                         .lineLimit(1)
+                } else {
+                    Button {
+                        scene.open(session.sessionKey(for: from.session))
+                    } label: {
+                        Text((from.role == "chief" ? "♛ " : "#") + name)
+                            .font(.ah(.subheadline).weight(.semibold))
+                            .foregroundStyle(theme.accent)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(name)
+                    .accessibilityHint("Opens that session")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(name)
-                .accessibilityHint("Opens that session")
                 Text(from.what)
                     .font(.ah(.footnote))
                     .foregroundStyle(theme.muted)
@@ -675,13 +682,19 @@ struct AhGlyph: View {
     }
 }
 
-/// Whose a message is, before its line: ah's own mark, or its agent's.
+/// Whose a message is, before its line: ah's own mark, or its agent's; a terminal's for nobody known.
 struct FromMark: View {
     let from: MessageFrom?
     let size: CGFloat
 
     var body: some View {
-        if from?.isAh == true { AhGlyph(size: size) } else { AgentMark(agent: from?.agent, size: size) }
+        if from?.isAh == true {
+            AhGlyph(size: size)
+        } else if from?.isUnknown == true {
+            Image(systemName: "terminal").font(.system(size: size * 0.75)).frame(width: size, height: size).accessibilityHidden(true)
+        } else {
+            AgentMark(agent: from?.agent, size: size)
+        }
     }
 }
 
