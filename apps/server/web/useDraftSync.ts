@@ -32,13 +32,15 @@ const looked = new Set<string>();
 /** When the host's draft was written, by its own clock: the last one this page read or saved, and the one the state has (`WindowView.draft`). */
 const seenAt = new Map<string, number>();
 const stateAt = new Map<string, number>();
+/** Which draft the host had then (its `at`; null: none). A save says it's written over that one: with another there by then, the host refuses it. */
+const had = new Map<string, number | null>();
 /** Another device wrote one since. */
 const newer = (target: string) => (stateAt.get(target) ?? 0) > (seenAt.get(target) ?? 0);
 /** Asks the host for it. Seen then is what the state had when it was asked: one written while the answer was on its way is still to be read. */
 async function read(client: HostApi, target: string): Promise<{ d: Draft | null; saw: () => void }> {
   const asked = stateAt.get(target) ?? 0;
   const d = await client.draft(target);
-  return { d, saw: () => void seenAt.set(target, Math.max(d?.at ?? 0, asked)) };
+  return { d, saw: () => void (seenAt.set(target, Math.max(d?.at ?? 0, asked)), had.set(target, d?.at ?? null)) };
 }
 /** By session: the windows whose drafts are earlier copies of the words this page has there: itself, once it saved some, or the closed one they came from. */
 const ours = new Map<string, Set<string>>();
@@ -138,7 +140,8 @@ function save(next: Save) {
             if (now !== s || newer(s.target)) continue;
           }
           ours.set(s.target, (ours.get(s.target) ?? new Set()).add(CLIENT_ID));
-          const kept = (await s.client.saveDraft(s.target, s.text, s.parts)).draft;
+          const kept = (await s.client.saveDraft(s.target, s.text, s.parts, had.get(s.target))).draft;
+          had.set(s.target, kept?.at ?? null);
           if (kept) {
             seenAt.set(s.target, kept.at);
             // Never in its box yet, and let go of here in a moment: in it when it opens. Newer ones that came meanwhile go in themselves.
@@ -146,6 +149,8 @@ function save(next: Save) {
           }
         } catch (e) {
           looked.delete(s.target);
+          // Another device's is there, that this page hasn't seen: nothing was written. Read, it meets what's here.
+          if (e instanceof ApiError && e.code === 'draft_newer') continue;
           s.again = true;
           // The host refused it (gone, too long): trying again won't change that. The box keeps it, and this device.
           if (e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429) {
@@ -210,6 +215,7 @@ onCleared(() => {
   looked.clear();
   seenAt.clear();
   stateAt.clear();
+  had.clear();
   left.clear();
   typed.clear();
   theirs.clear();

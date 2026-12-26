@@ -446,6 +446,34 @@ test("a box left open while another device writes a draft: typed in later, their
   assert.equal(await box(page).inputValue(), 'typed later');
 });
 
+test("a page whose stream says nothing, as after a sleep: another device's draft it never heard of isn't written over", { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  // Connected, and deaf from then on: the state it has is the one before the other device wrote.
+  await ctx.addInitScript(() => {
+    const on = EventSource.prototype.addEventListener;
+    EventSource.prototype.addEventListener = function (this: EventSource, type: string, fn: any, o?: any) {
+      return on.call(this, type, (e: Event) => void ((window as any).deaf || fn.call(this, e)), o);
+    } as typeof on;
+  });
+  const page = await visit(ctx);
+  await box(page).click();
+  await page.keyboard.type('mine, saved');
+  await until(async () => (await draft()) === 'mine, saved', 8000, 'saved');
+  await page.evaluate(() => void ((window as any).deaf = true));
+  await leave('Check the tides');
+  const told: number[] = [];
+  page.on('response', (r) => void (r.request().method() === 'PUT' && r.url().endsWith('/draft') && told.push(r.status())));
+  await page.keyboard.type(' and more');
+  await until(async () => (await draft()) === 'mine, saved and more', 8000, 'yours saved, once theirs is kept');
+  assert.deepEqual([await box(page).inputValue(), await other(page).locator('bdi').allInnerTexts(), told[0]], ['mine, saved and more', ['Check the tides'], 409]);
+  // Emptied here, the same: theirs stands over the box, not gone.
+  await leave('Pack the lamps');
+  await box(page).fill('');
+  await until(async () => [await box(page).inputValue(), ...(await other(page).locator('bdi').allInnerTexts())].includes('Pack the lamps'), 8000, 'in sight');
+  await page.waitForTimeout(1000);
+  assert.deepEqual([await box(page).inputValue(), (await other(page).locator('bdi').allInnerTexts()).includes('Pack the lamps')], ['', true]);
+});
+
 test('two tabs: one never takes what the other is writing, nor brings back what it sent; a closed one leaves its words', { skip, timeout: 90_000 }, async () => {
   const ctx = await fresh();
   const back = await away(ctx);

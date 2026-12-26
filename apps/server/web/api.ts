@@ -936,8 +936,11 @@ export function hostApi(base: string, machine = '') {
     focus: (key: string) => r('POST', '/api/focus', { key, device: deviceName(), client: CLIENT_ID }),
     /** Unsent composer text kept on the host, so it follows you between devices. */
     draft: (uid: string) => r<{ draft: Draft | null }>('GET', `/api/sessions/${enc(uid)}/draft`).then((d) => d.draft),
-    /** `parts`: the box's chips (draftParts), for a host that keeps them. */
-    saveDraft: (uid: string, text: string, parts?: DraftPart[]) => r<{ draft: Draft | null }>('PUT', `/api/sessions/${enc(uid)}/draft`, { text, device: deviceName(), client: CLIENT_ID, ...(parts?.length ? { parts } : {}) }),
+    /**
+     * `parts`: the box's chips (draftParts), for a host that keeps them. `over`: the `at` of the draft it's written
+     * over, null for none: another there by then is 409 draft_newer (draftOver). An older host looks at neither.
+     */
+    saveDraft: (uid: string, text: string, parts?: DraftPart[], over?: number | null) => r<{ draft: Draft | null }>('PUT', `/api/sessions/${enc(uid)}/draft`, { text, device: deviceName(), client: CLIENT_ID, ...(parts?.length ? { parts } : {}), over }),
     snapshots: (uid: string) => r<SnapshotList>('GET', `/api/sessions/${enc(uid)}/snapshots`),
     restoreSnapshot: (uid: string, turn: number, interrupt = false) =>
       r<{ safety: SnapshotInfo; restored: SnapshotInfo; notified: boolean }>('POST', `/api/sessions/${enc(uid)}/snapshots/${turn}/restore`, { interrupt }),
