@@ -177,11 +177,12 @@ const HAS_LINE = new Set<WordsKind>(['draft', 'new']);
 
 /**
  * The words closed windows left, this window's from here on: once, whichever window asks first. What's being
- * written here stays in its box; of two closed windows' for one box, the newer is in it. The other is beside
+ * written here stays in its box; of two closed windows' for one box, the newer is in it, also where the browser
+ * frees them one after the other: `untouched` says that what came first is still nobody's here. The other is beside
  * it, or where a box has no place for a second, left as it is for a page that opens later. Returns those now
  * in their boxes, and the messages.
  */
-export async function takeOver(): Promise<Words[]> {
+export async function takeOver(untouched: (here: Words) => boolean = () => false): Promise<Words[]> {
   const take = async () => {
     const alive = await open();
     const got: Words[] = [];
@@ -222,7 +223,7 @@ export async function takeOver(): Promise<Words[]> {
       const at = w.other || w.kind === 'send' ? undefined : keyOf(w);
       const here = at && mine.get(at);
       if (here) {
-        const [newer, older] = here.text.trim() && (!got.includes(here) || here.at >= w.at) ? [here, taken] : [taken, here];
+        const [newer, older] = here.text.trim() && (here.at >= w.at || !(got.includes(here) || untouched(here))) ? [here, taken] : [taken, here];
         if (!HAS_LINE.has(w.kind) && older.text.trim() && !holds(newer.text, older.text)) continue;
         erase(key);
         write(at, newer);

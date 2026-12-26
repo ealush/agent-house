@@ -279,6 +279,32 @@ test('a newer draft on the host stands, and what was written here is kept beside
   assert.deepEqual([h.drafts.s3.text, h.puts], ['written on the phone', []], 'never written over');
 });
 
+for (const away of [true, false])
+  test(`two closed windows’ words, the newer free a moment later, the host ${away ? 'out of reach' : 'busy taking the older'}: the newer are the box’s, the older beside it`, async () => {
+    const h = host();
+    h.away = away;
+    let go = () => {};
+    const answers = globalThis.fetch;
+    if (!away) globalThis.fetch = (async (url: string, init: { method?: string } = {}) => {
+      const answer = await answers(url, init);
+      if (init.method === 'PUT' && h.puts.length === 1) await new Promise<void>((r) => (go = r));
+      return answer;
+    }) as typeof fetch;
+    page({ uid: 's51', text: 'the older words', at: Date.now() - 5000, page: 'a', by: 'a' } as never);
+    await bringBack();
+    if (!away) await until(() => h.puts.length === 1, 'the older on their way');
+    page({ uid: 's51', text: 'the newer words', at: Date.now() - 1000, page: 'b', by: 'b' } as never);
+    await bringBack();
+    assert.equal(words.wordsOf('draft', '', 's51')!.text, 'the newer words');
+    assert.deepEqual(words.othersOf('draft', '', 's51').map((w) => w.text), ['the older words']);
+    h.away = false;
+    go();
+    window.dispatchEvent(new Event('online'));
+    await until(() => h.drafts.s51?.text === 'the newer words', 'and the host’s');
+    await until(() => !words.wordsOf('draft', '', 's51'), 'let go of here');
+    assert.deepEqual(words.othersOf('draft', '', 's51').map((w) => w.text), ['the older words']);
+  });
+
 test('a draft another device sent meanwhile doesn’t come back', async () => {
   const h = host({ said: [{ role: 'user', at: Date.now(), parts: [{ type: 'text', text: 'ship it' }] }] });
   page({ uid: 's4', text: 'ship it', at: Date.now() - 2000, page: 'gone' });

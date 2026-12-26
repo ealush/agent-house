@@ -54,6 +54,8 @@ What you write is never lost with its page (web; the app keeps the same rules on
   a few seconds, unless the session asks something meanwhile.
 - A file still uploading can't be kept: the words come back, and it says which file to attach again.
 - Each tab keeps its own. A closed one leaves them to the next that looks; an open one's are never taken.
+  Two closed ones' for one box: the newer is in it, the other over it, also where the browser frees the newer only
+  later. Once you've typed in the box, or your caret is in it, what's there stays.
 - With the browser's storage full or refused, they're in the page's memory only, and that's said once.
 - Locking ah hands them to the host first; what it couldn't take is only deleted once you say so.
 

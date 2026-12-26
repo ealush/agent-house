@@ -508,6 +508,42 @@ test('two tabs with other words in each, both gone at once: both are there again
   }
 });
 
+// The host hasn't the first ones yet as the second tab's come free: they're in the box, and still only on this device.
+for (const yours of ['nothing', 'the caret', 'a word'])
+  test(`two tabs crash, the newer words free only once the older are in the box and not on the host, ${yours} of yours in it: ${yours === 'nothing' ? 'the newer in it' : 'it stays as it is'}`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await fresh();
+    const { one, two, back } = await twoTabs(ctx, await away(ctx));
+    const holder = await ctx.newPage();
+    await holder.route('**/holder', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
+    await holder.goto(`http://localhost:${ah.port}/holder`);
+    await holder.evaluate(async () => {
+      const all = Object.keys(localStorage).filter((k) => k.startsWith('ah.words.')).map((k) => JSON.parse(localStorage.getItem(k)!));
+      const { page } = all.find((w) => w.text === 'written in the second');
+      void navigator.locks.request(`ah-page-${page}`, () => new Promise(() => {}));
+      while (!(await navigator.locks.query()).pending?.some((l) => l.name === `ah-page-${page}`)) await new Promise((r) => setTimeout(r, 20));
+    });
+    await gone(one);
+    await gone(two);
+    const page = await visit(ctx);
+    await inBox(page, 'written in the first tab', 'the words that are free');
+    if (yours !== 'nothing') await box(page).click();
+    if (yours === 'a word') {
+      await page.keyboard.press('End');
+      await page.keyboard.type(' and on');
+    }
+    assert.equal(await draft(), '', 'the host has none of it');
+    await holder.close();
+    const [kept, over] = yours === 'nothing' ? ['written in the second', 'written in the first tab'] : [`written in the first tab${yours === 'a word' ? ' and on' : ''}`, 'written in the second'];
+    await until(async () => (await other(page).count()) === 1, 10_000, 'the other over it');
+    await inBox(page, kept, 'in the box');
+    assert.ok((await other(page).innerText()).includes(over));
+    await back();
+    await until(async () => (await draft()) === kept, 15_000, 'on the host');
+    await page.waitForTimeout(800);
+    assert.equal(await box(page).inputValue(), kept);
+    assert.ok((await other(page).innerText()).includes(over));
+  });
+
 // The browser lets go of one crashed tab a second or two after another (while it writes a core dump, say).
 // Meanwhile its session is open, or opened between the two, or only after both: the newer is in the box all the same.
 for (const [last, when] of [['first', 'open'], ['second', 'open'], ['second', 'opened in between'], ['second', 'opened after'], ['first', 'opened after']] as const)

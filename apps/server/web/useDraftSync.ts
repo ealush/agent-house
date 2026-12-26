@@ -137,8 +137,8 @@ function save(next: Save) {
           const kept = (await s.client.saveDraft(s.target, s.text, s.parts)).draft;
           if (kept) {
             seenAt.set(s.target, kept.at);
-            // Never in its box yet, and let go of here in a moment: in it when it opens.
-            if (!open.has(s.target) && isLeft(s.client.base, s.target)) wait(s.target, kept, s.at);
+            // Never in its box yet, and let go of here in a moment: in it when it opens. Newer ones that came meanwhile go in themselves.
+            if (!open.has(s.target) && isLeft(s.client.base, s.target) && wordsOf('draft', s.client.base, s.target)?.text === s.text) wait(s.target, kept, s.at);
           }
         } catch (e) {
           looked.delete(s.target);
@@ -226,7 +226,8 @@ function arrive(w: Words): boolean {
  * each time it's in front again: a tab may have closed meanwhile.
  */
 export async function bringBack() {
-  const got = await takeOver();
+  // A closed window's words are yours from your first key in their box, or your caret there; until then a newer one's go before them.
+  const got = await takeOver((w) => w.kind === 'draft' && !typed.has(w.uid) && !open.get(w.uid)?.writing());
   for (const w of got) if (w.kind === 'send') takeBack(w, (draft) => got.push(draft), !open.has(w.uid));
   for (const w of got) {
     if (w.kind !== 'draft') continue;
