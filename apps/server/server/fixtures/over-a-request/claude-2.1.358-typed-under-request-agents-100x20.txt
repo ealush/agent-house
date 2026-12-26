@@ -1,0 +1,20 @@
+ Runs it
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ mkdir of-beta
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+   1. Yes
+   2. Yes, and always allow access to /home/me/code/orbit from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+ ↑ 2 more lines
+  Send or clear your message to answer · ctrl+s to stash · esc to decline
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ and then
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on
+
+  ● main
+  ◯ general-purpose  Beta                                                          6s · ↓ 2 tokens
+  ◯ general-purpose  Alpha                                                         5s · ↓ 2 tokens
