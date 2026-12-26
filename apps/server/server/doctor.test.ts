@@ -137,6 +137,8 @@ test('hooks are asked for only for agents that are here', async () => {
   const only = await diagnose(machine('linux', {}, { hooks, without: ['codex'] }));
   assert.match(only.checks.find((c) => c.id === 'hooks')!.detail, /^Claude Code doesn't/);
   assert.equal((await diagnose(machine('linux', {}, { hooks, without: ['claude', 'codex'] }))).checks.some((c) => c.id === 'hooks'), false);
+  const some = await diagnose(machine('linux', {}, { hooks: () => ({ claude: { wired: 7, of: 8, file: '' }, codex: { wired: true, otherNotify: false, file: '' } }) }));
+  assert.match(some.checks.find((c) => c.id === 'hooks')!.detail, /^Claude Code has 7 of 8: .*only you can approve/, 'what one from a newer ah is for');
   const broken = await diagnose(machine('linux', {}, { hooks: () => { throw new Error('Unexpected token'); } }));
   assert.equal(broken.checks.find((c) => c.id === 'hooks')!.state, 'unknown');
 });

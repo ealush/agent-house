@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
-import { captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
+import { captureHistory, capturePane, forgetTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -17,7 +17,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, readPermission } from './permission.ts';
+import { asksLeave, readPermission, tellOf } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -1049,7 +1049,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       let ask: Ask | null = null;
       // Its hook says something needs permission; what, only its screen does (permission.ts).
-      const permission = status === 'waiting' && !gate && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && !isQuestionDialog(tail) ? readPermission(tail, hookAsk, w.width) : null;
+      const permission = status === 'waiting' && !gate && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && !isQuestionDialog(tail) ? readPermission(tail, hookAsk) : null;
       if (status === 'waiting' && gate) {
         ask = {
           kind: 'screen',
@@ -1075,6 +1075,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           if (picker) ask = { ...ask, options: picker.options, text: wholeQuestion(picker.context) || ask.text, cut: picker.cut };
         }
       }
+      if (ask && !gate && ask.kind !== 'choice' && ask.kind !== 'question') tellOf(ask, tail, w.width, hookAsk, w.told);
+      // Its input box is back, so that request is over. Not one told this very moment: it may not be drawn yet.
+      else if (w.told && status !== 'waiting' && inputBoxUp(tail) && Date.now() / 1000 - Number(w.told.split(':')[3]) > 3) forgetTold(w.windowId, w.told).catch(() => {});
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a
       // default mode from the agent's own settings, changes it without ah.

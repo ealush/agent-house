@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
-const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 let ah: Ah;
 let cookie: string;
 const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
@@ -20,6 +19,7 @@ const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
 // When `<bin>/danger-mode` exists, it asks for a destructive command so guardrails can be tested.
 // `<bin>/trust-mode`: Claude Code 2.1.355's trust prompt in a worktree; `<bin>/list-mode`: a list picked
 // with the arrows that ah has no rule for, its cursor on "No". Both record the keys up to Enter.
+const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 const TRUST_SCREEN = fileURLToPath(new URL('../server/fixtures/gates/trust-claude-3-worktree.txt', import.meta.url));
 const FAKE_CLAUDE = `#!/bin/bash
 if [ -f "${bin}/trust-mode" ] || [ -f "${bin}/list-mode" ]; then
@@ -31,7 +31,10 @@ if [ -f "${bin}/trust-mode" ] || [ -f "${bin}/list-mode" ]; then
 elif [ -f "${bin}/danger-mode" ]; then
   printf ' Bash command\\n\\n   git push --force origin main\\n   Force push main\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 else
-  printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+  # As Claude Code does: its hook names the call, and the request stands under a rule as wide as the window.
+  echo '{"session_id":"c1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"rm -rf build"}}' | "${process.execPath}" "${HOOK}" claude
+  rule() { printf "%.0s$1" $(seq $(tput cols)); echo; }
+  rule ─; printf ' Bash command\\n Remove the build folder\\n'; rule ╌; printf ' rm -rf build\\n'; rule ╌; printf ' Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 fi
 IFS= read -rsn1 key
 printf '\\033[2J\\033[Hanswered %s\\n' "$key"

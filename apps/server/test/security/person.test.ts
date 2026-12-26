@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESETS } from '../../server/config.ts';
-import { cleanup, http, signIn, startAh, until, type Ah, type Res } from '../helpers.ts';
+import { cleanup, http, signIn, startAh, tellsOf, until, type Ah, type Res } from '../helpers.ts';
 import { fakePresets } from '../fake-agents.ts';
 import { identityOf, startHouse } from '../hosts-bed.ts';
 
@@ -95,7 +95,7 @@ async function launch(preset: string): Promise<{ uid: string; id: string; w: () 
   const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset, cwd: `${ah.dir}/files` } });
   assert.equal(made.status, 201, made.body);
   const { id, uid } = made.json();
-  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '80', '-y', '45');
   const w = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
   await until(async () => (await w())?.agent === preset, 15_000, `${preset} up`).catch(async (err) => assert.fail(`${err.message}: ${JSON.stringify(await w())?.slice(0, 600)} ${ah.tmux('capture-pane', '-p', '-t', id)}`));
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
@@ -172,6 +172,7 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
       return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null;
     }, 10_000, 'needs you');
   };
+  tellsOf(ah, s.id, 'mkdir -p build/x && cp README.md build/x/');
   let w = await prompted(/mkdir -p/);
   const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
   for (const [who, call] of others()) {

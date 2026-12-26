@@ -97,6 +97,8 @@ export type RawWindow = {
   hookAsk: string;
   /** Its pane's cells in a row; 0 if tmux didn't say. */
   width: number;
+  /** What its hook told of the request it asks last (`@ah-told`, permission.ts); '' for nothing. */
+  told: string;
 };
 
 const WINDOW_FIELDS = [
@@ -131,6 +133,7 @@ const WINDOW_FIELDS = [
   'session_windows',
   'server_sessions',
   'pane_width',
+  '@ah-told',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -234,6 +237,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       hookAsk: f[23] ?? '',
       doneAt: Number(f[24]) || 0,
       width: Number(f[28]) || 0,
+      told: f[29] ?? '',
     });
   }
   if (pid) {
@@ -674,6 +678,11 @@ export async function pasteWhileThere(target: string, text: string, there: There
 
 async function leaveCopyMode(target: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
+}
+
+/** Forgets what was told of a request that is over, unless another was told since. */
+export async function forgetTold(windowId: string, told: string): Promise<void> {
+  if (/^[\w:]+$/.test(told)) await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -u -t ${windowId} @ah-told`);
 }
 
 export async function setWindowOption(windowId: string, key: string, value: string): Promise<void> {
