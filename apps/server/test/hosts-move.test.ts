@@ -425,8 +425,18 @@ function row(house: House, uid: string) {
 async function stoppedFor(house: House, uid: string, to: Record<string, unknown>) {
   await until(async () => ['idle', 'attention'].includes((await windowOf(house.hub, uid))?.status), 25_000, 'at rest');
   house.wire.late(2000);
-  void move(house, uid, { ...to, acceptWarnings: true }).catch(() => {});
-  await until(() => { const r = row(house, uid); r.db.close(); return r.lifecycle === 'ended' && r.meta['ah.halted']; }, 40_000, 'stopped for it');
+  // Asked again while a hub that has just started hasn't reached the other machine yet, or the session still draws;
+  // any other answer means it isn't stopped, and is said.
+  let said = '';
+  void (async () => {
+    for (;;) {
+      const r = await move(house, uid, { ...to, acceptWarnings: true });
+      if (!['host_unavailable', 'session_busy'].includes(r.json().code)) return void (said = `${r.status} ${r.body}`);
+      await sleep(200);
+    }
+  })().catch(() => {}); // The hub is killed under it.
+  await until(() => { const r = row(house, uid); r.db.close(); return said || (r.lifecycle === 'ended' && r.meta['ah.halted']); }, 40_000, 'stopped for it');
+  assert.equal(said, '', 'the move ended before it was stopped for it');
 }
 
 test('ah stopped while a session is on its way: started again where it was, or its person is asked when that was long ago', async () => {
