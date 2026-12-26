@@ -25,14 +25,15 @@ import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrde
 import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
-import { needsYou, statusWord, unseen } from './status.ts';
+import { needsYou, needWords, statusWord, unseen } from './status.ts';
 import { FINISHED_SHOWN, placeOf, useFocusFollows, useHeldLayout, type InboxPlace } from './inboxLayout.ts';
 import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
 import { NewButton, SectionLabel } from './PageHead.tsx';
 import { Swipe } from './Swipe.tsx';
-import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
+import { incidentIn, needsBy, reviewIn, saidIn } from './needsPlace.ts';
+import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, placedSpace, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import type { SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace, workersOf } from './spacePortal.ts';
@@ -198,8 +199,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   };
   const cutOff = state.history.filter((h) => h.interrupted && h.host === state.hostname);
   // Sessions cut off by a crash or restart (server/interruptions), on the host you opened: one card per incident
-  // (with a project chosen, the incidents that cut off one of its sessions).
-  const incidents = (state.interruptions?.incidents ?? []).filter((i) => !chosen || cutOff.some((h) => h.interrupted!.incident === i.id));
+  // (in a Space, its own sessions of it).
+  const incidents = (all.interruptions?.incidents ?? []).flatMap((i) => incidentIn(i, all, chosen, spaced) ?? []);
   const recent = state.windows.length ? [] : state.history.filter((h) => !h.interrupted && !h.moving).slice(0, 3);
   const multiHost = state.hosts.length > 1;
   // Grouping by host says nothing with one host, so it is only offered with several.
@@ -207,11 +208,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const groups: InboxGroup[] = multiHost ? ['status', 'host', 'project'] : ['status', 'project'];
   const by = groupBy === 'host' && !multiHost ? 'project' : groupBy;
   const waiting = pinsFirst(state.windows.filter((w) => w.status === 'waiting'));
-  const reviews = onReview ? (state.review?.alerts ?? []) : [];
+  // In a Space, only what belongs there (needsPlace.ts).
+  const reviews = onReview ? (all.review?.alerts ?? []).filter((r) => reviewIn(r, all.hostname, chosen, spaced)) : [];
   // Scheduled workflows waiting on you (server/jobs), on the host you opened.
-  const decisions = state.jobs?.waiting ?? [];
+  const decisions = (all.jobs?.waiting ?? []).filter((d) => saidIn(all, d.from?.uid, chosen, spaced));
   // What agents told you (server/notices), on the host you opened too.
-  const notices = state.notices?.open.length ? state.notices : null;
+  const told = (all.notices?.open ?? []).filter((n) => saidIn(all, n.from?.uid, chosen, spaced));
+  const notices = told.length ? { count: chosen ? told.length : all.notices!.count, open: told } : null;
   /** To a session on that host, while it runs. */
   const opener = (uid: string) => {
     const w = all.windows.find((x) => x.uid === uid && x.host === state.hostname);
@@ -248,13 +251,15 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const limited = quiet.filter((w) => statusWord(w) === 'limited').length;
   const order = [by, ...[asking, running, finished, quiet].map((l) => l.map((w) => w.key).join(',')), quietOpen, moreOpen, reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`).join(',')].join('|');
   const needs = asking.length + cards;
+  // For the menu: how many need you in each Space, also in one you're not looking at.
+  const needsThere = needsBy(all, (x) => `${x.host}\n${placedSpace(x, spaced)}`);
   // What needs you, most urgent first: the first open, each other one line that opens in place.
   const asks: Need[] = [
     ...incidents.map((i): Need => ({
       key: `interrupted:${i.id}`,
       mark: <Icon name="reload" size={14} />,
       title: i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`,
-      card: <InterruptedCard incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
+      card: <InterruptedCard incident={i} only={!!chosen} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
     })),
     ...asking.map((w): Need => ({
       key: w.key,
@@ -417,6 +422,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
               projects={projects}
               virtualSpaceKeys={new Set(plainSpaces(spaces.lists).map((s) => `${s.host}\n${s.project}`))}
               detailOf={(p) => (spaceOn(spaces.lists, p.host, p.name)?.projects ?? []).map((x) => x.split('/').pop()).join(', ')}
+              needs={(p) => (p ? (needsThere.get(`${p.host}\n${p.name}`) ?? 0) : needsYou(all))}
               chosen={chosen}
               multiHost={all.hosts.length > 1}
               narrow={narrow}
@@ -588,18 +594,21 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
  * Space's settings are its own menu's (SpaceMenu). A desktop's drops from the title; a phone's is an action sheet,
  * as its other menus are. Arrows move, Enter picks, Escape closes.
  */
-function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, narrow, onPick, onNewSpace, groups, by, onGroup }: { projects: InboxProject[]; virtualSpaceKeys: Set<string>; detailOf: (p: InboxProject) => string; chosen: InboxProject | null; multiHost: boolean; narrow: boolean; onPick: (p: InboxProject | null) => void; onNewSpace?: () => void; /** How all the sessions can be grouped, when they are what's shown. */ groups: InboxGroup[]; by: InboxGroup; onGroup: (g: InboxGroup) => void }) {
+function ProjectMenu({ projects, virtualSpaceKeys, detailOf, needs, chosen, multiHost, narrow, onPick, onNewSpace, groups, by, onGroup }: { projects: InboxProject[]; virtualSpaceKeys: Set<string>; detailOf: (p: InboxProject) => string; /** How many need you there (null: everywhere). */ needs: (p: InboxProject | null) => number; chosen: InboxProject | null; multiHost: boolean; narrow: boolean; onPick: (p: InboxProject | null) => void; onNewSpace?: () => void; /** How all the sessions can be grouped, when they are what's shown. */ groups: InboxGroup[]; by: InboxGroup; onGroup: (g: InboxGroup) => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const item = (p: InboxProject | null): MenuAction => {
     const detail = p?.name ? detailOf(p) : '';
     const label = p ? projectLabel(p, multiHost) : 'All sessions';
+    const n = needs(p);
     return {
       id: p ? `${p.host}\n${p.name}` : 'all',
       label,
       checked: p ? !!chosen && p.name === chosen.name && p.host === chosen.host : !chosen,
       labelClassName: 'grow menu-item-text',
       detail: detail || undefined,
+      ariaLabel: n ? `${label}, ${needWords(n)}${detail ? `, ${detail}` : ''}` : undefined,
+      end: n ? <span className="menu-needs">{n}</span> : undefined,
       onAction: () => onPick(p),
     };
   };
