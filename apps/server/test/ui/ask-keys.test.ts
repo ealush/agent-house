@@ -22,7 +22,7 @@ const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
 // that file; with $3 "cut", its beginning is off the screen; with "plain", it has no rows to pick. With $4, it asks once, or, for a path there,
-// goes on to its next question when that file comes. As "asker" it's on an older host (olderHost), which shows a plain Approve and Deny.
+// goes on to its next question when that file comes. As "asker" it's on an older host (olderHost), which shows a plain Approve and Deny. (It has no Chat: there it's "claude", told of by one.)
 const AGENT = `#!/bin/bash
 ${ASKS}log=$1; n=1; how=$3; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$3" = plain ] && rows='\\n'; [ "$3" = cut ] && rows="$rows ↑ 7 more lines\\n"
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
@@ -104,12 +104,12 @@ function alone() {
 }
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, once = false, then = '', agent = plain ? 'asker' : 'claude' } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, once = false, then = '', agent = plain ? 'asker' : 'claude', older = agent === 'asker' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
   ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' '${agent === 'asker' ? '' : plain ? 'plain' : cut ? 'cut' : ''}' '${once ? 'once' : then}'`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-  if (agent === 'asker') await olderHost(page);
+  if (older) await olderHost(page);
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await overHttp(page);
   await page.addInitScript(deaf);
@@ -383,27 +383,33 @@ for (const [how, where, plain] of [
   ['mouse', 'terminal', false],
   ['mouse', 'terminal', true],
   ['digit', 'terminal', false],
+  // Only a No here, where the request isn't all in sight: it rests as the others do.
+  ['tap', 'inbox', 'no'],
+  ['mouse', 'chat', 'no'],
+  ['mouse', 'terminal', 'no'],
 ] as const) {
-  test(`a yes refused, then ${how} again (${where}${plain ? ', Approve and Deny' : ''}): the request that took its place takes none for two seconds, looks so, and then does`, { skip, timeout: 90_000 }, async () => {
-    const name = `zz-again-${how}-${where}${plain ? '-plain' : ''}`;
+  const no = plain === 'no';
+  test(`a ${no ? 'no' : 'yes'} refused, then ${how} again (${where}${no ? ', Deny alone' : plain ? ', Approve and Deny' : ''}): the request that took its place takes none for two seconds, looks so, and then does`, { skip, timeout: 90_000 }, async () => {
+    const name = `zz-again-${how}-${where}${no ? '-no' : plain ? '-plain' : ''}`;
     const log = join(scratch, `${name}.log`);
     let page: Page;
     let answers = () => readFileSync(log, 'utf8').split('\n').filter(Boolean);
     if (where === 'inbox') {
       writeFileSync(log, '');
-      ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' '${plain ? 'plain' : ''}'`);
+      ah.tmux('new-window', '-t', 'it', '-n', name, `${plain && !no ? 'asker' : 'claude'} ${log} '' '${no ? 'cut' : ''}'`);
       page = await (await browser.newContext(how === 'tap' ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+      if (plain && !no) await olderHost(page);
       await overHttp(page);
       await page.addInitScript(deaf);
       await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
-    } else ({ page, answers } = await asking(name, { plain, view: where === 'terminal' ? 'terminal' : 'gui' }));
+    } else ({ page, answers } = await asking(name, { plain: plain === true && where !== 'chat', older: plain === true, cut: no, view: where === 'terminal' ? 'terminal' : 'gui' }));
     const card = page.locator({ inbox: '.need-open', chat: '.approval', terminal: '.ask-banner' }[where], where === 'inbox' ? { has: page.locator('.card-title', { hasText: new RegExp(`${name}$`) }) } : {});
     if (where === 'inbox') {
       const line = page.locator('.need-line', { has: page.locator('.need-title', { hasText: new RegExp(`${name}$`) }) });
       await card.or(line).first().waitFor({ timeout: 30_000 });
       if (await line.count()) await line.click();
     }
-    const yes = plain ? card.getByRole('button', { name: 'Approve', exact: true }) : card.locator('.ask-option', { hasText: 'Yes' });
+    const yes = plain ? card.getByRole('button', { name: no ? 'Deny' : 'Approve', exact: true }) : card.locator('.ask-option', { hasText: 'Yes' });
     await yes.waitFor({ timeout: 30_000 });
     await page.waitForTimeout(STOOD + PAUSE_MS);
     const spot = async () => {
@@ -425,7 +431,7 @@ for (const [how, where, plain] of [
     page.on('request', (r) => r.method() === 'POST' && /\/(choose|answer)$/.test(r.url()) && sent++);
     await page.evaluate(() => Object.assign(window, { dead: true }));
     const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
-    const elsewhere = plain ? ['answer', { answer: 'approve', prompt: askId }] as const : ['choose', { key: '1', prompt: askId }] as const;
+    const elsewhere = plain ? ['answer', { answer: no ? 'deny' : 'approve', prompt: askId }] as const : ['choose', { key: '1', prompt: askId }] as const;
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/${elsewhere[0]}`, { body: elsewhere[1] })).status, 200);
     await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((q: any) => q.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
     // Timed in the page: a busy machine tells the test late.
@@ -444,7 +450,7 @@ for (const [how, where, plain] of [
     const came = (await rested())[0] ?? Date.now();
     const said = await page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' }).waitFor({ timeout: 300 }).then(() => true, () => false);
     const looks = await yes.evaluate((el) => [el.getAttribute('aria-disabled'), getComputedStyle(el).opacity]);
-    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `rests-${how}-${where}${plain ? '-plain' : ''}.png`) });
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-rests.png`) });
     const at = await spot();
     let again = 0;
     // A key right after another belongs to what that one was for (askGuard.ts): each of these comes after a pause.
@@ -462,9 +468,10 @@ for (const [how, where, plain] of [
     assert.ok(to - from >= 1900 && to - from < 2600, `it rested ${to - from} ms`);
     assert.ok(said, 'one line says so at once');
     assert.deepEqual(looks, ['true', '0.55'], 'it looks so');
-    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `rested-${how}-${where}${plain ? '-plain' : ''}.png`) });
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-rested.png`) });
     assert.deepEqual(await spot(), at, 'nothing moved');
-    assert.equal(await yes.evaluate((el) => getComputedStyle(el).opacity), '1');
+    // (A button's look fades back.)
+    await until(async () => (await yes.evaluate((el) => getComputedStyle(el).opacity)) === '1', 600, 'and looks it no more');
     await page.waitForTimeout(Math.max(PAUSE_MS + 100, came + 2500 - Date.now()));
     await press();
     await until(async () => answers().length === 2, 5000, 'and then it answers');
