@@ -54,6 +54,14 @@ export function chiefsInSpace(windows: Win[], spaceName: string, host: string, s
   });
 }
 
+/**
+ * The Chief a session started in the Space is, of its Chiefs (`chiefsInSpace`): the earliest opened,
+ * as the host decides it (server/supervision.ts spaceOwners, `features.spaceChief`).
+ */
+export function spaceOwner(chiefs: Win[]): Win | null {
+  return chiefs.reduce<Win | null>((first, c) => (!first || c.createdAt < first.createdAt || (c.createdAt === first.createdAt && c.uid < first.uid) ? c : first), null);
+}
+
 /** Live sessions directly supervised by `chiefUid` on the same host. */
 export function workersOf(windows: Win[], chiefUid: string, host: string): Win[] {
   return windows.filter((w) => w.host === host && w.supervision?.managedBy === chiefUid);
