@@ -6,6 +6,7 @@ import { ModelPicker, Popover, usePreset, type Pick } from './ModelPicker.tsx';
 import { effectiveModel, effortsFor } from './presets.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
+import { sayNotStarted } from './ask.tsx';
 import { errorText } from './errors.ts';
 import { Presses } from './newPlace.ts';
 import { Loading } from './states.tsx';
@@ -83,7 +84,9 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
       // Closed while it was made: it's in the list, and nobody is taken to it.
       if (dialog.current) onForked(out.uid);
     } catch (err) {
-      presses.current.failed(err);
+      const maybe = presses.current.failed(err);
+      // Closed while it was made: said where you are, with the message that was typed here only.
+      if (!dialog.current) return sayNotStarted(`${errorText(err)}${maybe ? ' It may have started: look for it in the list first.' : ''}`, prompt.trim());
       setError(errorText(err));
       setBusy(false);
     }

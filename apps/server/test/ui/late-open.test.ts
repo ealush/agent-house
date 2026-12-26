@@ -1,6 +1,7 @@
 // What you asked for comes late: a session resumed, one started from the palette, the scratchpad, a shell
 // in a split's chooser, a Space's Chief of Staff. Gone elsewhere by then, you stay there, and it's in the
-// list; still where you asked, it opens as it always did. A real host, its answer held on the way.
+// list; still where you asked, it opens as it always did. A fork or "Continue in" that couldn't start says so
+// where you are by then. A real host, its answer held on the way.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -270,6 +271,79 @@ for (const late of LATE)
         if (late.lasts) await page.waitForTimeout(late.lasts);
         answer();
         await late.opened(page, uid);
+      }
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+
+const FORK = { palette: 'Fork session', press: 'Fork session', asks: /\/api\/sessions\/[^/]+\/fork$/ };
+const CONTINUE = { palette: 'Continue in Codex', press: 'Continue in Codex', asks: /\/api\/portable\/conversations\/[^/]+\/continue$/ };
+const REFUSED = { status: 500, json: { error: 'No room for another session' } };
+const FAILS = [
+  { ...FORK, what: 'a fork', answer: REFUSED, why: 'No room for another session' },
+  { ...FORK, what: 'a fork with a first message', words: 'Count the buoys', answer: REFUSED, why: 'No room for another session' },
+  { ...FORK, what: 'a fork whose answer was lost', answer: null, why: /It may have started: look for it in the list first\.$/ },
+  { ...CONTINUE, what: 'Continue in', answer: { json: { operation: { state: 'failed', error: 'No room for another session', childUid: null } } }, why: 'No room for another session' },
+  { ...CONTINUE, what: 'Continue in that the host refused', answer: REFUSED, why: 'No room for another session' },
+  { ...CONTINUE, what: 'Continue in whose answer was lost', answer: null, why: /It may have started: look for it in the list first\.$/ },
+];
+/** One session for them all: what fails leaves it as it was. */
+let failing: Promise<string> | null = null;
+const toFail = () =>
+  (failing ??= (async () => {
+    const w = await launch(ah, 'claude', ah.project, 'To fail');
+    await say(ah, w.uid, 'Count the boats');
+    return w.uid;
+  })());
+for (const fails of FAILS)
+  for (const gone of [true, false])
+    test(`desktop: ${fails.what} that couldn't start ${gone ? 'after its window was closed says so where you are, with the reason' : 'says so in its window, for whoever waited'}`, { skip, timeout: 60_000 }, async () => {
+      const uid = await toFail();
+      const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(10_000);
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      let answer = () => {};
+      const answered = new Promise<void>((ok) => (answer = ok));
+      let asked = 0;
+      await page.route((url) => fails.asks.test(url.pathname), async (r) => {
+        if (r.request().method() !== 'POST') return r.fallback();
+        asked++;
+        await answered;
+        await (fails.answer ? r.fulfill(fails.answer) : r.abort());
+      });
+      await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'networkidle' });
+      await palette(page, fails.palette);
+      const form = page.locator('dialog.new-session[open]');
+      if (fails.words) await form.getByRole('textbox', { name: 'First message for the fork' }).fill(fails.words);
+      await form.getByRole('button', { name: fails.press }).click();
+      await until(async () => asked === 1, 5000, 'it was asked');
+      // Not the hidden line that says them to a screen reader.
+      const notice = page.locator('.toast-stack .toast', { hasText: "Couldn't start the session" });
+      if (gone) {
+        await page.keyboard.press('Escape');
+        await form.waitFor({ state: 'detached' });
+        await goTo(page, 'orbit-site');
+        await page.waitForTimeout(600);
+        const was = await view(page);
+        answer();
+        await notice.getByText(fails.why).waitFor();
+        assert.deepEqual(await view(page), was);
+        const copy = notice.getByRole('button', { name: 'Copy its message' });
+        assert.equal(await copy.count(), fails.words ? 1 : 0);
+        if (fails.words) {
+          await copy.click();
+          await page.locator('.toast-stack').getByText('Copied its message').waitFor();
+          assert.equal(await page.evaluate(() => navigator.clipboard.readText()), fails.words);
+        }
+      } else {
+        answer();
+        await form.getByRole('alert').waitFor();
+        await page.waitForTimeout(300);
+        assert.equal(await notice.count(), 0, 'once, where you are looking');
+        assert.ok(await form.getByRole('button', { name: fails.press }).isEnabled(), 'and it can be tried again');
       }
       assert.deepEqual(errors, []);
       await ctx.close();

@@ -10,9 +10,8 @@ import { attachedSpaceFor, spaceToSend, type HostSpaces } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
-import { showError } from './ask.tsx';
-import { toast as showToast, toastHolds } from './toast.tsx';
-import { copyText } from './selection.ts';
+import { sayNotStarted, showError } from './ask.tsx';
+import { toastHolds } from './toast.tsx';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { EffortPicker, ModelPicker, Popover, effortName, type Pick } from './ModelPicker.tsx';
@@ -217,13 +216,6 @@ function countLaunch(id: string) {
   } catch {
     // private mode: the order just doesn't learn
   }
-}
-
-
-/** A session that didn't start, and the message it was to have, which is nowhere else: there until it's taken or closed. */
-function sayWithWords(why: string, words: string) {
-  const copy = () => void copyText(words).then((ok) => (ok ? showToast('Copied its message') : sayWithWords("Couldn't copy it.", words)));
-  showToast({ text: "Couldn't start the session", detail: why, tone: 'error', stays: true, action: { label: 'Copy its message', run: copy } });
 }
 
 export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, spaceContext = null, spaces = [], onClose, onCreated, onSent }: Props) {
@@ -848,8 +840,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       back(free && mine ? { ...mine, ...(mine.chosen ? { chosen: { ...mine.chosen, folder } } : {}), again: again.current } : undefined);
       if (!stillOpen.current) {
         const words = withAttachments((asLeft?.files ?? []).filter((f) => f.path), prompt.trim());
-        if (!free && words) sayWithWords(why, words);
-        else showToast({ text: "Couldn't start the session", detail: why, tone: 'error' });
+        sayNotStarted(why, free ? '' : words);
       }
       setError(why);
       if ((err as { code?: string } | null)?.code === 'checkout_owned') setOwnershipConflict(true);
