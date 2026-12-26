@@ -1,0 +1,172 @@
+// An answer goes only to the request it was given for: the screen is read once more right before the key
+// (Core.asksStill), and a yes goes only to a row that says a plain yes. A disposable host, the real hook,
+// Claude Code's own drawing, and a dialog that says which of its screens each key came to.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
+
+const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+let ah: Ah;
+let n = 0;
+before(async () => {
+  // SIGUSR2: its next screen. Each row is cleared before it's drawn, as Claude Code does: tmux holds one it once wrapped for wrapped until then. "{t}": the seconds it has stood there, drawn again ten times a second.
+  writeFileSync(join(dir, 'dialog.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';
+const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0;
+const draw = () => process.stdout.write('\\x1b[H' + screens[at].replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
+process.stdin.setRawMode(true); process.stdin.on('data', (d) => appendFileSync(log, (at + 1) + JSON.stringify(d.toString()) + '\\n'));
+process.stdout.on('resize', draw); process.on('SIGUSR2', () => { at = (at + 1) % screens.length; draw(); });
+setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100); draw();
+`);
+  const command = `exec ${process.execPath} ${join(dir, 'dialog.mjs')} keys.log screens.json`;
+  const common = { match: '^node$', denyKeys: ['Escape'] };
+  ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', command, approveKeys: ['Enter'], questions: 'claude', ...common }] }, dir);
+});
+after(() => cleanup(ah));
+
+const ROWS = ['Yes', "Yes, and don't ask again for pnpm commands", 'Yes, and switch to auto mode', 'No'];
+const dialog = (command: string, o: { cols?: number; on?: number; above?: string[]; rows?: string[] } = {}) => {
+  const cols = o.cols ?? 100;
+  return [...(o.above ?? []), '─'.repeat(cols), ' Bash command', ' Runs it', '', '╌'.repeat(cols), ` ${command}`, '╌'.repeat(cols), '', ' Do you want to proceed?',
+    ...(o.rows ?? ROWS).map((l, i) => ` ${i + 1 === (o.on ?? 1) ? '❯' : ' '} ${i + 1}. ${l}`), '', ' Esc to cancel · Tab to amend'].join('\n');
+};
+
+async function asking(screens: string[], asked: string | object = 'pnpm test') {
+  const cwd = join(dir, 'files', `orbit${++n}`);
+  mkdirSync(cwd, { recursive: true });
+  writeFileSync(join(cwd, 'screens.json'), JSON.stringify(screens));
+  const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd } })).json();
+  ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+  await until(async () => (await window())?.agent === 'claude', 15_000, 'agent detected');
+  const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
+  const hook = (payload: object) => spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+  hook({ hook_event_name: 'UserPromptSubmit' });
+  const asks = (cmd: string | object) => {
+    if (typeof cmd === 'object') return hook({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [cmd] }, tool_use_id: `t${n}` });
+    hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: `t${n}` });
+    hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+  };
+  asks(asked);
+  let last = '';
+  /** The next request, once ah tells of it. */
+  const waiting = () => until(async () => {
+    const w = await window();
+    if (w?.status !== 'waiting' || w.askId === last) return null;
+    last = w.askId;
+    return w;
+  }, 10_000, 'needs you');
+  const keys = () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8').trim().split('\n') : []);
+  const post = (path: string, body: object) => http(ah, 'POST', `/api/sessions/${uid}/${path}`, { body });
+  return { id, uid, window, waiting, keys, post, asks, next: () => process.kill(Number(panePid), 'SIGUSR2'), end: () => http(ah, 'DELETE', `/api/sessions/${uid}`) };
+}
+
+for (const [how, send] of [
+  ['a yes', (s: any, prompt: string) => s.post('answer', { answer: 'approve', prompt })],
+  ['a no', (s: any, prompt: string) => s.post('answer', { answer: 'deny', prompt })],
+  ['a picked row', (s: any, prompt: string) => s.post('choose', { key: '1', prompt })],
+] as Array<[string, (s: any, prompt: string) => Promise<{ status: number }>]>)
+  test(`${how} on its way as the request changes never goes to the next one`, { timeout: 110_000 }, async () => {
+    const seen: string[] = [];
+    // Made ready together, answered one at a time: how long an answer takes is what's swept. The last
+    // changes only once its answer is in: one is always taken, however slow the machine.
+    const all = await Promise.all(Array.from({ length: 12 }, async (_, i) => ({ wait: i < 11 ? i * 12 : null, s: await asking([dialog('pnpm test'), dialog('rm -rf ./data')]) })));
+    for (const { wait, s } of all) {
+      const { askId } = await s.waiting();
+      const at = performance.now();
+      const sent = send(s, askId);
+      await (wait === null ? sent.then(() => sleep(100)) : sleep(wait));
+      s.next();
+      const { status } = await sent;
+      const took = Math.round(performance.now() - at);
+      await sleep(150);
+      seen.push(`${wait ?? 'after'}/${took} ms: ${status}, ${s.keys().join(' ') || 'no key'}`);
+    }
+    await Promise.all(all.map(({ s }) => s.end()));
+    console.log(`  [${how}] ${seen.join(' | ')}`);
+    assert.deepEqual(seen.filter((l) => /, 2"/.test(l)), []);
+    assert.ok(seen.some((l) => /: 200, 1"/.test(l)), 'none was taken: nothing is shown');
+  });
+
+for (const [on, status] of [[1, 200], [2, 409], [3, 409], [4, 409]])
+  test(`a yes with the highlight on "${ROWS[on - 1]}"`, { timeout: 60_000 }, async () => {
+    const s = await asking([dialog('pnpm test'), dialog('pnpm test', { on })]);
+    const { askId } = await s.waiting();
+    if (on > 1) s.next();
+    await sleep(300);
+    const r = await s.post('answer', { answer: 'approve', prompt: askId });
+    assert.equal(r.status, status, r.body);
+    if (status === 409) assert.equal(r.json().code, 'not_a_yes');
+    await sleep(300);
+    assert.deepEqual(s.keys(), status === 200 ? ['1"\\r"'] : []);
+  });
+
+test('a row whose words changed under the same digit is not picked', { timeout: 60_000 }, async () => {
+  const s = await asking([dialog('pnpm test'), dialog('pnpm test', { rows: ['Yes', 'No', 'Yes, and switch to auto mode', 'Never'] })]);
+  const { askId } = await s.waiting();
+  s.next();
+  await sleep(50);
+  const r = await s.post('choose', { key: '2', prompt: askId });
+  assert.equal(r.status, 409, r.body);
+  assert.deepEqual(s.keys(), []);
+});
+
+const above = ['{s} Reading files… (esc to interrupt · {t}s)', '  another agent · {t}s'];
+
+test('answers one after another, a spinner and a clock beside them, and none is refused', { timeout: 110_000 }, async () => {
+  const refused: string[] = [];
+  const all = await Promise.all(Array.from({ length: 8 }, () => asking([dialog('pnpm test', { above })])));
+  await Promise.all(all.map(async (s) => {
+    for (let i = 0; i < 6; i++) {
+      if (i) s.asks('pnpm test');
+      const { askId } = await s.waiting();
+      const r = await (i % 3 === 2 ? s.post('choose', { key: '1', prompt: askId }) : s.post('answer', { answer: i % 3 ? 'deny' : 'approve', prompt: askId }));
+      if (r.status !== 200) refused.push(`${i}: ${r.body}`);
+      // The hook reports each request by the second.
+      await sleep(1010);
+    }
+  }));
+  assert.deepEqual(refused, []);
+  assert.equal(all.flatMap((s) => s.keys()).length, 48);
+});
+
+test('a request drawn again at another width takes the answer to it as drawn now', { timeout: 60_000 }, async () => {
+  const s = await asking([dialog('pnpm test --filter api', { above }), dialog('pnpm test --filter api', { above, cols: 60 })], 'pnpm test --filter api');
+  const { askId } = await s.waiting();
+  ah.tmux('resize-window', '-t', s.id, '-x', '60', '-y', '45');
+  s.next();
+  const w = await until(async () => {
+    const w = await s.window();
+    return /^╌{60}$/m.test(ah.tmux('capture-pane', '-p', '-t', s.id)) && !/can't read/.test(w.ask.text) ? w : null;
+  }, 5000, 'drawn again');
+  await sleep(1200);
+  console.log(`  [width] the id ${w.askId === askId ? 'stays' : 'changes'}`);
+  const r = await s.post('answer', { answer: 'approve', prompt: (await s.window()).askId });
+  assert.equal(r.status, 200, r.body);
+});
+
+const QUESTION = { question: 'How should old names be handled?', header: 'Names', multiSelect: false, options: [{ label: 'Keep both', description: 'Old ones go on working' }, { label: 'Delete the old', description: 'They stop at once' }] };
+const drawQuestion = (rows: typeof QUESTION.options) => ['─'.repeat(100), ' ☐ Names', '', QUESTION.question, '', ...rows.flatMap((o, i) => [`${i ? ' ' : '❯'} ${i + 1}. ${o.label}`, `     ${o.description}`]), '  3. Type something.', '─'.repeat(100), '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n');
+
+test('an answer to a question goes to the row it was given for, or nowhere', { timeout: 110_000 }, async () => {
+  const seen: string[] = [];
+  const both = [drawQuestion(QUESTION.options), drawQuestion([...QUESTION.options].reverse())];
+  const all = await Promise.all(Array.from({ length: 10 }, async (_, i) => ({ wait: i < 9 ? i * 15 : null, s: await asking(both, QUESTION) })));
+  for (const { wait, s } of all) {
+    const { askId } = await s.waiting();
+    const sent = s.post('questions', { answers: [{ picked: [0] }], prompt: askId });
+    await (wait === null ? sent.then(() => sleep(100)) : sleep(wait));
+    s.next();
+    const { status } = await sent;
+    await sleep(150);
+    seen.push(`${wait ?? 'after'} ms: ${status}, ${s.keys().join(' ') || 'no key'}`);
+  }
+  console.log(`  [question] ${seen.join(' | ')}`);
+  assert.deepEqual(seen.filter((l) => /, 2"/.test(l)), []);
+  assert.ok(seen.some((l) => /: 200, 1"1"/.test(l)), 'none was taken: nothing is shown');
+});

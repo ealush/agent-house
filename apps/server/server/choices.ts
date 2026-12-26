@@ -280,6 +280,19 @@ export function readsAsYes(label: string): boolean {
   return /^(yes|allow|approve|accept|proceed|continue|trust|ok|run)\b/i.test(label.trim());
 }
 
+/**
+ * The rows approving may pick, to the letter: the one that lets this request go ahead and nothing
+ * more. Claude Code's; Codex's and Muse Code's; Antigravity's. Never one that only begins with a yes
+ * ("Yes, and don't ask again …", "Yes, and switch to auto mode").
+ */
+const PLAIN_YES = new Set(['Yes', 'Yes, proceed', 'Yes, run command']);
+
+/** The row an agent's approve keys pick: the highlighted one for Enter, else the one with that key (Muse Code highlights another). */
+export function approveRow(picker: { options: ScreenOption[]; cursor?: number } | null, keys: string[]): { label: string; plain: boolean } | null {
+  const row = keys[0] === 'Enter' ? picker?.options[picker.cursor ?? -1] : picker?.options.find((o) => o.key === keys[0]);
+  return row ? { label: row.label, plain: keys.length === 1 && PLAIN_YES.has(row.label.trim()) } : null;
+}
+
 /** Whether one of a list's answers lets the agent go ahead. */
 const approving = (options: ScreenOption[]) => options.some((o) => readsAsYes(o.label));
 
@@ -502,7 +515,7 @@ export function dialogAt(screen: string, questions: Question[], i: number): bool
   const lines = screen.split('\n').map((l) => l.trimEnd());
   if (i >= questions.length) return (/Ready to submit your answers\?/.test(screen) || isV2Review(lines)) && /^\s*❯\s*1\.\s+Submit answers/m.test(screen);
   const d = parseQuestionDialog(lines);
-  if (d) return words(d.question).includes(words(questions[i].question).slice(0, 40)) && d.answered === i && d.cursor === 1 && !d.options.some((o) => o.checked);
+  if (d) return rowsAre(lines, questions[i]) && words(d.question).includes(words(questions[i].question).slice(0, 40)) && d.answered === i && d.cursor === 1 && !d.options.some((o) => o.checked);
   // A pane too short to show the question (a phone's terminal): its option rows say which it is.
   return untouchedAt(screen, questions) === i;
 }
@@ -526,6 +539,18 @@ export function untouchedAt(screen: string, questions: Question[]): number {
   return fits.length === 1 ? fits[0] : -1;
 }
 
+/** The rows drawn are the question's own, in its order: an answer is their numbers. True where none can be read whole. */
+function rowsAre(lines: string[], q: Question): boolean {
+  const drawn = parseQuestionDialog(lines);
+  if (!drawn || !words(drawn.question).includes(words(q.question).slice(0, 40))) return true;
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  // A narrow window breaks a label into the line under it; one cut short ends in "…".
+  return drawn.options.length === q.options.length && drawn.options.every((o, i) => {
+    const [is, own] = [bare(o.label + (o.description ?? '')), bare(q.options[i].label)];
+    return is.startsWith(own) || (o.label.endsWith('…') && own.startsWith(bare(o.label.slice(0, -1))));
+  });
+}
+
 /**
  * The steps above assume the dialog is fresh: on the first question, cursor on
  * its first row, nothing answered. Anything else (answered halfway in the
@@ -533,6 +558,7 @@ export function untouchedAt(screen: string, questions: Question[]): number {
  */
 export function pickerAtStart(screen: string, questions: Question[]): boolean {
   const lines = screen.split('\n').map((l) => l.trimEnd());
+  if (!rowsAre(lines, questions[0])) return false;
   if (!/Enter to select/.test(screen) && !isV2QuestionDialog(lines)) return false;
   // Multi-question dialogs draw a tab bar: ☒ (2.1.300) or "Color ✔" (2.1.346) marks a question
   // already answered.

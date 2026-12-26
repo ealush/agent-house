@@ -18,7 +18,7 @@ import { TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
+import { agyAskingFor, askingNow, sameQuestion, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -43,7 +43,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approveRow, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -324,6 +324,9 @@ function shownItem(q: QueueItem): QueueItem {
   const m = unwrapMessage(q.text);
   return m ? { ...item, text: m.body, from: m.from } : item;
 }
+
+/** What picks a picker's option: its key, or for a cursor list the moves and Enter. */
+const pickKeys = (picker: { cursor?: number }, key: string) => (key.startsWith('nav:') ? cursorKeys(picker.cursor ?? 0, Number(key.slice(4))) : [key]);
 
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
 type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; stale: string; tries?: number };
@@ -2337,35 +2340,45 @@ export class Core {
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
     await this.withInput(uid, async () => {
-      // Nothing typed meanwhile (a send, another device's answer) changed what it asks.
-      // Read here, never through tick(): a pass in flight may be waiting for this very
-      // lock to deliver a queued follow-up, and waiting on that pass would hold both.
-      const now = check((await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid));
-      if (now.askId !== w.askId) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
-      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-      const picker = parsePicker(lines);
-      if (requestGone(now.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
-      // Enter takes the highlighted row: a yes only when that row says yes, never a trust prompt's "No, exit".
-      if (answer === 'approve' && keys.includes('Enter')) {
-        const on = picker?.cursor === undefined || picker.cursor < 0 ? null : picker.options[picker.cursor];
-        if (on && !readsAsYes(on.label)) throw new CoreError(409, `approving would pick "${on.label.slice(0, 60)}", the highlighted row: pick the one you mean`, 'not_a_yes');
-      }
-      await this.answerOnce(uid, w.askId, () => t.sendKeys(w.id, ...keys));
+      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines }) => {
+        // Its keys pick one row: a yes only when that row says yes and nothing more, never
+        // "Yes, and don't ask again", where the highlight may have been moved to.
+        if (answer === 'approve') {
+          const on = approveRow(parsePicker(lines), keys);
+          if (!on?.plain) throw new CoreError(409, on ? `approving would pick "${on.label.slice(0, 60)}": pick the one you mean` : "none of the rows on its screen is a plain yes: look in its terminal", 'not_a_yes');
+        }
+        return keys;
+      }));
     });
     this.tick().catch(() => {});
   }
 
   /**
-   * Inside the input lock: the prompt the caller saw is still the one on screen, whatever went
-   * in while this waited for the lock. Nothing to check for a caller that named none. Never
-   * through tick() (see `answer`).
+   * Inside the input lock, right before a key: the window still asks what `w` did, by the same id,
+   * whatever went in or was drawn meanwhile. Await nothing between this and the key. Looked at again
+   * for a moment first: a screen half drawn reads as another. Never through tick(): a pass in flight
+   * may be waiting for this very lock to deliver a queued follow-up.
    */
-  private async stillAsking(uid: string, prompt: string | undefined): Promise<void> {
-    if (!prompt) return;
-    const now = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((w) => w.uid === uid);
-    if (!now) throw new CoreError(404, 'session not found', 'session_not_found');
-    if (now.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
-    if (now.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
+  private async asksStill(w: WindowView): Promise<AskingNow> {
+    for (let tries = 0; ; tries++) {
+      const now = await askingNow(w, this.config).catch(() => null);
+      const gone = !now?.ask || requestGone(w.ask, now.lines);
+      if (now && !gone && now.askId === w.askId) return now;
+      if (tries === 4) throw gone ? new CoreError(409, 'it is no longer waiting', 'not_waiting') : new CoreError(409, 'it is asking something else now', 'prompt_changed');
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  }
+
+  /**
+   * Types what `keys` makes of the request, while it's still the one `w` showed: tmux looks at its rows
+   * again as it types (sendKeysWhile). Refused for a redraw, it's read again; for another request, that's said.
+   */
+  private async whileAsking(w: WindowView, keys: (now: AskingNow) => string[]): Promise<AskingNow> {
+    for (let tries = 0; tries < 5; tries++) {
+      const now = await this.asksStill(w);
+      if (await t.sendKeysWhile(w.id, now.drawn, now.rows, ...keys(now))) return now;
+    }
+    throw new CoreError(409, 'its screen changed as the answer went in: look again', 'prompt_changed');
   }
 
   /** Types an answer to the prompt `askId` unless it was just answered (answers.ts). */
@@ -2405,19 +2418,23 @@ export class Core {
     let trusted: string | null = null;
     let added: SeenFolder | null = null;
     const option = await this.withInput(uid, async () => {
-      // Another session's yes is for the request its guardrail read, named or not.
-      await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
-      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-      const picker = parsePicker(lines);
-      if (requestGone(w.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
-      const found = picker?.options.find((o) => o.key === key);
-      if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
+      const { lines } = await this.asksStill(w);
+      const pickedIn = (l: string[]) => {
+        const picker = parsePicker(l);
+        const found = picker?.options.find((o) => o.key === key && o.label === opt.label);
+        if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
+        return { picker, found };
+      };
+      const { picker, found } = pickedIn(lines);
       const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
       const folder = this.registry.get(uid)?.cwd;
       // The folder of its Space, as it was when you said yes to it.
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
-      await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
+      await this.answerOnce(uid, w.askId, async () => {
+        await this.whileAsking(w, (now) => pickKeys(pickedIn(now.lines).picker, key));
+        if (w.ask?.gate) await this.pickMoved(w.id, picker, key);
+      });
       // Answered, by anyone: ah's own yes doesn't follow it in.
       if (space) this.registry.setMeta(uid, 'ah.launch.space', undefined);
       if (person && !actorUid) added = seen;
@@ -2462,12 +2479,10 @@ export class Core {
       const blocked = checkApprovalGuardrail(w.ask);
       if (blocked) throw new CoreError(403, blocked.reason, 'guardrail_blocked');
     }
-    const preset = this.config.presets.find((p) => p.id === w.agent);
     let status: number | undefined;
     await this.withInput(uid, async () => {
       // Read the screen again inside the lock: it must still be the one that asked.
-      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
-      const gate = readGate(lines.slice(-40), compileGates(preset ?? {}))?.gate;
+      const gate = (await this.asksStill(w)).ask?.gate;
       if (!fits(gate)) throw new CoreError(409, 'the screen has changed; look again', 'prompt_changed');
       if (back) return void (await t.sendKeys(w.id, 'Escape'));
       if ('callback' in o) {
@@ -2485,6 +2500,7 @@ export class Core {
       // Not the prompt's paste: that one watches the agent's input box, which this isn't.
       await t.pasteText(w.id, (o as { text: string }).text, false);
       await new Promise((r) => setTimeout(r, 150));
+      if (!fits((await askingNow(w, this.config)).ask?.gate)) throw new CoreError(409, 'the screen has changed; look again', 'prompt_changed');
       await t.sendKeys(w.id, 'Enter');
     });
     this.tick().catch(() => {});
@@ -2499,9 +2515,12 @@ export class Core {
    * row can look the same, and an Enter there would answer the second one unasked.
    */
   private async pick(windowId: string, picker: NonNullable<ReturnType<typeof parsePicker>>, key: string, gate: boolean): Promise<void> {
-    if (key.startsWith('nav:')) return t.sendKeys(windowId, ...cursorKeys(picker.cursor ?? 0, Number(key.slice(4))));
-    await t.sendKeys(windowId, key);
-    if (!gate) return;
+    await t.sendKeys(windowId, ...pickKeys(picker, key));
+    if (gate) await this.pickMoved(windowId, picker, key);
+  }
+
+  private async pickMoved(windowId: string, picker: NonNullable<ReturnType<typeof parsePicker>>, key: string): Promise<void> {
+    if (key.startsWith('nav:')) return;
     const read = async () => parsePicker((await t.capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40));
     for (const wait of [800, 800]) {
       await new Promise((r) => setTimeout(r, wait));
@@ -2524,10 +2543,10 @@ export class Core {
       const accept = w.ask.trust.accept;
       this.trusting.add(w.uid);
       void this.withInput(w.uid, async () => {
-        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
-        const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
         const project = projectOfFolder(rec.cwd);
-        if (!picker?.options.some((o) => o.key === accept) || !project || !this.projects.has(rec.cwd)) return;
+        const now = await askingNow(w, this.config);
+        const picker = parsePicker(now.lines);
+        if (now.askId !== w.askId || !picker?.options.some((o) => o.key === accept) || !project || !this.projects.has(rec.cwd)) return;
         this.registry.setMeta(w.uid, 'ah.launch.trust', 'used');
         await this.sayYes(w.uid, { kind: 'project', folder: rec.cwd, known: projectFolder(project) }, () => this.pick(w.id, picker, accept, true));
       })
@@ -2569,9 +2588,9 @@ export class Core {
       this.trusting.add(w.uid);
       let picked = false;
       void this.withInput(w.uid, async () => {
-        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+        const { lines, askId } = await askingNow(w, this.config);
         const space = this.askedSpace(w.uid, lines);
-        if (!space || !this.trustedSpaces.has(space)) return;
+        if (askId !== w.askId || !space || !this.trustedSpaces.has(space)) return;
         const picker = parsePicker(lines);
         const yes = picker?.options.find((o) => o.label === ADDS_FOLDER);
         if (!picker || !yes) return;
@@ -2615,7 +2634,6 @@ export class Core {
         },
         stale: i === 0 ? 'the question on screen has changed; answer it again' : `the dialog changed while answering (input from somewhere else?): stopped after ${i} of ${questions.length}; finish it in the terminal`,
       })),
-      prompt,
     );
   }
 
@@ -2658,7 +2676,7 @@ export class Core {
         stale: 'the question on screen has changed; answer it again',
       },
     ];
-    await this.typeChecked(w, groups, prompt);
+    await this.typeChecked(w, groups);
   }
 
   /**
@@ -2686,7 +2704,7 @@ export class Core {
         },
         stale: 'the question on screen has changed; try again',
       },
-    ], prompt);
+    ]);
   }
 
   /**
@@ -2729,22 +2747,27 @@ export class Core {
    * screen before each group: a group goes in only when `ready` holds (waiting
    * up to ~1s, or its `tries`, for the agent to redraw after the previous group), else the
    * answer stops with `stale`. tmux can't reserve a pane for one client (input
-   * off blocks send-keys too), so this keeps any mix-up to one group's keys.
+   * off blocks send-keys too), so each key goes in right after a look: the first ones while
+   * it asks what `w` did, the rest of a group while the same question is up.
    */
-  private async typeChecked(w: WindowView, groups: KeyGroup[], prompt?: string) {
+  private async typeChecked(w: WindowView, groups: KeyGroup[]) {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     await this.withInput(w.uid, async () => {
-      await this.stillAsking(w.uid, prompt);
       for (const group of groups) {
-        let ok = false;
-        for (let tries = 0; tries < (group.tries ?? 12) && !ok; tries++) {
+        let now: AskingNow | null = null;
+        let asks = false;
+        for (let tries = 0; tries < (group.tries ?? 12) && !now; tries++) {
           if (tries) await sleep(90);
-          ok = group.ready(await t.capturePane(w.id, 0).catch(() => ''));
+          const read = await askingNow(w, this.config).catch(() => null);
+          asks = !!read && (group !== groups[0] || [read.askId, read.unnamedId].includes(w.askId));
+          if (read && asks && group.ready(read.screen)) now = read;
         }
-        if (!ok) throw new CoreError(409, group.stale);
-        for (const step of typeof group.steps === 'function' ? group.steps() : group.steps) {
-          if ('text' in step) await t.sendKeys(w.id, '-l', step.text);
-          else await t.sendKeys(w.id, ...step.keys);
+        if (!now) throw new CoreError(409, group.stale, asks ? undefined : 'prompt_changed');
+        const steps = typeof group.steps === 'function' ? group.steps() : group.steps;
+        for (const [i, step] of steps.entries()) {
+          const at = i ? await askingNow(w, this.config).catch(() => null) : now;
+          if (!at || (i && !sameQuestion(now, at))) throw new CoreError(409, group.stale, 'prompt_changed');
+          if (!(await t.sendKeysWhile(w.id, at.drawn, i ? [] : at.rows, ...('text' in step ? ['-l', step.text] : step.keys)))) throw new CoreError(409, group.stale, 'prompt_changed');
           // Ink redraws between keys; a key that lands mid-render can be dropped.
           await sleep(90);
         }

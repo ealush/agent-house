@@ -149,9 +149,17 @@ screen; for an idle shell, the command it last ran) and, when waiting, an
 | `screen` | anything else read off the screen | the screen text, unwrapped |
 
 `answerable` is true when one-tap Approve/Deny applies (a permission prompt
-with known keys). Approve that presses Enter goes through only when the
-highlighted row says yes; on any other row (a trust prompt's "No, exit") it's
-refused (`not_a_yes`) and nothing is typed. On a list picked with the arrows,
+with known keys). Approve goes through only when the row its keys pick says a
+plain yes and nothing more ("Yes" for Claude Code, `approveRow` in
+`server/choices.ts`); on any other ("No, exit", "Yes, and don't ask again") it's
+refused (`not_a_yes`) and nothing is typed.
+
+An answer goes only to the request it was given for. Right before its key the
+screen and the hook's report are read once more, in one answer from tmux, and
+the request's `askId` is worked out from them again; tmux itself looks, in the
+same step as it types, that the request's rows still stand where they were read
+(`sendKeysWhile`). Another request by then: `prompt_changed`, and nothing is
+typed. What can't be seen is an agent that has moved on and not drawn it yet. On a list picked with the arrows,
 `ah answer yes` takes the one row that says yes.
 
 ## FND-10 · Agents (harnesses and presets) — shipped

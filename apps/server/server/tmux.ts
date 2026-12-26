@@ -632,13 +632,25 @@ export async function closeUntouched(w: CutStart): Promise<boolean> {
  * there only ends the scrolling, leaving a pasted prompt typed but never sent, and an
  * Escape meant to stop a turn never reaches the agent. So that's left first.
  */
+/** Out of copy mode first, in the same call: nothing comes between what was read and the key. */
 export async function sendKeys(target: string, ...keys: string[]): Promise<void> {
-  await leaveCopyMode(target);
-  await tmux('send-keys', '-t', target, ...keys);
+  await tmux('if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`, ';', 'send-keys', '-t', target, ...keys);
 }
 
-async function leaveCopyMode(target: string): Promise<void> {
-  if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
+/** A row as tmux looks for it: the whole of it, to the letter in ASCII. What tmux would read as its own is any character; a mark ("❯") is any but a space. */
+const rowPattern = (row: string) => `^${row.trimEnd().replace(/[^\x20-\x7e]+/g, '\u0000').replace(/[^\w \u0000/-]/g, '.').replace(/\u0000/g, '[^ ]+')}$`;
+
+/**
+ * Keys for what was read on a screen: tmux looks once more, in the same step as it types, that each of
+ * `rows` still stands on its line of `screen` (its lines as drawn, captureAsking). False: one doesn't, and
+ * nothing was typed. A look of our own is as old as it takes to start the tmux that types: tens of
+ * milliseconds on a busy machine, long enough for the next request to be drawn.
+ */
+export async function sendKeysWhile(target: string, screen: string[], rows: string[], ...keys: string[]): Promise<boolean> {
+  const looks = [...new Set(rows.map(rowPattern))].map((p) => ({ p, line: screen.findIndex((l) => new RegExp(p).test(l.trimEnd())) + 1 }));
+  const holds = `#{==:${looks.map((l) => `#{C/r:${l.p}}`).join(' ')},${looks.map((l) => l.line).join(' ')}}`;
+  const type = `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${keys.map(q).join(' ')} ; display-message -p typed`;
+  return (await tmux('if-shell', '-F', '-t', target, holds, type, 'display-message -p refused')).trim() === 'typed';
 }
 
 export async function setWindowOption(windowId: string, key: string, value: string): Promise<void> {
@@ -676,6 +688,21 @@ export async function takesPastes(windowId: string): Promise<boolean | null> {
 
 export async function capturePane(windowId: string, lines: number): Promise<string> {
   return tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(-lines));
+}
+
+async function leaveCopyMode(target: string): Promise<void> {
+  if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
+}
+
+/** A window's screen and what its agent's hook last reported, as they are at one moment: tmux answers both in one go. */
+export async function captureAsking(windowId: string): Promise<{ screen: string; drawn: string[]; hook: { state: string; at: number; harness: string; ask: string } }> {
+  const format = ['@ah-state', '@ah-state-at', '@ah-harness', '@ah-ask'].map((o) => `#{${o}}`).join(SEP) + END;
+  const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId);
+  // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
+  const [said, screen, drawn] = out.split(`${END}\n`);
+  if (drawn === undefined) throw new Error('tmux did not answer whole');
+  const [state, at, harness, ask] = fields(said);
+  return { screen, drawn: drawn.split('\n'), hook: { state, at: Number(at) || 0, harness, ask } };
 }
 
 /** The last `lines` of scrollback above a pane's screen, without the screen. */
